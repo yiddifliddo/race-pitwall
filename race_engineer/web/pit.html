@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pit strategy</title>
+<style>
+:root{
+  --bg:#0d0f12; --panel:#14171c; --panel2:#1c2027; --line:#2a2f38;
+  --text:#e9ecf0; --text2:#9aa4b1;
+  --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:clamp(14px,1.6vw,22px)/1.3 system-ui,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;gap:1.2vh;padding:1.4vh 1.4vw;font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:baseline;gap:2.5vw;flex:none;flex-wrap:wrap}
+.top .lbl{color:var(--text2);font-size:.8em;margin-right:.4em}
+.top b{font-size:1.5em;font-weight:650}
+.top a{margin-left:auto;color:var(--text2);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:.25em .8em;font-size:.85em}
+.chip{display:inline-block;padding:.1em .8em;border-radius:999px;font-weight:650;border:1px solid var(--line);color:var(--text2)}
+.chip.good{background:var(--good);border-color:var(--good);color:#04260a}
+.chip.warn{background:var(--warn);border-color:var(--warn);color:#3a2800}
+.chip.crit{background:var(--crit);border-color:var(--crit);color:#fff}
+#call{flex:1.5;min-height:0;border-radius:16px;border:3px solid var(--line);background:var(--panel);
+  display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:1vh 2vw}
+#call .plan{color:var(--text2);font-size:.95em}
+#c-head{font-size:clamp(44px,11.5vw,190px);font-weight:750;line-height:1;letter-spacing:-.01em}
+#c-take{font-size:clamp(20px,3.6vw,60px);font-weight:650;margin-top:.25em}
+#c-sub{color:var(--text2);margin-top:.35em}
+#c-warn{display:none;background:var(--crit);color:#fff;border-radius:8px;padding:.15em .7em;font-weight:650;margin-top:.5em}
+#call.soon{border-color:var(--warn)}
+#call.box{background:var(--warn);border-color:var(--warn);color:#2b1d00}
+#call.box .plan,#call.box #c-sub{color:#2b1d00}
+#call.now{background:var(--crit);border-color:var(--crit);color:#fff}
+#call.now .plan,#call.now #c-sub{color:#fff}
+#call.pit{border-color:var(--text)}
+#call.done{border-color:var(--good)}
+.gauges{flex:.8;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1vw}
+.gauge{background:var(--panel);border:1px solid var(--line);border-left:8px solid var(--line);border-radius:12px;
+  padding:.6vh 1.2vw;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.gauge .k{color:var(--text2);font-size:.9em}
+.gauge .v{font-size:clamp(30px,6vw,100px);font-weight:700;line-height:1.05}
+.gauge .v small{font-size:.32em;font-weight:500;color:var(--text2);margin-left:.4em}
+.gauge .s{color:var(--text2);font-size:.85em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gauge.warn{border-left-color:var(--warn)} .gauge.crit{border-left-color:var(--crit)} .gauge.good{border-left-color:var(--good)}
+.bottom{flex:none;display:flex;gap:1vw;align-items:stretch;flex-wrap:wrap}
+button{font:inherit;color:var(--text);background:var(--panel2);border:2px solid var(--line);border-radius:12px;
+  padding:.7em 1em;cursor:pointer;min-height:3.2em;text-align:left;touch-action:manipulation}
+button.plan{flex:1;min-width:9em}
+button.plan .n{font-weight:700}
+button.plan .d{display:block;color:var(--text2);font-size:.85em}
+button.plan.rec{border-color:var(--text2)}
+button.plan.locked{border-color:var(--text);background:var(--text);color:var(--bg)}
+button.plan.locked .d{color:#3a414d}
+button.side{flex:none;text-align:center}
+button.side.on{border-color:var(--good)}
+#said{flex:none;color:var(--text2);font-size:.85em;min-height:1.3em}
+#msg{display:none;background:var(--warn);color:#3a2800;padding:.1em .8em;border-radius:8px;font-weight:650}
+#msg.bad{background:var(--crit);color:#fff}
+</style>
+</head>
+<body>
+<div class="top">
+  <span><span class="lbl" id="h-lap-lbl">Lap</span><b id="h-lap">–</b></span>
+  <span><span class="lbl">Time left</span><b id="h-time">–</b></span>
+  <span><span class="lbl">Position</span><b id="h-pos">–</b></span>
+  <span class="chip" id="h-flag">–</span>
+  <span id="msg"></span>
+  <a href="/">Full screen</a>
+</div>
+
+<div id="call">
+  <div class="plan" id="c-plan">–</div>
+  <div id="c-head">–</div>
+  <div id="c-take"></div>
+  <div id="c-sub"></div>
+  <div id="c-warn"></div>
+</div>
+
+<div class="gauges">
+  <div class="gauge" id="g-fuel"><span class="k">Fuel</span><span class="v" id="g-fuel-v">–</span><span class="s" id="g-fuel-s"></span></div>
+  <div class="gauge" id="g-energy"><span class="k">Virtual energy</span><span class="v" id="g-energy-v">–</span><span class="s" id="g-energy-s"></span></div>
+  <div class="gauge" id="g-tyres"><span class="k">Tyres</span><span class="v" id="g-tyres-v">–</span><span class="s" id="g-tyres-s"></span></div>
+</div>
+
+<div class="bottom" id="buttons"></div>
+<div id="said"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const num = (v, d = 1) => v == null ? '–' : Number(v).toFixed(d);
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const WHEEL = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear right' };
+const failedText = list => list.map(w => WHEEL[w] || w).join(' and ') + (list.length === 1 ? ' tyre has failed' : ' tyres have failed');
+function clock(s) {
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0');
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function takeText(t) {
+  if (!t) return '';
+  const bits = [];
+  if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
+  const litres = num(t.add_l, 0);                // as the voice says it: "No fuel" when it rounds to nothing
+  bits.push(Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
+  if (t.new_tyres != null) bits.push(t.new_tyres ? 'NEW TYRES' : 'Keep tyres');
+  return bits.join('  ·  ');
+}
+
+function drawTop(s) {
+  const ses = s.session, p = s.player;
+  $('h-lap-lbl').textContent = !p.finished ? 'Lap' : p.stopped_early ? 'Stopped' : 'Finished';
+  $('h-lap').textContent = p.finished ? plural(p.laps_done, 'lap') : p.lap;
+  $('h-time').textContent = clock(ses.time_left_s);
+  $('h-pos').textContent = 'P' + p.class_place + ' ' + p.cls;
+  const ys = ses.yellow_sectors || [], lit = ys.map((y, i) => y ? i + 1 : 0).filter(Boolean), flag = $('h-flag');
+  if (ses.finished) { flag.className = 'chip'; flag.textContent = 'Finished'; }
+  else if (ses.flag === 'yellow' && lit.length === 3) { flag.className = 'chip warn'; flag.textContent = 'Full course yellow'; }
+  else if (lit.length) { flag.className = 'chip warn'; flag.textContent = 'Yellow: sector ' + lit.join(', '); }
+  else { flag.className = 'chip good'; flag.textContent = 'Green'; }
+}
+
+function drawCall(s) {
+  const n = s.next_stop || {}, box = $('call'), p = s.player;
+  const failed = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.failed || [] : [];
+  // The plan only works on less fuel a lap: still so once the driver is on the target.
+  const saving = !!(n.save && n.save.fuel_target != null);
+  let cls = '', head = '–', sub = '', take = takeText(n.take);
+  if (p.finished) {                              // the car's own race is over: nothing below is live
+    cls = 'done'; head = 'Finished'; take = plural(p.laps_done, 'lap');
+    sub = 'Fuel, energy and tyres are shown as the car crossed the line.';
+    if (p.stopped_early) { head = 'Stopped'; sub = 'Fuel, energy and tyres are shown as the car stopped.'; }
+  }
+  else if (s.session.finished) { head = 'Chequered flag'; sub = 'Finish this lap.'; take = ''; }
+  else if (failed.length) {                      // before any plan, and before there is one: the voice says the same
+    cls = 'now'; head = 'BOX THIS LAP'; sub = 'The ' + failedText(failed) + '.'; take = '';
+  }
+  // In the pit lane with no stop planned (nothing to plan from yet, or a stop the plan did not ask for).
+  else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; }
+  else if (n.phase === 'box' && n.laps_until == null) { cls = 'now'; head = 'BOX NOW'; }   // locked or not
+  else if (!n.source) { head = 'No plan yet'; sub = p.advice || 'One clean lap is needed to measure fuel use.'; take = ''; }
+  else if (n.phase === 'pit') { cls = 'pit'; head = 'In the pits'; }
+  else if (n.phase === 'done' && n.tyre_risk) {  // fuel is fine, tyres are not: never "No stop needed"
+    const swap = (s.plans || []).find(x => x.key === 'tyres' && x.stops.length);
+    cls = 'soon'; head = 'Tyre warning'; take = '';
+    sub = 'The fuel lasts to the finish, but the tyres go past the wear limit before the end. ' +
+      (swap ? 'Plan ' + swap.id + ' stops for new tyres at the end of lap ' + swap.stops[0].lap + '.'
+            : 'No stop for new tyres is on offer: look after them.');
+  }
+  else if (n.phase === 'done' && saving) {       // no stop, but only if the driver uses less: say so, and how much
+    cls = 'soon'; head = 'Save fuel'; take = '';
+    sub = 'No stop if you use ' + num(n.save.fuel_target, 2) + ' L a lap or less' +
+      (n.save.still_to_find_pct > 0.2 ? ': ' + num(n.save.still_to_find_pct, 0) + '% less than now.' : '.');
+  }
+  else if (n.phase === 'done') { cls = 'done'; head = 'No stop needed'; sub = 'Run to the finish on what you have.'; take = ''; }
+  else if (n.laps_until <= 0) { cls = 'box'; head = 'BOX THIS LAP'; sub = 'Pit at the end of lap ' + n.lap; }
+  else {
+    cls = n.laps_until <= 3 ? 'soon' : '';
+    head = n.laps_until === 1 ? 'Box next lap' : 'Box in ' + n.laps_until + ' laps';
+    sub = 'End of lap ' + n.lap + (n.take ? ' · stop about ' + n.take.est_stop_s + ' s' : '');
+  }
+  // Not with "BOX NOW" (no stop lap, laps_until null): nothing comes "then" when the car cannot do another lap.
+  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length) {
+    const then = (n.then || []).length ? 'then lap ' + n.then.join(', ') : 'then to the finish';
+    sub += (sub ? ' · ' : '') + then + (n.tyre_risk ? ' · tyres go past the wear limit' : '') +
+      (saving ? ' · save fuel: ' + num(n.save.fuel_target, 2) + ' L a lap or less' : '');
+  }
+  box.className = cls;
+  $('c-plan').textContent = !n.source ? '' : n.source === 'locked' ? 'Locked plan: ' + n.plan_name
+    : 'Recommended: plan ' + n.plan_id + ', ' + n.plan_name + ' (not locked)';
+  $('c-head').textContent = head;
+  $('c-take').textContent = take;
+  $('c-sub').textContent = sub;
+  $('c-warn').style.display = n.warning ? 'inline-block' : 'none';
+  $('c-warn').textContent = n.warning || '';
+}
+
+function gauge(id, value, unit, sub, level) {
+  $(id).className = 'gauge ' + (level || '');
+  const v = $(id + '-v');
+  v.replaceChildren(document.createTextNode(value), el('small', '', unit));
+  $(id + '-s').textContent = sub;
+}
+const level = laps => laps == null ? '' : laps < 2 ? 'crit' : laps < 4 ? 'warn' : 'good';
+
+function drawGauges(s) {
+  const p = s.player, t = s.tyres, when = p.finished ? (p.stopped_early ? 'When it stopped: ' : 'At the finish: ') : '';
+  const early = p.burn_provisional && !p.finished ? ' (early estimate)' : '';   // no whole lap measured yet
+  gauge('g-fuel', num(p.laps_left_fuel, 1), 'laps', when + num(p.fuel_l, 1) + ' L in the tank · ' +
+    (p.fuel_per_lap == null ? 'measuring' : num(p.fuel_per_lap, 2) + ' L a lap' + early), p.finished ? '' : level(p.laps_left_fuel));
+  if (p.energy_pct == null) gauge('g-energy', '–', '', 'This car has no virtual energy', '');
+  else gauge('g-energy', num(p.laps_left_energy, 1), 'laps', when + num(p.energy_pct, 0) + '% left · ' +
+    (p.energy_per_lap == null ? 'measuring' : num(p.energy_per_lap, 2) + '% a lap' + early), p.finished ? '' : level(p.laps_left_energy));
+  if (!t) return gauge('g-tyres', '–', '', 'No tyre data', '');
+  const worst = Math.min(...t.tread_pct);
+  if (p.finished) return gauge('g-tyres', num(worst, 0), '% worst', (p.stopped_early ? 'When it stopped, after ' : 'At the finish, after ') + plural(t.set_laps, 'lap') + ' on this set', '');
+  if ((t.failed || []).length)
+    return gauge('g-tyres', num(worst, 0), '% worst', failedText(t.failed) + ': pit now', 'crit');
+  const sets = t.new_tyres_left != null ? plural(t.new_tyres_left, 'new tyre') + ' left'
+    : t.sets_left != null ? plural(t.sets_left, 'set') + ' left' : '';
+  gauge('g-tyres', num(worst, 0), '% worst', (t.laps_left == null ? 'wear rate: measuring'
+    : (WHEEL[t.worst_wheel] || t.worst_wheel) + ' at the limit in ' + num(t.laps_left, 0) + ' laps') + (sets ? ' · ' + sets : ''),
+    t.laps_left == null ? '' : level(t.laps_left));
+}
+
+let buttonsKey = '';
+function drawButtons(s) {
+  const locked = s.guide ? s.guide.key : null, rec = (s.call || {}).recommended, v = s.voice || {};
+  const key = JSON.stringify([s.plans.map(p => [p.id, p.key, p.name, p.stops[0] && p.stops[0].lap, p.stop_count, p.vs_best_s]), locked, rec, v.on, v.available]);
+  if (key !== buttonsKey) {                     // only rebuild when something changed, so taps always land
+    buttonsKey = key;
+    const out = s.plans.map(p => {
+      const isLocked = locked === p.key, b = el('button', 'plan' + (isLocked ? ' locked' : rec === p.id ? ' rec' : ''));
+      b.append(el('span', 'n', (isLocked ? 'Locked: ' : 'Lock ') + p.id + ' · ' + p.name));
+      b.append(el('span', 'd', (p.stops[0] ? 'pit lap ' + p.stops[0].lap + ' · ' + plural(p.stop_count, 'stop') : 'no stop') +
+        (p.vs_best_s ? ' · +' + num(p.vs_best_s, 0) + ' s' : ' · quickest') + (isLocked ? ' · tap to unlock' : '')));
+      b.onclick = () => post('/api/select', { id: isLocked ? null : p.id });
+      return b;
+    });
+    const voice = el('button', 'side' + (v.on ? ' on' : ''), !v.available ? 'Voice: not available' : v.on ? 'Voice: on' : 'Voice: off');
+    voice.onclick = () => post('/api/voice', { on: !v.on });
+    const test = el('button', 'side', 'Test voice');
+    test.onclick = () => post('/api/voice', { test: true });
+    $('buttons').replaceChildren(...out, voice, test);
+  }
+  $('said').textContent = v.last ? 'Last call: ' + v.last : v.on ? 'Pit calls are spoken through the speakers of the PC running the app.' : '';
+}
+
+function post(url, body) {
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(tick);
+}
+
+let busy = false, fails = 0;
+async function tick() {
+  if (busy) return; busy = true;
+  const msg = $('msg');
+  try {
+    const s = await (await fetch('/api/state')).json();
+    if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); }
+    // An error in the app: what is on screen is the last good state, and it is not moving.
+    msg.className = s.error ? 'bad' : ''; msg.textContent = s.error ? 'Data stopped: ' + s.error : s.waiting || '';
+    msg.style.display = s.error || s.waiting ? 'inline-block' : 'none';
+    fails = 0;
+  } catch (e) {
+    if (++fails > 8) { msg.className = 'bad'; msg.textContent = 'No data from the app'; msg.style.display = 'inline-block'; }
+  }
+  busy = false;
+}
+setInterval(tick, 250); tick();
+</script>
+</body>
+</html>

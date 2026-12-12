@@ -1,0 +1,164 @@
+"""The screens are plain HTML with a little script and no test runner of their own. These
+checks only make sure the words for each state are there and tried in the right order, and
+that every piece of the state the script reads is something the Engineer sends."""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from race_engineer import server
+from race_engineer.engineer import Engineer
+from race_engineer.simulator import Simulator
+
+WEB = Path(__file__).resolve().parents[1] / "race_engineer" / "web"
+
+
+class PageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        sim, eng = Simulator(race_minutes=10, seed=1), Engineer(log_dir=None)
+        for _ in range(400):
+            sim.step(0.5)
+            cls.state = eng.update(sim.snapshot())
+
+    def test_pit_page_tries_the_tyre_warning_before_no_stop_needed(self):
+        warn = self.pit.index("n.phase === 'done' && n.tyre_risk")
+        self.assertLess(warn, self.pit.index("'No stop needed'"))
+        self.assertIn("'Tyre warning'", self.pit[warn:warn + 400])
+        self.assertEqual(self.pit.count("No stop needed"), 2)        # the comment and the one honest use
+
+    def test_pit_page_has_the_finish_states_ahead_of_everything_live(self):
+        done, flag, live = (self.pit.index(s) for s in ("head = 'Finished'", "head = 'Chequered flag'", "!n.source"))
+        self.assertLess(done, flag)
+        self.assertLess(flag, live)
+        self.assertIn("plural(p.laps_done, 'lap')", self.pit)
+
+    def test_main_page_shows_the_finish(self):
+        for words in ("finished: ['', 'Finished']", "laps were left in the car at the finish", "As the car ${"):
+            self.assertIn(words, self.main)
+
+    def test_every_player_field_the_pages_read_is_sent(self):
+        sent = set(self.state["player"])
+        for page in (self.pit, self.main):
+            for key in set(re.findall(r"\bp\.([a-z_0-9]+)\b", page)) & {
+                    "finished", "laps_done", "race_laps", "burn_laps", "avg_lap_from", "avg_lap_s", "lap",
+                    "laps_to_finish", "fuel_per_lap", "laps_left", "status", "advice"}:
+                self.assertIn(key, sent)
+        for key in ("finished", "laps_done", "burn_laps", "avg_lap_from"):
+            self.assertIn("p." + key, self.main + self.pit)
+
+    def test_main_page_shows_a_dash_for_a_gap_that_is_not_known(self):
+        # In the timing table and in the line about the cars ahead and behind: never "+0.0" or "– s".
+        self.assertIn("c.gap_s == null ? '–' : '+' + num(c.gap_s)", self.main)
+        self.assertIn("r[k].gap_s == null ? '–' : num(r[k].gap_s) + ' s'", self.main)
+        self.assertEqual(self.main.count("num(c.gap_s)"), 1)
+        self.assertEqual(self.main.count("num(r[k].gap_s)"), 1)
+
+    def test_main_page_only_shows_a_closing_rate_that_was_sent(self):
+        self.assertIn("r[k].closing_s_per_lap == null ? ''", self.main)
+        rival = next(r for r in self.state["rivals"].values() if r)
+        for key in set(re.findall(r"\br\[k\]\.([a-z_0-9]+)\b", self.main)):
+            self.assertIn(key, rival)
+        row = self.state["cars"][0]
+        for key in set(re.findall(r"\bc\.([a-z_0-9]+)\b", self.main)) & {
+                "gap_s", "gap_laps", "place", "in_pit", "last_lap_s", "sectors", "sector_flags", "pit_stops",
+                "number", "driver", "cls", "id", "x", "y", "speed_kph"}:
+            self.assertIn(key, row)
+
+    def test_main_page_takes_the_pit_lane_word_from_the_state(self):
+        self.assertEqual(self.state["pit_times"]["pit_lane_loss_source"], "assumed")
+        self.assertIn("pt.pit_lane_loss_source === 'game' ? 'from the game' : 'assumed'", self.main)
+
+
+class PitPageOrderTests(unittest.TestCase):
+    """What the big call on the driving screen tries first. Each of these once told the driver to
+    carry on ("No stop needed", "No plan yet") when the car needed something else."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        start = cls.pit.index("function drawCall")
+        cls.call = cls.pit[start:cls.pit.index("\nfunction ", start + 10)]
+
+    def test_a_failed_tyre_is_called_before_any_plan_and_before_there_is_one(self):
+        failed = self.call.index("else if (failed.length)")
+        self.assertLess(self.call.index("head = 'Chequered flag'"), failed)      # nothing live once the flag is out
+        self.assertLess(failed, self.call.index("!n.source"))                    # before "No plan yet"
+        self.assertLess(failed, self.call.index("head = 'No stop needed'"))
+        self.assertIn("head = 'BOX THIS LAP'", self.call[failed:failed + 220])   # the owner's "box" wording
+        self.assertIn("!p.in_pit && s.tyres ? s.tyres.failed", self.call)        # not while already in the pits
+        self.assertIn("' tyre has failed' : ' tyres have failed'", self.pit)
+
+    def test_a_plan_that_needs_fuel_saved_is_not_shown_as_no_stop_needed(self):
+        save = self.call.index("n.phase === 'done' && saving")
+        self.assertLess(save, self.call.index("head = 'No stop needed'"))
+        self.assertIn("head = 'Save fuel'", self.call[save:save + 300])
+        self.assertIn("n.save.fuel_target", self.call[save:save + 400])
+        # Decided by the plan, not by what is still to find: once the driver is on the target the
+        # saving is still what makes it last (it once switched to "No stop needed" a quarter-lap in).
+        self.assertIn("const saving = !!(n.save && n.save.fuel_target != null)", self.call)
+        self.assertNotIn("still_to_find_pct > 0.2;", self.call)
+
+    def test_box_now_is_shown_whether_or_not_a_plan_is_locked(self):
+        box_now = self.call.index("n.phase === 'box' && n.laps_until == null")
+        self.assertLess(self.call.index("p.in_pit && (!n.source"), box_now)
+        self.assertLess(box_now, self.call.index("head = 'No plan yet'"))    # no source: it used to stop here
+        self.assertIn("head = 'BOX NOW'", self.call[box_now:box_now + 120])
+        self.assertEqual(self.call.count("head = 'BOX NOW'"), 1)
+
+    def test_box_now_has_no_then_to_the_finish(self):
+        # "BOX NOW" (the car cannot do another lap) has no stop lap, so nothing comes "then".
+        then = self.call.index("'then to the finish'")
+        self.assertIn("n.laps_until != null", self.call[self.call.rindex("if (", 0, then):then])
+        start = self.main.index("function drawGuide")
+        guide = self.main[start:self.main.index("\nfunction ", start + 10)]
+        then = guide.index("'Then to the finish'")
+        self.assertIn("g.phase === 'box' && g.laps_until == null", guide[guide.rindex("$('g-then')", 0, then):then])
+
+    def test_the_pit_screen_says_no_fuel_when_the_litres_round_to_nothing(self):
+        # As the voice does (pitcalls.take_words): never "Fuel +0 L".
+        start = self.pit.index("function takeText")
+        body = self.pit[start:self.pit.index("\n}", start)]
+        self.assertIn("'No fuel'", body)
+        self.assertIn("num(t.add_l, 0)", body)
+        main = (Path(server.WEB) / "index.html").read_text(encoding="utf-8")   # the main screen agrees
+        start = main.index("function takeText")
+        self.assertIn("'No fuel'", main[start:main.index("\n}", start)])
+
+    def test_both_pages_say_when_the_data_has_stopped(self):
+        self.assertIn("s.error ? 'Data stopped: ' + s.error", self.pit)
+        self.assertIn("s.error ? 'Data stopped: ' + s.error", self.main)
+
+    def test_standing_in_the_pits_is_not_no_plan_yet(self):
+        pits = self.call.index("p.in_pit && (!n.source || n.phase === 'done')")
+        self.assertLess(pits, self.call.index("head = 'No plan yet'"))
+        self.assertIn("head = 'In the pits'", self.call[pits:pits + 120])
+
+    def test_a_car_out_of_the_race_early_is_stopped_not_finished(self):
+        self.assertIn("if (p.stopped_early) { head = 'Stopped'", self.call)
+        for page in (self.pit, self.main):
+            self.assertIn("stopped_early ? 'Stopped' : 'Finished'", page)
+        self.assertIn("laps were left in the car when it stopped", self.main)
+        self.assertIn("p.stopped_early ? 'When it stopped, after ' : 'At the finish, after '", self.pit)
+
+    def test_the_first_fuel_figure_is_marked_as_an_early_estimate(self):
+        self.assertIn("p.burn_provisional && !p.finished ? ' (early estimate)' : ''", self.pit)
+
+    def test_the_state_carries_what_these_words_read(self):
+        sim, eng = Simulator(race_minutes=10, seed=1), Engineer(log_dir=None)
+        for _ in range(300):
+            sim.step(0.5)
+            state = eng.update(sim.snapshot())
+        self.assertIn("stopped_early", state["player"])
+        self.assertIn("burn_provisional", state["player"])
+        self.assertIn("save", state["next_stop"])
+        self.assertIn("failed", state["tyres"])
+
+
+if __name__ == "__main__":
+    unittest.main()

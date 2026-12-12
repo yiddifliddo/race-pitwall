@@ -1,0 +1,427 @@
+# Architecture
+
+How the race engineer is put together: where the data comes from, what works it
+out, and how it reaches the screens and the speakers.
+
+It is one Python process using the standard library only. It reads telemetry
+from a source (the live game or the built-in simulator), turns each reading into
+one "state" for the screens, and serves that state and three web pages over HTTP.
+
+See also:
+
+- [API.md](API.md): every HTTP endpoint and the `/api/state` JSON.
+- [DEVELOPMENT.md](DEVELOPMENT.md): running from source, the project layout, tests, adding a game.
+- [STRATEGY.md](STRATEGY.md): the rules behind the rates, race length, plans and calls.
+- [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md): how the Le Mans Ultimate reader works and what has been checked live.
+- [../README.md](../README.md): setting up and using the app.
+
+## The big picture
+
+```mermaid
+flowchart LR
+    subgraph sources["Telemetry source (one of)"]
+        LMU["LmuSource<br/>shared memory LMU_Data<br/>+ web API thread (GET only)"]
+        SIM["Simulator<br/>made-up race"]
+    end
+
+    LMU -- "poll()" --> SNAP["model.Snapshot"]
+    SIM -- "poll()" --> SNAP
+    SNAP --> ENG["Engineer.update()"]
+    ENG --> STATE["state dict"]
+    ENG -- "summary + plans" --> STRAT["Strategist<br/>(optional Claude link)"]
+    STRAT -- "call" --> ENG
+    ENG -- "orders" --> SIM
+    ENG -- "one line per lap" --> LOGS[("logs/(track)/*.jsonl")]
+
+    STATE --> CALLS["PitCalls.update()"]
+    CALLS -- "words" --> SPEAK["Speaker<br/>PowerShell helper process"]
+
+    STATE --> APP["App<br/>(pre-encoded JSON)"]
+    APP --> HTTP["HTTP server :8765"]
+    LOGS --> HIST["history.py"]
+    HIST --> HTTP
+    NET["netinfo.py<br/>LAN addresses"] --> HTTP
+
+    HTTP --> MAIN["/ full screen"]
+    HTTP --> PIT["/pit driving screen"]
+    HTTP --> REV["/review past laps"]
+    PIT -- "POST /api/select, /api/voice" --> HTTP
+    MAIN -- "POST /api/select" --> HTTP
+```
+
+In words:
+
+1. A **source** produces a `Snapshot` on every `poll()`: the session, every car,
+   and the player's fuel, energy and tyres.
+2. The **Engineer** turns snapshots into everything the screens show: burn rates,
+   tyre wear, race length, gaps, rivals, incidents, Plan A/B/C, the locked-plan
+   countdown and the next stop.
+3. **PitCalls** decides which pit calls are worth saying out loud, and the
+   **Speaker** says them through Windows speech.
+4. **App** keeps the latest state as ready-made JSON; the **HTTP server** hands
+   it to the pages, which ask for it four times a second.
+5. Each completed lap is written to a **lap log**; **history.py** reads the logs
+   back for the review page and for a starting lap time at a known track.
+
+## One update, step by step
+
+`App.run_forever` (in `server.py`) runs this about ten times a second
+(`hz=10.0`):
+
+1. `snap = source.poll()`.
+2. If the source's `session_id` has changed, start a new Engineer and a new
+   PitCalls (see [Session changes](#session-changes)).
+3. If the source's `outline_rev` has changed, rebuild the `/api/track` answer
+   from `source.track_outline()` (and `source.track_extra()` if there is one).
+4. `state = engineer.update(snap)`.
+5. If the source has a `follow()` method (only the simulator does), give it the
+   Engineer's `orders`, so the simulated driver obeys the locked plan.
+6. Add `session.track_rev` and `server_time` to the state.
+7. `PitCalls.update(state)` returns the lines to speak; each goes to `Speaker.say()`.
+   Then add the speaker's status to the state as `voice`.
+8. Under the app lock, store the state, the summary and the lap log as encoded
+   JSON bytes. For the live state, HTTP threads only ever copy those bytes.
+9. In the simulator only: 20 seconds (wall clock) after the race finishes, start
+   a fresh simulated race.
+
+## Modules
+
+| Module | Owns | Main names |
+|---|---|---|
+| `run.py` | Command line, packaged-build defaults, choosing the source | `main()`, `run_packaged()` |
+| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady` |
+| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline` |
+| `simulator.py` | A made-up multiclass race | `Simulator` |
+| `track.py` | The simulator's made-up circuit | `Track` |
+| `engineer.py` | Turning snapshots into the state | `Engineer` |
+| `fuel.py` | Per-lap usage and the fuel-to-finish sums | `UsageTracker`, `plan()` |
+| `tyres.py` | Tyre wear, laps left on the set, sets used | `TyreTracker` |
+| `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
+| `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
+| `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
+| `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()` |
+| `pitcalls.py` | The next stop, spoken calls, Windows speech | `next_stop()`, `PitCalls`, `Speaker` |
+| `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
+| `history.py` | Reading lap logs back | `overview()`, `session()`, `reference_lap()` |
+| `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
+| `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()` |
+| `web/*.html` | The three pages (plain HTML and script, no build step) | `index.html`, `pit.html`, `review.html` |
+
+### run.py
+
+Parses the options (`python run.py --help` lists them), picks the source, builds
+an `App` and calls `serve()`. It knows whether it is running from source or as
+the packaged `RaceEngineer.exe` (`sys.frozen`):
+
+| | From source | Packaged build |
+|---|---|---|
+| `--source` default | `sim` | `lmu` |
+| `--lan` default | off | on (`--no-lan` turns it off) |
+| `logs/` and `tracks/` | relative to the current folder | next to the exe |
+| On an error | normal traceback | the window waits for Enter, so a tester can read it |
+
+Spoken calls default to on with the live game and off in the simulator
+(`--voice on|off` overrides). `--tyre-sets 0` means unlimited.
+
+### model.py
+
+The contract between sources and the rest of the app: `Snapshot` (one reading of
+the session), `CarSnap` (one car in it) and `SourceNotReady` (raised by `poll()`
+while there is nothing to show; its message goes on screen). The full field list,
+with units, is in [DEVELOPMENT.md](DEVELOPMENT.md#the-snapshot-a-source-returns).
+
+### lmu_source.py
+
+`LmuSource` reads the game's shared memory (`LMU_Data`) read-only, using
+structures copied from the SDK headers the game ships. It never takes the game's
+lock: it copies a block again (a few tries at most) until two copies in a row
+agree. On top of the raw data it:
+
+- records the track map from where cars have been, and the sector boundaries
+  from where cars' sector numbers change, and saves both in `tracks/`;
+- reads a few extras from the game's local web API on port 6397 in a background
+  thread (GET only): new tyres left, the game's pit timing, the pit-menu stop time
+  and car numbers;
+- sets `session_id`, which changes when the track, the session number, the track
+  length or the player's car changes, or when the session clock goes back by more
+  than 5 s (a restart).
+
+`python -m race_engineer.lmu_source` prints the raw values next to what the app
+makes of them. The game-side detail is in [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md).
+
+### simulator.py and track.py
+
+`Simulator` runs a made-up race (7 Hypercars, 5 LMP2, 8 LMGT3 on a made-up
+5.4 km circuit) with fuel, virtual energy, tyre wear, pit stops and cars that
+stop on track. `poll()` advances it by wall-clock time times `speed`; tests call
+`step(dt)` and `snapshot()` instead, so a seeded race is the same every time.
+`follow(orders)` makes the simulated player pit when the locked plan says, take
+what it says and save fuel to its target. `Track` is the made-up circuit: outline,
+speed profile and the three slowest corners where incidents cluster.
+
+One difference from the live reader: the simulator sets `flag` to `"yellow"`
+whenever any car is stopped (a local yellow). The Engineer only treats it as a
+full-course yellow when all three sectors are yellow at once.
+
+### engineer.py
+
+`Engineer` holds everything for one session and builds the state in `update()`.
+Its parts:
+
+- **The representative-lap rule** (`_mark_lap`): a lap sets no lap time, burn
+  rate, wear rate or lap shape if it is the first lap the app sees, the opening
+  lap of a session, a lap with any time in the pits, or a lap with any of it
+  under a full-course yellow. This is the fix for the first real race, where the
+  formation lap and a crash on lap 1 skewed every rate.
+- **Fuel and energy** (`fuel.UsageTracker` twice) and **tyres** (`TyreTracker`).
+- **The reference lap** the rest of the race is planned on: the middle of the
+  player's last five representative laps; else a lap time from saved logs for
+  this track and class; else the class's best lap so far if it beats the
+  player's own; else the player's own. The state says which (`avg_lap_from`).
+- **Race length** (`RaceLength`), fed with the player and the leader as
+  `Runner`s timed with the lap profile.
+- **Gaps and rivals**: a gap in seconds is how long the car behind needs to reach
+  where the car ahead is now, at its own pace and through the lap profile. An
+  unknown gap is `None`, never 0.0. The class cars ahead and behind are worked
+  out on every update; the closing rate needs two crossings of the line against
+  the same car.
+- **The finish freeze**: once the player's own race is over, fuel, energy, tyres
+  and lap count stay as they were at the line; plans, guide and calls stop.
+- **Bad readings**: a lap position that is not a number (NaN or infinite)
+  becomes that car's last good one, else 0.0, before anything uses it. A lap
+  count that goes down within a session is held at the count already seen. A
+  reading with no player car raises `SourceNotReady("Waiting for your car's
+  data")` before the first good state, and after that returns the last good
+  state with `waiting` set.
+- **The headline** (`call.headline`): after the plans, in the pit screen's
+  order, so the main page and the pit screen say the same thing (finished, the
+  flag, in the pits, a failed tyre, then "BOX NOW").
+- **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
+  `plans.follow_plan`; produces the countdown and the `orders`.
+- **Lap logging**: one JSON line per completed lap in `logs/<track-slug>/`.
+- `summary(state)`: the compact race picture sent to Claude.
+
+### fuel.py
+
+`UsageTracker` measures per-lap use of one resource (litres, energy %, or tread %
+for one wheel). A lap is a sample only if it was followed from near the line to
+near the end with no pit time or refill; the rate is the median of the last five
+samples. Before the first whole lap, fuel and energy give a provisional figure
+from the lap in progress (`burn_provisional` in the state). `plan()` turns fuel,
+energy, rates and the laps still to run into laps left, margin, status and
+advice text.
+
+### tyres.py
+
+`TyreTracker` keeps four `UsageTracker`s with no provisional figure. A wheel has
+a wear rate only after two sample laps (the lower of the two; the median from
+three). It counts tyre changes itself (tread jumping up by more than 5 points) and
+uses the game's own new-tyre count when the source gives one. A tread under 2% is
+reported as failed at once. The wear limit is 25%.
+
+### lapprofile.py
+
+`LapProfile` learns what share of the lap time has been used at each point round
+the lap, from the player's own representative laps. Until it has one it uses the
+sector split, and before that distance as time. Laps with the car standing still,
+or well off the pace, teach it nothing. Used for time to the line and for gaps.
+
+### racelength.py
+
+`RaceLength` answers "how many laps will the player's race be?" by the game's
+rule: a timed race ends when the leader first crosses the line after the clock
+runs out, and everyone else finishes at their next crossing. Near a lap boundary
+it goes up at once and comes down only when the extra lap is clearly ruled out
+and has stayed so for 5 seconds, so the number does not flick between two
+answers. Once the leader has the flag the count is a fact and is held.
+
+### plans.py
+
+`build_plans()` walks the rest of the race for up to three plans and returns them
+labelled A, B, C, each with its stops (lap, fuel to add, energy target, new tyres
+or not, estimated time lost) and a rough time cost used only to rank them.
+Plan A is always "Run long" (or "Run to the finish" when no stop is needed). The
+others, when they differ from A, are "Pit now" and one of "Stop for tyres", "Save
+to cut a stop" or "Fresh tyres early". When no stop is needed, only "Stop for
+tyres" can be added. A stop is placed so the car reaches it with 0.15 of a lap of
+fuel and energy still in hand (`RESERVE_LAPS`); if Run long cannot do that,
+there are no plans and `next_stop` says "Box now". Pit timing comes from `Assumptions` (32 s pit-lane loss,
+8 s hose time, 2.2 L/s, 2.5 %/s energy, 18 s for four tyres), replaced by the
+game's own figures when the source provides them. Le Mans Ultimate gives no
+pit-lane figure, so the 32 s stays an assumption. `follow_plan()` re-works one
+committed plan from live numbers.
+
+### strategist.py
+
+Chooses which plan to recommend.
+
+- **Without the Claude link (the normal case):** `pick()` takes the cheapest plan
+  on estimate, treats plans within 10 s as a tie and gives the tie to the plan
+  that stops latest. "Pit now" is left out while waiting a lap would cost less
+  than 10 s, and a plan that runs a set of tyres down to 5% tread is not
+  recommended while another is on offer. The screen labels this "Calculated".
+- **With the Claude link:** if the `anthropic` package is installed and finds API
+  credentials, `Strategist` sends the race summary and the plans to Claude on a
+  background thread (only with at least two plans to choose from, at most one
+  request at a time, at least 20 s apart, and only when the plans changed or
+  something happened: a lap completed, a flag change, a pit stop in the player's
+  class). Claude may only choose between the
+  calculated plans and explain why; it never changes the numbers. Its answer is
+  shown only while the plans' stop laps are unchanged, else the calculated pick
+  is shown.
+
+**Nobody needs a Claude API key to use the app.** Every number, plan,
+countdown, pit call and recommendation works without it. The packaged build does
+not include the link; its status then reads "Claude link not included in this
+build (calculated plans only)". `--no-claude` switches the link off.
+
+### pitcalls.py
+
+- `next_stop(state)`: one answer to "when is the next stop and what does the car
+  take": the locked plan's if one is locked, else the recommended plan's. With
+  nothing locked and no plans because the car cannot reach the pits again, it
+  is "Box now" with the reason.
+- `PitCalls`: turns the state into calls, each said once, and only after it has
+  stayed true for 2.5 s of session time (so a flickering plan says nothing). The
+  calls use "box" wording: "Box in 3 laps.", "Box next lap.", "Box this lap." with
+  what to take, "Box, box. Box this lap." three-quarters of the way round the
+  in-lap, "Box now." when the car cannot do another lap (with a plan locked or
+  not), plus a failed-tyre
+  call and a tyre-wear warning. Nothing is said in the pits or after the finish.
+- `Speaker`: speaks through Windows' own voice in one hidden PowerShell helper
+  process, fed one line per call so the loop never waits. Only plain characters
+  reach the helper. It remembers the last line even when switched off.
+
+### incidents.py
+
+`IncidentDetector` logs a car that stays below 25 km/h (about 16 mph) for 3 s,
+not in the pits, as an incident at the place it first slowed, and closes it when
+the car is back above 60 km/h (about 37 mph) or goes into the pits. The code
+works in km/h because the sources do. The player's own car is never an incident.
+Nothing is logged in the first 20 s of a session, after the flag, while the
+source says there is no racing, or while more than half the cars on track (and
+at least three) are below 60 km/h at once (a start, a safety car).
+`hot_spots()` groups incidents into 5% stretches of the lap.
+
+### history.py
+
+Reads the lap logs for the review page (`overview()`, `session()`), and
+`reference_lap()` gives a starting lap time for a track and class: the average
+clean lap of the newest earlier session in that class with at least three clean
+laps. File and folder names are
+checked against strict patterns before anything is opened.
+
+### netinfo.py
+
+Finds the addresses another device could use (the default-route address first,
+found with a UDP connect that sends no packet; then the host's other IPv4
+addresses, private ones first; no loopback or 169.254.x) and writes the start-up
+lines, for example:
+
+```text
+Race engineer is running.
+  On this PC:       http://localhost:8765
+  From another PC:  http://192.168.1.50:8765
+  Pit screen there: http://192.168.1.50:8765/pit
+```
+
+The same addresses are served at `/api/info` and shown on the main page.
+
+### server.py
+
+`App` owns the source, the Engineer, PitCalls, the Strategist and the Speaker,
+and runs the polling loop. `make_handler()` builds the request handler (the
+endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
+start-up lines and serves forever. On Windows the port is taken with
+`SO_EXCLUSIVEADDRUSE`, so a second copy on the same port fails with a plain
+message ("Cannot open port 8765 ... Is the race engineer already running?")
+instead of silently sharing the port.
+
+### web/
+
+Three static pages, each with its own small script and no build step:
+
+- `index.html` (`/`): map with cars and incidents, fuel and energy, tyres, plan
+  cards you tap to lock, the locked-plan banner, timing, incidents, and the
+  address for other PCs.
+- `pit.html` (`/pit`): one big instruction for driving, laps left on fuel, energy
+  and tyres, big lock buttons, and the voice switch and "Test voice" button.
+- `review.html` (`/review`): logged laps per track and session, with a tread chart.
+
+The main and pit pages poll `/api/state` every 250 ms and draw only when the
+answer has a `session` key. Speeds arrive in km/h and are shown in mph.
+
+## Threads and processes
+
+| Thread or process | Started by | What it does |
+|---|---|---|
+| Main thread | `serve()` | Runs the HTTP server (`ThreadingHTTPServer`). |
+| One thread per HTTP request | the server (daemon threads) | Copies the pre-encoded JSON under `App.lock`, reads history files, or takes a POST. |
+| Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
+| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate every time, car numbers and new tyres every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
+| Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
+| Speech helper | `Speaker.say()`, the first time something is spoken (voice on, or the voice test) | A hidden `powershell.exe` process using System.Speech; reads one line per call from its stdin. |
+
+After start-up (the first `poll()` runs on the main thread inside `App`'s
+constructor), only the polling thread touches the source and the Engineer's
+working data. Other
+threads talk to it through small hand-offs: a plan tap sets a pending choice that
+the next update picks up (`Engineer.select_plan`), the voice switch sets
+`Speaker.on`, and the published state is immutable bytes.
+
+## Session changes
+
+A new `Engineer` (fresh fuel, tyre, lap, race-length and incident records) and a
+new `PitCalls` are made:
+
+- at start-up;
+- whenever the source's `session_id` differs from the one seen when the current
+  Engineer was made. `LmuSource` changes it for a new track, session type, car or
+  a restart. A source without `session_id` never triggers this;
+- in the simulator, 20 s after a race finishes, when a whole new simulated race
+  (new source too) is started.
+
+The Strategist and the Speaker live for the whole run. At a session change the
+Speaker's last line ("Last call:" on the pit screen) is cleared, and its on/off
+setting is kept. After a session change the track answer is rebuilt on the next
+update.
+
+## Errors in the loop
+
+- `SourceNotReady` from `poll()`, or from `Engineer.update()` when a reading has
+  no player car and there is no good state yet: the published state becomes
+  just `{"waiting": "<message>", "server_time": ...}`. The pages keep the last
+  picture they drew and show the message.
+- Any other exception (`App._show_error`): the error is kept as `App.error`
+  (visible at `/api/health`), the **last good state stays published** with an
+  `error` key added (`{"error": ...}` alone if nothing was published yet), and
+  the loop carries on at the next tick. Both pages then show "Data stopped: "
+  and the error over the last picture, and `server_time` stops moving. The
+  traceback is printed to the console once for each different error, so the
+  window is not flooded. The error clears on the next good update.
+- The first `poll()`, inside `App`'s constructor, is handled the same way: an
+  error there is shown and the app still starts its web server and keeps
+  trying.
+- Problems reaching the game's web API are swallowed in its own thread; the app
+  carries on with shared memory alone and assumed pit timing.
+- Claude errors set the strategist status text and the calculated pick is shown.
+
+## Design rules
+
+- **Standard library only.** The tablet needs a browser and nothing else; the
+  sim PC needs Python or the packaged build. The one optional extra, the
+  `anthropic` package for the Claude link, is imported inside a `try` and the app
+  works fully without it.
+- **Read-only on the game.** Shared memory is opened for reading only and the
+  game's lock is never taken; the web API is only ever sent GET requests. Nothing
+  is installed into the game.
+- **Everything testable with the simulator.** All the working-out lives behind
+  `Snapshot`, so the same code runs on simulated and real races, and the tests
+  drive it with the simulator, made-up cars, a stand-in for the game's memory, or
+  a replay of a real race. Tests never touch a running game, never bind the app's
+  port and never make a sound.
+- **Never a made-up number.** Unknown is `None` and shows as a dash or
+  "measuring", not 0.0. The numbers in the plans are arithmetic; Claude, when
+  linked, only chooses.
+- **Plain words for a driver.** Short sentences, "box" wording for pit calls,
+  speeds in mph.

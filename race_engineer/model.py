@@ -1,0 +1,53 @@
+"""Data a telemetry source must provide on every poll.
+
+Both the simulator and the Le Mans Ultimate reader produce these, so
+everything downstream (fuel maths, incident detection, the web page) is
+identical for simulated and real races.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+class SourceNotReady(Exception):
+    """Raised by a source's poll() when there is nothing to show yet (game not running,
+    no session loaded). The message is shown on the screen until data arrives."""
+
+
+@dataclass
+class CarSnap:
+    id: int
+    number: str
+    driver: str
+    cls: str                 # "Hypercar", "LMP2", "LMGT3"
+    place: int               # overall position, 1 = leader
+    laps: int                # completed laps
+    lap_frac: float          # 0..1 progress around the current lap
+    x: float                 # world position, metres
+    y: float
+    speed_kph: float
+    in_pit: bool
+    last_lap_s: float | None = None
+    best_lap_s: float | None = None
+    last_sectors: tuple[float, float, float] | None = None
+    pit_stops: int = 0
+    lap_start_s: float | None = None   # session time (as Snapshot.elapsed_s) at which the current lap began
+
+
+@dataclass
+class Snapshot:
+    elapsed_s: float
+    time_left_s: float
+    flag: str                          # "green", "yellow", "finish"
+    yellow_sectors: list[bool]
+    cars: list[CarSnap]
+    player_id: int
+    fuel_l: float
+    fuel_capacity_l: float
+    energy_pct: float | None           # virtual energy, None if the car has none
+    track_name: str
+    track_length_m: float
+    finished: bool = False
+    tyre_tread_pct: list[float] | None = None   # FL, FR, RL, RR; 100 = new
+    tyre_compound: str | None = None
+    extra: dict = field(default_factory=dict)

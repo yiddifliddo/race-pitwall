@@ -1,0 +1,433 @@
+"""The next-stop summary, the spoken pit calls and the pit page's server side."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import threading
+import unittest
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from race_engineer.engineer import Engineer
+from race_engineer.pitcalls import PitCalls, Speaker, next_stop, take_words
+from race_engineer.server import App, make_handler
+from race_engineer.simulator import Simulator
+
+STOP = {"lap": 10, "in_laps": 3.0, "add_l": 62.4, "energy_to_pct": 100, "new_tyres": True, "est_stop_s": 70}
+
+
+def make_state(lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, guide=None, tyres=None, finished=False):
+    plan = {"id": "A", "key": "long", "name": "Run long", "stop_count": 2, "tyre_risk": False,
+            "stops": [dict(STOP, lap=stop_lap), dict(STOP, lap=stop_lap + 20)] if stop_lap else []}
+    state = {
+        "session": {"elapsed_s": t, "finished": finished},
+        "player": {"id": 1, "lap": lap, "in_pit": in_pit},
+        "cars": [{"id": 1, "frac": frac}],
+        "plans": [plan], "call": {"recommended": "A"}, "guide": guide, "tyres": tyres,
+    }
+    state["next_stop"] = next_stop(state)
+    return state
+
+
+class NextStopTests(unittest.TestCase):
+    def test_follows_the_recommended_plan_when_nothing_is_locked(self):
+        n = make_state(lap=7)["next_stop"]
+        self.assertEqual((n["source"], n["plan_id"], n["phase"], n["lap"], n["laps_until"]),
+                         ("recommended", "A", "run", 10, 3))
+        self.assertEqual(n["then"], [30])
+        self.assertEqual(make_state(lap=10)["next_stop"]["phase"], "box")
+        self.assertEqual(make_state(lap=10, in_pit=True)["next_stop"]["phase"], "pit")
+        self.assertEqual(make_state(stop_lap=None)["next_stop"]["phase"], "done")
+
+    def test_a_locked_plan_wins(self):
+        guide = {"name": "Pit now", "phase": "box", "stop_lap": 7, "laps_until": 0, "take": STOP,
+                 "then": [27], "stop_count": 2, "tyre_risk": False, "warning": None}
+        n = make_state(lap=7, guide=guide)["next_stop"]
+        self.assertEqual((n["source"], n["plan_name"], n["lap"], n["laps_until"]), ("locked", "Pit now", 7, 0))
+
+    def test_no_plans_means_no_stop_to_show(self):
+        state = make_state()
+        state["plans"] = []
+        self.assertIsNone(next_stop(state)["source"])
+        self.assertEqual(next_stop(state)["phase"], "none")         # no burn rate yet: nothing to call
+
+    def test_box_now_when_nothing_is_locked_and_the_car_cannot_do_another_lap(self):
+        # With a burn rate and a race length there is always a plan unless the car cannot get
+        # round to the pits again. Locked, that was "Box now"; with nothing locked it was silence.
+        state = make_state(lap=14, frac=0.01)
+        state["plans"] = []
+        state["player"].update(fuel_per_lap=3.4, laps_to_finish=40.0, status="short", limiting="energy")
+        n = next_stop(state)
+        self.assertEqual((n["source"], n["phase"], n["laps_until"]), (None, "box", None))
+        self.assertEqual(n["warning"], "Not enough energy to complete another lap.")
+        state["next_stop"] = n
+        said = []
+        calls = PitCalls()
+        for i in range(11):
+            state["session"]["elapsed_s"] = 100.0 + i * 0.5
+            said += calls.update(state)
+        self.assertEqual(said, ["Box now. Not enough energy to complete another lap."])
+        for change in ({"in_pit": True}, {"finished": True}, {"fuel_per_lap": None}, {"status": "unknown"}):
+            other = make_state(lap=14)
+            other["plans"] = []
+            other["player"].update(fuel_per_lap=3.4, laps_to_finish=40.0, status="short", limiting="energy")
+            other["player"].update(change)
+            self.assertEqual(next_stop(other)["phase"], "none", change)
+        flagged = make_state(lap=14, finished=True)
+        flagged["plans"] = []
+        flagged["player"].update(fuel_per_lap=3.4, laps_to_finish=0.5, status="short", limiting="fuel")
+        self.assertEqual(next_stop(flagged)["phase"], "none")      # the last lap under the flag: finish it
+
+
+class SavingPlanTests(unittest.TestCase):
+    def test_a_plan_that_needs_fuel_saved_says_how_much(self):
+        # "Save to cut a stop" has no stop in it, but it is not "no stop needed": the driver
+        # has to use less every lap, and the page needs the figure to say so.
+        state = make_state(stop_lap=None)
+        self.assertIsNone(state["next_stop"]["save"])
+        state["plans"][0].update(save_pct=7.0)
+        state["player"]["fuel_per_lap"] = 2.9
+        n = next_stop(state)
+        self.assertEqual((n["phase"], n["save"]), ("done", {"fuel_target": 2.7, "still_to_find_pct": 7.0}))
+        guide = {"name": "Save to cut a stop", "phase": "done", "stop_lap": None, "laps_until": None, "take": None,
+                 "then": [], "stop_count": 0, "tyre_risk": False, "warning": None,
+                 "save": {"fuel_target": 2.7, "energy_target": None, "still_to_find_pct": 4.5}}
+        locked = make_state(stop_lap=None, guide=guide)["next_stop"]
+        self.assertEqual(locked["save"], {"fuel_target": 2.7, "still_to_find_pct": 4.5})
+
+
+class PitCallTests(unittest.TestCase):
+    def run_calls(self, calls, **kw):
+        """Feed the same situation for five seconds of session time; return everything said."""
+        said, start = [], kw.pop("t", 100.0)
+        for i in range(11):
+            said += calls.update(make_state(t=start + i * 0.5, **kw))
+        return said
+
+    def test_counts_down_to_the_stop_and_says_each_thing_once(self):
+        calls = PitCalls()
+        self.assertEqual(self.run_calls(calls, lap=5, t=0), [])                       # 5 laps to go: quiet
+        self.assertEqual(self.run_calls(calls, lap=7, t=100), ["Box in 3 laps."])
+        self.assertEqual(self.run_calls(calls, lap=7, t=110), [])                     # not repeated
+        self.assertEqual(self.run_calls(calls, lap=8, t=200), [])                     # 2 to go: quiet
+        self.assertEqual(self.run_calls(calls, lap=9, t=300), ["Box next lap."])
+        self.assertEqual(self.run_calls(calls, lap=10, frac=0.1, t=400),
+                         ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres."])
+        self.assertEqual(self.run_calls(calls, lap=10, frac=0.8, t=450), ["Box, box. Box this lap."])
+        self.assertEqual(self.run_calls(calls, lap=10, frac=0.99, in_pit=True, t=470), [])
+
+    def test_a_missed_stop_is_called_again_next_lap(self):
+        calls = PitCalls()
+        self.run_calls(calls, lap=10, frac=0.1, t=400)
+        said = self.run_calls(calls, lap=11, frac=0.1, stop_lap=11, t=520)
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("Box this lap."))
+
+    def test_the_countdown_starts_again_after_a_stop(self):
+        calls = PitCalls()
+        self.assertEqual(self.run_calls(calls, lap=7, t=100), ["Box in 3 laps."])
+        self.run_calls(calls, lap=10, frac=0.99, in_pit=True, t=400)
+        self.assertEqual(self.run_calls(calls, lap=27, stop_lap=30, t=2000), ["Box in 3 laps."])
+
+    def test_a_plan_that_flickers_says_nothing(self):
+        calls, said = PitCalls(), []
+        for i in range(40):                       # the stop lap jumps between two laps every half second
+            said += calls.update(make_state(lap=7, stop_lap=10 if i % 2 else 11, t=100 + i * 0.5))
+        self.assertEqual(said, [])
+
+    def test_box_now_when_the_locked_plan_cannot_do_another_lap(self):
+        guide = {"name": "Run long", "phase": "box", "stop_lap": None, "laps_until": None, "take": None,
+                 "then": [], "stop_count": 0, "tyre_risk": None,
+                 "warning": "Not enough fuel to complete another lap."}
+        said = self.run_calls(PitCalls(), lap=12, guide=guide)
+        self.assertEqual(said, ["Box now. Not enough fuel to complete another lap."])
+
+    def test_tyre_warning_once_per_set(self):
+        tyres = {"laps_left": 1.6, "worst_wheel": "RL", "sets_used": 1}
+        calls = PitCalls()
+        self.assertEqual(self.run_calls(calls, lap=3, tyres=tyres, t=50),
+                         ["Tyre warning. The rear left is nearly at the wear limit."])
+        self.assertEqual(self.run_calls(calls, lap=4, tyres=tyres, t=150), [])
+        fresh = dict(tyres, laps_left=40.0, sets_used=2)
+        self.assertEqual(self.run_calls(calls, lap=5, tyres=fresh, t=250), [])
+        # Not said when the stop this lap already fits new tyres.
+        self.assertFalse(any("Tyre warning" in s for s in
+                             self.run_calls(PitCalls(), lap=10, tyres=tyres, t=400)))
+
+    def test_a_failed_tyre_is_called_once(self):
+        tyres = {"laps_left": None, "worst_wheel": None, "sets_used": 1, "failed": ["FL"]}
+        calls = PitCalls()
+        self.assertEqual(self.run_calls(calls, lap=7, tyres=tyres, t=50)[-1],
+                         "The front left tyre has failed. Box this lap.")
+        self.assertFalse(any("failed" in s for s in self.run_calls(calls, lap=7, tyres=tyres, t=60)))
+
+    def test_two_failed_tyres_are_called_in_the_plural(self):
+        tyres = {"laps_left": None, "worst_wheel": None, "sets_used": 1, "failed": ["FL", "FR"]}
+        self.assertEqual(self.run_calls(PitCalls(), lap=7, tyres=tyres, t=50)[-1],
+                         "The front left and front right tyres have failed. Box this lap.")
+
+    def test_quiet_once_the_car_itself_has_finished(self):
+        # The car is home though the session's own flag has not caught up: nothing left to call.
+        calls, said = PitCalls(), []
+        for i in range(11):
+            state = make_state(lap=10, t=100.0 + i * 0.5)
+            state["player"]["finished"] = True
+            said += calls.update(state)
+        self.assertEqual(said, [])
+
+    def test_quiet_when_finished_or_in_the_pits(self):
+        self.assertEqual(self.run_calls(PitCalls(), lap=10, finished=True), [])
+        self.assertEqual(self.run_calls(PitCalls(), lap=10, in_pit=True), [])
+
+    def test_take_words(self):
+        self.assertEqual(take_words({"add_l": 0.0, "energy_to_pct": None, "new_tyres": False}),
+                         "No fuel. Keep these tyres.")
+        self.assertEqual(take_words(None), "")
+
+    def test_spoken_litres_round_as_the_pit_screen_shows_them(self):
+        # The pit screen rounds with toFixed(0), halves up; the voice said "Fuel, 0 litres." for half a litre.
+        for add_l, words in ((62.4, "Fuel, 62 litres."), (2.5, "Fuel, 3 litres."), (3.5, "Fuel, 4 litres."),
+                             (0.5, "Fuel, 1 litre."), (1.4, "Fuel, 1 litre."), (0.49, "No fuel."), (0.0, "No fuel.")):
+            self.assertEqual(take_words({"add_l": add_l}), words, add_l)
+
+    def test_no_tyre_warning_when_the_race_ends_before_the_tyres_reach_the_limit(self):
+        worn = {"laps_left": 1.6, "worst_wheel": "RL", "sets_used": 1}
+
+        def said_with(to_finish, tyres=worn):
+            calls, said = PitCalls(), []
+            for i in range(11):
+                state = make_state(lap=20, stop_lap=None, tyres=tyres, t=100.0 + i * 0.5)
+                state["player"]["laps_to_finish"] = to_finish
+                said += calls.update(state)
+            return said
+
+        warning = ["Tyre warning. The rear left is nearly at the wear limit."]
+        self.assertEqual(said_with(0.8), [])                # the final lap: the tyres last it
+        self.assertEqual(said_with(1.5), [])
+        self.assertEqual(said_with(3.0), warning)
+        self.assertEqual(said_with(None), warning)          # race length not known: warn as before
+        failed = {"laps_left": None, "worst_wheel": None, "sets_used": 1, "failed": ["FL"]}
+        self.assertEqual(said_with(0.5, failed), ["The front left tyre has failed. Box this lap."])
+
+
+class FakeProc:
+    def __init__(self):
+        self.lines = []
+        self.stdin = self
+
+    def poll(self):
+        return None
+
+    def write(self, data):
+        self.lines.append(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class QuietSpeaker(Speaker):
+    """A Speaker whose helper process is a list, so the tests never make a sound."""
+
+    def __init__(self, on=True):
+        super().__init__(on=on)
+        self.available = True
+        self.proc = FakeProc()
+
+    def _start(self):
+        return self.proc
+
+
+class SpeakerTests(unittest.TestCase):
+    def test_only_plain_words_reach_the_helper(self):
+        sp = QuietSpeaker()
+        self.assertTrue(sp.say('Box this lap"; Remove-Item C:\\ $(x) `y`\nFuel, 62 litres.'))
+        self.assertEqual(sp.proc.lines, [b"Box this lap Remove-Item C: x y Fuel, 62 litres.\n"])
+
+    def test_off_means_silent_but_remembered(self):
+        sp = QuietSpeaker(on=False)
+        self.assertFalse(sp.say("Box in 3 laps."))
+        self.assertEqual(sp.proc.lines, [])
+        self.assertEqual(sp.status(), {"on": False, "available": True, "last": "Box in 3 laps."})
+        self.assertTrue(sp.say("Voice check.", even_if_off=True))
+
+
+class PitPageTests(unittest.TestCase):
+    def setUp(self):
+        self.app = App(lambda: Simulator(race_minutes=30, speed=20.0), log_dir=None, use_claude=False)
+        self.app.speaker = QuietSpeaker(on=False)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.app))
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def post(self, path, body):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read())
+
+    def test_pit_page_is_served(self):
+        with urllib.request.urlopen(self.base + "/pit", timeout=5) as resp:
+            page = resp.read().decode()
+        self.assertIn("Pit strategy", page)
+        self.assertIn("/api/voice", page)
+
+    def test_voice_can_be_switched_and_tested_from_the_page(self):
+        self.assertEqual(self.post("/api/voice", {"on": True})[1]["on"], True)
+        self.assertTrue(self.app.speaker.on)
+        self.assertEqual(self.post("/api/voice", {"on": False})[1]["on"], False)
+        status, _ = self.post("/api/voice", {"test": True})                # the test speaks even when off
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.app.speaker.proc.lines), 1)
+        self.assertEqual(self.post("/api/voice", {"on": "yes"})[0], 400)
+        self.assertEqual(self.post("/api/select", {"id": "Z"})[0], 400)     # the plan lock still checks its input
+
+
+class _EndLoop(BaseException):
+    """Ends App.run_forever in a test (it only catches Exception)."""
+
+
+class ErrorInTheLoopTests(unittest.TestCase):
+    def test_an_error_marks_the_served_state_and_is_printed_once(self):
+        # The screens used to stay on the last good state, with nothing to say it had stopped
+        # moving, and the error was written nowhere.
+        sim = Simulator(race_minutes=30, seed=3)
+        seen = {}
+
+        class Source:
+            n = 0
+
+            def poll(self):
+                self.n += 1
+                if 6 <= self.n <= 8:
+                    raise RuntimeError("bad read")
+                if self.n == 9:
+                    seen["during"] = json.loads(app.state_json)
+                if self.n == 10:
+                    raise _EndLoop
+                sim.step(2.0)
+                return sim.snapshot()
+
+            def track_outline(self):
+                return sim.track_outline()
+
+        err = io.StringIO()
+        app = App(Source, log_dir=None, use_claude=False, hz=1000.0)
+        app.speaker = QuietSpeaker(on=False)
+        with contextlib.redirect_stderr(err):
+            with self.assertRaises(_EndLoop):
+                app.run_forever()
+        during = seen["during"]
+        self.assertEqual(during["error"], "RuntimeError: bad read")
+        self.assertIn("session", during)                              # the last good state is still there
+        self.assertEqual(err.getvalue().count("RuntimeError: bad read"), 1)
+        self.assertNotIn("error", json.loads(app.state_json))         # gone with the next good update
+        self.assertIsNone(app.error)
+
+    def test_an_error_on_the_first_poll_does_not_stop_the_app(self):
+        # It was raised out of App(), so the app stopped before the web server started.
+        sim = Simulator(race_minutes=30, seed=3)
+        seen = {}
+
+        class Source:
+            n = 0
+
+            def poll(self):
+                self.n += 1
+                if self.n == 1:
+                    raise RuntimeError("bad first read")
+                if self.n == 4:
+                    seen["later"] = json.loads(app.state_json)
+                    raise _EndLoop
+                sim.step(2.0)
+                return sim.snapshot()
+
+            def track_outline(self):
+                return sim.track_outline()
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            app = App(Source, log_dir=None, use_claude=False, hz=1000.0)
+            first = json.loads(app.state_json)
+            app.speaker = QuietSpeaker(on=False)
+            with self.assertRaises(_EndLoop):
+                app.run_forever()
+        self.assertEqual(first["error"], "RuntimeError: bad first read")
+        self.assertEqual(err.getvalue().count("RuntimeError: bad first read"), 1)
+        self.assertIn("session", seen["later"])                      # the loop took over once polls worked
+        self.assertNotIn("error", seen["later"])
+        self.assertIsNone(app.error)
+        self.assertTrue(json.loads(app.track_json)["outline"])       # and the map came with it
+
+
+class SessionChangeTests(unittest.TestCase):
+    def test_a_new_session_clears_the_last_call_but_keeps_the_voice_setting(self):
+        sim = Simulator(race_minutes=30, seed=3)
+        seen = {}
+
+        class Source:
+            n = 0
+            session_id = 1
+
+            def poll(self):
+                self.n += 1
+                if self.n == 3:
+                    app.speaker.say("Box this lap.")
+                    seen["before"] = app.speaker.status()
+                    self.session_id = 2                              # the game loaded another session
+                if self.n == 4:
+                    seen["after"] = app.speaker.status()
+                    raise _EndLoop
+                sim.step(2.0)
+                return sim.snapshot()
+
+            def track_outline(self):
+                return sim.track_outline()
+
+        app = App(Source, log_dir=None, use_claude=False, hz=1000.0)
+        app.speaker = QuietSpeaker(on=True)
+        with self.assertRaises(_EndLoop):
+            app.run_forever()
+        self.assertEqual(seen["before"]["last"], "Box this lap.")
+        self.assertEqual(seen["after"], {"on": True, "available": True, "last": None})
+
+
+class WholeRaceTests(unittest.TestCase):
+    def test_every_stop_in_a_simulated_race_is_called_before_it_happens(self):
+        sim = Simulator(race_minutes=60, seed=5)
+        eng, calls = Engineer(log_dir=None, tyre_sets=4), PitCalls()
+        said, pitted_on, was_in_pit = [], [], False
+        while not sim.finished:
+            sim.step(0.5)
+            state = eng.update(sim.snapshot())
+            sim.follow(eng.orders)
+            p = state["player"]
+            if p["lap"] >= 3 and state["guide"] is None and state["plans"]:
+                eng.select_plan(state["plans"][0]["id"])           # the driver locks the first plan
+            said += [(p["lap"], words) for words in calls.update(state)]
+            if p["in_pit"] and not was_in_pit:
+                pitted_on.append(p["lap"])
+            was_in_pit = p["in_pit"]
+        self.assertTrue(pitted_on)
+        boxed_on = [lap for lap, words in said if words.startswith("Box this lap.")]
+        self.assertEqual(boxed_on, pitted_on)                      # one call per stop, on the lap of the stop
+        for lap in pitted_on:
+            self.assertIn((lap, "Box, box. Box this lap."), said)
+            self.assertTrue(any(l == lap - 1 and w == "Box next lap." for l, w in said))
+        self.assertLessEqual(len(said), 5 * len(pitted_on))        # it does not chatter
+
+
+if __name__ == "__main__":
+    unittest.main()

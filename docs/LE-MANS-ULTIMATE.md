@@ -1,0 +1,469 @@
+# Le Mans Ultimate: how the app reads the game
+
+This page covers everything specific to Le Mans Ultimate (LMU): the game setting
+it needs, how the game's data is read, what has been checked in the real game,
+how to troubleshoot, and one open problem. For setting up and using the app, see
+the [README](../README.md).
+
+In short: the app reads the game's built-in shared memory and asks the game's
+local web API for a few extras. It only reads. Nothing is installed into the
+game, and nothing in the game is changed.
+
+## Start it with the live game
+
+From the source folder:
+
+```powershell
+python run.py --source lmu --lan
+```
+
+The packaged build (`RaceEngineer.exe`) starts in this mode when you
+double-click it.
+
+Start the app before or after the game. Until there is data, the screen says
+what it is waiting for (see [Waiting messages](#waiting-messages)).
+
+## The game setting it needs
+
+The game must have **"Enable external plugins"** switched on. Without it the
+game does not publish its shared memory, and the app keeps saying it is
+waiting for Le Mans Ultimate.
+
+The setting is stored in the game's settings file:
+
+```text
+<LMU install>\UserData\player\Settings.JSON
+```
+
+It is the line `"Enable external plugins": true` in the `"Game Options"`
+section. If you edit the file by hand, close the game first. The game's own
+note on this setting says you can switch it off when no plugins are needed, to
+save some performance.
+
+The same file holds `"WebUI port"` in the `"Miscellaneous"` section (6397 on the
+PC this was developed on). That is the port of the game's local web API. The
+app always uses 6397 and has no option to change it: if your game uses another
+port, the web API extras will be missing, but everything else works.
+
+## How the shared memory is read
+
+The game publishes its data in a shared memory block named `LMU_Data`. The app
+reads it in `race_engineer/lmu_source.py`.
+
+| Question | Answer |
+|---|---|
+| Where does the layout come from? | The SDK headers the game ships in `<LMU install>\Support\SharedMemoryInterface\` (`InternalsPlugin.hpp` and `SharedMemoryInterface.hpp`, as installed in December 2026). The structures in `lmu_source.py` are copied from them. |
+| How often is it read? | About ten times a second. Each read opens the block, copies what it needs and closes it again. |
+| Can it write to the game? | No. The block is opened read-only. The reader never writes, never takes the game's shared-memory lock, never waits on the game's events, and never opens the game process. |
+| How does it get a consistent copy without the lock? | It copies the scoring part (the session and every car) twice. When two copies in a row agree, it uses that one; if they keep differing, it uses the latest copy after a few tries. It does the same for your car's telemetry. |
+| How does it know the game is still running? | The block holds the game's window handle. If that window no longer exists, the app treats the game as closed, even if another program keeps the memory alive. |
+| What if the layout has changed? | If the block is smaller than the layout the app expects, it refuses to run and says so (see [Waiting messages](#waiting-messages)). |
+
+### After a game update
+
+A game update can change the SDK headers. If it does:
+
+1. Run the [diagnostic printout](#diagnostic-printout). The first line shows the
+   size the app expects; the next lines show the size the game published and
+   the values read. If the game's memory is too small, it prints a message with
+   both sizes instead.
+2. If the app reports that the memory is smaller than it expects, or the values
+   look wrong against the game's own screens, compare the headers in
+   `<LMU install>\Support\SharedMemoryInterface\` with the structures in
+   `lmu_source.py` and update the structures to match.
+3. Run the tests (`python -m unittest discover tests`) and check the printout
+   again in the game.
+
+The size check only catches a block that got smaller. A field that moved inside
+a block of the same size would not be caught, which is why step 2 compares the
+values with the game's own screens.
+
+## What the app takes from the game
+
+Your own car is the one the game marks as the player's. Its telemetry is found
+in the slot the game names, and checked by car ID; if that slot does not match,
+the app searches the other slots.
+
+### Session and timing
+
+| What | From the game | Notes |
+|---|---|---|
+| Track name and length | Scoring info | Also used to name the saved track map. |
+| Session type | Session number | Session numbers 10 and up are races. |
+| Time left | Session end time minus current time, or the game's "time remaining" when there is no end time | In a race with a lap limit, the time left is also worked out from the leader's laps left and best lap; the smaller of the two is used. |
+| Lap limit | Maximum laps, in races only | Ignored when it is 0 or absurdly large (no lap limit). |
+| Start and finish | Game phase, and your car's finish status | The green flag is when the game phase reaches "green". In a race, before the green flag and for 15 seconds after it, the app treats the field as not racing yet, so cars on the grid are not shown as incidents. The session counts as finished when the game phase says the session is over or your car has a finish status. |
+| Every car | Position, completed laps, lap distance, speed, pit state, number of stops, last and best lap, last sector times, lap start time, driver, class | Speed is worked out from the car's velocity and shown in mph. Lap times of -1 (none) are ignored. |
+| Sector times | Last lap, last sector 1 and last sector 2 | The game gives running totals; the app splits them into three sector times. |
+| Cars on the grid | Lap distance before a car's first line crossing | A car with no laps that sits just before the line is treated as at the start of lap 1, not at 98% of a lap. |
+
+Gaps between cars are not taken from the game. The app works them out from
+each car's own pace and the lap shape.
+
+Pace cars and safety cars (any car whose class name contains "pace" or
+"safety") are left out of the car list.
+
+### Classes
+
+The game's class names are mapped to the names the screens have colours for:
+
+| Game says | Shown as |
+|---|---|
+| hyper, hypercar, lmh, lmdh | Hypercar |
+| lmp2, lmp2_elms, lmp2 elms | LMP2 |
+| lmp3 | LMP3 |
+| gt3, lmgt3 | LMGT3 |
+| gte, lmgte | GTE |
+
+Any other name is shown as the game gives it ("Unknown" if it is empty). Only
+GT3 has been seen live.
+
+### Flags
+
+| What | How it is read |
+|---|---|
+| Full-course yellow or safety car | Only the game phase for a full-course yellow makes the flag "yellow". All three sectors are then shown yellow. This is the flag that makes a pit stop cheap. Not yet seen live. |
+| Local yellows | The three sector flags in the scoring info. A value of 1 means yellow. The order is sector 1, 2, 3. This was checked live: a car stopped in sector 2 raised the second flag, and a car crawling through sector 3 raised the third. (The per-car sector number uses a different order; see [Track maps](#track-maps).) |
+| Finish | The game phase for "session over", or your car's finish status. |
+
+### Your car: fuel, virtual energy, tyres
+
+| What | From the game | Notes |
+|---|---|---|
+| Fuel | Fuel in litres and tank capacity | If the game gives no capacity, the largest fuel figure seen is used. Telemetry arrives in the garage too, not only on track. |
+| Virtual energy | A fraction from 0 to 1, shown as a percentage | Shown only once a value above zero has been seen in the session, so a car without virtual energy shows no energy figure. If a build ever reports a percentage instead, the app copes. |
+| Tyre wear | Wear per wheel: front left, front right, rear left, rear right | 1.0 means new; shown as tread left in %. A tyre with under 2% tread left (a puncture or a destroyed tyre) is shown as failed, and the voice says, for example, "The front left tyre has failed. Box this lap." |
+| Tyre compound | Front and rear compound names | Shown as one name, or "front / rear" when they differ. |
+
+Rates per lap (fuel, energy, wear) are worked out by the app from these
+figures, lap by lap. The rules for which laps count are in
+[STRATEGY.md](STRATEGY.md).
+
+### Pit state and car numbers
+
+- A car counts as in the pits when the game says it is in the pit lane or in its
+  garage stall. The number of stops comes from the game's per-car count.
+- Shared memory has no car number field. The app takes the number from the
+  entry name, which looks like `Team Name 2025 #51:LM`, because that is the
+  number painted on the car. For a custom team the web API gives a different
+  number (77 for the car named #397), so the web API's number is only used when
+  the name has no number. If neither has one, the game's slot ID is shown.
+
+### When the app starts fresh
+
+The app starts new fuel, tyre and lap records when the track, the session, or
+your car changes, and when the session clock jumps back by more than 5 seconds
+(a restart).
+
+### Read but not used yet
+
+Rain, track and air temperature and track wetness are read from the game, but
+nothing in the app uses them yet and no screen shows them.
+
+## Track maps
+
+The game does not provide a track outline. The app records one from the cars'
+positions as they go round:
+
+- The lap is split into short stretches (about one per 12 metres, between 120
+  and 900 in all). The first position seen in each stretch is kept; a point from
+  your own car replaces one from another car.
+- Only cars on track count: not waiting on the grid before the start, not in
+  the pits, and faster than about 37 mph (60 km/h).
+- A full grid fills the map in well under a lap. Alone it takes one lap.
+- The map is drawn with the game's x against z (z up). At Watkins Glen this came
+  out clockwise, as it is driven, so it is not mirrored.
+- When nearly all stretches are filled (98.5%), the map is saved in the
+  `tracks/` folder and reused next time. The file is named after the track, in
+  lower case with dashes, for example `watkins-glen-international.json`. A saved
+  map is only reused if the track length matches within 1%.
+
+Real sector boundaries are learned the same way. Each car reports which sector
+it is in (1 in sector 1, 2 in sector 2, 0 in sector 3), and the app notes the
+earliest point on the lap where a car changes sector. The boundaries are saved
+with the map and refined in later sessions. Until they are known, the app uses
+thirds of the lap.
+
+Where the `tracks/` folder is: from source, it is relative to the folder you
+start the app in, so run it from the project folder. In the packaged build it
+is next to `RaceEngineer.exe`. `--tracks <folder>` uses another folder. To
+record a map again, delete its file while the app is not running (a running app
+can write it again). The repository includes the map for Watkins Glen
+International, and the packaged build copies it in.
+
+## The game's local web API
+
+A few extras are not in shared memory. The app asks the game's local web API
+for them:
+
+- Address: `http://127.0.0.1:6397` (this PC only).
+- **GET requests only.** The app never sends anything that changes the game.
+- It runs in the background, so a slow answer never holds up the screens. Each
+  request gives up after 2.5 seconds.
+- It starts the first time the shared memory is found, and starts over (forgets
+  everything and asks again) when the session changes.
+- It goes round its list about every 5 seconds.
+
+| Endpoint | How often | Kept for | Used for |
+|---|---|---|---|
+| `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds. |
+| `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
+| `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation. The app divides by four to get sets left. |
+| `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
+
+The two garage screens are asked for rarely on purpose: they are the game's own
+menu pages, they are large, and what the app wants from them only changes at a
+pit stop.
+
+How the pit timing is used: fuel and virtual energy go in at the same time, and
+a tyre change is added on top. The game marks fuel and energy as happening
+together and tyres as not. Whether the game really adds the tyre time on top
+has not been seen in a real stop. The time lost driving through the pit lane is
+not given by the game, so that is still the app's own assumption.
+
+If the web API does not answer, or answers with something unexpected, the app
+carries on without it:
+
+- tyre sets left are counted from tyre changes against `--tyre-sets` (4 by
+  default, 0 for unlimited);
+- pit times fall back to the app's assumed figures;
+- car numbers come from the entry name, or the slot ID.
+
+`--no-web-api` switches the web API off completely: shared memory only.
+
+The API's own description page (its swagger page) was not available, so the
+answers above were learned by reading what the game sent. A game update could
+change them without warning. The app checks each answer and ignores one it does
+not understand.
+
+Not used from the web API yet: damage and the weather forecast.
+
+## What has been checked in the real game
+
+### Solo practice (11 December 2026)
+
+Watkins Glen, in a GT3, about five laps. Checked:
+
+- the memory layout, track name and length, session time left, driver, class;
+- fuel, virtual energy (a 0..1 fraction) and tyre wear (1.0 = new), in the
+  garage and on track; burn measured at about 2.8 L and 3.0% energy per lap;
+- lap and sector times, lap counting at the line, the out-lap being ignored;
+- the recorded map (complete after one lap alone, not mirrored) and the sector
+  boundaries;
+- local yellows: the three sector flags are in the order sector 1, 2, 3;
+- stopped-car detection, including which sector it reports.
+
+### A real race (11 December 2026)
+
+A 45-minute race at Watkins Glen: rolling start, 30 GT3 cars, 24 laps, nobody
+pitted. The driver started 30th and won. Checked against the game's own results
+file and log:
+
+- lap times (to 0.001 s), position at every lap line, fuel, energy and tyre
+  tread lap by lap, laps completed and the finish: all exact;
+- "no stop needed" from lap 2 to the flag was right (9 laps of fuel in hand);
+- the new-tyre count (2) matched the game, and the web API answered all race;
+- the game ran cleanly with the app attached: no pause, no device event, normal
+  exit.
+
+The raw data was right. The figures the app works out from it had faults:
+
+| Fault seen in the race | Now |
+|---|---|
+| The opening lap (formation running plus a crash) was counted in fuel and wear rates. For six laps the range read up to 5.6 laps short, and rear-right wear read 7.7% a lap against a real 0.55%. | The opening lap, laps under a full-course yellow and laps with pit time never count. A single freak lap cannot move a rate. Tyre wear needs two whole laps. |
+| Race length was 4 laps short on lap 2, and flipped between 24 and 25 laps four times in the last minute. | It uses a time-true lap shape, the class's best lap before your own, and the leader's position, and it holds its answer. |
+| Gaps were worked out from distance and your own lap time, up to 10 s out. The cars named ahead and behind updated once a lap. The gap to the leader read 0.0 on lap 1. | Gaps use each car's own pace and the lap shape. The cars ahead and behind are live. An unknown gap shows as a dash. |
+| After the flag it showed "lap 25" and then a full tank. | It freezes at the line and shows "Finished: 24 laps". |
+| Your own spin was listed as an incident. | It no longer is. |
+
+All of these are fixed and covered by `tests/test_race_replay.py`, which replays
+that race from `tests/data/watkins_glen_race.json`. **The fixes have not yet been
+seen in a second real race.**
+
+### Not yet seen live
+
+These are still assumptions:
+
+- a lap-limited race, a standing start, finishing behind the leader or a lap
+  down;
+- a full-course yellow or safety car (it should show as "Full course yellow");
+- class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
+  game gives them), and gaps in a multi-class race;
+- a pit stop: refuelling and tyre-change detection, the stop-time estimate, the
+  32 s pit-lane figure, and the spoken box calls for it;
+- the new-tyre count changing when a set is fitted, and whether the game adds
+  the tyre-change time on top of refuelling as the app assumes;
+- a car without virtual energy (it should show no energy figure).
+
+## Diagnostic printout
+
+This prints, once a second, the raw values from the game next to what the app
+makes of them, so you can compare them with the game's own screens:
+
+```powershell
+python -m race_engineer.lmu_source
+```
+
+Run it from the project folder. It needs Python, so the packaged build cannot
+run it. It does not open a web port and does not save track maps, so it can run
+alongside the app. Like the app, it also asks the game's web API for its
+extras. Press Ctrl+C to stop it.
+
+It shows:
+
+- the layout size the app expects (and the size of each structure);
+- the size the game published, the game version, track, session, game phase,
+  number of cars and the raw class names;
+- the session clock, the end time, the time left and the lap limit;
+- the game phase, raw sector flags, and the flag and yellow sectors the app
+  makes of them, plus the learned sector boundaries;
+- your car: number, driver, class, position, lap, speed in mph, pit state, last
+  and best lap, sector times;
+- raw fuel, capacity, virtual energy, tyre wear and compound, then the same as
+  the app sees them, and how far the map recording has got;
+- what the web API has given: new tyres left, pit timing, and the stop as set
+  in the pit menu.
+
+While there is no data it prints the waiting message instead, once each time it
+changes.
+
+## Troubleshooting
+
+### Waiting messages
+
+While the app has nothing to show, the main screen and the pit screen show one
+of these messages. The start-up window also prints it once if the app is
+waiting when it starts.
+
+| Message | What it means | What to do |
+|---|---|---|
+| Waiting for Le Mans Ultimate. Start the game (with "Enable external plugins" on in its settings). | The shared memory is not there: the game is not running, or the setting is off. | Start the game. Check [the setting](#the-game-setting-it-needs). |
+| Waiting for Le Mans Ultimate. The game has been closed. | The memory is still there but the game's window is gone. Another program is keeping the memory open. | Start the game again, or close the other program. |
+| Could not read Le Mans Ultimate's shared memory (Windows error ...). | The memory is there, but Windows refused to let the app read it. | Note the error number and report it. Restarting the app is worth one try. |
+| Le Mans Ultimate's shared memory is ... bytes but this reader expects .... | The game's layout is smaller than the app expects, probably after a game update. | See [After a game update](#after-a-game-update). The app will not read until it is fixed. |
+| Le Mans Ultimate is running. Waiting for a session to load. | The game is in its menus. | Load a session. |
+| Session found. Waiting for your car to join it. | A session is loaded but you have no car in it yet. | Join the session with a car. |
+| Session found. Waiting for telemetry from your car: it starts when you are in the car. | No telemetry for your car yet. | Get in the car (the garage is enough). |
+| The Le Mans Ultimate reader only works on Windows, on the PC running the game. | The app was started on another system. | Run it on the PC that runs the game. |
+| Waiting for your car's data | A reading came without your car in it. Once the app has shown your car, the last picture stays on screen with this message. | Usually nothing: it clears with the next good reading. If it stays, check you are still in the session. |
+
+If the screens say **"Data stopped: "** and an error, the app hit an error while
+working out the state. The last picture stays on screen but no longer moves,
+the app keeps trying, and the black window prints the error once. Report the
+error text and roughly when it happened.
+
+### Nothing on another PC or tablet
+
+- Start with `--lan` (the packaged build has it on by default). Without it the
+  start-up window says other PCs are not allowed.
+- Use the address the start-up window prints under "From another PC", for
+  example `http://192.168.1.50:8765`. The main screen shows it too.
+- Both devices must be on the same home network.
+- Allow Python (or `RaceEngineer.exe` in the packaged build) through Windows
+  Firewall for private networks. If the network is set as public in Windows,
+  the firewall may still block it.
+
+### Port already in use
+
+If something already uses port 8765, the app stops with:
+
+```text
+Cannot open port 8765: ...
+Is the race engineer already running? Close it, or start this one with --port 8767.
+```
+
+A second copy of the app cannot take over the same port, so this usually means
+the app is already running. Close the other copy, or start this one with
+another port, for example `--port 8767`, and use that port in the address.
+
+### No voice
+
+- The calls play on the PC running the app, through its default sound device,
+  not on the tablet.
+- The voice is on by default with the live game. `--voice off` switches it off,
+  and the pit screen has its own switch.
+- Use "Test voice" on the pit screen. It says "Race engineer voice check. Box
+  this lap." even when the voice is switched off.
+- The voice is Windows' own speech, run in a hidden PowerShell window. It only
+  works on Windows.
+- Check which device is the Windows default; a headset that is not the default
+  will not get the calls.
+
+## Open problem: the game's window froze twice
+
+**The game's window froze twice on the owner's sim PC on 11 December 2026**, at
+14:04:53 and 15:23:36. The cause is not established. An investigation of the
+logs, the PC and the reader code found the following. Each point was re-checked
+independently.
+
+- Both times the game's window stopped responding while its simulation kept
+  running and kept publishing data. Windows logged no crash or hang for it.
+- Freeze 1 coincides to the second with the motion platform's two USB
+  controllers starting up. They appear for about 1.6 s as a bootloader device,
+  "ForceBoot" (`VID_0483&PID_A10F`), while the game was trying to add that
+  device. The game has survived the same event four other times, two of them on
+  the current game build.
+- Freeze 2 came 3 s after the game window regained focus, straight after a pause
+  and a return to the garage. No device arrived or left. The front-left tyre had
+  just been destroyed.
+- The game's log is written in chunks, so where exactly it stopped is not known
+  for either freeze.
+- The reader only opens the game's memory for reading. It never writes, never
+  takes the game's lock or events, and never opens the game process. No way was
+  found for that to stall the game.
+- **But the reader is not cleared.** Of 28 game logs kept since August, the only
+  two that end in a freeze are the two runs with this app attached, on the first
+  day it was used. The only garage return in those runs that completed normally
+  happened with no reader attached. The game's web API was also called by hand
+  (including the garage tyre and refuel screens) three to four minutes before
+  freeze 2.
+- Other things changed at the same time. The game itself was updated to v1.5 on
+  the evening of 10 December (reworked wheel and force-feedback code). AMD
+  chipset drivers and ASUS lighting software were installed that morning. The
+  PC has a history of blue screens going back months.
+
+**Later the same afternoon**, the 45-minute race ran to a normal exit with
+the app attached and polling the web API, including the return to the garage
+after the flag. That is one clean run, not proof either way. The reader is still
+not cleared.
+
+### How to settle it: an A/B test
+
+Change one thing at a time.
+
+1. Use the same track and car each time. Close other tools, and do no editing
+   while the test runs.
+2. **A, app stopped:** drive at least one lap, then press Escape to go to the
+   garage. Repeat about 20 times.
+3. **B, shared memory only:** start the app with the web API off, then repeat
+   the same about 20 times:
+
+   ```powershell
+   python run.py --source lmu --no-web-api
+   ```
+
+   In the packaged build, open PowerShell in the unzipped folder and run:
+
+   ```powershell
+   .\RaceEngineer.exe --no-web-api
+   ```
+
+4. Note the time of each garage return and of any freeze, and keep the game's
+   logs.
+5. If A and B are both clean, run a third set with the web API on (the
+   default). That is the one difference left.
+
+### If the game freezes again: take a memory dump
+
+Before closing the game:
+
+1. Open Task Manager and go to **Details**.
+2. Right-click `Le Mans Ultimate.exe` and choose **Create memory dump file**.
+3. Task Manager shows where it saved the file (normally under
+   `%LOCALAPPDATA%\Temp`). Keep that file and note the time of the freeze.
+
+The stuck thread in that dump shows what the game was waiting for. That is the
+most direct way to tell whether the app had anything to do with it.
+
+Testers using the packaged build are asked to do the same and send the path
+Task Manager shows.

@@ -1,0 +1,429 @@
+# Race engineer for Le Mans Ultimate
+
+A second screen for the sim racing game Le Mans Ultimate (LMU). It runs on the PC
+that runs the game, reads the game's live data, and serves web pages you can open
+on a tablet, a spare monitor or another PC: fuel and virtual energy per lap, tyre
+wear, Plan A/B/C pit strategy with a countdown to the stop, timing and gaps, a
+track map with stopped cars marked, and a lap-by-lap review afterwards. It also
+says the pit calls out loud ("Box next lap.", "Box this lap."). Nothing is
+installed on the tablet or other PC; it only opens a web page. All the strategy
+is worked out on your PC. You do not need a Claude account or API key; the
+optional Claude link only adds a written opinion on which plan to pick.
+
+## Contents
+
+- [Features](#features)
+- [Status](#status)
+- [Quick start for testers](#quick-start-for-testers)
+- [Run from source](#run-from-source)
+- [Using it](#using-it)
+- [Options](#options)
+- [Privacy and safety](#privacy-and-safety)
+- [Known issues](#known-issues)
+- [Documentation](#documentation)
+- [Roadmap](#roadmap)
+- [License](#license)
+
+## Features
+
+- **Fuel and virtual energy:** use per lap, laps left on each, and which one runs
+  out first.
+- **Tyres:** wear per lap for each tyre, laps left before the wear limit, new
+  sets left, and a warning for a tyre that has failed (no tread left).
+- **Pit plans:** up to three plans (A, B, C) worked out from your real numbers,
+  each with its stop laps, fuel to add, energy target, tyres and an estimated
+  time cost. One is marked as recommended.
+- **Locked plan with a countdown:** tap a plan to lock it in. The app re-works it
+  every update and counts down to the stop.
+- **Pit screen for driving** (`/pit`): one big instruction you can read at a
+  glance, with large buttons to lock a plan.
+- **Spoken pit calls** through the speakers or headset of the PC running the app,
+  always with "box" wording.
+- **Race length:** how many laps the race will run, from the clock or lap limit,
+  the leader and your class's pace.
+- **Timing:** position, class position, and live gaps to the cars just ahead and
+  behind in your class.
+- **Track map:** recorded from the cars as they go round, saved and reused.
+  Stopped cars are marked on it and yellow sectors are highlighted.
+- **Review page** (`/review`): every logged lap, per track and per session, with
+  fuel, energy and tyre wear.
+- **Built-in simulator:** a simulated multiclass race for trying it without the
+  game.
+- **Works from another PC or tablet** on the same home network (`--lan`); the
+  address to type is printed at start-up and shown on the main page.
+- **Python standard library only.** No third-party packages are needed.
+
+## Status
+
+As of 11 December 2026 (version 0.2.0).
+
+| Part | State |
+|---|---|
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 227 automated tests pass (11 December 2026). |
+| Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
+| Figures the app works out (rates, race length, gaps, rivals) | Faults found in that race are fixed and covered by a replay test of it. **Not yet seen in a second real race.** |
+| Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
+| Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
+| Packaged build for testers | Builds (an 8 MB zip). Not yet run on a tester's PC. |
+| Claude link (written opinion on the plans) | Code written, **never run against the real API**. Not included in the packaged build. |
+
+**Checked on the live game** (11 December 2026, solo practice at Watkins Glen in
+a GT3, about five laps):
+
+- the memory layout, track name and length, session time left, driver, class;
+- fuel, virtual energy and tyre wear, in the garage and on track; burn measured
+  at about 2.8 L and 3.0% energy per lap;
+- lap and sector times, lap counting at the line, the out-lap being ignored;
+- the recorded map (complete after one lap alone, not mirrored) and the sector
+  boundaries;
+- local yellows, in the right sector order;
+- stopped-car detection, including which sector it reports.
+
+**Checked in a real race** (11 December 2026, 45-minute race at Watkins Glen,
+rolling start, 30 GT3 cars, 24 laps, nobody pitted), against the game's own
+results file and log:
+
+- lap times (to 0.001 s), position at every lap line, fuel, energy and tyre
+  tread lap by lap, laps completed and the finish: all exact;
+- "no stop needed" from lap 2 to the flag was right (9 laps of fuel in hand);
+- the new-tyre count (2) matched the game, and the web API answered all race;
+- the game ran cleanly with the app attached: no pause, no device event, normal
+  exit.
+
+The same race showed faults in the figures the app works out. All are fixed and
+tested by replaying that race (`tests/test_race_replay.py`), but not yet seen in
+a second real race:
+
+- the opening lap (formation running plus a crash) was counted in fuel and wear
+  rates, so for six laps range read up to 5.6 laps short and rear-right wear read
+  7.7% a lap against a real 0.55%. Now the opening lap, laps under a full-course
+  yellow and laps with pit time never count, a single freak lap cannot move a
+  rate, and tyre wear needs two whole laps;
+- race length was 4 laps short on lap 2 and flipped between 24 and 25 laps, four
+  times in the last minute. It now uses a time-true lap shape, the class's best
+  lap before your own, the leader's position, and holds its answer;
+- gaps were worked out from distance and your own lap time, and were up to 10 s
+  out; the cars named ahead and behind updated once a lap; the leader gap read
+  0.0 on lap 1. Gaps now use each car's own pace and the lap shape, the
+  neighbours are live, and an unknown gap shows as a dash;
+- after the flag it showed "lap 25" and then a full tank; it now freezes at the
+  line and shows "Finished: 24 laps";
+- your own spin was listed as an incident; it no longer is.
+
+**Not yet seen live**, so still assumptions:
+
+- a lap-limited race, a standing start, finishing behind the leader or a lap down;
+- a full-course yellow or safety car (should show as "Full course yellow");
+- class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
+  game gives them), and gaps in a multi-class race;
+- a pit stop: refuelling and tyre-change detection, the stop-time estimate, the
+  32 s pit-lane figure, and the spoken box calls for it;
+- the new-tyre count changing when a set is fitted (so far it has only been read
+  as a fixed number: 14 new at the start of practice, 2 in the race), and
+  whether the game adds the tyre-change time on top of refuelling as the app
+  assumes;
+- a car without virtual energy (should show no energy figure).
+
+## Quick start for testers
+
+You need Windows 10 or 11 (64-bit) and Le Mans Ultimate. Nothing else: no Python,
+no Claude account, no API key.
+
+1. Download `RaceEngineer-<version>.zip` from this project's GitHub
+   [Releases](../../releases) page.
+2. Unzip it somewhere you own, for example Desktop or Documents (not Program
+   Files).
+3. In the game, make sure "Enable external plugins" is on.
+4. Double-click `RaceEngineer.exe` in the unzipped folder. You can start it
+   before or after the game.
+   - **"Windows protected your PC"** (SmartScreen): click **More info**, then
+     **Run anyway**. The test build is not signed, so Windows does not know it
+     yet.
+   - **Windows Firewall** asks about network access: allow it on **private**
+     networks, so another PC or tablet can open the screens. If you only use
+     this PC, you can cancel.
+5. The black window shows where to open the app, for example:
+
+   ```text
+   Race engineer 0.2.0 (live Le Mans Ultimate)
+   Race engineer is running.
+     On this PC:       http://localhost:8765
+     From another PC:  http://192.168.1.50:8765
+     Pit screen there: http://192.168.1.50:8765/pit
+     If the other PC cannot connect, allow this program through Windows Firewall for private networks.
+   Claude link: Claude link not included in this build (calculated plans only)
+   Pit screen for driving: /pit   Spoken pit calls: on
+   ```
+
+   Until the game is running it also prints what it is waiting for. Type one of
+   the addresses into a web browser. The other PC or tablet must be on the same
+   home network. The main page also shows the address at the top. The "Claude
+   link" line is normal: the strategy works without it.
+6. Keep the black window open while you race. Close it to stop.
+
+No game to hand? Double-click **"Demo race (no game needed).bat"** for a
+simulated race at 20x speed.
+
+**What to send back:**
+
+- `version.txt` from the unzipped folder;
+- the `logs` folder (one file per session, lap by lap; zip it up);
+- a short note of what looked wrong and roughly what time it happened;
+- if the app will not start, a screenshot of the black window;
+- if the game itself freezes: before closing it, open Task Manager > Details,
+  right-click "Le Mans Ultimate.exe" > Create memory dump file, and send the path
+  it shows. See [Known issues](#known-issues).
+
+## Run from source
+
+You need Windows and Python 3.13 (the version it is developed and tested on).
+Install Python from python.org and tick "Add python.exe to PATH". No third-party
+packages are needed.
+
+```powershell
+git clone https://github.com/<owner>/race-engineer.git
+cd race-engineer
+python run.py
+```
+
+That runs the simulated race at 20x speed, on this PC only. Open
+`http://localhost:8765`. Run it from the project folder: from source, `logs\`
+and `tracks\` are relative to the folder you start it in.
+
+```powershell
+python run.py --source lmu            # follow the live game
+python run.py --source lmu --lan      # ...and allow another PC or tablet to connect
+python run.py --speed 1               # simulated race in real time
+python -m unittest discover tests     # run the tests
+python -m race_engineer.lmu_source    # raw game values next to what the app makes of them
+```
+
+With `--lan`, Windows may ask whether to allow Python on private networks. Allow
+it, or the other PC cannot connect.
+
+### Optional: the Claude link
+
+Without it, the strategy panel is labelled "Calculated" and recommends a plan by
+arithmetic. With it, Claude reads a summary of the race, picks one of the
+calculated plans, and writes a short reason for each. It never changes the
+numbers in the plans, and everything else works the same either way.
+
+1. Install the SDK:
+
+   ```powershell
+   python -m pip install anthropic
+   ```
+
+2. Give the PC credentials for the Claude API. This needs a Claude Console account
+   (platform.claude.com), which is separate from claude.ai and has its own
+   billing. Create an API key there and put it in the `ANTHROPIC_API_KEY`
+   environment variable for your Windows user. The first version's notes also
+   named signing in through a browser with Anthropic's `ant` command-line tool
+   (`ant auth login`). Neither way has been tried with this app yet.
+3. Start the app. The start-up message has a "Claude link:" line ("ready" once
+   it has found the package and credentials). Once a call succeeds the strategy
+   panel says "Claude" instead of "Calculated". "Claude link not signed in"
+   means it found no credentials.
+
+Never paste an API key or a login code into a chat, an issue, or any file in
+this repository.
+
+Each call costs money on the Console account. The app asks only when there are
+at least two plans to choose between, at most once every 20 seconds, and only
+when the plans or the race situation change: you complete a lap, the flag
+changes, or a car in your class pits. Use `--no-claude` to switch the link off.
+
+## Using it
+
+### The pages
+
+| Address | What it is |
+|---|---|
+| `/` | Full screen: map, fuel and energy, tyres, plans, timing and gaps. Links to the other two pages top right. |
+| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, and large buttons to lock a plan. |
+| `/review` | Past laps and tyre wear, per track and per session, from the lap logs. |
+
+### Plans
+
+The app works out up to three plans from your measured fuel, energy and tyre
+rates and the race length:
+
+- **Run long:** stay out as long as the car allows, then full stints. When no
+  stop is needed it is called **Run to the finish**. "As long as the car
+  allows" keeps 0.15 of a lap of fuel and energy in hand, because the burn
+  changes a little from lap to lap.
+- **Pit now:** stop at the end of this lap, when that gives different stops
+  from running long.
+- One more plan when it helps, the first that applies: **Stop for tyres**
+  (stops timed so no tyre goes past the wear limit, when running long would
+  take one past it and there is a set to fit), **Save to cut a stop** (lift and
+  coast a set percentage a lap to make it on one stop fewer), or **Fresh tyres
+  early** (the same stops, with new tyres at the next one). When no stop is
+  needed, only Stop for tyres can be added.
+
+Each plan shows its stops, what to take at each, and its estimated time cost
+against the quickest. The recommended plan is the cheapest on estimate, with
+some sense added: plans within 10 seconds of the cheapest count as a tie and
+the one that stops latest wins, "Pit now" is not recommended while waiting a
+lap would cost next to nothing, and a plan that runs a set of tyres until it
+fails is not recommended if another plan avoids it.
+[docs/STRATEGY.md](docs/STRATEGY.md) has the detail.
+
+Plans need one clean lap before they appear (the opening lap of a session and
+the first lap the app sees do not count). Until then the panel says "No plans
+yet: need one clean lap." If the car cannot reach the line again on what is in
+it, there are no plans either, and both screens say "BOX NOW".
+
+### Locking a plan
+
+Tap a plan card on the main page, or a "Lock" button on the pit screen. A banner
+counts down to the stop, turns amber with "BOX THIS LAP" on the lap you pit at
+the end of, and shows fuel to add, the energy target and tyres. "Unlock plan" on
+the main page (or tapping the locked button on the pit screen) clears it. With no
+plan locked, the pit screen and the voice follow the recommended plan.
+
+### Spoken pit calls
+
+They come out of the default speakers or headset of the PC running the app (not
+the tablet), using Windows' own voice. Each call is said once, only after it has
+stayed true for a couple of seconds, never while you are in the pits, and never
+after the flag.
+
+| When | What it says |
+|---|---|
+| Three laps before the stop | "Box in 3 laps." |
+| The lap before | "Box next lap." |
+| On the lap you pit at the end of | "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. New tyres." |
+| Three-quarters of the way round that lap | "Box, box. Box this lap." |
+| There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
+| A tyre is two laps or less from the wear limit (not when this lap's stop already takes new tyres, nor when the race ends first) | "Tyre warning. The rear right is nearly at the wear limit." |
+| A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
+
+The calls are on by default with the live game and off in the simulator.
+`--voice on` or `--voice off` overrides that, and the pit screen has a voice
+switch and a "Test voice" button, which says "Race engineer voice check. Box
+this lap." even when the voice is off.
+
+### Opening it from another PC or tablet
+
+Start with `--lan` (the packaged app does this by default). The start-up message
+prints the address to type on the other device, and the main page shows it at the
+top ("Other PCs: http://192.168.1.50:8765/pit"). Without `--lan` it says "This PC
+only". The address can change if your router gives the PC a new one.
+
+Only one copy can use a port. If the app is already running, a second copy stops
+with a plain message instead of starting; close the first one, or start the
+second with another `--port`.
+
+### Units
+
+Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
+
+## Options
+
+From `python run.py --help` (version 0.2.0). The packaged `RaceEngineer.exe`
+takes the same options.
+
+| Option | Default | What it does |
+|---|---|---|
+| `--source {sim,lmu}` | `sim` from source, `lmu` packaged | `sim`: the built-in simulated race. `lmu`: the live game. |
+| `--speed SPEED` | `20` | Simulator time multiplier. `1` is real time. |
+| `--race-minutes RACE_MINUTES` | `120` | Simulated race length. |
+| `--tyre-sets TYRE_SETS` | `4` | Tyre sets allowed for the race, `0` = unlimited. With the live game, the game's own count of new tyres is used when its web API answers. |
+| `--port PORT` | `8765` | Port for the web pages. |
+| `--lan` | off from source, on packaged | Allow other devices on the network to connect. |
+| `--no-lan` | | This PC only. |
+| `--no-claude` | | Never call Claude; show calculated plans only. |
+| `--logs LOGS` | `logs` | Folder for lap-by-lap race logs. Packaged: next to the exe. |
+| `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
+| `--no-web-api` | | Live game: read shared memory only, never ask the game's web API (no tyre count or pit timing). |
+| `--voice {on,off}` | on with the live game, off in the simulator | Speak pit calls through this PC's speakers. |
+| `--version` | | Show the version and exit. |
+| `-h`, `--help` | | Show the help and exit. |
+
+## Privacy and safety
+
+- **It only reads the game.** It reads the game's shared memory (`LMU_Data`)
+  read-only and never writes to it, never takes the game's lock, and installs
+  nothing into the game. It also asks the game's local web API (port 6397) for a
+  few extras, with GET requests only; `--no-web-api` turns that off.
+- **Your data stays on your PC.** Lap logs are kept in `logs\<track>\`, one file
+  per session: your own lap times, sectors, position, fuel, energy and tyre
+  wear. No driver names are logged. Track maps are kept in `tracks\`. The
+  `logs/` folder is in `.gitignore`, so lap logs are not committed.
+- **The one exception is the optional Claude link.** When it is installed and
+  signed in, it sends a race summary to Anthropic's API when the race situation
+  changes (see [the Claude link](#optional-the-claude-link)), at most once every
+  20 seconds: time left, flags and yellow sectors, your position, fuel, energy
+  and tyres, your locked plan, the calculated plans, the class rivals just ahead
+  and behind (car number, driver name, gap and pit stops), stopped cars (car
+  number and sector), and your last six logged laps. The packaged build does not
+  include it. `--no-claude` switches it off.
+- **With `--lan`, anyone on the same network can open the pages**, lock or unlock
+  a plan, and switch the voice. There is no password. Use it on a home network
+  you trust and allow it through the firewall for private networks only.
+- **The spoken calls** use Windows' built-in speech, run as a hidden PowerShell
+  process so nothing pops up over the game.
+
+## Known issues
+
+- **The game's window froze twice on 11 December 2026 with the app attached.**
+  The cause is not established and the app is not cleared. A game update the
+  evening before and drivers and software installed that morning are also
+  suspects. A 45-minute race later that day ran cleanly with the app attached.
+  Full write-up and how to help settle it:
+  [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md#open-problem-the-games-window-froze-twice).
+- No real pit stop has been seen yet, so the stop-time estimate, the 32 s
+  pit-lane figure and the spoken calls around a stop are untested in the game.
+- The Claude link has never been run against the real API.
+- If a game update changes the shared-memory layout, the reader must be updated.
+  It refuses to run if the memory is smaller than it expects.
+
+Four questions about how the app should behave are still open. They are known
+and not yet decided:
+
+- **A cheaper "Pit now" can interrupt the countdown.** With no plan locked, the
+  voice follows the recommended plan. If "Pit now" becomes the recommendation
+  part-way through a countdown, you can hear "Box in 3 laps." and then "Box this
+  lap." for an earlier lap. Lock a plan to keep the countdown fixed.
+- **A withdrawn countdown is not cancelled aloud.** If the stop that was being
+  counted down goes away or moves later, nothing is said about it. Only the
+  screens change.
+- **Gaps can differ from the game's by a few seconds.** The app works a gap out
+  with the pace of the car behind; the game's timing uses the car ahead. In the
+  replayed race the two differed by a median of about 3 s.
+- **Gaps on lap 2 swing more than the game's.** On the second lap of a race the
+  gaps shown move about more than the game's own timing does.
+
+[docs/STRATEGY.md](docs/STRATEGY.md#known-limits) has more on each.
+
+## Documentation
+
+| File | What it covers |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the parts fit together, and the project layout. |
+| [docs/API.md](docs/API.md) | The web endpoints the pages use. |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Working on the code and running the tests. |
+| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans and the recommendation are worked out. |
+| [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The game reader, what has been checked live, and the freeze investigation. |
+| [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
+
+## Roadmap
+
+- **iRacing reader:** the next planned feature. Not started.
+- **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
+  four. Offered, not yet decided. Today every plan changes four tyres at a time.
+- **Things not yet seen live:** a real pit stop, a full-course yellow or safety
+  car, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
+  GTE) and multi-class gaps, a car without virtual energy, and a second real race
+  with the fixes from 0.2.0. See [Status](#status).
+- **Settle the freeze question** (see [Known issues](#known-issues)).
+- **More from the game's web API:** damage and the weather forecast are not used
+  yet.
+- **Code signing** for the packaged build, so Windows stops warning about it. See
+  [docs/PACKAGING.md](docs/PACKAGING.md).
+
+## License
+
+No license has been chosen yet.

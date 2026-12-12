@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race engineer: review</title>
+<style>
+:root{
+  --bg:#0d0f12; --panel:#14171c; --panel2:#1c2027; --line:#2a2f38; --text:#e9ecf0; --text2:#9aa4b1;
+  --fl:#338ced; --fr:#e76624; --rl:#00a888; --rr:#d28e05; --warn:#fbb315;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0;font-weight:600}
+header a{margin-left:auto;color:var(--text2);text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
+main{padding:14px 16px;max-width:1200px;margin:0 auto}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+button.on{border-color:var(--text);background:var(--panel2)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.panel h2{margin:0 0 8px;font-size:13px;color:var(--text2);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.tile{background:var(--panel2);border-radius:8px;padding:8px 10px}
+.tile .k{color:var(--text2);font-size:11px}.tile .v{font-size:20px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 8px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
+th{color:var(--text2);font-weight:500;border-top:none}
+td.l,th.l{text-align:left}
+tr.sel td{background:var(--panel2)} tr.click{cursor:pointer}
+tr.pit td{color:var(--text2)}
+.scroll{overflow-x:auto}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--text2);margin-bottom:4px}
+.sw{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+#chart{width:100%;height:auto;display:block}
+#tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;display:none;white-space:nowrap}
+.wrap{position:relative}
+.small{color:var(--text2);font-size:12px}
+</style>
+</head>
+<body>
+<header><h1>Review: laps and tyre wear by track</h1><a href="/">Back to live screen</a></header>
+<main>
+  <div class="row" id="tracks"></div>
+  <div id="empty" class="panel" style="display:none">No laps saved yet. Laps are logged automatically as you drive.</div>
+  <section class="panel" id="totals-panel" style="display:none">
+    <h2 id="totals-title"></h2>
+    <div class="tiles" id="totals"></div>
+  </section>
+  <section class="panel" id="sessions-panel" style="display:none">
+    <h2>Sessions at this track (choose one)</h2>
+    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Tyre sets</th></tr></thead><tbody id="sessions"></tbody></table></div>
+  </section>
+  <section class="panel" id="chart-panel" style="display:none">
+    <h2>Tread remaining by lap</h2>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--fl)"></i>Front left</span><span><i class="sw" style="background:var(--fr)"></i>Front right</span>
+      <span><i class="sw" style="background:var(--rl)"></i>Rear left</span><span><i class="sw" style="background:var(--rr)"></i>Rear right</span>
+      <span>Dashed line: pit stop</span>
+    </div>
+    <div class="wrap"><svg id="chart" viewBox="0 0 900 280" role="img" aria-label="Tread remaining per wheel for each lap; the table below has the same data"></svg><div id="tip"></div></div>
+  </section>
+  <section class="panel" id="laps-panel" style="display:none">
+    <h2>Lap by lap</h2>
+    <div class="scroll"><table><thead><tr><th>Lap</th><th>Lap time</th><th>Pos</th><th>Fuel used</th><th>Energy used</th><th>FL %</th><th>FR %</th><th>RL %</th><th>RR %</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Set</th><th class="l">Note</th></tr></thead><tbody id="laps"></tbody></table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SVG = 'http://www.w3.org/2000/svg';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svg = (tag, attrs, text) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+const num = (v, d = 1) => v == null ? '–' : Number(v).toFixed(d);
+const lapTime = s => s == null ? '–' : Math.floor(s / 60) + ':' + (s % 60).toFixed(3).padStart(6, '0');
+const COLORS = ['var(--fl)', 'var(--fr)', 'var(--rl)', 'var(--rr)'], NAMES = ['FL', 'FR', 'RL', 'RR'];
+let data = [], cur = null, curFile = null;
+
+function tile(k, v) { const d = el('div', 'tile'); d.append(el('div', 'k', k), el('div', 'v', v)); return d; }
+
+function showTrack(t) {
+  cur = t;
+  [...$('tracks').children].forEach(b => b.classList.toggle('on', b.dataset.slug === t.slug));
+  const s = t.totals, w = s.wear_per_lap;
+  $('totals-title').textContent = `${t.track}: averages over ${t.sessions.length} session${t.sessions.length === 1 ? '' : 's'} (clean laps only)`;
+  $('totals').replaceChildren(
+    tile('Laps logged', s.laps), tile('Best lap', lapTime(s.best_lap_s)), tile('Fuel per lap', num(s.fuel_per_lap, 2) + ' L'),
+    tile('Energy per lap', s.energy_per_lap == null ? 'n/a' : num(s.energy_per_lap, 2) + '%'),
+    ...NAMES.map((n, i) => tile(n + ' wear per lap', num(w[i], 2) + '%')));
+  $('sessions').replaceChildren(...t.sessions.map(x => {
+    const tr = el('tr', 'click'); tr.dataset.file = x.file;
+    tr.append(el('td', 'l', x.started), el('td', 'l', x.cls || ''), el('td', '', x.laps), el('td', '', lapTime(x.best_lap_s)), el('td', '', lapTime(x.avg_lap_s)),
+      el('td', '', num(x.fuel_per_lap, 2)), el('td', '', num(x.energy_per_lap, 2)), ...x.wear_per_lap.map(v => el('td', '', num(v, 2))), el('td', '', x.tyre_sets));
+    tr.onclick = () => showSession(x.file);
+    return tr;
+  }));
+  for (const id of ['totals-panel', 'sessions-panel']) $(id).style.display = '';
+  showSession(t.sessions[0].file);
+}
+
+async function showSession(file) {
+  curFile = file;
+  [...$('sessions').children].forEach(r => r.classList.toggle('sel', r.dataset.file === file));
+  const s = await (await fetch(`/api/history/session?track=${encodeURIComponent(cur.slug)}&file=${encodeURIComponent(file)}`)).json();
+  if (!s.laps) return;
+  $('laps').replaceChildren(...s.laps.map(l => {
+    const tr = el('tr', l.pitted ? 'pit' : ''), t = l.tread_pct || [], w = l.tyre_wear || [];
+    tr.append(el('td', '', l.lap), el('td', '', lapTime(l.lap_time_s)), el('td', '', 'P' + l.place), el('td', '', num(l.fuel_used_l, 2)), el('td', '', num(l.energy_used, 2)),
+      ...[0, 1, 2, 3].map(i => el('td', '', num(t[i], 1))), ...[0, 1, 2, 3].map(i => el('td', '', num(w[i], 2))),
+      el('td', '', l.tyre_set ?? ''), el('td', 'l', [l.pitted ? 'pit stop' : '', l.flag === 'yellow' ? 'yellow' : ''].filter(Boolean).join(', ')));
+    return tr;
+  }));
+  drawChart(s.laps.filter(l => l.tread_pct));
+  for (const id of ['chart-panel', 'laps-panel']) $(id).style.display = '';
+}
+
+function drawChart(laps) {
+  const c = $('chart'); c.replaceChildren();
+  if (laps.length < 2) { c.append(svg('text', { x: 450, y: 140, 'text-anchor': 'middle', fill: 'var(--text2)', 'font-size': 13 }, 'Not enough laps yet')); return; }
+  const L = 44, R = 44, T = 12, B = 30, W = 900 - L - R, H = 280 - T - B;
+  const x0 = laps[0].lap, x1 = laps[laps.length - 1].lap;
+  const X = lap => L + W * (lap - x0) / Math.max(1, x1 - x0), Y = v => T + H * (1 - v / 100);
+  for (const v of [0, 25, 50, 75, 100]) {
+    c.append(svg('line', { x1: L, x2: L + W, y1: Y(v), y2: Y(v), stroke: 'var(--line)', 'stroke-width': 1 }));
+    c.append(svg('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end', fill: 'var(--text2)', 'font-size': 11 }, v + '%'));
+  }
+  const step = Math.max(1, Math.ceil((x1 - x0) / 12));
+  for (let lap = x0; lap <= x1; lap += step) c.append(svg('text', { x: X(lap), y: 280 - 10, 'text-anchor': 'middle', fill: 'var(--text2)', 'font-size': 11 }, 'L' + lap));
+  for (const l of laps) if (l.pitted) c.append(svg('line', { x1: X(l.lap), x2: X(l.lap), y1: T, y2: T + H, stroke: 'var(--text2)', 'stroke-width': 1, 'stroke-dasharray': '3 4' }));
+  const ends = [];
+  for (let i = 0; i < 4; i++) {
+    c.append(svg('polyline', { points: laps.map(l => X(l.lap) + ',' + Y(l.tread_pct[i])).join(' '), fill: 'none', stroke: COLORS[i], 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    ends.push({ i, y: Y(laps[laps.length - 1].tread_pct[i]) });
+  }
+  ends.sort((a, b) => a.y - b.y);
+  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 13) ends[k].y = ends[k - 1].y + 13;
+  for (const e of ends) c.append(svg('text', { x: L + W + 6, y: e.y + 4, fill: 'var(--text)', 'font-size': 11 }, NAMES[e.i]));
+  const cross = svg('line', { y1: T, y2: T + H, stroke: 'var(--text2)', 'stroke-width': 1, opacity: 0 });
+  const dots = COLORS.map(col => svg('circle', { r: 4, fill: col, stroke: 'var(--panel)', 'stroke-width': 2, opacity: 0 }));
+  const hit = svg('rect', { x: L, y: T, width: W, height: H, fill: 'transparent' });
+  c.append(cross, ...dots, hit);
+  const tip = $('tip');
+  const move = ev => {
+    const box = c.getBoundingClientRect(), px = (ev.clientX - box.left) * 900 / box.width;
+    const lap = Math.round(x0 + (px - L) / W * (x1 - x0));
+    const l = laps.reduce((a, b) => Math.abs(b.lap - lap) < Math.abs(a.lap - lap) ? b : a);
+    cross.setAttribute('x1', X(l.lap)); cross.setAttribute('x2', X(l.lap)); cross.setAttribute('opacity', 1);
+    dots.forEach((d, i) => { d.setAttribute('cx', X(l.lap)); d.setAttribute('cy', Y(l.tread_pct[i])); d.setAttribute('opacity', 1); });
+    tip.replaceChildren(el('div', '', `Lap ${l.lap} · ${lapTime(l.lap_time_s)}`),
+      ...NAMES.map((n, i) => el('div', 'small', `${n} ${num(l.tread_pct[i], 1)}%` + (l.tyre_wear && l.tyre_wear[i] != null ? ` (wore ${num(l.tyre_wear[i], 2)}%)` : ''))));
+    tip.style.display = 'block';
+    const left = (ev.clientX - box.left) + 14;
+    tip.style.left = Math.min(left, box.width - 170) + 'px'; tip.style.top = '10px';
+  };
+  hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
+  hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; cross.setAttribute('opacity', 0); dots.forEach(d => d.setAttribute('opacity', 0)); });
+}
+
+async function load() {
+  data = await (await fetch('/api/history')).json();
+  $('empty').style.display = data.length ? 'none' : '';
+  $('tracks').replaceChildren(...data.map(t => { const b = el('button', '', `${t.track} (${t.totals.laps} laps)`); b.dataset.slug = t.slug; b.onclick = () => showTrack(t); return b; }));
+  if (data.length) showTrack(data.find(t => cur && t.slug === cur.slug) || data[0]);
+}
+load();
+</script>
+</body>
+</html>

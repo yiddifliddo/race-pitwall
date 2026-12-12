@@ -1,0 +1,787 @@
+# HTTP API
+
+Everything the pages use comes from a small HTTP server inside the app
+(`race_engineer/server.py`). It listens on port 8765 by default (`--port`), on
+this PC only unless the app was started with `--lan`.
+
+The examples below are real responses, taken by running the app's `App` with the
+built-in simulator in-process (a 40-minute simulated race, seed 7, 4 tyre sets
+as `run.py` gives by default), locking Plan A part-way through, and reading each
+endpoint. Long lists are cut short where marked.
+
+None of this needs the Claude link. Without it every plan, the recommendation
+(`call`), the countdown and the pit calls are all there; `call.source` is then
+`"calculated"`.
+
+See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
+
+## General rules
+
+- All answers are JSON (`application/json`) except the three pages
+  (`text/html; charset=utf-8`).
+- Every answer carries `Cache-Control: no-store`.
+- There is no login and no CORS header. With `--lan`, anyone on the same network
+  can read the state, lock a plan and switch the voice. Use `--lan` on a home
+  network you trust.
+- Only `GET` and `POST` are handled (other methods get the standard library's
+  `501` answer). An unknown path answers `404 {"error": "not found"}`.
+- The state is worked out about ten times a second by the app's polling loop.
+  The pages ask for it every 250 ms.
+- Speeds are sent in km/h (`speed_kph`); the pages show mph.
+
+## Endpoints
+
+| Method | Path | Purpose | Used by |
+|---|---|---|---|
+| GET | `/`, `/index.html` | Full screen page | browser |
+| GET | `/pit` | Big driving screen | browser |
+| GET | `/review` | Past laps page | browser |
+| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit` |
+| GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
+| GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/` |
+| GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, Claude link status | nothing (for you) |
+| GET | [`/api/summary`](#get-apisummary) | The compact race picture given to Claude | nothing (for you) |
+| GET | [`/api/laps`](#get-apilaps) | This session's lap log | nothing (for you) |
+| GET | [`/api/history`](#get-apihistory) | Every logged track and session | `/review` |
+| GET | [`/api/history/session`](#get-apihistorysession) | One logged session, lap by lap | `/review` |
+| POST | [`/api/select`](#post-apiselect) | Lock or unlock a plan | `/`, `/pit` |
+| POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice | `/pit` |
+
+### GET /api/state
+
+The live state. It has one of these shapes:
+
+| Shape | When | Pages |
+|---|---|---|
+| `{}` | Right after start-up, before the first update | Draw nothing yet |
+| `{"waiting": "...", "server_time": ...}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
+| The full state, below | Normally | Draw everything |
+| The full state with `"waiting": "Waiting for your car's data"` | A snapshot came without your car in it: this is the last good state again | Draw it and show the message |
+| `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
+| Any of the shapes above with `"error": "..."` added | The loop hit an error after that: what is there is the last thing published, and it is not moving | Keep drawing it and show "Data stopped: " and the error |
+
+Waiting example (live-game mode with no game running):
+
+```json
+{
+  "waiting": "Waiting for Le Mans Ultimate. Start the game (with \"Enable external plugins\" on in its settings).",
+  "server_time": 1797046089.7005222
+}
+```
+
+If the loop hits an unexpected error, the **last good state stays published**
+with one key added, `"error": "Type: message"`, and the same text shows at
+`/api/health`. `server_time` then stops moving. Both pages show "Data stopped: "
+and the error while the key is there. The next good update, or a waiting
+message, drops it. The app's console prints the traceback once for each
+different error, not on every try.
+
+The full state is described in [The /api/state JSON](#the-apistate-json).
+
+### GET /api/track
+
+The track map. `{}` until the source has given a first reading.
+
+```json
+{"name": "Demo Circuit", "length_m": 5400, "rev": 0,
+ "outline": [[1074.7, 0.0, 0.0], [1065.3, 9.0, 0.0024], [1055.5, 17.8, 0.0049]]}
+```
+
+(outline cut to three rows)
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Track name as the source gives it |
+| `length_m` | int | Lap length, metres |
+| `rev` | int | Changes whenever the outline or sector ends change. The main page reloads the map when `session.track_rev` in the state differs from this. |
+| `outline` | list of `[x, y, lap_frac]` | Points round the lap in world metres, ordered by `lap_frac` (0..1). Same frame as the cars' `x`, `y`. The page draws `y` upwards. |
+| `complete` | bool | Live game only: the whole lap has been recorded. While `false` the page draws an open line. |
+| `sector_ends` | `[f1, f2]` or null | Live game only: where sectors 1 and 2 end, as lap fractions, once learned. The page falls back to thirds. |
+
+With the live game the outline is recorded as cars go round, so early on it may
+be empty or partial; the page draws nothing until there are two points.
+
+### GET /api/info
+
+```json
+{"lan": false, "port": 8765, "urls": []}
+```
+
+With `--lan`, `urls` lists `http://<address>:<port>` for each address another
+device could use, best first, for example `["http://192.168.1.50:8765"]`. The
+main page shows the first one with `/pit` added.
+
+### GET /api/health
+
+```json
+{"ok": true, "error": null, "waiting": null, "claude": "Claude link switched off"}
+```
+
+| Key | Meaning |
+|---|---|
+| `ok` | `false` when the last update raised an unexpected error |
+| `error` | That error as `"Type: message"`, else null |
+| `waiting` | The waiting message while the source has nothing to show, else null |
+| `claude` | The Claude link status (same text as `claude_status` in the state) |
+
+### GET /api/summary
+
+The race picture the Claude link works from, served whether or not the link is
+on: `{"race": ..., "plans": [...], "call": {...}}`, `{}` before the first
+update. Claude is sent `race` and `plans` plus the event that prompted the
+request; this endpoint leaves out the event and adds `call`. `plans` and `call`
+are as in the state. `race`:
+
+| Key | Meaning |
+|---|---|
+| `time_left_min` | Session time left, minutes |
+| `flag` | As `session.flag` |
+| `yellow_sectors` | Numbers of the sectors under local yellow, e.g. `[2]` |
+| `player` | A subset of `player`: lap, place, class_place, cls, in_pit, fuel and energy figures, burn_provisional, avg_lap_s, laps left, limiting, laps_to_finish, fuel_to_finish_l, margin_laps, status, pit_in_laps |
+| `tyres` | As `tyres` in the state |
+| `driver_locked_plan` | `{name, phase, stop_lap, laps_until, warning}` from the guide, or null |
+| `class_rivals` | As `rivals` |
+| `open_incidents` | `[{sector, car, seconds}]` for incidents still in progress |
+| `recent_laps` | The last six lap-log entries (see `/api/laps`) |
+
+### GET /api/laps
+
+This session's lap log as a list, one entry per completed lap (`[]` before the
+first). These are the same entries written to the log file. One entry:
+
+```json
+{
+  "lap": 8, "lap_time_s": 104.135, "clean": true, "sectors_s": [32.296, 35.066, 36.773],
+  "place": 3, "class_place": 3, "fuel_l": 60.38, "fuel_used_l": 3.693,
+  "energy_pct": 40.71, "energy_used": 7.393, "time_left_s": 1555.0, "flag": "green",
+  "tread_pct": [84.58, 87.07, 90.04, 90.3], "tyre_wear": [1.923, 1.612, 1.242, 1.209],
+  "tyre_set": 1, "tyre_set_laps": 8, "compound": "Medium", "pitted": false
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `lap` | Lap number completed |
+| `lap_time_s` | Lap time, seconds |
+| `clean` | The lap counts as representative (not the opening lap or first lap seen, no pit time, no full-course yellow) |
+| `sectors_s` | Three sector times, seconds; null if they do not add up to the lap time |
+| `place`, `class_place` | Positions at the line |
+| `fuel_l`, `energy_pct` | Fuel (L) and energy (%) at the line |
+| `fuel_used_l`, `energy_used` | Used over the lap (L, %); null if the lap was not followed whole or had a refill |
+| `time_left_s`, `flag` | Session clock and flag at the line |
+| `tread_pct` | Tread left per wheel FL, FR, RL, RR (%), or null |
+| `tyre_wear` | Tread used over the lap per wheel (%), entries null when not measured |
+| `tyre_set`, `tyre_set_laps` | Which set (1 = the starting set) and laps on it |
+| `compound` | Tyre compound name, or null |
+| `pitted` | Any time in the pits on this lap |
+
+### GET /api/history
+
+Every track that has lap logs, with its sessions newest first and averages over
+clean laps. Example (one track, one session):
+
+```json
+[
+  {
+    "slug": "demo-circuit",
+    "track": "Demo Circuit",
+    "sessions": [
+      {"file": "20261211-222807.jsonl", "started": "2026-12-11 22:28", "cls": "Hypercar",
+       "laps": 8, "clean_laps": 7, "best_lap_s": 104.135, "avg_lap_s": 105.332,
+       "fuel_per_lap": 3.695, "energy_per_lap": 7.397, "wear_per_lap": [1.924, 1.613, 1.242, 1.21],
+       "tyre_sets": 1, "pit_laps": 0}
+    ],
+    "totals": {"laps": 8, "clean_laps": 7, "best_lap_s": 104.135, "avg_lap_s": 105.332,
+               "fuel_per_lap": 3.695, "energy_per_lap": 7.397, "wear_per_lap": [1.924, 1.613, 1.242, 1.21],
+               "tyre_sets": 1, "pit_laps": 0}
+  }
+]
+```
+
+An empty list when there are no logs. Averages (`avg_lap_s`, `fuel_per_lap`,
+`energy_per_lap`, `wear_per_lap`) are plain means over clean laps and can be null.
+
+### GET /api/history/session
+
+`/api/history/session?track=<slug>&file=<file>`, with `slug` and `file` from
+`/api/history`. Answers `{"header": {...}, "laps": [...], "stats": {...}}`:
+`header` is the log file's first line
+(`{"type": "session", "track", "cls", "started", "track_length_m"}`), `laps` the
+lap entries as in `/api/laps`, and `stats` as one session in `/api/history`.
+
+`404 {"error": "not found"}` if the file does not exist or the names do not match
+the expected patterns (a slug of lower-case letters, digits and dashes; a file
+named like `20261211-222807.jsonl`). Nothing outside the logs folder can be read.
+
+### POST /api/select
+
+Lock a plan, or unlock. Body: `{"id": "A"}` (or `"B"`, `"C"`), or `{"id": null}`
+to unlock.
+
+| Request | Answer |
+|---|---|
+| `{"id": "A"}` | `200 {"ok": true, "locked": "A"}` |
+| `{"id": null}` | `200 {"ok": true, "locked": null}` |
+| `{"id": "Z"}`, or a body that is not a JSON object | `400 {"error": "id must be A, B, C or null"}` |
+
+Things to know:
+
+- The lock is taken by the next update, using the plan as it was last shown. The
+  answer only echoes the request: if no plan with that id was on screen, or there
+  is no burn rate yet, nothing is locked. Read `guide` in the state to see what
+  is locked.
+- A body that is empty or longer than 200 bytes is read as `{}`, which is the
+  same as `{"id": null}`: it unlocks.
+
+### POST /api/voice
+
+Switch the spoken pit calls, or test them. Body: `{"on": true}` or `{"on": false}`,
+and/or `{"test": true}`.
+
+| Request | Answer |
+|---|---|
+| `{"on": false}` | `200 {"ok": true, "on": false, "available": true, "last": null}` |
+| `{"test": true}` | Says "Race engineer voice check. Box this lap." even if the voice is off; same answer shape |
+| `{"on": "yes"}`, or a body that is not a JSON object | `400 {"error": "send on: true or false, or test: true"}` |
+
+An empty body, or one longer than 200 bytes, is read as `{}`: nothing changes
+and the answer is the current status. `available` is false on anything but
+Windows. `last` is the last line given to the voice (kept even while it is off,
+cleared when a new session starts). The on/off setting lasts until the app is
+closed.
+
+## The /api/state JSON
+
+### A real example, mid-race
+
+From the run described at the top: lap 9 of a 40-minute simulated race, Plan A
+locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
+`hot_spots` to one of two.
+
+```json
+{
+  "session": {
+    "elapsed_s": 846.0,
+    "time_left_s": 1554.0,
+    "flag": "green",
+    "yellow_sectors": [false, false, false],
+    "finished": false,
+    "track": "Demo Circuit",
+    "track_rev": 0
+  },
+  "player": {
+    "id": 2,
+    "lap": 9,
+    "laps_done": 8,
+    "finished": false,
+    "stopped_early": false,
+    "race_laps": 24,
+    "place": 3,
+    "class_place": 3,
+    "cls": "Hypercar",
+    "in_pit": false,
+    "fuel_l": 60.4,
+    "fuel_capacity_l": 90.0,
+    "energy_pct": 40.6,
+    "fuel_per_lap": 3.69,
+    "fuel_last_lap": 3.69,
+    "energy_per_lap": 7.39,
+    "burn_provisional": false,
+    "burn_laps": 5,
+    "avg_lap_s": 105.867,
+    "avg_lap_from": "laps",
+    "last_lap_s": 104.135,
+    "best_lap_s": 104.135,
+    "laps_left": 5.5,
+    "laps_left_fuel": 16.35,
+    "laps_left_energy": 5.5,
+    "limiting": "energy",
+    "laps_to_finish": 15.99,
+    "fuel_to_finish_l": 59.04,
+    "fuel_delta_l": 1.32,
+    "margin_laps": -10.49,
+    "status": "short",
+    "pit_in_laps": 5,
+    "stops_needed": 1,
+    "fuel_to_add_l": 0.53,
+    "advice": "Pit within 5 laps (energy limited)."
+  },
+  "tyres": {
+    "wheels": ["FL", "FR", "RL", "RR"],
+    "tread_pct": [84.6, 87.1, 90.0, 90.3],
+    "wear_per_lap": [1.92, 1.61, 1.24, 1.21],
+    "failed": [],
+    "worst_wheel": "FL",
+    "laps_left": 31.0,
+    "threshold_pct": 25.0,
+    "set_laps": 8,
+    "sets_used": 1,
+    "sets_left": 3,
+    "new_tyres_left": null,
+    "allocation": 4
+  },
+  "tyre_compound": "Medium",
+  "rivals": {
+    "ahead": {"number": "5", "driver": "Devereux", "gap_s": 0.9, "closing_s_per_lap": 0.48,
+              "pit_stops": 0, "in_pit": false},
+    "behind": {"number": "28", "driver": "Brandt", "gap_s": 5.4, "closing_s_per_lap": -1.57,
+               "pit_stops": 0, "in_pit": false}
+  },
+  "cars": [
+    {
+      "id": 1, "place": 1, "class_place": 1, "cls": "Hypercar", "number": "14", "driver": "Lindqvist",
+      "laps": 8, "frac": 0.133, "x": 474.5, "y": 362.0, "speed_kph": 213, "in_pit": false, "pit_stops": 0,
+      "last_lap_s": 103.684, "best_lap_s": 103.517, "sectors": [32.2, 34.9, 36.6], "sector_flags": ["", "", ""],
+      "gap_laps": 0, "gap_s": 0.0, "int_laps": 0, "int_s": 0.0
+    },
+    {
+      "id": 4, "place": 2, "class_place": 2, "cls": "Hypercar", "number": "5", "driver": "Devereux",
+      "laps": 8, "frac": 0.0162, "x": 1006.9, "y": 54.7, "speed_kph": 177, "in_pit": false, "pit_stops": 0,
+      "last_lap_s": 104.556, "best_lap_s": 104.238, "sectors": [32.4, 35.2, 36.9], "sector_flags": ["", "", ""],
+      "gap_laps": 0, "gap_s": 11.7, "int_laps": 0, "int_s": 11.7
+    },
+    {
+      "id": 2, "place": 3, "class_place": 3, "cls": "Hypercar", "number": "94", "driver": "You",
+      "laps": 8, "frac": 0.0086, "x": 1039.7, "y": 30.8, "speed_kph": 162, "in_pit": false, "pit_stops": 0,
+      "last_lap_s": 104.135, "best_lap_s": 104.135, "sectors": [32.3, 35.1, 36.8], "sector_flags": ["pb", "pb", "pb"],
+      "gap_laps": 0, "gap_s": 12.5, "int_laps": 0, "int_s": 0.9
+    }
+  ],
+  "incidents": [
+    {
+      "n": 5, "t": 817.0, "lap": 8, "car_id": 5, "number": "11", "driver": "Nakagawa", "cls": "Hypercar",
+      "frac": 0.6978, "x": -106.7, "y": -346.0, "sector": 3, "duration_s": 26.0, "open": false
+    }
+  ],
+  "incident_count": 5,
+  "hot_spots": [
+    {"count": 2, "frac": 0.5086, "x": -1051.7, "y": -208.2, "sector": 2}
+  ],
+  "plans": [
+    {
+      "key": "long",
+      "name": "Run long",
+      "idea": "Stay out as long as the car allows, then full stints.",
+      "stops": [
+        {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67}
+      ],
+      "stop_count": 1,
+      "save_pct": 0.0,
+      "est_time_cost_s": 67.4,
+      "tyre_risk": false,
+      "tyre_sets_used": 0,
+      "end_tread_pct": 53.8,
+      "min_tread_pct": 53.8,
+      "for_tyres": false,
+      "id": "A",
+      "vs_best_s": 0.0
+    },
+    {
+      "key": "now",
+      "name": "Pit now",
+      "idea": "Stop at the end of this lap.",
+      "stops": [
+        {"lap": 9, "in_laps": 1.0, "add_l": 0.0, "energy_to_pct": 100, "new_tyres": false, "est_stop_s": 59},
+        {"lap": 22, "in_laps": 13.0, "add_l": 4.2, "energy_to_pct": 26, "new_tyres": false, "est_stop_s": 42}
+      ],
+      "stop_count": 2,
+      "save_pct": 0.0,
+      "est_time_cost_s": 100.6,
+      "tyre_risk": false,
+      "tyre_sets_used": 0,
+      "end_tread_pct": 53.8,
+      "min_tread_pct": 53.8,
+      "for_tyres": false,
+      "wait_costs_s": 2.9,
+      "id": "B",
+      "vs_best_s": 33.2
+    },
+    {
+      "key": "tyres",
+      "name": "Fresh tyres early",
+      "idea": "Same stops as running long, but take new tyres at the next one for pace.",
+      "stops": [
+        {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": true, "est_stop_s": 85}
+      ],
+      "stop_count": 1,
+      "save_pct": 0.0,
+      "est_time_cost_s": 85.4,
+      "tyre_risk": false,
+      "tyre_sets_used": 1,
+      "end_tread_pct": 78.9,
+      "min_tread_pct": 75.0,
+      "for_tyres": false,
+      "id": "C",
+      "vs_best_s": 18.0
+    }
+  ],
+  "guide": {
+    "key": "long",
+    "name": "Run long",
+    "phase": "run",
+    "headline": "Box in 4 laps",
+    "sub": "Pit at the end of lap 13.",
+    "stop_lap": 13,
+    "laps_until": 4,
+    "take": {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67},
+    "then": [],
+    "stop_count": 1,
+    "tyre_risk": false,
+    "warning": null,
+    "alt": null,
+    "save": null
+  },
+  "pit_times": {
+    "source": "assumed",
+    "refuel_l_per_s": 2.2,
+    "energy_pct_per_s": 2.5,
+    "tyre_change_s": 18.0,
+    "stationary_s": 8.0,
+    "pit_lane_loss_s": 32.0,
+    "pit_lane_loss_source": "assumed",
+    "menu_stop_s": null
+  },
+  "call": {
+    "source": "calculated",
+    "note": "Claude link switched off",
+    "recommended": "A",
+    "headline": "Plan A: Run long.",
+    "plans": [
+      {"id": "A", "verdict": "recommended", "reason": "Lowest estimated time cost."},
+      {"id": "B", "verdict": "viable", "reason": "About 33 s slower on estimate."},
+      {"id": "C", "verdict": "viable", "reason": "About 18 s slower on estimate."}
+    ],
+    "watch": "",
+    "thinking": false
+  },
+  "claude_status": "Claude link switched off",
+  "next_stop": {
+    "source": "locked",
+    "plan_id": null,
+    "plan_name": "Run long",
+    "phase": "run",
+    "lap": 13,
+    "laps_until": 4,
+    "take": {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67},
+    "then": [],
+    "stop_count": 1,
+    "tyre_risk": false,
+    "warning": null,
+    "save": null,
+    "in_pit": false
+  },
+  "server_time": 1797046087.9713619,
+  "voice": {"on": false, "available": true, "last": null}
+}
+```
+
+In this example energy, not fuel, is the limit: `fuel_delta_l` is positive (fuel
+alone would last) but `status` is `"short"` because `laps_left_energy` is 5.5 with
+16 laps to go.
+
+### A real example, after the finish
+
+The same race 30 seconds after the flag (only the parts that change):
+
+```json
+{
+  "session": {"elapsed_s": 2400.0, "time_left_s": 0.0, "flag": "finish",
+              "yellow_sectors": [false, false, false], "finished": true, "track": "Demo Circuit", "track_rev": 0},
+  "player": {
+    "id": 2, "lap": 22, "laps_done": 22, "finished": true, "stopped_early": false, "race_laps": 22,
+    "place": 2, "class_place": 2, "cls": "Hypercar", "in_pit": false,
+    "fuel_l": 11.7, "fuel_capacity_l": 90.0, "energy_pct": 23.0,
+    "fuel_per_lap": 3.7, "fuel_last_lap": 3.71, "energy_per_lap": 7.41,
+    "burn_provisional": false, "burn_laps": 5, "avg_lap_s": 104.809, "avg_lap_from": "laps",
+    "last_lap_s": 104.437, "best_lap_s": 104.135,
+    "laps_left": 3.1, "laps_left_fuel": 3.17, "laps_left_energy": 3.1, "limiting": "energy",
+    "laps_to_finish": 0.0, "fuel_to_finish_l": 0.0, "fuel_delta_l": 11.73, "margin_laps": 3.1,
+    "status": "finished", "pit_in_laps": null, "stops_needed": null, "fuel_to_add_l": null,
+    "advice": "Finished: 22 laps. Fuel, energy and tyres are as the car crossed the line."
+  },
+  "plans": [],
+  "guide": null,
+  "call": {"source": "calculated", "note": "Claude link switched off", "recommended": null,
+           "headline": "Finished: 22 laps.", "plans": [], "watch": "", "thinking": false},
+  "next_stop": {"source": null, "plan_id": null, "plan_name": null, "phase": "none", "lap": null,
+                "laps_until": null, "take": null, "then": [], "stop_count": null, "tyre_risk": null,
+                "warning": null, "save": null, "in_pit": false},
+  "voice": {"on": false, "available": true, "last": "Box, box. Box this lap."}
+}
+```
+
+Once the player's own race is over, `player.finished` is true, the fuel, energy,
+tyre and lap figures stay as they were at the line, `plans` is empty, `guide` and
+`next_stop` are empty, and no more pit calls are made. (`voice.last` still shows
+the last call of the race.) A car that retired with the race still running shows
+`stopped_early: true` and the pages say "Stopped" instead of "Finished".
+
+### Top-level keys
+
+| Key | Type | Meaning |
+|---|---|---|
+| `session` | object | Session clock, flags, track |
+| `player` | object | The player's car: position, fuel, energy, rates, laps to go, status |
+| `tyres` | object or null | The player's tyres; null until the source has given tread figures |
+| `tyre_compound` | string or null | Compound name; "Front / Rear" if they differ |
+| `rivals` | object | The class cars directly ahead and behind |
+| `cars` | list | Every car, in order of place |
+| `incidents` | list | The latest 12 incidents (cars stopped on track) |
+| `incident_count` | int | All incidents this session |
+| `hot_spots` | list | Up to 3 stretches of track with two or more incidents, busiest first |
+| `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
+| `guide` | object or null | The locked plan's countdown; null when nothing is locked |
+| `pit_times` | object | Pit timing the plans use, and where it came from |
+| `call` | object | The recommendation and a verdict per plan |
+| `claude_status` | string | Claude link status text |
+| `next_stop` | object | One answer: the next stop to drive to |
+| `server_time` | number | Unix time (seconds) of this update, added by the app |
+| `voice` | object | Spoken-call switch and last line |
+| `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
+
+`session.track_rev`, `server_time`, `voice` and `error` are added by `App`; a state made
+by calling `Engineer.update()` directly (as the tests do) does not have them.
+
+### session
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `elapsed_s` | number | s | Session time |
+| `time_left_s` | number | s | Time left on the session clock. In a race with a lap limit the live reader estimates it from the leader's laps left, or uses the clock if that is shorter. |
+| `flag` | string | | `"green"`, `"yellow"` or `"finish"`, as the source gives it. From Le Mans Ultimate `"yellow"` means a full-course yellow only; the simulator also sends it for a local yellow. The app treats it as a full-course yellow only when all three `yellow_sectors` are true as well. |
+| `yellow_sectors` | list of 3 bool | | Local yellow in sectors 1, 2, 3; all three true under a full-course yellow |
+| `finished` | bool | | The session is at its finish: the chequered flag is out. The player may still be on their last lap; `player.finished` says when the player is done. |
+| `track` | string | | Track name |
+| `track_rev` | int | | Compare with `/api/track` `rev`; reload the map when it differs |
+
+Pages: the flag chip reads "Finished", "Full course yellow", "Yellow: sector 2"
+or "Green".
+
+### player
+
+| Key | Type | Unit | Meaning | Null when / pages show |
+|---|---|---|---|---|
+| `id` | int | | The player's car id in `cars` | |
+| `lap` | int | | Lap in progress (laps done + 1); once finished, laps completed | |
+| `laps_done` | int | | Laps completed | |
+| `finished` | bool | | The player's own race is over | |
+| `stopped_early` | bool | | It ended with the race still running (retired) | |
+| `race_laps` | int | laps | Laps in the player's race, completed plus still to do, held steady | Null until there is a lap time to go on. Not drawn by the pages. |
+| `place`, `class_place` | int | | Overall and class position | |
+| `cls` | string | | Class, e.g. `"Hypercar"`, `"LMP2"`, `"LMGT3"` | |
+| `in_pit` | bool | | In the pit lane or garage | |
+| `fuel_l` | number | L | Fuel in the tank (frozen at the line once finished) | |
+| `fuel_capacity_l` | number | L | Tank size | |
+| `energy_pct` | number | % | Virtual energy left, 0..100 | Null for a car without virtual energy: "n/a" / "This car has no virtual energy" |
+| `fuel_per_lap` | number | L/lap | Burn rate: median of up to 5 representative laps, or a provisional figure from the lap in progress | Null before a quarter-lap of racing: "–" / "measuring" |
+| `fuel_last_lap` | number | L | Used on the last whole lap | Null if that lap was not followed whole |
+| `energy_per_lap` | number | %/lap | As `fuel_per_lap`, for energy | Null as above, or no energy |
+| `burn_provisional` | bool | | No whole lap measured yet: the rate is an early estimate | Pages add "provisional" / "(early estimate)" |
+| `burn_laps` | int | | How many laps the fuel rate rests on (0..5) | Under 3: "from N laps" |
+| `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
+| `avg_lap_from` | string | | `"laps"` (own recent laps), `"history"` (saved logs at this track and class), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
+| `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
+| `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |
+| `laps_left_fuel`, `laps_left_energy` | number | laps | Laps left on each | Null with no rate (energy: or no energy) |
+| `limiting` | string | | `"fuel"` or `"energy"` | Null with no rate |
+| `laps_to_finish` | number | laps | Rest of this lap plus whole laps after it | Null before a rate and a lap time; 0 once finished |
+| `fuel_to_finish_l` | number | L | Fuel needed to finish at the current rate | Null as above |
+| `fuel_delta_l` | number | L | Fuel in the tank minus fuel to finish (fuel only, energy not counted) | Null as above |
+| `margin_laps` | number | laps | `laps_left` minus `laps_to_finish` | Null as above. Not drawn. |
+| `status` | string | | `"unknown"` (no data), `"ok"` (0.5 lap or more in hand), `"tight"` (0 to 0.5 lap in hand), `"short"` (not enough to finish: a stop is needed), `"finished"` | Main page chip: "OK", "Tight", "Stop needed", "No data", "Finished" |
+| `pit_in_laps` | int | | Line crossings you can still reach; 0 = cannot reach the pits | Null when no stop is needed |
+| `stops_needed` | int | | Stops still needed | Null when unknown or finished |
+| `fuel_to_add_l` | number | L | A simple fill for the next stint from the fuel sums | Not drawn: the screens show the plans' `add_l` |
+| `advice` | string | | One line of plain advice, e.g. "No stop needed. 9.1 laps in hand on fuel.", "Pit within 5 laps (energy limited).", "In the pits.", "Collecting data: need one clean lap." | |
+
+Numbers from the fuel sums are rounded to 2 decimals.
+
+### tyres
+
+| Key | Type | Unit | Meaning | Null when / pages show |
+|---|---|---|---|---|
+| `wheels` | list | | Always `["FL", "FR", "RL", "RR"]` | |
+| `tread_pct` | list of 4 numbers | % | Tread left, 100 = new | |
+| `wear_per_lap` | list of 4 | %/lap | Wear rate per wheel (needs two representative laps) | Entries null: "wear rate: measuring" |
+| `failed` | list | | Wheels with less than 2% tread: punctured or destroyed | Empty when none. Pages and voice call "Box this lap". |
+| `worst_wheel` | string | | The wheel that reaches the limit first | Null until there is a wear rate |
+| `laps_left` | number | laps | Laps until `worst_wheel` reaches the limit | Null until there is a wear rate |
+| `threshold_pct` | number | % | The wear limit (25) | |
+| `set_laps` | int | | Laps on the current set | |
+| `sets_used` | int | | Sets used, 1 = the set the car started on | |
+| `sets_left` | int | | New sets left: the game's count divided by 4 if it gives one, else the allocation minus sets used | Null = unlimited or unknown: "Sets used: N" |
+| `new_tyres_left` | int | tyres | Unused single tyres, from the game's web API | Null without the web API: falls back to `sets_left` |
+| `allocation` | int | sets | `--tyre-sets` | Null = unlimited (`--tyre-sets 0`) |
+
+When `tyres` itself is null the pages show "No tyre data".
+
+### rivals
+
+`{"ahead": ..., "behind": ...}`: the cars one place ahead and behind in the
+player's class, worked out on every update. Each side is null when there is no
+such car (leading the class, or last): the page shows "Class ahead: none".
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `number`, `driver` | string | | Car number and driver |
+| `gap_s` | number or null | s | Time gap to that car. Null when not known yet (shown as a dash). |
+| `closing_s_per_lap` | number or null | s/lap | Change in the gap over the last lap; positive = the gap is shrinking. Null until the same car has been there for two crossings of the line. |
+| `pit_stops` | int | | Its pit stops so far |
+| `in_pit` | bool | | It is in the pits now |
+
+### cars
+
+One row per car, sorted by place.
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `id` | int | | Car id from the source |
+| `place`, `class_place` | int | | Overall and class position |
+| `cls`, `number`, `driver` | string | | Class, car number (a string), driver |
+| `laps` | int | | Laps completed |
+| `frac` | number | 0..1 | How far round the current lap |
+| `x`, `y` | number | m | World position, same frame as the track outline |
+| `speed_kph` | int | km/h | Speed (the map tooltip shows mph) |
+| `in_pit` | bool | | In the pit lane or garage |
+| `pit_stops` | int | | Stops so far |
+| `last_lap_s`, `best_lap_s` | number or null | s | Lap times; null before one |
+| `sectors` | list of 3 or null | s | Last lap's sector times |
+| `sector_flags` | list of 3 or null | | Per sector: `"best"` (class best), `"pb"` (the car's own best) or `""` |
+| `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. |
+| `int_laps`, `int_s` | int, number or null | laps, s | The same, to the car one place ahead. Not drawn by the pages. |
+
+### incidents and hot_spots
+
+An incident is a car (never the player's) that stayed below 25 km/h (about 16 mph) for 3 s, not
+in the pits.
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `n` | int | | Incident number this session |
+| `t` | number | s | Session time it first slowed |
+| `lap` | int | | Its lap at the time |
+| `car_id`, `number`, `driver`, `cls` | | | The car |
+| `frac`, `x`, `y` | number | 0..1, m | Where it first slowed |
+| `sector` | int | | 1, 2 or 3 (real sector ends if known, else thirds) |
+| `duration_s` | number | s | How long it has been, or was, stopped |
+| `open` | bool | | Still stopped |
+
+`hot_spots`: `{count, frac, x, y, sector}`: a 5% stretch of the lap with two or
+more incidents, averaged.
+
+### plans
+
+Up to three plans, labelled A, B, C. Plan A is always "Run long" (or "Run to the
+finish" when no stop is needed). The empty list means no burn rate or race
+length yet, a car that cannot reach the pits again (`next_stop` then says "Box
+now"), or the race is over.
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `id` | string | | `"A"`, `"B"`, `"C"` |
+| `key` | string | | Kind of plan: `"long"`, `"now"`, `"save"`, `"tyres"` |
+| `name` | string | | "Run long", "Run to the finish", "Pit now", "Save to cut a stop", "Stop for tyres", "Fresh tyres early" |
+| `idea` | string | | One line saying what the plan is. The main page shows the reason from `call` instead, and falls back to this when `call` has no reason for the plan. |
+| `stops` | list | | The stops, in order (below); empty = no stop |
+| `stop_count` | int | | Number of stops |
+| `save_pct` | number | % | Fuel and energy saving per lap the plan needs |
+| `est_time_cost_s` | number | s | Rough time lost to stops and saving, used only to rank plans |
+| `vs_best_s` | number | s | Slower than the cheapest plan by this much (0 = cheapest) |
+| `tyre_risk` | bool or null | | A set goes past the wear limit on this plan; null with no wear rate |
+| `tyre_sets_used` | int | | New sets fitted on this plan |
+| `end_tread_pct`, `min_tread_pct` | number or null | % | Tread at the finish, and the lowest any set reaches |
+| `for_tyres` | bool | | Stops are timed by the tyres as well as the fuel |
+| `wait_costs_s` | number or null | s | "Pit now" only: what waiting one more lap would cost. Null = the car cannot wait a lap. |
+
+Each stop:
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `lap` | int | | Pit at the end of this lap |
+| `in_laps` | number | laps | Distance from now (or the last stop) to this stop |
+| `add_l` | number | L | Fuel to add |
+| `energy_to_pct` | int or null | % | Fill virtual energy to this; null for a car without energy |
+| `new_tyres` | bool or null | | Fit four new tyres; null with no wear rate |
+| `est_stop_s` | int | s | Estimated time lost at this stop, pit lane included |
+
+### guide
+
+The locked plan, re-worked on every update; null when nothing is locked.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `key`, `name` | string | The locked plan (after its stop, "Pit now" and some tyre plans become "Run long") |
+| `phase` | string | `"run"` (counting down), `"box"` (pit this lap, or now), `"pit"` (in the pits), `"done"` (no more stops) |
+| `headline` | string | "Box in 4 laps", "Box next lap", "BOX THIS LAP", "BOX NOW", "In the pits", "No more stops" |
+| `sub` | string | One line under it, e.g. "Pit at the end of lap 13." |
+| `stop_lap`, `laps_until` | int or null | The next stop and laps until it |
+| `take` | object or null | What to take at that stop (a stop object, as in plans) |
+| `then` | list of int | Later stop laps |
+| `stop_count` | int | Stops left on the plan |
+| `tyre_risk` | bool or null | As in plans |
+| `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12." |
+| `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. |
+| `save` | object or null | For a saving plan: `{fuel_target (L/lap), energy_target (%/lap or null), still_to_find_pct}` |
+
+### pit_times
+
+| Key | Unit | Meaning |
+|---|---|---|
+| `source` | | `"game"` when the game's web API gave its pit timing, else `"assumed"` |
+| `refuel_l_per_s` | L/s | Refuelling rate |
+| `energy_pct_per_s` | %/s | Virtual energy refill rate |
+| `tyre_change_s` | s | Four-tyre change, added on top of refuelling |
+| `stationary_s` | s | Fixed time for the fuel hose, only when fuel goes in |
+| `pit_lane_loss_s` | s | Time lost driving the pit lane (32 s) |
+| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself. Le Mans Ultimate does not, so it is `"assumed"`. |
+| `menu_stop_s` | s | The game's estimate for the stop as its pit menu is set now; null without the web API |
+
+### call
+
+The recommendation. Without the Claude link it is the calculated pick
+(`"source": "calculated"`): the cheapest plan on estimate, with ties within 10 s
+going to the plan that stops latest. Keys: `source` (`"calculated"` or
+`"claude"`), `note` (why it is calculated, e.g. the link status, or "Waiting for
+Claude"), `recommended` (plan id or null), `headline`, `plans`
+(`[{id, verdict, reason}]`, verdict `"recommended"`, `"viable"` or, from Claude,
+`"avoid"`), `watch` (from Claude: what would change the call; else empty) and
+`thinking` (a Claude request is in progress).
+
+An answer from Claude also has `age_s` (seconds since it arrived) and `_at` (an
+internal timestamp; ignore it). It is only shown while the plans' stop laps are
+unchanged.
+
+With no plans yet the headline is "No plans yet: need one clean lap." It is
+replaced in these cases: "Finished: 22 laps." or "Stopped: N laps." once the
+player is done; "Chequered flag. Finish this lap." once the flag
+is out; "In the pits." standing in the pits with nothing to plan on; "Box this
+lap: the front left tyre has failed." with a failed tyre; "BOX NOW" whenever
+`next_stop` says the car cannot get round to the pits again (`phase` `"box"`,
+`laps_until` null), a plan locked or not. The order is the pit screen's, so the
+two always say the same thing.
+
+### next_stop
+
+One answer to "when is the next stop?", used by the pit screen and the voice:
+the locked plan's if one is locked, else the recommended plan's.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `source` | string or null | `"locked"`, `"recommended"`, or null when there are no plans. With no plans the pit screen shows "No plan yet" with `player.advice`, except when the car cannot get round to the pits again: then `phase` is `"box"` with a warning such as "Not enough fuel to complete another lap." and it shows "BOX NOW". |
+| `plan_id` | string or null | Recommended plan's id (null when locked) |
+| `plan_name` | string or null | Plan name |
+| `phase` | string | `"none"`, `"run"`, `"box"`, `"pit"`, `"done"` |
+| `lap`, `laps_until` | int or null | Stop lap and laps until it. `phase` `"box"` with `laps_until` null means "Box now", with a plan locked or not. |
+| `take` | object or null | What to take (a stop object) |
+| `then` | list of int | Later stop laps |
+| `stop_count` | int or null | Stops on the plan |
+| `tyre_risk` | bool or null | As in plans |
+| `warning` | string or null | As in guide |
+| `save` | object or null | `{fuel_target, still_to_find_pct}` when the plan needs fuel saved |
+| `in_pit` | bool | The player is in the pits |
+
+### voice
+
+`{"on": bool, "available": bool, "last": string or null}`: spoken calls on or
+off, whether this PC can speak (Windows only), and the last line given to the
+voice.

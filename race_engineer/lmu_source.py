@@ -1,0 +1,819 @@
+"""Le Mans Ultimate telemetry reader.
+
+Reads the game's built-in shared memory (the "LMU_Data" mapping) and turns it into
+the same `Snapshot` the simulator produces (see model.py). Standard library only.
+
+The memory layout below is transcribed from the plugin SDK headers that ship with
+the game, in `<Le Mans Ultimate>\\Support\\SharedMemoryInterface\\` (InternalsPlugin.hpp
+and SharedMemoryInterface.hpp, as installed in December 2026). If a game update
+changes those headers, the structures here must be updated to match; the reader
+refuses to run when the mapping is smaller than it expects, and
+
+    python -m race_engineer.lmu_source
+
+prints the sizes and the live values it reads so they can be checked against the
+game's own screens.
+
+Requirements: Windows, and "Enable external plugins" ON in the game's settings.
+
+How fields are interpreted (see _snapshot). Checked on the live game on 11 December
+2026, at Watkins Glen in a GT3: a solo practice run, then a 45-minute race with a
+rolling start and 30 GT3 cars (laps, places, fuel, energy, tread and the finish all
+matched the game's results file), except where marked:
+- Every car: scoring data (position, lap distance, speed, pits, lap and sector times).
+  Lap distance is negative in the pit lane before the line; lap times are -1 when
+  there is none.
+- Player fuel, virtual energy, tyre wear and compound: telemetry for the player's car.
+  It arrives in the garage too, not only when driving.
+- Virtual energy is a 0..1 fraction (shown as %); tyre wear is the fraction of tread
+  remaining (1.0 = new).
+- The map is world x against z, drawn with z up: Watkins Glen comes out clockwise,
+  as it is driven, so it is not mirrored.
+- NOT yet seen live: a lap-limited race, a standing start, a full-course yellow, a pit
+  stop (refuelling, a tyre change), classes other than GT3, a car without virtual energy.
+- flag is "yellow" only under a full-course yellow / safety car, because that is what
+  makes a pit stop cheap. Local yellows only light up `yellow_sectors`.
+- The number of new tyres left comes from the game's web API (it matched the game in
+  the race). Without the web API the app counts tyre changes itself against --tyre-sets.
+
+The track outline is not exposed either. It is recorded from the cars' positions as
+they go round (a full grid covers the lap in well under a lap), then saved in the
+`tracks/` folder so the map is there straight away next time.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import math
+import re
+import sys
+import threading
+import time
+import urllib.request
+from ctypes import (Structure, c_bool, c_byte, c_char, c_double, c_float, c_long, c_short, c_size_t,
+                    c_ubyte, c_uint32, c_ulong, c_ulonglong, c_ushort, c_void_p, sizeof)
+from pathlib import Path
+
+from .model import CarSnap, Snapshot, SourceNotReady
+
+MAP_NAME = "LMU_Data"
+WEB_API_PORT = 6397          # "WebUI port" in the game's UserData\player\Settings.JSON
+MAX_VEHICLES = 104
+MAX_PATH = 260
+
+# ScoringInfoV01.mSectorFlag index for sectors 1, 2, 3, and the values it takes.
+# Checked on the live game (Watkins Glen, 11 December 2026): a car stopped in sector 2
+# raised index 1 and a car crawling through sector 3 raised index 2, so the order is
+# simply sector 1, 2, 3 (unlike VehicleScoringInfoV01.mSector). 11 = clear, 1 = yellow.
+SECTOR_FLAG_INDEX = (0, 1, 2)
+SECTOR_FLAG_YELLOW = 1
+
+# Class names as the game reports them -> the names the screen has colours for.
+CLASS_NAMES = {"hyper": "Hypercar", "hypercar": "Hypercar", "lmh": "Hypercar", "lmdh": "Hypercar",
+               "lmp2": "LMP2", "lmp2_elms": "LMP2", "lmp2 elms": "LMP2", "lmp3": "LMP3",
+               "gt3": "LMGT3", "lmgt3": "LMGT3", "gte": "GTE", "lmgte": "GTE"}
+
+
+# -- memory layout ------------------------------------------------------------
+# InternalsPlugin.hpp is compiled with #pragma pack(4); SharedMemoryInterface.hpp
+# (the outer structures) with the compiler's default packing.
+
+class _Vec3(Structure):
+    _pack_ = 4
+    _fields_ = [("x", c_double), ("y", c_double), ("z", c_double)]
+
+
+class _Wheel(Structure):                     # TelemWheelV01
+    _pack_ = 4
+    _fields_ = [
+        ("mSuspensionDeflection", c_double), ("mRideHeight", c_double), ("mSuspForce", c_double),
+        ("mBrakeTemp", c_double), ("mBrakePressure", c_double), ("mRotation", c_double),
+        ("mLateralPatchVel", c_double), ("mLongitudinalPatchVel", c_double),
+        ("mLateralGroundVel", c_double), ("mLongitudinalGroundVel", c_double), ("mCamber", c_double),
+        ("mLateralForce", c_double), ("mLongitudinalForce", c_double), ("mTireLoad", c_double),
+        ("mGripFract", c_double), ("mPressure", c_double), ("mTemperature", c_double * 3),
+        ("mWear", c_double), ("mTerrainName", c_char * 16), ("mSurfaceType", c_ubyte),
+        ("mFlat", c_bool), ("mDetached", c_bool), ("mStaticUndeflectedRadius", c_ubyte),
+        ("mVerticalTireDeflection", c_double), ("mWheelYLocation", c_double), ("mToe", c_double),
+        ("mTireCarcassTemperature", c_double), ("mTireInnerLayerTemperature", c_double * 3),
+        ("mOptimalTemp", c_float), ("mCompoundIndex", c_ubyte), ("mCompoundType", c_ubyte),
+        ("mExpansion", c_ubyte * 18),
+    ]
+
+
+class _Telem(Structure):                     # TelemInfoV01
+    _pack_ = 4
+    _fields_ = [
+        ("mID", c_long), ("mDeltaTime", c_double), ("mElapsedTime", c_double), ("mLapNumber", c_long),
+        ("mLapStartET", c_double), ("mVehicleName", c_char * 64), ("mTrackName", c_char * 64),
+        ("mPos", _Vec3), ("mLocalVel", _Vec3), ("mLocalAccel", _Vec3), ("mOri", _Vec3 * 3),
+        ("mLocalRot", _Vec3), ("mLocalRotAccel", _Vec3),
+        ("mGear", c_long), ("mEngineRPM", c_double), ("mEngineWaterTemp", c_double),
+        ("mEngineOilTemp", c_double), ("mClutchRPM", c_double),
+        ("mUnfilteredThrottle", c_double), ("mUnfilteredBrake", c_double),
+        ("mUnfilteredSteering", c_double), ("mUnfilteredClutch", c_double),
+        ("mFilteredThrottle", c_double), ("mFilteredBrake", c_double),
+        ("mFilteredSteering", c_double), ("mFilteredClutch", c_double),
+        ("mSteeringShaftTorque", c_double), ("mFront3rdDeflection", c_double),
+        ("mRear3rdDeflection", c_double),
+        ("mFrontWingHeight", c_double), ("mFrontRideHeight", c_double), ("mRearRideHeight", c_double),
+        ("mDrag", c_double), ("mFrontDownforce", c_double), ("mRearDownforce", c_double),
+        ("mFuel", c_double), ("mEngineMaxRPM", c_double), ("mScheduledStops", c_ubyte),
+        ("mOverheating", c_bool), ("mDetached", c_bool), ("mHeadlights", c_bool),
+        ("mDentSeverity", c_ubyte * 8), ("mLastImpactET", c_double),
+        ("mLastImpactMagnitude", c_double), ("mLastImpactPos", _Vec3),
+        ("mEngineTorque", c_double), ("mCurrentSector", c_long), ("mSpeedLimiter", c_ubyte),
+        ("mMaxGears", c_ubyte), ("mFrontTireCompoundIndex", c_ubyte),
+        ("mRearTireCompoundIndex", c_ubyte), ("mFuelCapacity", c_double),
+        ("mFrontFlapActivated", c_ubyte), ("mRearFlapActivated", c_ubyte),
+        ("mRearFlapLegalStatus", c_ubyte), ("mIgnitionStarter", c_ubyte),
+        ("mFrontTireCompoundName", c_char * 18), ("mRearTireCompoundName", c_char * 18),
+        ("mSpeedLimiterAvailable", c_ubyte), ("mAntiStallActivated", c_ubyte),
+        ("mUnused", c_ubyte * 2), ("mVisualSteeringWheelRange", c_float),
+        ("mRearBrakeBias", c_double), ("mTurboBoostPressure", c_double),
+        ("mPhysicsToGraphicsOffset", c_float * 3), ("mPhysicalSteeringWheelRange", c_float),
+        ("mDeltaBest", c_double), ("mBatteryChargeFraction", c_double),
+        ("mElectricBoostMotorTorque", c_double), ("mElectricBoostMotorRPM", c_double),
+        ("mElectricBoostMotorTemperature", c_double), ("mElectricBoostWaterTemperature", c_double),
+        ("mElectricBoostMotorState", c_ubyte), ("mLapInvalidated", c_bool), ("mABSActive", c_bool),
+        ("mTCActive", c_bool), ("mSpeedLimiterActive", c_bool), ("mWiperState", c_ubyte),
+        ("mTC", c_ubyte), ("mTCMax", c_ubyte), ("mTCSlip", c_ubyte), ("mTCSlipMax", c_ubyte),
+        ("mTCCut", c_ubyte), ("mTCCutMax", c_ubyte), ("mABS", c_ubyte), ("mABSMax", c_ubyte),
+        ("mMotorMap", c_ubyte), ("mMotorMapMax", c_ubyte), ("mMigration", c_ubyte),
+        ("mMigrationMax", c_ubyte), ("mFrontAntiSway", c_ubyte), ("mFrontAntiSwayMax", c_ubyte),
+        ("mRearAntiSway", c_ubyte), ("mRearAntiSwayMax", c_ubyte),
+        ("mLiftAndCoastProgress", c_ubyte), ("mTrackLimitsSteps", c_ubyte),
+        ("mRegen", c_float), ("mSoC", c_float), ("mVirtualEnergy", c_float),
+        ("mTimeGapCarAhead", c_float), ("mTimeGapCarBehind", c_float),
+        ("mTimeGapPlaceAhead", c_float), ("mTimeGapPlaceBehind", c_float),
+        ("mVehicleModel", c_char * 30), ("mVehicleClass", c_ubyte), ("mVehicleChampionship", c_ubyte),
+        ("mExpansion", c_ubyte * 20),
+        ("mWheel", _Wheel * 4),              # front left, front right, rear left, rear right
+    ]
+
+
+class _VehScoring(Structure):                # VehicleScoringInfoV01
+    _pack_ = 4
+    _fields_ = [
+        ("mID", c_long), ("mDriverName", c_char * 32), ("mVehicleName", c_char * 64),
+        ("mTotalLaps", c_short), ("mSector", c_byte), ("mFinishStatus", c_byte),
+        ("mLapDist", c_double), ("mPathLateral", c_double), ("mTrackEdge", c_double),
+        ("mBestSector1", c_double), ("mBestSector2", c_double), ("mBestLapTime", c_double),
+        ("mLastSector1", c_double), ("mLastSector2", c_double), ("mLastLapTime", c_double),
+        ("mCurSector1", c_double), ("mCurSector2", c_double),
+        ("mNumPitstops", c_short), ("mNumPenalties", c_short), ("mIsPlayer", c_bool),
+        ("mControl", c_byte), ("mInPits", c_bool), ("mPlace", c_ubyte), ("mVehicleClass", c_char * 32),
+        ("mTimeBehindNext", c_double), ("mLapsBehindNext", c_long),
+        ("mTimeBehindLeader", c_double), ("mLapsBehindLeader", c_long), ("mLapStartET", c_double),
+        ("mPos", _Vec3), ("mLocalVel", _Vec3), ("mLocalAccel", _Vec3), ("mOri", _Vec3 * 3),
+        ("mLocalRot", _Vec3), ("mLocalRotAccel", _Vec3),
+        ("mHeadlights", c_ubyte), ("mPitState", c_ubyte), ("mServerScored", c_ubyte),
+        ("mIndividualPhase", c_ubyte), ("mQualification", c_long),
+        ("mTimeIntoLap", c_double), ("mEstimatedLapTime", c_double), ("mPitGroup", c_char * 24),
+        ("mFlag", c_ubyte), ("mUnderYellow", c_bool), ("mCountLapFlag", c_ubyte),
+        ("mInGarageStall", c_bool), ("mUpgradePack", c_ubyte * 16), ("mPitLapDist", c_float),
+        ("mBestLapSector1", c_float), ("mBestLapSector2", c_float), ("mSteamID", c_ulonglong),
+        ("mVehFilename", c_char * 32), ("mAttackMode", c_short), ("mFuelFraction", c_ubyte),
+        ("mDRSState", c_bool), ("mExpansion", c_ubyte * 4),
+    ]
+
+
+class _Scoring(Structure):                   # ScoringInfoV01
+    _pack_ = 4
+    _fields_ = [
+        ("mTrackName", c_char * 64), ("mSession", c_long), ("mCurrentET", c_double),
+        ("mEndET", c_double), ("mMaxLaps", c_long), ("mLapDist", c_double),
+        ("mResultsStream", c_void_p), ("mNumVehicles", c_long),
+        ("mGamePhase", c_ubyte), ("mYellowFlagState", c_byte), ("mSectorFlag", c_byte * 3),
+        ("mStartLight", c_ubyte), ("mNumRedLights", c_ubyte), ("mInRealtime", c_bool),
+        ("mPlayerName", c_char * 32), ("mPlrFileName", c_char * 64),
+        ("mDarkCloud", c_double), ("mRaining", c_double), ("mAmbientTemp", c_double),
+        ("mTrackTemp", c_double), ("mWind", _Vec3), ("mMinPathWetness", c_double),
+        ("mMaxPathWetness", c_double),
+        ("mGameMode", c_ubyte), ("mIsPasswordProtected", c_bool), ("mServerPort", c_ushort),
+        ("mServerPublicIP", c_ulong), ("mMaxPlayers", c_long), ("mServerName", c_char * 32),
+        ("mStartET", c_float), ("mAvgPathWetness", c_double),
+        ("mSessionTimeRemaining", c_float), ("mTimeOfDay", c_float), ("mIsFixedSetup", c_bool),
+        ("mTrackGripLevel", c_ubyte), ("mCloudCoverage", c_ubyte),
+        ("mTrackLimitsStepsPerPenalty", c_ubyte), ("mTrackLimitsStepsPerPoint", c_ubyte),
+        ("mExpansion", c_ubyte * 187), ("mVehicle", c_void_p),
+    ]
+
+
+class _AppState(Structure):                  # ApplicationStateV01
+    _pack_ = 4
+    _fields_ = [
+        ("mAppWindow", c_void_p), ("mWidth", c_ulong), ("mHeight", c_ulong),
+        ("mRefreshRate", c_ulong), ("mWindowed", c_ulong), ("mOptionsLocation", c_ubyte),
+        ("mOptionsPage", c_char * 31), ("mExpansion", c_ubyte * 204),
+    ]
+
+
+class _Generic(Structure):                   # SharedMemoryGeneric
+    _fields_ = [("events", c_uint32 * 16), ("gameVersion", c_long), ("FFBTorque", c_float),
+                ("appInfo", _AppState)]
+
+
+class _Paths(Structure):                     # SharedMemoryPathData
+    _fields_ = [("userData", c_char * MAX_PATH), ("customVariables", c_char * MAX_PATH),
+                ("stewardResults", c_char * MAX_PATH), ("playerProfile", c_char * MAX_PATH),
+                ("pluginsFolder", c_char * MAX_PATH)]
+
+
+class _ScoringData(Structure):               # SharedMemoryScoringData
+    _fields_ = [("scoringInfo", _Scoring), ("scoringStreamSize", c_size_t),
+                ("vehScoringInfo", _VehScoring * MAX_VEHICLES), ("scoringStream", c_char * 65536)]
+
+
+class _TelemetryData(Structure):             # SharedMemoryTelemetryData
+    _fields_ = [("activeVehicles", c_ubyte), ("playerVehicleIdx", c_ubyte),
+                ("playerHasVehicle", c_bool), ("telemInfo", _Telem * MAX_VEHICLES)]
+
+
+class _Layout(Structure):                    # SharedMemoryLayout / SharedMemoryObjectOut
+    _fields_ = [("generic", _Generic), ("paths", _Paths), ("scoring", _ScoringData),
+                ("telemetry", _TelemetryData)]
+
+
+_OFF_SCORING = _Layout.scoring.offset
+_SCORING_BYTES = _ScoringData.scoringStream.offset          # scoring info + every vehicle
+_OFF_TELEMETRY = _Layout.telemetry.offset
+_OFF_TELEM_ARRAY = _OFF_TELEMETRY + _TelemetryData.telemInfo.offset
+
+
+# -- reading the mapping ------------------------------------------------------
+
+class _Mbi(Structure):                       # MEMORY_BASIC_INFORMATION
+    _fields_ = [("BaseAddress", c_void_p), ("AllocationBase", c_void_p), ("AllocationProtect", c_ulong),
+                ("PartitionId", c_ushort), ("RegionSize", c_size_t), ("State", c_ulong),
+                ("Protect", c_ulong), ("Type", c_ulong)]
+
+
+_FILE_MAP_READ = 0x0004
+_win = None
+
+
+def _api():
+    global _win
+    if _win is None:
+        if sys.platform != "win32":
+            raise SourceNotReady("The Le Mans Ultimate reader only works on Windows, on the PC running the game.")
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenFileMappingW.restype = c_void_p
+        k32.OpenFileMappingW.argtypes = [c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+        k32.MapViewOfFile.restype = c_void_p
+        k32.MapViewOfFile.argtypes = [c_void_p, c_ulong, c_ulong, c_ulong, c_size_t]
+        k32.UnmapViewOfFile.argtypes = [c_void_p]
+        k32.CloseHandle.argtypes = [c_void_p]
+        k32.VirtualQuery.restype = c_size_t
+        k32.VirtualQuery.argtypes = [c_void_p, ctypes.POINTER(_Mbi), c_size_t]
+        u32 = ctypes.WinDLL("user32")
+        u32.IsWindow.argtypes = [c_void_p]
+        _win = (k32, u32)
+    return _win
+
+
+def _stable(addr: int, size: int, tries: int = 4) -> bytes:
+    """Copy a block the game may be rewriting: accept it once two copies in a row agree.
+
+    The reader never takes the game's shared-memory lock, so it cannot stall the game.
+    """
+    a = ctypes.string_at(addr, size)
+    for _ in range(tries):
+        b = ctypes.string_at(addr, size)
+        if a == b:
+            break
+        a = b
+    return a
+
+
+def read_raw(map_name: str = MAP_NAME):
+    """One consistent copy of what the game publishes: (generic, scoring data, player telemetry,
+    mapping size). Player telemetry is None when the game has none for the player's car."""
+    k32, u32 = _api()
+    handle = k32.OpenFileMappingW(_FILE_MAP_READ, 0, map_name)
+    if not handle:
+        raise SourceNotReady('Waiting for Le Mans Ultimate. Start the game (with "Enable external '
+                             'plugins" on in its settings).')
+    view = None
+    try:
+        view = k32.MapViewOfFile(handle, _FILE_MAP_READ, 0, 0, 0)
+        if not view:
+            raise SourceNotReady("Could not read Le Mans Ultimate's shared memory "
+                                 f"(Windows error {ctypes.get_last_error()}).")
+        mbi = _Mbi()
+        k32.VirtualQuery(view, ctypes.byref(mbi), sizeof(mbi))
+        if mbi.RegionSize < sizeof(_Layout):
+            raise SourceNotReady(
+                f"Le Mans Ultimate's shared memory is {mbi.RegionSize} bytes but this reader expects "
+                f"{sizeof(_Layout)}. A game update has probably changed the layout: lmu_source.py "
+                "needs updating from the game's Support\\SharedMemoryInterface headers.")
+        generic = _Generic.from_buffer_copy(ctypes.string_at(view, sizeof(_Generic)))
+        hwnd = generic.appInfo.mAppWindow
+        if hwnd and not u32.IsWindow(hwnd):      # another app is keeping a closed game's memory alive
+            raise SourceNotReady("Waiting for Le Mans Ultimate. The game has been closed.")
+        raw = _stable(view + _OFF_SCORING, _SCORING_BYTES)
+        scoring = _ScoringData.from_buffer_copy(raw + bytes(sizeof(_ScoringData) - len(raw)))
+        info = scoring.scoringInfo
+        telem = None
+        count = info.mNumVehicles
+        if 0 < count <= MAX_VEHICLES:
+            player = next((scoring.vehScoringInfo[i].mID for i in range(count)
+                           if scoring.vehScoringInfo[i].mIsPlayer), None)
+            if player is not None:
+                telem = _player_telemetry(view, player)
+        return generic, scoring, telem, mbi.RegionSize
+    finally:
+        if view:
+            k32.UnmapViewOfFile(view)
+        k32.CloseHandle(handle)
+
+
+def _player_telemetry(view: int, player_id: int) -> _Telem | None:
+    active, idx, _has = ctypes.string_at(view + _OFF_TELEMETRY, 3)
+    slots = [idx] if idx < MAX_VEHICLES else []
+    slots += [i for i in range(min(active, MAX_VEHICLES)) if i != idx]
+    for i in slots:                              # the game says which slot; check, then search
+        addr = view + _OFF_TELEM_ARRAY + i * sizeof(_Telem)
+        if c_long.from_address(addr).value != player_id:
+            continue
+        telem = _Telem.from_buffer_copy(_stable(addr, sizeof(_Telem)))
+        if telem.mID == player_id:
+            return telem
+    return None
+
+
+# -- helpers ------------------------------------------------------------------
+
+def _text(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace").strip()
+
+
+def _positive(v: float) -> float | None:
+    return v if math.isfinite(v) and v > 0 else None
+
+
+def _slug(name: str) -> str:
+    return "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-") or "unknown-track"
+
+
+def class_name(raw: str) -> str:
+    return CLASS_NAMES.get(raw.strip().lower(), raw.strip() or "Unknown")
+
+
+def car_number(vehicle_name: str, fallback) -> str:
+    """Shared memory has no number field; entries are named like 'Team Name 2025 #51:LM'.
+
+    The number in the name wins, because that is the one painted on the car: for a
+    custom team the web API gives a different one (77 for a car named #397). The
+    fallback (the web API's number, else the slot id) is for names without one.
+    """
+    m = re.search(r"#\s*(\d{1,4})", vehicle_name)
+    return m.group(1) if m else str(fallback)
+
+
+# -- the game's local web API ---------------------------------------------------
+# Extras that are not in shared memory. Everything here is optional: if the API is
+# unreachable the app carries on with what shared memory provides.
+
+def parse_standings(data) -> dict[int, str]:
+    """/rest/watch/standings -> {slot id: car number as the game shows it}."""
+    out = {}
+    for car in data if isinstance(data, list) else []:
+        number = str(car.get("carNumber") or "").strip()
+        if number and isinstance(car.get("slotID"), int):
+            out[car["slotID"]] = number
+    return out
+
+
+def parse_new_tyres(data) -> int | None:
+    """/rest/garage/UIScreen/TireManagement -> unused tyres left in the allocation (single tyres)."""
+    try:
+        n = data["tireInventory"]["newTires"]
+    except (KeyError, TypeError):
+        return None
+    return int(n) if isinstance(n, (int, float)) and n >= 0 else None
+
+
+def parse_pit_times(data) -> dict | None:
+    """/rest/garage/UIScreen/RepairAndRefuel -> the game's own pit timing, in the terms plans.py uses.
+
+    Fuel and virtual energy go in at the same time; a tyre change is added on top
+    (the game marks fuel and energy as concurrent and tyres as not).
+    """
+    try:
+        t = data["pitStopTimes"]["times"]
+        rate, ve_rate, tyres = float(t["FuelFillRate"]), float(t["virtualEnergyFillRate"]), float(t["FourTireChange"])
+        fixed = float(t.get("FuelInsert", 0.0)) + float(t.get("FuelRemove", 0.0))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0.1 <= rate <= 50 and 0 <= fixed <= 60 and 0 < tyres <= 120):
+        return None
+    out = {"refuel_l_per_s": rate, "stationary_s": fixed, "tyre_change_s": tyres}
+    if 0.0005 <= ve_rate <= 1.0:
+        out["energy_pct_per_s"] = ve_rate * 100.0
+    return out
+
+
+def parse_menu_stop(data) -> float | None:
+    """/rest/strategy/pitstop-estimate -> seconds stopped for the pit menu as it is set now."""
+    total = data.get("total") if isinstance(data, dict) else None
+    return float(total) if isinstance(total, (int, float)) and 0 <= total < 3600 else None
+
+
+class _WebApi(threading.Thread):
+    """Reads the game's web API in the background so a slow answer never holds up the screen.
+
+    GET requests only: it never changes anything in the game.
+    """
+    FETCHES = (   # key, path, parser, every n-th cycle, seconds a value is kept (None = for the session)
+        ("menu_stop_s", "/rest/strategy/pitstop-estimate", parse_menu_stop, 1, 20.0),
+        ("numbers", "/rest/watch/standings", parse_standings, 6, None),
+        # The two garage screens are asked for rarely: they are the game's own menu pages,
+        # they are large, and what is wanted from them only changes at a pit stop.
+        ("new_tyres", "/rest/garage/UIScreen/TireManagement", parse_new_tyres, 6, 120.0),
+        ("pit_times", "/rest/garage/UIScreen/RepairAndRefuel", parse_pit_times, 0, None),   # 0 = until it answers
+    )
+    CYCLE_S = 5.0
+
+    def __init__(self, port: int, host: str = "127.0.0.1"):
+        super().__init__(daemon=True, name="lmu-web-api")
+        self.base = f"http://{host}:{port}"
+        self._lock = threading.Lock()
+        self._data: dict[str, tuple[float | None, object]] = {}   # key -> (time it expires, value)
+        self._wake = threading.Event()
+        self._closed = False
+        self._cycle = 0
+
+    def values(self) -> dict:
+        now = time.monotonic()
+        with self._lock:
+            return {k: v for k, (until, v) in self._data.items() if until is None or now < until}
+
+    def clear(self) -> None:
+        """Forget everything (new session) and fetch again straight away."""
+        with self._lock:
+            self._data.clear()
+        self._cycle = 0
+        self._wake.set()
+
+    def close(self) -> None:
+        self._closed = True
+        self._wake.set()
+
+    def run(self) -> None:
+        while not self._closed:
+            cycle, self._cycle = self._cycle, self._cycle + 1
+            for key, path, parse, every, keep_s in self.FETCHES:
+                with self._lock:
+                    have = key in self._data
+                if (cycle % every) if every else have:
+                    continue
+                try:
+                    with urllib.request.urlopen(self.base + path, timeout=2.5) as resp:
+                        value = parse(json.loads(resp.read().decode("utf-8", "replace")))
+                except (OSError, ValueError):
+                    continue                      # API not there, busy or changed: keep what we have
+                if self._closed:
+                    return
+                if value is not None and value != {}:
+                    with self._lock:
+                        self._data[key] = (None if keep_s is None else time.monotonic() + keep_s, value)
+            self._wake.wait(self.CYCLE_S)
+            self._wake.clear()
+
+
+class _Outline:
+    """Builds the track map from where cars have been: one point per stretch of lap distance."""
+
+    def __init__(self, name: str, length_m: float, cache_dir: Path | None):
+        self.name, self.length = name, length_m
+        self.n = max(120, min(900, round(length_m / 12.0)))
+        self.points: dict[int, tuple[float, float, float, bool]] = {}   # bucket -> x, y, frac, from player
+        self.complete = False
+        self.rev = 0
+        self.sector_ends: list[float] | None = None
+        self._bumped = 0.0
+        self._file = cache_dir / f"{_slug(name)}.json" if cache_dir else None
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            data = json.loads(self._file.read_text(encoding="utf-8"))
+            rows = data["outline"]
+            if abs(data["length_m"] - self.length) > 0.01 * self.length or len(rows) < 50:
+                return
+            self.points = {i: (float(r[0]), float(r[1]), float(r[2]), True) for i, r in enumerate(rows)}
+            ends = data.get("sector_ends")
+            if ends and len(ends) == 2:
+                self.sector_ends = [float(ends[0]), float(ends[1])]
+            self.complete = True
+            self.rev = 1
+        except (AttributeError, OSError, ValueError, KeyError, TypeError, IndexError):
+            pass                                  # no saved map for this track yet
+
+    def add(self, frac: float, x: float, y: float, is_player: bool) -> None:
+        if self.complete:
+            return
+        b = min(self.n - 1, int(frac * self.n))
+        have = self.points.get(b)
+        if have is None or (is_player and not have[3]):
+            self.points[b] = (x, y, frac, is_player)
+            now = time.monotonic()
+            if have is None and now - self._bumped > 2.0:     # let the screen redraw as it grows
+                self._bumped = now
+                self.rev += 1
+            if len(self.points) >= 0.985 * self.n:
+                self.complete = True
+                self.rev += 1
+                self.save()
+
+    def rows(self) -> list[list[float]]:
+        pts = sorted(self.points.values(), key=lambda p: p[2])
+        return [[round(x, 1), round(y, 1), round(f, 4)] for x, y, f, _ in pts]
+
+    def save(self) -> None:
+        if not self._file or not self.complete:
+            return
+        try:
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            self._file.write_text(json.dumps({
+                "name": self.name, "length_m": round(self.length, 1),
+                "sector_ends": self.sector_ends, "outline": self.rows()}), encoding="utf-8")
+        except OSError:
+            pass
+
+
+# -- the source ---------------------------------------------------------------
+
+class LmuSource:
+    """Live Le Mans Ultimate data in the shape the rest of the app expects."""
+
+    def __init__(self, cache_dir: str | Path | None = "tracks", map_name: str = MAP_NAME,
+                 web_api_port: int | None = WEB_API_PORT):
+        self.map_name = map_name
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self._api_port = web_api_port            # None = do not use the game's web API
+        self._api: _WebApi | None = None
+        self.session_id: tuple | None = None     # changes when the track, session or car changes
+        self.outline_rev = 0                     # changes when the recorded outline has grown
+        self._restarts = 0
+        self._outline: _Outline | None = None
+        self._reset()
+
+    def _reset(self) -> None:
+        self._last_et = -1.0
+        self._started: set[int] = set()          # cars that have crossed the line once
+        self._sector: dict[int, int] = {}
+        self._sector_seen: list[float | None] = [None, None]
+        self._energy_seen = False
+        self._telemetry: dict | None = None      # last good values for the player's car
+        self._green_at: float | None = None
+        if self._api:
+            self._api.clear()
+
+    # -- interface ----------------------------------------------------------
+    def poll(self) -> Snapshot:
+        generic, scoring, telem, _size = read_raw(self.map_name)
+        if self._api is None and self._api_port:  # the game is there: start asking its web API too
+            self._api = _WebApi(self._api_port)
+            self._api.start()
+        return self._snapshot(scoring, telem)
+
+    def close(self) -> None:
+        if self._api:
+            self._api.close()
+
+    def track_outline(self) -> list[list[float]]:
+        """[x, y, lap_frac] rows, as far as the lap has been recorded so far."""
+        return self._outline.rows() if self._outline else []
+
+    def track_extra(self) -> dict:
+        o = self._outline
+        return {"complete": bool(o and o.complete), "sector_ends": o.sector_ends if o else None}
+
+    # -- translation --------------------------------------------------------
+    def _snapshot(self, scoring: _ScoringData, telem: _Telem | None) -> Snapshot:
+        info = scoring.scoringInfo
+        track = _text(info.mTrackName)
+        length = info.mLapDist
+        count = info.mNumVehicles
+        if not (0 < count <= MAX_VEHICLES) or not track or not math.isfinite(length) or length <= 0:
+            raise SourceNotReady("Le Mans Ultimate is running. Waiting for a session to load.")
+        vehicles = [scoring.vehScoringInfo[i] for i in range(count)]
+        me = next((v for v in vehicles if v.mIsPlayer), None)
+        if me is None:
+            raise SourceNotReady("Session found. Waiting for your car to join it.")
+
+        et = info.mCurrentET
+        key = (track, info.mSession, round(length), _text(me.mVehicleName))
+        restarted = et < self._last_et - 5.0
+        if self.session_id is None or self.session_id[0] != key or restarted:
+            self._restarts += 1
+            self.session_id = (key, self._restarts)
+            self._reset()
+            if self._outline is None or (self._outline.name, round(self._outline.length)) != (track, round(length)):
+                self._outline = _Outline(track, length, self.cache_dir)
+            if self._outline.sector_ends:         # keep refining what an earlier session found
+                self._sector_seen = list(self._outline.sector_ends)
+        self._last_et = et
+        outline = self._outline
+
+        is_race = info.mSession >= 10
+        phase = info.mGamePhase
+        if phase >= 5 and self._green_at is None:
+            self._green_at = et
+        # Before the start (and for a few seconds after it) cars stand on the grid: not incidents.
+        settling = is_race and (self._green_at is None or et - self._green_at < 15.0)
+        api = self._api.values() if self._api else {}
+        numbers = api.get("numbers") or {}
+
+        cars: list[CarSnap] = []
+        for v in vehicles:
+            cls = class_name(_text(v.mVehicleClass))
+            if "pace" in cls.lower() or "safety" in cls.lower():
+                continue
+            frac = min(0.9999, max(0.0, v.mLapDist / length)) if math.isfinite(v.mLapDist) else 0.0
+            in_pit = bool(v.mInPits or v.mInGarageStall)
+            speed = math.sqrt(v.mLocalVel.x ** 2 + v.mLocalVel.y ** 2 + v.mLocalVel.z ** 2) * 3.6
+            if not math.isfinite(speed):
+                speed = 0.0
+            laps = max(0, v.mTotalLaps)
+            # On the grid the car sits just before the line with no laps done: that is the
+            # start of lap 1, not 98% of the way round it.
+            if v.mID not in self._started:
+                if laps > 0 or frac < 0.5:
+                    self._started.add(v.mID)
+                else:
+                    frac = 0.0
+            x, y = v.mPos.x, v.mPos.z             # world y is height; the map is x against z
+            last = _positive(v.mLastLapTime)
+            s1, s2 = _positive(v.mLastSector1), _positive(v.mLastSector2)
+            sectors = None
+            if last and s1 and s2 and s2 > s1 and last > s2:
+                sectors = (s1, s2 - s1, last - s2)
+            # When the lap in progress began. In a race the first lap begins at the green
+            # flag, wherever on the grid the car is (so it was for all 30 cars in the race of
+            # 11 December 2026, by the game's results file: tests/data/watkins_glen_race.json).
+            lap_start = v.mLapStartET if math.isfinite(v.mLapStartET) and 0.0 <= v.mLapStartET <= et else None
+            cars.append(CarSnap(
+                id=v.mID, number=car_number(_text(v.mVehicleName), numbers.get(v.mID) or v.mID),
+                driver=_text(v.mDriverName),
+                cls=cls, place=v.mPlace, laps=laps, lap_frac=frac, x=x, y=y, speed_kph=speed,
+                in_pit=in_pit, last_lap_s=last, best_lap_s=_positive(v.mBestLapTime),
+                last_sectors=sectors, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start))
+
+            on_track = v.mID in self._started and not in_pit
+            if on_track and speed > 60.0:
+                outline.add(frac, x, y, bool(v.mIsPlayer))
+                self._learn_sectors(v.mID, v.mSector, frac)
+            else:
+                self._sector.pop(v.mID, None)
+        self.outline_rev = outline.rev
+
+        finished = phase == 8 or me.mFinishStatus != 0
+        fcy = phase == 6
+        local = [info.mSectorFlag[i] == SECTOR_FLAG_YELLOW for i in SECTOR_FLAG_INDEX]
+        flag = "finish" if finished else "yellow" if fcy else "green"
+
+        tele = self._player_values(telem)
+        lap_limit = info.mMaxLaps if is_race and 0 < info.mMaxLaps < 100000 else None
+        clock = self._clock_left(info)
+        return Snapshot(
+            elapsed_s=et, time_left_s=self._time_left(info, vehicles), flag=flag,
+            yellow_sectors=[True, True, True] if fcy and not finished else local,
+            cars=cars, player_id=me.mID, fuel_l=tele["fuel_l"], fuel_capacity_l=tele["capacity_l"],
+            energy_pct=tele["energy_pct"], track_name=track, track_length_m=length, finished=finished,
+            tyre_tread_pct=tele["tread"], tyre_compound=tele["compound"],
+            extra={"new_tyres_left": api.get("new_tyres"), "pit_times": api.get("pit_times"),
+                   "pit_menu_stop_s": api.get("menu_stop_s"),
+                   "no_racing": settling, "sector_ends": outline.sector_ends, "full_course_yellow": fcy,
+                   # For the race-length forecast: a lap limit if the race has one, the clock on
+                   # its own (time_left_s folds the two together), and whether the player's own
+                   # race is over (`finished` is also true once the leader has taken the flag).
+                   "max_laps": lap_limit, "clock_left_s": clock if clock > 0 else None,
+                   "player_finished": me.mFinishStatus != 0,
+                   "session": info.mSession, "game_phase": phase, "raining": info.mRaining,
+                   "track_temp_c": info.mTrackTemp, "ambient_temp_c": info.mAmbientTemp,
+                   "wetness": info.mAvgPathWetness})
+
+    def _player_values(self, t: _Telem | None) -> dict:
+        if t is not None and math.isfinite(t.mFuel) and (t.mFuelCapacity > 0 or t.mFuel > 0):
+            energy = None
+            raw = float(t.mVirtualEnergy)
+            if math.isfinite(raw) and raw > 0:
+                self._energy_seen = True
+            if self._energy_seen and math.isfinite(raw):
+                # A 0..1 fraction. (Guard in case a build reports percent instead.)
+                energy = min(100.0, max(0.0, raw * 100.0 if raw <= 1.5 else raw))
+            wear = [w.mWear for w in t.mWheel]
+            tread = None
+            if all(math.isfinite(w) for w in wear) and any(w > 0 for w in wear):
+                tread = [min(100.0, max(0.0, w * 100.0)) for w in wear]
+            front, rear = _text(t.mFrontTireCompoundName), _text(t.mRearTireCompoundName)
+            prev_cap = self._telemetry["capacity_l"] if self._telemetry else 0.0
+            self._telemetry = {
+                "fuel_l": max(0.0, t.mFuel),
+                "capacity_l": t.mFuelCapacity if t.mFuelCapacity > 0 else max(prev_cap, t.mFuel),
+                "energy_pct": energy, "tread": tread,
+                "compound": (front if front == rear or not rear else f"{front} / {rear}") or None}
+        if self._telemetry is None:
+            raise SourceNotReady("Session found. Waiting for telemetry from your car: "
+                                 "it starts when you are in the car.")
+        return self._telemetry
+
+    @staticmethod
+    def _clock_left(info: _Scoring) -> float:
+        """Seconds left on the session clock; zero or less when it has run out or there is none."""
+        left = info.mEndET - info.mCurrentET if info.mEndET > 0 else float(info.mSessionTimeRemaining)
+        return left if math.isfinite(left) else 0.0
+
+    @staticmethod
+    def _time_left(info: _Scoring, vehicles: list) -> float:
+        left = LmuSource._clock_left(info)
+        if info.mSession >= 10 and 0 < info.mMaxLaps < 100000:      # race with a lap limit
+            leader = min(vehicles, key=lambda v: v.mPlace or 999)
+            ref = _positive(leader.mBestLapTime) or _positive(leader.mEstimatedLapTime)
+            if ref:
+                done = max(0, leader.mTotalLaps) + min(1.0, max(0.0, leader.mLapDist / info.mLapDist))
+                by_laps = max(0.0, info.mMaxLaps - done) * ref
+                left = by_laps if left <= 0 else min(left, by_laps)
+        return max(0.0, left)
+
+    def _learn_sectors(self, car: int, sector: int, frac: float) -> None:
+        """Find where sectors 1 and 2 end from where cars' sector numbers change.
+
+        mSector is 1 in sector 1, 2 in sector 2 and 0 in sector 3. Samples arrive a few
+        times a second, so the earliest point seen just after a change is the boundary.
+        """
+        prev = self._sector.get(car)
+        self._sector[car] = sector
+        which = 0 if (prev, sector) == (1, 2) else 1 if (prev, sector) == (2, 0) else None
+        if which is None or not 0.03 < frac < 0.99:
+            return
+        seen = self._sector_seen
+        if seen[which] is None or frac < seen[which]:
+            seen[which] = frac
+            if seen[0] is not None and seen[1] is not None and seen[0] < seen[1]:
+                ends = [round(seen[0], 4), round(seen[1], 4)]
+                if ends != self._outline.sector_ends:
+                    self._outline.sector_ends = ends
+                    self._outline.rev += 1
+                    self._outline.save()
+
+
+# -- diagnostics --------------------------------------------------------------
+
+def _report() -> None:
+    """Print what the reader sees, once a second, to check against the game's own screens."""
+    print(f"Expected layout: {sizeof(_Layout)} bytes  (wheel {sizeof(_Wheel)}, telemetry {sizeof(_Telem)}, "
+          f"vehicle scoring {sizeof(_VehScoring)}, scoring {sizeof(_Scoring)})")
+    src = LmuSource(cache_dir=None)
+    said = None
+    while True:
+        try:
+            generic, scoring, telem, size = read_raw()
+            snap = src._snapshot(scoring, telem)
+        except SourceNotReady as exc:
+            if str(exc) != said:
+                said = str(exc)
+                print(said)
+            time.sleep(1.0)
+            continue
+        said = None
+        info = scoring.scoringInfo
+        me = next(c for c in snap.cars if c.id == snap.player_id)
+        classes = sorted({_text(scoring.vehScoringInfo[i].mVehicleClass) for i in range(info.mNumVehicles)})
+        print(f"\nmapping {size} bytes | game version {generic.gameVersion} | {snap.track_name} "
+              f"{snap.track_length_m:.0f} m | session {info.mSession} phase {info.mGamePhase} | "
+              f"{len(snap.cars)} cars | raw classes {classes}")
+        print(f"  time: ET {info.mCurrentET:.1f}  EndET {info.mEndET:.1f}  SessionTimeRemaining "
+              f"{info.mSessionTimeRemaining:.1f}  -> left {snap.time_left_s:.1f} s   max laps {info.mMaxLaps}")
+        print(f"  flags: phase {info.mGamePhase} yellow state {info.mYellowFlagState} raw sector flags "
+              f"{list(info.mSectorFlag)} -> {snap.flag} {snap.yellow_sectors}   sector ends {snap.extra['sector_ends']}")
+        print(f"  you: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
+              f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} "
+              f"last {me.last_lap_s} best {me.best_lap_s} sectors {me.last_sectors}")
+        if telem is not None:
+            print(f"  raw telemetry: fuel {telem.mFuel:.2f} / {telem.mFuelCapacity:.1f} L   virtual energy "
+                  f"{telem.mVirtualEnergy:.4f}   wear {[round(w.mWear, 4) for w in telem.mWheel]}   "
+                  f"compound {_text(telem.mFrontTireCompoundName)!r}")
+        print(f"  app sees: fuel {snap.fuel_l:.2f} L  energy {snap.energy_pct}  tread {snap.tyre_tread_pct}  "
+              f"compound {snap.tyre_compound}   outline {len(src.track_outline())} points "
+              f"{'complete' if src.track_extra()['complete'] else 'recording'}")
+        if src._api is None:
+            src._api = _WebApi(WEB_API_PORT)
+            src._api.start()
+        print(f"  web API: new tyres left {snap.extra['new_tyres_left']}  pit times {snap.extra['pit_times']}  "
+              f"stop as set in the pit menu {snap.extra['pit_menu_stop_s']} s")
+        time.sleep(1.0)
+
+
+if __name__ == "__main__":
+    try:
+        _report()
+    except KeyboardInterrupt:
+        pass

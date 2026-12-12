@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race engineer</title>
+<style>
+:root{
+  --bg:#0d0f12; --panel:#14171c; --panel2:#1c2027; --line:#2a2f38; --track:#3a414d;
+  --text:#e9ecf0; --text2:#9aa4b1; --muted:#6b7684;
+  --hy:#E5484D; --p2:#3B9EFF; --gt:#2FAE74; --p3:#A77BF3; --gte:#E8912D;
+  --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d; --purple:#b9a2ff; --pb:#4cd07d;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.35 system-ui,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;gap:18px;padding:8px 14px;border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
+header .big{font-size:20px;font-weight:600}
+header .lbl{color:var(--text2);font-size:12px;margin-right:6px}
+header a{color:var(--text2);margin-left:auto;text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;gap:10px;padding:10px}
+.col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:0;display:flex;flex-direction:column}
+.panel h2{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--text2);letter-spacing:.02em;display:flex;align-items:center;gap:8px}
+.grow{flex:1}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);color:var(--text2)}
+.chip.good{background:var(--good);border-color:var(--good);color:#04260a}
+.chip.warn{background:var(--warn);border-color:var(--warn);color:#3a2800}
+.chip.crit{background:var(--crit);border-color:var(--crit);color:#fff}
+.chip.claude{border-color:var(--purple);color:var(--purple)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:baseline}
+.Hypercar{background:var(--hy)} .LMP2{background:var(--p2)} .LMGT3{background:var(--gt)}
+.LMP3{background:var(--p3)} .GTE{background:var(--gte)}
+#map{flex:1;min-height:0;width:100%}
+#map .car{transition:transform .25s linear}
+.legend{display:flex;gap:14px;color:var(--text2);font-size:12px;flex-wrap:wrap}
+.hero{display:flex;align-items:baseline;gap:10px}
+.hero .n{font-size:54px;font-weight:650;line-height:1}
+.hero .u{color:var(--text2)}
+.advice{margin:6px 0 8px;font-size:15px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tile{background:var(--panel2);border-radius:8px;padding:7px 9px;min-width:0}
+.tile .k{color:var(--text2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .v{font-size:20px;font-weight:600}
+.tile .s{color:var(--text2);font-size:11px}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--text2);border-radius:2px}
+.wheels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.wheel{background:var(--panel2);border-radius:8px;padding:7px 9px;display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
+.wheel .w{color:var(--text2);font-size:11px}
+.wheel .v{font-size:22px;font-weight:600}
+.wheel .s{color:var(--text2);font-size:11px;grid-column:1/-1}
+.wheel .bar{grid-column:1/-1}
+.small{color:var(--text2);font-size:12px}
+.headline{font-size:19px;font-weight:600;margin:2px 0 8px}
+.plan{background:var(--panel2);border:1px solid transparent;border-radius:8px;padding:7px 9px;margin-bottom:6px}
+.plan.rec{border-color:var(--text)}
+.plan .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plan .id{width:22px;height:22px;border-radius:5px;background:var(--line);display:flex;align-items:center;justify-content:center;font-weight:700}
+.plan.rec .id{background:var(--text);color:var(--bg)}
+.plan .name{font-weight:600}
+.plan .cost{margin-left:auto;color:var(--text2);font-size:12px}
+.plan .stops{font-size:12.5px;margin:4px 0 2px}
+.plan .reason{color:var(--text2);font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+td,th{padding:3px 4px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}
+th{color:var(--text2);font-weight:500;border-top:none}
+td.l,th.l{text-align:left}
+td.drv{max-width:0;width:40%;overflow:hidden;text-overflow:ellipsis}
+tr.me td{background:var(--panel2);font-weight:600}
+.best{color:var(--purple)} .pb{color:var(--pb)}
+.inc{display:grid;grid-template-columns:24px 1fr;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:12.5px}
+.inc .n{width:22px;height:22px;border-radius:50%;background:var(--warn);color:#3a2800;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:12px}
+.inc .n.closed{background:transparent;border:1.5px solid var(--warn);color:var(--warn)}
+#waiting{display:none;background:var(--warn);color:#3a2800;padding:2px 10px;border-radius:6px;font-weight:600}
+#offline{display:none;background:var(--crit);color:#fff;padding:2px 10px;border-radius:6px;font-weight:600}
+#guide{display:none;flex:none;margin:10px 10px 0;padding:10px 14px;border-radius:10px;border:2px solid var(--line);
+  background:var(--panel);align-items:center;gap:8px 22px;flex-wrap:wrap}
+#guide.on{display:flex}
+#guide .g-main{min-width:210px}
+#guide .g-lbl{font-size:12px;color:var(--text2)}
+#g-head{font-size:30px;font-weight:700;line-height:1.1}
+#g-take{font-size:18px;font-weight:600}
+#guide .g-mid{flex:1;min-width:260px}
+#guide .g-side{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+#guide.box{background:var(--warn);border-color:var(--warn);color:#2b1d00}
+#guide.box .g-lbl,#guide.box .small{color:#2b1d00}
+#guide.pit{border-color:var(--text)}
+#guide.done{border-color:var(--good)}
+#g-warn{display:none;background:var(--crit);color:#fff;border-radius:6px;padding:3px 9px;font-weight:600;margin-top:4px}
+#g-alt{display:none;margin-top:4px}
+button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}
+#guide.box button.b{background:#2b1d00;color:#fff;border-color:#2b1d00}
+.plan{cursor:pointer}
+.plan.locked{box-shadow:0 0 0 2px var(--text)}
+@media (max-width:1000px){
+  html,body{height:auto} main{display:block} .col{margin-bottom:10px} #map{height:60vw}
+}
+</style>
+</head>
+<body>
+<header>
+  <span><span class="lbl">Track</span><span id="h-track">–</span></span>
+  <span><span class="lbl">Time left</span><span class="big" id="h-time">–</span></span>
+  <span><span class="lbl" id="h-lap-lbl">Lap</span><span class="big" id="h-lap">–</span></span>
+  <span><span class="lbl">Position</span><span class="big" id="h-pos">–</span> <span class="small" id="h-cls"></span></span>
+  <span class="chip" id="h-flag">–</span>
+  <span id="offline">No data from the app</span>
+  <span id="waiting"></span>
+  <span id="remote" class="lbl" style="margin-left:auto"></span>
+  <a href="/pit" style="margin-left:0">Pit screen</a>
+  <a href="/review" style="margin-left:0">Review laps and tyre wear</a>
+</header>
+<section id="guide" aria-live="polite">
+  <div class="g-main"><div class="g-lbl" id="g-lbl"></div><div id="g-head"></div><div class="small" id="g-sub"></div></div>
+  <div class="g-mid"><div id="g-take"></div><div class="small" id="g-then"></div><div class="small" id="g-save"></div>
+    <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
+  <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button></div>
+</section>
+<main>
+  <div class="col">
+    <section class="panel grow">
+      <h2>Track map <span class="legend">
+        <span><i class="dot Hypercar"></i>Hypercar</span><span><i class="dot LMP2"></i>LMP2</span>
+        <span><i class="dot LMGT3"></i>LMGT3</span><span><i class="dot" style="background:var(--warn)"></i>Incident</span></span></h2>
+      <svg id="map" role="img" aria-label="Track map with car positions and incident locations"></svg>
+    </section>
+    <section class="panel" style="flex:none">
+      <h2>Incidents <span class="chip" id="inc-count">0</span><span class="small" id="hot"></span></h2>
+      <div id="incidents"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="panel">
+      <h2>Fuel and energy <span class="chip" id="f-status">No data</span></h2>
+      <div class="hero"><span class="n" id="f-laps">–</span><span class="u"><span id="f-laps-u">laps left</span><br><span id="f-limit"></span></span></div>
+      <div class="advice" id="f-advice"></div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Burn rate</div><div class="v" id="f-burn">–</div><div class="s" id="f-burn-s">L per lap</div></div>
+        <div class="tile"><div class="k">Fuel in tank</div><div class="v" id="f-fuel">–</div><div class="bar"><i id="f-fuel-bar"></i></div></div>
+        <div class="tile"><div class="k">Virtual energy</div><div class="v" id="f-energy">–</div><div class="s" id="f-energy-s"></div></div>
+        <div class="tile"><div class="k">Laps to finish</div><div class="v" id="f-tofinish">–</div><div class="s" id="f-avglap"></div></div>
+        <div class="tile"><div class="k">Fuel to finish</div><div class="v" id="f-need">–</div><div class="s" id="f-delta"></div></div>
+        <div class="tile"><div class="k">Pit window</div><div class="v" id="f-pit">–</div><div class="s" id="f-pit-s"></div></div>
+      </div>
+    </section>
+    <section class="panel grow">
+      <h2>Tyres <span class="small" id="t-compound"></span></h2>
+      <div class="wheels" id="wheels"></div>
+      <div class="small" id="t-line1"></div>
+      <div class="small" id="t-line2"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="panel">
+      <h2>Strategy <span class="chip" id="s-source">–</span><span class="small" id="s-note"></span></h2>
+      <div class="headline" id="s-headline">–</div>
+      <div id="plans"></div>
+      <div class="small" id="s-watch"></div>
+      <div class="small" id="s-pit"></div>
+      <div class="small" id="s-hint">Tap a plan to lock it in and get a pit countdown.</div>
+    </section>
+    <section class="panel grow" id="timing-panel" style="overflow:hidden">
+      <h2>Timing <span class="small"><span class="best">purple</span> class best sector · <span class="pb">green</span> personal best</span></h2>
+      <div class="small" id="rivals" style="margin-bottom:4px"></div>
+      <table><thead><tr><th>P</th><th class="l">Class</th><th>#</th><th class="l">Driver</th><th>Gap</th><th>Last lap</th><th>S1</th><th>S2</th><th>S3</th><th>Pit</th></tr></thead>
+      <tbody id="timing"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SVG = 'http://www.w3.org/2000/svg';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svg = (tag, attrs) => { const e = document.createElementNS(SVG, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const num = (v, d = 1) => v == null ? '–' : Number(v).toFixed(d);
+const lapTime = s => s == null ? '–' : Math.floor(s / 60) + ':' + (s % 60).toFixed(3).padStart(6, '0');
+const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const CLS = { Hypercar: 'var(--hy)', LMP2: 'var(--p2)', LMGT3: 'var(--gt)', LMP3: 'var(--p3)', GTE: 'var(--gte)' };
+const ABBR = { Hypercar: 'HY', LMP2: 'P2', LMGT3: 'GT3', LMP3: 'P3', GTE: 'GTE' };
+
+let track = null, unit = 1, carEls = new Map(), sectorEls = [], incLayer = null, carLayer = null;
+
+async function loadTrack() {
+  const t = await (await fetch('/api/track')).json();
+  if (!t.outline || t.outline.length < 2) return;   // a live source is still recording the lap
+  track = t;
+  const ends = t.sector_ends || [1 / 3, 2 / 3], bounds = [0, ends[0], ends[1], 1];
+  const open = t.complete === false;
+  const xs = t.outline.map(p => p[0]), ys = t.outline.map(p => -p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  unit = (maxX - minX) / 100;
+  const pad = unit * 6, m = $('map');
+  m.replaceChildren();
+  m.setAttribute('viewBox', [minX - pad, minY - pad, maxX - minX + 2 * pad, maxY - minY + 2 * pad].join(' '));
+  const pts = t.outline.map(p => p[0] + ',' + (-p[1]));
+  m.append(svg(open ? 'polyline' : 'polygon', { points: pts.join(' '), fill: 'none', stroke: 'var(--track)', 'stroke-width': unit * 2.6, 'stroke-linejoin': 'round' }));
+  sectorEls = [0, 1, 2].map(s => {
+    const part = t.outline.filter(p => p[2] >= bounds[s] - 0.003 && p[2] <= bounds[s + 1] + 0.003).map(p => p[0] + ',' + (-p[1]));
+    if (s === 2 && !open) part.push(pts[0]);
+    const e = svg('polyline', { points: part.join(' '), fill: 'none', stroke: 'var(--warn)', 'stroke-width': unit * 2.6, 'stroke-linecap': 'butt', opacity: 0 });
+    m.append(e); return e;
+  });
+  const a = t.outline[0], b = t.outline[1], dx = b[0] - a[0], dy = -(b[1] - a[1]), len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len * unit * 2.4, ny = dx / len * unit * 2.4;
+  m.append(svg('line', { x1: a[0] - nx, y1: -a[1] - ny, x2: a[0] + nx, y2: -a[1] + ny, stroke: 'var(--text)', 'stroke-width': unit * 0.7 }));
+  incLayer = svg('g', {}); carLayer = svg('g', {});
+  m.append(incLayer, carLayer);
+  carEls = new Map();
+}
+
+function drawMap(s) {
+  if (!track || track.name !== s.session.track || track.rev !== s.session.track_rev) {
+    loadTrack();
+    if (!track || track.name !== s.session.track) return;
+  }
+  sectorEls.forEach((e, i) => e.setAttribute('opacity', s.session.yellow_sectors[i] ? 0.75 : 0));
+  const seen = new Set();
+  for (const c of s.cars) {
+    seen.add(c.id);
+    let g = carEls.get(c.id);
+    const me = c.id === s.player.id;
+    if (!g) {
+      g = svg('g', { class: 'car' });
+      g.append(svg('circle', { r: unit * (me ? 2.1 : 1.5), fill: me ? 'var(--text)' : CLS[c.cls] || 'var(--text2)', stroke: 'var(--panel)', 'stroke-width': unit * 0.45 }));
+      g.append(svg('title', {}));
+      if (me) carLayer.append(g); else carLayer.prepend(g);
+      carEls.set(c.id, g);
+    }
+    g.style.transform = `translate(${c.x}px, ${-c.y}px)`;
+    g.style.opacity = c.in_pit ? 0.45 : 1;
+    g.lastChild.textContent = `#${c.number} ${c.driver} · ${c.cls} · P${c.place}${c.in_pit ? ' · in pit' : ''} · ${Math.round(c.speed_kph * 0.621371)} mph`;
+  }
+  for (const [id, g] of carEls) if (!seen.has(id)) { g.remove(); carEls.delete(id); }
+  incLayer.replaceChildren();
+  for (const i of s.incidents) {
+    const g = svg('g', { transform: `translate(${i.x} ${-i.y})` });
+    g.append(svg('circle', { r: unit * 2.3, fill: i.open ? 'var(--warn)' : 'var(--panel)', stroke: 'var(--warn)', 'stroke-width': unit * 0.4 }));
+    const t = svg('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': unit * 2.6, 'font-weight': 700, fill: i.open ? '#3a2800' : 'var(--warn)' });
+    t.textContent = i.n; g.append(t);
+    const tt = svg('title', {}); tt.textContent = `Incident ${i.n}: #${i.number} ${i.driver}, lap ${i.lap}, stopped ${i.duration_s} s`; g.append(tt);
+    incLayer.append(g);
+  }
+}
+
+function drawHeader(s) {
+  $('h-track').textContent = s.session.track;
+  $('h-time').textContent = clock(s.session.time_left_s);
+  $('h-lap-lbl').textContent = !s.player.finished ? 'Lap' : s.player.stopped_early ? 'Stopped' : 'Finished';
+  $('h-lap').textContent = s.player.finished ? plural(s.player.laps_done, 'lap') : s.player.lap;
+  $('h-pos').textContent = 'P' + s.player.place;
+  $('h-cls').textContent = `P${s.player.class_place} in ${s.player.cls}`;
+  const f = $('h-flag'), ys = s.session.yellow_sectors.map((y, i) => y ? i + 1 : 0).filter(Boolean);
+  if (s.session.finished) { f.className = 'chip'; f.textContent = 'Finished'; }
+  else if (s.session.flag === 'yellow' && ys.length === 3) { f.className = 'chip warn'; f.textContent = 'Full course yellow'; }
+  else if (ys.length) { f.className = 'chip warn'; f.textContent = 'Yellow: sector ' + ys.join(', '); }
+  else { f.className = 'chip good'; f.textContent = 'Green'; }
+}
+
+function drawFuel(p) {
+  const st = { ok: ['good', 'OK'], tight: ['warn', 'Tight'], short: ['crit', 'Stop needed'], unknown: ['', 'No data'],
+               finished: ['', 'Finished'] }[p.status] || ['', '–'];
+  // Out of the race with the race still on (retired, put out): it stopped, it did not finish.
+  $('f-status').className = 'chip ' + st[0]; $('f-status').textContent = p.stopped_early ? 'Stopped' : st[1];
+  $('f-laps').textContent = num(p.laps_left);
+  $('f-laps-u').textContent = p.stopped_early ? 'laps were left in the car when it stopped'
+    : p.finished ? 'laps were left in the car at the finish' : 'laps left';
+  $('f-limit').textContent = p.limiting ? 'limited by ' + p.limiting : '';
+  $('f-advice').textContent = p.advice || '';
+  $('f-burn').textContent = num(p.fuel_per_lap, 2);
+  // Until three laps have been measured, one odd lap can still show: say how many it rests on.
+  $('f-burn-s').textContent = 'L per lap' + (p.burn_provisional ? ' · provisional' : p.burn_laps < 3 ? ' · from ' + plural(p.burn_laps, 'lap') : '') +
+    (p.fuel_last_lap != null ? ' · last ' + num(p.fuel_last_lap, 2) : '');
+  $('f-fuel').textContent = num(p.fuel_l) + ' L';
+  $('f-fuel-bar').style.width = Math.round(100 * p.fuel_l / p.fuel_capacity_l) + '%';
+  $('f-energy').textContent = p.energy_pct == null ? 'n/a' : num(p.energy_pct, 0) + '%';
+  $('f-energy-s').textContent = p.energy_per_lap == null ? '' : num(p.energy_per_lap, 1) + '% per lap · ' + num(p.laps_left_energy) + ' laps';
+  $('f-tofinish').textContent = num(p.laps_to_finish);
+  const lapFrom = { history: ' (from earlier sessions)', class: ' (class best so far)', own: ' (your only lap)' }[p.avg_lap_from] || '';
+  $('f-avglap').textContent = p.finished ? 'race over' : p.avg_lap_s == null ? '' : 'at ' + lapTime(p.avg_lap_s) + lapFrom;
+  $('f-need').textContent = p.fuel_to_finish_l == null ? '–' : num(p.fuel_to_finish_l, 0) + ' L';
+  $('f-delta').textContent = p.fuel_delta_l == null ? '' : (p.fuel_delta_l >= 0 ? num(p.fuel_delta_l, 0) + ' L spare' : num(-p.fuel_delta_l, 0) + ' L short in tank');
+  $('f-pit').textContent = p.status === 'ok' ? 'None' : p.pit_in_laps == null ? '–' : p.pit_in_laps === 0 ? 'Now' : '≤ ' + plural(p.pit_in_laps, 'lap');
+  $('f-pit-s').textContent = p.stops_needed ? plural(p.stops_needed, 'stop') + ' to go' : '';
+}
+
+function drawTyres(s) {
+  const t = s.tyres, box = $('wheels');
+  $('t-compound').textContent = s.tyre_compound || '';
+  if (!t) { box.replaceChildren(el('div', 'small', 'No tyre data')); return; }
+  box.replaceChildren(...t.wheels.map((w, i) => {
+    const d = el('div', 'wheel'), v = t.tread_pct[i];
+    d.append(el('span', 'w', w), el('span', 'v', num(v, 0) + '%'));
+    d.append(el('span', 's', t.wear_per_lap[i] == null ? 'wear rate: measuring' : num(t.wear_per_lap[i], 2) + '% per lap'));
+    const bar = el('div', 'bar'), fill = el('i');
+    fill.style.width = Math.max(0, Math.min(100, v)) + '%';
+    fill.style.background = v < t.threshold_pct + 10 ? 'var(--crit)' : v < 50 ? 'var(--warn)' : 'var(--text2)';
+    bar.append(fill); d.append(bar);
+    return d;
+  }));
+  $('t-line1').textContent = s.player.finished ? `As the car ${s.player.stopped_early ? 'stopped' : 'finished'} · set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
+    : (t.failed || []).length ? `${t.failed.join(' and ')} ${t.failed.length === 1 ? 'has' : 'have'} no tread left: punctured or destroyed. Pit for tyres.`
+    : t.laps_left == null ? `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
+    : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% limit in ${num(t.laps_left, 0)} laps`;
+  $('t-line2').textContent = t.new_tyres_left != null
+    ? `New tyres left: ${t.new_tyres_left} (${plural(t.sets_left, 'full set')}) · from the game`
+    : t.sets_left == null ? `Sets used: ${t.sets_used}` : `Sets left: ${t.sets_left} of ${t.allocation}`;
+}
+
+function drawStrategy(s) {
+  const c = s.call || {}, src = $('s-source');
+  src.className = 'chip' + (c.source === 'claude' ? ' claude' : '');
+  src.textContent = c.source === 'claude' ? 'Claude' : 'Calculated';
+  $('s-note').textContent = c.thinking ? 'Claude is thinking…' : c.source === 'claude' ? (c.age_s != null ? Math.round(c.age_s) + ' s ago' : '') : (c.note || '');
+  $('s-headline').textContent = c.headline || '–';
+  $('s-watch').textContent = c.watch ? 'Switch if: ' + c.watch : '';
+  const pt = s.pit_times;
+  $('s-pit').textContent = !pt ? '' : (pt.source === 'game'
+      ? `Pit timing from the game: fuel ${num(pt.refuel_l_per_s, 1)} L/s · four tyres ${num(pt.tyre_change_s, 0)} s`
+      : 'Pit timing: assumed')
+    + ` · pit lane ${num(pt.pit_lane_loss_s, 0)} s (${pt.pit_lane_loss_source === 'game' ? 'from the game' : 'assumed'})`
+    + (pt.menu_stop_s ? ` · stop as the pit menu is set now: ${num(pt.menu_stop_s, 1)} s` : '');
+  const verdicts = Object.fromEntries((c.plans || []).map(p => [p.id, p]));
+  $('plans').replaceChildren(...s.plans.map(p => {
+    const v = verdicts[p.id] || {}, locked = !!s.guide && s.guide.key === p.key;
+    const d = el('div', 'plan' + (c.recommended === p.id ? ' rec' : '') + (locked ? ' locked' : ''));
+    d.dataset.id = p.id;
+    const top = el('div', 'top');
+    top.append(el('span', 'id', p.id), el('span', 'name', p.name));
+    if (locked) top.append(el('span', 'chip', 'Locked'));
+    if (c.recommended === p.id) top.append(el('span', 'chip good', 'Recommended'));
+    else if (v.verdict === 'avoid') top.append(el('span', 'chip crit', 'Avoid'));
+    if (p.tyre_risk) top.append(el('span', 'chip warn', 'Tyre risk'));
+    top.append(el('span', 'cost', p.vs_best_s ? '+' + num(p.vs_best_s, 0) + ' s est.' : 'quickest est.'));
+    d.append(top);
+    const first = p.stops[0];
+    if (!first) d.append(el('div', 'stops', 'No stop'));
+    else {
+      const bits = ['Next stop: end of lap ' + first.lap];
+      if (first.energy_to_pct != null) bits.push('energy to ' + first.energy_to_pct + '%');
+      bits.push('+' + num(first.add_l, 0) + ' L');
+      bits.push(first.new_tyres ? 'new tyres' : first.new_tyres === false ? 'keep tyres' : '');
+      bits.push('about ' + first.est_stop_s + ' s');
+      d.append(el('div', 'stops', bits.filter(Boolean).join(' · ')));
+      const rest = p.stops.slice(1).map(x => 'L' + x.lap + (x.new_tyres ? ' (tyres)' : ''));
+      const tail = [rest.length ? 'Then ' + rest.join(', ') : 'Then to the finish', plural(p.stop_count, 'stop') + ' in all'];
+      if (p.save_pct) tail.push('save ' + p.save_pct + '% a lap');
+      d.append(el('div', 'small', tail.join(' · ')));
+    }
+    d.append(el('div', 'reason', v.reason || p.idea));
+    return d;
+  }));
+}
+
+function takeText(t) {
+  if (!t) return '';
+  const litres = num(t.add_l, 0);                // as the pit screen and the voice: "No fuel" when it rounds to nothing
+  const bits = [Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L'];
+  if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
+  if (t.new_tyres != null) bits.push(t.new_tyres ? 'New tyres' : 'Keep tyres');
+  bits.push('about ' + t.est_stop_s + ' s');
+  return bits.join('  ·  ');
+}
+
+let altId = null;
+function drawGuide(s) {
+  const g = s.guide, box = $('guide');
+  $('s-hint').style.display = g ? 'none' : '';
+  if (!g) { box.className = ''; return; }
+  box.className = 'on ' + g.phase;
+  $('g-lbl').textContent = 'Locked plan: ' + g.name;
+  $('g-head').textContent = g.headline;
+  $('g-sub').textContent = g.sub;
+  $('g-take').textContent = takeText(g.take);
+  $('g-then').textContent = g.phase === 'done' || g.phase === 'pit' ||           // "done" says so in g.sub
+      (g.phase === 'box' && g.laps_until == null) ? '' :                          // "BOX NOW": nothing comes "then"
+    (g.then.length ? 'Then stops on lap ' + g.then.join(', ') : 'Then to the finish') +
+    (g.tyre_risk ? '  ·  tyres go past the wear limit on this plan' : '');
+  const sv = g.save;
+  $('g-save').textContent = !sv ? '' : 'Saving target: ' + num(sv.fuel_target, 2) + ' L a lap' +
+    (sv.energy_target != null ? ', ' + num(sv.energy_target, 2) + '% energy a lap' : '') +
+    (sv.still_to_find_pct > 0.2 ? '  ·  still ' + num(sv.still_to_find_pct, 1) + '% to find' : '  ·  on target');
+  $('g-warn').style.display = g.warning ? 'inline-block' : 'none';
+  $('g-warn').textContent = g.warning ? 'Warning: ' + g.warning : '';
+  altId = g.alt ? g.alt.id : null;
+  $('g-alt').style.display = g.alt ? 'block' : 'none';
+  if (g.alt) {
+    $('g-alt-text').textContent = `Plan ${g.alt.id} (${g.alt.name}) is now about ${g.alt.gain_s} s quicker on estimate.`;
+    $('g-switch').textContent = 'Switch to Plan ' + g.alt.id;
+  }
+}
+
+function selectPlan(id) {
+  fetch('/api/select', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then(tick);
+}
+// Cards are redrawn several times a second, so find the tapped card by position.
+$('plans').addEventListener('click', ev => {
+  const hit = document.elementFromPoint(ev.clientX, ev.clientY), card = hit && hit.closest('.plan');
+  if (card && !card.classList.contains('locked')) selectPlan(card.dataset.id);
+});
+$('g-unlock').addEventListener('click', () => selectPlan(null));
+$('g-switch').addEventListener('click', () => { if (altId) selectPlan(altId); });
+
+function drawTiming(s) {
+  // Who is ahead and behind is sent afresh every update. The closing rate is only sent once the
+  // same car has been there for two crossings of the line, so it never belongs to an earlier car.
+  const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : num(r[k].gap_s) + ' s'}` +
+    (r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) : `${label}: none`;
+  $('rivals').textContent = side('ahead', 'Class ahead') + '   ·   ' + side('behind', 'Class behind');
+  const avail = $('timing-panel').clientHeight - 110, n = Math.max(6, Math.min(s.cars.length, Math.floor(avail / 25)));
+  const idx = s.cars.findIndex(c => c.id === s.player.id);
+  const start = Math.max(0, Math.min(s.cars.length - n, idx - Math.floor(n / 2)));
+  const rows = s.cars.slice(start, start + n);
+  if (start > 0) rows[0] = s.cars[0];
+  $('timing').replaceChildren(...rows.map(c => {
+    const tr = el('tr', c.id === s.player.id ? 'me' : '');
+    const cls = el('td', 'l'); cls.append(el('i', 'dot ' + c.cls), document.createTextNode(ABBR[c.cls] || c.cls));
+    const gap = c.place === 1 ? 'Leader' : c.gap_laps ? '+' + plural(c.gap_laps, 'lap') : c.gap_s == null ? '–' : '+' + num(c.gap_s);   // a dash when not known yet
+    tr.append(el('td', '', c.place), cls, el('td', '', c.number), el('td', 'l drv', c.driver), el('td', '', gap),
+      el('td', '', c.in_pit ? 'In pit' : lapTime(c.last_lap_s)));
+    for (let i = 0; i < 3; i++) tr.append(el('td', c.sector_flags ? c.sector_flags[i] : '', c.sectors ? num(c.sectors[i]) : '–'));
+    tr.append(el('td', '', c.pit_stops));
+    return tr;
+  }));
+}
+
+function drawIncidents(s) {
+  $('inc-count').textContent = s.incident_count;
+  const h = s.hot_spots[0];
+  $('hot').textContent = h ? `Hot spot: sector ${h.sector}, ${Math.round(h.frac * 100)}% round the lap · ${plural(h.count, 'incident')}` : '';
+  const list = s.incidents.slice(-4).reverse();
+  $('incidents').replaceChildren(...(list.length ? list.map(i => {
+    const d = el('div', 'inc'), ago = Math.max(0, s.session.elapsed_s - i.t);
+    d.append(el('div', 'n' + (i.open ? '' : ' closed'), i.n));
+    const body = el('div');
+    body.append(el('div', '', `Sector ${i.sector} · #${i.number} ${i.driver} (${i.cls})`));
+    body.append(el('div', 'small', `Lap ${i.lap} · ${i.open ? 'stopped on track for' : 'lost'} ${num(i.duration_s, 0)} s · ${ago < 90 ? Math.round(ago) + ' s' : Math.round(ago / 60) + ' min'} ago`));
+    d.append(body); return d;
+  }) : [el('div', 'small', 'No incidents yet.')]));
+}
+
+let busy = false, fails = 0;
+async function tick() {
+  if (busy) return; busy = true;
+  let stopped = '';                             // an error in the app: the last good state, not moving
+  try {
+    const s = await (await fetch('/api/state')).json();
+    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawStrategy(s); drawGuide(s); drawTiming(s); drawIncidents(s); }
+    $('waiting').textContent = s.waiting || '';
+    $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
+    stopped = s.error ? 'Data stopped: ' + s.error : '';
+    fails = 0;
+  } catch (e) { fails++; }
+  $('offline').textContent = stopped || 'No data from the app';
+  $('offline').style.display = stopped || fails > 8 ? 'inline-block' : 'none';
+  busy = false;
+}
+setInterval(tick, 250); tick();
+// Where another PC can open the app: shown once, so the address is on screen when you need it.
+fetch('/api/info').then(r => r.json()).then(i => {
+  $('remote').textContent = !i.lan ? 'This PC only (start with --lan for other PCs)'
+    : i.urls.length ? 'Other PCs: ' + i.urls[0] + '/pit' : 'Other PCs: this PC\'s address, port ' + i.port;
+}).catch(() => {});
+</script>
+</body>
+</html>

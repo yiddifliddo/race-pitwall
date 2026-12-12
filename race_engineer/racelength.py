@@ -1,0 +1,149 @@
+"""How many laps the player's race will run, held steady.
+
+The rule the game applies: a timed race ends when the LEADER first crosses the
+line after the clock runs out, and every other car finishes the next time it
+crosses the line after that. A race with a lap limit ends the same way when the
+leader completes the last lap. So the player's race length depends on where
+the leader will be when the clock hits zero, not only on the player.
+
+The answer is a whole number of laps for the player's race (completed + still
+to do). Near a boundary (will the line come up just before the clock runs out,
+or just after?) the honest answer is "could be either", so the number is held:
+
+- it goes UP as soon as the extra lap is within the band of possible. Planning
+  fuel for one lap too many costs a little time; one lap too few ends the race;
+- it comes back DOWN only when the extra lap is ruled out by twice the band,
+  and has stayed ruled out for a few seconds, so it cannot flick between two
+  answers on small changes in the lap time (or for the instant between one
+  car crossing the line and the next, when one lap time is new and the other old);
+- it is one number for the whole race, the last lap included, so there is no
+  stale count left over from the lap before;
+- "could be either" is ONE lap of doubt, not two. For a car that is not the
+  leader there are two close calls (the leader against the clock, the car
+  against the leader's flag). Each is tried on its own; giving both of them a
+  lap at once showed a lapped car two laps more than it would run, enough to
+  call a stop nobody needed.
+
+The band is 0.08 of a lap, but never more than 2% of the time still to run:
+lap after lap the forecast error adds up, close to the end it is small.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+BAND_LAPS = 0.08       # how close to a lap boundary counts as "could be either"
+BAND_OF_TIME = 0.02    # ...capped at this share of the time still to run
+DOWN_AFTER_S = 5.0     # how long a lower count must stand before it is taken
+
+
+@dataclass
+class Runner:
+    laps: int          # laps completed
+    to_line_s: float   # seconds until it next crosses the line
+    lap_s: float       # its lap time from there on
+
+
+def _slack(lap_s: float, horizon_s: float, bands: float) -> float:
+    return bands * min(BAND_LAPS * lap_s, BAND_OF_TIME * max(0.0, horizon_s))
+
+
+def _laps_after(car: Runner, by_s: float) -> int:
+    """Whole laps the car still does after the one it is on, to first cross the line
+    `by_s` seconds from now or later."""
+    if car.to_line_s >= by_s:
+        return 0
+    return math.ceil((by_s - car.to_line_s) / car.lap_s)
+
+
+class RaceLength:
+    def __init__(self):
+        self.total: int | None = None            # the held answer: laps in the player's race
+        self.plain: int | None = None            # the forecast with no band, for checking against
+        self._at_zero: tuple | None = None       # who led and on which lap when the clock ran out
+        self._flag_out = False                   # the leader has taken the chequered flag
+        self._clock_seen = False                 # the clock has been seen with time on it
+        self._lower_since: float | None = None   # when a lower count was first on the cards
+
+    @property
+    def flag_out(self) -> bool:
+        """The leader has taken the flag by this reckoning: `total` is now a fact."""
+        return self._flag_out
+
+    @property
+    def clock_seen(self) -> bool:
+        """The race has (or had) a clock: it has been seen with time on it."""
+        return self._clock_seen
+
+    def update(self, *, time_left_s: float | None, me: Runner, leader: Runner | None = None,
+               leader_id=None, max_laps: int | None = None, now_s: float | None = None) -> int | None:
+        """`leader` is None when the player leads. `time_left_s` is None for a race with no
+        clock; `max_laps` is the lap limit if there is one. `now_s` is the session time, for
+        holding a lower count back a few seconds (without it, it is taken at once).
+        Returns the held total."""
+        # A clock that has run out stays run out, though a source may stop sending it once
+        # it has: in a race with a lap limit as well, forgetting it put the total up to the
+        # lap limit for the last few seconds of the last lap.
+        if time_left_s is not None and time_left_s > 0:
+            self._clock_seen = True
+        elif time_left_s is None and self._clock_seen:
+            time_left_s = 0.0
+        if time_left_s is None and not max_laps:
+            return self.total
+        if not self._flag_out and self._leader_finished(time_left_s, leader or me, leader_id, max_laps):
+            # From here it is a fact, not a forecast: the leader is done, and everyone
+            # else finishes at the next crossing of the line.
+            self._flag_out = True
+            self.total = self.plain = me.laps if leader is None else me.laps + 1
+        if self._flag_out:
+            return self.total
+        self.plain = self._forecast(time_left_s, me, leader, max_laps, 0.0)
+        likely = self._forecast(time_left_s, me, leader, max_laps, 1.0)
+        if self.total is None or likely > self.total:
+            self.total, self._lower_since = likely, None
+            return self.total
+        lower = min(self.total, self._forecast(time_left_s, me, leader, max_laps, 2.0))
+        if lower == self.total:
+            self._lower_since = None
+        elif now_s is None:
+            self.total = lower
+        else:
+            if self._lower_since is None or now_s < self._lower_since:
+                self._lower_since = now_s
+            if now_s - self._lower_since >= DOWN_AFTER_S:
+                self.total, self._lower_since = lower, None
+        return self.total
+
+    def _leader_finished(self, time_left_s: float | None, lead: Runner, leader_id, max_laps: int | None) -> bool:
+        if max_laps and lead.laps >= max_laps:
+            return True
+        if time_left_s is None or time_left_s > 0:
+            return False
+        if self._at_zero is None or self._at_zero[0] != leader_id:
+            self._at_zero = (leader_id, lead.laps)
+        return lead.laps > self._at_zero[1]      # crossed the line since the clock ran out
+
+    @staticmethod
+    def _forecast(time_left_s: float | None, me: Runner, leader: Runner | None,
+                  max_laps: int | None, bands: float) -> int:
+        """The player's race length if a "too close to call" within `bands` bands goes the
+        way of one more lap: the leader's against the clock, or the player's against the
+        leader's flag, whichever gives more. Not both at once (see the top of the file)."""
+        lead = leader or me
+
+        def laps(lead_bands: float, my_bands: float) -> int:
+            after = None if not max_laps else max(0, max_laps - lead.laps - 1)   # by the lap limit
+            if time_left_s is not None:
+                by_clock = _laps_after(lead, time_left_s + _slack(lead.lap_s, time_left_s, lead_bands))
+                after = by_clock if after is None else min(after, by_clock)
+            if leader is None:
+                return me.laps + 1 + after
+            flag_s = leader.to_line_s + after * leader.lap_s      # when the leader takes the flag
+            mine = me.laps + 1 + _laps_after(me, flag_s + _slack(me.lap_s, flag_s, my_bands))
+            # Nobody finishes with more laps than the leader: a car that would get to the
+            # line first on the leader's lap would be the leader.
+            return max(me.laps + 1, min(mine, leader.laps + 1 + after))
+
+        if leader is None or not bands:
+            return laps(bands, 0.0)
+        return max(laps(bands, 0.0), laps(0.0, bands))
