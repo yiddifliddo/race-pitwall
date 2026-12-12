@@ -8,6 +8,11 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- User manual: "Updating to a new version", for the downloaded app and for
+  running from source, including keeping the recorded track maps and lap logs.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added

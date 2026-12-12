@@ -132,6 +132,47 @@ only this PC unless you give `--lan`. Run it from the project folder: its logs
 and maps are kept in the folder you start it from. Windows may ask whether to
 allow Python on private networks; allow it, as above.
 
+### Updating to a new version
+
+New versions are listed on the
+[Releases page](https://github.com/yiddifliddo/race-pitwall/releases). The
+[CHANGELOG](../CHANGELOG.md) says what each one changes. Update between
+sessions, not during a race: the app starts its working-out again from nothing
+when it restarts.
+
+**The downloaded app:**
+
+1. Close the old app's black window. Only one copy can use port 8765 at a time.
+2. Download the new `RaceEngineer-<version>.zip` and unzip it into a **new**
+   folder. Do not unzip it over the old one.
+3. To keep what the old copy recorded, copy its `tracks` folder (the track maps)
+   and, if you want your past laps on the review page, its `logs` folder into
+   the new folder, next to `RaceEngineer.exe`. Without `tracks` the app records
+   each map again from your first clean lap.
+4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
+   example `Race engineer 0.3.0 (...)`. SmartScreen and the firewall may ask
+   again, because Windows sees a new program; answer as the first time.
+5. On the tablet or other PC, reload the screens. The addresses stay the same.
+
+When the new copy works, you can delete the old folder.
+
+**From source:** stop the app (press Ctrl+C in its window, or close it), get the
+new code, and start it again:
+
+```powershell
+git pull
+```
+
+```powershell
+python run.py --source auto --lan
+```
+
+If you downloaded the source as a zip instead, download the new zip, unzip it
+to a new folder, and copy `tracks` and `logs` across as above.
+
+If the new copy says the port is busy, the old one is still running: see
+[The port is busy](#the-port-is-busy).
+
 ## Your first race
 
 ### 1. Start the game and the app

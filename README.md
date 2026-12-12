@@ -170,7 +170,9 @@ else: no Python, no Claude account, no API key.
 
 Use 0.3.0 or later: the older 0.2.0 zip follows Le Mans Ultimate only, without
 iRacing, the fuel ratio, where you come out, the undercut or driver swaps. The
-[user manual](docs/USER-MANUAL.md#install) has these steps in more detail.
+[user manual](docs/USER-MANUAL.md#install) has these steps in more detail. To
+move from an older version, see
+[Updating to a new version](docs/USER-MANUAL.md#updating-to-a-new-version).
 
 1. Download `RaceEngineer-<version>.zip` from this project's GitHub
    [Releases](https://github.com/yiddifliddo/race-pitwall/releases) page.
