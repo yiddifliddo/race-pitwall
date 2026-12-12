@@ -5,9 +5,11 @@
                                      the address to type there is printed at start-up
     python run.py --speed 1          simulated race in real time
     python run.py --source lmu       live Le Mans Ultimate (start it before or after the game)
+    python run.py --source iracing   live iRacing (start it before or after the game)
+    python run.py --source auto      whichever of the two is running
     python run.py --voice on         speak the pit calls in the simulator too
 
-The packaged app (RaceEngineer.exe) starts with --source lmu --lan, and keeps its logs and
+The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
 track maps in the folder it is in. RaceEngineer.exe --source sim runs the demo race.
 
 Pages: /  the full screen     /pit  the big pit screen for driving     /review  past laps
@@ -23,12 +25,16 @@ from race_engineer.server import App, serve
 
 PACKAGED = getattr(sys, "frozen", False)          # running as RaceEngineer.exe, not from source
 HOME = Path(sys.executable).parent if PACKAGED else Path(".")
+SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "live iRacing",
+           "auto": "live Le Mans Ultimate or iRacing, whichever is running"}
 
 
 def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)    # the address lines appear at once, even in a log file
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--source", choices=["sim", "lmu"], default="lmu" if PACKAGED else "sim")
+    ap.add_argument("--source", choices=list(SOURCES), default="auto" if PACKAGED else "sim",
+                    help="sim = the demo race, lmu = Le Mans Ultimate, iracing = iRacing, auto = whichever "
+                         f"game is running (default: {'auto' if PACKAGED else 'sim'})")
     ap.add_argument("--speed", type=float, default=20.0, help="simulator time multiplier")
     ap.add_argument("--race-minutes", type=float, default=120.0, help="simulated race length")
     ap.add_argument("--tyre-sets", type=int, default=4, help="tyre sets allowed for the race, 0 = unlimited")
@@ -41,25 +47,37 @@ def main() -> None:
     ap.add_argument("--logs", default=str(HOME / "logs"), help="folder for lap-by-lap race logs")
     ap.add_argument("--tracks", default=str(HOME / "tracks"), help="folder for track maps recorded from the live game")
     ap.add_argument("--no-web-api", action="store_true",
-                    help="live game: read shared memory only, never ask the game's web API (no tyre count or pit timing)")
+                    help="Le Mans Ultimate: read shared memory only, never ask the game's web API "
+                         "(no tyre count or pit timing)")
     ap.add_argument("--voice", choices=["on", "off"], default=None,
-                    help="speak pit calls through this PC's speakers (default: on with the live game, off in the simulator)")
+                    help="speak pit calls through this PC's speakers (default: on with a live game, off in the simulator)")
     ap.add_argument("--version", action="version", version=f"Race engineer {__version__}")
     args = ap.parse_args()
-    voice = args.voice == "on" if args.voice else args.source == "lmu"
+    voice = args.voice == "on" if args.voice else args.source != "sim"
 
+    # Each game's reader is imported in its own branch, so one game's code is never loaded for another.
     if args.source == "sim":
         from race_engineer.simulator import Simulator
 
         def make_source():
             return Simulator(race_minutes=args.race_minutes, speed=args.speed)
-    else:
+    elif args.source == "lmu":
         from race_engineer.lmu_source import LmuSource
 
         def make_source():
             return LmuSource(cache_dir=args.tracks, **({"web_api_port": None} if args.no_web_api else {}))
+    elif args.source == "iracing":
+        from race_engineer.iracing_source import IracingSource
 
-    print(f"Race engineer {__version__} ({'live Le Mans Ultimate' if args.source == 'lmu' else 'simulated race'})")
+        def make_source():
+            return IracingSource(cache_dir=args.tracks)
+    else:
+        from race_engineer.auto_source import make_auto
+
+        def make_source():
+            return make_auto(tracks=args.tracks, web_api=not args.no_web_api)
+
+    print(f"Race engineer {__version__} ({SOURCES[args.source]})")
     app = App(make_source, log_dir=args.logs, tyre_sets=args.tyre_sets or None,
               use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice)
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)

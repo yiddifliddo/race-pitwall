@@ -8,7 +8,7 @@
 :root{
   --bg:#0d0f12; --panel:#14171c; --panel2:#1c2027; --line:#2a2f38; --track:#3a414d;
   --text:#e9ecf0; --text2:#9aa4b1; --muted:#6b7684;
-  --hy:#E5484D; --p2:#3B9EFF; --gt:#2FAE74; --p3:#A77BF3; --gte:#E8912D;
+  --hy:#E5484D; --p2:#3B9EFF; --gt:#2FAE74; --p3:#A77BF3; --gte:#E8912D; --gt4:#2BB3C0; --tcr:#D6409F;
   --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d; --purple:#b9a2ff; --pb:#4cd07d;
 }
 *{box-sizing:border-box}
@@ -32,6 +32,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;ga
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:baseline}
 .Hypercar{background:var(--hy)} .LMP2{background:var(--p2)} .LMGT3{background:var(--gt)}
 .LMP3{background:var(--p3)} .GTE{background:var(--gte)}
+/* iRacing's own class names: GTP and GT3 take the colours of the Le Mans Ultimate classes they match */
+.GTP{background:var(--hy)} .GT3{background:var(--gt)} .GT4{background:var(--gt4)} .TCR{background:var(--tcr)}
 #map{flex:1;min-height:0;width:100%}
 #map .car{transition:transform .25s linear}
 .legend{display:flex;gap:14px;color:var(--text2);font-size:12px;flex-wrap:wrap}
@@ -178,8 +180,9 @@ const num = (v, d = 1) => v == null ? '–' : Number(v).toFixed(d);
 const lapTime = s => s == null ? '–' : Math.floor(s / 60) + ':' + (s % 60).toFixed(3).padStart(6, '0');
 const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-const CLS = { Hypercar: 'var(--hy)', LMP2: 'var(--p2)', LMGT3: 'var(--gt)', LMP3: 'var(--p3)', GTE: 'var(--gte)' };
-const ABBR = { Hypercar: 'HY', LMP2: 'P2', LMGT3: 'GT3', LMP3: 'P3', GTE: 'GTE' };
+const CLS = { Hypercar: 'var(--hy)', LMP2: 'var(--p2)', LMGT3: 'var(--gt)', LMP3: 'var(--p3)', GTE: 'var(--gte)',
+              GTP: 'var(--hy)', GT3: 'var(--gt)', GT4: 'var(--gt4)', TCR: 'var(--tcr)' };
+const ABBR = { Hypercar: 'HY', LMP2: 'P2', LMGT3: 'GT3', LMP3: 'P3', GTE: 'GTE', GTP: 'GTP', GT3: 'GT3', GT4: 'GT4', TCR: 'TCR' };
 
 let track = null, unit = 1, carEls = new Map(), sectorEls = [], incLayer = null, carLayer = null;
 

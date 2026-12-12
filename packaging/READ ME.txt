@@ -1,13 +1,19 @@
-RACE ENGINEER FOR LE MANS ULTIMATE  -  test build
-==================================================
+RACE ENGINEER FOR LE MANS ULTIMATE AND IRACING  -  test build
+=============================================================
 
-A second screen for Le Mans Ultimate: fuel and energy per lap, tyre wear, pit
-plans, a big pit screen for driving, and spoken "Box this lap" calls through
-this PC's speakers. It only READS the game's data; it changes nothing in the game.
+A second screen for Le Mans Ultimate or iRacing: fuel (and energy) per lap,
+tyres, pit plans, a big pit screen for driving, and spoken "Box this lap" calls
+through this PC's speakers. It only READS the game's data; it changes nothing
+in the game.
+
+It works with either game and finds the one that is running by itself.
+Le Mans Ultimate has been checked in the real game. iRACING IS NEW AND HAS NOT
+BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
 NEEDS
-  Windows 10 or 11 (64-bit) and Le Mans Ultimate. Nothing else to install.
-  In the game: "Enable external plugins" switched on.
+  Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing else to install.
+  Le Mans Ultimate: "Enable external plugins" switched on in the game.
+  iRacing: no setting needed.
 
 START
   1. Unzip this folder somewhere you own (Desktop or Documents, not Program Files).
@@ -32,20 +38,29 @@ PAGES
   /review  past laps and tyre wear
 
 OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
-  --no-lan        this PC only
-  --voice off     no spoken calls
-  --no-web-api    read shared memory only (no tyre count or game pit timing)
-  --port 8767     use another port if 8765 is taken
-  --version       show the version
+  --source lmu      Le Mans Ultimate only
+  --source iracing  iRacing only
+                    (default: --source auto, whichever game is running)
+  --no-lan          this PC only
+  --voice off       no spoken calls
+  --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
+                    or game pit timing)
+  --port 8767       use another port if 8765 is taken
+  --version         show the version
 
 WHAT TO SEND BACK
   version.txt, the "logs" folder (one file per session, lap by lap), and a note
-  of what looked wrong, with the time it happened. If a screen says "Data
-  stopped", copy the error text after it. If the game itself freezes,
-  before closing it: Task Manager > Details > right-click "Le Mans Ultimate.exe"
-  > Create memory dump file, and send the path it shows.
+  of which game, what looked wrong, and the time it happened. If a screen says
+  "Data stopped", copy the error text after it. If the game itself freezes,
+  before closing it: Task Manager > Details > right-click the game (for
+  example "Le Mans Ultimate.exe") > Create memory dump file, and send the path
+  it shows.
 
 KNOWN LIMITS
-  Checked live in practice and one 45-minute race with no pit stops. Not yet seen
-  in the game: a real pit stop and its spoken calls, a full-course yellow,
-  other classes (Hypercar, LMP2, LMP3, GTE), a lap-limited race.
+  Le Mans Ultimate: checked live in practice and one 45-minute race with no pit
+  stops. Not yet seen in the game: a real pit stop and its spoken calls, a
+  full-course yellow, other classes (Hypercar, LMP2, LMP3, GTE), a lap-limited
+  race.
+  iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
+  the pits only, so there is no tyre wear rate and no tyre warning. The track
+  map appears after your first clean lap. If it looks mirrored, please say so.

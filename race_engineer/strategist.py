@@ -16,7 +16,8 @@ import time
 
 MODEL = "claude-opus-5-5"
 
-SYSTEM = """You are the race engineer for one car in a multiclass endurance race in the sim Le Mans Ultimate.
+# The game is not named: the same prompt serves Le Mans Ultimate, iRacing and the demo race.
+SYSTEM = """You are the race engineer for one car in a race in a racing sim. The race may have several classes.
 The driver is busy driving and reads your call at a glance on a second screen.
 
 Each request gives you a JSON snapshot of the race and two or three pit plans that the team's software has

@@ -1,0 +1,1266 @@
+"""iRacing telemetry reader.
+
+Reads iRacing's shared memory (the "Local\\IRSDKMemMapFileName" mapping the iRacing
+SDK documents) and turns it into the same `Snapshot` the simulator produces (see
+model.py). Standard library only. It only reads: it never writes to the mapping and
+never sends the SDK's broadcast messages (those change things in the sim).
+
+NOT YET CHECKED AGAINST THE LIVE GAME. iRacing was not installed when this was
+written (December 2026). The layout comes from the public SDK: irsdk_defines.h and
+irsdk_utils.cpp as copied in open-source projects (iRon, SIMRacingApps), pyirsdk and
+the iracing-telem crate. The tests run it against a stand-in that writes the same
+layout. Check it with
+
+    python -m race_engineer.iracing_source
+
+which prints the layout it finds and the raw values next to what the app makes of them.
+
+The layout (all little-endian):
+- A 112-byte header: version (2), status (bit 0 = connected), tick rate (60), a
+  counter that goes up when the session text changes, where the session text and the
+  variable list are, and up to four telemetry rows ("buffers"), each with the tick it
+  holds and where it is. The sim writes the rows in turn; the newest complete one is
+  the one with the highest tick. Newer SDK builds also write the tick a row is being
+  written for (8 bytes into each buffer entry) before writing it; older ones leave 0.
+- A list of 144-byte variable headers: type, offset in a row, count (64 for the
+  per-car "CarIdx" arrays), name, description, unit. Variables are looked up by
+  name, never by position, because the list changes between iRacing builds.
+- The session text: YAML (track, sessions, drivers, sectors). It is not strict YAML
+  (names with ':' or apostrophes are not quoted), so it is read by the small
+  tolerant reader below, and only again when its counter changes.
+
+How fields are interpreted (see IracingSource._snapshot):
+- Places are the live order (laps done + distance round the lap) in a race, because
+  iRacing's own position only changes at timing lines and is 0 before the green flag.
+  In practice and qualifying, iRacing's position (best-lap order) is used.
+- Lap times are -1 or 0 when there is none: sent as None. iRacing may update a car's
+  last lap time a moment after its lap count goes up, so on the update the lap
+  count changes the reader sends its own time for the lap (from when the car crossed
+  the line), and the game's own figure as soon as it arrives.
+- Sector times: iRacing gives none. The player's are timed by the reader as the car
+  crosses the split points in the session text (SplitTimeInfo).
+- Speed of other cars: iRacing gives only the player's; the others are worked out
+  from how fast their lap distance changes.
+- Fuel capacity is DriverCarFuelMaxLtr x DriverCarMaxFuelPct (a series can limit the
+  tank). iRacing has no virtual energy: energy_pct is always None.
+- Tyre tread: iRacing measures tyre wear only when the car is in its pit stall (it is
+  said to stay flat on track; not yet seen here). So the tread on screen is the last
+  measurement, and the app never gets a wear rate from it: the Engineer's tyre
+  tracker only learns a rate from laps that are not in the pits and use some tread,
+  and with iRacing no such lap exists. Tyre warnings and tyre-limited plans therefore
+  do not appear with iRacing; the tread and the count of sets used still do.
+- flag is "yellow" only under a full-course caution (the caution bits), with all
+  three sectors yellow. A local yellow (shown to the driver near an incident) lights
+  the player's own sector only.
+- The map: live iRacing telemetry has no position for other cars, and probably not
+  for the player either (Lat/Lon are said to be in iRacing's .ibt files only). The
+  outline is recorded from the player's own car over one clean lap: from Lat/Lon if
+  the sim publishes them, else by dead reckoning (distance from LapDist, direction
+  from YawNorth), closed at the line. Every car is then drawn on that outline at its
+  lap distance. It is saved in the `tracks/` folder like the Le Mans Ultimate maps, as
+  "iracing-<track>.json" so the two games' maps of the same track never mix.
+"""
+from __future__ import annotations
+
+import bisect
+import ctypes
+import json
+import math
+import struct
+import sys
+import time
+from collections import deque
+from ctypes import Structure, c_size_t, c_ulong, c_ushort, c_void_p, sizeof
+from dataclasses import dataclass
+from pathlib import Path
+
+from .model import CarSnap, Snapshot, SourceNotReady
+
+MAP_NAME = "Local\\IRSDKMemMapFileName"
+SDK_VERSION = 2
+HEADER_BYTES = 112
+VAR_HEADER_BYTES = 144
+MAX_BUFS = 4
+STATUS_CONNECTED = 1
+UNLIMITED_LAPS = 32767                       # IRSDK_UNLIMITED_LAPS: no lap limit
+UNLIMITED_TIME = 604800.0                    # IRSDK_UNLIMITED_TIME: no time limit (one week)
+
+# irsdk_VarType -> (struct code, bytes per value)
+VAR_TYPES = {0: ("c", 1), 1: ("?", 1), 2: ("i", 4), 3: ("I", 4), 4: ("f", 4), 5: ("d", 8)}
+
+# irsdk_SessionState
+STATE_RACING, STATE_CHECKERED, STATE_COOLDOWN = 4, 5, 6
+# irsdk_Flags (SessionFlags)
+FLAG_CHECKERED = 0x0001
+FLAG_YELLOW = 0x0008                         # local yellow
+FLAG_YELLOW_WAVING = 0x0100                  # local yellow, waved
+FLAG_CAUTION = 0x4000                        # full-course caution
+FLAG_CAUTION_WAVING = 0x8000                 # full-course caution being set up
+# irsdk_TrkLoc (CarIdxTrackSurface)
+SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
+
+# Variables the reader cannot work without. Everything else is optional: a variable
+# a build does not publish reads as None and the value it feeds is left out.
+REQUIRED_VARS = ("SessionTime", "SessionNum", "SessionState", "SessionFlags", "PlayerCarIdx",
+                 "FuelLevel", "CarIdxLapCompleted", "CarIdxLapDistPct", "CarIdxTrackSurface")
+SECTIONS = ("WeekendInfo", "SessionInfo", "DriverInfo", "SplitTimeInfo")   # the rest is not read
+WHEELS = ("LF", "RF", "LR", "RR")            # iRacing's order = front left, front right, rear left, rear right
+
+WAITING = "Waiting for iRacing. Start it, then join a session."
+NO_SESSION = "iRacing is running. Waiting for a session to load."
+NO_CAR = "Session found. Waiting for your car to join it."
+REPLAY = "Replay playing. Waiting for live driving."
+STALLED = "iRacing has stopped sending data. Waiting for it to start again."
+
+# Class names as iRacing shows them (CarClassShortName, lower case, without a trailing
+# " class") -> the names the screen has colours for. iRacing's own names are kept (GTP,
+# GT3), because those are what an iRacing driver knows; the page colours them like the
+# Le Mans Ultimate classes they match. Anything else is shown as iRacing names it.
+CLASS_NAMES = {"gtp": "GTP", "lmdh": "GTP", "hypercar": "GTP", "lmp2": "LMP2", "lmp3": "LMP3",
+               "gt3": "GT3", "gtd": "GT3", "gte": "GTE", "gtlm": "GTE", "gt4": "GT4", "tcr": "TCR"}
+
+LAP_TIME_WAIT_S = 3.0        # how long the game's own lap time may lag the lap count
+SPEED_SPAN_S = 0.5           # other cars' speed is worked out over about this much time
+GREEN_SETTLE_S = 15.0        # after the green flag the start is still running (as LmuSource)
+MAP_MIN_SPEED = 17.0         # m/s: slower than this the player is not on a lap worth mapping
+EARTH_R = 6371000.0
+
+
+# -- the session text (YAML) ------------------------------------------------------
+
+_CP1252_HOLES = bytes.maketrans(b"\x81\x8d\x8f\x90\x9d", b"     ")
+
+
+def decode_session_info(raw: bytes) -> str:
+    """The session text as a string. UTF-8 when the sim says so at the top, else Windows-1252
+    (with the five bytes that code page has no letter for read as spaces, as pyirsdk does)."""
+    raw = raw.split(b"\0", 1)[0]
+    if raw.startswith(b"---\nWeekendInfo:\n Encoding: UTF8"):
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    return raw.translate(_CP1252_HOLES).decode("cp1252", "replace")
+
+
+def parse_session_info(text: str, sections=None) -> dict:
+    """Read iRacing's session text into dicts, lists and strings.
+
+    Only the part of YAML iRacing writes: keys, nested maps, lists of maps (or of
+    plain values), plain values. Every value stays a string (see _num for numbers).
+    What it tolerates, because iRacing writes it:
+    - a value runs from after the first ": " to the end of the line, so values may hold
+      ':', '#', apostrophes and backslashes ("TimeOfDay: 8:13 am", "Sean O'Brien");
+      '#' never starts a comment;
+    - a value in double quotes loses the outer pair only (no escapes are processed);
+    - indents of 1, 2 or 3 spaces, list dashes at the same column as their key;
+    - "Key:" with nothing after it is "" unless lines below it belong to it;
+    - "---" and "..." lines and blank lines are skipped.
+    `sections`: top-level keys to read; the others are skipped (the car setup is long).
+    """
+    root: dict = {}
+    stack: list = [(-1, root)]              # (column, dict or list) from the outside in
+    pending = None                           # (column, dict, key) of a key with nothing after it
+    skipping = False
+    for line in text.split("\n"):
+        body = line.rstrip("\r")
+        s = body.lstrip(" ")
+        if not s.strip() or (s.rstrip() in ("---", "...") and len(body) == len(s)):
+            continue
+        col = len(body) - len(s)
+        s = s.rstrip()
+        if col == 0:
+            stack, pending = [(-1, root)], None
+            skipping = sections is not None and s.split(":", 1)[0].strip() not in sections
+        if skipping:
+            continue
+        if s == "-" or s.startswith("- "):  # a list item
+            rest = s[1:].lstrip(" ")
+            item_col = col + len(s) - len(rest)
+            if pending and col >= pending[0]:
+                items: list = []
+                pending[1][pending[2]] = items
+                stack.append((col, items))
+            pending = None
+            while len(stack) > 1 and (stack[-1][0] > col or (isinstance(stack[-1][1], dict) and stack[-1][0] >= col)):
+                stack.pop()
+            items = stack[-1][1]
+            if not isinstance(items, list):
+                continue                     # a dash with no list to belong to: skip it
+            kv = _split(rest)
+            if kv is None:
+                items.append(_scalar(rest) if rest else "")
+                continue
+            item: dict = {}
+            items.append(item)
+            stack.append((item_col, item))
+            pending = _put(item, kv, item_col)
+            continue
+        kv = _split(s)
+        if kv is None:
+            continue                         # a stray line of text: nothing to hang it on
+        if pending and col > pending[0]:     # the first line inside a key that had nothing after it
+            child: dict = {}
+            pending[1][pending[2]] = child
+            stack.append((col, child))
+        pending = None
+        while len(stack) > 1 and (stack[-1][0] > col or (isinstance(stack[-1][1], list) and stack[-1][0] >= col)):
+            stack.pop()
+        target = stack[-1][1]
+        if isinstance(target, dict):
+            pending = _put(target, kv, col)
+    return root
+
+
+def _split(s: str):
+    i = s.find(": ")
+    if i > 0:
+        return s[:i].strip(), s[i + 2:].strip()
+    if s.endswith(":") and len(s) > 1:
+        return s[:-1].strip(), ""
+    return None
+
+
+def _put(target: dict, kv: tuple[str, str], col: int):
+    key, value = kv
+    target[key] = _scalar(value)
+    return (col, target, key) if value == "" else None
+
+
+def _scalar(v: str) -> str:
+    if len(v) >= 2 and v[0] == v[-1] == '"':
+        return v[1:-1]
+    if len(v) >= 2 and v[0] == v[-1] == "'":
+        return v[1:-1].replace("''", "'")
+    return v
+
+
+def _num(v, default=None):
+    """The number at the start of a session-text value: "5.43 km" -> 5.43, "unlimited" -> default."""
+    if isinstance(v, bool):
+        return float(v)
+    if isinstance(v, (int, float)):
+        return float(v) if math.isfinite(v) else default
+    if not isinstance(v, str) or not v.strip():
+        return default
+    token = v.strip().split(" ", 1)[0]
+    try:
+        x = float(token)
+    except ValueError:
+        try:
+            x = float(int(token, 0))         # "0xffffff"
+        except ValueError:
+            return default
+    return x if math.isfinite(x) else default
+
+
+def _int(v, default=None):
+    x = _num(v)
+    return default if x is None else int(x)
+
+
+def _flag(v) -> bool:
+    return bool(_int(v, 0))
+
+
+def _dict(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def _list(v) -> list:
+    return v if isinstance(v, list) else []
+
+
+def class_name(short: str, screen: str = "", class_id=None) -> str:
+    """The class to show: iRacing's short class name, mapped where the page has a colour for it.
+
+    The short name is often empty in AI and hosted sessions; then a class named in the
+    car's own name ("Porsche 911 GT3 R"), then "Class <id>".
+    """
+    raw = (short or "").strip()
+    key = raw.lower()
+    if key.endswith(" class"):
+        key = key[:-6].strip()
+    if key in CLASS_NAMES:
+        return CLASS_NAMES[key]
+    if raw:
+        return raw
+    words = (screen or "").lower().replace("-", " ").split()
+    for word in words:
+        if word in CLASS_NAMES:
+            return CLASS_NAMES[word]
+    return f"Class {class_id}" if class_id not in (None, "") else "Unknown"
+
+
+def track_name(weekend: dict) -> str:
+    """The track as the driver knows it, with the layout: kept the same between sessions,
+    because the log folder and the saved map are named after it."""
+    name = str(weekend.get("TrackDisplayName") or weekend.get("TrackName") or "").strip()
+    config = str(weekend.get("TrackConfigName") or "").strip()
+    return f"{name} {config}".strip() if config and config.lower() not in name.lower() else name
+
+
+def track_length_m(weekend: dict) -> float | None:
+    """ "5.43 km" -> 5430.0 (iRacing writes km; miles too, to be safe)."""
+    text = str(weekend.get("TrackLength") or "").strip().lower()
+    x = _num(text)
+    if not x or x <= 0:
+        return None
+    if text.endswith(" mi"):
+        return x * 1609.344
+    return x if text.endswith(" m") else x * 1000.0
+
+
+def sector_ends(info: dict) -> list[float] | None:
+    """Where sectors 1 and 2 end, from SplitTimeInfo: with three splits, the start of the
+    second and third; with more, the two split points nearest a third and two thirds."""
+    starts = sorted({s for s in (_num(_dict(x).get("SectorStartPct"))
+                                 for x in _list(_dict(info.get("SplitTimeInfo")).get("Sectors")))
+                     if s is not None and 0.0 < s < 1.0})
+    if len(starts) < 2:
+        return None
+    if len(starts) == 2:
+        return [round(starts[0], 4), round(starts[1], 4)]
+    a = min(starts, key=lambda s: abs(s - 1 / 3))
+    b = min((s for s in starts if s > a), key=lambda s: abs(s - 2 / 3), default=None)
+    return None if b is None else [round(a, 4), round(b, 4)]
+
+
+# -- reading the mapping -----------------------------------------------------------
+
+class _Mbi(Structure):                       # MEMORY_BASIC_INFORMATION
+    _fields_ = [("BaseAddress", c_void_p), ("AllocationBase", c_void_p), ("AllocationProtect", c_ulong),
+                ("PartitionId", c_ushort), ("RegionSize", c_size_t), ("State", c_ulong),
+                ("Protect", c_ulong), ("Type", c_ulong)]
+
+
+_FILE_MAP_READ = 0x0004
+_k32 = None
+
+
+def _api():
+    global _k32
+    if _k32 is None:
+        if sys.platform != "win32":
+            raise SourceNotReady("The iRacing reader only works on Windows, on the PC running iRacing.")
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenFileMappingW.restype = c_void_p
+        k32.OpenFileMappingW.argtypes = [c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+        k32.MapViewOfFile.restype = c_void_p
+        k32.MapViewOfFile.argtypes = [c_void_p, c_ulong, c_ulong, c_ulong, c_size_t]
+        k32.UnmapViewOfFile.argtypes = [c_void_p]
+        k32.CloseHandle.argtypes = [c_void_p]
+        k32.VirtualQuery.restype = c_size_t
+        k32.VirtualQuery.argtypes = [c_void_p, ctypes.POINTER(_Mbi), c_size_t]
+        _k32 = k32
+    return _k32
+
+
+def layout_error(detail: str) -> SourceNotReady:
+    return SourceNotReady(
+        f"iRacing's shared memory does not have the layout this reader expects ({detail}). An iRacing "
+        "update has probably changed it: iracing_source.py needs updating from the iRacing SDK.")
+
+
+class _View:
+    """A read-only look at the mapping for one poll. Closed again straight after, so the reader
+    never keeps a closed sim's memory alive."""
+
+    def __init__(self, name: str):
+        self.k32 = k32 = _api()
+        self.handle = k32.OpenFileMappingW(_FILE_MAP_READ, 0, name)
+        if not self.handle:
+            raise SourceNotReady(WAITING)
+        self.addr = k32.MapViewOfFile(self.handle, _FILE_MAP_READ, 0, 0, 0)
+        if not self.addr:
+            k32.CloseHandle(self.handle)
+            raise SourceNotReady(f"Could not read iRacing's shared memory (Windows error {ctypes.get_last_error()}).")
+        mbi = _Mbi()
+        k32.VirtualQuery(self.addr, ctypes.byref(mbi), sizeof(mbi))
+        self.size = mbi.RegionSize
+
+    def read(self, offset: int, n: int) -> bytes:
+        if offset < 0 or n < 0 or offset + n > self.size:
+            raise layout_error(f"{n} bytes at {offset} lie outside the {self.size}-byte mapping")
+        return ctypes.string_at(self.addr + offset, n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.k32.UnmapViewOfFile(self.addr)
+        self.k32.CloseHandle(self.handle)
+
+
+@dataclass
+class Var:
+    name: str
+    type: int
+    offset: int
+    count: int
+    unit: str
+
+
+class Telemetry:
+    """One telemetry row, looked up by variable name. A variable the sim does not publish is None;
+    an array (count > 1) comes back as a tuple, a text variable as a string."""
+
+    def __init__(self, row: bytes, variables: dict[str, Var]):
+        self.row, self.vars = row, variables
+        self._cache: dict = {}
+
+    def has(self, name: str) -> bool:
+        return name in self.vars
+
+    def get(self, name: str, default=None):
+        if name in self._cache:
+            return self._cache[name]
+        var = self.vars.get(name)
+        if var is None:
+            return default
+        code, _size = VAR_TYPES[var.type]
+        if var.type == 0:
+            value = self.row[var.offset:var.offset + var.count].split(b"\0", 1)[0].decode("latin-1")
+        elif var.count == 1:
+            value = struct.unpack_from("<" + code, self.row, var.offset)[0]
+        else:
+            value = struct.unpack_from(f"<{var.count}{code}", self.row, var.offset)
+        self._cache[name] = value
+        return value
+
+    def array(self, name: str, n: int, default) -> list:
+        value = self.get(name)
+        if not isinstance(value, tuple):
+            return [default] * n
+        return list(value[:n]) + [default] * (n - len(value))
+
+
+@dataclass
+class Frame:
+    """What one read of the mapping gives."""
+    tick: int
+    tick_rate: int
+    values: Telemetry
+    info: dict
+    info_update: int
+    size: int
+
+
+class _Busy(Exception):
+    """The sim rewrote every row while it was being copied: try again next poll."""
+
+
+class IrsdkMemory:
+    """Reads the mapping: the header, the variable list, the newest complete row and the session text.
+
+    The variable list and the session text are kept between polls; the list is read again
+    when its size or place changes, the text when its counter changes.
+    """
+
+    def __init__(self, map_name: str = MAP_NAME):
+        self.map_name = map_name
+        self.vars: dict[str, Var] = {}
+        self.info: dict = {}
+        self.info_text = ""
+        self._var_key = None
+        self._info_update: int | None = None
+
+    def forget(self) -> None:
+        """Read the variable list and the session text afresh (the sim restarted)."""
+        self._var_key = self._info_update = None
+
+    def connected(self) -> bool:
+        try:
+            with _View(self.map_name) as view:
+                return bool(struct.unpack("<ii", view.read(0, 8))[1] & STATUS_CONNECTED)
+        except SourceNotReady:
+            return False
+
+    def read(self) -> Frame:
+        with _View(self.map_name) as view:
+            if view.size < HEADER_BYTES:
+                raise layout_error(f"the mapping is only {view.size} bytes")
+            head = view.read(0, HEADER_BYTES)
+            (ver, status, tick_rate, info_update, info_len, info_off, num_vars, var_off, num_buf,
+             buf_len) = struct.unpack_from("<10i", head)
+            if not status & STATUS_CONNECTED:
+                raise SourceNotReady(WAITING)
+            if ver != SDK_VERSION:
+                raise layout_error(f"SDK version {ver}, this reader knows version {SDK_VERSION}")
+            if not (0 < num_vars <= 100000 and 1 <= num_buf <= MAX_BUFS and 0 < buf_len
+                    and var_off >= HEADER_BYTES and var_off + num_vars * VAR_HEADER_BYTES <= view.size
+                    and info_off >= HEADER_BYTES and 0 <= info_len and info_off + info_len <= view.size):
+                raise layout_error(f"header says {num_vars} variables at {var_off}, {num_buf} rows of "
+                                   f"{buf_len} bytes, session text {info_len} bytes at {info_off}")
+            bufs = [struct.unpack_from("<iii", head, 48 + 16 * i) for i in range(num_buf)]
+            for _tick, off, _begin in bufs:
+                if off < HEADER_BYTES or off + buf_len > view.size:
+                    raise layout_error(f"a row at {off} runs past the end of the mapping")
+            key = (num_vars, var_off, buf_len)
+            if key != self._var_key:
+                self.vars = self._read_vars(view, num_vars, var_off, buf_len)
+                self._var_key = key
+            row, tick = self._latest(view, bufs, buf_len)
+            if info_update != self._info_update:
+                self._read_info(view, info_off, info_len, info_update)
+            return Frame(tick=tick, tick_rate=tick_rate, values=Telemetry(row, self.vars), info=self.info,
+                         info_update=info_update, size=view.size)
+
+    @staticmethod
+    def _read_vars(view: _View, n: int, offset: int, buf_len: int) -> dict[str, Var]:
+        raw = view.read(offset, n * VAR_HEADER_BYTES)
+        out = {}
+        for i in range(n):
+            vtype, voff, count, _as_time, name, _desc, unit = struct.unpack_from(
+                "<iii?3x32s64s32s", raw, i * VAR_HEADER_BYTES)
+            name = name.split(b"\0", 1)[0].decode("latin-1")
+            if vtype not in VAR_TYPES or count < 1 or voff < 0 or voff + VAR_TYPES[vtype][1] * count > buf_len:
+                raise layout_error(f"variable {i} ({name!r}) has type {vtype}, {count} values at {voff} "
+                                   f"in a {buf_len}-byte row")
+            out[name] = Var(name, vtype, voff, count, unit.split(b"\0", 1)[0].decode("latin-1"))
+        missing = [r for r in REQUIRED_VARS if r not in out]
+        if missing:
+            raise layout_error(f"no {', '.join(missing)}")
+        return out
+
+    def _latest(self, view: _View, bufs: list, buf_len: int) -> tuple[bytes, int]:
+        """The newest complete row, copied while the sim did not touch it.
+
+        The row is copied, then its tick read again: if the sim started rewriting it in the
+        meantime (the tick, or the newer SDK's tick-being-written, moved), the copy is thrown
+        away. Two tries on the newest row, as the SDK's own reader does, then the one before it.
+        """
+        order = sorted(range(len(bufs)), key=lambda i: bufs[i][0], reverse=True)
+        for i in order[:2]:
+            for _ in range(2):
+                t0, off, begin0 = struct.unpack("<iii", view.read(48 + 16 * i, 12))
+                row = self._copy(view, off, buf_len)
+                t1, _off, begin1 = struct.unpack("<iii", view.read(48 + 16 * i, 12))
+                if t1 == t0 and begin0 in (0, t0) and begin1 in (0, t0):
+                    return row, t0
+        raise _Busy()
+
+    @staticmethod
+    def _copy(view: _View, offset: int, n: int) -> bytes:
+        return view.read(offset, n)
+
+    def _read_info(self, view: _View, offset: int, length: int, update: int) -> None:
+        for _ in range(3):
+            raw = view.read(offset, length)
+            again = struct.unpack("<i", view.read(12, 4))[0]
+            if again == update:
+                break
+            update = again                   # rewritten while copied: copy it again
+        else:
+            return                           # keep the last good text; try again next poll
+        self.info_text = decode_session_info(raw)
+        self.info = parse_session_info(self.info_text, SECTIONS)
+        self._info_update = update
+
+
+# -- the track map -------------------------------------------------------------------
+
+def _slug(name: str) -> str:
+    return "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-") or "unknown-track"
+
+
+class _Outline:
+    """The track map: one clean lap of the player's car, closed at the line, saved per track.
+
+    The saved file is the same as Le Mans Ultimate's (name, length_m, sector_ends, outline
+    rows of [x, y, lap_frac]), so the folder of maps works the same way.
+    """
+
+    def __init__(self, name: str, length_m: float, cache_dir: Path | None):
+        self.name, self.length = name, length_m
+        self.n = max(120, min(900, round(length_m / 12.0)))
+        self.rows: list[list[float]] = []
+        self.complete = False
+        self.rev = 0
+        self.sector_ends: list[float] | None = None
+        self._fracs: list[float] = []
+        # "iracing-" keeps these apart from Le Mans Ultimate's maps of a track with the same name.
+        self._file = cache_dir / f"iracing-{_slug(name)}.json" if cache_dir else None
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            data = json.loads(self._file.read_text(encoding="utf-8"))
+            rows = data["outline"]
+            if abs(data["length_m"] - self.length) > 0.01 * self.length or len(rows) < 50:
+                return
+            self._set([[float(r[0]), float(r[1]), float(r[2])] for r in rows])
+            ends = data.get("sector_ends")
+            if ends and len(ends) == 2:
+                self.sector_ends = [float(ends[0]), float(ends[1])]
+        except (AttributeError, OSError, ValueError, KeyError, TypeError, IndexError):
+            pass                                  # no saved map for this track yet
+
+    def _set(self, rows: list[list[float]]) -> None:
+        self.rows = sorted(rows, key=lambda r: r[2])
+        self._fracs = [r[2] for r in self.rows]
+        self.complete = True
+        self.rev += 1
+
+    def from_lap(self, samples: list[tuple[float, float, float]]) -> bool:
+        """Make the map from one lap of (lap fraction, x, y), from the line (0.0) to the line (1.0).
+
+        Dead reckoning drifts, so the lap does not quite end where it began: the gap is
+        shared out along the lap (none at the start, all of it at the end). A gap of more
+        than a tenth of the lap means the sums were wrong (a reset, a wrong reading of the
+        heading): that lap is not used.
+        """
+        if self.complete or len(samples) < 20 or samples[0][0] != 0.0 or samples[-1][0] != 1.0:
+            return False
+        x0, y0 = samples[0][1], samples[0][2]
+        ex, ey = samples[-1][1] - x0, samples[-1][2] - y0
+        if math.hypot(ex, ey) > 0.1 * self.length:
+            return False
+        fixed = [(f, x - x0 - ex * f, y - y0 - ey * f) for f, x, y in samples]
+        fracs = [p[0] for p in fixed]
+        rows = []
+        for i in range(self.n):
+            f = i / self.n
+            j = min(len(fixed) - 2, max(0, bisect.bisect_right(fracs, f) - 1))
+            (fa, xa, ya), (fb, xb, yb) = fixed[j], fixed[j + 1]
+            u = 0.0 if fb <= fa else (f - fa) / (fb - fa)
+            rows.append([round(xa + (xb - xa) * u, 1), round(ya + (yb - ya) * u, 1), round(f, 4)])
+        self._set(rows)
+        self.save()
+        return True
+
+    def point(self, frac: float) -> tuple[float, float]:
+        """Where on the map a car at this lap fraction is: (0, 0) until there is a map."""
+        if not self.rows:
+            return 0.0, 0.0
+        frac %= 1.0
+        j = bisect.bisect_right(self._fracs, frac) - 1
+        a = self.rows[j]                          # j = -1: before the first row, from the last one
+        b = self.rows[(j + 1) % len(self.rows)]
+        fa, fb = a[2], b[2]
+        span = (fb - fa) % 1.0 or 1.0
+        u = ((frac - fa) % 1.0) / span
+        return a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u
+
+    def save(self) -> None:
+        if not self._file or not self.complete:
+            return
+        try:
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            self._file.write_text(json.dumps({
+                "name": self.name, "length_m": round(self.length, 1),
+                "sector_ends": self.sector_ends, "outline": self.rows}), encoding="utf-8")
+        except OSError:
+            pass
+
+
+class _LapRecorder:
+    """Follows the player's car and hands back one whole clean lap of (lap fraction, x, y).
+
+    Position comes from Lat/Lon when the sim publishes them (metres east and north of the
+    first point seen), else from dead reckoning: each step is the distance run (LapDist)
+    in the direction the car faces (YawNorth, taken as the compass heading: 0 = north,
+    pi/2 = east; NOT YET CHECKED live, so a mirrored map means this sign is wrong).
+    Anything unclean (pit lane, off track, slow, a reset) throws the lap away.
+    """
+    HEADING_SIGN = 1.0
+
+    def __init__(self, length_m: float):
+        self.length = length_m
+        self.x = self.y = 0.0
+        self._prev = None
+        self._lap: list | None = None
+        self._origin = None
+
+    def feed(self, frac: float, dist_m: float | None, heading: float | None, latlon, clean: bool):
+        if not clean or (latlon is None and heading is None):
+            self._prev = self._lap = None
+            return None
+        prev, self._prev = self._prev, (frac, dist_m, heading)
+        if latlon is not None:
+            lat, lon = latlon
+            if self._origin is None:
+                self._origin = (lat, lon)
+            lat0, lon0 = self._origin
+            x = EARTH_R * math.radians(lon - lon0) * math.cos(math.radians(lat0))
+            y = EARTH_R * math.radians(lat - lat0)
+        if prev is None:
+            if latlon is not None:
+                self.x, self.y = x, y
+            return None
+        pf, pd, ph = prev
+        crossed = pf > 0.9 and frac < 0.1
+        step = (1.0 - pf + frac) if crossed else frac - pf
+        if step < -0.001 or step > 0.05:     # went back, or jumped: a reset or a gap in the data
+            self._lap = None
+            if latlon is not None:
+                self.x, self.y = x, y
+            return None
+        if latlon is None:
+            if dist_m is not None and pd is not None and not crossed and 0 <= dist_m - pd:
+                ds = dist_m - pd
+            else:
+                ds = max(0.0, step) * self.length
+            h = math.atan2(math.sin(heading) + math.sin(ph), math.cos(heading) + math.cos(ph))
+            x = self.x + ds * math.sin(self.HEADING_SIGN * h)
+            y = self.y + ds * math.cos(self.HEADING_SIGN * h)
+        px, py = self.x, self.y
+        self.x, self.y = x, y
+        if not crossed:
+            if self._lap is not None and frac > self._lap[-1][0]:
+                self._lap.append((frac, x, y))
+            return None
+        u = (1.0 - pf) / step if step > 0 else 1.0
+        xc, yc = px + (x - px) * u, py + (y - py) * u
+        done = None
+        if self._lap is not None:
+            self._lap.append((1.0, xc, yc))
+            done = self._lap
+        self._lap = [(0.0, xc, yc)] + ([(frac, x, y)] if frac > 0 else [])
+        return done
+
+
+# -- the source ----------------------------------------------------------------------
+
+class _Car:
+    """What the reader remembers about one car between polls."""
+
+    def __init__(self):
+        self.seen = False                    # been in the world this session
+        self.started = False                 # crossed the line, or set off from the grid
+        self.laps = 0
+        self.frac = 0.0
+        self.prev: tuple[float, float] | None = None     # (session time, lap fraction) last poll
+        self.samples: deque = deque()        # (session time, laps + fraction) for the speed
+        self.speed = 0.0
+        self.on_pit_road = True              # so leaving the garage is not counted as a stop
+        self.pit_stops = 0
+        self.lap_start: float | None = None  # session time the lap in progress began
+        self.timed = False                   # the lap in progress began at a crossing seen whole
+        self.own_last: float | None = None   # the reader's own time for the last lap
+        self.pending: tuple | None = None    # (game's lap time before the crossing, wait until)
+        self.splits: list[float | None] = [None, None]   # when the player passed the split points
+        self.last_split: tuple[float, float] | None = None
+        self.wrap_at: float | None = None    # when the car went over the line before its lap count went up
+
+
+class IracingSource:
+    """Live iRacing data in the shape the rest of the app expects."""
+
+    def __init__(self, cache_dir: str | Path | None = "tracks", map_name: str = MAP_NAME,
+                 stale_after_s: float = 30.0):
+        self.memory = IrsdkMemory(map_name)
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.stale_after_s = stale_after_s
+        self.session_id: tuple | None = None     # changes with the session, track, car or a restart
+        self.outline_rev = 0                     # changes when the map or the sector ends change
+        self._restarts = 0
+        self._outline: _Outline | None = None
+        self._recorder: _LapRecorder | None = None
+        self._ends_rev = 0
+        self._last_snap: Snapshot | None = None
+        self._last_tick: int | None = None
+        self._tick_at = time.monotonic()
+        self._reset()
+
+    def _reset(self) -> None:
+        self._cars: dict[int, _Car] = {}
+        self._last_time = -1.0
+        self._max_time = -1.0
+        self._green_at: float | None = None
+        self._flag_laps: dict[int, int] | None = None   # laps each car had done when the chequered flag came out
+        self._finished: list[int] = []           # cars over the line under the flag, in order
+        self._order: list[int] = []
+        self._fuel_seen = self._fuel_last = 0.0
+        self._last_snap = None
+        if self._recorder:
+            self._recorder = _LapRecorder(self._recorder.length)
+
+    # -- interface ----------------------------------------------------------
+    def poll(self) -> Snapshot:
+        try:
+            frame = self.memory.read()
+            if self._last_tick is not None and frame.tick < self._last_tick:
+                self.memory.forget()             # the sim started again: read everything afresh
+                frame = self.memory.read()
+        except _Busy:
+            if self._last_snap is None:
+                raise SourceNotReady(WAITING)
+            return self._last_snap
+        now = time.monotonic()
+        if frame.tick == self._last_tick and self._last_snap is not None:
+            if now - self._tick_at > self.stale_after_s:
+                raise SourceNotReady(STALLED)
+            return self._last_snap               # no new row yet
+        t = frame.values.get("SessionTime")
+        if t is not None and not math.isfinite(t):
+            # A row with a broken clock: treat it as no new row (the screen cannot show NaN).
+            if self._last_snap is None:
+                raise SourceNotReady(WAITING)
+            if now - self._tick_at > self.stale_after_s:
+                raise SourceNotReady(STALLED)
+            return self._last_snap
+        self._last_tick, self._tick_at = frame.tick, now
+        try:
+            snap = self._snapshot(frame)
+        except SourceNotReady:
+            self._last_snap = None               # never show an older snapshot as current after this
+            raise
+        self._last_snap = snap
+        return snap
+
+    def close(self) -> None:
+        pass
+
+    def track_outline(self) -> list[list[float]]:
+        """[x, y, lap_frac] rows once a whole lap has been recorded (or loaded); [] until then."""
+        return [list(r) for r in self._outline.rows] if self._outline else []
+
+    def track_extra(self) -> dict:
+        o = self._outline
+        return {"complete": bool(o and o.complete), "sector_ends": o.sector_ends if o else None}
+
+    # -- translation --------------------------------------------------------
+    def _snapshot(self, frame: Frame) -> Snapshot:
+        v, info = frame.values, frame.info
+        weekend, dinfo = _dict(info.get("WeekendInfo")), _dict(info.get("DriverInfo"))
+        if str(weekend.get("SimMode", "")).strip().lower() == "replay":
+            raise SourceNotReady(REPLAY)         # a replay file from disk
+        drivers = [d for d in _list(dinfo.get("Drivers")) if isinstance(d, dict)]
+        t = float(v.get("SessionTime") or 0.0)
+        if v.get("IsReplayPlaying") and t < self._max_time - 1.0:
+            # The driver opened the replay: the values follow the replayed moment, not the race.
+            raise SourceNotReady(REPLAY)
+        track = track_name(weekend)
+        length = track_length_m(weekend)
+        if not length:
+            dist, pct = v.get("LapDist"), v.get("LapDistPct")
+            length = dist / pct if dist and pct and pct > 0.2 else None
+            if length is not None and not (math.isfinite(length) and length > 0):
+                length = None                    # a broken LapDist: no length yet
+        if not drivers or not track or not length:
+            raise SourceNotReady(NO_SESSION)
+        player_id = _int(v.get("PlayerCarIdx"), _int(dinfo.get("DriverCarIdx"), -1))
+        me = next((d for d in drivers if _int(d.get("CarIdx")) == player_id), None)
+        if me is None or _flag(me.get("IsSpectator")):
+            raise SourceNotReady(NO_CAR)
+
+        session_num = _int(v.get("SessionNum"), 0)
+        session = next((s for s in _list(_dict(info.get("SessionInfo")).get("Sessions"))
+                        if isinstance(s, dict) and _int(s.get("SessionNum")) == session_num), {})
+        key = (_int(weekend.get("SessionID"), 0), _int(weekend.get("SubSessionID"), 0), session_num,
+               _int(v.get("SessionUniqueID"), 0), track, str(me.get("CarPath") or me.get("CarID") or ""),
+               player_id)
+        restarted = t < self._last_time - 5.0
+        if self.session_id is None or self.session_id[0] != key or restarted:
+            self._restarts += 1
+            self.session_id = (key, self._restarts)
+            self._reset()
+            if self._outline is None or (self._outline.name, round(self._outline.length)) != (track, round(length)):
+                self._outline = _Outline(track, length, self.cache_dir)
+                self._recorder = _LapRecorder(length)
+        t = max(t, self._last_time)              # a small step back in the clock: the time shown never goes back
+        self._last_time, self._max_time = t, max(self._max_time, t)
+        outline = self._outline
+        ends = sector_ends(info) or outline.sector_ends
+        if ends != outline.sector_ends:
+            outline.sector_ends = ends
+            self._ends_rev += 1
+            outline.save()
+
+        kind = str(session.get("SessionType") or session.get("SessionName") or "").lower()
+        is_race = "race" in kind or "heat" in kind
+        state = _int(v.get("SessionState"), 0)
+        flags = _int(v.get("SessionFlags"), 0) & 0xFFFFFFFF
+        if state >= STATE_RACING and self._green_at is None:
+            self._green_at = t
+        finished = state >= STATE_CHECKERED or bool(flags & FLAG_CHECKERED)
+
+        n = len(v.get("CarIdxLapCompleted") or ())
+        laps_raw = v.array("CarIdxLapCompleted", n, -1)
+        pct_raw = v.array("CarIdxLapDistPct", n, -1.0)
+        surface = v.array("CarIdxTrackSurface", n, SURF_NOT_IN_WORLD)
+        pit_road = v.array("CarIdxOnPitRoad", n, False)
+        position = v.array("CarIdxPosition", n, 0)
+        last_raw = v.array("CarIdxLastLapTime", n, -1.0)
+        best_raw = v.array("CarIdxBestLapTime", n, -1.0)
+        pace_idx = _int(dinfo.get("PaceCarIdx"), -1)
+        team = _flag(weekend.get("TeamRacing"))
+
+        entries = []
+        for d in drivers:
+            idx = _int(d.get("CarIdx"), -1)
+            if not 0 <= idx < n or idx == pace_idx or _flag(d.get("CarIsPaceCar")) or _flag(d.get("IsSpectator")):
+                continue
+            c = self._cars.setdefault(idx, _Car())
+            is_player = idx == player_id
+            in_world = surface[idx] != SURF_NOT_IN_WORLD and pct_raw[idx] >= 0.0
+            on_pit_road = bool(pit_road[idx]) or (is_player and bool(v.get("OnPitRoad")))
+            speed = v.get("Speed") if is_player else None
+            self._follow(c, t, laps_raw[idx], pct_raw[idx], in_world, on_pit_road, last_raw[idx],
+                         ends if is_player else None, length, speed)
+            if not c.seen:
+                continue                         # never in the world this session: not in the race
+            in_pit = not in_world or on_pit_road or surface[idx] == SURF_PIT_STALL
+            entries.append((idx, d, c, in_pit, position[idx], best_raw[idx]))
+        mine = next((e for e in entries if e[0] == player_id), None)
+        if mine is None:
+            raise SourceNotReady(NO_CAR)
+
+        if finished and is_race:
+            self._note_finishers(entries)
+        place = self._places(entries, is_race and state >= STATE_RACING)
+        cars: list[CarSnap] = []
+        for idx, d, c, in_pit, _pos, best in entries:
+            name = str(d.get("UserName") or "").strip()
+            if team and str(d.get("TeamName") or "").strip():
+                name = str(d["TeamName"]).strip()
+            x, y = outline.point(c.frac) if outline.complete else (0.0, 0.0)
+            last = self._last_lap(c, last_raw[idx], t)
+            sectors = None
+            if c.last_split and last:
+                s1, s2 = c.last_split
+                if last - s1 - s2 > 0:
+                    sectors = (s1, s2, last - s1 - s2)
+            lap_start = c.lap_start
+            if lap_start is None and is_race and self._green_at is not None and c.laps == 0:
+                lap_start = self._green_at       # the first lap of a race begins at the green flag
+            cars.append(CarSnap(
+                id=idx, number=str(d.get("CarNumber") or idx).strip(), driver=name,
+                cls=class_name(str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""),
+                               d.get("CarClassID")),
+                place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
+                in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
+                last_sectors=sectors, pit_stops=c.pit_stops, lap_start_s=lap_start))
+
+        player = self._cars[player_id]
+        self._map(v, player, mine[3])
+        self.outline_rev = outline.rev + self._ends_rev
+
+        fcy = bool(flags & (FLAG_CAUTION | FLAG_CAUTION_WAVING)) and not finished
+        local = bool(flags & (FLAG_YELLOW | FLAG_YELLOW_WAVING))
+        yellow = [True, True, True] if fcy else [False, False, False]
+        if local and not fcy and not finished:
+            # A local yellow is shown to the driver near the incident: light the sector the car is in.
+            b1, b2 = ends or (1 / 3, 2 / 3)
+            yellow[0 if player.frac < b1 else 1 if player.frac < b2 else 2] = True
+        flag = "finish" if finished else "yellow" if fcy else "green"
+        settling = is_race and (self._green_at is None or t - self._green_at < GREEN_SETTLE_S)
+
+        clock = self._clock_left(v, session, t, state)
+        max_laps = self._max_laps(v, session) if is_race else None
+        time_left = self._time_left(clock, max_laps, cars, dinfo, me)
+        fuel = v.get("FuelLevel")
+        if fuel is not None and math.isfinite(fuel):
+            self._fuel_last = max(0.0, float(fuel))
+        fuel = self._fuel_last                   # a broken reading: the last good one, not an empty tank
+        self._fuel_seen = max(self._fuel_seen, fuel)
+        return Snapshot(
+            elapsed_s=t, time_left_s=time_left, flag=flag, yellow_sectors=yellow, cars=cars,
+            player_id=player_id, fuel_l=fuel, fuel_capacity_l=self._capacity(dinfo), energy_pct=None,
+            track_name=track, track_length_m=length, finished=finished,
+            tyre_tread_pct=self._tread(v), tyre_compound=self._compound(v, dinfo),
+            extra={"no_racing": settling, "sector_ends": ends, "full_course_yellow": fcy,
+                   # For the race-length forecast: a lap limit if the race has one, the clock on its
+                   # own (time_left_s folds the two together), and whether the player is over the line.
+                   "max_laps": max_laps, "clock_left_s": clock if clock and clock > 0 else None,
+                   "player_finished": player_id in self._finished or (is_race and state >= STATE_COOLDOWN),
+                   "session": 10 if is_race else 9 if "warm" in kind else 5 if "qual" in kind
+                   else 1 if "practice" in kind else 0,
+                   "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags})
+
+    def _follow(self, c: _Car, t: float, laps_raw: int, pct: float, in_world: bool, on_pit_road: bool,
+                last_raw: float, ends: list[float] | None, length: float, speed_ms: float | None) -> None:
+        """Bring one car's record up to date: laps, lap fraction, crossings, speed, stops."""
+        if not in_world:
+            # In the garage, or gone: keep its last laps and place, standing still in the pits.
+            c.speed, c.prev, c.timed, c.on_pit_road = 0.0, None, False, True
+            c.samples.clear()
+            c.splits = [None, None]
+            return
+        known, c.seen = c.seen, True
+        laps = max(0, laps_raw)
+        frac = min(0.9999, max(0.0, pct))
+        if not known:
+            c.laps = laps                        # first sighting: no crossing seen yet
+        went_up = laps > c.laps
+        if on_pit_road and not c.on_pit_road:
+            c.pit_stops += 1                     # into the pit lane: a stop (a drive-through counts too)
+        c.on_pit_road = on_pit_road
+        if laps < c.laps:                        # the count went back (a reset): time nothing across it
+            c.timed, c.prev, c.lap_start = False, None, None
+            c.samples.clear()
+        if (known and c.prev and laps == c.laps and c.prev[1] > 0.9 and frac < 0.1
+                and (c.wrap_at is None or t - c.wrap_at < LAP_TIME_WAIT_S)):
+            # Over the line, but the lap count has not gone up yet: wait at the line for it
+            # (a few seconds at most), so the car does not drop a lap for a moment.
+            if c.wrap_at is None:
+                c.wrap_at = t
+            c.frac = 0.9999
+            if speed_ms is not None and math.isfinite(speed_ms):
+                c.speed = max(0.0, speed_ms)
+            return
+        c.wrap_at = None
+        if went_up and frac > 0.9:
+            frac = 0.0                           # the count went up a moment before the position wrapped
+        # On the grid the car sits just before the line with no laps done: that is the start
+        # of lap 1, not 98% of the way round it.
+        if not c.started:
+            if laps > 0 or frac < 0.5:
+                c.started = True
+            else:
+                frac = 0.0
+        prev = c.prev
+        if went_up:
+            cross = t
+            if prev and prev[1] > 0.5 and t > prev[0]:
+                span = 1.0 - prev[1] + frac
+                if span > 0:
+                    cross = prev[0] + (1.0 - prev[1]) / span * (t - prev[0])
+            c.own_last = cross - c.lap_start if c.timed and c.lap_start is not None else None
+            c.last_split = None
+            if ends and c.timed and c.lap_start is not None and None not in c.splits:
+                c.last_split = (c.splits[0] - c.lap_start, c.splits[1] - c.splits[0])
+            c.pending = (last_raw, t + LAP_TIME_WAIT_S)
+            # Back from the garage with more laps: the crossing was not seen, so its time is not known.
+            c.lap_start, c.timed = (cross, True) if prev is not None else (None, False)
+            c.splits = [None, None]
+        elif prev and frac < prev[1] - 0.1:
+            c.timed = False                      # moved back round the lap (a tow, a reset)
+        if ends and prev and not went_up and c.timed:
+            for k, b in enumerate(ends):
+                if c.splits[k] is None and prev[1] < b <= frac and t > prev[0]:
+                    c.splits[k] = prev[0] + (b - prev[1]) / (frac - prev[1]) * (t - prev[0])
+        # Speed: the player's from the car; the others' from how fast their distance grows.
+        dist = laps + frac
+        if c.samples and dist < c.samples[-1][1] - 0.5:
+            c.samples.clear()
+        if not c.samples or t > c.samples[-1][0]:
+            c.samples.append((t, dist))
+        while len(c.samples) > 2 and t - c.samples[1][0] >= SPEED_SPAN_S:
+            c.samples.popleft()
+        if speed_ms is not None and math.isfinite(speed_ms):
+            c.speed = max(0.0, speed_ms)
+        elif len(c.samples) >= 2 and t - c.samples[0][0] >= 0.2:
+            t0, d0 = c.samples[0]
+            c.speed = max(0.0, (dist - d0) * length / (t - t0))
+        elif not c.started:
+            c.speed = 0.0
+        c.laps, c.frac, c.prev = laps, frac, (t, frac)
+
+    @staticmethod
+    def _last_lap(c: _Car, raw: float, t: float) -> float | None:
+        """The last lap time: the game's, unless the lap count has just gone up and the game's
+        figure has not caught up yet (then the reader's own time from the crossing)."""
+        if c.pending is not None:
+            before, until = c.pending
+            if raw == before and t < until:
+                return c.own_last
+            c.pending = None
+        return raw if raw > 0 and math.isfinite(raw) else None
+
+    def _note_finishers(self, entries: list) -> None:
+        """After the chequered flag, a car is finished when it next crosses the line (the leader
+        as the flag comes out). They are then placed in the order they finished."""
+        if self._flag_laps is None:
+            self._flag_laps = {idx: c.laps for idx, _d, c, *_ in entries}
+            lead = self._order[0] if self._order else None
+            if lead in self._cars and self._cars[lead].frac < 0.5:
+                self._finished.append(lead)      # its crossing is the one that brought the flag out
+        for idx, _d, c, *_ in entries:
+            if idx not in self._finished and c.laps > self._flag_laps.get(idx, c.laps):
+                self._finished.append(idx)
+
+    def _places(self, entries: list, racing: bool) -> dict[int, int]:
+        """Unique places 1..N. A race once running: distance covered (finished cars in the order they
+        finished). Before the green, and in practice or qualifying: iRacing's own position."""
+        def key(e):
+            idx, _d, c, _pit, pos, _best = e
+            pos = pos if pos > 0 else 9999
+            if not racing:
+                return (pos, idx)
+            if idx in self._finished:
+                return (-(c.laps + 0.99999), self._finished.index(idx), idx)
+            return (-(c.laps + c.frac), 10 ** 6 + pos, idx)
+        self._order = [e[0] for e in sorted(entries, key=key)]
+        return {idx: i + 1 for i, idx in enumerate(self._order)}
+
+    def _map(self, v: Telemetry, player: _Car, in_pit: bool) -> None:
+        """Feed the player's car to the map recorder; make the map from the first clean lap."""
+        outline, rec = self._outline, self._recorder
+        if outline.complete or rec is None:
+            return
+        speed = v.get("Speed")
+        on_track = v.get("IsOnTrack")
+        clean = (not in_pit and player.prev is not None and (speed or 0.0) > MAP_MIN_SPEED
+                 and v.get("PlayerTrackSurface", SURF_ON_TRACK) == SURF_ON_TRACK
+                 and (on_track is None or bool(on_track)))
+        lat, lon = v.get("Lat"), v.get("Lon")
+        latlon = (lat, lon) if lat and lon and math.isfinite(lat) and math.isfinite(lon) else None
+        heading = v.get("YawNorth")
+        heading = heading if heading is not None and math.isfinite(heading) else None
+        lap = rec.feed(player.frac, v.get("LapDist"), heading, latlon, clean)
+        if lap:
+            outline.from_lap(lap)
+
+    @staticmethod
+    def _clock_left(v: Telemetry, session: dict, t: float, state: int = STATE_RACING) -> float | None:
+        """Seconds left on the session clock; None when there is no time limit."""
+        left = v.get("SessionTimeRemain")
+        if left is not None and left < 0 and state < STATE_RACING:
+            # iRacing sends -1 until the session is running: the whole length is still to come.
+            left = _num(session.get("SessionTime"))
+        elif left is None:                       # an older build: from the session text
+            total = _num(session.get("SessionTime"))
+            left = None if total is None else total - t
+        if left is None or not math.isfinite(left) or left >= UNLIMITED_TIME - 1000.0:
+            return None
+        return max(0.0, float(left))             # it goes below zero once the clock has run out
+
+    @staticmethod
+    def _max_laps(v: Telemetry, session: dict) -> int | None:
+        total = v.get("SessionLapsTotal")
+        if total is None:
+            total = _int(session.get("SessionLaps"))
+        return int(total) if total is not None and 0 < total < 32000 else None
+
+    @staticmethod
+    def _time_left(clock: float | None, max_laps: int | None, cars: list[CarSnap], dinfo: dict,
+                   me: dict) -> float:
+        """The clock, or with a lap limit the leader's laps left at the leader's pace (as LmuSource)."""
+        left = clock if clock is not None else 0.0
+        if max_laps:
+            leader = min(cars, key=lambda c: c.place)
+            ref = leader.best_lap_s or leader.last_lap_s or _num(me.get("CarClassEstLapTime")) \
+                or _num(dinfo.get("DriverCarEstLapTime"))
+            if ref and ref > 0:
+                by_laps = max(0.0, max_laps - (leader.laps + leader.lap_frac)) * ref
+                left = by_laps if left <= 0 else min(left, by_laps)
+        return max(0.0, left)
+
+    def _capacity(self, dinfo: dict) -> float:
+        """Usable tank: the car's tank times the share of it the series allows."""
+        tank = _num(dinfo.get("DriverCarFuelMaxLtr")) or 0.0
+        share = _num(dinfo.get("DriverCarMaxFuelPct"))
+        if share is None or share <= 0:
+            share = 1.0
+        elif share > 1.5:                        # given as a percentage after all
+            share /= 100.0
+        cap = tank * min(1.0, share)
+        return cap if cap > 0 else max(self._fuel_seen, 1.0)
+
+    @staticmethod
+    def _tread(v: Telemetry) -> list[float] | None:
+        """Tread left per wheel, 100 = new: the most worn of the three strips across each tyre.
+
+        iRacing's wear values are 0..1 (1 = new; guarded in case a build sends 0..100). They
+        are measured only in the pit stall, so between stops this is the last measurement.
+        """
+        out = []
+        for w in WHEELS:
+            strips = [v.get(f"{w}wear{s}") for s in "LMR"]
+            strips = [x for x in strips if x is not None and math.isfinite(x)]
+            if not strips:
+                return None
+            out.append(min(strips))
+        if not any(x > 0 for x in out):
+            return None                          # nothing measured yet
+        scale = 1.0 if max(out) > 1.5 else 100.0
+        return [min(100.0, max(0.0, x * scale)) for x in out]
+
+    @staticmethod
+    def _compound(v: Telemetry, dinfo: dict) -> str | None:
+        idx = v.get("PlayerTireCompound")
+        if idx is None:
+            return None
+        for tyre in _list(dinfo.get("DriverTires")):
+            if isinstance(tyre, dict) and _int(tyre.get("TireIndex")) == idx:
+                name = str(tyre.get("TireCompoundType") or "").strip()
+                return name or None
+        return None
+
+    @staticmethod
+    def _new_tyres(v: Telemetry) -> int | None:
+        """Unused single tyres left, when the series limits them (255 = unlimited)."""
+        corners = [v.get(f"{w}TiresAvailable") for w in WHEELS]
+        if all(x is not None for x in corners):
+            if all(0 <= x < 255 for x in corners):
+                return 4 * min(corners)
+            return None
+        sets = v.get("TireSetsAvailable")
+        return 4 * sets if sets is not None and 0 <= sets < 255 else None
+
+
+# -- diagnostics ----------------------------------------------------------------------
+
+USED_VARS = REQUIRED_VARS + (
+    "SessionTimeRemain", "SessionLapsTotal", "SessionLapsRemainEx", "SessionUniqueID", "IsReplayPlaying",
+    "IsOnTrack", "OnPitRoad", "PlayerTrackSurface", "Speed", "YawNorth", "LapDist", "LapDistPct", "Lat", "Lon",
+    "LapLastLapTime", "PlayerTireCompound", "CarIdxOnPitRoad", "CarIdxPosition", "CarIdxLastLapTime",
+    "CarIdxBestLapTime", "TireSetsAvailable", *[f"{w}TiresAvailable" for w in WHEELS],
+    *[f"{w}wear{s}" for w in WHEELS for s in "LMR"])
+
+
+def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
+    """Print what the reader sees, once a second, to check against the sim's own screens.
+    `polls`: stop after this many reads (for the tests); None = until Ctrl+C."""
+    src = IracingSource(cache_dir=None, map_name=map_name)
+    said, listed = None, False
+    while polls is None or polls > 0:
+        if polls is not None:
+            polls -= 1
+        try:
+            frame = src.memory.read()
+            snap = src._snapshot(frame)
+        except (SourceNotReady, _Busy) as exc:
+            if str(exc) != said:
+                said = str(exc)
+                print(said or "The sim was writing every row: trying again.")
+            if polls != 0:
+                time.sleep(1.0)
+            continue
+        said = None
+        v, info = frame.values, frame.info
+        if not listed:
+            listed = True
+            print(f"mapping {frame.size} bytes, tick rate {frame.tick_rate}, {len(v.vars)} variables")
+            print(f"  used and missing: {[n for n in USED_VARS if not v.has(n)]}")
+            print(f"  Lat/Lon live: {v.has('Lat') and v.has('Lon')}")
+        weekend = _dict(info.get("WeekendInfo"))
+        me = next(c for c in snap.cars if c.id == snap.player_id)
+        classes = sorted({str(d.get("CarClassShortName") or "") + "|" + str(d.get("CarClassID") or "")
+                          for d in _list(_dict(info.get("DriverInfo")).get("Drivers")) if isinstance(d, dict)})
+        print(f"\ntick {frame.tick} | session text #{frame.info_update} | {snap.track_name} "
+              f"{snap.track_length_m:.0f} m (TrackLength {weekend.get('TrackLength')!r}) | sim mode "
+              f"{weekend.get('SimMode')!r} | {len(snap.cars)} cars | raw classes (short|id) {classes}")
+        print(f"  time: SessionTime {v.get('SessionTime'):.1f}  SessionTimeRemain {v.get('SessionTimeRemain')}  "
+              f"laps total {v.get('SessionLapsTotal')} left {v.get('SessionLapsRemainEx')}  -> left "
+              f"{snap.time_left_s:.1f} s  max laps {snap.extra['max_laps']}  clock {snap.extra['clock_left_s']}")
+        print(f"  session {v.get('SessionNum')} unique {v.get('SessionUniqueID')} state {v.get('SessionState')} "
+              f"flags 0x{(v.get('SessionFlags') or 0) & 0xFFFFFFFF:08x} replay {v.get('IsReplayPlaying')} -> "
+              f"{snap.flag} {snap.yellow_sectors} no_racing {snap.extra['no_racing']} "
+              f"session {snap.extra['session']} sector ends {snap.extra['sector_ends']}")
+        pid = snap.player_id
+        print(f"  you raw: lap completed {v.array('CarIdxLapCompleted', pid + 1, None)[pid]}  pct "
+              f"{v.get('LapDistPct')}  LapDist {v.get('LapDist')}  Speed {v.get('Speed')}  YawNorth "
+              f"{v.get('YawNorth')}  last {v.get('LapLastLapTime')}  pit road {v.get('OnPitRoad')}  surface "
+              f"{v.get('PlayerTrackSurface')}  on track {v.get('IsOnTrack')}")
+        print(f"  you app: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
+              f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} last {me.last_lap_s} "
+              f"best {me.best_lap_s} sectors {me.last_sectors} stops {me.pit_stops}")
+        wear = {w: [v.get(f"{w}wear{s}") for s in "LMR"] for w in WHEELS}
+        print(f"  raw fuel {v.get('FuelLevel')} L  tank {_dict(info.get('DriverInfo')).get('DriverCarFuelMaxLtr')} x "
+              f"{_dict(info.get('DriverInfo')).get('DriverCarMaxFuelPct')}  wear {wear}  tyres available "
+              f"{[v.get(f'{w}TiresAvailable') for w in WHEELS]} sets {v.get('TireSetsAvailable')}")
+        print(f"  app sees: fuel {snap.fuel_l:.2f} / {snap.fuel_capacity_l:.1f} L  tread {snap.tyre_tread_pct}  "
+              f"compound {snap.tyre_compound}  new tyres left {snap.extra['new_tyres_left']}  map "
+              f"{len(src.track_outline())} points {'complete' if src.track_extra()['complete'] else 'recording'}")
+        if polls != 0:
+            time.sleep(1.0)
+
+
+if __name__ == "__main__":
+    try:
+        _report()
+    except KeyboardInterrupt:
+        pass

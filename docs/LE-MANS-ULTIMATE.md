@@ -17,8 +17,9 @@ From the source folder:
 python run.py --source lmu --lan
 ```
 
-The packaged build (`RaceEngineer.exe`) starts in this mode when you
-double-click it.
+The packaged build (`RaceEngineer.exe`) starts with `--source auto` when you
+double-click it: it uses Le Mans Ultimate when the game is running (and
+iRacing when that is running instead; see [IRACING.md](IRACING.md#--source-auto)).
 
 Start the app before or after the game. Until there is data, the screen says
 what it is waiting for (see [Waiting messages](#waiting-messages)).
@@ -346,6 +347,10 @@ waiting when it starts.
 | Session found. Waiting for telemetry from your car: it starts when you are in the car. | No telemetry for your car yet. | Get in the car (the garage is enough). |
 | The Le Mans Ultimate reader only works on Windows, on the PC running the game. | The app was started on another system. | Run it on the PC that runs the game. |
 | Waiting for your car's data | A reading came without your car in it. Once the app has shown your car, the last picture stays on screen with this message. | Usually nothing: it clears with the next good reading. If it stays, check you are still in the session. |
+
+With `--source auto` (the packaged default), the first message is instead
+"Waiting for Le Mans Ultimate or iRacing. Start one, then join a session." until
+one of the games is found.
 
 If the screens say **"Data stopped: "** and an error, the app hit an error while
 working out the state. The last picture stays on screen but no longer moves,

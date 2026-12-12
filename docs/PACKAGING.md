@@ -104,7 +104,7 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 
 | File or folder | What it is |
 |---|---|
-| `RaceEngineer.exe` | The app. Double-click to follow the live game. |
+| `RaceEngineer.exe` | The app. Double-click to follow whichever live game is running (Le Mans Ultimate or iRacing). |
 | `Demo race (no game needed).bat` | Runs a simulated race with `--source sim --lan`. |
 | `READ ME.txt` | Short instructions for testers. |
 | `version.txt` | Version and build time. Ask testers to send it back. |
@@ -120,7 +120,7 @@ defaults. Every option can still be given on the command line or in a shortcut.
 
 | | From source (`python run.py`) | Packaged (`RaceEngineer.exe`) |
 |---|---|---|
-| Data source | Simulator (`--source sim`) | Live game (`--source lmu`) |
+| Data source | Simulator (`--source sim`) | Whichever live game is running (`--source auto`); the 0.2.0 build used `--source lmu` |
 | Other PCs | Not allowed unless `--lan` | Allowed; `--no-lan` turns it off |
 | Spoken calls | Off in the simulator, on with the live game | On (live game); off in the demo |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |

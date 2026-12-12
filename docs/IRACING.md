@@ -1,0 +1,546 @@
+# iRacing: how the app reads the sim
+
+This page covers everything specific to iRacing: how the sim's data is read,
+how each value the app needs is worked out, the quirks and how they are handled,
+and what still has to be checked in the real sim. For setting up and using the
+app, see the [README](../README.md). For the same page about the other game, see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md).
+
+**Nothing on this page has been seen in the real sim yet.** iRacing was not
+installed on the PC the reader was written on (December 2026). The reader was
+built from the public iRacing SDK layout and from what other open-source tools
+do, and it is tested against a stand-in that writes that layout (see
+[What has been checked](#what-has-been-checked)). Treat every iRacing figure as
+unconfirmed until the [live checklist](#checking-it-against-the-live-sim) has
+been done.
+
+In short: the app reads iRacing's shared memory, read-only. Nothing is
+installed into the sim, nothing in the sim is changed, and none of the SDK's
+"broadcast" messages (which change things in the sim) are ever sent.
+
+## Contents
+
+- [Start it with iRacing](#start-it-with-iracing)
+- [How the shared memory is read](#how-the-shared-memory-is-read)
+- [What the app takes from iRacing](#what-the-app-takes-from-iracing)
+- [Quirks and how they are handled](#quirks-and-how-they-are-handled)
+- [Track maps](#track-maps)
+- [What the app does without](#what-the-app-does-without)
+- [What has been checked](#what-has-been-checked)
+- [Checking it against the live sim](#checking-it-against-the-live-sim)
+- [Diagnostic printout](#diagnostic-printout)
+- [Waiting messages](#waiting-messages)
+- [--source auto](#--source-auto)
+
+## Start it with iRacing
+
+From the source folder:
+
+```powershell
+python run.py --source iracing --lan
+```
+
+or, to use whichever game is running:
+
+```powershell
+python run.py --source auto --lan
+```
+
+The packaged build (`RaceEngineer.exe`) starts with `--source auto` when you
+double-click it, so it finds iRacing on its own.
+
+Start the app before or after the sim. Until there is data, the screen says
+what it is waiting for (see [Waiting messages](#waiting-messages)). The first
+line of the start-up window names the source, for example
+`Race engineer 0.2.0 (live iRacing)`, or with `auto`
+`Race engineer 0.2.0 (live Le Mans Ultimate or iRacing, whichever is running)`.
+
+iRacing needs no setting switched on: the SDK documents its shared memory as
+published whenever the sim is running. (Not yet seen here.)
+
+## How the shared memory is read
+
+The reader is `race_engineer/iracing_source.py`.
+
+| Question | Answer |
+|---|---|
+| What is read? | The mapping named `Local\IRSDKMemMapFileName`. It holds a 112-byte header, a list of variable headers (144 bytes each), up to four telemetry rows that the sim writes in turn, and the session text (YAML: track, sessions, drivers, sector splits). |
+| Where does the layout come from? | The public iRacing SDK (`irsdk_defines.h` and `irsdk_utils.cpp`), as copied in open-source projects: [pyirsdk](https://github.com/kutu/pyirsdk), [iRon](https://github.com/lespalt/iRon), [SIMRacingApps](https://github.com/SIMRacingApps/SIMRacingApps) and the [iracing-telem](https://docs.rs/iracing-telem) crate. |
+| How often is it read? | About ten times a second. Each read opens the mapping, copies what it needs and closes it again, so the app never keeps a closed sim's memory alive. |
+| Can it write to the sim? | No. The mapping is opened read-only (`OpenFileMappingW` with read access only). Python's `mmap` with a tag name is never used, because that would create an empty mapping when the sim is not running. |
+| How are variables found? | By name, never by position, because the list changes between iRacing builds. A variable the sim does not publish reads as "missing" and the value it feeds is left out. Nine are required (`SessionTime`, `SessionNum`, `SessionState`, `SessionFlags`, `PlayerCarIdx`, `FuelLevel`, `CarIdxLapCompleted`, `CarIdxLapDistPct`, `CarIdxTrackSurface`). |
+| How does it get a whole row? | It takes the row with the highest tick, copies it, then reads the tick again. If the tick moved (or, on newer SDK builds, the "tick being written" field says the row is being rewritten), the copy is thrown away. Two tries on the newest row, then the row before it. If every try fails, the last snapshot stays on screen. |
+| How often is the session text read? | Only when its counter in the header changes. If the counter changes while the text is being copied, it is copied again (up to three times); if it never settles, the last good text is kept. |
+| What if the layout has changed? | The reader checks the SDK version (2), that the header, every row and every variable lie inside the mapping, and that the required variables are there. On a mismatch it refuses to run and says so (see [Waiting messages](#waiting-messages)). |
+| What if the sim restarts? | When the tick goes back, the variable list and session text are read again from scratch. |
+
+### The session text
+
+iRacing's session text is not strict YAML (names with `:` or apostrophes are not
+quoted), so it is read by a small, tolerant reader in the same file, not a YAML
+library:
+
+- a value runs from after the first `": "` to the end of the line, so `:`, `#`,
+  apostrophes and backslashes are kept (`TimeOfDay: 8:13 am`, `Sean O'Brien`);
+- one pair of outer quotes is removed; nothing else is unescaped;
+- indents of 1, 2 or 3 spaces, list dashes at the same column as their key, and
+  Windows line ends all work; `---` and `...` lines are skipped;
+- only `WeekendInfo`, `SessionInfo`, `DriverInfo` and `SplitTimeInfo` are read
+  (the car setup that follows is long and not needed);
+- the text is UTF-8 when it says so at the top, otherwise Windows-1252, with the
+  five bytes that code page has no letter for read as spaces (as pyirsdk does);
+- numbers with units are read from the start of the value (`5.43 km` is 5.43;
+  `unlimited` is no number).
+
+### After an iRacing update
+
+1. Run the [diagnostic printout](#diagnostic-printout). If the layout is
+   refused, it prints the reason.
+2. Compare the SDK's `irsdk_defines.h` with the constants at the top of
+   `iracing_source.py` and update them.
+3. If "used and missing" lists a variable the reader needs, find its new name.
+4. Run the tests (`python -m unittest discover tests`) and check the printout
+   again in the sim.
+
+## What the app takes from iRacing
+
+Your car is the one `PlayerCarIdx` names (or `DriverCarIdx` in the session
+text). Every per-car value comes from the `CarIdx...` arrays at that car's index.
+
+### Session and timing
+
+| Snapshot field | From iRacing | Notes |
+|---|---|---|
+| `track_name` | `TrackDisplayName` (or `TrackName`) plus `TrackConfigName`, from the session text | The layout name is added unless it is already in the track name. Kept the same between sessions, because the log folder and the saved map are named after it. |
+| `track_length_m` | `TrackLength` in the session text (`5.43 km`) | Miles and metres are read too. If it is missing: `LapDist` / `LapDistPct`, once the car is over a fifth of the way round. |
+| `elapsed_s` | `SessionTime` | Never goes back within a session: a small step back is held at the last value; a step back of more than 5 s is a new session. A row whose `SessionTime` is not a number is treated as no new row. |
+| `time_left_s` | `SessionTimeRemain` | See [Time left](#time-left) below. |
+| `finished` | `SessionState` 5 (checkered) or later, or the checkered flag bit in `SessionFlags` | |
+| `extra["session"]` | `SessionType` (or `SessionName`) of the session `SessionNum` names | Le Mans Ultimate's numbering, which the app uses: a race or heat is 10, warmup 9, qualifying 5, practice 1, anything else (testing) 0. |
+| `extra["no_racing"]` | `SessionState` | In a race, true until 15 s after `SessionState` first reaches 4 (racing), as with Le Mans Ultimate. Never set in practice or qualifying. |
+| `extra["sector_ends"]` | `SplitTimeInfo` sector starts | With three sectors, the starts of sectors 2 and 3. With more, the two split points nearest a third and two thirds of the lap. Saved with the map. |
+| `extra["session_state"]`, `extra["session_flags"]` | `SessionState`, `SessionFlags` | Sent for checking; nothing in the app reads them. |
+
+#### Time left
+
+- `SessionTimeRemain` is the clock. A value of 604,800 s (one week, or within
+  1,000 s of it) is iRacing's "no time limit": the app then has no clock.
+- Before the green flag (`SessionState` below 4) it is said to be -1. The app
+  then uses the whole session length from the session text.
+- Once racing, a value below 0 means the clock has run out: it reads 0.
+- If a build has no `SessionTimeRemain`, the session length from the session
+  text minus `SessionTime` is used.
+- Lap limit (races only): `SessionLapsTotal`, or `SessionLaps` from the session
+  text, when it is above 0 and below 32,000 (32,767 is iRacing's "no lap
+  limit"). It is sent as `extra["max_laps"]`.
+- With a lap limit, `time_left_s` is the leader's laps left times the leader's
+  best lap (or last lap, or the class's estimated lap time from the session
+  text), or the clock if that is shorter, as `LmuSource` does. The clock alone
+  is sent as `extra["clock_left_s"]` (None when there is no clock or it has run
+  out).
+- Practice or testing with no time limit sends `time_left_s` 0, as Le Mans
+  Ultimate does with no clock. Plans then show no stop needed.
+
+### Every car
+
+| CarSnap field | From iRacing | Notes |
+|---|---|---|
+| `id` | The car index | |
+| `number` | `CarNumber` in the session text | Kept as text, so leading zeros stay ("007"). |
+| `driver` | `UserName`; `TeamName` in team races (`TeamRacing` 1) | |
+| `cls` | `CarClassShortName` | See [Classes](#classes). |
+| `laps` | `CarIdxLapCompleted` | -1 (on the grid, or not started) reads as 0. |
+| `lap_frac` | `CarIdxLapDistPct` | See [Laps at the line](#laps-at-the-line). |
+| `place` | See [Places](#places) | Always 1..N, no two the same. |
+| `x`, `y` | The recorded map, at the car's lap fraction | iRacing gives no position for other cars. (0, 0) until the map exists. See [Track maps](#track-maps). |
+| `speed_kph` | Your car: `Speed` (m/s). Others: how fast their lap distance grows, over about 0.5 s | iRacing gives speed for your car only. |
+| `in_pit` | `CarIdxOnPitRoad` (and `OnPitRoad` for your car), or `CarIdxTrackSurface` in the pit stall, or not in the world | |
+| `pit_stops` | Counted by the reader | One each time the car goes onto pit road. A drive-through counts; leaving the garage does not. |
+| `last_lap_s` | `CarIdxLastLapTime` | See [Lap times](#lap-times). |
+| `best_lap_s` | `CarIdxBestLapTime` | None when 0, below 0 or not a number. |
+| `last_sectors` | Your car only, timed by the reader | See [Sector times](#sector-times). |
+| `lap_start_s` | Timed by the reader at each crossing | The first lap of a race starts at the green flag. |
+
+#### Classes
+
+| iRacing says (`CarClassShortName`, any case, " class" removed) | Shown as |
+|---|---|
+| gtp, lmdh, hypercar | GTP |
+| lmp2 | LMP2 |
+| lmp3 | LMP3 |
+| gt3, gtd | GT3 |
+| gte, gtlm | GTE |
+| gt4 | GT4 |
+| tcr | TCR |
+
+iRacing's own names are kept (GTP, GT3), because those are what an iRacing
+driver knows. On the main page GTP has the Hypercar colour and GT3 the LMGT3
+colour; GT4 and TCR have colours of their own. Any other name is shown as iRacing
+gives it, with grey cars on the map. The short name is often empty in AI and
+hosted sessions: then a class word in the car's name ("Porsche 911 GT3 R" is
+GT3), then "Class" and iRacing's class number.
+
+### Flags
+
+| What | How it is read |
+|---|---|
+| Full-course caution | The `caution` or `cautionWaving` bit of `SessionFlags`. The flag is "yellow", all three sectors are yellow, and `extra["full_course_yellow"]` is true. This is what makes a stop cheap in the plans. |
+| Local yellow | The `yellow` or `yellowWaving` bit. iRacing shows it to the driver near an incident, without saying where, so the app lights the sector your car is in. The flag stays "green". |
+| Finish | `SessionState` 5 or later, or the `checkered` bit. No yellow is shown after it. |
+
+### Your car: fuel, energy, tyres
+
+| Snapshot field | From iRacing | Notes |
+|---|---|---|
+| `fuel_l` | `FuelLevel` (litres) | A reading that is not a number keeps the last good one, so it never shows as an empty tank. |
+| `fuel_capacity_l` | `DriverCarFuelMaxLtr` x `DriverCarMaxFuelPct` from the session text | A series can limit the tank. A share above 1.5 is read as a percentage. With no tank size, the most fuel seen (never 0). |
+| `energy_pct` | Always None | iRacing has no virtual energy. The screens show "n/a". |
+| `tyre_tread_pct` | `LFwearL` ... `RRwearR`: three strips across each tyre | The most worn strip per wheel, 1 = new shown as 100%. A build sending 0..100 is coped with. None while every value is 0 (nothing measured yet), so nothing reads as a failed tyre. |
+| `tyre_compound` | `PlayerTireCompound`, matched to `DriverTires` in the session text | |
+| `extra["new_tyres_left"]` | `LFTiresAvailable` ... `RRTiresAvailable`: 4 x the fewest left on any corner | 255 means unlimited (None). Without the per-corner values, 4 x `TireSetsAvailable`. Without either, the app counts sets against `--tyre-sets`. |
+
+## Quirks and how they are handled
+
+### Tyre wear only in the pits
+
+iRacing is said to measure tyre wear only when the car is in its pit stall; on
+track the values stay where they were. So the tread on screen is the last
+measurement, and **the app never has a tyre wear rate with iRacing**: the tyre
+tracker learns a rate only from laps out of the pits that use some tread, and
+with iRacing there are none. A test pins that this gives no rate, never a wrong
+one.
+
+What that means on screen and in the calls:
+
+- tread per wheel shows; "wear rate: measuring" stays;
+- no tyre warnings and no tyre-limited plans ("Stop for tyres" never appears);
+- the "Box this lap." call says what fuel to take but no tyre words ("Keep these
+  tyres." / "New tyres.");
+- a failed tyre shows only once a measurement in the pits gives under 2%, so a
+  tyre destroyed on track is not seen until then;
+- sets used are still counted from the jump in tread when new tyres are fitted.
+
+Not built: an estimate of wear per stint from the tread before and after a stop.
+
+### No virtual energy
+
+`energy_pct` is always None. The screens show "n/a", plans give no energy
+target, and fuel alone decides when to stop.
+
+### Laps at the line
+
+- On the grid `CarIdxLapCompleted` is -1 and the car sits just before the line.
+  A car with no laps that has not yet set off is placed at the start of lap 1,
+  not 98% of the way round.
+- If the lap distance goes back to 0 before the lap count goes up, the car is
+  held at the line (99.99% of the lap) until the count catches up, for 3 s at
+  most, so it does not drop a place for a moment. If the count goes up first,
+  the distance is taken as 0.
+- A lap count that goes back (a reset) times nothing across it.
+
+### Lap times
+
+- -1 or 0 means no lap time: sent as None.
+- iRacing may update `CarIdxLastLapTime` a moment after the lap count goes up.
+  On the update the count goes up, the app reads the last lap time, so the
+  reader sends its own time for the lap (from the crossing it saw, worked out
+  between two readings) until iRacing's figure changes, for 3 s at most.
+- A lap whose start was not seen (the first one, or back from the garage) has
+  no time of the reader's own.
+
+### Sector times
+
+iRacing gives no sector times. The reader times your car's sectors itself at
+the split points in `SplitTimeInfo`, and works out sector 3 as the lap time
+minus sectors 1 and 2, so the three always add up to `last_lap_s`. Other cars
+have no sector times.
+
+### Places
+
+- In a race once it is running: the live order by laps plus lap distance, with
+  iRacing's position as a tie-break. iRacing's own `CarIdxPosition` only changes
+  at timing lines.
+- After the chequered flag: finishers in the order they crossed the line (the
+  leader at the flag first), so a winner who pits on the slowing-down lap stays
+  first. A car is finished when it crosses the line after the flag;
+  `extra["player_finished"]` is set when your car does (or when `SessionState`
+  reaches cool-down).
+- Before the green, and in practice and qualifying: iRacing's own
+  `CarIdxPosition`; cars without one come last.
+
+### Values that mean "none"
+
+| Value | Meaning | What the app does |
+|---|---|---|
+| `CarIdxLapCompleted` -1 | Not started | 0 laps |
+| `CarIdxLapDistPct` -1, or `CarIdxTrackSurface` -1 | Not in the world | In the pits, standing still; left out if never seen this session |
+| Lap times -1 or 0 | No lap | None |
+| `CarIdxPosition` 0 | No position yet | Placed last where iRacing's position is used (before the green, practice, qualifying) |
+| `SessionTimeRemain` 604,800 | No time limit | No clock |
+| `SessionTimeRemain` -1 before the green | Not started | Whole session length |
+| `SessionLapsTotal` 32,767 | No lap limit | No lap limit |
+| Tyres available 255 | Unlimited | None |
+| Tyre wear all 0 | Nothing measured | No tread figures |
+| NaN or infinite numbers | A broken reading | `SessionTime`: no new row. Fuel: last good value. Best lap: None. Lap distance for the track length: wait for a session. |
+
+### Cars that come and go
+
+- A car never in the world this session is left out.
+- A car that goes to the garage stays in the list, in the pits, standing still,
+  with its last laps, so the classification holds.
+- Spectators (`IsSpectator`) are left out.
+
+### The pace car
+
+The pace car (`PaceCarIdx` in the session text, or a driver with
+`CarIsPaceCar`) is left out of the car list, so it never leads, never counts as
+a rival and is never an incident.
+
+### Replays
+
+- `SimMode` "replay" in the session text (a replay file from disk) shows
+  "Replay playing. Waiting for live driving."
+- `IsReplayPlaying` with `SessionTime` more than 1 s behind the latest seen (you
+  opened the replay mid-session) shows the same message.
+- This is checked before the restart rule, so coming back to live carries on in
+  the same session. While the message shows, no old snapshot is served as
+  current.
+
+### Sessions and restarts
+
+The app starts new fuel, tyre and lap records when any of these change:
+`SessionID`, `SubSessionID`, `SessionNum`, `SessionUniqueID`, the track, your
+car, or your car index. It also does when `SessionTime` goes back by more than
+5 s (a restart). A restart in the first 5 s that keeps the same
+`SessionUniqueID` is not seen as a new session: the clock just holds until it
+passes its old value.
+
+### Data stopping
+
+If no new row arrives for 30 s, the screens say "iRacing has stopped sending
+data. Waiting for it to start again." Until then the last snapshot stays.
+
+## Track maps
+
+iRacing's live data has no position for other cars, and probably none for your
+car either (`Lat` and `Lon` are said to be in iRacing's `.ibt` files only). So
+the map is recorded from your own car over one clean lap:
+
+- If the sim publishes `Lat` and `Lon`, they are used (metres east and north of
+  the first point).
+- Otherwise by dead reckoning: each step is the distance run (`LapDist`) in the
+  direction the car faces (`YawNorth`, taken as a compass heading: 0 = north, a
+  quarter turn = east). **Not yet checked**: if the map comes out mirrored, flip
+  `_LapRecorder.HEADING_SIGN` in `iracing_source.py`.
+- A lap counts only if it is clean from line to line: not in the pits, on
+  track (`PlayerTrackSurface` and `IsOnTrack`), above 17 m/s (about 38 mph), and
+  with no jump or step back in lap distance.
+- Dead reckoning drifts, so the lap does not quite close. The gap is shared out
+  along the lap. A gap of more than a tenth of the lap means the sums were wrong
+  (a reset, a wrong heading), and that lap is not used.
+- The finished lap is resampled to about one point per 12 metres (120 to 900 in
+  all) and saved in the `tracks/` folder as `iracing-<track>.json`, for example
+  `iracing-watkins-glen-international-boot.json`. The file format is the same as
+  Le Mans Ultimate's, but the `iracing-` prefix keeps the two games' maps of the
+  same track apart. A saved map is reused if the track length matches within 1%.
+- Every car is then drawn on the map at its lap fraction.
+
+Until the map exists, the map panel stays empty and the cars are sent at
+(0, 0). Le Mans Ultimate's map grows on screen while it records; iRacing's
+appears whole after the first clean lap. An incident logged before the map
+exists keeps (0, 0), which is where the line is on the recorded map.
+
+Sector boundaries come from `SplitTimeInfo` in the session text, so they are
+known from the start. They are saved with the map.
+
+Where the `tracks/` folder is, and how to record a map again, is the same as for
+Le Mans Ultimate: see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#track-maps).
+
+## What the app does without
+
+| Missing with iRacing | Effect |
+|---|---|
+| A web API like Le Mans Ultimate's | Pit timing (refuelling rate, tyre-change time) is the app's own assumption (`pit_times.source` "assumed"). No pit-menu stop estimate. `--no-web-api` does nothing with iRacing. |
+| A tyre wear rate | See [Tyre wear only in the pits](#tyre-wear-only-in-the-pits). |
+| Virtual energy | Fuel alone decides the stops. |
+| Other cars' sector times | Only your own are shown. |
+| Other cars' speed | Worked out from their lap distance. |
+| Other cars' positions on the map | Placed on your recorded lap by their lap fraction. |
+
+Rain, temperatures and damage are not read.
+
+## What has been checked
+
+**Nothing in the real sim.** The reader is tested against a stand-in
+(`tests/test_iracing_source.py`): a private memory mapping with a different name,
+laid out as the SDK describes (header, variable headers in a made-up order,
+rotating rows, session text in iRacing's style). The tests cover the session-text
+reader and its quirks, the layout checks, picking the newest whole row, every
+Snapshot field, the "none" values, flags, the finish, the pace car and
+spectators, replays, session changes, lap times arriving late, your own sector
+times, the map (from dead reckoning and from Lat/Lon, saved and reloaded) and
+the raw printout.
+
+One test runs a whole 60-minute simulated race through the stand-in as iRacing
+would present it: car 0 is the pace car, laps start at -1 on the grid, the last
+lap time arrives two updates late, tyre wear changes only in the pits, and there
+is no virtual energy. The app reading it gives the same pit laps, the same box
+calls on the same laps (word for word, apart from the tyre words), fuel per lap
+within 0.02 L, and the same race laps, laps done and place before the flag as
+the simulator's own stream. The map it records matches the simulator's track
+within 15 m.
+
+These tests prove the reader's logic against the SDK as published. They cannot
+prove the sim fills the values in the way assumed.
+
+## Checking it against the live sim
+
+Adapted from the list the Le Mans Ultimate reader went through (see
+[DEVELOPMENT.md](DEVELOPMENT.md#checking-a-new-source-against-the-live-game)).
+Do it in this order, with the [diagnostic printout](#diagnostic-printout) next to
+the sim's own screens:
+
+```powershell
+python -m race_engineer.iracing_source
+```
+
+**Solo practice or test drive, a few laps:**
+
+- [ ] The layout is accepted, and "used and missing" lists only `Lat` and `Lon`
+      (if Lat/Lon are there, the map uses them).
+- [ ] Track name and length, session time left, driver name, number and class
+      (what `CarClassShortName` says in an AI race and online; it can be
+      empty), and the class colours on the map.
+- [ ] Fuel and tank: `DriverCarFuelMaxLtr` x `DriverCarMaxFuelPct` against the
+      garage screen, including a series that limits the tank. Burn per lap looks
+      right.
+- [ ] Tyre wear: the `wear` values are 0..1 with 1 = new, and they change only
+      in the pit stall. (If they change on track, the app could learn a wear rate
+      after all.) Compound names from `DriverTires`. The new-tyre count
+      (`*TiresAvailable`) in a series that limits sets.
+- [ ] Lap times: how long `CarIdxLastLapTime` lags the lap count (the reader
+      waits up to 3 s). Laps counted at the line; the out-lap reads -1. Your own
+      sector times against iRacing's split times.
+- [ ] Which comes first at the line: `CarIdxLapDistPct` going back to 0 or
+      `CarIdxLapCompleted` going up.
+- [ ] The recorded map: complete after one clean lap, closes up at the line, not
+      mirrored (else flip `_LapRecorder.HEADING_SIGN`). It is saved as
+      `tracks/iracing-<track>.json`. Sector boundaries match iRacing's splits.
+- [ ] Practice and qualifying places (iRacing's own position).
+- [ ] Replays: opening the replay mid-session says "Replay playing", and coming
+      back to live carries on in the same session. A replay file from disk says
+      the same.
+- [ ] Session changes (practice to qualifying to race, an offline restart) start
+      a new session in the app.
+
+**A real race:**
+
+- [ ] Before the green: `SessionTimeRemain` (said to be -1); the header clock
+      should show the whole session length while gridding and on the pace laps.
+- [ ] The lap count at the start: `CarIdxLapCompleted` after a rolling start's
+      pace lap and after a standing start (the app counts from the green). The
+      start is not read as a field of incidents.
+- [ ] Places at every lap line against iRacing's own timing; places after the
+      flag.
+- [ ] `SessionTimeRemain` in a timed race, in a lap race (604,800 expected) and
+      after the clock runs out; `SessionLapsTotal` in a lap race; the race length
+      forecast.
+- [ ] A full-course caution gives a yellow flag in all three sectors; a local
+      yellow lights your own sector only.
+- [ ] The chequered flag, your own finish behind the leader, "Finished" on the
+      pit screen.
+- [ ] A real pit stop: the stop counted, tread measured, the set counted, and
+      the spoken box calls (with no tyre words).
+- [ ] A team race: whose name is shown, and what fuel reads while a team-mate
+      drives.
+- [ ] The sim runs cleanly with the app attached, and polls stay fast with a full
+      grid and a large session text.
+
+**With `--source auto`:** it picks iRacing when iRacing is running, switches
+correctly between the games, and prints the right start-up line. With both
+games' shared memory present and nothing to show, it shows one steady message.
+
+Then save a race as a fixture and add a replay test, as was done for Le Mans
+Ultimate (see
+[DEVELOPMENT.md](DEVELOPMENT.md#checking-behaviour-against-a-real-race)).
+
+## Diagnostic printout
+
+This prints, once a second, the raw values from the sim next to what the app
+makes of them, so you can compare them with the sim's own screens:
+
+```powershell
+python -m race_engineer.iracing_source
+```
+
+Run it from the project folder. It needs Python, so the packaged build cannot
+run it. It does not open a web port and does not save track maps, so it can run
+alongside the app. It only reads. Press Ctrl+C to stop it.
+
+It shows:
+
+- once: the mapping size, the tick rate, the number of variables, the variables
+  the reader uses that the sim does not publish ("used and missing"), and
+  whether `Lat` and `Lon` are live;
+- the tick, the session text counter, the track and length (with the raw
+  `TrackLength`), the sim mode, the number of cars and the raw class names and
+  numbers;
+- the clock: `SessionTime`, `SessionTimeRemain`, laps total and left, and the
+  time left, lap limit and clock the app makes of them;
+- the session number, unique id, state, flags in hex and replay state, and the
+  flag, yellow sectors, `no_racing`, session number and sector ends the app
+  makes of them;
+- your car raw (lap count, lap distance, speed, `YawNorth`, last lap, pit road,
+  track surface, on track) and as the app sees it (number, driver, class, place,
+  lap, speed in mph, pit state, lap and sector times, stops);
+- raw fuel, tank size and share, the twelve tyre wear values and tyres
+  available, then fuel, tank, tread, compound and new tyres left as the app sees
+  them, and how far the map has got.
+
+While there is no data it prints the waiting message instead, once each time it
+changes.
+
+## Waiting messages
+
+While the app has nothing to show, the main screen and the pit screen show one
+of these messages.
+
+| Message | What it means | What to do |
+|---|---|---|
+| Waiting for iRacing. Start it, then join a session. | The shared memory is not there, or the sim says it is not connected. | Start iRacing. |
+| iRacing is running. Waiting for a session to load. | No drivers, track or track length in the session text yet. | Join a session. |
+| Session found. Waiting for your car to join it. | You are not in the driver list, are a spectator, or your car has not been in the world yet. | Get in the car. |
+| Replay playing. Waiting for live driving. | A replay is playing. | Go back to live. |
+| iRacing has stopped sending data. Waiting for it to start again. | No new data for 30 s. | Check the sim is still running. |
+| iRacing's shared memory does not have the layout this reader expects (...). | An iRacing update has probably changed the layout. | See [After an iRacing update](#after-an-iracing-update). |
+| Could not read iRacing's shared memory (Windows error ...). | The memory is there, but Windows refused to let the app read it. | Note the error number and report it. |
+| The iRacing reader only works on Windows, on the PC running iRacing. | The app was started on another system. | Run it on the PC that runs iRacing. |
+| Waiting for your car's data | A reading came without your car in it (from the app itself, not the reader). | Usually nothing: it clears with the next good reading. |
+
+With `--source auto`, the first message is instead "Waiting for Le Mans Ultimate
+or iRacing. Start one, then join a session."
+
+For "Data stopped", no voice, port and network problems, see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#troubleshooting): they are the same
+for both games.
+
+## --source auto
+
+`--source auto` (the packaged default) is in `race_engineer/auto_source.py`.
+
+- It waits with "Waiting for Le Mans Ultimate or iRacing. Start one, then join a
+  session." until one game publishes its shared memory. For iRacing, the
+  connected bit must also be set.
+- The check only opens each game's shared memory read-only, the same way the
+  readers do.
+- Le Mans Ultimate is tried first when both are there. The game in use is kept
+  while it is running. If it has gone, or has nothing to show while the other
+  game has something, the app switches. If neither has anything to show, it stays
+  with the game in use and shows that game's message, so the screen does not
+  flick between the two.
+- Each game's reader is made the first time its game is seen and then kept, so
+  a map being recorded survives a switch and back.
+- The game is part of the session id, so a switch always starts a new session in
+  the app.
+- `--no-web-api` still applies to Le Mans Ultimate inside `auto`.

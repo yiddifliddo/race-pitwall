@@ -11,6 +11,35 @@ While the version starts with 0, anything can still change between versions.
 ### Added
 
 - MIT licence (`LICENSE`). The tester zip carries it as `LICENSE.txt`.
+- **iRacing reader** (`--source iracing`). Reads iRacing's shared memory
+  read-only, from the public SDK layout, and refuses to run on a layout it does
+  not know. **Not yet checked in the real sim**: iRacing was not available, so it
+  is tested against a stand-in that writes the SDK layout, including a whole
+  simulated race read back through it. Details in
+  [docs/IRACING.md](docs/IRACING.md).
+  - iRacing measures tyre wear in the pits only, so with iRacing the app shows
+    the last measured tread and never a wear rate: no tyre warnings, and no tyre
+    words in the box call.
+  - iRacing has no virtual energy: fuel alone decides the stops.
+  - The map is recorded from one clean lap of your own car and saved as
+    `tracks/iracing-<track>.json`, apart from Le Mans Ultimate's maps. Other cars
+    are drawn on it by how far round the lap they are.
+  - Your own sector times are timed by the app; other cars have none.
+  - The pace car and spectators are left out; replays show "Replay playing.
+    Waiting for live driving."
+  - `python -m race_engineer.iracing_source` prints the raw sim values next to
+    what the app makes of them.
+- `--source auto`: uses whichever game is running, Le Mans Ultimate or iRacing,
+  and switches when that game goes. The packaged app now starts with it.
+- Page colours for iRacing's GTP, GT3, GT4 and TCR classes.
+- `docs/IRACING.md`: how the iRacing reader works and the list to check in the
+  real sim.
+
+### Changed
+
+- The packaged app's default source is now `auto` instead of `lmu`. Spoken
+  calls are on by default for `iracing` and `auto`, as for `lmu`.
+- The Claude link's instructions no longer name Le Mans Ultimate.
 
 ## [0.2.0] - 2026-12-11
 

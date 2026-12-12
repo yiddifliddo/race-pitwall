@@ -4,8 +4,9 @@ How to run the race engineer from source, how the code is laid out, how it is
 tested, and how to add another game.
 
 See also [ARCHITECTURE.md](ARCHITECTURE.md) (how the parts fit together),
-[API.md](API.md) (the HTTP endpoints and the state JSON) and
-[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md) (the game reader in detail).
+[API.md](API.md) (the HTTP endpoints and the state JSON),
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md) and [IRACING.md](IRACING.md) (the two
+game readers in detail).
 
 ## Set up from source on Windows
 
@@ -45,6 +46,8 @@ python run.py --voice on                      # hear the pit calls in the simula
 python run.py --lan                           # reachable from a tablet, e.g. http://192.168.1.50:8765
 python run.py --source lmu --lan              # the live game
 python run.py --source lmu --no-web-api       # live game, shared memory only
+python run.py --source iracing                # live iRacing (not yet checked against the real game)
+python run.py --source auto                   # whichever game is running (the packaged default)
 python run.py --port 8767                     # if 8765 is taken
 ```
 
@@ -62,6 +65,8 @@ race_engineer/
   __init__.py                  __version__
   model.py                     Snapshot, CarSnap, SourceNotReady: what every source provides
   lmu_source.py                Le Mans Ultimate reader (shared memory + the game's web API)
+  iracing_source.py            iRacing reader (shared memory, its session text, the recorded map)
+  auto_source.py               --source auto: whichever of the two games is running
   simulator.py, track.py       simulated race on a made-up circuit
   engineer.py                  turns snapshots into the state the screens show
   fuel.py, tyres.py            per-lap usage, fuel-to-finish sums, tyre wear and sets
@@ -77,7 +82,7 @@ race_engineer/
   web/                         index.html (/), pit.html (/pit), review.html (/review)
 tests/                         unittest, one file per area (below)
   data/watkins_glen_race.json  a real race, for the replay test
-tracks/                        track maps recorded from the live game
+tracks/                        track maps recorded from the live games (iRacing's start "iracing-")
 packaging/                     build.ps1, READ ME.txt for testers, demo .bat
 docs/                          these documents
 logs/                          your lap logs (created at the first completed lap, simulator included; not in git)
@@ -92,7 +97,7 @@ never make a sound (the speaker is left off, or replaced with a quiet stand-in
 where a test needs it to speak).
 
 ```powershell
-python -m unittest discover tests                                   # all of them (227 on 11 December 2026; it prints the count)
+python -m unittest discover tests                                   # all of them (287 on 12 December 2026; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -108,6 +113,7 @@ python tests\test_racelength.py                                     # a file on 
 | `test_gaps.py` | Time gaps between cars at each car's own pace, unknown gaps as null, the class cars ahead and behind, the closing rate, where the pit-lane figure comes from. |
 | `test_lapprofile.py` | Learning the lap shape, the sector and distance fall-backs, laps that must teach it nothing. |
 | `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, session ids, the App following it. Windows only (skipped elsewhere). |
+| `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times, the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the raw printout. A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream. `--source auto` picking and switching games. Windows only where shared memory is used. |
 | `test_netinfo.py` | LAN address choice, the start-up message, `/api/info`, the busy-port message. |
 | `test_packaging.py` | The packaged build leaves out the Claude link; the tester's READ ME names every class not yet seen. |
 | `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), and every `player` field the page scripts read is one the Engineer sends. |
@@ -215,9 +221,15 @@ What the existing code does, and new code should match:
 
 ## Adding a game (e.g. iRacing)
 
-An iRacing reader is the next planned feature; it has not been started. This
-section sets out exactly what a new telemetry source must do, worked out from
-how `server.App` and `Engineer` use `LmuSource` and `Simulator` today.
+This section sets out exactly what a new telemetry source must do, worked out from
+how `server.App` and `Engineer` use `LmuSource` and `Simulator`.
+
+iRacing is now done this way: `iracing_source.py` (December 2026) was built to
+this contract from the public iRacing SDK, without iRacing on the PC, and is
+tested against a stand-in. It has **not yet been checked in the real sim**.
+It is a second worked example; [IRACING.md](IRACING.md) says how each iRacing
+value is read and has its list to check live. `auto_source.py` adds
+`--source auto`, which uses whichever of the two games is running.
 
 ### The contract in short
 
@@ -279,7 +291,7 @@ the console once for each different error.
 | `id` | int | | Stable id for the car within the session |
 | `number` | str | | Car number as painted on the car |
 | `driver` | str | | Driver name |
-| `cls` | str | | Class. The main page has colours for `"Hypercar"`, `"LMP2"`, `"LMP3"`, `"LMGT3"` and `"GTE"`, so map the game's own class names to these (as `LmuSource` does with its `CLASS_NAMES` table). Any other name is shown as given, and its cars are grey on the map. The player's class decides who counts as a class rival. |
+| `cls` | str | | Class. The main page has colours for `"Hypercar"`, `"LMP2"`, `"LMP3"`, `"LMGT3"` and `"GTE"`, and for iRacing's `"GTP"`, `"GT3"`, `"GT4"` and `"TCR"`, so map the game's own class names to these (as `LmuSource` and `IracingSource` do with their `CLASS_NAMES` tables). Any other name is shown as given, and its cars are grey on the map. The player's class decides who counts as a class rival. |
 | `place` | int | | Overall position, 1 = leader. Keep places unique: cars are sorted by place and the first is taken as the leader. |
 | `laps` | int | | Laps completed. Goes up by one as the car crosses the line. |
 | `lap_frac` | float | 0..1 | How far round the current lap; 0 at the line |
@@ -309,21 +321,22 @@ are guards, not features.
 
 All optional. Leave a key out if the game does not give it.
 
-| Key | Type | What the app does with it | LMU sends it | Simulator |
-|---|---|---|---|---|
-| `full_course_yellow` | bool | The lap does not count for rates, no provisional burn figure from it, and a stop under it is cheaper in the plans | yes | no |
-| `no_racing` | bool | Grid, formation or start running: no provisional burn figure, no incidents | yes (in a race, until 15 s after the green flag) | no |
-| `sector_ends` | `[f1, f2]` or None | Where sectors 1 and 2 end as lap fractions: lap-profile fall-back and incident sectors | yes, once learned | yes |
-| `session` | int | Session number, 10 and up = a race (the numbering Le Mans Ultimate uses). Only a race ends on the leader. Missing is taken as a race. | yes | no |
-| `max_laps` | int or None | Lap limit of a lap-limited race | yes | no |
-| `clock_left_s` | float or None | The clock alone, used with `max_laps` | yes | no |
-| `player_finished` | bool | The player's own race is over. Without it, `Snapshot.finished` is taken as the player's finish (right for the simulator, where all cars stop at once). | yes | no |
-| `new_tyres_left` | int or None | Unused single tyres left; beats counting tyre changes | from the web API | no |
-| `pit_times` | dict or None | The game's pit timing, keyed by `plans.Assumptions` field names (`refuel_l_per_s`, `energy_pct_per_s`, `tyre_change_s`, `stationary_s`, and `pit_lane_loss_s` if the game gives it). A name `Assumptions` does not have makes the app ignore the whole dict. | from the web API | no |
-| `pit_menu_stop_s` | float or None | The game's own estimate of the stop as set in its pit menu (shown, not used in the sums) | from the web API | no |
+| Key | Type | What the app does with it | LMU sends it | iRacing sends it | Simulator |
+|---|---|---|---|---|---|
+| `full_course_yellow` | bool | The lap does not count for rates, no provisional burn figure from it, and a stop under it is cheaper in the plans | yes | yes (caution bits) | no |
+| `no_racing` | bool | Grid, formation or start running: no provisional burn figure, no incidents | yes (in a race, until 15 s after the green flag) | yes (the same rule) | no |
+| `sector_ends` | `[f1, f2]` or None | Where sectors 1 and 2 end as lap fractions: lap-profile fall-back and incident sectors | yes, once learned | yes, from the session text | yes |
+| `session` | int | Session number, 10 and up = a race (the numbering Le Mans Ultimate uses). Only a race ends on the leader. Missing is taken as a race. | yes | yes (mapped to LMU's numbers) | no |
+| `max_laps` | int or None | Lap limit of a lap-limited race | yes | yes | no |
+| `clock_left_s` | float or None | The clock alone, used with `max_laps` | yes | yes | no |
+| `player_finished` | bool | The player's own race is over. Without it, `Snapshot.finished` is taken as the player's finish (right for the simulator, where all cars stop at once). | yes | yes | no |
+| `new_tyres_left` | int or None | Unused single tyres left; beats counting tyre changes | from the web API | when the series limits tyres | no |
+| `pit_times` | dict or None | The game's pit timing, keyed by `plans.Assumptions` field names (`refuel_l_per_s`, `energy_pct_per_s`, `tyre_change_s`, `stationary_s`, and `pit_lane_loss_s` if the game gives it). A name `Assumptions` does not have makes the app ignore the whole dict. | from the web API | no | no |
+| `pit_menu_stop_s` | float or None | The game's own estimate of the stop as set in its pit menu (shown, not used in the sums) | from the web API | no | no |
 
 `LmuSource` also sends `game_phase`, `raining`, `track_temp_c`, `ambient_temp_c`
-and `wetness`; nothing reads them yet.
+and `wetness`, and `IracingSource` sends `session_state` and `session_flags`;
+nothing reads them yet.
 
 ### Optional attributes and methods
 
@@ -340,22 +353,21 @@ and `wetness`; nothing reads them yet.
 
 `run.py` is the only place that knows which sources exist. For a new game:
 
-1. Add the name to `choices` of `--source` (today `["sim", "lmu"]`).
-2. Add a branch next to the `sim` and `lmu` ones that imports the new module and
-   defines `make_source()`. Import inside the branch, as now, so one game's code
-   is never loaded for another.
-3. Update the start-up line, which today prints "live Le Mans Ultimate" for
-   `lmu` and "simulated race" for anything else.
-4. Spoken calls default to on only for `lmu` (`args.source == "lmu"`); a live
-   game should get the same.
-5. `restart_after_finish` should stay true for the simulator only.
-6. The packaged build defaults to `--source lmu`; decide what a packaged build
-   for the new game should default to.
+1. Add the name and its start-up words to `SOURCES` in `run.py` (today `sim`,
+   `lmu`, `iracing`, `auto`); the `--source` choices come from it.
+2. Add a branch next to the others that imports the new module and defines
+   `make_source()`. Import inside the branch, so one game's code is never loaded
+   for another.
+3. Spoken calls default to on for every source but `sim`.
+4. `restart_after_finish` should stay true for the simulator only.
+5. The packaged build defaults to `--source auto`. To have `auto` find the new
+   game too, add it to `make_auto()` in `auto_source.py`, with a check that only
+   opens the game's shared memory to see whether it is there.
 
-Elsewhere: the Claude link's instructions in `strategist.py` name Le Mans
-Ultimate; the page class colours are in `web/index.html`. `packaging/build.ps1`
-collects every module in `race_engineer`, so a new module there is included in
-the build without changes.
+Elsewhere: the Claude link's instructions in `strategist.py` do not name a game;
+the page class colours are in `web/index.html`. `packaging/build.ps1` collects
+every module in `race_engineer`, so a new module there is included in the build
+without changes.
 
 Add a `tests/test_<game>_source.py` that runs the reader against a stand-in for
 the game (as `test_lmu_source.py` does with a private memory mapping and a fake
@@ -407,6 +419,16 @@ virtual energy.
 Then save the race as a fixture and add a replay test (see
 [Checking behaviour against a real race](#checking-behaviour-against-a-real-race)).
 
+### Checking the iRacing reader against the live game
+
+The iRacing reader was written without iRacing on the PC, from the public SDK and
+from what other open-source tools do. Nothing in it has been seen live. The list
+above, adapted for iRacing and with the guesses that need checking (the map's
+heading sign, tyre wear only in the pit stall, lap counts at the start, lap times
+at the line, the "none" values, replays, team races), is in
+[IRACING.md](IRACING.md#checking-it-against-the-live-sim). Run
+`python -m race_engineer.iracing_source` next to the sim while going through it.
+
 ## Debugging tips
 
 - **What does the reader see?** With Le Mans Ultimate running:
@@ -420,6 +442,12 @@ Then save the race as a fixture and add a replay test (see
   and phase, the time and flag values, your car's raw telemetry next to what the
   app makes of it, the recorded map and the web-API values. Ctrl+C stops it. It
   only reads, like the app (shared memory read-only, web API GET only).
+
+  With iRacing, `python -m race_engineer.iracing_source` does the same: the
+  mapping size, the variables the reader uses that the sim does not publish,
+  then once a second the session, time and flag values, your car's raw values
+  next to what the app makes of them, fuel, tyre wear and the map. See
+  [IRACING.md](IRACING.md#diagnostic-printout).
 
 - **Is the loop healthy?** `/api/health` shows the last error and any waiting
   message:
@@ -462,7 +490,7 @@ there, else `python` on the PATH. It makes `dist\RaceEngineer\` and
 one-folder build with `RaceEngineer.exe`, the web
 pages, `READ ME.txt`, `Demo race (no game needed).bat`, the recorded track maps
 and a `version.txt`. Testers need nothing installed. Double-clicked, the exe
-starts in live-game mode with `--lan`, keeps `logs\` and `tracks\` next to
+starts with `--source auto` (whichever game is running) and `--lan`, keeps `logs\` and `tracks\` next to
 itself, and keeps its window open on an error. The version comes from
 `race_engineer/__init__.py`.
 

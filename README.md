@@ -1,7 +1,8 @@
-# Race engineer for Le Mans Ultimate
+# Race engineer for Le Mans Ultimate and iRacing
 
-A second screen for the sim racing game Le Mans Ultimate (LMU). It runs on the PC
-that runs the game, reads the game's live data, and serves web pages you can open
+A second screen for the sim racing games Le Mans Ultimate (LMU) and iRacing. It
+runs on the PC that runs the game, reads the game's live data, and serves web
+pages you can open
 on a tablet, a spare monitor or another PC: fuel and virtual energy per lap, tyre
 wear, Plan A/B/C pit strategy with a countdown to the stop, timing and gaps, a
 track map with stopped cars marked, and a lap-by-lap review afterwards. It also
@@ -9,6 +10,10 @@ says the pit calls out loud ("Box next lap.", "Box this lap."). Nothing is
 installed on the tablet or other PC; it only opens a web page. All the strategy
 is worked out on your PC. You do not need a Claude account or API key; the
 optional Claude link only adds a written opinion on which plan to pick.
+
+Le Mans Ultimate support has been checked in the real game. **iRacing support is
+new and has not been checked in the real sim yet**: it was built from the public
+iRacing SDK and tested against a stand-in (see [Status](#status)).
 
 ## Contents
 
@@ -26,10 +31,14 @@ optional Claude link only adds a written opinion on which plan to pick.
 
 ## Features
 
+- **Two games:** Le Mans Ultimate and iRacing. `--source auto` (the packaged
+  default) uses whichever one is running.
 - **Fuel and virtual energy:** use per lap, laps left on each, and which one runs
-  out first.
+  out first. (iRacing has no virtual energy: fuel only.)
 - **Tyres:** wear per lap for each tyre, laps left before the wear limit, new
-  sets left, and a warning for a tyre that has failed (no tread left).
+  sets left, and a warning for a tyre that has failed (no tread left). iRacing
+  measures wear only in the pits, so with iRacing the app shows the last
+  measured tread but no wear rate and no tyre warnings.
 - **Pit plans:** up to three plans (A, B, C) worked out from your real numbers,
   each with its stop laps, fuel to add, energy target, tyres and an estimated
   time cost. One is marked as recommended.
@@ -43,11 +52,12 @@ optional Claude link only adds a written opinion on which plan to pick.
   the leader and your class's pace.
 - **Timing:** position, class position, and live gaps to the cars just ahead and
   behind in your class.
-- **Track map:** recorded from the cars as they go round, saved and reused.
+- **Track map:** recorded as you drive, saved and reused (Le Mans Ultimate: from
+  every car as it goes round; iRacing: from one clean lap of your own car).
   Stopped cars are marked on it and yellow sectors are highlighted.
 - **Review page** (`/review`): every logged lap, per track and per session, with
   fuel, energy and tyre wear.
-- **Built-in simulator:** a simulated multiclass race for trying it without the
+- **Built-in simulator:** a simulated multiclass race for trying it without a
   game.
 - **Works from another PC or tablet** on the same home network (`--lan`); the
   address to type is printed at start-up and shown on the main page.
@@ -55,17 +65,24 @@ optional Claude link only adds a written opinion on which plan to pick.
 
 ## Status
 
-As of 11 December 2026 (version 0.2.0).
+As of 12 December 2026 (version 0.2.0, plus the changes listed under
+"Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 227 automated tests pass (11 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 287 automated tests pass (12 December 2026). |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
+| Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
+| `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
 | Figures the app works out (rates, race length, gaps, rivals) | Faults found in that race are fixed and covered by a replay test of it. **Not yet seen in a second real race.** |
 | Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
 | Packaged build for testers | Builds (an 8 MB zip). Not yet run on a tester's PC. |
 | Claude link (written opinion on the plans) | Code written, **never run against the real API**. Not included in the packaged build. |
+
+Everything below is about Le Mans Ultimate. For iRacing, nothing has been seen
+live yet; the list to check is in
+[docs/IRACING.md](docs/IRACING.md#checking-it-against-the-live-sim).
 
 **Checked on the live game** (11 December 2026, solo practice at Watkins Glen in
 a GT3, about five laps):
@@ -126,16 +143,23 @@ a second real race:
 
 ## Quick start for testers
 
-You need Windows 10 or 11 (64-bit) and Le Mans Ultimate. Nothing else: no Python,
-no Claude account, no API key.
+You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
+else: no Python, no Claude account, no API key.
+
+These steps describe the code as it is now. The 0.2.0 zip predates iRacing
+support: it follows Le Mans Ultimate only, and its first line says "(live Le
+Mans Ultimate)".
 
 1. Download `RaceEngineer-<version>.zip` from this project's GitHub
    [Releases](../../releases) page.
 2. Unzip it somewhere you own, for example Desktop or Documents (not Program
    Files).
-3. In the game, make sure "Enable external plugins" is on.
+3. Le Mans Ultimate: in the game, make sure "Enable external plugins" is on.
+   iRacing needs no setting.
 4. Double-click `RaceEngineer.exe` in the unzipped folder. You can start it
-   before or after the game.
+   before or after the game. It uses whichever game is running
+   (`--source auto`); add `--source lmu` or `--source iracing` in a shortcut
+   to fix it to one game.
    - **"Windows protected your PC"** (SmartScreen): click **More info**, then
      **Run anyway**. The test build is not signed, so Windows does not know it
      yet.
@@ -145,7 +169,7 @@ no Claude account, no API key.
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.2.0 (live Le Mans Ultimate)
+   Race engineer 0.2.0 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -171,8 +195,8 @@ simulated race at 20x speed.
 - a short note of what looked wrong and roughly what time it happened;
 - if the app will not start, a screenshot of the black window;
 - if the game itself freezes: before closing it, open Task Manager > Details,
-  right-click "Le Mans Ultimate.exe" > Create memory dump file, and send the path
-  it shows. See [Known issues](#known-issues).
+  right-click the game ("Le Mans Ultimate.exe", or the iRacing sim) > Create
+  memory dump file, and send the path it shows. See [Known issues](#known-issues).
 
 ## Run from source
 
@@ -191,11 +215,14 @@ That runs the simulated race at 20x speed, on this PC only. Open
 and `tracks\` are relative to the folder you start it in.
 
 ```powershell
-python run.py --source lmu            # follow the live game
-python run.py --source lmu --lan      # ...and allow another PC or tablet to connect
-python run.py --speed 1               # simulated race in real time
-python -m unittest discover tests     # run the tests
-python -m race_engineer.lmu_source    # raw game values next to what the app makes of them
+python run.py --source lmu              # follow live Le Mans Ultimate
+python run.py --source lmu --lan        # ...and allow another PC or tablet to connect
+python run.py --source iracing          # follow live iRacing (not yet checked in the real sim)
+python run.py --source auto             # whichever of the two is running
+python run.py --speed 1                 # simulated race in real time
+python -m unittest discover tests       # run the tests
+python -m race_engineer.lmu_source      # raw Le Mans Ultimate values next to what the app makes of them
+python -m race_engineer.iracing_source  # the same for iRacing
 ```
 
 With `--lan`, Windows may ask whether to allow Python on private networks. Allow
@@ -326,27 +353,29 @@ takes the same options.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--source {sim,lmu}` | `sim` from source, `lmu` packaged | `sim`: the built-in simulated race. `lmu`: the live game. |
+| `--source {sim,lmu,iracing,auto}` | `sim` from source, `auto` packaged | `sim`: the built-in simulated race. `lmu`: live Le Mans Ultimate. `iracing`: live iRacing (not yet checked against the real game). `auto`: whichever of the two games is running. |
 | `--speed SPEED` | `20` | Simulator time multiplier. `1` is real time. |
 | `--race-minutes RACE_MINUTES` | `120` | Simulated race length. |
-| `--tyre-sets TYRE_SETS` | `4` | Tyre sets allowed for the race, `0` = unlimited. With the live game, the game's own count of new tyres is used when its web API answers. |
+| `--tyre-sets TYRE_SETS` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count of new tyres is used instead when there is one: from Le Mans Ultimate's web API, or from iRacing when the series limits tyres. |
 | `--port PORT` | `8765` | Port for the web pages. |
 | `--lan` | off from source, on packaged | Allow other devices on the network to connect. |
 | `--no-lan` | | This PC only. |
 | `--no-claude` | | Never call Claude; show calculated plans only. |
 | `--logs LOGS` | `logs` | Folder for lap-by-lap race logs. Packaged: next to the exe. |
 | `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
-| `--no-web-api` | | Live game: read shared memory only, never ask the game's web API (no tyre count or pit timing). |
-| `--voice {on,off}` | on with the live game, off in the simulator | Speak pit calls through this PC's speakers. |
+| `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
+| `--voice {on,off}` | on with a live game, off in the simulator | Speak pit calls through this PC's speakers. |
 | `--version` | | Show the version and exit. |
 | `-h`, `--help` | | Show the help and exit. |
 
 ## Privacy and safety
 
-- **It only reads the game.** It reads the game's shared memory (`LMU_Data`)
-  read-only and never writes to it, never takes the game's lock, and installs
-  nothing into the game. It also asks the game's local web API (port 6397) for a
-  few extras, with GET requests only; `--no-web-api` turns that off.
+- **It only reads the game.** It reads the game's shared memory read-only
+  (`LMU_Data` for Le Mans Ultimate, `Local\IRSDKMemMapFileName` for iRacing),
+  never writes to it, never takes the game's lock, and installs nothing into the
+  game. With iRacing it never sends the SDK's messages that change things in the
+  sim. With Le Mans Ultimate it also asks the game's local web API (port 6397)
+  for a few extras, with GET requests only; `--no-web-api` turns that off.
 - **Your data stays on your PC.** Lap logs are kept in `logs\<track>\`, one file
   per session: your own lap times, sectors, position, fuel, energy and tyre
   wear. No driver names are logged. Track maps are kept in `tracks\`. The
@@ -377,7 +406,14 @@ takes the same options.
   pit-lane figure and the spoken calls around a stop are untested in the game.
 - The Claude link has never been run against the real API.
 - If a game update changes the shared-memory layout, the reader must be updated.
-  It refuses to run if the memory is smaller than it expects.
+  The Le Mans Ultimate reader refuses to run if the memory is smaller than it
+  expects; the iRacing reader refuses a layout it does not know.
+- **iRacing has not been checked in the real sim.** Until it is, treat every
+  iRacing figure as unconfirmed. Among the least certain: whether the track map
+  comes out mirrored, lap counts at the start, and lap times at the line. With iRacing,
+  the map appears only after one clean lap of your car, there is no tyre wear
+  rate (iRacing measures wear in the pits only), and pit timing is the app's
+  own assumption. See [docs/IRACING.md](docs/IRACING.md).
 
 Four questions about how the app should behave are still open. They are known
 and not yet decided:
@@ -405,16 +441,21 @@ and not yet decided:
 | [docs/API.md](docs/API.md) | The web endpoints the pages use. |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Working on the code and running the tests. |
 | [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans and the recommendation are worked out. |
-| [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The game reader, what has been checked live, and the freeze investigation. |
+| [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The Le Mans Ultimate reader, what has been checked live, and the freeze investigation. |
+| [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
 ## Roadmap
 
-- **iRacing reader:** the next planned feature. Not started.
+- **Check the iRacing reader in the real sim:** written (`--source iracing`, and
+  `auto`) from the public iRacing SDK and tested against a stand-in. See the list
+  in [docs/IRACING.md](docs/IRACING.md#checking-it-against-the-live-sim).
+- **iRacing tyre wear per stint:** an estimate from the tread before and after
+  each stop. Not built; to be decided.
 - **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
   four. Offered, not yet decided. Today every plan changes four tyres at a time.
-- **Things not yet seen live:** a real pit stop, a full-course yellow or safety
+- **Things not yet seen live with Le Mans Ultimate:** a real pit stop, a full-course yellow or safety
   car, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).

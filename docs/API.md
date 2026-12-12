@@ -60,7 +60,7 @@ The live state. It has one of these shapes:
 | `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
 | Any of the shapes above with `"error": "..."` added | The loop hit an error after that: what is there is the last thing published, and it is not moving | Keep drawing it and show "Data stopped: " and the error |
 
-Waiting example (live-game mode with no game running):
+Waiting example (`--source lmu` with no game running):
 
 ```json
 {
@@ -68,6 +68,13 @@ Waiting example (live-game mode with no game running):
   "server_time": 1797046089.7005222
 }
 ```
+
+With `--source auto` (the packaged default) and no game running, the message is
+"Waiting for Le Mans Ultimate or iRacing. Start one, then join a session."; with
+`--source iracing`, "Waiting for iRacing. Start it, then join a session." The
+other messages are listed in
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#waiting-messages) and
+[IRACING.md](IRACING.md#waiting-messages).
 
 If the loop hits an unexpected error, the **last good state stays published**
 with one key added, `"error": "Type: message"`, and the same text shows at
@@ -98,8 +105,10 @@ The track map. `{}` until the source has given a first reading.
 | `complete` | bool | Live game only: the whole lap has been recorded. While `false` the page draws an open line. |
 | `sector_ends` | `[f1, f2]` or null | Live game only: where sectors 1 and 2 end, as lap fractions, once learned. The page falls back to thirds. |
 
-With the live game the outline is recorded as cars go round, so early on it may
-be empty or partial; the page draws nothing until there are two points.
+With Le Mans Ultimate the outline is recorded as cars go round, so early on it
+may be empty or partial. With iRacing it is empty until one clean lap of the
+player's car has been recorded (or a saved map is loaded), then complete. The
+page draws nothing until there are two points.
 
 ### GET /api/info
 
@@ -548,7 +557,7 @@ by calling `Engineer.update()` directly (as the tests do) does not have them.
 |---|---|---|---|
 | `elapsed_s` | number | s | Session time |
 | `time_left_s` | number | s | Time left on the session clock. In a race with a lap limit the live reader estimates it from the leader's laps left, or uses the clock if that is shorter. |
-| `flag` | string | | `"green"`, `"yellow"` or `"finish"`, as the source gives it. From Le Mans Ultimate `"yellow"` means a full-course yellow only; the simulator also sends it for a local yellow. The app treats it as a full-course yellow only when all three `yellow_sectors` are true as well. |
+| `flag` | string | | `"green"`, `"yellow"` or `"finish"`, as the source gives it. From Le Mans Ultimate and iRacing `"yellow"` means a full-course yellow (iRacing: a caution) only; the simulator also sends it for a local yellow. The app treats it as a full-course yellow only when all three `yellow_sectors` are true as well. |
 | `yellow_sectors` | list of 3 bool | | Local yellow in sectors 1, 2, 3; all three true under a full-course yellow |
 | `finished` | bool | | The session is at its finish: the chequered flag is out. The player may still be on their last lap; `player.finished` says when the player is done. |
 | `track` | string | | Track name |
@@ -572,7 +581,7 @@ or "Green".
 | `in_pit` | bool | | In the pit lane or garage | |
 | `fuel_l` | number | L | Fuel in the tank (frozen at the line once finished) | |
 | `fuel_capacity_l` | number | L | Tank size | |
-| `energy_pct` | number | % | Virtual energy left, 0..100 | Null for a car without virtual energy: "n/a" / "This car has no virtual energy" |
+| `energy_pct` | number | % | Virtual energy left, 0..100 | Null for a car without virtual energy (always with iRacing): "n/a" / "This car has no virtual energy" |
 | `fuel_per_lap` | number | L/lap | Burn rate: median of up to 5 representative laps, or a provisional figure from the lap in progress | Null before a quarter-lap of racing: "–" / "measuring" |
 | `fuel_last_lap` | number | L | Used on the last whole lap | Null if that lap was not followed whole |
 | `energy_per_lap` | number | %/lap | As `fuel_per_lap`, for energy | Null as above, or no energy |
@@ -602,7 +611,7 @@ Numbers from the fuel sums are rounded to 2 decimals.
 |---|---|---|---|---|
 | `wheels` | list | | Always `["FL", "FR", "RL", "RR"]` | |
 | `tread_pct` | list of 4 numbers | % | Tread left, 100 = new | |
-| `wear_per_lap` | list of 4 | %/lap | Wear rate per wheel (needs two representative laps) | Entries null: "wear rate: measuring" |
+| `wear_per_lap` | list of 4 | %/lap | Wear rate per wheel (needs two representative laps) | Entries null: "wear rate: measuring". Always null with iRacing, which measures wear in the pits only. |
 | `failed` | list | | Wheels with less than 2% tread: punctured or destroyed | Empty when none. Pages and voice call "Box this lap". |
 | `worst_wheel` | string | | The wheel that reaches the limit first | Null until there is a wear rate |
 | `laps_left` | number | laps | Laps until `worst_wheel` reaches the limit | Null until there is a wear rate |
@@ -610,7 +619,7 @@ Numbers from the fuel sums are rounded to 2 decimals.
 | `set_laps` | int | | Laps on the current set | |
 | `sets_used` | int | | Sets used, 1 = the set the car started on | |
 | `sets_left` | int | | New sets left: the game's count divided by 4 if it gives one, else the allocation minus sets used | Null = unlimited or unknown: "Sets used: N" |
-| `new_tyres_left` | int | tyres | Unused single tyres, from the game's web API | Null without the web API: falls back to `sets_left` |
+| `new_tyres_left` | int | tyres | Unused single tyres: from Le Mans Ultimate's web API, or from iRacing when the series limits tyres | Null without it: falls back to `sets_left` |
 | `allocation` | int | sets | `--tyre-sets` | Null = unlimited (`--tyre-sets 0`) |
 
 When `tyres` itself is null the pages show "No tyre data".
@@ -727,13 +736,13 @@ The locked plan, re-worked on every update; null when nothing is locked.
 
 | Key | Unit | Meaning |
 |---|---|---|
-| `source` | | `"game"` when the game's web API gave its pit timing, else `"assumed"` |
+| `source` | | `"game"` when Le Mans Ultimate's web API gave its pit timing, else `"assumed"` (always with iRacing) |
 | `refuel_l_per_s` | L/s | Refuelling rate |
 | `energy_pct_per_s` | %/s | Virtual energy refill rate |
 | `tyre_change_s` | s | Four-tyre change, added on top of refuelling |
 | `stationary_s` | s | Fixed time for the fuel hose, only when fuel goes in |
 | `pit_lane_loss_s` | s | Time lost driving the pit lane (32 s) |
-| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself. Le Mans Ultimate does not, so it is `"assumed"`. |
+| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself. Neither Le Mans Ultimate nor iRacing does, so it is `"assumed"`. |
 | `menu_stop_s` | s | The game's estimate for the stop as its pit menu is set now; null without the web API |
 
 ### call

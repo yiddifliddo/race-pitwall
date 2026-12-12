@@ -4,7 +4,8 @@ How the race engineer is put together: where the data comes from, what works it
 out, and how it reaches the screens and the speakers.
 
 It is one Python process using the standard library only. It reads telemetry
-from a source (the live game or the built-in simulator), turns each reading into
+from a source (live Le Mans Ultimate, live iRacing, whichever of the two is
+running, or the built-in simulator), turns each reading into
 one "state" for the screens, and serves that state and three web pages over HTTP.
 
 See also:
@@ -13,6 +14,7 @@ See also:
 - [DEVELOPMENT.md](DEVELOPMENT.md): running from source, the project layout, tests, adding a game.
 - [STRATEGY.md](STRATEGY.md): the rules behind the rates, race length, plans and calls.
 - [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md): how the Le Mans Ultimate reader works and what has been checked live.
+- [IRACING.md](IRACING.md): how the iRacing reader works (not yet checked live) and `--source auto`.
 - [../README.md](../README.md): setting up and using the app.
 
 ## The big picture
@@ -21,10 +23,15 @@ See also:
 flowchart LR
     subgraph sources["Telemetry source (one of)"]
         LMU["LmuSource<br/>shared memory LMU_Data<br/>+ web API thread (GET only)"]
+        IR["IracingSource<br/>shared memory IRSDKMemMapFileName<br/>(not yet checked live)"]
+        AUTO["AutoSource<br/>--source auto: one of the two"]
         SIM["Simulator<br/>made-up race"]
     end
 
+    AUTO -. "wraps" .-> LMU
+    AUTO -. "wraps" .-> IR
     LMU -- "poll()" --> SNAP["model.Snapshot"]
+    IR -- "poll()" --> SNAP
     SIM -- "poll()" --> SNAP
     SNAP --> ENG["Engineer.update()"]
     ENG --> STATE["state dict"]
@@ -91,6 +98,8 @@ In words:
 | `run.py` | Command line, packaged-build defaults, choosing the source | `main()`, `run_packaged()` |
 | `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline` |
+| `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
+| `auto_source.py` | `--source auto`: whichever game is running | `AutoSource`, `make_auto()` |
 | `simulator.py` | A made-up multiclass race | `Simulator` |
 | `track.py` | The simulator's made-up circuit | `Track` |
 | `engineer.py` | Turning snapshots into the state | `Engineer` |
@@ -115,13 +124,15 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 
 | | From source | Packaged build |
 |---|---|---|
-| `--source` default | `sim` | `lmu` |
+| `--source` default | `sim` | `auto` (whichever game is running) |
 | `--lan` default | off | on (`--no-lan` turns it off) |
 | `logs/` and `tracks/` | relative to the current folder | next to the exe |
 | On an error | normal traceback | the window waits for Enter, so a tester can read it |
 
-Spoken calls default to on with the live game and off in the simulator
-(`--voice on|off` overrides). `--tyre-sets 0` means unlimited.
+Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
+simulator (`--voice on|off` overrides). Only the simulator starts a new race
+after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
+only in its own branch, so one game's code is never loaded for another.
 
 ### model.py
 
@@ -148,6 +159,42 @@ agree. On top of the raw data it:
 
 `python -m race_engineer.lmu_source` prints the raw values next to what the app
 makes of them. The game-side detail is in [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md).
+
+### iracing_source.py
+
+`IracingSource` reads iRacing's shared memory (`Local\IRSDKMemMapFileName`)
+read-only, from the public SDK layout. **Not yet checked in the real sim.**
+`IrsdkMemory` checks the layout (SDK version, every offset inside the mapping,
+the variables it needs), looks variables up by name, copies the newest whole
+telemetry row, and reads the session text (YAML) again only when its counter
+changes, with the tolerant `parse_session_info()`. On top of that it:
+
+- places cars by live order in a race (iRacing's own position before the green
+  and in practice and qualifying), and in finishing order after the flag;
+- times the player's sectors itself, and works out other cars' speed from their
+  lap distance, because iRacing gives neither;
+- records the map from one clean lap of the player's own car (`_LapRecorder`:
+  Lat/Lon if published, else dead reckoning from `LapDist` and `YawNorth`) and
+  saves it as `tracks/iracing-<track>.json`; every car is drawn on it by lap
+  fraction;
+- sets `session_id` from iRacing's session ids, the session number, the track,
+  the car and a restart counter (the clock going back by more than 5 s).
+
+iRacing has no virtual energy and measures tyre wear only in the pits, so
+`energy_pct` is always None and the Engineer never gets a wear rate. There is no
+web-API thread. `python -m race_engineer.iracing_source` prints the raw values.
+The detail is in [IRACING.md](IRACING.md).
+
+### auto_source.py
+
+`AutoSource` (made by `make_auto()`) is what `--source auto` uses. Each poll it
+checks, read-only, which game's shared memory is there (iRacing's must also say
+it is connected), and passes the poll to that game's reader. It prefers Le Mans
+Ultimate when both are there, keeps the game in use, and switches when that game
+has gone or has nothing to show while the other has. Each reader is made once and
+kept. Its `session_id` is `(game, the reader's session_id)`, so a switch starts a
+new session; its `outline_rev` is a plain number that goes up whenever the game
+or the reader's own `outline_rev` changes.
 
 ### simulator.py and track.py
 
@@ -248,7 +295,8 @@ fuel and energy still in hand (`RESERVE_LAPS`); if Run long cannot do that,
 there are no plans and `next_stop` says "Box now". Pit timing comes from `Assumptions` (32 s pit-lane loss,
 8 s hose time, 2.2 L/s, 2.5 %/s energy, 18 s for four tyres), replaced by the
 game's own figures when the source provides them. Le Mans Ultimate gives no
-pit-lane figure, so the 32 s stays an assumption. `follow_plan()` re-works one
+pit-lane figure, so the 32 s stays an assumption; iRacing gives no pit timing
+at all, so with iRacing every figure is assumed. `follow_plan()` re-works one
 committed plan from live numbers.
 
 ### strategist.py
@@ -377,7 +425,9 @@ new `PitCalls` are made:
 - at start-up;
 - whenever the source's `session_id` differs from the one seen when the current
   Engineer was made. `LmuSource` changes it for a new track, session type, car or
-  a restart. A source without `session_id` never triggers this;
+  a restart; `IracingSource` for a new iRacing session id, session number,
+  track, car or a restart; `AutoSource` also when it switches games. A source
+  without `session_id` never triggers this;
 - in the simulator, 20 s after a race finishes, when a whole new simulated race
   (new source too) is started.
 

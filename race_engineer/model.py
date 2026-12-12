@@ -1,6 +1,6 @@
 """Data a telemetry source must provide on every poll.
 
-Both the simulator and the Le Mans Ultimate reader produce these, so
+The simulator and the game readers (Le Mans Ultimate, iRacing) all produce these, so
 everything downstream (fuel maths, incident detection, the web page) is
 identical for simulated and real races.
 """
