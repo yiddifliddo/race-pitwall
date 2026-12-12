@@ -7,8 +7,22 @@ through this PC's speakers. It only READS the game's data; it changes nothing
 in the game.
 
 It works with either game and finds the one that is running by itself.
-Le Mans Ultimate has been checked in the real game. iRACING IS NEW AND HAS NOT
-BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
+Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
+NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
+
+NEW IN THIS VERSION
+  - iRacing (beta), and finding whichever game is running.
+  - Fuel ratio (Le Mans Ultimate GT3 and other cars with no fuel item in the
+    pit menu): the ratio each stint needs, and a warning when it is set too low.
+  - Where you come out after each stop: "out P14 est.", and "Rejoin P14." said.
+  - Undercut: plan U when boxing early would get you ahead of the car in front,
+    plan D to cover the car behind. Offers you can lock, never the
+    recommendation.
+  - Driver swaps in team races (--drivers, --max-stint-min, --min-drive-min).
+
+THE USER MANUAL
+  Everything about the screens, the spoken calls and the plans, in plain words:
+  https://github.com/yiddifliddo/race-pitwall/blob/main/docs/USER-MANUAL.md
 
 NEEDS
   Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing else to install.
@@ -46,7 +60,11 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
                     or game pit timing)
   --port 8767       use another port if 8765 is taken
+  --drivers "Test Driver,Test Driver 2"   team race: the drivers, first one first
+  --max-stint-min 120   team race: longest one driver may stay in the car
+  --min-drive-min 90    team race: least each driver must drive
   --version         show the version
+  The user manual lists every option.
 
 WHAT TO SEND BACK
   version.txt, the "logs" folder (one file per session, lap by lap), and a note
@@ -60,7 +78,9 @@ KNOWN LIMITS
   Le Mans Ultimate: checked live in practice and one 45-minute race with no pit
   stops. Not yet seen in the game: a real pit stop and its spoken calls, a
   full-course yellow, other classes (Hypercar, LMP2, LMP3, GTE), a lap-limited
-  race.
+  race. Where you come out, the undercut and driver swaps have only been tried
+  in the simulator; "est." means an estimate. The fuel ratio has been read
+  from the game, but not yet through a real stop.
   iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
   the pits only, so there is no tyre wear rate and no tyre warning. The track
   map appears after your first clean lap. If it looks mirrored, please say so.

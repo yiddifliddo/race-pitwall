@@ -46,6 +46,7 @@ class UsageTracker:
     def __init__(self, window: int = 5, live_estimate: bool = True):
         self.samples: deque[float] = deque(maxlen=window)
         self.last_lap_used: float | None = None
+        self.last_lap_counted = False        # the lap last completed was taken as a sample
         self._live = live_estimate
         self._lap: int | None = None
         self._start_amount = 0.0
@@ -73,6 +74,7 @@ class UsageTracker:
             whole = (not self._dirty and not in_pit and used > 0
                      and self._start_frac < self.NEAR_START and self._frac >= self.NEAR_END)
             self.last_lap_used = used if whole else None
+            self.last_lap_counted = whole and not self._skip     # that lap went into the rate
             if whole and not self._skip:
                 self.samples.append(used)
             self._begin(laps, lap_frac, amount, in_pit, counts)

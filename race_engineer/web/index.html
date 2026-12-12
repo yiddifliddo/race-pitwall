@@ -20,10 +20,12 @@ header .big{font-size:20px;font-weight:600}
 header .lbl{color:var(--text2);font-size:12px;margin-right:6px}
 header a{color:var(--text2);margin-left:auto;text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
 main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;gap:10px;padding:10px}
-.col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+/* A column whose panels are taller than the screen scrolls, rather than drawing one panel over another. */
+.col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow-y:auto}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:0;display:flex;flex-direction:column}
 .panel h2{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--text2);letter-spacing:.02em;display:flex;align-items:center;gap:8px}
 .grow{flex:1}
+.panel.fit{min-height:auto}      /* never squeezed below what it shows (the map and timing may shrink) */
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);color:var(--text2)}
 .chip.good{background:var(--good);border-color:var(--good);color:#04260a}
 .chip.warn{background:var(--warn);border-color:var(--warn);color:#3a2800}
@@ -41,6 +43,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;ga
 .hero .n{font-size:54px;font-weight:650;line-height:1}
 .hero .u{color:var(--text2)}
 .advice{margin:6px 0 8px;font-size:15px}
+.ratio-warn{display:block;margin-top:2px;font-weight:650}
+.ratio-warn.low{color:var(--crit)}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .tile{background:var(--panel2);border-radius:8px;padding:7px 9px;min-width:0}
 .tile .k{color:var(--text2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -65,6 +69,9 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;ga
 .plan .cost{margin-left:auto;color:var(--text2);font-size:12px}
 .plan .stops{font-size:12.5px;margin:4px 0 2px}
 .plan .reason{color:var(--text2);font-size:12.5px}
+.plan.offer{border-color:var(--purple)}
+.plan.offer .id{background:var(--purple);color:var(--bg)}
+.uc{font-weight:650;color:var(--warn);margin:2px 0 4px}
 table{width:100%;border-collapse:collapse;font-size:12.5px}
 td,th{padding:3px 4px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}
 th{color:var(--text2);font-weight:500;border-top:none}
@@ -134,10 +141,11 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
     </section>
   </div>
   <div class="col">
-    <section class="panel">
+    <section class="panel fit">
       <h2>Fuel and energy <span class="chip" id="f-status">No data</span></h2>
       <div class="hero"><span class="n" id="f-laps">–</span><span class="u"><span id="f-laps-u">laps left</span><br><span id="f-limit"></span></span></div>
       <div class="advice" id="f-advice"></div>
+      <div class="advice" id="f-ratio" style="display:none"><span id="f-ratio-v"></span> <span class="ratio-warn" id="f-ratio-w"></span></div>
       <div class="tiles">
         <div class="tile"><div class="k">Burn rate</div><div class="v" id="f-burn">–</div><div class="s" id="f-burn-s">L per lap</div></div>
         <div class="tile"><div class="k">Fuel in tank</div><div class="v" id="f-fuel">–</div><div class="bar"><i id="f-fuel-bar"></i></div></div>
@@ -147,18 +155,29 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
         <div class="tile"><div class="k">Pit window</div><div class="v" id="f-pit">–</div><div class="s" id="f-pit-s"></div></div>
       </div>
     </section>
-    <section class="panel grow">
+    <section class="panel grow fit">
       <h2>Tyres <span class="small" id="t-compound"></span></h2>
       <div class="wheels" id="wheels"></div>
       <div class="small" id="t-line1"></div>
       <div class="small" id="t-line2"></div>
     </section>
+    <section class="panel fit" id="team-panel" style="flex:none;display:none">
+      <h2>Drivers <span class="small" id="d-now"></span></h2>
+      <table><thead><tr><th class="l">Driver</th><th>Driven</th><th>Planned</th><th>Fair share</th></tr></thead>
+      <tbody id="d-rows"></tbody></table>
+      <div class="small" id="d-plan"></div>
+      <div class="ratio-warn low" id="d-note"></div>
+      <div class="small" id="d-rules"></div>
+    </section>
   </div>
   <div class="col">
-    <section class="panel">
+    <section class="panel fit">
       <h2>Strategy <span class="chip" id="s-source">–</span><span class="small" id="s-note"></span></h2>
       <div class="headline" id="s-headline">–</div>
       <div id="plans"></div>
+      <div class="uc" id="uc-risk"></div>
+      <div class="small" id="uc-why"></div>
+      <div class="small" id="uc-fade"></div>
       <div class="small" id="s-watch"></div>
       <div class="small" id="s-pit"></div>
       <div class="small" id="s-hint">Tap a plan to lock it in and get a pit countdown.</div>
@@ -287,6 +306,18 @@ function drawFuel(p) {
   $('f-delta').textContent = p.fuel_delta_l == null ? '' : (p.fuel_delta_l >= 0 ? num(p.fuel_delta_l, 0) + ' L spare' : num(-p.fuel_delta_l, 0) + ' L short in tank');
   $('f-pit').textContent = p.status === 'ok' ? 'None' : p.pit_in_laps == null ? '–' : p.pit_in_laps === 0 ? 'Now' : '≤ ' + plural(p.pit_in_laps, 'lap');
   $('f-pit-s').textContent = p.stops_needed ? plural(p.stops_needed, 'stop') + ' to go' : '';
+  // Cars whose pit menu sets fuel by a ratio to the energy target (no fuel item): what it is set
+  // to, what the next stint needs, and in words when it is too low.
+  $('f-ratio').style.display = p.ratio_mode && !p.finished ? '' : 'none';
+  if (p.ratio_mode) {
+    const bits = [];
+    if (p.ratio_set != null) bits.push('set ' + num(p.ratio_set, 2));
+    bits.push(p.ratio_recommended != null ? 'needs ' + num(p.ratio_recommended, 2) : 'needs: measuring');
+    $('f-ratio-v').textContent = 'Fuel ratio: ' + bits.join(' · ');
+    const w = $('f-ratio-w');
+    w.className = 'ratio-warn' + (p.ratio_status === 'low' ? ' low' : '');
+    w.textContent = p.ratio_advice || '';
+  }
 }
 
 function drawTyres(s) {
@@ -325,46 +356,127 @@ function drawStrategy(s) {
       : 'Pit timing: assumed')
     + ` · pit lane ${num(pt.pit_lane_loss_s, 0)} s (${pt.pit_lane_loss_source === 'game' ? 'from the game' : 'assumed'})`
     + (pt.menu_stop_s ? ` · stop as the pit menu is set now: ${num(pt.menu_stop_s, 1)} s` : '');
-  const verdicts = Object.fromEntries((c.plans || []).map(p => [p.id, p]));
-  $('plans').replaceChildren(...s.plans.map(p => {
-    const v = verdicts[p.id] || {}, locked = !!s.guide && s.guide.key === p.key;
-    const d = el('div', 'plan' + (c.recommended === p.id ? ' rec' : '') + (locked ? ' locked' : ''));
+  const verdicts = Object.fromEntries((c.plans || []).map(p => [p.id, p])), multi = multiClass(s);
+  // The undercut (U) and the cover (D) are offered as plans to lock, never as the recommendation.
+  const uc = s.undercut || {}, offers = uc.plans || [];
+  $('plans').replaceChildren(...s.plans.concat(offers).map(p => {
+    const v = verdicts[p.id] || {}, locked = !!s.guide && s.guide.key === p.key, offer = p.id === 'U' || p.id === 'D';
+    const d = el('div', 'plan' + (c.recommended === p.id ? ' rec' : '') + (offer ? ' offer' : '') + (locked ? ' locked' : ''));
     d.dataset.id = p.id;
     const top = el('div', 'top');
     top.append(el('span', 'id', p.id), el('span', 'name', p.name));
     if (locked) top.append(el('span', 'chip', 'Locked'));
     if (c.recommended === p.id) top.append(el('span', 'chip good', 'Recommended'));
+    else if (offer) top.append(el('span', 'chip claude', p.id === 'U' ? 'Undercut' : 'Cover'));
     else if (v.verdict === 'avoid') top.append(el('span', 'chip crit', 'Avoid'));
     if (p.tyre_risk) top.append(el('span', 'chip warn', 'Tyre risk'));
-    top.append(el('span', 'cost', p.vs_best_s ? '+' + num(p.vs_best_s, 0) + ' s est.' : 'quickest est.'));
+    top.append(el('span', 'cost', p.vs_best_s > 0 ? '+' + num(p.vs_best_s, 0) + ' s est.'
+      : p.vs_best_s < 0 ? num(-p.vs_best_s, 0) + ' s quicker est.' : 'quickest est.'));   // (only an offer is below 0)
     d.append(top);
     const first = p.stops[0];
     if (!first) d.append(el('div', 'stops', 'No stop'));
     else {
       const bits = ['Next stop: end of lap ' + first.lap];
       if (first.energy_to_pct != null) bits.push('energy to ' + first.energy_to_pct + '%');
-      bits.push('+' + num(first.add_l, 0) + ' L');
+      bits.push(first.fuel_ratio != null ? 'ratio ' + num(first.fuel_ratio, 2) : '+' + num(first.add_l, 0) + ' L');
       bits.push(first.new_tyres ? 'new tyres' : first.new_tyres === false ? 'keep tyres' : '');
       bits.push('about ' + first.est_stop_s + ' s');
+      bits.push(outText(first.rejoin, multi));
       d.append(el('div', 'stops', bits.filter(Boolean).join(' · ')));
       const rest = p.stops.slice(1).map(x => 'L' + x.lap + (x.new_tyres ? ' (tyres)' : ''));
       const tail = [rest.length ? 'Then ' + rest.join(', ') : 'Then to the finish', plural(p.stop_count, 'stop') + ' in all'];
       if (p.save_pct) tail.push('save ' + p.save_pct + '% a lap');
       d.append(el('div', 'small', tail.join(' · ')));
+      const near = nearText(first.rejoin);
+      if (near) d.append(el('div', 'small', near));
+      // Team races: the stops that are driver swaps, 'Lap 44: swap to Test Driver 2' (the first four).
+      const swaps = p.stops.filter(x => x.swap_to), words = swaps.slice(0, 4).map(x => 'Lap ' + x.lap + ': swap to ' +
+        x.swap_to + (x.swap_extra_s > 0.5 ? ' (+' + num(x.swap_extra_s, 0) + ' s)' : ''));
+      if (swaps.length > 4) words.push('then ' + plural(swaps.length - 4, 'more swap'));
+      if (words.length) d.append(el('div', 'stops', words.join(' · ')));
     }
+    if (p.drivers_note) d.append(el('div', 'ratio-warn low', p.drivers_note));
     d.append(el('div', 'reason', v.reason || p.idea));
     return d;
   }));
+  drawUndercut(uc);
 }
 
-function takeText(t) {
+// The undercut: why there is none (when none is offered), the risk from the car behind, and the
+// figures behind it: tyre fade, the fuel effect, cold tyres, and when the cars around are due in.
+function drawUndercut(uc) {
+  const a = uc.attack, dfc = uc.defence, f = uc.fade;
+  $('uc-risk').textContent = dfc && dfc.risk ? dfc.text : '';
+  $('uc-why').textContent = a && !a.offered && a.text ? a.text : '';
+  if (!f) { $('uc-fade').textContent = ''; return; }
+  const bits = [f.s_per_lap == null ? 'Tyre fade: ' + f.laps + ' of ' + f.needed + ' clean laps on this set'
+    : 'Tyre fade ' + num(f.s_per_lap, 2) + ' s a lap ± ' + num(f.se, 2)];
+  bits.push('fuel ' + num(f.fuel_s_per_l, 3) + ' s a lap per L (' + (f.fuel_from === 'laps' ? 'measured' : 'assumed') + ')');
+  bits.push('cold tyres ' + num(f.cold_tyre_s, 1) + ' s (' + (f.cold_from === 'laps' ? 'measured' : 'assumed') + ')');
+  const due = (uc.rivals || []).filter(r => r.due_lap != null)
+    .map(r => '#' + r.number + ' due lap ' + r.due_lap + (r.fade_s_per_lap != null ? ', fade ' + num(r.fade_s_per_lap, 2) +
+      (r.fade_from === 'class' ? ' (class)' : '') : ''));
+  $('uc-fade').textContent = bits.join(' · ') + (due.length ? ' · ' + due.join(' · ') : '');
+}
+
+// More than one class in the race: the class place is shown as well.
+const multiClass = s => new Set((s.cars || []).map(c => c.cls)).size > 1;
+// Where the car comes out after a stop: 'out P14 (P5 in class) est.' ('out P14 est.' with one
+// class). An estimate: the other cars are taken to stay out, unless they are in the pits now.
+function outText(r, multi) {
+  if (!r) return '';
+  return 'out P' + r.place + (multi ? ' (P' + r.class_place + ' in class)' : '') + ' est.';
+}
+// The cars it comes out between, by place: 'Comes out 2.1 s behind #7 · 1.4 s ahead of #33'.
+function nearText(r) {
+  if (!r || (!r.ahead && !r.behind)) return '';
+  const bits = [];
+  // Under half a second is too close to call (a car stopping the same lap comes out level): say 'alongside'.
+  const near = (car, side) => (car.gap_s != null && Math.abs(car.gap_s) < 0.5) ? 'alongside #' + car.number
+                                : num(car.gap_s) + ' s ' + side + ' #' + car.number;
+  if (r.ahead) bits.push(near(r.ahead, 'behind'));
+  if (r.behind) bits.push(near(r.behind, 'ahead of'));
+  return 'Comes out ' + bits.join(' · ');
+}
+
+function takeText(t, multi) {
   if (!t) return '';
   const litres = num(t.add_l, 0);                // as the pit screen and the voice: "No fuel" when it rounds to nothing
-  const bits = [Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L'];
+  // A fuel-ratio car (no fuel item in its pit menu): the energy target and the ratio set the fuel.
+  const bits = t.fuel_ratio != null ? [] : [Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L'];
+  if (t.swap_to) bits.unshift('Driver change: ' + t.swap_to);   // team races: first, it matters most
   if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
+  if (t.fuel_ratio != null) bits.push('Fuel ratio ' + num(t.fuel_ratio, 2) + ' (' + num(t.fuel_after_l, 0) + ' L)');
   if (t.new_tyres != null) bits.push(t.new_tyres ? 'New tyres' : 'Keep tyres');
   bits.push('about ' + t.est_stop_s + ' s');
+  if (t.rejoin) bits.push(outText(t.rejoin, multi));
   return bits.join('  ·  ');
+}
+
+// Team races: each driver's time so far and at the finish on the plan in force, and the rules.
+const hm = s => s == null ? '–' : Math.floor(s / 3600) + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0');
+function drawTeam(s) {
+  const t = s.team, panel = $('team-panel');
+  panel.style.display = t ? '' : 'none';
+  if (!t) return;
+  $('d-now').textContent = t.current ? 'Driving: ' + t.current + ' · in the car ' + hm(t.stint_s) +
+    (t.max_stint_s ? ' of ' + hm(t.max_stint_s) + ' max' : '') : '';
+  $('d-rows').replaceChildren(...t.drivers.map(r => {
+    const tr = el('tr', r.driving ? 'me' : '');
+    tr.append(el('td', 'l', r.name), el('td', '', hm(r.driven_s)), el('td', '', hm(r.planned_s)), el('td', '', hm(r.target_s)));
+    return tr;
+  }));
+  const p = t.plan;
+  $('d-plan').textContent = !p ? 'Planned: no plan yet' : 'Planned on ' + (p.source === 'locked' ? 'the locked plan, ' + p.name
+    : 'plan ' + p.id + ', ' + p.name + ' (recommended)');
+  $('d-note').textContent = [t.note, t.menu_advice].filter(Boolean).join(' ');
+  const pt = s.pit_times || {}, rules = [];
+  if (t.min_drive_s) rules.push('at least ' + hm(t.min_drive_s) + ' each');
+  rules.push(t.share === 'equal' ? 'shared equally' : 'shared as set');
+  if (pt.driver_swap_s != null) rules.push('swap ' + num(pt.driver_swap_s, 0) + ' s (' + (pt.driver_swap_source === 'game' ? 'from the game' : 'assumed') + ')' +
+    (pt.swap_with_fuel ? ', done while refuelling' : ', added to the stop'));
+  rules.push(t.roster_from === 'game' ? 'team from the game' : 'team from --drivers');
+  $('d-rules').textContent = rules.join(' · ');
 }
 
 let altId = null;
@@ -376,7 +488,7 @@ function drawGuide(s) {
   $('g-lbl').textContent = 'Locked plan: ' + g.name;
   $('g-head').textContent = g.headline;
   $('g-sub').textContent = g.sub;
-  $('g-take').textContent = takeText(g.take);
+  $('g-take').textContent = takeText(g.take, multiClass(s));
   $('g-then').textContent = g.phase === 'done' || g.phase === 'pit' ||           // "done" says so in g.sub
       (g.phase === 'box' && g.laps_until == null) ? '' :                          // "BOX NOW": nothing comes "then"
     (g.then.length ? 'Then stops on lap ' + g.then.join(', ') : 'Then to the finish') +
@@ -450,7 +562,7 @@ async function tick() {
   let stopped = '';                             // an error in the app: the last good state, not moving
   try {
     const s = await (await fetch('/api/state')).json();
-    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawStrategy(s); drawGuide(s); drawTiming(s); drawIncidents(s); }
+    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
     stopped = s.error ? 'Data stopped: ' + s.error : '';

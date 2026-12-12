@@ -15,7 +15,8 @@ See also:
 - [STRATEGY.md](STRATEGY.md): the rules behind the rates, race length, plans and calls.
 - [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md): how the Le Mans Ultimate reader works and what has been checked live.
 - [IRACING.md](IRACING.md): how the iRacing reader works (not yet checked live) and `--source auto`.
-- [../README.md](../README.md): setting up and using the app.
+- [USER-MANUAL.md](USER-MANUAL.md): using the app, for drivers.
+- [../README.md](../README.md): the project overview, status and setup.
 
 ## The big picture
 
@@ -37,7 +38,7 @@ flowchart LR
     ENG --> STATE["state dict"]
     ENG -- "summary + plans" --> STRAT["Strategist<br/>(optional Claude link)"]
     STRAT -- "call" --> ENG
-    ENG -- "orders" --> SIM
+    ENG -- "orders, next stop" --> SIM
     ENG -- "one line per lap" --> LOGS[("logs/(track)/*.jsonl")]
 
     STATE --> CALLS["PitCalls.update()"]
@@ -82,7 +83,10 @@ In words:
    from `source.track_outline()` (and `source.track_extra()` if there is one).
 4. `state = engineer.update(snap)`.
 5. If the source has a `follow()` method (only the simulator does), give it the
-   Engineer's `orders`, so the simulated driver obeys the locked plan.
+   Engineer's `orders`, so the simulated driver obeys the locked plan. If it has
+   `advise()` (the simulator again), give it the state's `next_stop`, so a
+   simulated team car with nothing locked stops and swaps as the recommended
+   plan says.
 6. Add `session.track_rev` and `server_time` to the state.
 7. `PitCalls.update(state)` returns the lines to speak; each goes to `Speaker.say()`.
    Then add the speaker's status to the state as `voice`.
@@ -108,6 +112,9 @@ In words:
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
+| `rejoin.py` | Where the car comes out after a stop | `Field`, `Rival`, `pit_lane_car()` |
+| `undercut.py` | Tyre fade, rivals' next stops, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `due_lap()`, `project_gap()`, `undercut_gain()` |
+| `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()` |
 | `pitcalls.py` | The next stop, spoken calls, Windows speech | `next_stop()`, `PitCalls`, `Speaker` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
@@ -130,8 +137,11 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 | On an error | normal traceback | the window waits for Enter, so a tester can read it |
 
 Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
-simulator (`--voice on|off` overrides). Only the simulator starts a new race
-after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
+simulator (`--voice on|off` overrides). The team-race options (`--drivers`,
+`--max-stint-min`, `--min-drive-min`, `--share`) are checked at start-up (a bad
+`--share`, or a maximum or minimum of 0 or less, stops with an error) and go to
+`App` as a `team.Rules`; in the simulator, two or more `--drivers` make the
+player's car a team car. Only the simulator starts a new race after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
 only in its own branch, so one game's code is never loaded for another.
 
 ### model.py
@@ -151,8 +161,11 @@ agree. On top of the raw data it:
 - records the track map from where cars have been, and the sector boundaries
   from where cars' sector numbers change, and saves both in `tracks/`;
 - reads a few extras from the game's local web API on port 6397 in a background
-  thread (GET only): new tyres left, the game's pit timing, the pit-menu stop time
-  and car numbers;
+  thread (GET only): new tyres left, the game's pit timing, the pit-menu stop time,
+  what the pit menu is set to (fuel ratio, energy target, whether there is a fuel
+  item, the DRIVER item's team and chosen driver), the pit estimate's driver swap
+  time, and car numbers. Each path is fetched at most once a round, and every
+  value read from that path comes from the same answer;
 - sets `session_id`, which changes when the track, the session number, the track
   length or the player's car changes, or when the session clock goes back by more
   than 5 s (a restart).
@@ -203,7 +216,32 @@ or the reader's own `outline_rev` changes.
 stop on track. `poll()` advances it by wall-clock time times `speed`; tests call
 `step(dt)` and `snapshot()` instead, so a seeded race is the same every time.
 `follow(orders)` makes the simulated player pit when the locked plan says, take
-what it says and save fuel to its target. `Track` is the made-up circuit: outline,
+what it says and save fuel to its target. `Simulator(fuel_ratio=0.45)` (off by
+default) makes the player's car fill to energy x fuel ratio at a stop, as Le Mans
+Ultimate's GT3 does, and report the pit menu as the game's web API would; the
+simulated driver sets the ratio a locked plan asks for unless `follow_ratio=False`.
+The other cars stop when their own fuel or energy runs low; `rival_stops={car id:
+[laps]}` (off by default) sends cars in at the end of those laps as well.
+`exact_pits=True` (off by default) makes every stop take exactly what the app's own
+sums say (the player stands for what it takes, timed as `plans.py` times it; other
+cars stand 30 s) and reports the time the simulated pit lane costs as `pit_times`,
+so the predicted rejoin place can be checked against the real one.
+`exact_rival_pits=True` makes the other cars stand for what they take as well (a
+full tank, and new tyres when worn), timed the same way. `tyre_fade_s=0.3` makes
+every car's lap slower by about that much for each lap on its tyres (each car's
+own figure is 0.85 to 1.15 times it, from a separate random stream, so the race
+is otherwise the same); `cold_tyre_s` adds that much to the first lap on new
+tyres; `fuel_s_per_l` adds that much to the lap for each litre on board;
+`tyre_wear=2.0` makes the tyres wear that many times faster.
+`team=("Test Driver", "Test Driver 2", "Test Driver 3")` makes the player's car a
+team car: the snapshot lists the team and names the driver in the car, and the
+driver changes at a stop whose take has `swap_to` (`follow_swaps=False` keeps the
+same driver in). With nothing locked, the team car stops and swaps where the
+screens' recommended plan says (`Simulator.advise()`, called by the server after
+`follow()`), as a team would. With `exact_pits` the swap takes `driver_swap_s`, alongside the
+refuelling as `plans.py` assumes. All are off by default, so existing seeds run
+the same race.
+`Track` is the made-up circuit: outline,
 speed profile and the three slowest corners where incidents cluster.
 
 One difference from the live reader: the simulator sets `flag` to `"yellow"`
@@ -245,6 +283,24 @@ Its parts:
   flag, in the pits, a failed tyre, then "BOX NOW").
 - **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
   `plans.follow_plan`; produces the countdown and the `orders`.
+- **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,
+  each stop of every plan and of the locked plan gets `rejoin`, the place and
+  class place after that stop and the cars just ahead and behind. The Engineer
+  notes when and where each car went into the pit lane (`_note_pit_lane`), so a
+  car stopping now is counted with its stop.
+- **Tyre fade and the undercut** (`_note_player_lap`, `_cold_lap`, `_undercut`,
+  with `undercut.py`): the player's clean laps are kept per set with tyre age and
+  fuel on board; every car's stops and clean laps are kept in `uc.Stints`. After
+  the next stop is known, the undercut on the class car ahead and the risk from
+  the class car behind are worked out with `follow_plan` forced to the earlier
+  lap. They go in `state["undercut"]`, and their plans (U, D) can be locked with
+  `select_plan` but are never in `plans`, so the recommendation never sees them.
+  About 0.4 ms an update.
+- **The team** (`_note_team`, `_team_state`, with `team.py`): a `team.Tracker`
+  follows who is in the car and each driver's time; its `Crew` goes to
+  `build_plans` and `follow_plan`, which mark the swap stops. The swap for the
+  stop a lap away or less is held as shown (`Crew.hold`). The driver table goes
+  in `state["team"]`; it is null with one driver, and then nothing else changes.
 - **Lap logging**: one JSON line per completed lap in `logs/<track-slug>/`.
 - `summary(state)`: the compact race picture sent to Claude.
 
@@ -297,7 +353,52 @@ there are no plans and `next_stop` says "Box now". Pit timing comes from `Assump
 game's own figures when the source provides them. Le Mans Ultimate gives no
 pit-lane figure, so the 32 s stays an assumption; iRacing gives no pit timing
 at all, so with iRacing every figure is assumed. `follow_plan()` re-works one
-committed plan from live numbers.
+committed plan from live numbers. For a Le Mans Ultimate car whose pit menu has
+no fuel item, each stop also gives the fuel ratio for its stint
+(`stint_ratio()`), and the tank is filled to energy target x ratio. In a team
+race (`crew=`), no stint is planned longer than the maximum stint, and
+`team.assign()` marks each stop's `swap_to`; a swap adds to the stop only what is
+not hidden under the refuelling (`Assumptions.driver_swap_s`, 20 s, and
+`swap_with_fuel`, both assumed until the game's estimate says otherwise).
+
+### team.py
+
+`Tracker` follows who is in the car (the game's name for the driver, else the
+plan's swap at pit exit, else the first driver) and adds up each driver's time
+while the race is on. The team is the game's (Le Mans Ultimate's DRIVER item)
+when it lists two or more, else `--drivers`. `assign()` picks a plan's swap
+stops: no stint over the maximum, every driver at least the minimum, the driving
+shared as asked, swaps where they are hidden and at full fills, and as few as
+possible. It tries every driver at each of the first 20 stops, with a simple rule
+for the rest, on times rounded to 30 s (stints rounded up to 10 s), and keeps the
+answer. About 2 ms for a 6-hour race, 4 ms for 24 hours with four drivers, and
+next to nothing when the rounded figures have not changed. The rules are in
+[STRATEGY.md](STRATEGY.md#driver-swaps-team-races).
+
+### rejoin.py
+
+`Field` holds the other cars for one update: where each is in laps of time
+(whole laps plus the share of the lap's time, from the lap profile) and its pace
+(the middle of its last five ordinary laps, else its class's). `Field.rejoin()`
+moves them all on to the moment the player is back where it would have been at
+the stop's line without the stop, and counts the cars further on. A car in the
+pit lane now is counted with its own stop (`pit_lane_car()`: the pit lane loss
+plus 30 s standing, from when it went in, and any time it stood past that). A car
+due in before then (`undercut.next_stop_lap()`, from its stints) is taken to stop
+at the end of that lap (`Rival.stop_at_s`). The other cars are taken to stay out.
+About 0.5 ms an update for 60 cars and 55 stops. The rules are in
+[STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop).
+
+### undercut.py
+
+Plain sums, no state but `Stints`. `fit_fade()` fits a Theil-Sen line to clean
+laps against tyre age, with the fuel on board taken out, and gives its standard
+error; it needs 5 laps. `fuel_effect()` measures the lap time per litre when a
+stop added fuel without new tyres, else the 0.02 s default stands. `Stints`
+records each car's stop laps and its clean laps since its last stop; `due_lap()`
+gives its next stop from those, else from the player's stint. `project_gap()` and
+`undercut_gain()` are the two sides of the offer rule. The rules are in
+[STRATEGY.md](STRATEGY.md#tyre-fade-and-the-undercut).
 
 ### strategist.py
 
@@ -332,7 +433,9 @@ build (calculated plans only)". `--no-claude` switches the link off.
 - `PitCalls`: turns the state into calls, each said once, and only after it has
   stayed true for 2.5 s of session time (so a flickering plan says nothing). The
   calls use "box" wording: "Box in 3 laps.", "Box next lap.", "Box this lap." with
-  what to take, "Box, box. Box this lap." three-quarters of the way round the
+  what to take and where the car comes out ("Rejoin P14.", or "Rejoin P5 in
+  class." with more than one class; "Driver change." straight after "Box this
+  lap." when the stop is a driver swap), "Box, box. Box this lap." three-quarters of the way round the
   in-lap, "Box now." when the car cannot do another lap (with a plan locked or
   not), plus a failed-tyre
   call and a tyre-wear warning. Nothing is said in the pits or after the finish.
@@ -389,11 +492,17 @@ instead of silently sharing the port.
 
 Three static pages, each with its own small script and no build step:
 
-- `index.html` (`/`): map with cars and incidents, fuel and energy, tyres, plan
-  cards you tap to lock, the locked-plan banner, timing, incidents, and the
-  address for other PCs.
-- `pit.html` (`/pit`): one big instruction for driving, laps left on fuel, energy
-  and tyres, big lock buttons, and the voice switch and "Test voice" button.
+- `index.html` (`/`): map with cars and incidents, fuel and energy (with the
+  fuel-ratio line for a fuel-ratio car), tyres, the Drivers panel in a team
+  race, plan cards you tap to lock (each with where its next stop comes out,
+  "out P14 (P5 in class) est.", and its swaps), the undercut and cover cards
+  (U, D) with the undercut reason and tyre-fade line, the locked-plan banner,
+  timing, incidents, and the address for other PCs.
+- `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
+  what to take and "Out P14" for the stop, shrunk to fit the box), a warning
+  row (every warning, and the undercut offer or risk), laps left on fuel,
+  energy and tyres, big lock buttons (U and D too while offered), and the voice
+  switch and "Test voice" button.
 - `review.html` (`/review`): logged laps per track and session, with a tread chart.
 
 The main and pit pages poll `/api/state` every 250 ms and draw only when the
@@ -406,7 +515,7 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Main thread | `serve()` | Runs the HTTP server (`ThreadingHTTPServer`). |
 | One thread per HTTP request | the server (daemon threads) | Copies the pre-encoded JSON under `App.lock`, reads history files, or takes a POST. |
 | Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
-| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate every time, car numbers and new tyres every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
+| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate and the pit menu's settings every time, car numbers and new tyres every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
 | Speech helper | `Speaker.say()`, the first time something is spoken (voice on, or the voice test) | A hidden `powershell.exe` process using System.Speech; reads one line per call from its stdin. |
 

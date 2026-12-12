@@ -25,6 +25,7 @@ from race_engineer.incidents import IncidentDetector
 from race_engineer.model import SourceNotReady
 from race_engineer.server import App
 
+DATA = Path(__file__).resolve().parent / "data"
 LENGTH = 6000.0
 RADIUS = LENGTH / (2 * math.pi)
 
@@ -394,6 +395,40 @@ class LmuSourceTests(unittest.TestCase):
         state = Engineer(log_dir=None, tyre_sets=4).update(s)
         self.assertEqual(state["tyres"]["sets_left"], 3)    # counted the old way: 4 sets, 1 in use
         self.assertEqual(state["pit_times"]["source"], "assumed")
+
+    def test_web_api_reads_the_pit_menu_fuel_ratio(self):
+        menu = json.loads((DATA / "lmu_pit_menu_gt3.json").read_text(encoding="utf-8-sig"))
+        api = FakeWebApi({**WEB_API_PAGES, "/rest/garage/PitMenu/receivePitMenu": menu})
+        self.addCleanup(api.close)
+        src = lmu.LmuSource(cache_dir=None, map_name=self.game.name, web_api_port=api.port)
+        self.addCleanup(src.close)
+        self.game.publish(500.0)
+        first = src.poll()                                  # not read yet: nothing said about the menu
+        for key in ("fuel_ratio_set", "fuel_ratio_max", "energy_target_set_pct", "pit_menu_fuel_item"):
+            self.assertIsNone(first.extra[key])
+        self.wait_for_api(src, ("pit_menu",))
+        s = src.poll()
+        self.assertEqual(s.extra["fuel_ratio_set"], 0.96)
+        self.assertEqual(s.extra["fuel_ratio_max"], 1.2)
+        self.assertEqual(s.extra["energy_target_set_pct"], 100)
+        self.assertIs(s.extra["pit_menu_fuel_item"], False)
+        state = Engineer(log_dir=None).update(s)
+        self.assertTrue(state["player"]["ratio_mode"])
+        self.assertEqual(state["player"]["ratio_set"], 0.96)
+        self.assertEqual(state["player"]["energy_target_set_pct"], 100)
+        self.assertEqual(api.methods, {"GET"})              # it only ever reads, the pit menu included
+
+    def test_web_api_answers_that_start_with_a_byte_order_mark_are_read(self):
+        bom = {path: "﻿" + json.dumps(page) for path, page in WEB_API_PAGES.items()}
+        api = FakeWebApi(bom)
+        self.addCleanup(api.close)
+        src = lmu.LmuSource(cache_dir=None, map_name=self.game.name, web_api_port=api.port)
+        self.addCleanup(src.close)
+        self.game.publish(500.0)
+        src.poll()
+        self.wait_for_api(src, ("new_tyres", "pit_times"))
+        self.assertEqual(src.poll().extra["new_tyres_left"], 14)
+        self.assertEqual(api.methods, {"GET"})
 
     def test_web_api_parsers_reject_nonsense(self):
         self.assertIsNone(lmu.parse_new_tyres({"tireInventory": {"newTires": -1}}))

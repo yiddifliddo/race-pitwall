@@ -8,8 +8,73 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Added
 
+- **Driver swaps in team races.** The team comes from Le Mans Ultimate's pit
+  menu (its DRIVER item), else from `--drivers "Test Driver,Test Driver 2"`; with
+  one driver nothing changes. The race's rules are options, because the games do
+  not give them: `--max-stint-min`, `--min-drive-min` and `--share` (equal by
+  default). Every plan marks which stops are swaps: no stint over the maximum
+  (a stop comes earlier if it must), every driver at least the minimum, the
+  driving shared as asked, and each swap where it is hidden under the refuelling,
+  at a full fill and with new tyres when the plan changes them. A swap is
+  assumed to take 20 s alongside the refuelling (not checked live; the game's own
+  swap time is used when its pit estimate gives one), and any part not hidden is
+  added to the stop. The plan cards list "Lap 44: swap to Test Driver 2"; a
+  Drivers table shows each driver's time driven, planned and fair share; the pit
+  screen shows "DRIVER CHANGE"; "Box this lap." is followed by "Driver change.";
+  both screens say when the pit menu's DRIVER does not match the plan. The
+  simulator gains a `team` option (off by default). Simulated only so far.
+  Details in [docs/STRATEGY.md](docs/STRATEGY.md#driver-swaps-team-races).
+
+- **Undercut.** The app measures tyre fade (how much slower each lap gets on the
+  same tyres, with the fuel effect taken out, from 5 clean laps on the set, with
+  a "±"), the cost of the cold out-lap when a stop shows it, and when the class
+  cars around you are due in (from their own stints, else yours). When boxing 1
+  to 3 laps before the car ahead is due would gain more than the gap at their
+  stop plus 1 s (even at the low end of the fade's ±), and the earlier stop
+  still reaches the finish, it offers plan U:
+  "Undercut #44: box lap 16, 2 laps before they're due. Gain about 1.8 s. Out P6,
+  ahead of #44 after their stop." Otherwise it says why not ("No undercut: tyres
+  not changed.", "Need 5 clean laps on this set (3 so far)."). When the car behind
+  could undercut you, it shows "Undercut risk: #12 could get ahead by boxing lap
+  17. Cover it: box lap 17." with plan D to cover it. U and D are plans to lock
+  (the main screen's cards, the pit screen's buttons, `/api/select`), never the
+  recommendation, and a locked one gets the normal box countdown with nothing
+  else said. The simulator gains tyre fade, cold tyres, fuel weight, faster tyre
+  wear and exact rival stops, all off by default. Simulated only so far. Details
+  in [docs/STRATEGY.md](docs/STRATEGY.md#tyre-fade-and-the-undercut).
+
+- **Where you come out after a stop.** Every stop of every plan, and of the
+  locked plan, now says the place and class place you rejoin in, and the cars
+  just ahead and behind with the gaps, worked out again on every update. The
+  other cars are taken to stay out (so it is marked "est."), except a car in the
+  pit lane now, which is counted with its stop. The main screen's plan cards show
+  "out P14 (P5 in class) est." (only the overall place with one class), the pit
+  screen shows "Out P14" in big type, and "Box this lap." ends with "Rejoin P14."
+  ("Rejoin P5 in class." with more than one class), not repeated with "Box,
+  box.". The simulator can send other cars into the pits (`rival_stops`) and make
+  stops take exactly what the app's sums say (`exact_pits`), both off by default.
+  Details in [docs/STRATEGY.md](docs/STRATEGY.md#where-you-come-out-after-a-stop).
+
+- **Fuel ratio** for Le Mans Ultimate cars with virtual energy whose pit menu
+  has no fuel item (the GT3): the game fills the tank to energy target x fuel
+  ratio. The app reads the pit menu's fuel ratio and energy target from the
+  game's web API (GET only, about every 5 s), measures litres per 1% of energy
+  on clean laps, and works out the ratio each stint needs (the thirstiest recent
+  lap, rounded up, with fuel for 0.15 lap more than the energy). Plans give each
+  stop as "energy to 85% · ratio 0.95"; the main screen shows "Fuel ratio: set 0.90
+  · needs 0.95" with a warning in words when it is too low; the box call says
+  "Energy to 85 percent. Fuel ratio 0.95."; and "Fuel ratio too low. Set 0.95."
+  is said once a stint, from three laps before the stop. Other cars are
+  unchanged. Details in [docs/STRATEGY.md](docs/STRATEGY.md#the-fuel-ratio).
+
+- **User manual** for drivers, `docs/USER-MANUAL.md`: installing, the first
+  race, every screen and spoken call, how the plans work, every option,
+  iRacing notes, troubleshooting and known limits. The README points to it
+  first, and the tester's "READ ME.txt" points to it on GitHub.
 - MIT licence (`LICENSE`). The tester zip carries it as `LICENSE.txt`.
 - **iRacing reader** (`--source iracing`). Reads iRacing's shared memory
   read-only, from the public SDK layout, and refuses to run on a layout it does
@@ -40,6 +105,39 @@ While the version starts with 0, anything can still change between versions.
 - The packaged app's default source is now `auto` instead of `lmu`. Spoken
   calls are on by default for `iracing` and `auto`, as for `lmu`.
 - The Claude link's instructions no longer name Le Mans Ultimate.
+- Where you come out: a car on track that is due in before then (from its
+  stints) is now taken to stop at the end of that lap. In simulated races where
+  every car stops within a lap of you, the place said a lap before the stop was
+  1.3 places out on average (was 3.5).
+- The pit screen shows a fuel-ratio stop as "Energy to 85% · ratio 0.95", as the
+  main screen and the voice say it.
+
+### Fixed
+
+- Where you come out: a car that stood too long in its box was counted as if
+  its stop had been the usual length again once it drove off, so the place
+  jumped back while it drove out.
+- Undercut: the gap at the rival's stop now follows each car's pace from its
+  recent laps. A much quicker car ahead was offered as an undercut that could
+  not work (it pulls away), and a slower one can now say "No undercut needed".
+- Fuel ratio: when the top of the menu is too low for the fuel a stint needs,
+  the plans raise the energy target instead of stopping every few laps for a
+  splash, and the screen says the top ratio is too low (it said the ratio
+  "fills the tank").
+- Team races: stops are spaced evenly when every stop as late as possible would
+  leave a driver short of the minimum or of their share; any shortfall of the
+  minimum is said (under 30 s was not).
+- The simulator's team car now stops and swaps as the recommended plan says
+  when nothing is locked (it stopped every lap and never swapped).
+- Pit screen: the big call box shrinks to fit its lines on a short screen, so
+  nothing spills over the gauges; every warning is shown, not just the first;
+  the plan buttons are no longer rebuilt every update (a tap could be lost).
+- Main screen: panels no longer overlap on a short window; a column scrolls.
+- Le Mans Ultimate web API answers that start with a byte order mark are read.
+- Where you come out: a car under half a second away is shown as "alongside #N"
+  rather than "0.0 s behind" (a car stopping on the same lap comes out level).
+- Undercut: an early stop that would lose time says "loses about 1.7 s" rather
+  than "gains about -1.7 s".
 
 ## [0.2.0] - 2026-12-11
 
@@ -210,5 +308,6 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: ../../compare/v0.2.0...HEAD
-[0.2.0]: ../../releases/tag/v0.2.0
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/yiddifliddo/race-pitwall/releases/tag/v0.2.0

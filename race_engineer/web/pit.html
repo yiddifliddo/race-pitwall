@@ -23,17 +23,27 @@ body{background:var(--bg);color:var(--text);font:clamp(14px,1.6vw,22px)/1.3 syst
 .chip.warn{background:var(--warn);border-color:var(--warn);color:#3a2800}
 .chip.crit{background:var(--crit);border-color:var(--crit);color:#fff}
 #call{flex:1.5;min-height:0;border-radius:16px;border:3px solid var(--line);background:var(--panel);
-  display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:1vh 2vw}
+  display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:1vh 2vw;overflow:hidden}
+/* Everything in the call box. Shrunk to fit when the lines are too many for the box (fitCall). */
+#call-in{display:flex;flex-direction:column;align-items:center;max-width:100%;transform-origin:center}
 #call .plan{color:var(--text2);font-size:.95em}
-#c-head{font-size:clamp(44px,11.5vw,190px);font-weight:750;line-height:1;letter-spacing:-.01em}
-#c-take{font-size:clamp(20px,3.6vw,60px);font-weight:650;margin-top:.25em}
+/* Sized by the screen's height as well as its width, so a landscape screen still fits them. */
+#c-head{font-size:clamp(44px,min(11.5vw,17vh),190px);font-weight:750;line-height:1;letter-spacing:-.01em}
+#c-take{font-size:clamp(20px,min(3.6vw,6vh),60px);font-weight:650;margin-top:.25em}
+#c-swap{display:none;font-size:clamp(26px,min(5.4vw,8vh),90px);font-weight:750;margin-top:.15em;line-height:1.05}
+#c-swap small{display:block;font-size:.5em;font-weight:600}
+#c-out{font-size:clamp(24px,min(4.8vw,7vh),80px);font-weight:700;margin-top:.15em}
+#c-out small{font-size:.45em;font-weight:500;margin-left:.3em;opacity:.75}
 #c-sub{color:var(--text2);margin-top:.35em}
-#c-warn{display:none;background:var(--crit);color:#fff;border-radius:8px;padding:.15em .7em;font-weight:650;margin-top:.5em}
+#alerts{flex:none;display:none;flex-direction:column;align-items:center;gap:.4vh;text-align:center}
+#c-warn{display:none;background:var(--crit);color:#fff;border-radius:8px;padding:.15em .7em;font-weight:700;
+  font-size:clamp(18px,min(2.6vw,4.5vh),40px)}
 #call.soon{border-color:var(--warn)}
 #call.box{background:var(--warn);border-color:var(--warn);color:#2b1d00}
 #call.box .plan,#call.box #c-sub{color:#2b1d00}
 #call.now{background:var(--crit);border-color:var(--crit);color:#fff}
 #call.now .plan,#call.now #c-sub{color:#fff}
+#c-uc{display:none;font-size:clamp(18px,min(2.6vw,4.5vh),40px);font-weight:650;color:var(--warn)}
 #call.pit{border-color:var(--text)}
 #call.done{border-color:var(--good)}
 .gauges{flex:.8;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1vw}
@@ -70,12 +80,19 @@ button.side.on{border-color:var(--good)}
   <a href="/">Full screen</a>
 </div>
 
-<div id="call">
+<div id="call"><div id="call-in">
   <div class="plan" id="c-plan">–</div>
   <div id="c-head">–</div>
+  <div id="c-swap"></div>
   <div id="c-take"></div>
+  <div id="c-out"></div>
   <div id="c-sub"></div>
+</div></div>
+
+<!-- Warnings and the undercut line: a row of their own, full size, never covered or shrunk. -->
+<div id="alerts">
   <div id="c-warn"></div>
+  <div id="c-uc"></div>
 </div>
 
 <div class="gauges">
@@ -103,11 +120,24 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function takeText(t) {
   if (!t) return '';
   const bits = [];
-  if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
-  const litres = num(t.add_l, 0);                // as the voice says it: "No fuel" when it rounds to nothing
-  bits.push(Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
+  if (t.fuel_ratio != null) {                    // no fuel item in this car's pit menu: energy and ratio set the fuel
+    bits.push('Energy to ' + t.energy_to_pct + '% · ratio ' + num(t.fuel_ratio, 2));
+  } else {
+    if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
+    const litres = num(t.add_l, 0);              // as the voice says it: "No fuel" when it rounds to nothing
+    bits.push(Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
+  }
   if (t.new_tyres != null) bits.push(t.new_tyres ? 'NEW TYRES' : 'Keep tyres');
   return bits.join('  ·  ');
+}
+
+// More than one class in the race: the class place is the one that counts.
+const multiClass = s => new Set((s.cars || []).map(c => c.cls)).size > 1;
+// 'Out P14', or 'Out P14 (P5 in class)' with more than one class; '' when not known.
+function outText(t, s) {
+  const r = t && t.rejoin;
+  if (!r) return '';
+  return 'Out P' + r.place + (multiClass(s) ? ' (P' + r.class_place + ' in class)' : '');
 }
 
 function drawTop(s) {
@@ -128,7 +158,7 @@ function drawCall(s) {
   const failed = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.failed || [] : [];
   // The plan only works on less fuel a lap: still so once the driver is on the target.
   const saving = !!(n.save && n.save.fuel_target != null);
-  let cls = '', head = '–', sub = '', take = takeText(n.take);
+  let cls = '', head = '–', sub = '', take = takeText(n.take), out = '', swapTo = null;
   if (p.finished) {                              // the car's own race is over: nothing below is live
     cls = 'done'; head = 'Finished'; take = plural(p.laps_done, 'lap');
     sub = 'Fuel, energy and tyres are shown as the car crossed the line.';
@@ -142,7 +172,10 @@ function drawCall(s) {
   else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; }
   else if (n.phase === 'box' && n.laps_until == null) { cls = 'now'; head = 'BOX NOW'; }   // locked or not
   else if (!n.source) { head = 'No plan yet'; sub = p.advice || 'One clean lap is needed to measure fuel use.'; take = ''; }
-  else if (n.phase === 'pit') { cls = 'pit'; head = 'In the pits'; }
+  else if (n.phase === 'pit') {
+    cls = 'pit'; head = 'In the pits'; out = n.source === 'locked' ? outText(n.take, s) : '';
+    swapTo = n.source === 'locked' && n.take ? n.take.swap_to : null;   // (not locked: take is the next stop)
+  }
   else if (n.phase === 'done' && n.tyre_risk) {  // fuel is fine, tyres are not: never "No stop needed"
     const swap = (s.plans || []).find(x => x.key === 'tyres' && x.stops.length);
     cls = 'soon'; head = 'Tyre warning'; take = '';
@@ -156,8 +189,13 @@ function drawCall(s) {
       (n.save.still_to_find_pct > 0.2 ? ': ' + num(n.save.still_to_find_pct, 0) + '% less than now.' : '.');
   }
   else if (n.phase === 'done') { cls = 'done'; head = 'No stop needed'; sub = 'Run to the finish on what you have.'; take = ''; }
-  else if (n.laps_until <= 0) { cls = 'box'; head = 'BOX THIS LAP'; sub = 'Pit at the end of lap ' + n.lap; }
+  else if (n.laps_until <= 0) {
+    cls = 'box'; head = 'BOX THIS LAP'; sub = 'Pit at the end of lap ' + n.lap; out = outText(n.take, s);
+    swapTo = n.take ? n.take.swap_to : null;
+  }
   else {
+    out = outText(n.take, s);
+    swapTo = n.take ? n.take.swap_to : null;
     cls = n.laps_until <= 3 ? 'soon' : '';
     head = n.laps_until === 1 ? 'Box next lap' : 'Box in ' + n.laps_until + ' laps';
     sub = 'End of lap ' + n.lap + (n.take ? ' · stop about ' + n.take.est_stop_s + ' s' : '');
@@ -172,11 +210,42 @@ function drawCall(s) {
   $('c-plan').textContent = !n.source ? '' : n.source === 'locked' ? 'Locked plan: ' + n.plan_name
     : 'Recommended: plan ' + n.plan_id + ', ' + n.plan_name + ' (not locked)';
   $('c-head').textContent = head;
+  // Team races: this stop is a driver swap. Big, with who takes over under it.
+  $('c-swap').style.display = swapTo ? 'block' : 'none';
+  $('c-swap').replaceChildren(...(swapTo ? [document.createTextNode('DRIVER CHANGE'), el('small', '', swapTo)] : []));
   $('c-take').textContent = take;
+  // Where the car comes out after this stop: an estimate (the other cars are taken to stay out).
+  $('c-out').replaceChildren(...(out ? [document.createTextNode(out), el('small', '', 'est.')] : []));
   $('c-sub').textContent = sub;
-  $('c-warn').style.display = n.warning ? 'inline-block' : 'none';
-  $('c-warn').textContent = n.warning || '';
+  // The pit menu's fuel ratio is too low for the coming stop: say so here too, while there is a stop to come.
+  const ratioLow = p.ratio_status === 'low' && p.ratio_recommended != null && n.take && !p.finished && !s.session.finished;
+  // Team races: the pit menu's DRIVER setting does not match the plan for this stop.
+  const menu = s.team && s.team.menu_advice && !p.finished && !s.session.finished ? s.team.menu_advice : '';
+  // Every warning that applies, not just the first.
+  const warn = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu]
+    .filter(Boolean).join(' · ');
+  $('c-warn').style.display = warn ? 'inline-block' : 'none';
+  $('c-warn').textContent = warn;
+  // An undercut on offer, or the risk of one from the car behind: one line, until it is locked.
+  const uc = s.undercut || {}, a = uc.attack || {}, d = uc.defence || {}, lockedKey = s.guide ? s.guide.key : null;
+  const ucText = p.finished || s.session.finished || p.in_pit ? ''
+    : d.risk && lockedKey !== 'cover' ? d.text : a.offered && lockedKey !== 'undercut' ? a.text : '';
+  $('c-uc').style.display = ucText ? 'block' : 'none';
+  $('c-uc').textContent = ucText;
+  $('alerts').style.display = warn || ucText ? 'flex' : 'none';
 }
+
+// The call box's lines can be more than its height holds (a driver change and where the car
+// comes out as well as the call): shrink them all to fit, so nothing is drawn over the top bar
+// or under the gauges. (The warnings have their own row below it.)
+function fitCall() {
+  const box = $('call'), inner = $('call-in'), cs = getComputedStyle(box);
+  const roomH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const roomW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const k = Math.min(1, roomH / Math.max(1, inner.offsetHeight), roomW / Math.max(1, inner.scrollWidth));
+  inner.style.transform = k < 1 ? 'scale(' + k.toFixed(3) + ')' : '';
+}
+window.addEventListener('resize', fitCall);
 
 function gauge(id, value, unit, sub, level) {
   $(id).className = 'gauge ' + (level || '');
@@ -209,14 +278,25 @@ function drawGauges(s) {
 let buttonsKey = '';
 function drawButtons(s) {
   const locked = s.guide ? s.guide.key : null, rec = (s.call || {}).recommended, v = s.voice || {};
-  const key = JSON.stringify([s.plans.map(p => [p.id, p.key, p.name, p.stops[0] && p.stops[0].lap, p.stop_count, p.vs_best_s]), locked, rec, v.on, v.available]);
-  if (key !== buttonsKey) {                     // only rebuild when something changed, so taps always land
+  // The undercut (U) and cover (D) plans, while on offer, get lock buttons too.
+  const all = s.plans.concat((s.undercut || {}).plans || []);
+  const detail = p => (p.stops[0] ? 'pit lap ' + p.stops[0].lap + ' · ' + plural(p.stop_count, 'stop') : 'no stop') +
+    (p.vs_best_s > 0 ? ' · +' + num(p.vs_best_s, 0) + ' s' : p.vs_best_s < 0 ? ' · ' + num(-p.vs_best_s, 0) + ' s quicker'
+      : ' · quickest') + (locked === p.key ? ' · tap to unlock' : '');
+  // Rebuilt only when the set of buttons changes; a new pit lap or time only changes the words in
+  // place, so a tap is never lost to a button being swapped under the finger.
+  const key = JSON.stringify([all.map(p => [p.id, p.key, p.name]), locked, rec, v.on, v.available]);
+  if (key === buttonsKey) {
+    all.forEach((p, i) => {
+      const d = $('buttons').children[i].querySelector('.d');
+      if (d.textContent !== detail(p)) d.textContent = detail(p);
+    });
+  } else {
     buttonsKey = key;
-    const out = s.plans.map(p => {
+    const out = all.map(p => {
       const isLocked = locked === p.key, b = el('button', 'plan' + (isLocked ? ' locked' : rec === p.id ? ' rec' : ''));
       b.append(el('span', 'n', (isLocked ? 'Locked: ' : 'Lock ') + p.id + ' · ' + p.name));
-      b.append(el('span', 'd', (p.stops[0] ? 'pit lap ' + p.stops[0].lap + ' · ' + plural(p.stop_count, 'stop') : 'no stop') +
-        (p.vs_best_s ? ' · +' + num(p.vs_best_s, 0) + ' s' : ' · quickest') + (isLocked ? ' · tap to unlock' : '')));
+      b.append(el('span', 'd', detail(p)));
       b.onclick = () => post('/api/select', { id: isLocked ? null : p.id });
       return b;
     });
@@ -239,7 +319,7 @@ async function tick() {
   const msg = $('msg');
   try {
     const s = await (await fetch('/api/state')).json();
-    if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); }
+    if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); fitCall(); }
     // An error in the app: what is on screen is the last good state, and it is not moving.
     msg.className = s.error ? 'bad' : ''; msg.textContent = s.error ? 'Data stopped: ' + s.error : s.waiting || '';
     msg.style.display = s.error || s.waiting ? 'inline-block' : 'none';

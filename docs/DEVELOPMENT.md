@@ -73,6 +73,9 @@ race_engineer/
   lapprofile.py                how lap time is spread round the lap
   racelength.py                how many laps the race will run
   plans.py                     Plan A/B/C arithmetic and following a locked plan
+  rejoin.py                    where the car comes out after a stop: place, class place, neighbours
+  undercut.py                  tyre fade, rivals' next stops, the undercut and cover sums
+  team.py                      team races: who is driving, driving time, which stops are driver swaps
   strategist.py                picks a plan: calculated, or Claude if linked
   pitcalls.py                  next stop, spoken pit calls, Windows speech
   incidents.py                 cars stopped on track
@@ -82,9 +85,10 @@ race_engineer/
   web/                         index.html (/), pit.html (/pit), review.html (/review)
 tests/                         unittest, one file per area (below)
   data/watkins_glen_race.json  a real race, for the replay test
+  data/lmu_pit_menu_gt3.json   Le Mans Ultimate's pit menu for a GT3 (cut down), for the fuel ratio and DRIVER item
 tracks/                        track maps recorded from the live games (iRacing's start "iracing-")
 packaging/                     build.ps1, READ ME.txt for testers, demo .bat
-docs/                          these documents
+docs/                          these documents; USER-MANUAL.md is the one for drivers
 logs/                          your lap logs (created at the first completed lap, simulator included; not in git)
 build/, dist/                  build output (not in git)
 ```
@@ -97,7 +101,7 @@ never make a sound (the speaker is left off, or replaced with a quiet stand-in
 where a test needs it to speak).
 
 ```powershell
-python -m unittest discover tests                                   # all of them (287 on 12 December 2026; it prints the count)
+python -m unittest discover tests                                   # all of them (433 on 12 December 2026, about 95 s; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -112,13 +116,17 @@ python tests\test_racelength.py                                     # a file on 
 | `test_engineer.py` | The maths the driver relies on: burn-rate tracking (clean laps, freak laps, pit laps, provisional figure), fuel-to-finish sums, Plan A/B/C and the time stopped, tyre wear and sets, incidents, a whole simulated race, locked plans and their countdown, the representative-lap rule, race length inside the Engineer, the finish freeze, stops for tyres, bad readings, the calculated recommendation, the reserve kept at every stop, a long race still getting plans, an energy rate with no fuel rate, a saving plan still asking for the saving once on target, "BOX NOW" when the car cannot do another lap (locked or not), the headline agreeing with the pit screen, full-course and local yellows, retirements, pit and tyre wording, a missing player car, a lap position that is not a number, a lap count that goes back. |
 | `test_gaps.py` | Time gaps between cars at each car's own pace, unknown gaps as null, the class cars ahead and behind, the closing rate, where the pit-lane figure comes from. |
 | `test_lapprofile.py` | Learning the lap shape, the sector and distance fall-backs, laps that must teach it nothing. |
-| `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, session ids, the App following it. Windows only (skipped elsewhere). |
+| `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark. Windows only (skipped elsewhere). |
 | `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times, the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the raw printout. A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream. `--source auto` picking and switching games. Windows only where shared memory is used. |
 | `test_netinfo.py` | LAN address choice, the start-up message, `/api/info`, the busy-port message. |
 | `test_packaging.py` | The packaged build leaves out the Claude link; the tester's READ ME names every class not yet seen. |
-| `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), and every `player` field the page scripts read is one the Engineer sends. |
+| `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends, and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. |
 | `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a fake process), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
 | `test_racelength.py` | Race length: the leader decides, the answer is held steady, one lap of doubt not two, clock and lap limit. |
+| `test_rejoin.py` | Where the car comes out after a stop: a stop worked by hand, later stops counting the earlier ones, a saving plan, class pace for a car with no laps, more than one class, lapped cars, the player leading, a car in the pit lane now (and one that overruns or is parked), every plan and the locked plan carrying it, "Rejoin P14." with "Box this lap." only, the pages, the simulator's `rival_stops` and `exact_pits`, simulated stops where the place predicted is the place the car comes out in (with and without a rival in the pits), and the time it takes for 60 cars. |
+| `test_undercut.py` | Tyre fade (fuel taken out, one slow lap, 5 laps needed, the uncertainty, the fuel effect measured only when it can be), the cold out-lap, rivals' fades and next stops (their stints, the player's, unknown), the gap and gain sums worked by hand, the offer and its words, every "No undercut" reason, the risk from the car behind and the cover, U and D never recommended, the countdown of a locked U with nothing extra said, locking U passing the car ahead at the stops and locking D keeping the place (simulated), the pages, `/api/select`, the simulator's new options. |
+| `test_team.py` | Driver swaps in team races: choosing the swaps (hidden, at a full fill, never over the maximum stint, the minimum before the share, the shown swap held, a 24-hour race fast enough), the plans (solo unchanged, a 6-hour race with three drivers and a 2-hour maximum, the maximum bringing a stop forward, a swap not hidden adding to the stop, the minimum note, `--share`), who is driving, a simulated 6-hour team race end to end (stints, minimums, swaps hidden under fuel stops, "Driver change." said, the driver table), solo races unchanged end to end, the simulator's `team` option, the game's swap time, the Le Mans Ultimate DRIVER item and swap time (one GET a path a round), the pages, the options. |
+| `test_fuel_ratio.py` | The fuel ratio for Le Mans Ultimate cars whose pit menu has no fuel item: reading the pit menu, the ratio a stint needs, plans (and a menu whose top ratio is too low getting more energy instead), the Engineer through simulated races and a stop, the voice, the pages. |
 | `test_race_replay.py` | The first real race replayed through the Engineer and checked against the game's own results (see below). |
 
 ### Driving the simulator in a test
@@ -132,6 +140,15 @@ from race_engineer.pitcalls import PitCalls
 from race_engineer.simulator import Simulator
 
 sim = Simulator(race_minutes=30, seed=1)      # speed does not matter when stepping by hand
+# Options, all off by default: fuel_ratio=0.45 (a car filled to energy x fuel ratio),
+# rival_stops={9: [12]} (car 9 also pits at the end of lap 12), exact_pits=True (stops take
+# exactly what the app's sums say, so the predicted rejoin place can be checked),
+# exact_rival_pits=True (the other cars' stops too), tyre_fade_s=0.3 (laps slower by about
+# 0.3 s per lap on the tyres), cold_tyre_s=1.0 (first lap on new tyres), fuel_s_per_l=0.02
+# (lap time per litre on board), tyre_wear=2.0 (tyres wear twice as fast),
+# team=("Test Driver", "Test Driver 2") (a team car: the driver changes at a swap stop of a
+# locked plan, or of the recommended plan given by sim.advise(state["next_stop"]) with nothing
+# locked; follow_swaps=False keeps the same driver in).
 eng = Engineer(log_dir=None)                  # log_dir=None: write no lap logs
 calls = PitCalls()
 for _ in range(1200):                         # 10 simulated minutes in 0.5 s steps
@@ -244,8 +261,8 @@ again for each new race). The source must:
    list if there is no map yet). This one is **required**: `App` calls it at
    least once per session;
 3. optionally have `session_id`, `outline_rev`, `track_extra()` and `close()`
-   (below). Do **not** give a real game's source a `follow()` method: that is for
-   the simulated driver only.
+   (below). Do **not** give a real game's source a `follow()` or `advise()`
+   method: they are for the simulated driver only.
 
 `poll()` is called about ten times a second. After the first call (below) it is
 always called from the one polling thread, and the same thread calls
@@ -333,6 +350,12 @@ All optional. Leave a key out if the game does not give it.
 | `new_tyres_left` | int or None | Unused single tyres left; beats counting tyre changes | from the web API | when the series limits tyres | no |
 | `pit_times` | dict or None | The game's pit timing, keyed by `plans.Assumptions` field names (`refuel_l_per_s`, `energy_pct_per_s`, `tyre_change_s`, `stationary_s`, and `pit_lane_loss_s` if the game gives it). A name `Assumptions` does not have makes the app ignore the whole dict. | from the web API | no | no |
 | `pit_menu_stop_s` | float or None | The game's own estimate of the stop as set in its pit menu (shown, not used in the sums) | from the web API | no | no |
+| `team_drivers` | list of str or None | The team's drivers, in the game's order. Two or more make it a team race (else `--drivers` is used) | from the web API (the pit menu's DRIVER item) | no | with `team=` |
+| `driver_name` | str or None | Who is driving the player's car now, matched to the team | yes | yes (the driver's `UserName`; in a team race the car is named by its team) | with `team=` |
+| `pit_menu_driver` | str or None | The driver chosen in the pit menu's DRIVER item: checked against the plan's swap | from the web API | no | no |
+| `driver_swap_s` | float or None | The game's driver swap time, used instead of the 20 s assumed. Only while the pit menu has a swap set | from the web API (pit estimate `driverSwap`) | no | no |
+| `swap_alongside` | bool or None | The swap runs alongside the refuelling (true) or on top (false); None = cannot tell | from the web API (pit estimate total) | no | no |
+| `team_racing` | bool | The session is a team race. Not read by the Engineer yet | no | yes (`TeamRacing`) | no |
 
 `LmuSource` also sends `game_phase`, `raining`, `track_temp_c`, `ambient_temp_c`
 and `wetness`, and `IracingSource` sends `session_state` and `session_flags`;
@@ -348,6 +371,7 @@ nothing reads them yet.
 | `track_extra()` | A dict merged into `/api/track`. The main page reads `complete` (draw a closed loop) and `sector_ends`. |
 | `close()` | `LmuSource` has one to stop its web-API thread. `App` does not call it at present; the thread is a daemon and ends with the process. |
 | `follow(orders)` | Called after every update with `Engineer.orders` (`{"stop_lap", "take", "fuel_target"}` or None). Only for a simulated driver. |
+| `advise(next_stop)` | Called after `follow()` with the state's `next_stop`. Only for a simulated driver: the simulator's team car uses it to stop and swap as the recommended plan says when nothing is locked. |
 
 ### Wiring a new `--source` choice in run.py
 

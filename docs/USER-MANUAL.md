@@ -1,0 +1,882 @@
+# Race engineer: user manual
+
+This manual is for drivers. It says how to install the race engineer, start it,
+read its screens and use its plans in a race. You do not need to know any code.
+
+Developers: see [ARCHITECTURE.md](ARCHITECTURE.md),
+[DEVELOPMENT.md](DEVELOPMENT.md) and [API.md](API.md). The exact rules behind
+every number are in [STRATEGY.md](STRATEGY.md).
+
+## Contents
+
+- [What it is](#what-it-is)
+- [What it never does](#what-it-never-does)
+- [Install](#install)
+- [Your first race](#your-first-race)
+- [The main screen](#the-main-screen)
+- [The pit screen](#the-pit-screen)
+- [The review page](#the-review-page)
+- [Spoken pit calls](#spoken-pit-calls)
+- [How the plans work](#how-the-plans-work)
+- [Options](#options)
+- [iRacing notes](#iracing-notes)
+- [Troubleshooting](#troubleshooting)
+- [Privacy and safety](#privacy-and-safety)
+- [Known limits](#known-limits)
+
+## What it is
+
+A second screen for the sim racing games Le Mans Ultimate and iRacing. It runs
+on the PC that runs the game and reads the game's live data. You open its
+screens in a web browser: on the same PC, on a tablet, or on another PC on your
+home network. Nothing is installed on the tablet or the other PC.
+
+It shows:
+
+- fuel and virtual energy: what you use a lap, laps left, and which runs out
+  first;
+- tyre wear per lap, laps to the wear limit and new sets left;
+- up to three pit plans (A, B, C), one marked as recommended, and a countdown
+  to the stop once you lock one;
+- for Le Mans Ultimate cars with a fuel ratio (the GT3): the fuel ratio to set;
+- where you come out after each stop ("out P14 est.");
+- an undercut on the car ahead, or the risk of one from the car behind;
+- driver swaps in team races;
+- timing and gaps, a track map with stopped cars marked, and a page of past
+  laps.
+
+It also says the pit calls out loud through the PC's speakers or headset, always
+with "box" wording: "Box next lap.", "Box this lap."
+
+All the working-out is done on your PC. You do not need an account, an API key
+or an internet connection. (There is an optional link to Claude that only adds a
+written opinion on which plan to pick. It is not in the download, and nothing
+in this manual needs it.)
+
+Le Mans Ultimate support has been checked in the real game. **iRacing support
+is a beta**: it has not been checked in the real sim yet (see
+[iRacing notes](#iracing-notes)).
+
+## What it never does
+
+- **It only reads the game.** It reads the data each game publishes for tools
+  like this, read-only. It never writes to the game, never changes the game's
+  pit menu, and installs nothing into the game.
+- With Le Mans Ultimate it also asks the game's own local web page (port 6397)
+  for a few extras, such as the pit menu settings. It only ever asks; it never
+  sends anything that changes the game. `--no-web-api` turns this off.
+- With iRacing it never sends the SDK messages that change things in the sim.
+- It never needs an account or an API key, and sends nothing over the internet
+  (the optional Claude link, which is not in the download, aside).
+- It never changes your pit menu. When the app wants a setting changed (a fuel
+  ratio, the next driver), it tells you, and you set it in the game.
+
+## Install
+
+You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing.
+
+### Download the app
+
+1. Go to the Releases page of the project on GitHub:
+   <https://github.com/yiddifliddo/race-pitwall/releases>
+2. Under the newest release, open **Assets** and download
+   `RaceEngineer-<version>.zip`.
+3. Right-click the zip, choose **Extract All**, and unzip it somewhere you own,
+   for example your Desktop or Documents. **Not Program Files**: the app keeps
+   its lap logs and track maps next to itself, and Windows does not let it
+   write there.
+4. In the unzipped folder, double-click `RaceEngineer.exe`.
+
+Two Windows messages can come up the first time:
+
+- **"Windows protected your PC"** (SmartScreen): click **More info**, then
+  **Run anyway**. The test build is not signed, so Windows does not know it
+  yet.
+- **Windows Firewall** asks about network access: tick **Private networks** and
+  allow it. That lets a tablet or another PC open the screens. If you only use
+  this PC, you can cancel; the screens still work on this PC.
+
+**Which version has what.** Use 0.3.0 or later: it has iRacing support (beta),
+the fuel ratio, where you come out, the undercut and driver swaps. The older
+0.2.0 zip follows Le Mans Ultimate only and has none of those. The
+[CHANGELOG](../CHANGELOG.md) lists what each version has.
+
+### Le Mans Ultimate: one setting
+
+In the game's settings, switch on **"Enable external plugins"**. Without it the
+game does not publish its data, and the app keeps saying it is waiting for Le
+Mans Ultimate. iRacing needs no setting.
+
+### Running from source instead
+
+If you would rather not run a downloaded program, run the app from its source
+code. It needs Python and nothing else.
+
+1. Install Python 3.13 from python.org. Tick **"Add python.exe to PATH"** in the
+   installer.
+2. On the GitHub page (<https://github.com/yiddifliddo/race-pitwall>), choose
+   **Code > Download ZIP** and unzip it, or with git:
+
+   ```powershell
+   git clone https://github.com/yiddifliddo/race-pitwall.git
+   ```
+
+3. Open PowerShell in that folder and start it:
+
+   ```powershell
+   python run.py --source auto --lan
+   ```
+
+From source, the app starts the demo race unless you give `--source`, and allows
+only this PC unless you give `--lan`. Run it from the project folder: its logs
+and maps are kept in the folder you start it from. Windows may ask whether to
+allow Python on private networks; allow it, as above.
+
+## Your first race
+
+### 1. Start the game and the app
+
+Start them in either order. With the downloaded app (or `--source auto`), the
+app finds Le Mans Ultimate or iRacing by itself, whichever is running. If both
+are running, it uses Le Mans Ultimate, unless only iRacing has a session loaded.
+
+Keep the black window open while you race. Close it to stop the app.
+
+### 2. The addresses it prints
+
+The black window says where to open the screens, for example:
+
+```text
+Race engineer 0.3.0 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer is running.
+  On this PC:       http://localhost:8765
+  From another PC:  http://192.168.1.50:8765
+  Pit screen there: http://192.168.1.50:8765/pit
+  If the other PC cannot connect, allow this program through Windows Firewall for private networks.
+Claude link: Claude link not included in this build (calculated plans only)
+Pit screen for driving: /pit   Spoken pit calls: on
+```
+
+Your PC's address will be different from 192.168.1.50. Until a game is running it also prints what it is waiting for, for example
+"Waiting for Le Mans Ultimate or iRacing. Start one, then join a session." The
+"Claude link" line is normal (from source it may say "not installed" instead).
+
+### 3. Open the screens
+
+| Where | Type into the browser |
+|---|---|
+| This PC | `http://localhost:8765` |
+| A tablet, phone or another PC | The "From another PC" address, for example `http://192.168.1.50:8765` |
+| The pit screen there | The same with `/pit` on the end, for example `http://192.168.1.50:8765/pit` |
+
+The other device must be on the same home network. The main screen also shows
+the address at the top right ("Other PCs: http://192.168.1.50:8765/pit"), so you
+can read it off later. The address can change if your router gives the PC a new
+one.
+
+There are three pages:
+
+| Address | What it is |
+|---|---|
+| `/` | The main screen: map, fuel, tyres, plans, timing. |
+| `/pit` | The pit screen: one big instruction for driving, and big buttons. |
+| `/review` | Past laps and tyre wear. |
+
+A good set-up is the pit screen on a tablet or spare monitor you can see while
+driving, and the main screen wherever you like.
+
+### 4. Drive one clean lap
+
+Until there is data the screens show what the app is waiting for. Once you are
+in the car, fuel and energy show at once, with an early estimate of what you use
+a lap. **The plans need one clean lap**: the opening lap of a session and the
+first lap the app sees do not count, nor do laps through the pits or under a
+full-course yellow. Until then the strategy panel says "No plans yet: need one
+clean lap."
+
+### The demo race (no game needed)
+
+To try the screens without a game, double-click **"Demo race (no game
+needed).bat"** in the app folder. It runs a made-up two-hour race with three
+classes at 20 times real speed, with the spoken calls off, and lets a tablet
+connect. From source, `python run.py` runs the same demo race on this PC only
+(add `--lan` for a tablet). About 20 seconds after the demo race finishes, a new
+one starts.
+
+## The main screen
+
+Address `/`. It updates four times a second.
+
+### The top bar
+
+- **Track**, **Time left** on the session clock, **Lap** (the lap you are on),
+  **Position** (overall, then your place in your class).
+- The flag: "Green", "Yellow: sector 2" (a local yellow), "Full course yellow",
+  or "Finished".
+- Messages: what the app is waiting for (amber), "Data stopped: ..." or "No data
+  from the app" (red; see [Troubleshooting](#troubleshooting)).
+- "Other PCs: ..." the address to use on another device, or "This PC only".
+- Links to the pit screen and the review page.
+
+### The locked-plan banner
+
+When you lock a plan, a banner appears across the top:
+
+- "Locked plan: Run long" and the countdown: "Box in 4 laps", "Box next lap",
+  "BOX THIS LAP" (the banner turns amber), "BOX NOW", "In the pits", or "No more
+  stops".
+- What to take at the stop: "Fuel +40 L · Energy to 85% · Keep tyres · about
+  67 s · out P14 est.", with "Driver change: Test Driver 2" first at a swap
+  stop. For a fuel-ratio car: "Energy to 85% · Fuel ratio 0.95 (81 L)".
+- The later stops ("Then stops on lap 44, 66" or "Then to the finish"), and the
+  saving target on a saving plan.
+- A red warning when something is wrong, for example "Cannot reach lap 13 on the
+  fuel you have. Box by the end of lap 12."
+- "Plan B (Pit now) is now about 15 s quicker on estimate.", with a button to
+  switch, when another plan has become clearly quicker.
+- **Unlock plan** clears the lock.
+
+### Track map and incidents (left)
+
+- The map is drawn from where the cars have been (see [The map](#the-map)).
+  Cars are dots in their class colour; your car is the larger white dot. Cars in
+  the pits are faded. Hover over a car for its number, driver, class, place and
+  speed in mph.
+- A sector under a local yellow is lit amber.
+- A car stopped on track is marked with a numbered amber circle (filled while it
+  is still stopped). The **Incidents** panel lists the last four, and names a
+  "hot spot" where two or more have happened.
+
+### Fuel and energy (middle)
+
+- A chip: **OK** (half a lap or more in hand at the finish), **Tight** (less
+  than half a lap in hand), **Stop needed**, **No data**, or **Finished**.
+- Big: laps left, and "limited by fuel" or "limited by energy" (whichever runs
+  out first).
+- One line of advice, for example "No stop needed. 9.1 laps in hand on fuel." or
+  "Pit within 5 laps (energy limited)."
+- **Fuel ratio** (Le Mans Ultimate fuel-ratio cars only): "Fuel ratio: set 0.90 ·
+  needs 0.95", with a warning in red when the setting is too low (see
+  [The fuel ratio](#the-fuel-ratio-le-mans-ultimate)).
+- Six tiles: **Burn rate** in litres a lap ("provisional" before a whole lap,
+  "from 2 laps" until there are three, and last lap's figure); **Fuel in tank**;
+  **Virtual energy** (% left, % a lap and laps left; "n/a" for a car without
+  it); **Laps to finish** and the lap time the race is planned on (with "from
+  earlier sessions", "class best so far" or "your only lap" when it is not yet
+  your own laps); **Fuel to finish** (litres spare, or short); **Pit window**
+  ("None", "Now", or "≤ 5 laps", and stops to go).
+
+### Tyres (middle)
+
+- Each wheel's tread left in percent (100 = new), with its wear a lap, or "wear
+  rate: measuring" until two clean laps have been driven on it. The bar turns
+  amber under 50% and red near the limit.
+- "Set 1 · 8 laps on this set · FL reaches the 25% limit in 31 laps".
+- New sets left: "New tyres left: 8 (2 full sets) · from the game" when Le Mans
+  Ultimate says, else "Sets left: 3 of 4" counted against `--tyre-sets`.
+- A tyre with no tread left shows as failed: "FL has no tread left: punctured or
+  destroyed. Pit for tyres."
+
+### Drivers (middle, team races only)
+
+Shown only when there are two or more drivers (see
+[Driver swaps](#driver-swaps-and-the-options-for-race-rules)):
+
+- "Driving: Test Driver · in the car 1:12 of 2:00 max".
+- A table: each driver's time **Driven**, **Planned** by the finish on the plan
+  being followed, and their **Fair share**. Times are hours:minutes.
+- Which plan the planned times are on, any rule a plan breaks (in red, for
+  example "Test Driver 3 is 12 min short of the minimum."), and the pit-menu
+  advice ("Set DRIVER to Test Driver 2 in the pit menu.").
+- The rules in force: the minimum, how the driving is shared, the swap time
+  (assumed or from the game) and where the team list came from.
+
+### Strategy (right)
+
+- A chip, **Calculated** (the app's own pick) or **Claude** (only with the
+  optional link), and the headline: the recommended plan, or "BOX NOW", "In the
+  pits", "Finished: 24 laps." and so on.
+- **The plan cards**, A, B and C, and the undercut and cover plans U and D when
+  they are on offer (purple border). Each card has:
+  - its letter and name, and chips: **Recommended**, **Locked**, **Undercut** or
+    **Cover**, **Tyre risk** (a set goes past the wear limit on this plan);
+  - how it compares on estimate: "quickest est.", "+33 s est.", or for U and D
+    sometimes "4 s quicker est.";
+  - the next stop: "Next stop: end of lap 13 · energy to 92% · +4 L · keep tyres
+    · about 67 s · out P7 (P7 in class) est." (a fuel-ratio car shows "ratio
+    0.95" instead of litres);
+  - the stops after it and the total: "Then L22 · 2 stops in all", and "save
+    5.5% a lap" on a saving plan;
+  - who you come out between: "Comes out 68.0 s behind #42 · 18.4 s ahead of
+    #40";
+  - in a team race, the swaps: "Lap 44: swap to Test Driver 2" (the first four);
+  - the reason it is or is not recommended.
+- **Tap a card to lock that plan.** Tap again on another card to change.
+- Under the cards: the undercut risk from the car behind (amber), why there is
+  no undercut on the car ahead, and the tyre fade line ("Tyre fade 0.40 s a lap
+  ± 0.08 · fuel 0.020 s a lap per L (assumed) · cold tyres 1.5 s (assumed) · #93
+  due lap 18, fade 0.38").
+- Where the pit timing comes from: "Pit timing from the game: fuel 2.2 L/s · four
+  tyres 18 s · pit lane 32 s (assumed)", or "Pit timing: assumed".
+
+### Timing (right)
+
+- "Class ahead #5 Test Driver 4 0.9 s, closing 0.48 s/lap · Class behind #28 ..."
+  The closing rate shows once the same car has been there for two crossings of
+  the line.
+- The table: place, class, car number, driver, gap to the leader ("Leader",
+  "+1 lap", or a dash while it is not known), last lap ("In pit" while in the
+  pits), the three sector times (purple: class best, green: the car's own best)
+  and pit stops. It shows the leader and the cars around you.
+
+## The pit screen
+
+Address `/pit`. Built to be read at a glance while driving: one big call in the
+middle, three gauges and big buttons. It works on a tablet held in landscape or
+portrait.
+
+### The top bar
+
+Lap, time left, your class place and class ("P5 Hypercar"), the flag, any message
+("Waiting ...", "Data stopped ...", "No data from the app"), and a link back to
+the full screen.
+
+### The big call
+
+Above it, small: "Locked plan: Run long", or "Recommended: plan A, Run long (not
+locked)". With nothing locked, the pit screen follows the recommended plan.
+
+| Call | When | Colour |
+|---|---|---|
+| "Box in 5 laps" | The stop is two or more laps away | Plain; amber border from 3 laps |
+| "Box next lap" | The stop is at the end of the next lap | Amber border |
+| "BOX THIS LAP" | Pit at the end of this lap | Amber |
+| "BOX NOW" | The car cannot do another lap on its fuel or energy | Red |
+| "BOX THIS LAP" with "The front left tyre has failed." | A tyre has failed | Red |
+| "In the pits" | You are in the pit lane | White border |
+| "No stop needed" | The plan has no more stops | Green border |
+| "Save fuel" | No stop, but only if you use less: "No stop if you use 2.70 L a lap or less: 5% less than now." | Amber border |
+| "Tyre warning" | The fuel lasts but the tyres do not, and which plan stops for tyres | Amber border |
+| "No plan yet" | Still waiting for a clean lap | Plain |
+| "Chequered flag", then "Finished" (or "Stopped") | The race is over | |
+
+Under the call, when they apply:
+
+- **"DRIVER CHANGE"** and the name of the driver who gets in (team races).
+- What to take: "Energy to 85% · Fuel +40 L · NEW TYRES". For a fuel-ratio car:
+  "Energy to 85% · ratio 0.95".
+- Where you come out: "Out P14 (P5 in class)" with a small "est." ("Out P14"
+  with one class in the race).
+- A small line: "End of lap 13 · stop about 67 s · then lap 44".
+
+Below the call is a warning row, used only when needed:
+
+- red: every warning that applies, joined by " · ", for example "Cannot reach
+  lap 13 on the fuel you have. Box by the end of lap 12.", "Fuel ratio too low:
+  set 0.95", "Set DRIVER to Test Driver 2 in the pit menu.";
+- amber: an undercut on offer ("Undercut #44: box lap 16, 2 laps before they're
+  due. Gain about 1.8 s. Out P6, ahead of #44 after their stop."), or the risk
+  of one ("Undercut risk: #12 could get ahead by boxing lap 17. Cover it: box
+  lap 17.").
+
+### The gauges
+
+- **Fuel**: laps left on fuel, litres in the tank and litres a lap.
+- **Virtual energy**: laps left on energy, % left and % a lap ("This car has no
+  virtual energy" otherwise).
+- **Tyres**: the worst tyre's tread, which tyre reaches the limit and when, and
+  new tyres or sets left.
+
+Each has a coloured edge: red under 2 laps, amber under 4, green otherwise.
+
+### The buttons
+
+- **"Lock A · Run long"** and so on, one per plan, with its pit lap, number of
+  stops and how it compares ("+33 s" or "quickest"). Lock and unlock U and D the
+  same way while they are on offer.
+- The locked plan's button is white: "Locked: A · Run long ... tap to unlock".
+- **Voice: on / off** switches the spoken calls. **Test voice** says "Race
+  engineer voice check. Box this lap." even when the voice is off.
+- Under the buttons: "Last call: ..." the last thing the voice said.
+
+## The review page
+
+Address `/review`. Every lap you drive is logged on your PC, per track and per
+session, the demo race included.
+
+- Buttons for each track you have driven.
+- Averages for the track over clean laps: laps logged, best lap, fuel and energy
+  a lap, and wear a lap per tyre.
+- A list of sessions (start time, class, laps, best and average lap, fuel and
+  energy a lap, wear per tyre, tyre sets). Tap one to see it.
+- A chart of tread left per tyre, lap by lap, with pit stops as dashed lines.
+- Lap by lap: lap time, place, fuel and energy used, tread and wear per tyre,
+  the set, and notes ("pit stop", "yellow").
+
+The logs are in the `logs` folder next to `RaceEngineer.exe` (from source: in
+the folder you started it from). They hold your own lap data only, no driver
+names.
+
+## Spoken pit calls
+
+The calls come out of the default speakers or headset of **the PC running the
+app** (not the tablet), in Windows' own voice. They follow the locked plan, or
+the recommended plan when nothing is locked.
+
+### Every call
+
+| Call | When it is said |
+|---|---|
+| "Box in 3 laps." | The stop is three laps away. Once a stint. |
+| "Box next lap." | The stop is at the end of the next lap. Once a stint. |
+| "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." | On the lap you pit at the end of. Once a lap. |
+| "Driver change." | Team races: straight after "Box this lap." at a swap stop. |
+| "Box, box. Box this lap." | Three-quarters of the way round that lap. Once a lap. |
+| "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
+| "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
+| "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit (not when this lap's stop takes new tyres, nor when the race ends first). Once a set. |
+| "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
+
+What to take is said in this order: "Energy to N percent." (if the car has
+energy), then "Fuel, N litres." or "No fuel." (or "Fuel ratio 0.95." for a
+fuel-ratio car; Windows reads it as "zero point nine five"), then "New tyres."
+or "Keep these tyres." once the wear rate is known. Then "Rejoin P14." with one
+class in the race, or "Rejoin P5 in class." with more than one; it is left out
+while it is not known.
+
+Rules:
+
+- A call is said only once it has stayed true for 2.5 seconds, so a plan that
+  flickers for a moment says nothing.
+- Each call is said once. The countdown starts again for the next stint when you
+  leave the pits.
+- Nothing is said in the pits, or once the chequered flag is out.
+- "Box in 3 laps." needs exactly three laps: if the stop jumps from 4 laps away
+  to 2, it is skipped.
+- A locked undercut (U) or cover (D) gets the same countdown as any plan, and
+  nothing else.
+
+### An example stop
+
+Plan A locked, a stop at the end of lap 13, in a race with three classes:
+
+| Where you are | What you hear |
+|---|---|
+| Start of lap 10 | "Box in 3 laps." |
+| Start of lap 12 | "Box next lap." |
+| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." |
+| Three-quarters round lap 13 | "Box, box. Box this lap." |
+| In the pits | Nothing |
+| After the stop | The countdown starts again for the next stop. |
+
+A Le Mans Ultimate GT3 with its fuel ratio set too low would also hear "Fuel
+ratio too low. Set 0.95." from lap 10, and on lap 13 "Box this lap. Energy to 85
+percent. Fuel ratio 0.95. Keep these tyres. Rejoin P14." In a team race, at a
+swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
+
+### Voice on and off
+
+- On by default with a live game; off in the demo race.
+- `--voice on` or `--voice off` when you start the app (see [Options](#options)).
+- The **Voice** button on the pit screen switches it until the app is closed.
+- **Test voice** on the pit screen checks your sound.
+
+## How the plans work
+
+This is the short version. [STRATEGY.md](STRATEGY.md) has every rule and number.
+
+### Fuel and energy per lap, from your own laps
+
+The app watches what you use on each clean lap: not the opening lap, not a lap
+through the pits, not a lap under a full-course yellow. The figure it plans on
+is the middle value of your last five clean laps, so one odd lap (a spin,
+traffic) does not move it. Before your first clean lap it makes an early
+estimate from the lap in progress, marked "provisional".
+
+Laps left = what is in the car ÷ what you use a lap, for fuel and for energy.
+The lower one limits you.
+
+### Tyres
+
+Wear per lap needs two clean laps on a set. A tyre is taken as finished at 25%
+tread (fixed). A tyre under 2% has failed. The plans always change all four
+tyres together. A stop takes new tyres when the set would go past 25% before the
+next stop and a set is left, or when the plan is about tyres ("Stop for tyres",
+"Fresh tyres early", an undercut).
+
+### Race length
+
+A timed race ends when the leader first crosses the line after the clock runs
+out; you finish the next time you cross the line. So the app forecasts where the
+leader will be, not just you. Close to a lap boundary it holds the higher count:
+a lap of fuel too many costs a little; a lap too few ends your race. A lap limit
+works the same way.
+
+### Plans A, B and C
+
+Each plan walks the rest of the race lap by lap on your real numbers.
+
+- **A: Run long.** Stay out as long as the car allows, then full stints. "Run to
+  the finish" when no stop is needed.
+- **B: Pit now.** Stop at the end of this lap, when that gives different stops.
+- **C:** the first that applies: **Stop for tyres** (when the tyres will not
+  last and a set is left), **Save to cut a stop** (lift and coast a set % a lap
+  to make it on one stop fewer, up to 12%), or **Fresh tyres early** (the same
+  stops, with new tyres at the next one).
+
+Every stop keeps 0.15 of a lap of fuel and energy in hand, because the burn
+changes a little from lap to lap. Each stop fills only what the rest of the race
+needs plus a lap and a half spare, up to a full tank or battery.
+
+Each stop's time is an estimate: 32 s for the pit lane (assumed), plus the time
+standing for fuel and energy (whichever takes longer) and 18 s for four tyres.
+With Le Mans Ultimate the app uses the game's own refuelling and tyre times.
+
+**The recommended plan** is the cheapest on estimate, with some sense added:
+plans within 10 s count as a tie and the one that stops latest wins; "Pit now"
+is not recommended while waiting a lap costs next to nothing; a plan that runs
+tyres until they fail is not recommended if another avoids it.
+
+### Locking a plan
+
+Tap a plan card on the main screen, or a "Lock" button on the pit screen. The
+locked plan is worked out again on every update from your live numbers, and the
+pit screen and voice count down to its stop. If you can no longer reach the
+planned lap, it warns you and moves the stop earlier. If you miss the stop, it
+says so and moves it to this lap. After the stop, the rest of the race is
+planned as full stints. With nothing locked, the screens and the voice follow
+the recommended plan, which can change.
+
+**Lock a plan in a race.** It keeps the countdown steady.
+
+### The fuel ratio (Le Mans Ultimate)
+
+**What it is.** Le Mans Ultimate cars with virtual energy, such as the GT3, have
+no fuel item in the pit menu. You set **VIRTUAL ENERGY** (the energy target)
+and **FUEL RATIO**. At the stop the game fills the tank to energy target × fuel
+ratio, in litres. It never fills past the tank and never takes fuel out. For
+example 100% at ratio 0.96 is 96 L.
+
+If the ratio is too low, the fuel runs out before the energy. If it is too high,
+you carry fuel you do not need.
+
+**How the app works it out from your driving.** On each clean lap it divides the
+litres you used by the energy you used: litres per 1% of energy. "Measured" is
+the middle of your last five laps. The ratio a stint **needs** is your
+thirstiest of those five laps (so your own driving style counts), rounded up to
+the menu's 0.01 steps, and raised if need be so the fuel lasts 0.15 of a lap
+longer than the energy. It is never above the top of the menu (1.20) or above
+the ratio that already fills the tank.
+
+Example at Watkins Glen: 2.84 L and 3.02% a lap is 0.94 L per 1%. With the
+margin, the app asks for **0.95**.
+
+**What to set.** Before each stop, in the game's pit menu, set VIRTUAL ENERGY to
+the energy target and FUEL RATIO to the ratio the app gives for that stop:
+
+- the plan card's "energy to 85% · ratio 0.95";
+- the pit screen's "Energy to 85% · ratio 0.95";
+- the voice: "Energy to 85 percent. Fuel ratio 0.95."
+
+The main screen shows "Fuel ratio: set 0.90 · needs 0.95". When the setting is
+too low it says so in red, for example "Fuel runs out 1.6 laps before energy. Set
+the fuel ratio to 0.95.", the pit screen shows "Fuel ratio too low: set 0.95",
+and the voice says "Fuel ratio too low. Set 0.95." once, from three laps before
+the stop. When it is set 2 L or more higher than needed, it says "About 5 L more
+fuel than needed. A fuel ratio of 0.90 is enough." If even the top ratio is too
+low for a stint, the plan raises the energy target instead, and says so.
+
+The app reads the pit menu through the game's web page, so this needs the web
+API: with `--no-web-api`, or before the menu has been read, such a car is
+planned in litres. Other cars, and iRacing, are planned in litres as usual.
+
+### Where you come out (rejoin)
+
+Every stop on every plan says where you come out: "out P14 (P5 in class) est.",
+and "Comes out 2.1 s behind #7 · 1.4 s ahead of #33". With one class in the race
+it shows the overall place only.
+
+How: the app works out when you reach the stop, adds the stop's time, and moves
+every other car on by the same time at its own recent pace. Your place is one
+more than the number of cars further on. "Ahead" and "behind" are the next
+places in the race, not the nearest cars on the road: a lapped car you come out
+next to is behind you.
+
+**Why it is an estimate ("est.").** The app cannot know when other cars will
+stop.
+
+- A car in the pit lane now is counted with its stop.
+- A car due in before you come out (from the length of its stints so far, or
+  yours for a car in your class that has not stopped yet) is taken to stop at
+  the end of that lap.
+- Every other car is taken to stay out.
+- Other cars' stops are taken to cost the pit lane plus 30 s, and the pit lane
+  time itself (32 s) is an assumption.
+
+So far from the stop it is a rough guide; it firms up as the stop comes closer.
+It is shown and said, but it does not change which plan is recommended.
+
+### The undercut, and defending one
+
+An **undercut** is boxing a few laps before the car ahead. You get new tyres
+first, so your laps are quicker while they run on worn tyres, and you can come
+out ahead after their stop.
+
+The app measures **tyre fade**: how much slower your laps get for each lap on
+the same tyres, with the effect of burning fuel taken out. It needs 5 clean laps
+on the set ("Need 5 clean laps on this set (3 so far).") and shows a "±". It
+also counts the slow first lap on cold new tyres (1.5 s until a stop has
+measured it), and works out when the class cars around you are due in from
+their own stints.
+
+When boxing 1 to 3 laps before the class car ahead is due would gain more than
+the gap at their stop plus 1 s, even at the careful end of both estimates, and
+the earlier stop still reaches the finish without an extra stop, it offers
+**plan U**:
+
+"Undercut #44: box lap 16, 2 laps before they're due. Gain about 1.8 s. Out P6,
+ahead of #44 after their stop."
+
+Otherwise the main screen says why not, for example "No undercut: tyres not
+changed." or "No undercut: #44 will be 6.2 s ahead at their stop on lap 18.
+Boxing 2 laps early gains about 3.1 s, give or take 0.8 s."
+
+**Defending.** When the class car behind could get ahead of you by boxing
+before your stop, both screens show "Undercut risk: #12 could get ahead by
+boxing lap 17. Cover it: box lap 17." **Plan D** (the cover) boxes on that same
+lap.
+
+U and D are **only ever offers**: they are never the recommended plan, so with
+nothing locked they do not change the countdown or the voice. Lock one (its card
+or its button) to follow it. After its stop it becomes Run long.
+
+### Driver swaps, and the options for race rules
+
+In an endurance race with a team, the plans mark which stops are driver swaps,
+for example "Lap 44: swap to Test Driver 2".
+
+**The team.** Le Mans Ultimate lists the team in its pit menu's DRIVER item; if
+it lists two or more, that is the team. Otherwise give the team when you start
+the app, the driver starting first first:
+
+```powershell
+RaceEngineer.exe --drivers "Test Driver,Test Driver 2,Test Driver 3"
+```
+
+**The race rules.** The games do not give them, so set them:
+
+| Option | Meaning |
+|---|---|
+| `--max-stint-min 120` | Nobody stays in the car longer than 120 minutes in one go. |
+| `--min-drive-min 90` | Each driver must drive at least 90 minutes in the race. |
+| `--share "2,1,1"` | Share the driving 2:1:1, in `--drivers` order. Without it, the driving is shared equally. |
+
+The swaps are chosen so that, in this order: no stint is over the maximum (a
+stop comes earlier if it must); every driver gets the minimum; the driving is
+shared as asked; each swap is where it costs least (hidden while the car
+refuels, at a full fill, at a tyre change); and there are as few swaps as
+possible. A swap is assumed to take 20 s while the car refuels, unless Le Mans
+Ultimate's pit estimate gives its own time.
+
+On screen: the plan cards list the swaps, the Drivers panel shows each driver's
+time, the pit screen shows "DRIVER CHANGE" and the name, and the voice says
+"Driver change." after "Box this lap.". The app never sets the driver in the pit
+menu: within 3 laps of the stop, if the menu's DRIVER does not match the plan, it
+says "Set DRIVER to Test Driver 2 in the pit menu."
+
+With one driver none of this shows, and nothing else changes.
+
+## Options
+
+Add options after `RaceEngineer.exe`, or after `python run.py` from source. For
+the downloaded app, the easiest way is a shortcut: right-click
+`RaceEngineer.exe`, **Create shortcut**, then right-click the shortcut,
+**Properties**, and add the options at the end of **Target**, for example:
+
+```text
+"C:\Users\<you>\Desktop\RaceEngineer\RaceEngineer.exe" --source lmu --voice off
+```
+
+| Option | Default | What it does | Example |
+|---|---|---|---|
+| `--source {sim,lmu,iracing,auto}` | `auto` downloaded, `sim` from source | `auto`: whichever game is running. `lmu`: Le Mans Ultimate only. `iracing`: iRacing only (beta). `sim`: the demo race. | `--source lmu` |
+| `--lan` | on downloaded, off from source | Let a tablet or another PC open the screens. | `--lan` |
+| `--no-lan` | | This PC only. | `--no-lan` |
+| `--port PORT` | `8765` | The port in the address. Use another if 8765 is busy. | `--port 8767` |
+| `--voice {on,off}` | on with a game, off in the demo | Spoken pit calls on this PC. | `--voice off` |
+| `--tyre-sets N` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count is used instead when it gives one. | `--tyre-sets 6` |
+| `--no-web-api` | | Le Mans Ultimate: never ask the game's web page. No tyre count, no game pit timing, no fuel ratio, no team from the pit menu. | `--no-web-api` |
+| `--drivers "A,B,C"` | | Team races: the drivers, the one starting first first. In the demo race, your car becomes a team car. | `--drivers "Test Driver,Test Driver 2"` |
+| `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. | `--max-stint-min 120` |
+| `--min-drive-min MIN` | | Team races: the least each driver must drive, in minutes. | `--min-drive-min 90` |
+| `--share "2,1,1"` | equal | Team races: how to share the driving, in `--drivers` order. | `--share "2,1,1"` |
+| `--logs FOLDER` | `logs` | Where lap logs are kept: next to `RaceEngineer.exe`, or from source in the folder you start it from. | `--logs D:\racelogs` |
+| `--tracks FOLDER` | `tracks` | Where track maps are kept, in the same place. | `--tracks D:\racemaps` |
+| `--speed N` | `20` | Demo race only: how many times real speed. | `--source sim --speed 1` |
+| `--race-minutes N` | `120` | Demo race only: race length in minutes. | `--source sim --race-minutes 360` |
+| `--no-claude` | | Never use the optional Claude link. | `--no-claude` |
+| `--version` | | Show the version and stop. | `--version` |
+| `-h`, `--help` | | List the options and stop. | `--help` |
+
+A 6-hour team race in the demo, to see swaps without a game:
+
+```powershell
+python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
+```
+
+## iRacing notes
+
+**iRacing support is a beta. It has not been checked in the real sim yet.** It
+was built from iRacing's public SDK and tested against a stand-in. Please treat
+every iRacing figure as unconfirmed, and tell us what looks wrong.
+
+- No setting is needed in iRacing.
+- **Tyre wear is measured only in the pits.** iRacing updates the tread only
+  when the car is in its pit stall. So with iRacing the app shows the last
+  measured tread, but never a wear rate: "wear rate: measuring" stays, there are
+  no tyre warnings, no "Stop for tyres" plan, and no tyre words in the box call.
+  A tyre that fails on track is not seen until it is measured in the pits.
+- **No virtual energy**: fuel alone decides the stops.
+- **No fuel ratio**: fuel is given in litres.
+- **The map** appears after your first clean lap, recorded from your own car,
+  and is saved as `tracks\iracing-<track>.json`. If it looks mirrored, please say
+  so.
+- **Pit timing** is always the app's assumption (iRacing does not give it).
+- **Team races**: iRacing does not list the team, so give `--drivers`.
+- Only your own sector times are shown; other cars have none.
+- Replays show "Replay playing. Waiting for live driving."
+
+More detail, and the list of what still has to be checked, is in
+[IRACING.md](IRACING.md).
+
+## Troubleshooting
+
+### "Waiting for ..."
+
+The screens and the black window say what the app is waiting for.
+
+| Message | What to do |
+|---|---|
+| Waiting for Le Mans Ultimate or iRacing. Start one, then join a session. | Start a game. |
+| Waiting for Le Mans Ultimate. Start the game (with "Enable external plugins" on in its settings). | Start the game, and check [the setting](#le-mans-ultimate-one-setting). |
+| Waiting for iRacing. Start it, then join a session. | Start iRacing. |
+| ... is running. Waiting for a session to load. | Load a session. |
+| Session found. Waiting for your car to join it. | Join the session with a car. |
+| Session found. Waiting for telemetry from your car: it starts when you are in the car. | Get in the car (the garage is enough). |
+| Waiting for your car's data | Usually nothing: it clears by itself. If it stays, check you are still in the session. |
+| iRacing has stopped sending data. Waiting for it to start again. | Check iRacing is still running. |
+| A message about the shared memory's size or layout | A game update has probably changed it. The app needs an update; please report it. |
+
+The full lists are in
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#waiting-messages) and
+[IRACING.md](IRACING.md#waiting-messages).
+
+### "Data stopped: ..."
+
+The app hit an error while working things out. The last picture stays on screen
+but stops moving, and the app keeps trying. The black window prints the error
+once. Please send the error text and roughly when it happened.
+
+"No data from the app" means the page cannot reach the app at all: the black
+window was closed, or the PC went to sleep. Start the app again.
+
+### Another PC or tablet cannot connect
+
+- The app must allow other devices: the downloaded app does by default; from
+  source, add `--lan`. Without it the black window says "Other PCs: not
+  allowed."
+- Use the "From another PC" address from the black window (or the top right of
+  the main screen), not `localhost`.
+- Both devices must be on the same home network.
+- Allow `RaceEngineer.exe` (or Python, from source) through Windows Firewall for
+  **private** networks. If Windows has your network set as **public**, the
+  firewall may still block it: set the network to private in Windows' network
+  settings.
+- The address can change when the router gives the PC a new one. Read it again
+  from the black window.
+
+### The port is busy
+
+```text
+Cannot open port 8765: ...
+Is the race engineer already running? Close it, or start this one with --port 8767.
+```
+
+Usually the app is already running in another window: use that one, or close
+it. Or start this one with another port, for example `--port 8767`, and put
+that port in the address (`http://localhost:8767`).
+
+### The map
+
+- **Le Mans Ultimate**: the map is drawn from where the cars have been. With a
+  full grid it fills in within a lap; alone it takes one lap. Until then you
+  see part of it.
+- **iRacing**: the map is empty until your first clean lap, then appears whole.
+- Maps are saved in the `tracks` folder and reused next time. To record one
+  again, close the app and delete that track's file from `tracks`.
+- A map that looks mirrored, or wrong, is worth reporting (iRacing especially).
+
+### No voice
+
+- The voice plays on the PC running the app, not on the tablet, through the
+  Windows default sound device. A headset that is not the default will not get
+  it.
+- Check the pit screen's Voice button says "on", and try **Test voice**.
+- It is off by default in the demo race; start it with `--voice on`.
+- It works on Windows only.
+
+## Privacy and safety
+
+- **It only reads the game**, as described in
+  [What it never does](#what-it-never-does).
+- **Your data stays on your PC.** Lap logs (your lap times, sectors, place,
+  fuel, energy and tyre wear, no driver names) are kept in `logs`, and track
+  maps in `tracks`. Nothing is sent anywhere.
+- **On your network, anyone can open the screens** while other devices are
+  allowed: they can lock or unlock a plan and switch the voice. There is no
+  password. Use it on a home network you trust, allowed through the firewall for
+  private networks only. `--no-lan` keeps it to this PC.
+- **The spoken calls** use Windows' built-in speech, in a hidden window, so
+  nothing pops up over the game.
+- **The optional Claude link** (from source only, not in the download) sends a
+  race summary to Anthropic when it is set up. See the
+  [README](../README.md#optional-the-claude-link).
+
+## Known limits
+
+- **No real pit stop has been seen yet** with either game. The stop-time
+  estimate, the 32 s pit-lane time and the calls through a real stop are
+  untested in a game.
+- **iRacing has not been checked in the real sim** (see
+  [iRacing notes](#iracing-notes)).
+- **Simulated only so far**: where you come out, the undercut and cover, and
+  driver swaps. The fuel ratio's menu reading has been seen in the game, but not
+  a stop made with the ratio the app asks for.
+- **Estimates are rough.** The pit lane time, the cost of saving fuel and other
+  cars' stops are assumptions. Where you come out does not foresee a car that
+  stops early, for damage or a penalty.
+- The plans change all four tyres at once and assume today's pace and burn hold
+  to the finish: no weather, no change of pace with fuel or tyres.
+- Not yet seen in Le Mans Ultimate: a full-course yellow, a lap-limited race, a
+  standing start, classes other than GT3 (Hypercar, LMP2, LMP3, GTE), a car
+  without virtual energy, and a team race.
+- Le Mans Ultimate's window froze twice on one day with the app attached; the
+  cause is not known, and a race later that day ran cleanly. See
+  [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#open-problem-the-games-window-froze-twice).
+
+**Four open questions.** These are known, and how the app should behave is not
+decided yet:
+
+1. **With nothing locked, a cheaper "Pit now" can cut into a countdown.** The
+   voice follows the recommended plan, so if "Pit now" becomes the
+   recommendation part-way through a countdown you can hear "Box in 3 laps." and
+   then "Box this lap." for an earlier lap. Lock a plan to keep the countdown
+   fixed.
+2. **A countdown that is dropped is not cancelled out loud.** If the stop being
+   counted down goes away or moves later, the screens change but the voice says
+   nothing.
+3. **Gaps can differ from the game's by a few seconds.** The app works a gap out
+   with the pace of the car behind; the game uses the car ahead.
+4. **Gaps on lap 2 move about more** than the game's own timing does.
+
+[STRATEGY.md](STRATEGY.md#known-limits) has more on each.

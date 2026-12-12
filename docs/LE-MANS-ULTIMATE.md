@@ -3,7 +3,7 @@
 This page covers everything specific to Le Mans Ultimate (LMU): the game setting
 it needs, how the game's data is read, what has been checked in the real game,
 how to troubleshoot, and one open problem. For setting up and using the app, see
-the [README](../README.md).
+the [user manual](USER-MANUAL.md) and the [README](../README.md).
 
 In short: the app reads the game's built-in shared memory and asks the game's
 local web API for a few extras. It only reads. Nothing is installed into the
@@ -207,10 +207,15 @@ for them:
 
 | Endpoint | How often | Kept for | Used for |
 |---|---|---|---|
-| `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds. |
+| `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds, and its driver swap time (see [Team races](#team-races)). |
+| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), and the DRIVER item (see [Team races](#team-races)). Read only; the app never changes the menu. |
 | `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
 | `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation. The app divides by four to get sets left. |
 | `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
+
+Each endpoint is asked once a round, even when the app takes two things from its
+answer (the pit menu gives the fuel ratio and the DRIVER item; the estimate
+gives the stop time and the swap time), so both come from the same answer.
 
 The two garage screens are asked for rarely on purpose: they are the game's own
 menu pages, they are large, and what the app wants from them only changes at a
@@ -222,11 +227,55 @@ together and tyres as not. Whether the game really adds the tyre time on top
 has not been seen in a real stop. The time lost driving through the pit lane is
 not given by the game, so that is still the app's own assumption.
 
+### The fuel ratio
+
+In a car with virtual energy (the GT3 at Watkins Glen, 11 December 2026) the pit
+menu has no `FUEL:` item. It has `VIRTUAL ENERGY:` (settings `0% 0 laps` to
+`100% 33 laps`) and `FUEL RATIO:` (settings `0.01` to `1.20`). A stop fills the
+tank to the energy target times the ratio, in litres, never above the tank: that
+race started on 100% energy at ratio 0.96 with 96 L in a 120 L tank. Each item
+has a list of settings and `currentSetting`, the index of the one chosen; the app
+reads the chosen setting's text (`0.96`, `100% 33 laps`) and never works the value
+out from the index. A car without virtual energy has a `FUEL:` item instead (not
+yet seen live); it is planned in litres as before.
+
+The game's stop estimate gives the fuel and energy times separately (5.68 s and
+6.15 s in that race) and a total of 6.15 s: the longer of the two, as the app's
+own sum has it.
+
+What the app does with it is in [STRATEGY.md](STRATEGY.md#the-fuel-ratio). Without
+the web API (or `--no-web-api`) the app does not know the menu, and plans such a
+car in litres.
+
+### Team races
+
+The pit menu has a `DRIVER:` item whose settings are the team's drivers (one
+setting, the driver's own name, in a solo race). With two or more, the app takes
+them as the team, in the menu's order; with one, it uses `--drivers` if given,
+else plans a solo race. The chosen setting (`currentSetting`) is taken as the
+driver who gets in at the next stop: the app checks it against the plan's swap
+within 3 laps of the stop and says "Set DRIVER to Test Driver 2 in the pit
+menu." when they differ. It never changes the menu.
+
+Who is driving now comes from the shared memory (the player car's driver name).
+
+The stop estimate has a `driverSwap` time (0 when no swap is set). When it is
+above 0 the app uses it instead of its own 20 s. If the estimate's total equals
+the longest of fuel and energy (plus tyres), the swap runs alongside the
+refuelling; if it is that plus the swap, on top; otherwise the app keeps its
+assumption (alongside).
+
+**Not seen in a team race yet.** The DRIVER item has been seen only in a solo
+race, with the driver's own name. What `currentSetting` means with a team, the
+`driverSwap` figure, and whether the game gives the car a new session id at a
+swap (which would start the driving times again) are all unchecked.
+
 If the web API does not answer, or answers with something unexpected, the app
 carries on without it:
 
 - tyre sets left are counted from tyre changes against `--tyre-sets` (4 by
   default, 0 for unlimited);
+- the fuel ratio is not known, so stops are given in litres;
 - pit times fall back to the app's assumed figures;
 - car numbers come from the entry name, or the slot ID.
 
@@ -294,7 +343,9 @@ These are still assumptions:
   32 s pit-lane figure, and the spoken box calls for it;
 - the new-tyre count changing when a set is fitted, and whether the game adds
   the tyre-change time on top of refuelling as the app assumes;
-- a car without virtual energy (it should show no energy figure).
+- a car without virtual energy (it should show no energy figure);
+- a team race: the DRIVER item with more than one driver, the swap time in the
+  stop estimate, and the driver name changing at a swap.
 
 ## Diagnostic printout
 
@@ -323,7 +374,9 @@ It shows:
 - raw fuel, capacity, virtual energy, tyre wear and compound, then the same as
   the app sees them, and how far the map recording has got;
 - what the web API has given: new tyres left, pit timing, and the stop as set
-  in the pit menu.
+  in the pit menu;
+- the team: the drivers in the DRIVER item, who is driving, the driver chosen in
+  the menu, and the swap time from the stop estimate.
 
 While there is no data it prints the waiting message instead, once each time it
 changes.

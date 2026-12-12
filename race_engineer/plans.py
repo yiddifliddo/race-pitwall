@@ -12,10 +12,50 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from . import team as teammod
+
 # Laps of fuel and energy still in the car when it reaches the pits on a plan. Burn varies
 # from lap to lap (2.78-2.88 L a lap at Watkins Glen, about 2% either way), so a stop
 # reached with nothing in hand is a stop the car may not reach.
 RESERVE_LAPS = 0.15
+
+# Le Mans Ultimate cars with virtual energy have no "FUEL:" item in the pit menu. The driver
+# sets an energy target and a FUEL RATIO instead, and the tank is filled to target % x ratio
+# litres (the GT3 at Watkins Glen started on 100% x 0.96 = 96 L). The game's menu runs from
+# 0.01 to 1.20; the source sends the real top of the menu when it has read it.
+RATIO_MAX = 1.20
+
+# Team races with a least driving time per driver: a plan that leaves a driver within this many
+# laps of it is tried with its stops spaced evenly. The planned times rest on the race-length
+# estimate and stop times, and a stub of a last stint is easily a few minutes shorter than planned.
+MIN_DRIVE_SPARE_LAPS = 3.0
+_NO_BETTER: set = set()      # team plans for which even spacing was tried and did no better
+
+
+def _ratio_up(x: float) -> float:
+    """Up to the next 0.01, as the pit menu steps (a whisker over a step is not a step more)."""
+    return math.ceil(round(x * 100.0, 6)) / 100.0
+
+
+def stint_ratio(*, energy_to_pct: float, fuel_per_lap: float, energy_per_lap: float,
+                lap_ratio: float | None, capacity_l: float,
+                ratio_max: float | None = None) -> tuple[float, bool]:
+    """The fuel ratio for a stint started on `energy_to_pct`, and whether it had to be capped.
+
+    `lap_ratio` is the thirstiest litres-per-1%-energy of the recent clean laps (this is how
+    the driver's style feeds in). The ratio is at least that, rounded up to the menu's
+    0.01 steps, and raised if need be so that fuel lasts RESERVE_LAPS longer than energy
+    over the stint. It is never above the top of the menu, nor above the ratio at which the
+    tank is already full (more would add nothing): capped = True says the stint will run
+    out of fuel before energy.
+    """
+    e = max(1.0, energy_to_pct)
+    need = fuel_per_lap / energy_per_lap + RESERVE_LAPS * fuel_per_lap / e
+    if lap_ratio:
+        need = max(need, lap_ratio)
+    top = min(ratio_max or RATIO_MAX, _ratio_up(capacity_l / e))
+    r = max(0.01, _ratio_up(need))
+    return (top, True) if r > top + 1e-9 else (r, False)
 
 
 @dataclass
@@ -29,6 +69,12 @@ class Assumptions:
     max_save_pct: float = 12.0         # most saving a driver can sustain
     yellow_pit_discount: float = 0.45  # a stop under yellow costs this share of normal
     finish_margin_laps: float = 1.0    # extra on the last fill: a timed race can run a lap longer than predicted
+    # A driver swap (team races). Not checked live: the time is assumed, and the swap is assumed
+    # to run alongside the fuel and energy (so it is hidden when they take longer), not on top
+    # of them. Le Mans Ultimate's pit-menu estimate gives the swap time once a swap is set in the
+    # menu, and shows whether it adds to the stop; then the game's figures are used instead.
+    driver_swap_s: float = 20.0
+    swap_with_fuel: bool = True
 
 
 def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | None,
@@ -37,7 +83,9 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 yellow: bool = False, margin_laps: float = 0.5,
                 tyre_tread: float | None = None, tyre_rate: float | None = None,
                 tyre_threshold: float = 25.0, tyre_sets_left: int | None = None,
-                assume: Assumptions | None = None, _follow: dict | None = None) -> list[dict]:
+                assume: Assumptions | None = None, fuel_ratio_lap: float | None = None,
+                fuel_ratio_max: float | None = None, crew: teammod.Crew | None = None,
+                _follow: dict | None = None) -> list[dict]:
     """Return up to three plans, each a list of stops with the lap to pit at.
 
     `current_lap` is the lap the player is on (completed laps + 1). A stop
@@ -57,20 +105,39 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     virtual energy go in side by side, the fixed `stationary_s` for the fuel
     hose counts on the fuel side only and only if fuel goes in, and a tyre
     change is added on top because tyres are not done while refuelling.
+
+    Fuel ratio (`fuel_ratio_lap` given: a Le Mans Ultimate car with virtual energy whose pit
+    menu has no fuel item): a stop sets an energy target and a fuel ratio, and the tank is
+    filled to target x ratio litres (never above the tank, never drained). Each stop says
+    the ratio for its stint (see stint_ratio) and the litres that follow from it; the litres
+    added time the fuel side of the stop as usual. Reaching the next stop is checked on
+    whichever runs out first, fuel or energy, with that ratio.
+
+    Team races (`crew` given, two or more drivers; see team.py): no stint is longer than the
+    maximum a driver may stay in the car (the first one counts the time the driver in the car
+    has done already), so a stop comes sooner if need be. The stops that are driver swaps are
+    then chosen (team.assign) and say who takes over (`swap_to`); a swap adds to a stop only
+    what is not hidden under the fuel and energy (`swap_extra_s`). The plan gives each
+    driver's time at the finish (`drivers`). Without a team every stop's `swap_to` is None.
     """
     a = assume or Assumptions()
     if not fuel_per_lap or laps_to_finish is None:
         return []
     rest = 1.0 - lap_frac
     has_energy = energy_pct is not None and bool(energy_per_lap)
+    ratio_mode = has_energy and fuel_ratio_lap is not None
     tyres_known = tyre_tread is not None and bool(tyre_rate)
+    team_on = crew is not None and len(crew.names) >= 2 and bool(crew.lap_s)
 
-    def simulate(key: str, name: str, idea: str, *, first_stop_after: int | None = None,
-                 save: float = 0.0, fresh_tyres_first: bool = False, for_tyres: bool = False) -> dict | None:
+    def walk_race(key: str, name: str, idea: str, *, first_stop_after: int | None = None,
+                  save: float = 0.0, fresh_tyres_first: bool = False, for_tyres: bool = False,
+                  even_s: tuple[float | None, float | None] | None = None) -> dict | None:
         """Walk the race: pit after `first_stop_after` line crossings (or as late as
         possible), then run each following stint as long as the car allows. With
         `for_tyres` the tyres can end a stint too: a set that will not last to the
-        finish is changed at the last crossing before it reaches the wear limit."""
+        finish is changed at the last crossing before it reaches the wear limit. With
+        `even_s` (team races, see simulate()): (the longest the stint from now may be, the
+        longest each one after a stop may be, that stop included); None = no limit."""
         k = 1.0 - save / 100.0
         fpl = fuel_per_lap * k
         epl = energy_per_lap * k if has_energy else None
@@ -83,6 +150,13 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         seg = rest                                    # distance to the next line crossing
         stops: list[dict] = []
         time_cost = 0.0
+        # Per stop, for the driver swaps: laps run to it, its cost, the time stood still for fuel
+        # and energy (a swap is hidden under it), the yellow discount, and whether it is a full fill.
+        runs: list[float] = []
+        costs: list[float] = []
+        fills: list[float] = []
+        discs: list[float] = []
+        fulls: list[bool] = []
 
         def reach_on(f: float, e: float | None) -> float:
             n = f / fpl
@@ -98,7 +172,18 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 in_hand = (tread - tyre_threshold) / tyre_rate
                 if in_hand < remaining - 1e-9:        # it will not see the finish
                     set_ends = max(1, int(math.floor(in_hand - seg + 1e-9)) + 1)
-            if reach >= remaining + margin_laps - 1e-6 and not committed and set_ends is None:
+            stint_ends = None                         # crossings until the driver in the car reaches the maximum stint
+            if team_on and crew.max_stint_s:
+                cap = (crew.max_stint_s - (crew.block_s if first else costs[-1])) / crew.lap_s
+                if cap < remaining - 1e-9:
+                    stint_ends = max(1, int(math.floor(cap - seg + 1e-9)) + 1)
+            cap_s = None if not (team_on and even_s) else even_s[0] if first else even_s[1]
+            if cap_s:
+                cap = (cap_s - (0.0 if first else costs[-1])) / crew.lap_s
+                if cap < remaining - 1e-9:
+                    ends = max(1, int(math.floor(cap - seg + 1e-9)) + 1)
+                    stint_ends = ends if stint_ends is None else min(stint_ends, ends)
+            if reach >= remaining + margin_laps - 1e-6 and not committed and set_ends is None and stint_ends is None:
                 break                                 # (tolerance: a fill sized for the stint lands exactly here)
             chances = int(round(remaining - seg))     # line crossings left before the finish
             if chances < 1:
@@ -109,6 +194,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 crossings = int(math.floor(reach - seg - RESERVE_LAPS)) + 1 if reach >= seg + RESERVE_LAPS else 0
                 if set_ends is not None and crossings > 0:
                     crossings = min(crossings, set_ends)
+                if stint_ends is not None and crossings > 0:
+                    crossings = min(crossings, stint_ends)
             crossings = min(crossings, chances)
             if crossings <= 0:
                 return None                           # cannot reach the pits on this plan
@@ -127,7 +214,26 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             if has_energy:
                 stint = min(stint, 100.0 / epl)
                 energy_to = max(energy, min(100.0, stint * epl))
-            add = min(max(0.0, stint * fpl - fuel), capacity_l - fuel)
+            ratio = None
+            if ratio_mode:
+                # The game fills to energy target x ratio: the energy target as the menu takes it,
+                # a whole percent.
+                target = max(1, round(energy_to))
+                ratio, capped = stint_ratio(energy_to_pct=target, fuel_per_lap=fpl, energy_per_lap=epl,
+                                            lap_ratio=fuel_ratio_lap, capacity_l=capacity_l,
+                                            ratio_max=fuel_ratio_max)
+                want_l = min(capacity_l, (stint + RESERVE_LAPS) * fpl)       # fuel for this stint
+                if capped and target < 100 and target * ratio < want_l:
+                    # The top of the menu's ratio is too low for this stint: more energy is the
+                    # only way to more fuel (target x ratio), so the energy target goes up.
+                    target = min(100, math.ceil(want_l / ratio - 1e-9))
+                    energy_to = max(energy_to, float(target))
+                    ratio, capped = stint_ratio(energy_to_pct=target, fuel_per_lap=fpl, energy_per_lap=epl,
+                                                lap_ratio=fuel_ratio_lap, capacity_l=capacity_l,
+                                                ratio_max=fuel_ratio_max)
+                add =max(0.0, min(capacity_l, target * ratio) - fuel)
+            else:
+                add = min(max(0.0, stint * fpl - fuel), capacity_l - fuel)
             # No fuel to speak of (it would show as +0 L): the hose never goes on.
             fill_s = a.stationary_s + add / a.refuel_l_per_s if round(add, 1) > 0 else 0.0
             if has_energy:
@@ -150,13 +256,23 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                     cost += a.tyre_change_s
                     if sets is not None:
                         sets -= 1
-            if first and yellow and crossings == 1:
-                cost *= a.yellow_pit_discount
+            disc = a.yellow_pit_discount if first and yellow and crossings == 1 else 1.0
+            cost *= disc
             stops.append({
                 "lap": lap, "in_laps": round(run, 1), "add_l": round(add, 1),
                 "energy_to_pct": None if energy_to is None else round(energy_to),
                 "new_tyres": new_tyres, "est_stop_s": round(cost),
+                # Fuel-ratio cars: the ratio to set, and the litres in the tank after the stop.
+                "fuel_ratio": ratio, "fuel_after_l": None if ratio is None else round(fuel + add, 1),
+                # Team races: the driver who takes over here (None: no swap), and what the swap adds.
+                "swap_to": None, "swap_extra_s": None,
             })
+            runs.append(run)
+            costs.append(cost)
+            fills.append(fill_s)
+            discs.append(disc)
+            # A full fill, near enough: the next stint is a whole one (90% of a tank or battery or more).
+            fulls.append(fuel + add >= 0.9 * capacity_l or (energy_to is not None and energy_to >= 90.0))
             time_cost += cost
             fuel += add
             if has_energy:
@@ -169,9 +285,33 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             low = min(low, tread - remaining * tyre_rate)
             if tread - remaining * tyre_rate < tyre_threshold:
                 tyre_risk = True                      # final stint ends below the limit
+        drivers, drivers_note = None, None
+        if team_on:
+            lap_s = crew.lap_s
+            # Each stint's time: the laps, and for every stint after the first the stop before it.
+            stints = [(runs[0] if stops else remaining) * lap_s]
+            stints += [runs[j] * lap_s + costs[j - 1] for j in range(1, len(stops))]
+            if stops:
+                stints.append(remaining * lap_s + costs[-1])
+            plan_tyres = any(s["new_tyres"] for s in stops)
+            # What a swap adds to each stop: all of it if it does not run alongside the fuel and
+            # energy, else only what they do not cover.
+            lost = [(max(f, a.driver_swap_s) - f if a.swap_with_fuel else a.driver_swap_s) * dc
+                    for f, dc in zip(fills, discs)]
+            penalty = [(0.0 if full else teammod.W_PARTIAL) + (teammod.W_NO_TYRES if plan_tyres and not s["new_tyres"]
+                                                                else 0.0) for full, s in zip(fulls, stops)]
+            who = teammod.assign(crew, stints, lost, penalty, [s["lap"] for s in stops])
+            for j, s in enumerate(stops):
+                if who[j + 1] != who[j]:
+                    s.update(swap_to=crew.names[who[j + 1]], swap_extra_s=round(lost[j], 1),
+                             est_stop_s=round(costs[j] + lost[j]))
+                    time_cost += lost[j]
+            drivers, drivers_note = teammod.table(crew, stints, who)
         save_cost = save * a.save_cost_s_per_pct * laps_to_finish
         return {
             "key": key, "name": name, "idea": idea, "stops": stops, "stop_count": len(stops),
+            # Team races: each driver's time on this plan (None without a team), and a broken rule.
+            "drivers": drivers, "drivers_note": drivers_note,
             "save_pct": round(save, 1), "est_time_cost_s": round(time_cost + save_cost, 1),
             "tyre_risk": tyre_risk if tyres_known else None,
             "tyre_sets_used": sum(1 for st in stops if st["new_tyres"]),
@@ -179,6 +319,56 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             "min_tread_pct": None if not tyres_known else round(low, 1),
             "for_tyres": for_tyres,                   # stops are timed by the tyres as well as the fuel
         }
+
+    def short_s(plan: dict) -> float:
+        """Team races: the most any driver is short of the minimum on this plan, with
+        MIN_DRIVE_SPARE_LAPS to spare for the race-length estimate (0 when nobody is)."""
+        if not plan.get("drivers") or not crew.min_drive_s:
+            return 0.0
+        need = crew.min_drive_s + MIN_DRIVE_SPARE_LAPS * crew.lap_s
+        return max(0.0, max(need - r["planned_s"] for r in plan["drivers"]))
+
+    def simulate(*args, **kw) -> dict | None:
+        """walk_race(), and in a team race where a driver ends up short of the minimum, or well
+        short of their share, the same number of stops spaced evenly instead, if that is better
+        (each stop as late as the car allows tends to leave a stub of a last stint, and the
+        driver who gets it too little time). Spaced evenly from now, or after the first stop,
+        which may not come later."""
+        plan = walk_race(*args, **kw)
+        if not plan or not team_on or not plan["stops"] or not plan["drivers"]:
+            return plan
+        n = plan["stop_count"]
+        ahead_s = sum(r["planned_s"] - r["driven_s"] for r in plan["drivers"])    # driving still to do
+        first_s = plan["stops"][0]["in_laps"] * crew.lap_s
+        allow = 2.0 * crew.lap_s                     # this far below a driver's share is near enough
+
+        def worse(p: dict) -> tuple[float, float]:   # (short of the minimum, short of the share beyond `allow`)
+            return short_s(p), max(0.0, max(r["target_s"] - r["planned_s"] for r in p["drivers"]) - allow)
+
+        best = plan
+        if worse(plan) == (0.0, 0.0):
+            return plan
+        # Ten times a second, the same plan: once spacing has been tried and did no better, it
+        # is not tried again until the stops or the drivers' times move.
+        tried = (args, tuple(sorted(kw.items())), tuple(s["lap"] for s in plan["stops"]),
+                 tuple(round(r["planned_s"] / 30.0) for r in plan["drivers"]), crew.current)
+        if tried in _NO_BETTER:
+            return plan
+        for slack in (0.0, 0.5, 1.0):                # a little longer each try, if a stop is added
+            for even in ((ahead_s / (n + 1),) * 2, (None, (ahead_s - first_s) / n)):
+                alt = walk_race(*args, **kw, even_s=tuple(None if e is None else e + slack * crew.lap_s
+                                                          for e in even))
+                if alt and alt["stop_count"] == n:
+                    (s0, h0), (s1, h1) = worse(best), worse(alt)
+                    if s1 < s0 - 1.0 or (s1 <= s0 + 1e-9 and h1 < h0 - crew.lap_s):
+                        best = alt
+            if worse(best) == (0.0, 0.0):
+                break
+        if best is plan:
+            if len(_NO_BETTER) > 2048:
+                _NO_BETTER.clear()
+            _NO_BETTER.add(tried)
+        return best
 
     def stop_for_tyres(base: dict) -> dict | None:
         """The plan that keeps every set above the wear limit, when running long does not and

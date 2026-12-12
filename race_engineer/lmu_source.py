@@ -424,6 +424,102 @@ def parse_menu_stop(data) -> float | None:
     return float(total) if isinstance(total, (int, float)) and 0 <= total < 3600 else None
 
 
+def _setting_text(item: dict) -> str | None:
+    """The text of a pit-menu item's current setting. `currentSetting` is an index into its
+    settings; the value is read from that setting's text, never worked out from the index."""
+    settings, i = item.get("settings"), item.get("currentSetting")
+    if not isinstance(settings, list) or not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(settings):
+        return None
+    text = settings[i].get("text") if isinstance(settings[i], dict) else None
+    return text if isinstance(text, str) else None
+
+
+def _ratio(text: str | None) -> float | None:
+    """'0.96' -> 0.96."""
+    m = re.match(r"\s*(\d+(?:\.\d+)?)\s*$", text or "")
+    value = float(m.group(1)) if m else None
+    return value if value is not None and 0.0 < value <= 5.0 else None
+
+
+def parse_pit_menu(data) -> dict | None:
+    """/rest/garage/PitMenu/receivePitMenu -> what the pit menu is set to, for the fuel ratio.
+
+    A car with virtual energy (the GT3) has 'VIRTUAL ENERGY:' (settings '0% 0 laps' ..
+    '100% 33 laps') and 'FUEL RATIO:' (settings '0.01' .. '1.20') and no 'FUEL:' item: the
+    tank is filled to the energy target x the ratio. A car without virtual energy has a
+    'FUEL:' item instead. Any item may be missing; the menu is a list of items (the
+    RepairAndRefuel screen nests the same list under pitMenu.pitMenu, which is taken too).
+    """
+    items = data
+    for _ in range(2):
+        if isinstance(items, dict):
+            items = items.get("pitMenu")
+    if not isinstance(items, list):
+        return None
+    out = {"fuel_item": False, "fuel_ratio": None, "fuel_ratio_max": None, "energy_target_pct": None}
+    named = False
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        named = True
+        name = item["name"].strip().upper()
+        if name == "FUEL:":
+            out["fuel_item"] = True
+        elif name == "FUEL RATIO:":
+            out["fuel_ratio"] = _ratio(_setting_text(item))
+            settings = item.get("settings")
+            if isinstance(settings, list) and settings and isinstance(settings[-1], dict):
+                out["fuel_ratio_max"] = _ratio(settings[-1].get("text") if isinstance(settings[-1].get("text"), str)
+                                               else None)
+        elif name == "VIRTUAL ENERGY:":
+            m = re.match(r"\s*(\d{1,3})\s*%", _setting_text(item) or "")
+            if m and int(m.group(1)) <= 100:
+                out["energy_target_pct"] = int(m.group(1))
+    return out if named else None
+
+
+def parse_pit_drivers(data) -> dict | None:
+    """/rest/garage/PitMenu/receivePitMenu -> the team, from the 'DRIVER:' item: its settings are
+    the team's drivers (one for a solo car), and the one set is who drives after the stop. None
+    when the menu has no such item. Not yet seen in a team race: read, never changed."""
+    items = data
+    for _ in range(2):
+        if isinstance(items, dict):
+            items = items.get("pitMenu")
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip().upper() == "DRIVER:":
+            settings = item.get("settings")
+            names = [s["text"].strip() for s in settings if isinstance(s, dict) and isinstance(s.get("text"), str)
+                     and s["text"].strip()] if isinstance(settings, list) else []
+            if not names:
+                return None
+            chosen = _setting_text(item)
+            return {"drivers": names, "next": chosen.strip() if chosen and chosen.strip() else None}
+    return None
+
+
+def parse_menu_swap(data) -> dict | None:
+    """/rest/strategy/pitstop-estimate -> the driver swap time, when the pit menu has a swap set
+    (`driverSwap` is 0 with no swap: then there is nothing to learn and None is returned). From
+    the other parts of the estimate, whether the swap adds to the stop or runs alongside the fuel
+    and energy: True (alongside), False (on top) or None (cannot tell)."""
+    if not isinstance(data, dict):
+        return None
+    swap = data.get("driverSwap")
+    if isinstance(swap, bool) or not isinstance(swap, (int, float)) or not 0 < swap < 600:
+        return None
+    parts = [data.get(k) for k in ("total", "fuel", "ve", "tires")]
+    along = None
+    if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in parts):
+        total, fuel, ve, tires = (float(x) for x in parts)
+        side = max(fuel, ve)
+        alongside, on_top = abs(total - (max(side, swap) + tires)) <= 0.3, abs(total - (side + swap + tires)) <= 0.3
+        along = True if alongside and not on_top else False if on_top and not alongside else None
+    return {"driver_swap_s": float(swap), "swap_alongside": along}
+
+
 class _WebApi(threading.Thread):
     """Reads the game's web API in the background so a slow answer never holds up the screen.
 
@@ -431,6 +527,13 @@ class _WebApi(threading.Thread):
     """
     FETCHES = (   # key, path, parser, every n-th cycle, seconds a value is kept (None = for the session)
         ("menu_stop_s", "/rest/strategy/pitstop-estimate", parse_menu_stop, 1, 20.0),
+        # The driver swap time, from the same answer (one GET serves both): kept for the session,
+        # since the estimate only shows it while a swap is set in the menu.
+        ("menu_swap", "/rest/strategy/pitstop-estimate", parse_menu_swap, 1, None),
+        # What the pit menu is set to (the driver changes it): read every cycle, GET only.
+        # Kept a minute, so one slow answer does not switch the fuel-ratio plans off and on.
+        ("pit_menu", "/rest/garage/PitMenu/receivePitMenu", parse_pit_menu, 1, 60.0),
+        ("pit_drivers", "/rest/garage/PitMenu/receivePitMenu", parse_pit_drivers, 1, 60.0),   # the team
         ("numbers", "/rest/watch/standings", parse_standings, 6, None),
         # The two garage screens are asked for rarely: they are the game's own menu pages,
         # they are large, and what is wanted from them only changes at a pit stop.
@@ -467,14 +570,21 @@ class _WebApi(threading.Thread):
     def run(self) -> None:
         while not self._closed:
             cycle, self._cycle = self._cycle, self._cycle + 1
+            got: dict[str, object] = {}           # path -> its answer this cycle: one GET per path
             for key, path, parse, every, keep_s in self.FETCHES:
                 with self._lock:
                     have = key in self._data
                 if (cycle % every) if every else have:
                     continue
                 try:
-                    with urllib.request.urlopen(self.base + path, timeout=2.5) as resp:
-                        value = parse(json.loads(resp.read().decode("utf-8", "replace")))
+                    if path not in got:
+                        got[path] = None
+                        with urllib.request.urlopen(self.base + path, timeout=2.5) as resp:
+                            # (utf-8-sig: an answer that starts with a byte order mark still reads)
+                            got[path] = json.loads(resp.read().decode("utf-8-sig", "replace"))
+                    if got[path] is None:
+                        continue                  # (it failed a moment ago: not asked twice)
+                    value = parse(got[path])
                 except (OSError, ValueError):
                     continue                      # API not there, busy or changed: keep what we have
                 if self._closed:
@@ -630,6 +740,9 @@ class LmuSource:
         settling = is_race and (self._green_at is None or et - self._green_at < 15.0)
         api = self._api.values() if self._api else {}
         numbers = api.get("numbers") or {}
+        menu = api.get("pit_menu") or {}
+        crew = api.get("pit_drivers") or {}
+        swap = api.get("menu_swap") or {}
 
         cars: list[CarSnap] = []
         for v in vehicles:
@@ -690,6 +803,17 @@ class LmuSource:
             tyre_tread_pct=tele["tread"], tyre_compound=tele["compound"],
             extra={"new_tyres_left": api.get("new_tyres"), "pit_times": api.get("pit_times"),
                    "pit_menu_stop_s": api.get("menu_stop_s"),
+                   # The pit menu as set now (None until it has been read): the fuel ratio and the
+                   # energy target, and whether there is a fuel item at all (no: the tank is
+                   # filled to energy x ratio).
+                   "fuel_ratio_set": menu.get("fuel_ratio"), "fuel_ratio_max": menu.get("fuel_ratio_max"),
+                   "energy_target_set_pct": menu.get("energy_target_pct"),
+                   "pit_menu_fuel_item": menu.get("fuel_item"),
+                   # Team races: the drivers the pit menu lists (one for a solo car), who it is set
+                   # to hand over to, who is driving now, and the swap time from the menu's estimate.
+                   "team_drivers": crew.get("drivers"), "pit_menu_driver": crew.get("next"),
+                   "driver_name": _text(me.mDriverName) or None,
+                   "driver_swap_s": swap.get("driver_swap_s"), "swap_alongside": swap.get("swap_alongside"),
                    "no_racing": settling, "sector_ends": outline.sector_ends, "full_course_yellow": fcy,
                    # For the race-length forecast: a lap limit if the race has one, the clock on
                    # its own (time_left_s folds the two together), and whether the player's own
@@ -809,6 +933,11 @@ def _report() -> None:
             src._api.start()
         print(f"  web API: new tyres left {snap.extra['new_tyres_left']}  pit times {snap.extra['pit_times']}  "
               f"stop as set in the pit menu {snap.extra['pit_menu_stop_s']} s")
+        print(f"  pit menu: fuel item {snap.extra['pit_menu_fuel_item']}  fuel ratio {snap.extra['fuel_ratio_set']} "
+              f"(menu up to {snap.extra['fuel_ratio_max']})  energy target {snap.extra['energy_target_set_pct']}%")
+        print(f"  team: drivers {snap.extra['team_drivers']}  driving {snap.extra['driver_name']}  menu DRIVER "
+              f"{snap.extra['pit_menu_driver']}  swap {snap.extra['driver_swap_s']} s "
+              f"(alongside fuel: {snap.extra['swap_alongside']})")
         time.sleep(1.0)
 
 

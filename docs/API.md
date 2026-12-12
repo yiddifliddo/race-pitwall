@@ -224,14 +224,15 @@ named like `20261211-222807.jsonl`). Nothing outside the logs folder can be read
 
 ### POST /api/select
 
-Lock a plan, or unlock. Body: `{"id": "A"}` (or `"B"`, `"C"`), or `{"id": null}`
-to unlock.
+Lock a plan, or unlock. Body: `{"id": "A"}` (or `"B"`, `"C"`, or `"U"` for the
+undercut and `"D"` for the cover while `undercut.plans` offers them), or
+`{"id": null}` to unlock.
 
 | Request | Answer |
 |---|---|
 | `{"id": "A"}` | `200 {"ok": true, "locked": "A"}` |
 | `{"id": null}` | `200 {"ok": true, "locked": null}` |
-| `{"id": "Z"}`, or a body that is not a JSON object | `400 {"error": "id must be A, B, C or null"}` |
+| `{"id": "Z"}`, or a body that is not a JSON object | `400 {"error": "id must be A, B, C, U, D or null"}` |
 
 Things to know:
 
@@ -265,7 +266,13 @@ closed.
 
 From the run described at the top: lap 9 of a 40-minute simulated race, Plan A
 locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
-`hot_spots` to one of two.
+`hot_spots` to one of two. This example was taken before stops carried `rejoin`,
+`swap_to` and `swap_extra_s`, plans and the guide carried `drivers` and
+`drivers_note`, the guide carried `stops`, `pit_times` carried the driver swap
+keys, and the state carried `undercut` and `team`. Each of those is described in
+its section below ([plans](#plans), with an example of `rejoin`; [guide](#guide);
+[pit_times](#pit_times); [team](#team); [undercut](#undercut)). In a solo race
+`swap_to`, `swap_extra_s`, `drivers`, `drivers_note` and `team` are null.
 
 ```json
 {
@@ -313,7 +320,17 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
     "pit_in_laps": 5,
     "stops_needed": 1,
     "fuel_to_add_l": 0.53,
-    "advice": "Pit within 5 laps (energy limited)."
+    "advice": "Pit within 5 laps (energy limited).",
+    "ratio_mode": false,
+    "ratio_measured": null,
+    "ratio_recommended": null,
+    "ratio_set": null,
+    "energy_target_set_pct": null,
+    "ratio_status": null,
+    "ratio_laps_short": null,
+    "ratio_extra_l": null,
+    "ratio_capped": null,
+    "ratio_advice": null
   },
   "tyres": {
     "wheels": ["FL", "FR", "RL", "RR"],
@@ -372,7 +389,8 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
       "name": "Run long",
       "idea": "Stay out as long as the car allows, then full stints.",
       "stops": [
-        {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67}
+        {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67,
+       "fuel_ratio": null, "fuel_after_l": null}
       ],
       "stop_count": 1,
       "save_pct": 0.0,
@@ -390,8 +408,10 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
       "name": "Pit now",
       "idea": "Stop at the end of this lap.",
       "stops": [
-        {"lap": 9, "in_laps": 1.0, "add_l": 0.0, "energy_to_pct": 100, "new_tyres": false, "est_stop_s": 59},
-        {"lap": 22, "in_laps": 13.0, "add_l": 4.2, "energy_to_pct": 26, "new_tyres": false, "est_stop_s": 42}
+        {"lap": 9, "in_laps": 1.0, "add_l": 0.0, "energy_to_pct": 100, "new_tyres": false, "est_stop_s": 59,
+         "fuel_ratio": null, "fuel_after_l": null},
+        {"lap": 22, "in_laps": 13.0, "add_l": 4.2, "energy_to_pct": 26, "new_tyres": false, "est_stop_s": 42,
+         "fuel_ratio": null, "fuel_after_l": null}
       ],
       "stop_count": 2,
       "save_pct": 0.0,
@@ -410,7 +430,8 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
       "name": "Fresh tyres early",
       "idea": "Same stops as running long, but take new tyres at the next one for pace.",
       "stops": [
-        {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": true, "est_stop_s": 85}
+        {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": true, "est_stop_s": 85,
+         "fuel_ratio": null, "fuel_after_l": null}
       ],
       "stop_count": 1,
       "save_pct": 0.0,
@@ -432,7 +453,8 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
     "sub": "Pit at the end of lap 13.",
     "stop_lap": 13,
     "laps_until": 4,
-    "take": {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67},
+    "take": {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67,
+       "fuel_ratio": null, "fuel_after_l": null},
     "then": [],
     "stop_count": 1,
     "tyre_risk": false,
@@ -471,7 +493,8 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
     "phase": "run",
     "lap": 13,
     "laps_until": 4,
-    "take": {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67},
+    "take": {"lap": 13, "in_laps": 5.0, "add_l": 4.2, "energy_to_pct": 92, "new_tyres": false, "est_stop_s": 67,
+       "fuel_ratio": null, "fuel_after_l": null},
     "then": [],
     "stop_count": 1,
     "tyre_risk": false,
@@ -544,6 +567,8 @@ the last call of the race.) A car that retired with the race still running shows
 | `call` | object | The recommendation and a verdict per plan |
 | `claude_status` | string | Claude link status text |
 | `next_stop` | object | One answer: the next stop to drive to |
+| `undercut` | object or null | Tyre fade, when the class cars around are due in, the undercut (plan U) and the cover (plan D); null once the race is over |
+| `team` | object or null | Team races: who is driving, each driver's time, the swap rules; null with one driver |
 | `server_time` | number | Unix time (seconds) of this update, added by the app |
 | `voice` | object | Spoken-call switch and last line |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
@@ -604,6 +629,24 @@ or "Green".
 | `advice` | string | | One line of plain advice, e.g. "No stop needed. 9.1 laps in hand on fuel.", "Pit within 5 laps (energy limited).", "In the pits.", "Collecting data: need one clean lap." | |
 
 Numbers from the fuel sums are rounded to 2 decimals.
+
+The fuel ratio (only for a Le Mans Ultimate car with virtual energy whose pit
+menu has no fuel item, as the game's web API reports it; see
+[STRATEGY.md](STRATEGY.md#the-fuel-ratio)). For any other car `ratio_mode` is
+false and the rest are null:
+
+| Key | Type | Unit | Meaning | Null when / pages show |
+|---|---|---|---|---|
+| `ratio_mode` | bool | | The tank is filled to energy target x fuel ratio at a stop | Main page: the "Fuel ratio" line only when true |
+| `ratio_measured` | number | L per 1% | Litres per 1% of energy: the middle of the last five counted laps (the ratio of the two rates before the first) | No rates yet |
+| `ratio_recommended` | number | | The ratio the next stop asks for (its `fuel_ratio`); with no stop ahead, what a full stint would need | No rates yet. "needs 0.95" |
+| `ratio_set` | number | | The ratio set in the game's pit menu now | "set 0.90" |
+| `energy_target_set_pct` | int | % | The energy target set in the game's pit menu now | Not drawn |
+| `ratio_status` | string | | `"ok"`, `"low"` (below what the next stop asks for) or `"high"` (2 L or more carried beyond need) | Null with no stop ahead, or no rates |
+| `ratio_laps_short` | number | laps | At the set ratio, laps of energy left when the fuel runs out (negative: fuel lasts that much longer) | As `ratio_status` |
+| `ratio_extra_l` | number | L | At the set ratio, litres in the tank beyond what the recommended ratio gives (negative when low) | As `ratio_status` |
+| `ratio_capped` | bool | | The ratio needed is above the menu's top or a full tank: fuel runs out before energy | No rates yet |
+| `ratio_advice` | string | | The warning in words, e.g. "Fuel runs out 1.6 laps before energy. Set the fuel ratio to 0.95." | Null when all is well. Main page, in red when low |
 
 ### tyres
 
@@ -701,6 +744,8 @@ now"), or the race is over.
 | `end_tread_pct`, `min_tread_pct` | number or null | % | Tread at the finish, and the lowest any set reaches |
 | `for_tyres` | bool | | Stops are timed by the tyres as well as the fuel |
 | `wait_costs_s` | number or null | s | "Pit now" only: what waiting one more lap would cost. Null = the car cannot wait a lap. |
+| `drivers` | list or null | | Team races only (null with one driver): each driver's time on this plan, `{name, driving, driven_s, planned_s, target_s}` (below) |
+| `drivers_note` | string or null | | Team races: a rule this plan breaks, e.g. "Test Driver 3 is 12 min short of the minimum." or "A stint goes over the maximum: not enough stops to swap." The main page shows it in red under the plan. |
 
 Each stop:
 
@@ -712,6 +757,41 @@ Each stop:
 | `energy_to_pct` | int or null | % | Fill virtual energy to this; null for a car without energy |
 | `new_tyres` | bool or null | | Fit four new tyres; null with no wear rate |
 | `est_stop_s` | int | s | Estimated time lost at this stop, pit lane included |
+| `fuel_ratio` | number or null | | The fuel ratio to set for the stint after this stop (fuel-ratio cars only; see `player.ratio_mode`). The pit screen then shows "Energy to 85% · ratio 0.95" instead of litres. |
+| `fuel_after_l` | number or null | L | Fuel in the tank after the stop: energy target x ratio, capped at the tank (fuel-ratio cars only) |
+| `rejoin` | object or null | | Where the car comes out after this stop (below). Null with no lap time to go on yet. Worked out again on every update. |
+| `swap_to` | string or null | | Team races: the driver who gets in at this stop; null when it is not a driver swap (always null with one driver). The main page lists "Lap 44: swap to Test Driver 2"; the pit screen shows "DRIVER CHANGE"; the voice adds "Driver change." |
+| `swap_extra_s` | number or null | s | Team races: what the swap adds to this stop (0 when hidden under the refuelling; already in `est_stop_s`). Null when not a swap. |
+
+`rejoin` (see [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)): a car
+in the pit lane now is counted with its stop, a car due in before then (from its
+stints) is taken to stop at the end of that lap, and the others are taken to stay
+out, so it is an estimate and the pages mark it "est.".
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `place` | int | | Overall place on leaving the pit lane |
+| `class_place` | int | | Place in the player's class |
+| `ahead`, `behind` | object or null | | The cars one place up and one place down then (by race order, so a lapped car alongside on the road is behind): `{id, number, cls, gap_s}`. Null when there is none (leading, or last). |
+| `class_ahead`, `class_behind` | object or null | | The same within the player's class |
+| `gap_s` (in each of those) | number | s | The time the car behind needs to reach where the car ahead is: at the player's pace for `ahead`, at that car's pace for `behind` |
+
+Example, from `Simulator(race_minutes=40, seed=3)` on lap 9, Run long's stop at
+the end of lap 13 (about 67 s):
+
+```json
+"rejoin": {"place": 7, "class_place": 7,
+           "ahead": {"id": 3, "number": "42", "cls": "Hypercar", "gap_s": 68.0},
+           "behind": {"id": 7, "number": "40", "cls": "LMP2", "gap_s": 18.4},
+           "class_ahead": {"id": 3, "number": "42", "cls": "Hypercar", "gap_s": 68.0},
+           "class_behind": null}
+```
+
+Pages: each plan card shows where its first stop comes out, here "out P7 (P7 in
+class) est." (the simulated race has three classes; with one class, "out P7
+est."), and "Comes out 68.0 s behind #42 · 18.4 s ahead of #40". The pit screen
+shows "Out P7 (P7 in class)" in big type for `next_stop.take`, with a small
+"est.".
 
 ### guide
 
@@ -719,18 +799,20 @@ The locked plan, re-worked on every update; null when nothing is locked.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `key`, `name` | string | The locked plan (after its stop, "Pit now" and some tyre plans become "Run long") |
+| `key`, `name` | string | The locked plan (after its stop, "Pit now", an undercut, a cover and some tyre plans become "Run long") |
 | `phase` | string | `"run"` (counting down), `"box"` (pit this lap, or now), `"pit"` (in the pits), `"done"` (no more stops) |
 | `headline` | string | "Box in 4 laps", "Box next lap", "BOX THIS LAP", "BOX NOW", "In the pits", "No more stops" |
 | `sub` | string | One line under it, e.g. "Pit at the end of lap 13." |
 | `stop_lap`, `laps_until` | int or null | The next stop and laps until it |
-| `take` | object or null | What to take at that stop (a stop object, as in plans) |
+| `take` | object or null | What to take at that stop (a stop object, as in plans). In the pits (`phase` `"pit"`) it is the stop under way, and its `rejoin` is where the car comes out of it. |
 | `then` | list of int | Later stop laps |
+| `stops` | list | Every stop to the finish on the locked plan, as in plans, each with its `rejoin`; `take` is the first. Empty in the pits, at "BOX NOW" and when no stop is left. |
 | `stop_count` | int | Stops left on the plan |
 | `tyre_risk` | bool or null | As in plans |
 | `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12." |
 | `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. |
 | `save` | object or null | For a saving plan: `{fuel_target (L/lap), energy_target (%/lap or null), still_to_find_pct}` |
+| `drivers`, `drivers_note` | list or null, string or null | As in plans, for the locked plan; null with one driver |
 
 ### pit_times
 
@@ -744,6 +826,29 @@ The locked plan, re-worked on every update; null when nothing is locked.
 | `pit_lane_loss_s` | s | Time lost driving the pit lane (32 s) |
 | `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself. Neither Le Mans Ultimate nor iRacing does, so it is `"assumed"`. |
 | `menu_stop_s` | s | The game's estimate for the stop as its pit menu is set now; null without the web API |
+| `driver_swap_s` | s | Time for a driver swap (team races). 20 s assumed, or the game's own figure while its pit menu has a swap set |
+| `driver_swap_source` | | `"game"` or `"assumed"` |
+| `swap_with_fuel` | | true: the swap runs alongside the refuelling (only the part longer than the refuelling adds to the stop); false: on top |
+| `swap_with_fuel_source` | | `"game"` (read from Le Mans Ultimate's estimate) or `"assumed"` |
+
+### team
+
+Team races only (see [STRATEGY.md](STRATEGY.md#driver-swaps-team-races)); null
+with one driver or no team. The main page draws it as the Drivers panel.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `drivers` | list | One row per driver, in team order: `name`, `driving` (in the car now), `driven_s` (time in the car this race), `planned_s` (by the finish on the plan in `plan`; null with no plans; after the finish, what was driven), `target_s` (the fair share by `--share`; null with no plans) |
+| `current` | string or null | The driver in the car |
+| `current_from` | string or null | `"game"` (the game names them), `"plan"` (the plan's swap at the last stop) or `"assumed"` (the first driver, before any swap) |
+| `roster_from` | string | `"game"` (Le Mans Ultimate's pit menu) or `"options"` (`--drivers`) |
+| `stint_s` | int | The current driver's time in the car since getting in |
+| `max_stint_s`, `min_drive_s` | number or null | `--max-stint-min` and `--min-drive-min`, in seconds |
+| `share` | string | `"set"` (`--share` used) or `"equal"` |
+| `plan` | object or null | The plan the planned times are on: `{source ("locked" or "recommended"), id, name}` |
+| `note` | string or null | That plan's `drivers_note`, or "--share does not match the team: driving is shared equally." |
+| `menu_driver` | string or null | The driver set in Le Mans Ultimate's pit menu (DRIVER item); null without it |
+| `menu_advice` | string or null | Within 3 laps of the stop, when the pit menu does not match the plan: "Set DRIVER to Test Driver 2 in the pit menu." or "The pit menu has DRIVER set to Test Driver 2: no swap is planned at this stop." Shown on both screens. |
 
 ### call
 
@@ -781,13 +886,54 @@ the locked plan's if one is locked, else the recommended plan's.
 | `plan_name` | string or null | Plan name |
 | `phase` | string | `"none"`, `"run"`, `"box"`, `"pit"`, `"done"` |
 | `lap`, `laps_until` | int or null | Stop lap and laps until it. `phase` `"box"` with `laps_until` null means "Box now", with a plan locked or not. |
-| `take` | object or null | What to take (a stop object) |
+| `take` | object or null | What to take (a stop object, with its `rejoin`) |
 | `then` | list of int | Later stop laps |
 | `stop_count` | int or null | Stops on the plan |
 | `tyre_risk` | bool or null | As in plans |
 | `warning` | string or null | As in guide |
 | `save` | object or null | `{fuel_target, still_to_find_pct}` when the plan needs fuel saved |
 | `in_pit` | bool | The player is in the pits |
+
+### undercut
+
+See [STRATEGY.md](STRATEGY.md#tyre-fade-and-the-undercut). Null once the race is
+over. In the pits, with no next stop, or at "BOX NOW", only `fade` is filled
+(`attack` and `defence` null, the lists empty).
+
+| Key | Type | Meaning |
+|---|---|---|
+| `fade` | object | The player's tyre fade (below) |
+| `attack` | object or null | The undercut on the class car ahead (below) |
+| `defence` | object or null | The risk from the class car behind (below); null with no car behind or no fade yet |
+| `rivals` | list | `{side, id, number, in_pit, due_lap, due_from, stops, fade_s_per_lap, fade_se, fade_from}` for the class cars `"ahead"`, `"ahead2"` (the one ahead of that) and `"behind"`. `due_from`: `"its stints"`, `"your stints"` or null (not known). `fade_from`: `"laps"` (its own) or `"class"` (the class's middle one). |
+| `plans` | list | The offers to lock, as in `plans` but with `id` `"U"` (key `"undercut"`, name "Undercut #44") or `"D"` (key `"cover"`, name "Cover #12"), `fresh_tyres` (true for U; for D, true while a set of tyres is left), `idea` (the offer or risk text), and `vs_best_s` that can be below 0. Their stops carry `rejoin` as in plans. Never in the top-level `plans`, never recommended. |
+
+`fade`:
+
+| Key | Unit | Meaning |
+|---|---|---|
+| `s_per_lap`, `se` | s a lap per lap | Fade on this set and its standard error; null under 5 clean laps |
+| `laps`, `needed` | | Clean laps on this set that count, and how many are needed (5) |
+| `fuel_s_per_l`, `fuel_from` | s a lap per L | Lap time per litre on board; `"laps"` (measured) or `"assumed"` (0.02) |
+| `cold_tyre_s`, `cold_from` | s | The out-lap cost of cold new tyres; `"laps"` or `"assumed"` (1.5) |
+
+`attack`: `target` (`{id, number, side}` or null), `offered` (bool), `text` (the
+offer, or why there is none), `box_lap`, `laps_early`, `gain_s`, `gain_se_s` (the
+gain's uncertainty from the fade's; it is offered only if `gain_s` less this
+beats `gap_s` plus `gap_se_s` plus 1 s), `gap_s` (the gap to the target at its
+stop, moved on at each car's pace from its recent laps), `gap_se_s` (the gap's
+uncertainty from the spread of those laps; 0 when the gap was moved on by the
+fade lines because a car has fewer than 3 clean laps on its tyres),
+`due_lap`, `plan_id` (`"U"` when offered). The numbers are null when no early stop
+was tried.
+
+`defence`: `rival` (`{id, number}`), `risk` (bool), `text` ("Undercut risk: #12
+could get ahead by boxing lap 17. Cover it: box lap 17." or null), `box_lap` (its
+due lap), `gain_s` (what boxing then would gain it), `gap_s` (its gap to you at
+your stop), `plan_id` (`"D"` when the cover is offered).
+
+A locked U or D shows in `guide` with `key` `"undercut"` or `"cover"`; after its
+stop it becomes Run long.
 
 ### voice
 

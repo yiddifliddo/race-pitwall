@@ -68,11 +68,30 @@ def take_words(take: dict | None) -> str:
     bits = []
     if take.get("energy_to_pct") is not None:
         bits.append(f"Energy to {take['energy_to_pct']:.0f} percent.")
-    litres = _whole(take.get("add_l") or 0.0)
-    bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
+    if take.get("fuel_ratio") is not None:
+        # No fuel item in this car's pit menu: the ratio sets the fuel. Windows speech reads
+        # "0.95" as "zero point nine five".
+        bits.append(f"Fuel ratio {ratio_words(take['fuel_ratio'])}.")
+    else:
+        litres = _whole(take.get("add_l") or 0.0)
+        bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
     if take.get("new_tyres") is not None:
         bits.append("New tyres." if take["new_tyres"] else "Keep these tyres.")
     return " ".join(bits)
+
+
+def rejoin_words(take: dict | None, multi_class: bool) -> str:
+    """Where the car comes out after the stop, as said after what to take: "Rejoin P14." with
+    one class in the race, "Rejoin P5 in class." with more. Empty when it is not known."""
+    r = (take or {}).get("rejoin")
+    if not r:
+        return ""
+    return f"Rejoin P{r['class_place']} in class." if multi_class else f"Rejoin P{r['place']}."
+
+
+def ratio_words(ratio: float) -> str:
+    """A fuel ratio as said and as shown: two decimals, as the pit menu has it ("0.95")."""
+    return f"{ratio:.2f}"
 
 
 def _whole(x: float) -> int:
@@ -121,9 +140,18 @@ class PitCalls:
             elif until == 1:
                 wanted[("next",)] = "Box next lap."
             elif until <= 0:
-                wanted[("box", lap)] = "Box this lap. " + take_words(take)
+                # With where the car comes out: said once, here, and not again with "Box, box".
+                multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
+                # A driver swap at this stop (team races): said straight after "Box this lap."
+                swap = "Driver change." if (take or {}).get("swap_to") else ""
+                wanted[("box", lap)] = " ".join(w for w in ("Box this lap.", swap, take_words(take),
+                                                            rejoin_words(take, multi)) if w)
                 if frac >= self.REMIND_FRAC:
                     wanted[("remind", lap)] = "Box, box. Box this lap."
+            # The pit menu's fuel ratio is too low for the coming stint: said once a stint, from
+            # three laps out, while there is still time to change it.
+            if until <= 3 and player.get("ratio_status") == "low" and player.get("ratio_recommended") is not None:
+                wanted[("ratio",)] = f"Fuel ratio too low. Set {ratio_words(player['ratio_recommended'])}."
         tyres = state.get("tyres") or {}
         left = tyres.get("laps_left")
         failed = tyres.get("failed") or []

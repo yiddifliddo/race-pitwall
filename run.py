@@ -8,6 +8,8 @@
     python run.py --source iracing   live iRacing (start it before or after the game)
     python run.py --source auto      whichever of the two is running
     python run.py --voice on         speak the pit calls in the simulator too
+    python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
+                                     a simulated 6-hour team race with driver swaps
 
 The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
 track maps in the folder it is in. RaceEngineer.exe --source sim runs the demo race.
@@ -51,16 +53,42 @@ def main() -> None:
                          "(no tyre count or pit timing)")
     ap.add_argument("--voice", choices=["on", "off"], default=None,
                     help="speak pit calls through this PC's speakers (default: on with a live game, off in the simulator)")
+    team = ap.add_argument_group(
+        "team races", "Driver swaps on the pit stops. The games do not give the race's driver rules, so set them "
+        "here. Le Mans Ultimate names the team from its pit menu; otherwise use --drivers. With one driver "
+        "these change nothing.")
+    team.add_argument("--drivers", default="", metavar='"A,B,C"',
+                      help="the team's drivers, the one starting first; in the simulator the player's car "
+                           "becomes a team car with these drivers")
+    team.add_argument("--max-stint-min", type=float, default=None, metavar="MIN",
+                      help="longest one driver may stay in the car, in minutes")
+    team.add_argument("--min-drive-min", type=float, default=None, metavar="MIN",
+                      help="least each driver must drive in the race, in minutes")
+    team.add_argument("--share", default=None, metavar='"2,1,1"',
+                      help="how to share the driving, in --drivers order (default: equally)")
     ap.add_argument("--version", action="version", version=f"Race engineer {__version__}")
     args = ap.parse_args()
     voice = args.voice == "on" if args.voice else args.source != "sim"
+    from race_engineer.team import Rules, parse_names, parse_share
+    try:
+        share = parse_share(args.share)
+    except ValueError as exc:
+        ap.error(str(exc))
+    for opt, value in (("--max-stint-min", args.max_stint_min), ("--min-drive-min", args.min_drive_min)):
+        if value is not None and value <= 0:
+            ap.error(f"{opt} must be more than 0")
+    drivers = parse_names(args.drivers)
+    rules = Rules(drivers=drivers, share=share,
+                  max_stint_s=None if args.max_stint_min is None else args.max_stint_min * 60.0,
+                  min_drive_s=None if args.min_drive_min is None else args.min_drive_min * 60.0)
 
     # Each game's reader is imported in its own branch, so one game's code is never loaded for another.
     if args.source == "sim":
         from race_engineer.simulator import Simulator
 
         def make_source():
-            return Simulator(race_minutes=args.race_minutes, speed=args.speed)
+            return Simulator(race_minutes=args.race_minutes, speed=args.speed,
+                             team=drivers if len(drivers) >= 2 else None)
     elif args.source == "lmu":
         from race_engineer.lmu_source import LmuSource
 
@@ -79,7 +107,7 @@ def main() -> None:
 
     print(f"Race engineer {__version__} ({SOURCES[args.source]})")
     app = App(make_source, log_dir=args.logs, tyre_sets=args.tyre_sets or None,
-              use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice)
+              use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules)
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 
 

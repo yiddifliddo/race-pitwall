@@ -3,7 +3,7 @@
 This page covers everything specific to iRacing: how the sim's data is read,
 how each value the app needs is worked out, the quirks and how they are handled,
 and what still has to be checked in the real sim. For setting up and using the
-app, see the [README](../README.md). For the same page about the other game, see
+app, see the [user manual](USER-MANUAL.md) and the [README](../README.md). For the same page about the other game, see
 [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md).
 
 **Nothing on this page has been seen in the real sim yet.** iRacing was not
@@ -52,8 +52,8 @@ double-click it, so it finds iRacing on its own.
 Start the app before or after the sim. Until there is data, the screen says
 what it is waiting for (see [Waiting messages](#waiting-messages)). The first
 line of the start-up window names the source, for example
-`Race engineer 0.2.0 (live iRacing)`, or with `auto`
-`Race engineer 0.2.0 (live Le Mans Ultimate or iRacing, whichever is running)`.
+`Race engineer 0.3.0 (live iRacing)`, or with `auto`
+`Race engineer 0.3.0 (live Le Mans Ultimate or iRacing, whichever is running)`.
 
 iRacing needs no setting switched on: the SDK documents its shared memory as
 published whenever the sim is running. (Not yet seen here.)
@@ -367,6 +367,7 @@ Le Mans Ultimate: see
 | Other cars' sector times | Only your own are shown. |
 | Other cars' speed | Worked out from their lap distance. |
 | Other cars' positions on the map | Placed on your recorded lap by their lap fraction. |
+| The team's drivers | The telemetry does not list them, so for driver swaps start the app with `--drivers "Test Driver,Test Driver 2"` (and the race's `--max-stint-min`, `--min-drive-min`). Who is driving is the player car's `UserName`, sent as `driver_name` with `team_racing`; it is taken to be the driver in the car now (not checked). A driver swap time is not given: the app's 20 s is used. See [STRATEGY.md](STRATEGY.md#driver-swaps-team-races). |
 
 Rain, temperatures and damage are not read.
 
@@ -453,7 +454,9 @@ python -m race_engineer.iracing_source
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
 - [ ] A team race: whose name is shown, and what fuel reads while a team-mate
-      drives.
+      drives. Whether `UserName` changes to the driver in the car at a swap
+      (the driver table on the main screen says "from the game"), and whether
+      the session id stays the same through a swap.
 - [ ] The sim runs cleanly with the app attached, and polls stay fast with a full
       grid and a large session text.
 

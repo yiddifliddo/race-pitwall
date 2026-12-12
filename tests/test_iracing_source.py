@@ -539,6 +539,15 @@ class IracingSourceTests(unittest.TestCase):
         self.assertEqual(self.car(s, 7).driver, "Team #7: Fast & Co")
         self.assertAlmostEqual(s.fuel_capacity_l, 54.0)
 
+    def test_team_race_says_who_is_driving_the_team_car(self):
+        # The car carries the team's name, so the driver in it now (for driver swaps) comes apart.
+        self.info(team=1)
+        s = self.poll(500.0)
+        self.assertEqual((s.extra["driver_name"], s.extra["team_racing"]), ("Test Driver", True))
+        self.info(team=0)
+        s = self.poll(501.0)
+        self.assertEqual((s.extra["driver_name"], s.extra["team_racing"]), ("Test Driver", False))
+
     def test_waits_for_the_player_car(self):
         self.game.set_car(7, laps=-1, pct=-1.0, surface=-1)
         with self.assertRaises(SourceNotReady) as cm:

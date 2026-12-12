@@ -16,13 +16,17 @@ The rules live in these files, all under `race_engineer/`:
 | `lapprofile.py` | how lap time is spread round the lap |
 | `racelength.py` | how many laps your race will run |
 | `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate |
+| `rejoin.py` | where you come out after a stop |
+| `undercut.py` | tyre fade, when rivals are due in, the undercut and the cover |
+| `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
 | `strategist.py` | which plan is recommended, and the optional Claude link |
 | `pitcalls.py` | the next stop, and when to say it out loud |
 | `incidents.py` | stopped cars on the map |
 
 Numbers in this page are the defaults in the code today. For how the app reads
-the game, see [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md). For setup and the
-history of the live tests, see the [README](../README.md).
+the game, see [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md). For the same
+rules in short, for drivers, see the [user manual](USER-MANUAL.md#how-the-plans-work).
+For setup and the history of the live tests, see the [README](../README.md).
 
 ## Do I need Claude for the pit strategy?
 
@@ -363,6 +367,78 @@ taking energy from about 1% to 50% costs
 32 + max(8 + 46.2 / 2.2, 49 / 2.5) = 32 + max(29.0, 19.6) = 61 s, with no tyre
 change.
 
+## The fuel ratio
+
+Le Mans Ultimate cars with virtual energy, like the GT3, have no fuel item in
+the pit menu. You set an energy target and a **fuel ratio**, and the game fills
+the tank to energy target × ratio litres, never more than the tank holds (and
+it never drains fuel). The app reads both settings from the game's web API (see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#the-fuel-ratio)). Everything below is
+only for such a car: a car with a fuel item, iRacing, and the simulator unless
+asked, are planned in litres as before.
+
+**Measured ratio.** On each lap that sets the fuel and energy rates (the same
+laps, see [Which laps count](#which-laps-count-as-samples)), the app divides the
+litres used by the energy used. "Measured" is the middle of the last five.
+
+**The ratio a stint needs.** The highest of those five laps (the thirstiest lap:
+this is how your driving style comes in), rounded up to the menu's 0.01 steps,
+and raised if need be so that the fuel lasts at least 0.15 of a lap longer than
+the energy over the stint. It is never above the top of the menu (1.20), nor
+above the ratio at which the tank is already full; if it has to be capped there,
+the screen says the fuel runs out before the energy.
+
+Example, Watkins Glen: 2.844 L and 3.018% a lap is 0.942 L per 1%. For a stint
+on 100% energy, 0.942 + 0.15 × 2.844 / 100 = 0.947, so the app asks for 0.95:
+95 L, 33.4 laps of fuel against 33.1 laps of energy.
+
+**In the plans.** Each stop gives the energy target and the ratio for its stint,
+and the litres that follow: energy × ratio, capped at the tank, less what is in
+it. Those litres time the fuel side of the stop as usual, and the time stopped is
+the longer of refuelling and energy, as the game's own estimate has it (5.68 s
+fuel and 6.15 s energy in that race: 6.15 s). The last stint only needs energy to
+the flag (with the usual margins), and gets its own, slightly higher, ratio: the
+0.15 lap of fuel in hand is a bigger share of a smaller fill. Whether the car
+reaches the next stop is checked on whichever runs out first with that ratio.
+When the ratio is capped at the top of the menu and that is too low for the
+stint's fuel, the energy target is raised instead (energy × ratio is the fill),
+up to 100%. Before, such a plan stopped every few laps for a splash.
+
+When the ratio is capped, the main screen says which cap it hit: "Fuel ratio
+1.10 fills the tank: fuel runs out before energy." or "Even the top fuel ratio,
+1.20, is too low: fuel runs out before energy."
+
+**In formulas** (`plans.stint_ratio()`, `build_plans()`, `Engineer._fuel_ratio()`;
+F = litres a lap, E = energy % a lap, T = energy target in whole %, C = tank):
+
+```text
+measured  = median of (litres used / energy % used) on the last 5 counted laps
+need      = max(thirstiest of those laps, F / E + 0.15 x F / T), rounded up to 0.01
+top       = min(top of the menu (1.20 until read), C / T rounded up to 0.01)
+ratio     = need, or top (capped) if need is above it
+fill      = min(C, T x ratio)         fuel after the stop (never less than what is in it)
+add       = max(0, fill - fuel in the tank)
+capped, T below 100 and T x ratio below want = min(C, (stint laps + 0.15) x F):
+            T = min(100, want / ratio rounded up), and the ratio is worked out again
+low       = set ratio + 0.005 < ratio for the next stop
+laps short= T / E - min(C, T x set ratio) / F     (energy laps left when the fuel runs out)
+extra     = min(C, T x set ratio) - min(C, T x ratio); "high" from 2 L
+```
+
+Assumptions: the energy target is set in whole percent; the menu goes in 0.01
+steps; the game fills to energy target x ratio and never drains (read from the
+menu and the race start, not yet seen at a stop); the fuel in the tank at the
+stop is not counted in the low/high check, only in the plans.
+
+**On screen.** The fuel panel on the main screen shows "Fuel ratio: set 0.90 ·
+needs 0.95". When the menu is set too low for the next stop it says so in red,
+for example "Fuel runs out 1.6 laps before energy. Set the fuel ratio to 0.95."
+When it is set well above what is needed (2 L or more), it says how much extra
+fuel is carried. With no stop ahead, "needs" is what a full stint would need and
+nothing is checked. The pit screen shows the stop as "Energy to 85% · ratio 0.95"
+instead of litres, and "Fuel ratio too low: set 0.95" in its warning row (with
+any other warning, all are shown, joined by " · ").
+
 ## The plans
 
 The app works out up to three plans, labelled A, B and C in the order below.
@@ -456,6 +532,419 @@ left out anyway, because waiting a lap costs nothing. (Figures from running
 `build_plans` with those inputs, and tyres at 90% wearing 0.55% a lap with three
 sets left.)
 
+## Where you come out after a stop
+
+Every stop of every plan, and of a locked plan, says where you come out: your
+place, your class place, and the cars just ahead and just behind with the gaps.
+It is worked out again on every update, ten times a second.
+
+**How.**
+
+1. Your time to the stop: from where you are now to the line at the end of the
+   stop lap, at your reference lap time, plus the time lost at any earlier stops
+   on that plan. On a saving plan each lap is 0.09 s slower per 1% saved.
+2. The stop itself: its estimate, the "about 71 s" on the plan card (pit lane
+   loss plus the time standing for what it takes).
+3. Out of the pit lane, you are where you would have been at that line without
+   the stop. Every other car is moved on by the same time at its own pace: the
+   middle of its last five ordinary laps. A car with none yet goes at its class's
+   pace (the middle of the others in its class, else the class's best lap, else
+   your reference lap). Positions are in laps of time, through the lap profile,
+   as the gaps are.
+4. Your place is one more than the number of cars further on than you. The class
+   place counts your class only.
+5. The gaps follow the app's gap rule (the time the car behind needs to reach
+   where the car ahead is): to the car ahead at your pace, to the car behind at
+   its pace.
+
+In formulas (`rejoin.py`, `Engineer._add_rejoins()`; positions x in laps of time,
+your stop at the end of lap N):
+
+```text
+t        = (N - x you now) x your pace + time lost at earlier stops on the plan + est_stop_s
+your pace= reference lap + 0.09 s x saving %
+car at t = x now + t / its pace
+           in the pit lane now: x where it went in + (t - time until it is out) / its pace
+           due to stop first:   less min(its stop time, t - time it reaches that line) / its pace
+           parked:              x now
+place    = 1 + number of cars with x at t > N        (class place: your class only)
+gap ahead  = (x ahead - N) x your pace
+gap behind = (N - x behind) x its pace
+```
+
+Assumptions: a car in the pit lane, or due in, loses the pit lane loss (32 s)
+plus 30 s standing (`RIVAL_SERVICE_S`); a car standing below 5 km/h is in its box
+(`STANDING_KPH`); a car in the pits 120 s past its expected stop is parked
+(`PARKED_S`); every car keeps its recent pace.
+
+**Other cars' stops.** The screens mark the place "est.": other cars' stops are
+guessed.
+
+- A car on track that is due in before then (see
+  [When a rival is due in](#when-a-rival-is-due-in): its own stints, or yours for
+  a car in your class that has not stopped yet) is taken to stop at the end of
+  that lap and lose the pit lane loss plus 30 s. A car already past the lap it
+  was due is taken to stay out (it has more in hand than its stints said).
+- Other cars are taken to stay out.
+- A car in the pit lane now: its stop is taken to cost the pit lane loss plus
+  30 s standing, counted from when the app saw it go in (longer, if it stood in
+  its box longer than that, also once it is driving out), and it carries on from
+  where it went in, that much later. So a car that dives in just ahead of you and
+  stands longer than you do is counted behind you. A car in the pits two minutes
+  longer than a stop is taken as parked (in the garage) and does not move.
+
+**Ahead and behind** are the next places up and down, not the nearest cars on
+the road. A lapped car you come out next to is behind you in the race. The leader,
+coming up to lap you just behind on the road, is ahead.
+
+**While you are in the pits** with a plan locked, the stop under way is counted
+the same way: the plan's estimate for it, from when you went in, or longer if you
+are still standing in the box.
+
+**On screen and said.**
+
+- Main screen, each plan card: "out P14 (P5 in class) est." for its next stop,
+  and "Comes out 2.1 s behind #7 · 1.4 s ahead of #33". With one class in the
+  race only the overall place is shown: "out P14 est.". The locked-plan banner
+  shows it too.
+- Pit screen: "Out P14 (P5 in class)" in big type under what to take, for the
+  stop being counted down to (locked or recommended), and for the stop under way
+  when a plan is locked.
+- Voice: "Box this lap." ends with "Rejoin P14." ("Rejoin P5 in class." with more
+  than one class). It is not said again with "Box, box."
+- Unknown (no lap time to go on yet): nothing is shown or said.
+
+**Example** (worked by hand in `tests/test_rejoin.py`). You are P2, half-way
+round lap 11 (10.5 laps done), on 100 s laps, and stop at the end of lap 12 for
+60 s. You reach that line in 150 s and are out 60 s later: 210 s from now, at
+12.0 laps. In 210 s:
+
+| Car | Now | Pace | Then | |
+|---|---|---|---|---|
+| 2 | 11.0 | 100 s | 13.10 | ahead |
+| 3 | 10.2 | 100 s | 12.30 | ahead |
+| 4 | 10.0 | 95 s | 12.21 | ahead, 0.21 lap at your 100 s: 21.1 s |
+| 5 | 9.9 | 105 s | 11.90 | behind, 0.10 lap at its 105 s: 10.5 s |
+| 6 | 9.5 | 100 s | 11.60 | behind |
+
+You come out P4, 21.1 s behind car 4 and 10.5 s ahead of car 5.
+
+**Checked in the simulator.** In simulated races where every stop takes exactly
+what the app's sums say (`Simulator(exact_pits=True)`), with "Pit now" locked on
+lap 5, the place predicted when the stop was first called was the place the car
+came out in for all 12 seeds tried, and so was the last prediction from inside
+the pits. With the car predicted just ahead sent into the pits on the same lap
+(four seeds), the prediction made before it went in was one place out (it was
+taken to stay out); from inside the pits, with its stop counted, it was right
+every time. With Run long locked on lap 3 of an hour's race (every car on the
+same fuel, so the cars around you all stop within a lap of you), the place said
+a lap before the stop was the place the car came out in for 13 of 20 seeds, and
+never more than 2 places out (before rivals' due stops were counted: 5 of 20,
+up to 5 places out, nearly always "P7"). With the simulator's usual random stop
+times it was 1.3 places out on average (was 3.5).
+
+**Limits.**
+
+- Other cars' stops are guessed from their stints; a car that stops for another
+  reason, or stops early, is not foreseen until it is in the pit lane. Far from
+  the stop the place is a rough guide; it firms up as the stop comes closer.
+- The pit lane loss is the assumed 32 s (see
+  [The pit stop time estimate](#the-pit-stop-time-estimate)). If it is wrong,
+  every rejoin is out by the same time.
+- A car in the pits, or due in, is taken to stand 30 s; its real stop may be
+  shorter or longer.
+- Traffic, a car stopped on track, pace changing with fuel load or tyres, and a
+  full-course yellow (the stop's yellow discount is used, but the others are
+  moved at green-flag pace) are not counted.
+- It is shown and said only. The recommended plan is still chosen on time cost
+  alone.
+- Not yet seen in the live game.
+
+## Tyre fade and the undercut
+
+An undercut is boxing a few laps before the car ahead. You get new tyres first, so
+your laps are quicker while they run on worn tyres, and you can come out ahead
+after their stop. The app works out whether that would work, and offers it as a
+plan you can lock. It is **never the recommended plan**, so with nothing locked it
+does not change the countdown or the voice.
+
+### Tyre fade
+
+Tyre fade is how much slower your laps get for each lap on the same tyres.
+
+- **Which laps.** The clean laps on the set you are on now (the same laps the fuel
+  rate uses; see [Which laps count as samples](#which-laps-count-as-samples)).
+  Laps more than 4% slower than the middle lap are left out, so a lap stuck in
+  traffic does not count. At least **5 laps** are needed. Until then the main
+  screen says "Need 5 clean laps on this set (N so far)."
+- **Fuel taken out.** Laps also get quicker as fuel burns off. Each lap's time has
+  0.02 s for each litre on board taken off before the line is fitted. The 0.02 s
+  is measured instead when the laps can show it: a stop that adds fuel but keeps
+  the tyres breaks the link between fuel and tyre age (`fuel_effect()`). It is
+  used only if it comes out between 0.005 and 0.08 s a litre.
+- **The line.** A Theil-Sen line (the middle of the slopes between every pair of
+  laps), so one odd lap cannot tilt it. The "±" figure is its standard error:
+  about two-thirds of the time the true fade is within it.
+- **Cold tyres.** The first lap on a new set is slower. When the pit lane ends in
+  sector 1, sectors 2 and 3 of the out-lap are compared with the same two sectors
+  on the next clean laps of the set, and scaled up to the part of the lap after
+  the pit exit. Until a stop has shown it, **1.5 s** is assumed. The screen says
+  which: "measured" or "assumed".
+- **Rivals.** The same line from each class car's own lap times on its tyres.
+  The app cannot see their fuel, so it takes them to burn what you burn. With
+  fewer than 5 clean laps it uses the middle fade of the class ("(class)" on the
+  screen).
+
+### When a rival is due in
+
+From the car's own stints (laps between its stops): its last stop plus its
+longest usual stint (the higher middle value). Before it has stopped, your own
+stint length is used (your stints, or Run long's first stop). Otherwise it is not
+known. A first stint is counted only if the app saw the car from the start of the
+race. A car is taken to change tyres at every stop.
+
+### The undercut on the car ahead
+
+The targets are the class car directly ahead, then the one ahead of that. The app
+tries boxing 1, 2 or 3 laps before the car is due:
+
+- **Gain** = laps early × (fade × your tyre age at the stop − 0.02 s × litres
+  added), less the cold out-lap, less any extra time cost of the earlier stop over
+  the race (from the plan arithmetic).
+- **Gap at their stop**: today's gap, moved on lap by lap at each car's pace now
+  (the middle of its last five clean laps, each moved to today's tyre age and fuel
+  load), both getting slower by the class fade and quicker by the fuel burnt. A
+  car that is quicker than you pulls away; a car that is slower is caught. If
+  you would catch it before its stop anyway, the screen says "No undercut needed:
+  on pace you catch #44 before their stop on lap 18." The spread of those laps
+  gives the gap a "±" too. Before each car has 3 clean laps on its tyres, the
+  gap is moved on by each car's own fade line instead.
+- It is **offered when the gain beats the gap by more than 1 s**, even with the
+  fade at the low end of its "±" and the gap at the high end of its "±" (with 5
+  laps either can be well off). Once
+  shown, it stays until it is 0.5 s short of that, so it does not flicker. And the earlier
+  stop still reaches the finish with the stops after it (the plans are worked out
+  again with the stop forced to that lap, on new tyres). If that needs an extra
+  stop, it is not offered.
+
+In formulas (`undercut.py`, `Engineer._undercut()`; k = laps early, c = fuel effect
+in s a lap per litre, n = laps from now to their stop):
+
+```text
+fade, se   = Theil-Sen slope of (lap time - c x fuel on board) against tyre age, and its standard error
+due lap    = their last stop + higher middle of their stint lengths (else your stint), at least this lap
+gain       = k x (fade x your tyre age at the stop - c x litres added) - cold out-lap - extra plan cost
+pace now   = middle of the car's last 5 clean laps, each moved to today's tyre age and fuel;
+             its error = 1.25 x their spread / square root of the number of laps
+gap at stop= gap now + (rest of this lap) x d + sum over the n laps of (d + t x lap number)
+             d = your pace now - theirs, t = the difference in how much each slows a lap
+             (0 when both move on at the class fade less c x burn, as they do with 3 clean laps each)
+gap error  = square root of (your error squared + theirs squared) x laps to their stop
+offered    = gain - k x age x se > gap at stop + gap error + 1.0 s   (0.5 s less once on screen)
+risk (D)   = their gain at their due lap + 1.0 s > their gap to you at your stop
+```
+
+Assumptions: 0.02 s a litre until measured, 1.5 s for the cold out-lap until
+measured, every car changes tyres at every stop, rivals burn what you burn, and
+fade is a straight line over the stint.
+
+It shows as a card and a lock button, plan **U**:
+
+"Undercut #44: box lap 16, 2 laps before they're due. Gain about 1.8 s. Out P6,
+ahead of #44 after their stop."
+
+"Out P6" is where you come out on the lap you box (see
+[Where you come out after a stop](#where-you-come-out-after-a-stop)). Otherwise
+the main screen gives the reason, for example:
+
+| Reason | When |
+|---|---|
+| "No undercut: nobody ahead in your class." | you lead the class |
+| "No undercut: tyre wear not measured yet." | the next stop does not know yet whether it changes tyres |
+| "No undercut: tyres not changed." | the next stop keeps the tyres |
+| "Need 5 clean laps on this set (3 so far)." | not enough laps for the fade |
+| "No undercut: #44 will be 6.2 s ahead at their stop on lap 18. Boxing 2 laps early gains about 3.1 s, give or take 0.8 s." | the gain is too small |
+| "No undercut needed: you stop at lap 12, 6 laps before #44 is due." | you already stop well before them |
+| "No undercut needed: on pace you catch #44 before their stop on lap 18." | you are quicker and would catch them anyway |
+| "No undercut: no stop planned." | the plan being followed has no stop |
+| "No undercut: no earlier stop on new tyres reaches the finish." | the plan arithmetic cannot make it work |
+| "No undercut: boxing early needs an extra stop." | it would add a stop |
+
+and "#44 is in the pits", "is a lap or more ahead", "the gap to #44 is not known
+yet", "#44's next stop is not known yet", "#44 is due to stop now".
+
+### The risk from the car behind
+
+The same sums the other way round. If the class car behind is due in before your
+planned stop, and boxing then would gain it more than the gap at your stop less
+1 s, the main screen and the pit screen show:
+
+"Undercut risk: #12 could get ahead by boxing lap 17. Cover it: box lap 17."
+
+The cover is plan **D**: box on the same lap as them. Lock it to follow it.
+
+### Locking U or D
+
+Lock U or D like any plan (the card on the main screen, or its button on the pit
+screen). The countdown and the voice are then the normal box countdown for that
+lap; nothing else is said. After the stop the plan becomes Run long, as Pit now
+does. The offer can change or go away from one update to the next. A locked one
+stays locked.
+
+**Example** (`tests/test_undercut.py`, simulator seed 1, tyres fading 0.4 s a lap,
+every stop taking exactly what the sums say). Car #93 is just ahead, 0.15 s a
+lap quicker. From lap 7 the app offers "Undercut #93: box lap 11, 2 laps before
+they're due. Gain about 20.0 s." (#93 2.3 s ahead at its stop, give or take
+4.5 s; the gain give or take 6.2 s, with only 5 laps on the set). By lap 11 the
+gain is about 11.5 s, give or take 1.7 s, against a gap of 7.1 s.
+Locked, the player boxes at the end of lap 11 and is ahead of #93
+when #93 comes out of its stop at the end of lap 13. Not locked, the player is
+still behind #93 after both stops.
+
+### Limits
+
+- Simulated only. Not yet seen in the live game.
+- Rivals' fuel is not visible: they are taken to burn what you burn, and their
+  stop is taken to cost what yours would.
+- A rival that does not change tyres, or that stops for a reason other than fuel
+  (damage, a penalty), throws its next-stop estimate.
+- If the app starts mid-stint, your tyre age is counted from when it started, so
+  the gain comes out low (the safe way round).
+
+## Driver swaps (team races)
+
+In an endurance race with a team, some stops are also driver swaps. The app
+plans them on every plan (`team.py`, used by `plans.py`).
+
+**The team.** Le Mans Ultimate's pit menu has a DRIVER item listing the team's
+drivers. If it lists two or more, that is the team. Otherwise the team is
+`--drivers "Test Driver,Test Driver 2,Test Driver 3"`. With one driver, or no
+team named, nothing on this page changes anything: the plans, screens and calls
+are exactly as for a solo race.
+
+**The rules.** Neither game says what a race's driver rules are, so they are
+options:
+
+| Option | Meaning |
+|---|---|
+| `--max-stint-min 120` | no driver stays in the car longer than this without getting out |
+| `--min-drive-min 90` | each driver must drive at least this much of the race |
+| `--share 2,1,1` | how the driving is shared, in `--drivers` order (equal if not given) |
+
+**Who is driving.** The game's name for the driver in the car is matched to the
+team (ignoring capitals). If the game's name is not one of the team's (iRacing
+gives the account holder's name, the simulator without a team says "You"), the
+app takes the plan's swap as made when the car leaves the pits, and before any
+swap it takes the first driver as in the car. The driver table says which:
+"from the game", "from the plan" or "assumed". Driving time is counted while the
+race is on (from the green flag to the flag), and a gap of more than 10 s in the
+data is not counted.
+
+**Which stops are swaps.** For each plan, the swaps are chosen so that, in this
+order:
+
+1. no stint is longer than the maximum (a stint counts the stop before it, and
+   the first counts the time the driver has already been in the car);
+2. every driver gets the minimum;
+3. the driving is shared as asked, as nearly as the stops allow;
+4. a swap costs as little as possible: where the swap time is hidden under the
+   refuelling, at a full fill (so the new driver gets a whole stint) and at a
+   tyre change when the plan changes tyres;
+5. there are as few swaps as possible.
+
+In numbers (`team.py`), against one second of driving share: a stint over the
+maximum costs 10,000,000, a second short of the minimum 1,000, a second added to
+a stop 20, a swap at a splash 120, a swap that keeps the tyres on a plan that
+changes them 60, and any swap 200. So the preferences choose which stops are
+swaps; they never add one.
+
+If the plan's fuel stints alone would break the maximum, the stop comes earlier:
+no stint is planned longer than the maximum. Extra stops are added only for the
+maximum, never for a minimum.
+
+Each stop as late as the car allows can leave a short last stint, and the
+driver who gets it too little time. So when a driver would be short of the
+minimum (with 3 laps to spare), or more than 2 laps short of their share, the
+same number of stops is tried spaced evenly (from now, or from after the first
+stop), and used if that is better. Example (`tests/test_team.py`): an hour's
+race, two drivers, at most 20 minutes in the car: 37 and 25 minutes as late as
+possible, 32 and 31 spaced evenly, with the same three stops.
+
+A minimum that still cannot be met is said under the plan, for example "Test
+Driver 3 is 12 min short of the minimum." or, under a minute short, "Test
+Driver 3 is under a minute short of the minimum."
+
+**The swap time.** A swap is assumed to take 20 s and to run alongside the
+refuelling (`Assumptions.driver_swap_s` and `swap_with_fuel` in `plans.py`).
+Neither is checked live. When Le Mans Ultimate's pit estimate shows a swap (its
+`driverSwap` time, only when the pit menu has a swap set), its time is used
+instead, and whether it ran alongside or on top of the refuelling is read from
+the total. Only the part of the swap longer than the refuelling is added to a
+stop (all of it if it runs on top): the plan card shows it, for example "Lap 44:
+swap to Test Driver 2 (+6 s)".
+
+In formulas (`plans.py` and `team.assign()`; each stint counts the stop before it,
+the first counts the time the driver has already been in the car):
+
+```text
+swap adds to a stop = max(time standing for fuel and energy, swap time) - that time  (alongside)
+                    = swap time                                                     (on top)
+                      both x 0.45 at a Pit now stop under a full-course yellow
+score of a choice   = 10,000,000 for each stint over the maximum
+                    + 1,000 x seconds each driver is short of the minimum
+                    + seconds each driver is off their fair share (finish total against --share)
+                    + for each swap: 200 + 20 x seconds it adds + 120 if not a full fill
+                      + 60 if it keeps the tyres on a plan that changes them
+the lowest score wins; every driver is tried at each of the first 20 stops, a simple rule after
+```
+
+Assumptions: the swap takes 20 s and runs alongside the refuelling until Le Mans
+Ultimate's estimate says otherwise; a full fill is 90% of the tank or battery or
+more; driving totals are rounded to 30 s and stints up to 10 s before the swaps
+are chosen.
+
+**Steady calls.** Once the stop is a lap away or less, the swap shown for it is
+kept, so the call does not change in the last lap before the stop.
+
+**On the screens.**
+
+- Each plan card lists its first four swaps: "Lap 44: swap to Test Driver 2".
+- The Drivers panel on the main screen: who is in the car and for how long
+  (against the maximum), and for each driver the time driven, the time planned
+  by the finish on the plan being followed, and the fair share.
+- The pit screen shows "DRIVER CHANGE" in big letters with the next driver's
+  name, for a stop that is a swap on the plan it follows.
+- Within 3 laps of the stop, if the pit menu's DRIVER item does not match the
+  plan: "Set DRIVER to Test Driver 2 in the pit menu." or "The pit menu has
+  DRIVER set to Test Driver 2: no swap is planned at this stop." (main and pit
+  screens). The app never changes the pit menu.
+- The voice adds "Driver change." after "Box this lap." for a swap stop.
+
+**Example** (`tests/test_team.py`, simulator 6-hour race, seed 1, three drivers,
+2-hour maximum, 1.5-hour minimum, plan A locked, every stop taking exactly what
+the sums say). The fuel stints are about 23 minutes, so the maximum adds no
+stop. The swaps come at the 5th and 10th stops (full energy fills) and the 15th,
+the last stop (energy to 56%), because Test Driver 3 would otherwise go past 2
+hours. Each is hidden under the refuelling, so no stop is longer for it. The
+drivers drive 116.5, 117.3 and 117.5 minutes,
+then Test Driver the last 8.7 minutes (a total of 125.2, 117.3 and 117.5). The
+calls at those stops are "Box this lap. Driver change. Energy to 100 percent.
+Fuel, 47 litres. ...".
+
+**Limits.**
+
+- Simulated only. Not seen in a real team race in either game.
+- The 20 s swap time and that it runs alongside the refuelling are assumptions
+  until the game's estimate shows otherwise.
+- What Le Mans Ultimate's DRIVER item shows as the chosen setting (taken as the
+  driver who gets in at the next stop) has been seen only with one driver.
+- iRacing does not give the team's roster in its telemetry: use `--drivers`.
+  The driver's name is the account holder's, taken to be who is in the car.
+- Driving time starts when the race goes green as the game reports it; the
+  first seconds of the race may be missed.
+- If the game gives the car a new session id at a swap, the driving times start
+  again from zero.
+
 ## How the recommended plan is chosen
 
 Without Claude, the app picks by estimated time cost, with three riders. In
@@ -486,7 +975,9 @@ Without the yellow, the same two plans both cost 61 s, waiting costs nothing,
 and Run long is recommended.
 
 The estimates know nothing about track position, traffic or what rivals are
-doing. That judgement is what the optional Claude link was meant to add.
+doing. Where each stop comes out is shown (see
+[Where you come out after a stop](#where-you-come-out-after-a-stop)) but does not
+change the pick. That judgement is what the optional Claude link was meant to add.
 
 ## Locking a plan, and the guide
 
@@ -540,15 +1031,17 @@ a switch and a "Test voice" button (it says "Race engineer voice check. Box this
 lap.").
 
 The calls follow the next stop: the locked plan's if one is locked, otherwise
-the recommended plan's.
+the recommended plan's. A locked undercut (U) or cover (D) gets the same box
+countdown as any plan; nothing extra is said about it.
 
 | Call | Fires when | Said |
 |---|---|---|
 | "Box in 3 laps." | the stop is exactly three laps away | once per stint |
 | "Box next lap." | the stop is at the end of the next lap | once per stint |
-| "Box this lap." plus what to take, for example "Energy to 50 percent. Fuel, 45 litres. Keep these tyres." | the stop is at the end of this lap | once per lap |
+| "Box this lap." plus what to take and where you come out, for example "Energy to 50 percent. Fuel, 45 litres. Keep these tyres. Rejoin P14." In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. | the stop is at the end of this lap | once per lap |
 | "Box, box. Box this lap." | on the lap of the stop, once you are three-quarters of the way round | once per lap |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
+| "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
 | "Tyre warning. The rear right is nearly at the wear limit." | the worst tyre is 2 laps or less from the 25% limit, unless this lap is the stop and it takes new tyres, or the race ends before the tyre reaches the limit | once per set of tyres |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 
@@ -556,7 +1049,15 @@ What to take is said as "Energy to N percent." (if the car has energy), then
 "Fuel, N litres." or "No fuel.", then "New tyres." or "Keep these tyres." (once
 the tyre wear rate is known). The litres are rounded as the pit screen shows them
 (halves up), so it is "Fuel, 1 litre." for one, and "No fuel." when it rounds to
-nothing.
+nothing. For a car with a fuel ratio the fuel is said as the ratio instead:
+"Energy to 85 percent. Fuel ratio 0.95. Keep these tyres." (Windows speech reads
+"0.95" as "zero point nine five").
+
+Then where you come out (see
+[Where you come out after a stop](#where-you-come-out-after-a-stop)): "Rejoin
+P14." with one class in the race, "Rejoin P5 in class." with more than one. It is
+left out while it is not known, and it is said with "Box this lap." only, not
+again with "Box, box.".
 
 Rules:
 
@@ -637,6 +1138,17 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - The new-tyre count changing when a set is fitted, and whether the game adds
   the tyre change time on top of refuelling as the app assumes.
 - A car without virtual energy.
+- The fuel ratio through a real stop: the menu settings have been read from the
+  game, and the start of the race matched energy × ratio, but a stop made with
+  the ratio the app asks for has not been seen.
+- Where you come out after a stop: checked only in the simulator, with stops
+  that take exactly what the app's sums say.
+- Tyre fade, rivals' next stops, the undercut and the cover: checked only in
+  the simulator, with its own tyre fade and stops that take exactly what the
+  app's sums say.
+- Driver swaps: checked only in the simulator. The 20 s swap time, and that it
+  runs alongside the refuelling, are assumptions (see
+  [Driver swaps](#driver-swaps-team-races)).
 - The fixes from the first real race (opening lap, race length, gaps, rivals,
   after the flag, own spin) are covered by the replay test, but have not yet
   been seen in a second real race.
@@ -682,7 +1194,8 @@ behave is still to be decided, so the code has not been changed for them:
   single-side or per-axle changes. The 25% wear limit is fixed.
 - The plans assume today's rates hold to the finish: no weather, no change of
   pace with fuel load or tyre age.
-- The calculated pick knows nothing about track position, traffic or rivals.
+- The calculated pick knows nothing about track position, traffic or rivals. The
+  place you come out in is shown, not used.
 - A lap time from earlier sessions is matched on track and class only, not on
   the car, the weather or the fuel load. It is dropped as soon as you have a
   counted lap of your own.

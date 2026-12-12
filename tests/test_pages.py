@@ -159,6 +159,49 @@ class PitPageOrderTests(unittest.TestCase):
         self.assertIn("save", state["next_stop"])
         self.assertIn("failed", state["tyres"])
 
+    def test_the_call_box_shrinks_to_fit_its_lines(self):
+        # A driver change, where the car comes out, a warning and an undercut line together were
+        # taller than the box at 1280x720: the headline covered the top bar and the fuel ratio
+        # warning was drawn under the gauges. Now everything in the box is scaled to fit it, and
+        # the warnings have a full-size row of their own between the box and the gauges.
+        self.assertIn('<div id="call"><div id="call-in">', self.pit)
+        box = self.pit[self.pit.index('<div id="call">'):self.pit.index('<div class="gauges">')]
+        self.assertLess(box.index("</div></div>"), box.index('<div id="alerts">'))
+        self.assertLess(box.index('<div id="alerts">'), box.index('<div id="c-warn">'))
+        self.assertIn("$('alerts').style.display = warn || ucText ? 'flex' : 'none'", self.pit)
+        self.assertIn("#c-head{font-size:clamp(44px,min(11.5vw,17vh),190px)", self.pit)
+        self.assertRegex(self.pit, r"#call\{[^}]*overflow:hidden")
+        start = self.pit.index("function fitCall")
+        fit = self.pit[start:self.pit.index("\n}", start)]
+        self.assertIn("inner.offsetHeight", fit)
+        self.assertIn("'scale(' + k.toFixed(3) + ')'", fit)
+        self.assertIn("drawButtons(s); fitCall(); }", self.pit)
+        self.assertIn("window.addEventListener('resize', fitCall)", self.pit)
+
+    def test_every_warning_is_shown_not_just_the_first(self):
+        # A low fuel ratio once hid the pit menu's DRIVER advice on the driving screen.
+        self.assertIn("[n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu]\n"
+                      "    .filter(Boolean).join(' · ')", self.call)
+
+    def test_plan_buttons_are_not_rebuilt_when_only_their_words_change(self):
+        # A tap landing while the buttons were rebuilt (a new pit lap or time) was lost.
+        start = self.pit.index("function drawButtons")
+        body = self.pit[start:self.pit.index("\n}", start)]
+        self.assertIn("const key = JSON.stringify([all.map(p => [p.id, p.key, p.name]), locked, rec, v.on, v.available])",
+                      body)
+        self.assertIn("if (d.textContent !== detail(p)) d.textContent = detail(p)", body)
+
+    def test_main_page_panels_are_never_drawn_over_each_other(self):
+        # At 1280x720 a fuel-ratio team car's Fuel panel ran into the Tyres panel and the Drivers
+        # table covered the tyres. Panels that must show what they hold keep their height; a
+        # column taller than the screen scrolls.
+        self.assertIn(".col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow-y:auto}",
+                      self.main)
+        self.assertIn(".panel.fit{min-height:auto}", self.main)
+        for head in ("<h2>Fuel and energy", "<h2>Tyres", "<h2>Drivers", "<h2>Strategy"):
+            opening = self.main[self.main.rindex("<section", 0, self.main.index(head)):self.main.index(head)]
+            self.assertIn(" fit", opening.split(">")[0], head)
+
 
 if __name__ == "__main__":
     unittest.main()

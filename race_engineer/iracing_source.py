@@ -967,7 +967,10 @@ class IracingSource:
                    "player_finished": player_id in self._finished or (is_race and state >= STATE_COOLDOWN),
                    "session": 10 if is_race else 9 if "warm" in kind else 5 if "qual" in kind
                    else 1 if "practice" in kind else 0,
-                   "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags})
+                   "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
+                   # Team races: the car is named by its team, so who is driving it now is given
+                   # apart (the team's drivers are not in the telemetry: --drivers names them).
+                   "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None})
 
     def _follow(self, c: _Car, t: float, laps_raw: int, pct: float, in_world: bool, on_pit_road: bool,
                 last_raw: float, ends: list[float] | None, length: float, speed_ms: float | None) -> None:

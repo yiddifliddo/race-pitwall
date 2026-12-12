@@ -12,8 +12,12 @@ is worked out on your PC. You do not need a Claude account or API key; the
 optional Claude link only adds a written opinion on which plan to pick.
 
 Le Mans Ultimate support has been checked in the real game. **iRacing support is
-new and has not been checked in the real sim yet**: it was built from the public
-iRacing SDK and tested against a stand-in (see [Status](#status)).
+a beta and has not been checked in the real sim yet**: it was built from the
+public iRacing SDK and tested against a stand-in (see [Status](#status)).
+
+**Drivers: start with the [user manual](docs/USER-MANUAL.md).** It covers
+installing, your first race, every screen and spoken call, how the plans work
+and troubleshooting, in plain words. This README is the project overview.
 
 ## Contents
 
@@ -31,8 +35,9 @@ iRacing SDK and tested against a stand-in (see [Status](#status)).
 
 ## Features
 
-- **Two games:** Le Mans Ultimate and iRacing. `--source auto` (the packaged
-  default) uses whichever one is running.
+- **Two games:** Le Mans Ultimate and iRacing (beta: not yet checked in the
+  real sim). `--source auto` (the packaged default) uses whichever one is
+  running.
 - **Fuel and virtual energy:** use per lap, laps left on each, and which one runs
   out first. (iRacing has no virtual energy: fuel only.)
 - **Tyres:** wear per lap for each tyre, laps left before the wear limit, new
@@ -44,6 +49,21 @@ iRacing SDK and tested against a stand-in (see [Status](#status)).
   time cost. One is marked as recommended.
 - **Locked plan with a countdown:** tap a plan to lock it in. The app re-works it
   every update and counts down to the stop.
+- **Fuel ratio** (Le Mans Ultimate cars with virtual energy and no fuel item in
+  the pit menu, such as the GT3): reads the pit menu's ratio and energy target,
+  works out the ratio each stint needs from your own laps, and warns when the
+  menu is set too low ("Fuel ratio: set 0.90 · needs 0.95").
+- **Where you come out:** every stop on every plan gives your place after it,
+  "out P14 (P5 in class) est.", and the cars just ahead and behind. An
+  estimate: it counts cars in the pits or due in, and takes the rest to stay
+  out.
+- **Undercut:** measures tyre fade from your laps and when the cars around you
+  are due in, and offers plan U when boxing early would get you ahead of the car
+  in front, or plan D to cover the car behind. Offers to lock, never the
+  recommendation.
+- **Driver swaps in team races:** marks which stops are swaps, keeps to the
+  race's maximum stint and minimum drive time (`--max-stint-min`,
+  `--min-drive-min`), shares the driving, and shows each driver's time.
 - **Pit screen for driving** (`/pit`): one big instruction you can read at a
   glance, with large buttons to lock a plan.
 - **Spoken pit calls** through the speakers or headset of the PC running the app,
@@ -65,12 +85,14 @@ iRacing SDK and tested against a stand-in (see [Status](#status)).
 
 ## Status
 
-As of 12 December 2026 (version 0.2.0, plus the changes listed under
+As of 12 December 2026 (version 0.3.0, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 287 automated tests pass (12 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 433 automated tests pass (12 December 2026). |
+| Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
+| Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
@@ -146,12 +168,12 @@ a second real race:
 You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key.
 
-These steps describe the code as it is now. The 0.2.0 zip predates iRacing
-support: it follows Le Mans Ultimate only, and its first line says "(live Le
-Mans Ultimate)".
+Use 0.3.0 or later: the older 0.2.0 zip follows Le Mans Ultimate only, without
+iRacing, the fuel ratio, where you come out, the undercut or driver swaps. The
+[user manual](docs/USER-MANUAL.md#install) has these steps in more detail.
 
 1. Download `RaceEngineer-<version>.zip` from this project's GitHub
-   [Releases](../../releases) page.
+   [Releases](https://github.com/yiddifliddo/race-pitwall/releases) page.
 2. Unzip it somewhere you own, for example Desktop or Documents (not Program
    Files).
 3. Le Mans Ultimate: in the game, make sure "Enable external plugins" is on.
@@ -169,7 +191,7 @@ Mans Ultimate)".
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.2.0 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.3.0 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -205,8 +227,8 @@ Install Python from python.org and tick "Add python.exe to PATH". No third-party
 packages are needed.
 
 ```powershell
-git clone https://github.com/<owner>/race-engineer.git
-cd race-engineer
+git clone https://github.com/yiddifliddo/race-pitwall.git
+cd race-pitwall
 python run.py
 ```
 
@@ -262,6 +284,9 @@ changes, or a car in your class pits. Use `--no-claude` to switch the link off.
 
 ## Using it
 
+A summary. The [user manual](docs/USER-MANUAL.md) goes through every screen,
+call and plan for drivers.
+
 ### The pages
 
 | Address | What it is |
@@ -305,9 +330,54 @@ it, there are no plans either, and both screens say "BOX NOW".
 
 Tap a plan card on the main page, or a "Lock" button on the pit screen. A banner
 counts down to the stop, turns amber with "BOX THIS LAP" on the lap you pit at
-the end of, and shows fuel to add, the energy target and tyres. "Unlock plan" on
+the end of, and shows fuel to add, the energy target and tyres. Each plan, and
+the pit screen, also shows where you come out after the stop, for example "out
+P14 (P5 in class) est.": an estimate that counts the stops of cars in the pits
+now or due in before then (from their stints), and takes the others to stay out.
+"Unlock plan" on
 the main page (or tapping the locked button on the pit screen) clears it. With no
 plan locked, the pit screen and the voice follow the recommended plan.
+
+### Fuel ratio (Le Mans Ultimate)
+
+Cars with virtual energy and no fuel item in the pit menu (the GT3) are filled
+to energy target x fuel ratio at a stop. The app reads both settings from the
+game's web API (GET only), works out the ratio each stint needs from your own
+laps (the thirstiest recent lap, rounded up, with fuel for 0.15 lap more than
+the energy), and gives each stop as "energy to 85% · ratio 0.95". The main
+screen shows "Fuel ratio: set 0.90 · needs 0.95" with a warning when the menu
+is too low, and the voice says "Fuel ratio too low. Set 0.95." once a stint
+from three laps out. You set the menu; the app never changes it. See
+[the user manual](docs/USER-MANUAL.md#the-fuel-ratio-le-mans-ultimate).
+
+### Undercut
+
+Once there are 5 clean laps on your tyres, the app measures how much they fade,
+and when the class cars around you are due in. When boxing 1 to 3 laps before
+the car ahead would get you ahead after their stop, it offers plan U ("Undercut
+#44: box lap 16, 2 laps before they're due. Gain about 1.8 s. ..."); when the
+car behind could do it to you, plan D covers it. U and D are only ever offers
+to lock, never the recommended plan. See
+[the user manual](docs/USER-MANUAL.md#the-undercut-and-defending-one).
+
+### Team races: driver swaps
+
+In an endurance race with a team, the plans mark which stops are driver swaps,
+for example "Lap 44: swap to Test Driver 2". Swaps go where they are hidden
+under the refuelling, no driver goes over the maximum stint, everyone gets the
+minimum, and the driving is shared equally (or as `--share` says). The main
+page has a Drivers table (time driven, time planned, fair share), and the pit
+screen shows "DRIVER CHANGE" for a swap stop. Le Mans Ultimate names the team
+from its pit menu; otherwise give `--drivers`. The race's rules are options:
+
+```powershell
+python run.py --source lmu --max-stint-min 120 --min-drive-min 90
+python run.py --source iracing --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
+```
+
+With one driver nothing changes. Checked only in the simulator so far; the 20 s
+swap time is an assumption unless Le Mans Ultimate's pit estimate gives one. See
+[docs/STRATEGY.md](docs/STRATEGY.md#driver-swaps-team-races).
 
 ### Spoken pit calls
 
@@ -320,9 +390,10 @@ after the flag.
 |---|---|
 | Three laps before the stop | "Box in 3 laps." |
 | The lap before | "Box next lap." |
-| On the lap you pit at the end of | "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. New tyres." |
+| On the lap you pit at the end of | "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." ("Rejoin P5 in class." in a race with more than one class; "Fuel ratio 0.95." instead of the litres for a fuel-ratio car). In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. |
 | Three-quarters of the way round that lap | "Box, box. Box this lap." |
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
+| Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | A tyre is two laps or less from the wear limit (not when this lap's stop already takes new tyres, nor when the race ends first) | "Tyre warning. The rear right is nearly at the wear limit." |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
 
@@ -348,7 +419,7 @@ Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
 ## Options
 
-From `python run.py --help` (version 0.2.0). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.3.0). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -365,6 +436,10 @@ takes the same options.
 | `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
 | `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
 | `--voice {on,off}` | on with a live game, off in the simulator | Speak pit calls through this PC's speakers. |
+| `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
+| `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
+| `--min-drive-min MIN` | | Team races: the least each driver must drive in the race, in minutes. |
+| `--share "2,1,1"` | equal | Team races: how to share the driving, in `--drivers` order. |
 | `--version` | | Show the version and exit. |
 | `-h`, `--help` | | Show the help and exit. |
 
@@ -404,6 +479,10 @@ takes the same options.
   [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md#open-problem-the-games-window-froze-twice).
 - No real pit stop has been seen yet, so the stop-time estimate, the 32 s
   pit-lane figure and the spoken calls around a stop are untested in the game.
+- Where you come out, the undercut and driver swaps have been checked only in
+  the simulator, and the fuel ratio only up to reading the pit menu. Where you
+  come out is an estimate: a car that stops early, for damage or a penalty, is
+  not foreseen until it is in the pit lane.
 - The Claude link has never been run against the real API.
 - If a game update changes the shared-memory layout, the reader must be updated.
   The Le Mans Ultimate reader refuses to run if the memory is smaller than it
@@ -437,10 +516,11 @@ and not yet decided:
 
 | File | What it covers |
 |---|---|
+| [docs/USER-MANUAL.md](docs/USER-MANUAL.md) | For drivers: installing, the first race, every screen and call, how the plans work, options, troubleshooting. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the parts fit together, and the project layout. |
 | [docs/API.md](docs/API.md) | The web endpoints the pages use. |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Working on the code and running the tests. |
-| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans and the recommendation are worked out. |
+| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans, the recommendation, the fuel ratio, where you come out, the undercut and driver swaps are worked out. |
 | [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The Le Mans Ultimate reader, what has been checked live, and the freeze investigation. |
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |

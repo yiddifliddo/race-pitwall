@@ -16,6 +16,7 @@ from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import PitCalls, Speaker
 from .strategist import Strategist
+from .team import Rules
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
@@ -26,11 +27,12 @@ class App:
 
     def __init__(self, make_source, *, log_dir: str = "logs", tyre_sets: int | None = None,
                  use_claude: bool = True, restart_after_finish: bool = False, hz: float = 10.0,
-                 voice: bool = False):
+                 voice: bool = False, team: Rules | None = None):
         self.speaker = Speaker(on=voice)         # spoken pit calls on this PC; the pit page can switch it
         self.make_source = make_source
         self.log_dir = log_dir
         self.tyre_sets = tyre_sets
+        self.team = team                         # the race's driver rules (team races), from the command line
         self.restart = restart_after_finish
         self.period = 1.0 / hz
         self.strategist = Strategist(enabled=use_claude)
@@ -61,7 +63,8 @@ class App:
 
     def _new_engineer(self) -> None:
         """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed."""
-        self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets)
+        self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
+                                 team=self.team)
         self.calls = PitCalls()
         self.speaker.last = None                 # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
@@ -92,6 +95,8 @@ class App:
                 state = self.engineer.update(snap)
                 if hasattr(self.source, "follow"):     # the simulated driver obeys the locked plan
                     self.source.follow(self.engineer.orders)
+                if hasattr(self.source, "advise"):     # ... and, in a team race, the recommended stop
+                    self.source.advise(state.get("next_stop"))
                 state["session"]["track_rev"] = self._track_rev
                 state["server_time"] = time.time()
                 for words in self.calls.update(state):
@@ -198,8 +203,8 @@ def make_handler(app: App):
                     app.speaker.say("Race engineer voice check. Box this lap.", even_if_off=True)
                 return self._json({"ok": True, **app.speaker.status()})
             plan_id = body.get("id") if isinstance(body, dict) else "?"
-            if plan_id not in ("A", "B", "C", None):
-                return self._json({"error": "id must be A, B, C or null"}, 400)
+            if plan_id not in ("A", "B", "C", "U", "D", None):     # U, D: the undercut and the cover
+                return self._json({"error": "id must be A, B, C, U, D or null"}, 400)
             app.engineer.select_plan(plan_id)
             self._json({"ok": True, "locked": plan_id})
 
