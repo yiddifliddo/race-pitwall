@@ -12,6 +12,43 @@ While the version starts with 0, anything can still change between versions.
 
 - User manual: "Updating to a new version", for the downloaded app and for
   running from source, including keeping the recorded track maps and lap logs.
+- **Spoken gaps, once a lap** (Le Mans Ultimate, iRacing and the simulator): in a
+  race, a few seconds after the line, "Gap ahead 2.4 seconds. Gap behind 1.8
+  seconds." for the cars one place ahead and behind in your class, each side only
+  when more than 1 second. Not on lap 1, the in-lap or the out-lap, or a lap with a
+  stop due, so box calls are never held up. `--gap-calls on|off` (default on).
+- **Spoken fastest sectors** in every session: "Fastest sector 2, 31.42." when you
+  beat your own best in a sector this session (the first time in each sector is
+  not said, nor a best that would sound the same as the one before, to a
+  hundredth). Sectors through the pit lane, under a full-course yellow, before the
+  racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading do
+  not count. Le Mans Ultimate's own sector times are used (a current-lap value
+  equal to the last lap's is taken as the lap before's still showing); the iRacing
+  reader now gives the player's sectors as each is done, timed at the split points
+  (the app's own three sectors on a track with more splits).
+  `--sector-calls on|off` (default on). The main screen's Timing panel shows your
+  best sectors.
+- For developers: `/api/state` gains `session.race`, `player.best_sectors`,
+  `fastest_sector` and `laps_apart` on each side of `rivals`
+  ([docs/API.md](docs/API.md)); sources may send `CarSnap.cur_sectors` and
+  `extra["lap_invalid"]` ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)); the new
+  module `sectors.py` keeps the session's best sectors.
+
+### Changed
+
+- The pit screen's "Last call:" and `voice.last` can now be a gap or sector
+  line as well as a pit call.
+- With the voice on in the demo race at its normal 20 times speed, the gap and
+  sector calls fall behind the screen (a lap lasts seconds). Use `--speed 1`, or
+  switch them off.
+- The tester's READ ME lists `--gap-calls` and `--sector-calls`.
+
+### Fixed
+
+- iRacing: when the lap count went up a moment before the lap distance wrapped
+  past the line, a reading still just short of the line was taken as the car
+  having passed both split points, and the next lap went untimed. The car is now
+  held at the start of the new lap until the distance wraps.
 
 ## [0.3.0] - 2026-12-12
 

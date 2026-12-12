@@ -8,6 +8,8 @@
     python run.py --source iracing   live iRacing (start it before or after the game)
     python run.py --source auto      whichever of the two is running
     python run.py --voice on         speak the pit calls in the simulator too
+    python run.py --gap-calls off --sector-calls off
+                                     only the pit calls: no gaps, no fastest sectors
     python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
                                      a simulated 6-hour team race with driver swaps
 
@@ -53,6 +55,13 @@ def main() -> None:
                          "(no tyre count or pit timing)")
     ap.add_argument("--voice", choices=["on", "off"], default=None,
                     help="speak pit calls through this PC's speakers (default: on with a live game, off in the simulator)")
+    ap.add_argument("--gap-calls", choices=["on", "off"], default="on",
+                    help="with the voice on, say once a lap in a race the gaps to the cars one place ahead and "
+                         "behind in your class, when more than 1 second (default: on; in the simulator above "
+                         "--speed 1 a lap lasts seconds, so with the voice on these calls fall behind the screen)")
+    ap.add_argument("--sector-calls", choices=["on", "off"], default="on",
+                    help="with the voice on, say your new best sector times in the session (default: on; "
+                         "falls behind the screen in the sped-up simulator, as above)")
     team = ap.add_argument_group(
         "team races", "Driver swaps on the pit stops. The games do not give the race's driver rules, so set them "
         "here. Le Mans Ultimate names the team from its pit menu; otherwise use --drivers. With one driver "
@@ -107,7 +116,8 @@ def main() -> None:
 
     print(f"Race engineer {__version__} ({SOURCES[args.source]})")
     app = App(make_source, log_dir=args.logs, tyre_sets=args.tyre_sets or None,
-              use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules)
+              use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules,
+              gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on")
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 
 

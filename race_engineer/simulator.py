@@ -375,7 +375,9 @@ class Simulator:
                 id=c.id, number=c.number, driver=c.driver, cls=c.cls, place=place[c.id],
                 laps=max(0, c.laps), lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=c.in_pit, last_lap_s=c.last_lap, best_lap_s=c.best_lap,
-                last_sectors=c.last_sectors, pit_stops=c.pit_stops, lap_start_s=c.lap_start))
+                last_sectors=c.last_sectors, pit_stops=c.pit_stops, lap_start_s=c.lap_start,
+                # Sectors 1 and 2 as each is done (none on the grid, before the first lap begins).
+                cur_sectors=tuple(c.cur_sectors[:2]) if c.laps >= 0 and c.cur_sectors else None))
         flag = "finish" if self.finished else ("yellow" if any(yellow) else "green")
         p = self.player
         extra = {"sector_ends": list(SECTOR_ENDS[:2])}

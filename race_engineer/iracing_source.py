@@ -38,7 +38,12 @@ How fields are interpreted (see IracingSource._snapshot):
   count changes the reader sends its own time for the lap (from when the car crossed
   the line), and the game's own figure as soon as it arrives.
 - Sector times: iRacing gives none. The player's are timed by the reader as the car
-  crosses the split points in the session text (SplitTimeInfo).
+  crosses the split points in the session text (SplitTimeInfo), each crossing placed
+  between two samples by session time, and given as each is done (cur_sectors) as well
+  as with the lap (last_sectors). iRacing publishes no flag for a lap that will not
+  count (the LapDelta..._OK variables say whether a delta is there, not whether the lap
+  counts), so none is read: the app's sector bests leave out only the pit lane, cautions,
+  the start and bad readings with iRacing.
 - Speed of other cars: iRacing gives only the player's; the others are worked out
   from how fast their lap distance changes.
 - Fuel capacity is DriverCarFuelMaxLtr x DriverCarMaxFuelPct (a series can limit the
@@ -742,6 +747,7 @@ class _Car:
         self.splits: list[float | None] = [None, None]   # when the player passed the split points
         self.last_split: tuple[float, float] | None = None
         self.wrap_at: float | None = None    # when the car went over the line before its lap count went up
+        self.early = False                   # the lap count went up, the lap distance has not wrapped yet
 
 
 class IracingSource:
@@ -922,6 +928,11 @@ class IracingSource:
                 s1, s2 = c.last_split
                 if last - s1 - s2 > 0:
                     sectors = (s1, s2, last - s1 - s2)
+            cur = None                           # sectors 1 and 2 of the lap in progress, as each is done
+            if c.timed and c.lap_start is not None and c.splits[0] is not None:
+                cur = (c.splits[0] - c.lap_start,)
+                if c.splits[1] is not None:
+                    cur += (c.splits[1] - c.splits[0],)
             lap_start = c.lap_start
             if lap_start is None and is_race and self._green_at is not None and c.laps == 0:
                 lap_start = self._green_at       # the first lap of a race begins at the green flag
@@ -931,7 +942,7 @@ class IracingSource:
                                d.get("CarClassID")),
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
-                last_sectors=sectors, pit_stops=c.pit_stops, lap_start_s=lap_start))
+                last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start))
 
         player = self._cars[player_id]
         self._map(v, player, mine[3])
@@ -977,7 +988,7 @@ class IracingSource:
         """Bring one car's record up to date: laps, lap fraction, crossings, speed, stops."""
         if not in_world:
             # In the garage, or gone: keep its last laps and place, standing still in the pits.
-            c.speed, c.prev, c.timed, c.on_pit_road = 0.0, None, False, True
+            c.speed, c.prev, c.timed, c.on_pit_road, c.early = 0.0, None, False, True, False
             c.samples.clear()
             c.splits = [None, None]
             return
@@ -1004,8 +1015,12 @@ class IracingSource:
                 c.speed = max(0.0, speed_ms)
             return
         c.wrap_at = None
-        if went_up and frac > 0.9:
-            frac = 0.0                           # the count went up a moment before the position wrapped
+        if frac > 0.9 and (went_up or (c.early and laps == c.laps)):
+            # The count went up a moment before the position wrapped: the car is at the start of
+            # the new lap until the position wraps too (so no split point is passed meanwhile).
+            frac, c.early = 0.0, True
+        else:
+            c.early = False
         # On the grid the car sits just before the line with no laps done: that is the start
         # of lap 1, not 98% of the way round it.
         if not c.started:
@@ -1028,6 +1043,11 @@ class IracingSource:
             # Back from the garage with more laps: the crossing was not seen, so its time is not known.
             c.lap_start, c.timed = (cross, True) if prev is not None else (None, False)
             c.splits = [None, None]
+            if ends and c.timed and frac > 0 and t > cross:
+                # A gap in the samples that spans the line and a split point: timed from the line.
+                for k, b in enumerate(ends):
+                    if b <= frac:
+                        c.splits[k] = cross + b / frac * (t - cross)
         elif prev and frac < prev[1] - 0.1:
             c.timed = False                      # moved back round the lap (a tow, a reset)
         if ends and prev and not went_up and c.timed:
@@ -1250,7 +1270,7 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
               f"{v.get('PlayerTrackSurface')}  on track {v.get('IsOnTrack')}")
         print(f"  you app: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
               f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} last {me.last_lap_s} "
-              f"best {me.best_lap_s} sectors {me.last_sectors} stops {me.pit_stops}")
+              f"best {me.best_lap_s} sectors {me.last_sectors} this lap {me.cur_sectors} stops {me.pit_stops}")
         wear = {w: [v.get(f"{w}wear{s}") for s in "LMR"] for w in WHEELS}
         print(f"  raw fuel {v.get('FuelLevel')} L  tank {_dict(info.get('DriverInfo')).get('DriverCarFuelMaxLtr')} x "
               f"{_dict(info.get('DriverInfo')).get('DriverCarMaxFuelPct')}  wear {wear}  tyres available "

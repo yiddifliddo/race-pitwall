@@ -77,7 +77,8 @@ race_engineer/
   undercut.py                  tyre fade, rivals' next stops, the undercut and cover sums
   team.py                      team races: who is driving, driving time, which stops are driver swaps
   strategist.py                picks a plan: calculated, or Claude if linked
-  pitcalls.py                  next stop, spoken pit calls, Windows speech
+  sectors.py                   the player's best sector times this session, and when one is beaten
+  pitcalls.py                  next stop, spoken pit calls (and the gap and sector calls), Windows speech
   incidents.py                 cars stopped on track
   history.py                   reads lap logs back
   netinfo.py                   LAN addresses and the start-up message
@@ -101,7 +102,7 @@ never make a sound (the speaker is left off, or replaced with a quiet stand-in
 where a test needs it to speak).
 
 ```powershell
-python -m unittest discover tests                                   # all of them (433 on 12 December 2026, about 95 s; it prints the count)
+python -m unittest discover tests                                   # all of them (483 on 12 December 2026, about 100 s; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -116,12 +117,13 @@ python tests\test_racelength.py                                     # a file on 
 | `test_engineer.py` | The maths the driver relies on: burn-rate tracking (clean laps, freak laps, pit laps, provisional figure), fuel-to-finish sums, Plan A/B/C and the time stopped, tyre wear and sets, incidents, a whole simulated race, locked plans and their countdown, the representative-lap rule, race length inside the Engineer, the finish freeze, stops for tyres, bad readings, the calculated recommendation, the reserve kept at every stop, a long race still getting plans, an energy rate with no fuel rate, a saving plan still asking for the saving once on target, "BOX NOW" when the car cannot do another lap (locked or not), the headline agreeing with the pit screen, full-course and local yellows, retirements, pit and tyre wording, a missing player car, a lap position that is not a number, a lap count that goes back. |
 | `test_gaps.py` | Time gaps between cars at each car's own pace, unknown gaps as null, the class cars ahead and behind, the closing rate, where the pit-lane figure comes from. |
 | `test_lapprofile.py` | Learning the lap shape, the sector and distance fall-backs, laps that must teach it nothing. |
-| `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark. Windows only (skipped elsewhere). |
-| `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times, the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the raw printout. A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream. `--source auto` picking and switching games. Windows only where shared memory is used. |
+| `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, the lap in progress's sectors and the lap-invalid flag (and the lap before's still showing making no false best), session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark. Windows only (skipped elsewhere). |
+| `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times (given as each is done, a missed reading over a split point or over the line and a split point together, the lap count going up before the distance wraps), the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the raw printout. A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream (the gap calls on the same laps within 0.5 s, the best sectors within 0.05 s). `--source auto` picking and switching games. Windows only where shared memory is used. |
 | `test_netinfo.py` | LAN address choice, the start-up message, `/api/info`, the busy-port message. |
 | `test_packaging.py` | The packaged build leaves out the Claude link; the tester's READ ME names every class not yet seen. |
-| `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends, and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. |
+| `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends (the main page's "Your best sectors" included; the pit page has no sector or gap line), and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. |
 | `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a fake process), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
+| `test_gap_sector_calls.py` | The gap and fastest sector calls: the words and rounding (1.0 and 1.04 not said, 1.05 said as 1.1; "1 minute", "2 minutes"; only characters the speaker allows), each rule that holds the gap call back (lap 1, pit laps, a stop due, "Box now", a failed tyre, the 12 s window, a gap that flickers), a sector call said at once and once only, held behind a settling pit call and said after it; `SectorBests` (the first time not said, pit and caution and pre-green sectors, Le Mans Ultimate's invalid lap, bad readings, waiting for a late sector 3, a best by under a hundredth kept but not said, a stale sector 1); bests starting again with a new session; `--gap-calls` and `--sector-calls` reaching `PitCalls` (with `App` and `serve` faked, so nothing starts); simulated races where the pit calls are the same with and without the new calls, and a practice session with sector calls and no gap calls. |
 | `test_racelength.py` | Race length: the leader decides, the answer is held steady, one lap of doubt not two, clock and lap limit. |
 | `test_rejoin.py` | Where the car comes out after a stop: a stop worked by hand, later stops counting the earlier ones, a saving plan, class pace for a car with no laps, more than one class, lapped cars, the player leading, a car in the pit lane now (and one that overruns or is parked), every plan and the locked plan carrying it, "Rejoin P14." with "Box this lap." only, the pages, the simulator's `rival_stops` and `exact_pits`, simulated stops where the place predicted is the place the car comes out in (with and without a rival in the pits), and the time it takes for 60 cars. |
 | `test_undercut.py` | Tyre fade (fuel taken out, one slow lap, 5 laps needed, the uncertainty, the fuel effect measured only when it can be), the cold out-lap, rivals' fades and next stops (their stints, the player's, unknown), the gap and gain sums worked by hand, the offer and its words, every "No undercut" reason, the risk from the car behind and the cover, U and D never recommended, the countdown of a locked U with nothing extra said, locking U passing the car ahead at the stops and locking D keeping the place (simulated), the pages, `/api/select`, the simulator's new options. |
@@ -150,7 +152,7 @@ sim = Simulator(race_minutes=30, seed=1)      # speed does not matter when stepp
 # locked plan, or of the recommended plan given by sim.advise(state["next_stop"]) with nothing
 # locked; follow_swaps=False keeps the same driver in).
 eng = Engineer(log_dir=None)                  # log_dir=None: write no lap logs
-calls = PitCalls()
+calls = PitCalls()                            # gap_calls=False, sector_calls=False: pit calls only
 for _ in range(1200):                         # 10 simulated minutes in 0.5 s steps
     sim.step(0.5)
     state = eng.update(sim.snapshot())
@@ -186,8 +188,8 @@ The fixture `tests/data/watkins_glen_race.json` holds:
 `snapshots()` in the test rebuilds a `Snapshot` per row with two cars (the
 player and the pole car), and `replay()` runs them through a fresh `Engineer` and
 `PitCalls`. The checks are named for the faults the race showed: the opening lap
-setting no rates, the first-lap crash never reading as tyre wear, nothing said in
-a race with no stop, race length within a lap on lap 2 and steady from lap 3,
+setting no rates, the first-lap crash never reading as tyre wear, no pit call
+said in a race with no stop (only the gaps, once a lap from lap 2), race length within a lap on lap 2 and steady from lap 3,
 freezing at the line, gaps matching the game's timing at the line, the cars named
 ahead and behind being the ones there now, and the closing rate waiting for two
 crossings of the line against the same car.
@@ -318,6 +320,7 @@ the console once for each different error.
 | `last_lap_s` | float or None | s | Last lap time; None if there is none (not -1 or 0) |
 | `best_lap_s` | float or None | s | Best lap time; None if none |
 | `last_sectors` | 3 floats or None | s | The last lap's three sector times, each on its own (not cumulative), adding up to `last_lap_s` |
+| `cur_sectors` | 1 or 2 floats, or None | s | Sectors 1 and 2 of the lap in progress, each on its own, given as each is done (None before sector 1 is). Only the player's is used (the "Fastest sector" call, in `sectors.py`). Never send the lap before's times here after the line. Default None. |
 | `pit_stops` | int | | Stops so far. Default 0. |
 | `lap_start_s` | float or None | s | Session time (same clock as `elapsed_s`) at which the current lap began; None if unknown, and the Engineer uses when it first saw the lap |
 
@@ -340,10 +343,10 @@ All optional. Leave a key out if the game does not give it.
 
 | Key | Type | What the app does with it | LMU sends it | iRacing sends it | Simulator |
 |---|---|---|---|---|---|
-| `full_course_yellow` | bool | The lap does not count for rates, no provisional burn figure from it, and a stop under it is cheaper in the plans | yes | yes (caution bits) | no |
-| `no_racing` | bool | Grid, formation or start running: no provisional burn figure, no incidents | yes (in a race, until 15 s after the green flag) | yes (the same rule) | no |
+| `full_course_yellow` | bool | The lap does not count for rates, no provisional burn figure from it, a stop under it is cheaper in the plans, and sectors driven under it do not count as bests | yes | yes (caution bits) | no |
+| `no_racing` | bool | Grid, formation or start running: no provisional burn figure, no incidents, no sector bests | yes (in a race, until 15 s after the green flag) | yes (the same rule) | no |
 | `sector_ends` | `[f1, f2]` or None | Where sectors 1 and 2 end as lap fractions: lap-profile fall-back and incident sectors | yes, once learned | yes, from the session text | yes |
-| `session` | int | Session number, 10 and up = a race (the numbering Le Mans Ultimate uses). Only a race ends on the leader. Missing is taken as a race. | yes | yes (mapped to LMU's numbers) | no |
+| `session` | int | Session number, 10 and up = a race (the numbering Le Mans Ultimate uses). Only a race ends on the leader, and the gap call is made in races only (`session.race` in the state). Missing is taken as a race. | yes | yes (mapped to LMU's numbers) | no |
 | `max_laps` | int or None | Lap limit of a lap-limited race | yes | yes | no |
 | `clock_left_s` | float or None | The clock alone, used with `max_laps` | yes | yes | no |
 | `player_finished` | bool | The player's own race is over. Without it, `Snapshot.finished` is taken as the player's finish (right for the simulator, where all cars stop at once). | yes | yes | no |
@@ -356,6 +359,7 @@ All optional. Leave a key out if the game does not give it.
 | `driver_swap_s` | float or None | The game's driver swap time, used instead of the 20 s assumed. Only while the pit menu has a swap set | from the web API (pit estimate `driverSwap`) | no | no |
 | `swap_alongside` | bool or None | The swap runs alongside the refuelling (true) or on top (false); None = cannot tell | from the web API (pit estimate total) | no | no |
 | `team_racing` | bool | The session is a team race. Not read by the Engineer yet | no | yes (`TeamRacing`) | no |
+| `lap_invalid` | bool | The game says the player's lap in progress will not count: its sectors are not counted as bests. A flag still up in the first second after the line is taken as the lap before's | yes (telemetry `mLapInvalidated`; not seen live yet) | no (iRacing has no usable flag) | no |
 
 `LmuSource` also sends `game_phase`, `raining`, `track_temp_c`, `ambient_temp_c`
 and `wetness`, and `IracingSource` sends `session_state` and `session_flags`;
@@ -365,7 +369,7 @@ nothing reads them yet.
 
 | Name | What `App` does with it |
 |---|---|
-| `session_id` | Read after every poll. When it differs from the value seen when the current Engineer was made, the app starts a new Engineer and PitCalls (fresh fuel, tyre, lap and race-length records) and republishes the track. Any comparable value. Change it for a new track, session, car, or a restart. Without it, a whole run is one session. |
+| `session_id` | Read after every poll. When it differs from the value seen when the current Engineer was made, the app starts a new Engineer and PitCalls (fresh fuel, tyre, lap, race-length and best-sector records) and republishes the track. Any comparable value. Change it for a new track, session, car, or a restart. Without it, a whole run is one session. |
 | `outline_rev` | Read after every poll. When it changes, `/api/track` is rebuilt from `track_outline()` and `track_extra()`. Bump it as a recorded map grows or sector ends are learned. Without it, the track is published once per session. |
 | `track_outline()` | **Required** (see above). `[x, y, lap_frac]` rows ordered round the lap. |
 | `track_extra()` | A dict merged into `/api/track`. The main page reads `complete` (draw a closed loop) and `sector_ends`. |

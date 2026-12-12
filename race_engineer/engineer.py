@@ -18,6 +18,7 @@ from .pitcalls import WHEEL_WORDS, next_stop
 from .plans import Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, pit_lane_car
+from .sectors import SectorBests
 from .strategist import Strategist
 from .tyres import TyreTracker
 from . import team as teammod
@@ -56,6 +57,8 @@ class Engineer:
         self._flag_laps: int | None = None       # laps the player had done when the chequered flag came out
         self._final: dict | None = None          # the player's numbers as the car finished
         self._best_sectors: dict[int, list[float]] = {}
+        # The player's own valid sector times this session, and the latest best beaten (sectors.py).
+        self.sectors = SectorBests()
         # Per side: (car id, gap, closing rate) as the player last crossed the line.
         self._rival_line: dict[str, tuple[int, float | None, float | None]] = {}
         self._rivals: dict[str, dict | None] = {"ahead": None, "behind": None}
@@ -132,6 +135,11 @@ class Engineer:
             self.tyres.new_tyres_left = snap.extra.get("new_tyres_left")
             self.tyres.update(player.laps, player.lap_frac, snap.tyre_tread_pct, player.in_pit, counts)
             self._time_lap(snap, player, lap_done)
+            self.sectors.update(
+                now=snap.elapsed_s, laps=player.laps, frac=player.lap_frac, in_pit=player.in_pit,
+                spoiled=fcy or bool(snap.extra.get("no_racing")), lap_invalid=bool(snap.extra.get("lap_invalid")),
+                cur=player.cur_sectors, last=player.last_sectors, last_lap=player.last_lap_s,
+                ends=snap.extra.get("sector_ends"), lap_start=player.lap_start_s)
         self.detector.update(snap)
         pit = self._pit_times(snap)
         self._note_car_laps(order, fcy)
@@ -223,6 +231,8 @@ class Engineer:
                 "elapsed_s": round(snap.elapsed_s, 1), "time_left_s": round(snap.time_left_s, 1),
                 "flag": snap.flag, "yellow_sectors": snap.yellow_sectors, "finished": snap.finished,
                 "track": snap.track_name,
+                # A race (not practice, qualifying or warm-up). A source that does not say is the simulator's race.
+                "race": snap.extra.get("session", 10) >= 10,
             },
             "player": {
                 # Once finished, "lap" is the number of laps completed (there is no lap in
@@ -239,8 +249,12 @@ class Engineer:
                 "burn_provisional": self.fuel.provisional, "burn_laps": len(self.fuel.samples),
                 "avg_lap_s": _r(ref_lap, 3), "avg_lap_from": ref_from,
                 "last_lap_s": _r(player.last_lap_s, 3), "best_lap_s": _r(player.best_lap_s, 3),
+                # The player's best valid time in each sector this session (sectors.py).
+                "best_sectors": [_r(b, 3) for b in self.sectors.best],
                 **{k: _r(v, 2) if isinstance(v, float) else v for k, v in plan.items()},
             },
+            # The latest sector best beaten this session, for the spoken call: {sector, time_s, lap, at_s}.
+            "fastest_sector": None if self.sectors.last_new is None else dict(self.sectors.last_new),
             "tyres": self.tyres.state(),
             "tyre_compound": snap.tyre_compound,
             "rivals": self._rivals,
@@ -1321,6 +1335,8 @@ class Engineer:
                 closing = round(at_line[1] - gap, 2) if same_car and None not in (at_line[1], gap) else None
                 at_line = self._rival_line[side] = (car.id, gap, closing)
             shown[side] = {"number": car.number, "driver": car.driver, "gap_s": _r(gap, 1),
+                           # Whole laps between the two (0 = on the same lap; None = not known).
+                           "laps_apart": None if laps is None else int(laps),
                            "closing_s_per_lap": at_line[2] if at_line and at_line[0] == car.id else None,
                            "pit_stops": car.pit_stops, "in_pit": car.in_pit}
         self._rivals = shown                     # a new dict each time: the last state sent keeps its own

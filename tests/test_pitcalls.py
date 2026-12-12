@@ -426,7 +426,9 @@ class WholeRaceTests(unittest.TestCase):
         for lap in pitted_on:
             self.assertIn((lap, "Box, box. Box this lap."), said)
             self.assertTrue(any(l == lap - 1 and w == "Box next lap." for l, w in said))
-        self.assertLessEqual(len(said), 5 * len(pitted_on))        # it does not chatter
+        # The pit calls do not chatter. (The gap and sector calls are counted in GapAndSectorRaceTests.)
+        pit_calls = [w for _, w in said if not w.startswith(("Gap ", "Fastest sector"))]
+        self.assertLessEqual(len(pit_calls), 5 * len(pitted_on))
 
 
 if __name__ == "__main__":

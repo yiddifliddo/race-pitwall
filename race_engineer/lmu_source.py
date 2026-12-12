@@ -21,6 +21,11 @@ How fields are interpreted (see _snapshot). Checked on the live game on 11 Decem
 rolling start and 30 GT3 cars (laps, places, fuel, energy, tread and the finish all
 matched the game's results file), except where marked:
 - Every car: scoring data (position, lap distance, speed, pits, lap and sector times).
+  Sector times are the game's: the last lap's (mLastSector1/2, running totals) and the
+  lap in progress as each sector is done (mCurSector1/2). NOT YET SEEN LIVE: when the
+  game clears mCurSector1/2 for a new lap (a value equal to mLastSector1/2 is taken
+  as the lap before's still showing), and the player's lap-invalid flag
+  (telemetry mLapInvalidated), sent as extra["lap_invalid"].
   Lap distance is negative in the pit lane before the line; lap times are -1 when
   there is none.
 - Player fuel, virtual energy, tyre wear and compound: telemetry for the player's car.
@@ -768,6 +773,18 @@ class LmuSource:
             sectors = None
             if last and s1 and s2 and s2 > s1 and last > s2:
                 sectors = (s1, s2 - s1, last - s2)
+            # The lap in progress: mCurSector1 once sector 1 is done, mCurSector2 (sectors 1 + 2)
+            # once sector 2 is; the SDK says "if valid", and -1 or 0 until then.
+            # Not yet seen live when the game clears them for a new lap: one equal to the last
+            # lap's (the same double, which a new time practically never is) is the lap before's.
+            c1, c2 = _positive(v.mCurSector1), _positive(v.mCurSector2)
+            if c1 and c1 == v.mLastSector1:
+                c1 = c2 = None
+            if c2 and c2 == v.mLastSector2:
+                c2 = None
+            cur = None
+            if c1:
+                cur = (c1, c2 - c1) if c2 and c2 > c1 else (c1,)
             # When the lap in progress began. In a race the first lap begins at the green
             # flag, wherever on the grid the car is (so it was for all 30 cars in the race of
             # 11 December 2026, by the game's results file: tests/data/watkins_glen_race.json).
@@ -777,7 +794,7 @@ class LmuSource:
                 driver=_text(v.mDriverName),
                 cls=cls, place=v.mPlace, laps=laps, lap_frac=frac, x=x, y=y, speed_kph=speed,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=_positive(v.mBestLapTime),
-                last_sectors=sectors, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start))
+                last_sectors=sectors, cur_sectors=cur, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start))
 
             on_track = v.mID in self._started and not in_pit
             if on_track and speed > 60.0:
@@ -815,6 +832,9 @@ class LmuSource:
                    "driver_name": _text(me.mDriverName) or None,
                    "driver_swap_s": swap.get("driver_swap_s"), "swap_alongside": swap.get("swap_alongside"),
                    "no_racing": settling, "sector_ends": outline.sector_ends, "full_course_yellow": fcy,
+                   # The game says the player's lap in progress will not count (track limits and the
+                   # like): its sectors are not sector bests. NOT YET SEEN LIVE.
+                   "lap_invalid": tele.get("lap_invalid", False),
                    # For the race-length forecast: a lap limit if the race has one, the clock on
                    # its own (time_left_s folds the two together), and whether the player's own
                    # race is over (`finished` is also true once the leader has taken the flag).
@@ -843,7 +863,8 @@ class LmuSource:
                 "fuel_l": max(0.0, t.mFuel),
                 "capacity_l": t.mFuelCapacity if t.mFuelCapacity > 0 else max(prev_cap, t.mFuel),
                 "energy_pct": energy, "tread": tread,
-                "compound": (front if front == rear or not rear else f"{front} / {rear}") or None}
+                "compound": (front if front == rear or not rear else f"{front} / {rear}") or None,
+                "lap_invalid": bool(t.mLapInvalidated)}
         if self._telemetry is None:
             raise SourceNotReady("Session found. Waiting for telemetry from your car: "
                                  "it starts when you are in the car.")
@@ -920,7 +941,8 @@ def _report() -> None:
               f"{list(info.mSectorFlag)} -> {snap.flag} {snap.yellow_sectors}   sector ends {snap.extra['sector_ends']}")
         print(f"  you: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
               f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} "
-              f"last {me.last_lap_s} best {me.best_lap_s} sectors {me.last_sectors}")
+              f"last {me.last_lap_s} best {me.best_lap_s} sectors {me.last_sectors} "
+              f"this lap {me.cur_sectors} lap invalid {snap.extra['lap_invalid']}")
         if telem is not None:
             print(f"  raw telemetry: fuel {telem.mFuel:.2f} / {telem.mFuelCapacity:.1f} L   virtual energy "
                   f"{telem.mVirtualEnergy:.4f}   wear {[round(w.mWear, 4) for w in telem.mWheel]}   "

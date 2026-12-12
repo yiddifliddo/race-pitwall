@@ -130,7 +130,17 @@ class RealRaceReplayTests(unittest.TestCase):
         self.assertTrue(low <= last <= high, last)
 
     def test_nothing_is_said_in_a_race_with_no_stop_and_no_tyre_trouble(self):
-        self.assertEqual([words for _, _, said in self.seen for words in said], [])
+        # No pit call. (The gaps once a lap and the new best sectors are said: checked below.)
+        info = ("Gap ahead", "Gap behind", "Fastest sector")
+        self.assertEqual([words for _, _, said in self.seen for words in said if not words.startswith(info)], [])
+
+    def test_the_gaps_are_said_once_a_lap_from_lap_2(self):
+        gaps = [(r["laps"] + 1, words) for r, _, said in self.seen for words in said if words.startswith("Gap")]
+        laps = [lap for lap, _ in gaps]
+        self.assertEqual(len(laps), len(set(laps)))                   # never twice in a lap
+        self.assertGreaterEqual(min(laps), 2)                          # not on the opening lap
+        self.assertGreaterEqual(len(laps), 20)                         # 24 laps: nearly every one
+        self.assertIn((2, "Gap ahead 16.4 seconds."), gaps)
 
     # -- A2: race length ---------------------------------------------------------
     def test_lap_two_no_longer_plans_on_the_opening_lap(self):

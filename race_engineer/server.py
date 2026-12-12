@@ -27,8 +27,11 @@ class App:
 
     def __init__(self, make_source, *, log_dir: str = "logs", tyre_sets: int | None = None,
                  use_claude: bool = True, restart_after_finish: bool = False, hz: float = 10.0,
-                 voice: bool = False, team: Rules | None = None):
+                 voice: bool = False, team: Rules | None = None, gap_calls: bool = True,
+                 sector_calls: bool = True):
         self.speaker = Speaker(on=voice)         # spoken pit calls on this PC; the pit page can switch it
+        # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
+        self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.make_source = make_source
         self.log_dir = log_dir
         self.tyre_sets = tyre_sets
@@ -65,7 +68,7 @@ class App:
         """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed."""
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team)
-        self.calls = PitCalls()
+        self.calls = PitCalls(gap_calls=self.gap_calls, sector_calls=self.sector_calls)
         self.speaker.last = None                 # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
         self._track_rev = None

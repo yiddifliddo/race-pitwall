@@ -269,9 +269,12 @@ locked. `cars` is cut to three of twenty rows, `incidents` to one of five,
 `hot_spots` to one of two. This example was taken before stops carried `rejoin`,
 `swap_to` and `swap_extra_s`, plans and the guide carried `drivers` and
 `drivers_note`, the guide carried `stops`, `pit_times` carried the driver swap
-keys, and the state carried `undercut` and `team`. Each of those is described in
-its section below ([plans](#plans), with an example of `rejoin`; [guide](#guide);
-[pit_times](#pit_times); [team](#team); [undercut](#undercut)). In a solo race
+keys, the state carried `undercut`, `team` and `fastest_sector`, `session`
+carried `race`, `player` carried `best_sectors`, and each side of `rivals`
+carried `laps_apart`. Each of those is described in its section below
+([plans](#plans), with an example of `rejoin`; [guide](#guide);
+[pit_times](#pit_times); [team](#team); [undercut](#undercut);
+[session](#session); [player](#player); [rivals](#rivals)). In a solo race
 `swap_to`, `swap_extra_s`, `drivers`, `drivers_note` and `team` are null.
 
 ```json
@@ -569,6 +572,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `next_stop` | object | One answer: the next stop to drive to |
 | `undercut` | object or null | Tyre fade, when the class cars around are due in, the undercut (plan U) and the cover (plan D); null once the race is over |
 | `team` | object or null | Team races: who is driving, each driver's time, the swap rules; null with one driver |
+| `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
 | `server_time` | number | Unix time (seconds) of this update, added by the app |
 | `voice` | object | Spoken-call switch and last line |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
@@ -587,6 +591,7 @@ by calling `Engineer.update()` directly (as the tests do) does not have them.
 | `finished` | bool | | The session is at its finish: the chequered flag is out. The player may still be on their last lap; `player.finished` says when the player is done. |
 | `track` | string | | Track name |
 | `track_rev` | int | | Compare with `/api/track` `rev`; reload the map when it differs |
+| `race` | bool | | A race session (not practice, qualifying or warm-up). The simulator's session is a race. The gap call is made in races only. |
 
 Pages: the flag chip reads "Finished", "Full course yellow", "Yellow: sector 2"
 or "Green".
@@ -615,6 +620,7 @@ or "Green".
 | `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
 | `avg_lap_from` | string | | `"laps"` (own recent laps), `"history"` (saved logs at this track and class), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
 | `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
+| `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow, before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
 | `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |
 | `laps_left_fuel`, `laps_left_energy` | number | laps | Laps left on each | Null with no rate (energy: or no energy) |
 | `limiting` | string | | `"fuel"` or `"energy"` | Null with no rate |
@@ -677,6 +683,7 @@ such car (leading the class, or last): the page shows "Class ahead: none".
 |---|---|---|---|
 | `number`, `driver` | string | | Car number and driver |
 | `gap_s` | number or null | s | Time gap to that car. Null when not known yet (shown as a dash). |
+| `laps_apart` | int or null | laps | Whole laps between the two cars (0 = on the same lap). Null when not known. The gap call leaves out a side 1 lap or more away. |
 | `closing_s_per_lap` | number or null | s/lap | Change in the gap over the last lap; positive = the gap is shrinking. Null until the same car has been there for two crossings of the line. |
 | `pit_stops` | int | | Its pit stops so far |
 | `in_pit` | bool | | It is in the pits now |
@@ -939,4 +946,6 @@ stop it becomes Run long.
 
 `{"on": bool, "available": bool, "last": string or null}`: spoken calls on or
 off, whether this PC can speak (Windows only), and the last line given to the
-voice.
+voice. That can be a pit call, a gap call ("Gap ahead 2.4 seconds.") or a sector
+call ("Fastest sector 2, 31.42."). `--gap-calls off` and `--sector-calls off`
+stop those two; they are not switched from the pages.

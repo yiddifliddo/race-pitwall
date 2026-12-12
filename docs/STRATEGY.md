@@ -20,7 +20,8 @@ The rules live in these files, all under `race_engineer/`:
 | `undercut.py` | tyre fade, when rivals are due in, the undercut and the cover |
 | `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
 | `strategist.py` | which plan is recommended, and the optional Claude link |
-| `pitcalls.py` | the next stop, and when to say it out loud |
+| `sectors.py` | which of your sector times count, your best in each sector, and when one is beaten |
+| `pitcalls.py` | the next stop, and when to say it out loud; the gap and fastest sector calls |
 | `incidents.py` | stopped cars on the map |
 
 Numbers in this page are the defaults in the code today. For how the app reads
@@ -1032,7 +1033,10 @@ lap.").
 
 The calls follow the next stop: the locked plan's if one is locked, otherwise
 the recommended plan's. A locked undercut (U) or cover (D) gets the same box
-countdown as any plan; nothing extra is said about it.
+countdown as any plan; nothing extra is said about it. The last two calls in the
+table, the gaps and the fastest sector, are not about the stop. They work the
+same for Le Mans Ultimate, iRacing and the simulator, and `--gap-calls off` and
+`--sector-calls off` stop them without touching the pit calls.
 
 | Call | Fires when | Said |
 |---|---|---|
@@ -1044,6 +1048,8 @@ countdown as any plan; nothing extra is said about it.
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
 | "Tyre warning. The rear right is nearly at the wear limit." | the worst tyre is 2 laps or less from the 25% limit, unless this lap is the stop and it takes new tyres, or the race ends before the tyre reaches the limit | once per set of tyres |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
+| "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | races only: 2.5 s after you cross the line, the gaps to the cars one place ahead and behind in your class (the Timing panel's), each side only if more than 1.0 s after rounding to a tenth (1.04 is not said, 1.05 is said as 1.1), not a lap or more, and that car not in the pit lane; nothing if neither side qualifies. Not on lap 1, not on the in-lap or out-lap, not on a lap with a stop due (box next lap, box this lap, box now, a failed tyre). `--gap-calls off` stops it | once per lap |
+| "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 
 What to take is said as "Energy to N percent." (if the car has energy), then
 "Fuel, N litres." or "No fuel.", then "New tyres." or "Keep these tyres." (once
@@ -1063,6 +1069,7 @@ Rules:
 
 - **Debounce.** A call must stay true for 2.5 seconds of session time before it
   is spoken, so a plan that flickers between two laps for a moment says nothing.
+  A new best sector is the one exception (see "Pit calls first" below).
 - **Once only.** Each call is said once. The countdown calls are reset when you
   leave the pits, so the next stint gets its own countdown. Tyre warnings are
   not reset by a stop; they are tied to the set of tyres.
@@ -1074,13 +1081,47 @@ Rules:
 - **"Box this lap" can repeat** on the next lap if you did not pit and the plan
   still asks for a stop on that lap. A locked plan always does: it moves a
   missed stop to the lap you are on.
+- **Pit calls first.** The gap and sector calls never go ahead of a pit call:
+  while a pit call is settling they wait, and in the same moment the pit call is
+  said first. A new best sector is said at once (no 2.5 s wait); a sector best
+  more than 10 seconds old is not said. The gap call must be due within 12
+  seconds of the line, or it is skipped that lap.
+- **A sector best is said only if it sounds quicker.** The time is said to a
+  hundredth, rounded half up once from the real time. A best that would sound
+  the same as the one before (35.328 after 35.329, both "35.33") is kept as the
+  best but not said.
+- **Stale sector times.** A source that still shows the lap before's sector
+  times after the line must not make a false best: Le Mans Ultimate's
+  current-lap sectors equal to the last lap's are ignored, and a sector 2 is
+  taken only with the sector 1 already taken on that lap.
+- **Where sector times come from** (`sectors.py`). Sectors 1 and 2 come from the
+  lap in progress as each is done (`cur_sectors`); sector 3 from the lap just
+  completed (`last_sectors`), once its three times add up to the last lap time,
+  waiting up to 20 s after the line. A sector 1 or 2 missed during the lap is
+  taken from there too. A time is taken only once the car is past that sector's
+  end and it fits in the time since the lap began. The sector in progress when
+  the app first sees the car is never counted (its start was not seen). A Le
+  Mans Ultimate lap-invalid flag still up in the first second after the line is
+  taken as the lap before's. A bad first reading is dropped from the best once
+  later times show it up. Bests start again with each session.
+- **Known limit: an urgent call after an info line.** A call that cannot be
+  foreseen (a failed tyre, or "Box now" with no plan) can come just after a gap
+  or sector line has started. Windows says lines in order, so it can start up
+  to about 3 s later than it would have. Planned box calls are not affected:
+  the gap call is not made on those laps, and sector calls wait behind a
+  settling pit call.
+- **The sped-up simulator.** At `--speed 20` a lap lasts about 5 seconds, so
+  with the voice on the gap and sector calls (and the pit calls behind them)
+  fall behind the screen. Use `--speed 1`, or `--gap-calls off --sector-calls
+  off`, to hear them in step.
 
 A failed tyre also overrides the headline on both screens: "Box this lap: the
 front left tyre has failed." (main screen) and "BOX THIS LAP" (pit screen),
 whatever the plan says.
 
 In the Watkins Glen race no stop was needed and no tyre came near the limit, so
-the replay checks that nothing at all was said.
+the replay checks that no pit call was said (only the gaps, once a lap from lap
+2, and the new best sectors).
 
 ## Incidents
 
@@ -1149,6 +1190,11 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - Driver swaps: checked only in the simulator. The 20 s swap time, and that it
   runs alongside the refuelling, are assumptions (see
   [Driver swaps](#driver-swaps-team-races)).
+- The gap and fastest sector calls: checked in the simulator, the Watkins Glen
+  replay and stand-ins for both games. Not yet known: when Le Mans Ultimate
+  clears the lap in progress's sector times, how its lap-invalid flag behaves
+  at the line, and how many split points real iRacing tracks have (the app's
+  sectors are its own three; see [IRACING.md](IRACING.md#sector-times)).
 - The fixes from the first real race (opening lap, race length, gaps, rivals,
   after the flag, own spin) are covered by the replay test, but have not yet
   been seen in a second real race.
@@ -1181,7 +1227,8 @@ behave is still to be decided, so the code has not been changed for them:
 3. **Gaps use the pace of the car behind.** The app works a gap out with the
    chasing car's lap time (see [Gaps and rivals](#gaps-and-rivals)). The
    game's own timing uses the car ahead. So the two can differ by a few seconds:
-   in the replayed race the median difference was about 3 s.
+   in the replayed race the median difference was about 3 s. The spoken gap
+   call says the app's figure, as the Timing panel shows it.
 4. **Gaps on lap 2 swing more than the game's.** On the second lap of a race
    the gaps shown move about more than the game's own timing does.
 

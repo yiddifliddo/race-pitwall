@@ -69,6 +69,14 @@ class PageTests(unittest.TestCase):
                 "number", "driver", "cls", "id", "x", "y", "speed_kph"}:
             self.assertIn(key, row)
 
+    def test_main_page_shows_the_players_best_sectors_when_there_are_some(self):
+        self.assertIn("s.player.best_sectors || []", self.main)
+        self.assertIn("bs.some(b => b != null)", self.main)
+        best = self.state["player"]["best_sectors"]
+        self.assertEqual(len(best), 3)
+        self.assertTrue(all(isinstance(b, float) for b in best))     # 200 s into a simulated race
+        self.assertNotIn("best_sectors", self.pit)                    # nothing new on the pit screen
+
     def test_main_page_takes_the_pit_lane_word_from_the_state(self):
         self.assertEqual(self.state["pit_times"]["pit_lane_loss_source"], "assumed")
         self.assertIn("pt.pit_lane_loss_source === 'game' ? 'from the game' : 'assumed'", self.main)

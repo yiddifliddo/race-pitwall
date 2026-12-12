@@ -23,6 +23,7 @@ from race_engineer import lmu_source as lmu
 from race_engineer.engineer import Engineer
 from race_engineer.incidents import IncidentDetector
 from race_engineer.model import SourceNotReady
+from race_engineer.pitcalls import PitCalls
 from race_engineer.server import App
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -144,6 +145,81 @@ class LmuSourceTests(unittest.TestCase):
         self.assertEqual([round(x, 6) for x in me.last_sectors], [30.0, 40.0, 30.0])
         rival = next(c for c in s.cars if c.id == 3)
         self.assertEqual((rival.number, rival.cls), ("8", "Hypercar"))
+
+    def test_sectors_of_the_lap_in_progress_and_the_lap_invalid_flag(self):
+        # mCurSector1 is sector 1 once it is done; mCurSector2 is sectors 1 + 2 once sector 2 is.
+        self.me.mCurSector1, self.me.mCurSector2 = -1.0, -1.0
+        self.game.publish(500.0)
+        s = self.src.poll()
+        me = next(c for c in s.cars if c.id == 7)
+        self.assertIsNone(me.cur_sectors)
+        self.assertFalse(s.extra["lap_invalid"])
+        self.me.mCurSector1 = 30.25
+        self.game.publish(501.0)
+        self.assertEqual(next(c for c in self.src.poll().cars if c.id == 7).cur_sectors, (30.25,))
+        self.me.mCurSector2 = 70.75
+        self.tele.mLapInvalidated = True
+        self.game.publish(502.0)
+        s = self.src.poll()
+        self.assertEqual(next(c for c in s.cars if c.id == 7).cur_sectors, (30.25, 40.5))
+        self.assertTrue(s.extra["lap_invalid"])
+
+    def test_engineer_finds_a_new_best_sector_from_the_games_times(self):
+        eng = Engineer(log_dir=None)
+
+        def at(et, dist, laps, lap_start, cur1=-1.0, cur2=-1.0, last=None):
+            self.game.place_car(self.me, dist, laps)
+            self.me.mLapStartET, self.me.mCurSector1, self.me.mCurSector2 = lap_start, cur1, cur2
+            if last:
+                self.me.mLastSector1, self.me.mLastSector2, self.me.mLastLapTime = last
+            self.game.publish(et)
+            return eng.update(self.src.poll())
+
+        at(100.0, 600.0, 3, 94.0)                                   # joined part-way round lap 4
+        at(115.0, 2000.0, 3, 94.0, 20.5)                            # its sector 1 was not all seen
+        at(135.0, 4300.0, 3, 94.0, 20.5, 40.5)                      # sector 2: the first, not news
+        s = at(155.0, 60.0, 4, 154.5, last=(20.5, 40.5, 60.5))      # sector 3 with the lap: the first
+        self.assertEqual(s["player"]["best_sectors"], [None, 20.0, 20.0])
+        s = at(175.0, 2000.0, 4, 154.5, 20.2)                       # sector 1: the first that counts
+        self.assertIsNone(s["fastest_sector"])
+        s = at(195.0, 4300.0, 4, 154.5, 20.2, 40.0)                 # sector 2 in 19.8: a new best
+        self.assertEqual({k: s["fastest_sector"][k] for k in ("sector", "time_s", "lap")}, {"sector": 2, "time_s": 19.8, "lap": 5})
+        self.assertEqual(s["player"]["best_sectors"], [20.2, 19.8, 20.0])
+        self.assertEqual(PitCalls().update(s), ["Fastest sector 2, 19.80."])
+
+    def test_the_lap_befores_sector_times_still_showing_are_not_this_laps(self):
+        # Not seen live either way: if the game keeps mCurSector1/2 after the line until each
+        # sector is done again, they equal mLastSector1/2 and are not this lap's.
+        self.me.mLastSector1, self.me.mLastSector2, self.me.mLastLapTime = 30.25, 70.75, 100.0
+        self.me.mCurSector1, self.me.mCurSector2 = 30.25, 70.75
+        self.game.publish(500.0)
+        self.assertIsNone(next(c for c in self.src.poll().cars if c.id == 7).cur_sectors)
+        self.me.mCurSector1 = 31.0                                  # sector 1 done again; sector 2 not yet
+        self.game.publish(501.0)
+        self.assertEqual(next(c for c in self.src.poll().cars if c.id == 7).cur_sectors, (31.0,))
+
+    def test_no_false_best_from_the_lap_befores_sector_2_still_showing(self):
+        eng = Engineer(log_dir=None)
+
+        def at(et, dist, laps, lap_start, cur1=-1.0, cur2=-1.0, last=None):
+            self.game.place_car(self.me, dist, laps)
+            self.me.mLapStartET, self.me.mCurSector1, self.me.mCurSector2 = lap_start, cur1, cur2
+            if last:
+                self.me.mLastSector1, self.me.mLastSector2, self.me.mLastLapTime = last
+            self.game.publish(et)
+            return eng.update(self.src.poll())
+
+        at(100.0, 600.0, 3, 94.0)                                   # joined part-way round lap 4
+        at(115.0, 2000.0, 3, 94.0, 20.5)
+        at(135.0, 4300.0, 3, 94.0, 20.5, 40.5)                      # sector 2 in 20.0: the first
+        # Over the line; the game still shows this lap's sectors as the lap in progress.
+        at(155.0, 60.0, 4, 154.5, 20.5, 40.5, last=(20.5, 40.5, 60.5))
+        at(175.0, 2000.0, 4, 154.5, 20.5, 40.5)
+        at(176.5, 2100.0, 4, 154.5, 22.0, 40.5)                     # sector 1 done again, in 22.0
+        s = at(196.0, 4300.0, 4, 154.5, 22.0, 40.5)                 # past sector 2; its time not in yet
+        self.assertIsNone(s["fastest_sector"])                      # not "sector 2 in 18.5"
+        self.assertEqual(s["player"]["best_sectors"][1], 20.0)
+        self.assertEqual(PitCalls().update(s), [])
 
     def test_car_without_virtual_energy_reports_none(self):
         self.tele.mVirtualEnergy = 0.0

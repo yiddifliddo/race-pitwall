@@ -523,7 +523,10 @@ function drawTiming(s) {
   // same car has been there for two crossings of the line, so it never belongs to an earlier car.
   const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : num(r[k].gap_s) + ' s'}` +
     (r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) : `${label}: none`;
-  $('rivals').textContent = side('ahead', 'Class ahead') + '   ·   ' + side('behind', 'Class behind');
+  // The player's best valid sector times this session (the ones the voice calls "Fastest sector").
+  const bs = s.player.best_sectors || [];
+  $('rivals').textContent = side('ahead', 'Class ahead') + '   ·   ' + side('behind', 'Class behind') +
+    (bs.some(b => b != null) ? '   ·   Your best sectors ' + bs.map(b => b == null ? '–' : num(b, 2)).join(' / ') : '');
   const avail = $('timing-panel').clientHeight - 110, n = Math.max(6, Math.min(s.cars.length, Math.floor(avail / 25)));
   const idx = s.cars.findIndex(c => c.id === s.player.id);
   const start = Math.max(0, Math.min(s.cars.length - n, idx - Math.floor(n / 2)));

@@ -95,7 +95,9 @@ the app searches the other slots.
 | Lap limit | Maximum laps, in races only | Ignored when it is 0 or absurdly large (no lap limit). |
 | Start and finish | Game phase, and your car's finish status | The green flag is when the game phase reaches "green". In a race, before the green flag and for 15 seconds after it, the app treats the field as not racing yet, so cars on the grid are not shown as incidents. The session counts as finished when the game phase says the session is over or your car has a finish status. |
 | Every car | Position, completed laps, lap distance, speed, pit state, number of stops, last and best lap, last sector times, lap start time, driver, class | Speed is worked out from the car's velocity and shown in mph. Lap times of -1 (none) are ignored. |
-| Sector times | Last lap, last sector 1 and last sector 2 | The game gives running totals; the app splits them into three sector times. |
+| Sector times | Last lap, last sector 1 and last sector 2 (`mLastLapTime`, `mLastSector1`, `mLastSector2`) | The game gives running totals; the app splits them into three sector times. Your sector 3 for the "Fastest sector" call comes from here at the line. |
+| Sectors of the lap in progress (`cur_sectors`) | Current sector 1 and current sector 2 (`mCurSector1`, `mCurSector2`, running totals) | Sent as each sector is done, for the "Fastest sector" call. A value equal to the last lap's (`mLastSector1`/`mLastSector2`) is taken as the lap before's still showing, not this lap's; and a sector 2 is taken only with the sector 1 already taken on that lap. **Not seen live yet:** when the game clears these for a new lap. |
+| Lap invalid (`extra["lap_invalid"]`) | Telemetry `mLapInvalidated` (your car) | A sector on a lap the game marks invalid is not counted as a best. A flag still up in the first second after the line is taken as the lap before's. **Not seen live yet:** how it behaves at the line. |
 | Cars on the grid | Lap distance before a car's first line crossing | A car with no laps that sits just before the line is treated as at the start of lap 1, not at 98% of a lap. |
 
 Gaps between cars are not taken from the game. The app works them out from
@@ -345,7 +347,11 @@ These are still assumptions:
   the tyre-change time on top of refuelling as the app assumes;
 - a car without virtual energy (it should show no energy figure);
 - a team race: the DRIVER item with more than one driver, the swap time in the
-  stop estimate, and the driver name changing at a swap.
+  stop estimate, and the driver name changing at a swap;
+- the sectors of the lap in progress (`mCurSector1`, `mCurSector2`): when the
+  game clears them for a new lap (the diagnostic printout shows "this lap");
+- the lap-invalid flag (`mLapInvalidated`): when it goes up, and when it clears
+  at the line.
 
 ## Diagnostic printout
 
@@ -370,7 +376,8 @@ It shows:
 - the game phase, raw sector flags, and the flag and yellow sectors the app
   makes of them, plus the learned sector boundaries;
 - your car: number, driver, class, position, lap, speed in mph, pit state, last
-  and best lap, sector times;
+  and best lap, sector times, the sectors of the lap in progress ("this lap")
+  and the lap-invalid flag;
 - raw fuel, capacity, virtual energy, tyre wear and compound, then the same as
   the app sees them, and how far the map recording has got;
 - what the web API has given: new tyres left, pit timing, and the stop as set

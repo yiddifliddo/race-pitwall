@@ -30,6 +30,9 @@ class CarSnap:
     last_lap_s: float | None = None
     best_lap_s: float | None = None
     last_sectors: tuple[float, float, float] | None = None
+    # The sectors done so far on the lap in progress: (s1,) once sector 1 is done, (s1, s2) once
+    # sector 2 is. Sector 3 comes with the lap, in last_sectors. None = none done, or not known.
+    cur_sectors: tuple[float, ...] | None = None
     pit_stops: int = 0
     lap_start_s: float | None = None   # session time (as Snapshot.elapsed_s) at which the current lap began
 
@@ -50,4 +53,7 @@ class Snapshot:
     finished: bool = False
     tyre_tread_pct: list[float] | None = None   # FL, FR, RL, RR; 100 = new
     tyre_compound: str | None = None
+    # Also read from extra when a source gives them: "sector_ends", "full_course_yellow",
+    # "no_racing", "session" (10 and up = a race), and "lap_invalid" (the game says the
+    # player's lap in progress will not count: Le Mans Ultimate only).
     extra: dict = field(default_factory=dict)

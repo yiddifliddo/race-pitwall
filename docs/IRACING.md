@@ -159,6 +159,8 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `last_lap_s` | `CarIdxLastLapTime` | See [Lap times](#lap-times). |
 | `best_lap_s` | `CarIdxBestLapTime` | None when 0, below 0 or not a number. |
 | `last_sectors` | Your car only, timed by the reader | See [Sector times](#sector-times). |
+| `cur_sectors` | Your car only, timed by the reader | Sectors 1 and 2 of the lap in progress, each as it is done; None until sector 1 is. See [Sector times](#sector-times). |
+| `extra["lap_invalid"]` | Not sent | iRacing gives no lap-invalid flag the reader can use (`LapDelta..._OK` only says a delta exists). |
 | `lap_start_s` | Timed by the reader at each crossing | The first lap of a race starts at the green flag. |
 
 #### Classes
@@ -235,7 +237,9 @@ target, and fuel alone decides when to stop.
 - If the lap distance goes back to 0 before the lap count goes up, the car is
   held at the line (99.99% of the lap) until the count catches up, for 3 s at
   most, so it does not drop a place for a moment. If the count goes up first,
-  the distance is taken as 0.
+  the distance is taken as 0, and stays 0 until the distance wraps too (so the
+  readings still just short of the line are not taken as the car passing both
+  split points).
 - A lap count that goes back (a reset) times nothing across it.
 
 ### Lap times
@@ -254,6 +258,22 @@ iRacing gives no sector times. The reader times your car's sectors itself at
 the split points in `SplitTimeInfo`, and works out sector 3 as the lap time
 minus sectors 1 and 2, so the three always add up to `last_lap_s`. Other cars
 have no sector times.
+
+- Each crossing (the line and each split point) is placed between the two
+  readings either side of it, by `SessionTime` and `LapDistPct`. A gap in the
+  readings that spans a split point, or the line and a split point together, is
+  timed the same way.
+- Sectors 1 and 2 of the lap in progress are sent as `cur_sectors` as each is
+  done, so "Fastest sector 1" and "2" are said mid-lap; sector 3 comes with
+  `last_sectors` at the line.
+- The sectors are the app's own three. With three splits in `SplitTimeInfo`
+  they are iRacing's; with more, the app uses the split points nearest a third
+  and two thirds of the lap, so its "sector 2" is not iRacing's sector 2 as the
+  sim shows it. With fewer than two split points inside the lap (and none saved
+  with the track map) there are no sector times and no sector calls.
+- iRacing has no lap-invalid flag the reader can use, so a sector cut or driven
+  off track can count as a best. Sectors partly in the pit lane, under a
+  full-course caution, or in the first seconds after the green never count.
 
 ### Places
 
@@ -389,7 +409,9 @@ lap time arrives two updates late, tyre wear changes only in the pits, and there
 is no virtual energy. The app reading it gives the same pit laps, the same box
 calls on the same laps (word for word, apart from the tyre words), fuel per lap
 within 0.02 L, and the same race laps, laps done and place before the flag as
-the simulator's own stream. The map it records matches the simulator's track
+the simulator's own stream. The gap calls come on the same laps, within 0.5 s,
+and the session's best sectors agree within 0.05 s (the reader times the
+sectors itself, so they differ slightly from the simulator's own). The map it records matches the simulator's track
 within 15 m.
 
 These tests prove the reader's logic against the SDK as published. They cannot
@@ -424,7 +446,10 @@ python -m race_engineer.iracing_source
       waits up to 3 s). Laps counted at the line; the out-lap reads -1. Your own
       sector times against iRacing's split times.
 - [ ] Which comes first at the line: `CarIdxLapDistPct` going back to 0 or
-      `CarIdxLapCompleted` going up.
+      `CarIdxLapCompleted` going up (if the count first, the lap after must
+      still be timed, and no tiny sector times appear).
+- [ ] How many split points `SplitTimeInfo` has on a few tracks, and whether
+      "Fastest sector" calls match the sim's own sector numbers.
 - [ ] The recorded map: complete after one clean lap, closes up at the line, not
       mirrored (else flip `_LapRecorder.HEADING_SIGN`). It is saved as
       `tracks/iracing-<track>.json`. Sector boundaries match iRacing's splits.
@@ -453,6 +478,9 @@ python -m race_engineer.iracing_source
       pit screen.
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
+- [ ] The gap call: once a lap from lap 2, a few seconds after the line, with
+      the gaps the Timing panel shows; none on the lap before a stop, the in-lap
+      or the out-lap.
 - [ ] A team race: whose name is shown, and what fuel reads while a team-mate
       drives. Whether `UserName` changes to the driver in the car at a swap
       (the driver table on the main screen says "from the game"), and whether
@@ -496,7 +524,8 @@ It shows:
   makes of them;
 - your car raw (lap count, lap distance, speed, `YawNorth`, last lap, pit road,
   track surface, on track) and as the app sees it (number, driver, class, place,
-  lap, speed in mph, pit state, lap and sector times, stops);
+  lap, speed in mph, pit state, lap and sector times, this lap's sectors so
+  far, stops);
 - raw fuel, tank size and share, the twelve tyre wear values and tyres
   available, then fuel, tank, tread, compound and new tyres left as the app sees
   them, and how far the map has got.

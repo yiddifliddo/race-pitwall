@@ -68,10 +68,16 @@ and troubleshooting, in plain words. This README is the project overview.
   glance, with large buttons to lock a plan.
 - **Spoken pit calls** through the speakers or headset of the PC running the app,
   always with "box" wording.
+- **Spoken gaps and fastest sectors** (both games and the simulator): in a race,
+  once a lap, the gaps to the cars just ahead and behind in your class when more
+  than 1 second ("Gap ahead 2.4 seconds. Gap behind 1.8 seconds."); in any
+  session, each new best sector time of yours ("Fastest sector 2, 31.42.").
+  Never in front of a pit call. `--gap-calls off` and `--sector-calls off` stop
+  them.
 - **Race length:** how many laps the race will run, from the clock or lap limit,
   the leader and your class's pace.
-- **Timing:** position, class position, and live gaps to the cars just ahead and
-  behind in your class.
+- **Timing:** position, class position, live gaps to the cars just ahead and
+  behind in your class, and your best sector times this session.
 - **Track map:** recorded as you drive, saved and reused (Le Mans Ultimate: from
   every car as it goes round; iRacing: from one clean lap of your own car).
   Stopped cars are marked on it and yellow sectors are highlighted.
@@ -90,7 +96,7 @@ As of 12 December 2026 (version 0.3.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 433 automated tests pass (12 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 483 automated tests pass (12 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
@@ -98,6 +104,7 @@ As of 12 December 2026 (version 0.3.0, plus any changes listed under
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
 | Figures the app works out (rates, race length, gaps, rivals) | Faults found in that race are fixed and covered by a replay test of it. **Not yet seen in a second real race.** |
 | Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
+| Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
 | Packaged build for testers | Builds (an 8 MB zip). Not yet run on a tester's PC. |
 | Claude link (written opinion on the plans) | Code written, **never run against the real API**. Not included in the packaged build. |
@@ -385,8 +392,8 @@ swap time is an assumption unless Le Mans Ultimate's pit estimate gives one. See
 
 They come out of the default speakers or headset of the PC running the app (not
 the tablet), using Windows' own voice. Each call is said once, only after it has
-stayed true for a couple of seconds, never while you are in the pits, and never
-after the flag.
+stayed true for a couple of seconds (a new best sector at once), never while you
+are in the pits, and never after the flag.
 
 | When | What it says |
 |---|---|
@@ -398,6 +405,16 @@ after the flag.
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | A tyre is two laps or less from the wear limit (not when this lap's stop already takes new tyres, nor when the race ends first) | "Tyre warning. The rear right is nearly at the wear limit." |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
+| Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
+| Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
+
+The gap and sector calls always come after any pit call due at the same moment.
+Sectors driven partly in the pit lane, under a full-course yellow, before the
+racing starts, or on a lap Le Mans Ultimate marks invalid do not count. Le Mans
+Ultimate's own sector times are used; for iRacing the app times your sectors
+itself, and "sector 2" is the app's own middle sector (see
+[docs/IRACING.md](docs/IRACING.md#sector-times)). The full rules are in
+[docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
 
 The calls are on by default with the live game and off in the simulator.
 `--voice on` or `--voice off` overrides that, and the pit screen has a voice
@@ -438,6 +455,8 @@ takes the same options.
 | `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
 | `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
 | `--voice {on,off}` | on with a live game, off in the simulator | Speak pit calls through this PC's speakers. |
+| `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
+| `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
 | `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
 | `--min-drive-min MIN` | | Team races: the least each driver must drive in the race, in minutes. |
@@ -486,6 +505,10 @@ takes the same options.
   come out is an estimate: a car that stops early, for damage or a penalty, is
   not foreseen until it is in the pit lane.
 - The Claude link has never been run against the real API.
+- The spoken gap and fastest sector calls have been tried only in the simulator
+  and against stand-ins for the games. A failed tyre, or "Box now" with nothing
+  planned, can start up to about 3 s late if a gap or sector line has just
+  started. See [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
 - If a game update changes the shared-memory layout, the reader must be updated.
   The Le Mans Ultimate reader refuses to run if the memory is smaller than it
   expects; the iRacing reader refuses a layout it does not know.
@@ -522,7 +545,7 @@ and not yet decided:
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the parts fit together, and the project layout. |
 | [docs/API.md](docs/API.md) | The web endpoints the pages use. |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Working on the code and running the tests. |
-| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans, the recommendation, the fuel ratio, where you come out, the undercut and driver swaps are worked out. |
+| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans, the recommendation, the fuel ratio, where you come out, the undercut and driver swaps are worked out, and the rules for every spoken call. |
 | [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The Le Mans Ultimate reader, what has been checked live, and the freeze investigation. |
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |

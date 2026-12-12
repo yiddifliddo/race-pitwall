@@ -64,8 +64,9 @@ In words:
 2. The **Engineer** turns snapshots into everything the screens show: burn rates,
    tyre wear, race length, gaps, rivals, incidents, Plan A/B/C, the locked-plan
    countdown and the next stop.
-3. **PitCalls** decides which pit calls are worth saying out loud, and the
-   **Speaker** says them through Windows speech.
+3. **PitCalls** decides which pit calls are worth saying out loud (and, after
+   them, the once-a-lap gaps and new best sectors), and the **Speaker** says
+   them through Windows speech.
 4. **App** keeps the latest state as ready-made JSON; the **HTTP server** hands
    it to the pages, which ask for it four times a second.
 5. Each completed lap is written to a **lap log**; **history.py** reads the logs
@@ -116,7 +117,8 @@ In words:
 | `undercut.py` | Tyre fade, rivals' next stops, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `due_lap()`, `project_gap()`, `undercut_gain()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()` |
-| `pitcalls.py` | The next stop, spoken calls, Windows speech | `next_stop()`, `PitCalls`, `Speaker` |
+| `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
+| `pitcalls.py` | The next stop, spoken calls, Windows speech | `next_stop()`, `PitCalls`, `Speaker`, `gap_words()`, `sector_words()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back | `overview()`, `session()`, `reference_lap()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
@@ -137,7 +139,9 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 | On an error | normal traceback | the window waits for Enter, so a tester can read it |
 
 Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
-simulator (`--voice on|off` overrides). The team-race options (`--drivers`,
+simulator (`--voice on|off` overrides). `--gap-calls on|off` and
+`--sector-calls on|off` (both on by default) go through `App` to `PitCalls` as
+`gap_calls` and `sector_calls`. The team-race options (`--drivers`,
 `--max-stint-min`, `--min-drive-min`, `--share`) are checked at start-up (a bad
 `--share`, or a maximum or minimum of 0 or less, stops with an error) and go to
 `App` as a `team.Rules`; in the simulator, two or more `--drivers` make the
@@ -166,6 +170,10 @@ agree. On top of the raw data it:
   item, the DRIVER item's team and chosen driver), the pit estimate's driver swap
   time, and car numbers. Each path is fetched at most once a round, and every
   value read from that path comes from the same answer;
+- passes on the game's own sector times for every car: the last lap's
+  (`last_sectors`) and sectors 1 and 2 of the lap in progress (`cur_sectors`,
+  left out while they still equal the last lap's; only the player's are used),
+  plus the player's lap-invalid flag from telemetry (`extra["lap_invalid"]`);
 - sets `session_id`, which changes when the track, the session number, the track
   length or the player's car changes, or when the session clock goes back by more
   than 5 s (a restart).
@@ -184,8 +192,10 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
 
 - places cars by live order in a race (iRacing's own position before the green
   and in practice and qualifying), and in finishing order after the flag;
-- times the player's sectors itself, and works out other cars' speed from their
-  lap distance, because iRacing gives neither;
+- times the player's sectors itself (each crossing placed between two readings
+  by `SessionTime`; sectors 1 and 2 sent as `cur_sectors` as each is done, all
+  three as `last_sectors` at the line), and works out other cars' speed from
+  their lap distance, because iRacing gives neither;
 - records the map from one clean lap of the player's own car (`_LapRecorder`:
   Lat/Lon if published, else dead reckoning from `LapDist` and `YawNorth`) and
   saves it as `tracks/iracing-<track>.json`; every car is drawn on it by lap
@@ -236,7 +246,10 @@ tyres; `fuel_s_per_l` adds that much to the lap for each litre on board;
 `team=("Test Driver", "Test Driver 2", "Test Driver 3")` makes the player's car a
 team car: the snapshot lists the team and names the driver in the car, and the
 driver changes at a stop whose take has `swap_to` (`follow_swaps=False` keeps the
-same driver in). With nothing locked, the team car stops and swaps where the
+same driver in). Every car's sector times go out as `last_sectors` at the line
+and, for the lap in progress, as `cur_sectors` as each sector is done (this
+draws no random numbers, so seeded races are unchanged). With nothing locked,
+the team car stops and swaps where the
 screens' recommended plan says (`Simulator.advise()`, called by the server after
 `follow()`), as a team would. With `exact_pits` the swap takes `driver_swap_s`, alongside the
 refuelling as `plans.py` assumes. All are off by default, so existing seeds run
@@ -268,8 +281,15 @@ Its parts:
 - **Gaps and rivals**: a gap in seconds is how long the car behind needs to reach
   where the car ahead is now, at its own pace and through the lap profile. An
   unknown gap is `None`, never 0.0. The class cars ahead and behind are worked
-  out on every update; the closing rate needs two crossings of the line against
-  the same car.
+  out on every update, with the whole laps between them (`laps_apart`); the
+  closing rate needs two crossings of the line against the same car. The
+  spoken gap call uses these same figures.
+- **Best sectors** (`sectors.SectorBests`): fed the player's `cur_sectors` and
+  `last_sectors` on every update, with whether the sector was spoiled (pit
+  lane, full-course yellow, no racing yet, the game's lap-invalid flag). Keeps
+  the best valid time per sector (`player.best_sectors`) and the latest best
+  beaten (`fastest_sector`), which PitCalls speaks. A new Engineer per session,
+  so the bests start again with each session.
 - **The finish freeze**: once the player's own race is over, fuel, energy, tyres
   and lap count stay as they were at the line; plans, guide and calls stop.
 - **Bad readings**: a lap position that is not a number (NaN or infinite)
@@ -439,6 +459,13 @@ build (calculated plans only)". `--no-claude` switches the link off.
   in-lap, "Box now." when the car cannot do another lap (with a plan locked or
   not), plus a failed-tyre
   call and a tyre-wear warning. Nothing is said in the pits or after the finish.
+  After the pit calls, and never ahead of one (they wait while a pit call is
+  settling), two calls not about the stop: in a race, once a lap a few seconds
+  after the line, the gaps to the class cars ahead and behind when over 1.0 s
+  (`gap_words()`; not on lap 1, the lap before a stop, the in-lap, the out-lap,
+  "Box now" or a failed tyre), and in any session a new best sector from the
+  state's `fastest_sector`, said at once (`sector_words()`). `gap_calls=False` or
+  `sector_calls=False` (from `--gap-calls off`, `--sector-calls off`) stops them.
 - `Speaker`: speaks through Windows' own voice in one hidden PowerShell helper
   process, fed one line per call so the loop never waits. Only plain characters
   reach the helper. It remembers the last line even when switched off.
@@ -528,8 +555,9 @@ the next update picks up (`Engineer.select_plan`), the voice switch sets
 
 ## Session changes
 
-A new `Engineer` (fresh fuel, tyre, lap, race-length and incident records) and a
-new `PitCalls` are made:
+A new `Engineer` (fresh fuel, tyre, lap, race-length, incident and best-sector
+records) and a new `PitCalls` (with the same `--gap-calls` and `--sector-calls`
+settings) are made:
 
 - at start-up;
 - whenever the source's `session_id` differs from the one seen when the current

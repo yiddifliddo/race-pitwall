@@ -46,7 +46,10 @@ It shows:
   laps.
 
 It also says the pit calls out loud through the PC's speakers or headset, always
-with "box" wording: "Box next lap.", "Box this lap."
+with "box" wording: "Box next lap.", "Box this lap." In a race it also says the
+gaps to the cars just ahead and behind in your class once a lap, when more than
+1 second, and in any session your new best sector times ("Fastest sector 2,
+31.42.").
 
 All the working-out is done on your PC. You do not need an account, an API key
 or an internet connection. (There is an optional link to Claude that only adds a
@@ -369,6 +372,10 @@ Shown only when there are two or more drivers (see
   "+1 lap", or a dash while it is not known), last lap ("In pit" while in the
   pits), the three sector times (purple: class best, green: the car's own best)
   and pit stops. It shows the leader and the cars around you.
+- At the end of the "Class ahead ... Class behind" line: "Your best sectors
+  31.42 / 34.66 / 36.80", your best valid time in each sector this session (a
+  dash for one not set yet). These are the times the "Fastest sector" call
+  speaks about.
 
 ## The pit screen
 
@@ -464,6 +471,11 @@ The calls come out of the default speakers or headset of **the PC running the
 app** (not the tablet), in Windows' own voice. They follow the locked plan, or
 the recommended plan when nothing is locked.
 
+Two more calls are not about the stop: in a race, the gaps to the cars just
+ahead and behind in your class, once a lap; and in any session, your new best
+sector times. They work the same with Le Mans Ultimate, iRacing and the demo
+race, and they always come after the pit calls, never in front of them.
+
 ### Every call
 
 | Call | When it is said |
@@ -477,6 +489,8 @@ the recommended plan when nothing is locked.
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
 | "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit (not when this lap's stop takes new tyres, nor when the race ends first). Once a set. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
+| "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Races only, a few seconds after you cross the line, from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
+| "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as soon as the sector is done: sectors 1 and 2 during the lap, sector 3 at the line. Once for each new best. |
 
 What to take is said in this order: "Energy to N percent." (if the car has
 energy), then "Fuel, N litres." or "No fuel." (or "Fuel ratio 0.95." for a
@@ -496,6 +510,28 @@ Rules:
   to 2, it is skipped.
 - A locked undercut (U) or cover (D) gets the same countdown as any plan, and
   nothing else.
+- **Pit calls first.** While a pit call is waiting its 2.5 seconds, the gap and
+  sector calls wait too, and when both are due the pit call is said first.
+- The gap call must be due within 12 seconds of the line, or that lap has none.
+- A new best sector is said at once (no 2.5 second wait), but not if it is
+  more than 10 seconds old by the time it could be said.
+- The sector times are said to a hundredth. A best that would sound the same as
+  the one before (35.328 after 35.329, both "35.33") is kept as your best, but
+  not said.
+
+Which sector times count, for your best and for the call:
+
+- The first time you set in each sector in a session is not said: there is no
+  best to beat yet. The calls start from the second.
+- Not counted: a sector with any of it in the pit lane (the in-lap's last
+  sector, the out-lap's first, a whole lap through the pits), under a
+  full-course yellow, before the racing starts (the grid, the formation lap and
+  the first seconds after the green), or on a lap Le Mans Ultimate marks
+  invalid. Nor a reading that cannot be right (0 or less, or under 30% of your
+  usual time for that sector).
+- iRacing gives no "lap invalid" signal, so there a sector driven off track can
+  still be called (see [iRacing notes](#iracing-notes)).
+- Your bests start again with each new session.
 
 ### An example stop
 
@@ -503,12 +539,15 @@ Plan A locked, a stop at the end of lap 13, in a race with three classes:
 
 | Where you are | What you hear |
 |---|---|
-| Start of lap 10 | "Box in 3 laps." |
-| Start of lap 12 | "Box next lap." |
-| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." |
+| Start of lap 10 | "Box in 3 laps." then "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." |
+| Start of lap 11 | "Gap ahead 2.1 seconds." (the car behind is within 1 second, so only the car ahead) |
+| Lap 11, at the end of sector 2 | "Fastest sector 2, 34.66." (if it beats your best sector 2 so far) |
+| Start of lap 12 | "Box next lap." (no gaps on this lap) |
+| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." (no gaps) |
 | Three-quarters round lap 13 | "Box, box. Box this lap." |
 | In the pits | Nothing |
-| After the stop | The countdown starts again for the next stop. |
+| The out-lap (lap 14) | No gaps. The countdown starts again for the next stop. |
+| Start of lap 15 | The gaps again, if more than 1 second. |
 
 A Le Mans Ultimate GT3 with its fuel ratio set too low would also hear "Fuel
 ratio too low. Set 0.95." from lap 10, and on lap 13 "Box this lap. Energy to 85
@@ -519,6 +558,12 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 
 - On by default with a live game; off in the demo race.
 - `--voice on` or `--voice off` when you start the app (see [Options](#options)).
+- `--gap-calls off` stops the gap call, and `--sector-calls off` the fastest
+  sector call; the pit calls stay. Both are on by default, and say nothing while
+  the voice is off.
+- In the demo race at its normal 20 times speed a lap lasts a few seconds, so
+  with `--voice on` the gap and sector calls fall behind the screen. Use
+  `--speed 1`, or switch them off, to hear the calls in step.
 - The **Voice** button on the pit screen switches it until the app is closed.
 - **Test voice** on the pit screen checks your sound.
 
@@ -745,6 +790,8 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--no-lan` | | This PC only. | `--no-lan` |
 | `--port PORT` | `8765` | The port in the address. Use another if 8765 is busy. | `--port 8767` |
 | `--voice {on,off}` | on with a game, off in the demo | Spoken pit calls on this PC. | `--voice off` |
+| `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
+| `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--tyre-sets N` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count is used instead when it gives one. | `--tyre-sets 6` |
 | `--no-web-api` | | Le Mans Ultimate: never ask the game's web page. No tyre count, no game pit timing, no fuel ratio, no team from the pit menu. | `--no-web-api` |
 | `--drivers "A,B,C"` | | Team races: the drivers, the one starting first first. In the demo race, your car becomes a team car. | `--drivers "Test Driver,Test Driver 2"` |
@@ -784,7 +831,13 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   so.
 - **Pit timing** is always the app's assumption (iRacing does not give it).
 - **Team races**: iRacing does not list the team, so give `--drivers`.
-- Only your own sector times are shown; other cars have none.
+- Only your own sector times are shown; other cars have none. The app times
+  them itself, as you cross each split point, because iRacing does not give
+  them. They are the app's own three sectors, timed at the split points nearest a third and two
+  thirds of the lap: on a track with more splits, "Fastest sector 2" may not be
+  iRacing's sector 2. A track with fewer than two split points gives no sector
+  times and no sector calls. iRacing gives no "lap invalid" signal, so a sector
+  driven off track can still be called as your fastest.
 - Replays show "Replay playing. Waiting for live driving."
 
 More detail, and the list of what still has to be checked, is in
@@ -901,6 +954,16 @@ that port in the address (`http://localhost:8767`).
 - Not yet seen in Le Mans Ultimate: a full-course yellow, a lap-limited race, a
   standing start, classes other than GT3 (Hypercar, LMP2, LMP3, GTE), a car
   without virtual energy, and a team race.
+- **The gap and fastest sector calls are tried in the demo race and against
+  stand-ins only**, not yet in either game. In Le Mans Ultimate it is not yet
+  known when the game clears this lap's sector times, or how its "lap invalid"
+  flag behaves at the line. In iRacing the sectors are the app's own (see
+  [iRacing notes](#iracing-notes)).
+- **An urgent call can start up to about 3 seconds late** if it comes just as a
+  gap or sector line has started: a failed tyre, or "Box now" with nothing
+  planned. Windows says the lines in turn. Planned box calls are not affected:
+  no gaps are said on those laps, and a sector call waits for a pit call that is
+  due.
 - Le Mans Ultimate's window froze twice on one day with the app attached; the
   cause is not known, and a race later that day ran cleanly. See
   [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#open-problem-the-games-window-froze-twice).
@@ -917,7 +980,8 @@ decided yet:
    counted down goes away or moves later, the screens change but the voice says
    nothing.
 3. **Gaps can differ from the game's by a few seconds.** The app works a gap out
-   with the pace of the car behind; the game uses the car ahead.
+   with the pace of the car behind; the game uses the car ahead. The spoken gap
+   call says the app's figure, as the Timing panel shows it.
 4. **Gaps on lap 2 move about more** than the game's own timing does.
 
 [STRATEGY.md](STRATEGY.md#known-limits) has more on each.

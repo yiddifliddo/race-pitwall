@@ -10,6 +10,7 @@ import json
 import math
 import mmap
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -727,6 +728,87 @@ class IracingSourceTests(unittest.TestCase):
         self.assertAlmostEqual(me.last_lap_s, 85.9, places=5)     # the game's own (a 4-byte float)
         self.assertAlmostEqual(sum(me.last_sectors), me.last_lap_s, places=6)
 
+    def roll(self, t, dist, until, step=14.0, dt=0.2):
+        """The player alone at 70 m/s from `dist` (metres since the start of lap 4) to `until`.
+        Returns (t, dist, last snapshot): pass them on to carry on from there."""
+        snap = None
+        while dist < until:
+            self.place(7, dist, 3 + int(dist // LENGTH))
+            snap = self.poll(t)
+            dist += step
+            t += dt
+        return t, dist, snap
+
+    def test_sectors_of_the_lap_in_progress_as_each_is_done(self):
+        # The split points are at 30% and 70% of the lap; the car runs at 70 m/s.
+        lap = LENGTH / 70.0
+        t, d, s = self.roll(1000.0, LENGTH - 140.0, LENGTH + 100.0)   # over the line: the lap is timed
+        me = self.car(s, 7)
+        start = me.lap_start_s
+        self.assertEqual(me.laps, 4)
+        self.assertIsNone(me.cur_sectors)                         # nothing done yet on this lap
+        t, d, s = self.roll(t, d, LENGTH * 1.3 + 20.0)
+        me = self.car(s, 7)
+        self.assertEqual(len(me.cur_sectors), 1)
+        self.assertAlmostEqual(me.cur_sectors[0], 0.3 * lap, delta=0.01)
+        t, d, s = self.roll(t, d, LENGTH * 1.7 + 20.0)
+        me = self.car(s, 7)
+        self.assertEqual(len(me.cur_sectors), 2)
+        self.assertAlmostEqual(me.cur_sectors[1], 0.4 * lap, delta=0.01)
+        self.assertLessEqual(sum(me.cur_sectors), s.elapsed_s - start)
+        done = me.cur_sectors
+        t, d, s = self.roll(t, d, LENGTH * 2 + 100.0)             # over the line
+        me = self.car(s, 7)
+        self.assertEqual(me.laps, 5)
+        self.assertIsNone(me.cur_sectors)                         # a new lap: none done yet
+        self.assertEqual(me.last_sectors[:2], done)               # the same times, with sector 3 now
+        self.assertAlmostEqual(me.last_sectors[2], 0.3 * lap, delta=0.01)
+
+    def test_a_missed_sample_over_a_split_point_is_timed_between_the_two(self):
+        t, d, s = self.roll(1000.0, LENGTH - 140.0, LENGTH + 0.25 * LENGTH)
+        start = self.car(s, 7).lap_start_s
+        self.assertIsNone(self.car(s, 7).cur_sectors)
+        last_seen, where = t - 0.2, d - 14.0
+        self.place(7, 1.45 * LENGTH, 4)                           # some 17 s of samples lost
+        s = self.poll(last_seen + (1.45 * LENGTH - where) / 70.0)
+        self.assertAlmostEqual(self.car(s, 7).cur_sectors[0], 0.3 * LENGTH / 70.0, delta=0.01)
+        self.assertAlmostEqual(start + self.car(s, 7).cur_sectors[0], last_seen + (1.3 * LENGTH - where) / 70.0,
+                               delta=0.01)
+
+    def test_a_missed_sample_over_the_line_and_a_split_point(self):
+        # Last seen just before the line, next seen past the first split point on the new lap:
+        # the crossing of the line and of the split are both placed between the two samples.
+        t, d, s = self.roll(1000.0, LENGTH - 140.0, 2 * LENGTH - 70.0)   # all of lap 5 but the last second
+        last_seen = t - 0.2
+        self.assertEqual(self.car(s, 7).laps, 4)
+        self.place(7, 2.35 * LENGTH, 5)                           # 31 s later: past the first split
+        s = self.poll(last_seen + (2.35 * LENGTH - (d - 14.0)) / 70.0)
+        me = self.car(s, 7)
+        self.assertEqual(me.laps, 5)
+        self.assertAlmostEqual(me.lap_start_s, last_seen + (2 * LENGTH - (d - 14.0)) / 70.0, delta=0.01)
+        self.assertAlmostEqual(me.cur_sectors[0], 0.3 * LENGTH / 70.0, delta=0.01)
+        self.assertAlmostEqual(me.last_lap_s, LENGTH / 70.0, delta=0.01)
+
+    def test_lap_count_up_before_the_position_wraps_times_no_splits(self):
+        # The count goes up while LapDistPct still reads just short of the line, for two samples:
+        # the car is at the start of the new lap, and no split point is passed between them.
+        t, d, s = self.roll(1000.0, LENGTH - 140.0, 2 * LENGTH - 50.0)   # lap 4 timed, nearly done
+        self.assertEqual(self.car(s, 7).laps, 4)
+        for pct in (0.995, 0.998):
+            self.place(7, (1 + pct) * LENGTH, 5)
+            s = self.poll(t)
+            t += 0.2
+            me = self.car(s, 7)
+            self.assertEqual(me.laps, 5)
+            self.assertLess(me.lap_frac, 0.5)
+            self.assertIsNone(me.cur_sectors)
+        t, d, s = self.roll(t, 2 * LENGTH + 14.0, 3 * LENGTH + 100.0)   # over the line, then all of lap 6
+        me = self.car(s, 7)
+        self.assertEqual(me.laps, 6)
+        lap = LENGTH / 70.0
+        self.assertAlmostEqual(me.last_lap_s, lap, delta=0.5)             # the lap is still timed
+        self.assertAlmostEqual(me.last_sectors[1], 0.4 * lap, delta=0.01)
+
     def test_pit_stops_are_counted_on_the_way_in(self):
         self.poll(500.0)
         self.place(3, 950.0, 3, pit=True)
@@ -1070,9 +1152,28 @@ class SimulatedRaceTests(unittest.TestCase):
         # tyres." / "New tyres.") and no tyre warning can come. Everything else is word for word.
         def no_tyres(words):
             return words.replace(" Keep these tyres.", "").replace(" New tyres.", "")
-        self.assertEqual(b["said"], [(lap, no_tyres(w)) for lap, w in a["said"]])
+        info = ("Gap ", "Fastest sector")
+        pit_a = [(lap, w) for lap, w in a["said"] if not w.startswith(info)]
+        pit_b = [(lap, w) for lap, w in b["said"] if not w.startswith(info)]
+        self.assertEqual(pit_b, [(lap, no_tyres(w)) for lap, w in pit_a])
         self.assertTrue(any("tyres" in w for _lap, w in a["said"]))     # so the difference is really there
         self.assertFalse(any("yre" in w for _lap, w in b["said"]))
+        # The gap and sector calls come from the reader's own timing, so tenths and hundredths can
+        # differ from the simulator's: the gaps on the same laps, within 0.5 s; the session's best
+        # sectors (timed by the reader from the split points) within 0.05 s.
+        gaps_a = {lap: w for lap, w in a["said"] if w.startswith("Gap ")}
+        gaps_b = {lap: w for lap, w in b["said"] if w.startswith("Gap ")}
+        self.assertGreater(len(gaps_a), 15)
+        self.assertEqual(sorted(gaps_b), sorted(gaps_a))
+        for lap, words in gaps_a.items():
+            nums_a = [float(x) for x in re.findall(r"\d+\.\d", words)]
+            nums_b = [float(x) for x in re.findall(r"\d+\.\d", gaps_b[lap])]
+            self.assertEqual(len(nums_a), len(nums_b), lap)
+            for x, y in zip(nums_a, nums_b):
+                self.assertAlmostEqual(x, y, delta=0.5, msg=lap)
+        self.assertTrue(any(w.startswith("Fastest sector") for _lap, w in b["said"]))
+        for x, y in zip(a["state"]["player"]["best_sectors"], b["state"]["player"]["best_sectors"]):
+            self.assertAlmostEqual(x, y, delta=0.05)
         # Compared on the last update before the flag: the simulator then stops every car at once, where
         # iRacing (and so the reader) still has the player cross the line to finish.
         pa, pb = a["state"]["player"], b["state"]["player"]

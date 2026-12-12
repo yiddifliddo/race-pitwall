@@ -291,8 +291,10 @@ class UndercutTests(unittest.TestCase):
 
     def test_locked_its_countdown_is_the_normal_box_countdown(self):
         lap = self.locked["locked"]
+        # The once-a-lap gaps and the new best sectors are said too; they are not about the stop.
         allowed = re.compile(r"^(Box in 3 laps\.|Box next lap\.|Box, box\. Box this lap\.|"
-                             r"Box this lap\. .*Rejoin P\d+ in class\.|Tyre warning\. .*)$")
+                             r"Box this lap\. .*Rejoin P\d+ in class\.|Tyre warning\. .*|"
+                             r"Gap (ahead|behind) .*|Fastest sector \d, .*)$")
         for line in self.locked["said"]:
             self.assertRegex(line, allowed)
             self.assertNotIn("ndercut", line)
