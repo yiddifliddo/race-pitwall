@@ -42,6 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 # What the tester sees next to the exe.
 Copy-Item (Join-Path $PSScriptRoot "READ ME.txt") $app
 Copy-Item (Join-Path $PSScriptRoot "Demo race (no game needed).bat") $app
+Copy-Item (Join-Path $root "LICENSE") (Join-Path $app "LICENSE.txt")   # MIT: the notice goes with every copy
 New-Item -ItemType Directory -Force (Join-Path $app "tracks") | Out-Null
 Copy-Item "tracks\*.json" (Join-Path $app "tracks")      # maps already recorded, so the first lap has a map
 Set-Content -Path (Join-Path $app "version.txt") -Value "Race engineer $version, built $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -Encoding ascii

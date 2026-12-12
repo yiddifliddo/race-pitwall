@@ -8,7 +8,9 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- MIT licence (`LICENSE`). The tester zip carries it as `LICENSE.txt`.
 
 ## [0.2.0] - 2026-12-11
 

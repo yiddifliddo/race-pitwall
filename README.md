@@ -426,4 +426,10 @@ and not yet decided:
 
 ## License
 
-No license has been chosen yet.
+MIT. See [LICENSE](LICENSE). You may use, change and share it, including in
+other projects, as long as the licence notice stays with it. It comes with no
+warranty.
+
+Le Mans Ultimate and iRacing are trademarks of their owners. This project is not
+made or endorsed by either of them; it only reads the telemetry each game
+publishes for tools like this.
