@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from race_engineer.engineer import Engineer
 from race_engineer.pitcalls import PitCalls, Speaker, next_stop, take_words
+from race_engineer.voice import PiperVoice
 from race_engineer.server import App, make_handler
 from race_engineer.simulator import Simulator
 
@@ -215,49 +216,42 @@ class PitCallTests(unittest.TestCase):
         self.assertEqual(said_with(0.5, failed), ["The front left tyre has failed. Box this lap."])
 
 
-class FakeProc:
-    def __init__(self):
-        self.lines = []
-        self.stdin = self
+class FakeWindows:
+    """Stands in for the Windows voice's player: never started, never heard."""
+    available = True
 
-    def poll(self):
-        return None
-
-    def write(self, data):
-        self.lines.append(data)
-
-    def flush(self):
-        pass
+    def set_speed(self, speed):
+        self.speed = speed
 
     def close(self):
         pass
 
 
 class QuietSpeaker(Speaker):
-    """A Speaker whose helper process is a list, so the tests never make a sound."""
+    """A Speaker whose voice is a list, so the tests never make a sound."""
 
-    def __init__(self, on=True):
-        super().__init__(on=on)
-        self.available = True
-        self.proc = FakeProc()
+    def __init__(self, on=True, **kw):
+        super().__init__(on=on, windows=FakeWindows(), piper=PiperVoice(None), **kw)
+        self.lines = []
 
-    def _start(self):
-        return self.proc
+    def _say_windows(self, line):
+        self.lines.append(line)
 
 
 class SpeakerTests(unittest.TestCase):
     def test_only_plain_words_reach_the_helper(self):
         sp = QuietSpeaker()
         self.assertTrue(sp.say('Box this lap"; Remove-Item C:\\ $(x) `y`\nFuel, 62 litres.'))
-        self.assertEqual(sp.proc.lines, [b"Box this lap Remove-Item C: x y Fuel, 62 litres.\n"])
+        self.assertEqual([l.text for l in sp.lines], ["Box this lap Remove-Item C: x y Fuel, sixty-two litres."])
+        self.assertEqual(sp.last, "Box this lap Remove-Item C: x y Fuel, 62 litres.")   # as the screen shows it
 
     def test_off_means_silent_but_remembered(self):
         sp = QuietSpeaker(on=False)
         self.assertFalse(sp.say("Box in 3 laps."))
-        self.assertEqual(sp.proc.lines, [])
-        self.assertEqual(sp.status(), {"on": False, "available": True, "last": "Box in 3 laps."})
+        self.assertEqual(sp.lines, [])
+        self.assertEqual({k: sp.status()[k] for k in ("on", "available", "last")},
+                         {"on": False, "available": True, "last": "Box in 3 laps."})
         self.assertTrue(sp.say("Voice check.", even_if_off=True))
-
 
 class PitPageTests(unittest.TestCase):
     def setUp(self):
@@ -290,7 +284,7 @@ class PitPageTests(unittest.TestCase):
         self.assertEqual(self.post("/api/voice", {"on": False})[1]["on"], False)
         status, _ = self.post("/api/voice", {"test": True})                # the test speaks even when off
         self.assertEqual(status, 200)
-        self.assertEqual(len(self.app.speaker.proc.lines), 1)
+        self.assertEqual(len(self.app.speaker.lines), 1)
         self.assertEqual(self.post("/api/voice", {"on": "yes"})[0], 400)
         self.assertEqual(self.post("/api/select", {"id": "Z"})[0], 400)     # the plan lock still checks its input
 
@@ -401,7 +395,8 @@ class SessionChangeTests(unittest.TestCase):
         with self.assertRaises(_EndLoop):
             app.run_forever()
         self.assertEqual(seen["before"]["last"], "Box this lap.")
-        self.assertEqual(seen["after"], {"on": True, "available": True, "last": None})
+        self.assertEqual({k: seen["after"][k] for k in ("on", "available", "last")},
+                         {"on": True, "available": True, "last": None})
 
 
 class WholeRaceTests(unittest.TestCase):

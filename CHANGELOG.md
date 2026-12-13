@@ -34,8 +34,67 @@ While the version starts with 0, anything can still change between versions.
   `extra["lap_invalid"]` ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)); the new
   module `sectors.py` keeps the session's best sectors.
 
+- **A British neural voice for the engineer: Piper, en_GB-vctk-medium.** VCTK
+  speaker p254 (Surrey male) at speed 0.85 by default; p226, p232 and p228 and
+  the speeds 0.75, 0.85 and 1.0 are on the main page's new Voice panel, with the
+  Windows voice. The choice is kept in `settings.json` next to the logs folder;
+  `--voice-engine auto|piper|windows`, `--voice-speaker pNNN` and `--voice-speed
+  0.6-1.3` win over it. The voice runs in its own helper program
+  (`voice\RaceEngineerVoice.exe` in the zip; from source `.venv-voice` and
+  `voices\`, made by `python tools/setup_voice.py`), so the app itself stays
+  standard-library only. If the helper is missing, still loading, stops or
+  cannot say a line, that line is said by the Windows voice and the Voice panel
+  says why; the helper is restarted at most once a minute. A helper that takes
+  lines but stops saying them is caught too (5 s with nothing started or ended,
+  after the line being said should have ended). Only one voice talks at a time:
+  while the Windows voice still has lines, new ones wait behind them, and it
+  waits while the helper finishes its own, so the calls keep their order.
+- **Urgent calls cut in.** Pit calls are urgent, gap and sector calls are not.
+  An urgent call cuts off a gap or sector line being said and drops the waiting
+  ones, but never cuts off another urgent call; a gap or sector line more than
+  8 s old when its turn comes is dropped. This replaces the known limit that an
+  urgent call could start up to about 3 s late behind a gap or sector line.
+- Figures are said in words, British style: "Fuel ratio nought point nine
+  five.", "Rejoin P fourteen.", "Fastest sector two, thirty-one point four two."
+  (the screens keep the figures). Trailing noughts are not said ("Gap behind
+  8.0 seconds." is "Gap behind eight seconds.", "1.20" "one point two").
+- `RACE_ENGINEER_VOICE_DRYRUN=<folder>`: nothing is played; every line either
+  voice would say is written to that folder as a WAV file (for testing).
+- The zip carries `THIRD-PARTY-NOTICES.txt` and `licences\` (in `-NoVoice`
+  builds too): VCTK and Hi-Fi TTS (CC BY 4.0), the voice's MODEL_CARD,
+  sherpa-onnx (Apache-2.0) and the parts built into it (OpenFst, kaldifst,
+  kaldi-decoder, simple-sentencepiece, piper-phonemize, cppjieba, nlohmann/json,
+  pybind11), espeak-ng (GPL-3.0, with where to get the voice program's full
+  source and a written offer), ONNX Runtime (MIT) and the parts inside it, and
+  Python's own licence from the Python that built it.
+- The page's choice is saved field by field: only what was picked on the page
+  is written to `settings.json`, so an engine given on the command line is not
+  kept as if it had been picked.
+- `tools/setup_voice.py` installs exact versions (sherpa-onnx 1.13.8, onnx
+  1.23.2 and its packages) and checks every download's SHA-256; `build.ps1`
+  checks that the voice program it packs runs sherpa-onnx 1.13.8.
+- User manual: "Choosing the engineer's voice" (the picker, the speed, when the
+  Windows voice takes over, how figures are said), "A robot voice instead of
+  the British one" in Troubleshooting, and Credits.
+- For developers: `voice.py` (wording, the queue, both voices), `voice_helper.py`
+  (the helper), `tools/setup_voice.py` and `tools/voice_convert.py`;
+  `PitCalls.update` returns `Call` strings with an `urgent` flag (`Speaker`
+  moved to `voice.py`, and can still be imported from `pitcalls`);
+  `POST /api/voice` takes `engine`, `speaker` and `speed`, and `voice` in
+  `/api/state` gains `engine`, `speaker`, `speed`, `engines`, `helper`,
+  `fallback` and `piper_problem` ([docs/API.md](docs/API.md#post-apivoice)).
+
 ### Changed
 
+- The packaged zip is about 90 MB (the voice is 73 MB of it); build with
+  `packaging\build.ps1 -NoVoice` for the Windows voice only (about 8.5 MB).
+- The Windows voice now speaks with `SpeakAsync`, so a pit call can cut off a
+  gap or sector line, and it follows the speed (Rate 1 at 0.85, as before; 0 at
+  0.75; 2 at 1.0).
+- `POST /api/voice` is strict and all or nothing: an unknown field, a value of
+  the wrong kind (null, a list, an object, NaN or Infinity included) or an
+  empty body gets 400 and changes nothing. Before, an empty body answered the
+  status.
 - The pit screen's "Last call:" and `voice.last` can now be a gap or sector
   line as well as a pit call.
 - With the voice on in the demo race at its normal 20 times speed, the gap and
@@ -45,6 +104,9 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- The main page's Voice panel shows while the app is still waiting for a game,
+  so the voice can be picked and tested before driving (it showed only once a
+  session was running).
 - iRacing: when the lap count went up a moment before the lap distance wrapped
   past the line, a reading still just short of the line was taken as the car
   having passed both split points, and the next lap went untimed. The car is now

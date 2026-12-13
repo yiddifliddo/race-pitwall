@@ -2,15 +2,14 @@
 
 next_stop() boils the engineer's state down to one answer: when is the next stop
 and what does the car take. PitCalls decides when that is worth saying out loud,
-and Speaker says it through this PC's default speakers or headset.
+and marks each call urgent (about the stop or the tyres) or not (gaps, sectors);
+Speaker (voice.py) says it through this PC's default speakers or headset.
 """
 from __future__ import annotations
 
-import re
-import subprocess
-import sys
-import threading
 from decimal import ROUND_HALF_UP, Decimal
+
+from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
@@ -69,8 +68,8 @@ def take_words(take: dict | None) -> str:
     if take.get("energy_to_pct") is not None:
         bits.append(f"Energy to {take['energy_to_pct']:.0f} percent.")
     if take.get("fuel_ratio") is not None:
-        # No fuel item in this car's pit menu: the ratio sets the fuel. Windows speech reads
-        # "0.95" as "zero point nine five".
+        # No fuel item in this car's pit menu: the ratio sets the fuel. Said "nought point nine
+        # five" (voice.spoken).
         bits.append(f"Fuel ratio {ratio_words(take['fuel_ratio'])}.")
     else:
         litres = _whole(take.get("add_l") or 0.0)
@@ -132,6 +131,18 @@ def sector_words(sector: int, time_s: float) -> str:
     return f"Fastest sector {sector}, {t:.2f}."
 
 
+class Call(str):
+    """One call to say: its words, and whether it is urgent. Urgent calls are the pit calls (the box
+    countdown, box now, the fuel ratio, the tyre warning, a failed tyre, with any driver change);
+    the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py)."""
+    urgent: bool
+
+    def __new__(cls, text: str, urgent: bool = True):
+        call = super().__new__(cls, text)
+        call.urgent = urgent
+        return call
+
+
 class PitCalls:
     """Turns the state into things worth saying, each of them once.
 
@@ -161,7 +172,7 @@ class PitCalls:
         self._line_at: float | None = None   # session time it was seen to begin (None: not seen)
         self._pit_lap: int | None = None     # the last lap on which the car was in the pit lane
 
-    def update(self, state: dict) -> list[str]:
+    def update(self, state: dict) -> list[Call]:
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
             return []                        # nothing to call once the flag is out or the car has finished
         player, stop = state["player"], state.get("next_stop") or {}
@@ -238,7 +249,7 @@ class PitCalls:
                 continue                     # a pit call is settling: it goes first
             if key[0] == "sector" or now - self._pending[key] >= self.settle_s:
                 self._said.add(key)
-                out.append(words.strip())
+                out.append(Call(words.strip(), urgent=not info))
             elif not info:
                 waiting = True
         return out
@@ -254,58 +265,3 @@ class PitCalls:
         if stop.get("phase") == "box" or (until is not None and until <= 1 and stop.get("phase") in ("run", "box")):
             return False
         return True
-
-
-class Speaker:
-    """Speaks through Windows' own voice on this PC's default sound device.
-
-    One hidden helper process is started the first time something is said and
-    fed a line of text per call, so nothing ever waits on the speech.
-    """
-    SCRIPT = ("Add-Type -AssemblyName System.Speech; "
-              "$v = New-Object System.Speech.Synthesis.SpeechSynthesizer; $v.Rate = 1; "
-              "while ($null -ne ($line = [Console]::In.ReadLine())) { $v.Speak($line) }")
-
-    def __init__(self, on: bool = True):
-        self.on = on
-        self.available = sys.platform == "win32"
-        self.last: str | None = None
-        self._proc: subprocess.Popen | None = None
-        self._lock = threading.Lock()
-
-    def say(self, text: str, even_if_off: bool = False) -> bool:
-        """Queue one line to be spoken. Returns False if it was not sent."""
-        text = re.sub(r"[^A-Za-z0-9.,:%+'-]+", " ", text).strip()   # plain words only reach the helper
-        if not text:
-            return False
-        self.last = text
-        if not self.available or not (self.on or even_if_off):
-            return False
-        with self._lock:
-            try:
-                if self._proc is None or self._proc.poll() is not None:
-                    self._proc = self._start()
-                self._proc.stdin.write((text + "\n").encode("ascii", "ignore"))
-                self._proc.stdin.flush()
-                return True
-            except OSError:
-                self._proc = None
-                return False
-
-    def _start(self) -> subprocess.Popen:
-        return subprocess.Popen(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", self.SCRIPT],
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW)      # no window: nothing may pop up over the game
-
-    def close(self) -> None:
-        with self._lock:
-            if self._proc and self._proc.poll() is None:
-                try:
-                    self._proc.stdin.close()
-                except OSError:
-                    pass
-            self._proc = None
-
-    def status(self) -> dict:
-        return {"on": self.on, "available": self.available, "last": self.last}

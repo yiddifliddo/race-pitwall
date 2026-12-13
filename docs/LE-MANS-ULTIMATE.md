@@ -449,8 +449,11 @@ another port, for example `--port 8767`, and use that port in the address.
   and the pit screen has its own switch.
 - Use "Test voice" on the pit screen. It says "Race engineer voice check. Box
   this lap." even when the voice is switched off.
-- The voice is Windows' own speech, run in a hidden PowerShell window. It only
-  works on Windows.
+- The voice is Piper's British voice, run by a separate voice program, or
+  Windows' own speech in a hidden PowerShell window when Piper cannot say a
+  call. Both work on Windows only. The main page's Voice panel says which one
+  is in use and why (see the
+  [user manual](USER-MANUAL.md#a-robot-voice-instead-of-the-british-one)).
 - Check which device is the Windows default; a headset that is not the default
   will not get the calls.
 

@@ -24,6 +24,14 @@ PyInstaller in "onedir" mode and zipped. Testers unzip it and double-click the
 exe. They do not need Python, a Claude account or an API key. All the strategy
 works without the Claude link, and the packaged build does not include it.
 
+The engineer's Piper voice is a **second program**, `voice\RaceEngineerVoice.exe`,
+another PyInstaller one-folder build with sherpa-onnx 1.13.8 (and so espeak-ng
+and ONNX Runtime) inside, and the converted voice next to it in
+`voice\en_GB-vctk-medium\`. `RaceEngineer.exe` stays standard-library only: it
+starts the voice program and talks to it through a pipe. Two one-folder builds
+cannot share one `_internal`, so the voice program has its own, in `voice\`.
+`-NoVoice` builds without it (Windows' own voice only).
+
 ## Prerequisites
 
 Only on the PC that builds the zip:
@@ -38,7 +46,14 @@ Only on the PC that builds the zip:
   python -m pip install --user pyinstaller
   ```
 
-  The 0.2.0 zip was built with PyInstaller 6.22.3.
+  The 0.2.0 zip was built with PyInstaller 6.22.3. The voice program is built
+  with this same PyInstaller (see step 6 below); it is not installed into
+  `.venv-voice`.
+- For the voice: the project's `.venv-voice\` and `voices\en_GB-vctk-medium\`,
+  made by `python tools\setup_voice.py` (see
+  [DEVELOPMENT.md](DEVELOPMENT.md#set-up-from-source-on-windows)). `build.ps1`
+  runs it for you if either is missing, which downloads about 100 MB from
+  Hugging Face, PyPI and the sherpa-onnx GitHub releases.
 - **The `anthropic` package is left out.** `build.ps1` excludes it
   (`--exclude-module anthropic`), so it is not packed in even if it is installed
   in that Python. (The first 0.2.0 zip was built before this was added, on a
@@ -63,13 +78,24 @@ them):
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -SkipTests
 ```
 
+To build without the Piper voice (Windows' own voice only, no `voice\`
+folder):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -NoVoice
+```
+
 The output is:
 
 | Path | What it is |
 |---|---|
 | `dist\RaceEngineer\` | The unzipped app, ready to try on this PC. |
-| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 8 MB for 0.2.0. |
-| `build\` | PyInstaller's working files and spec file. |
+| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 90 MB with the voice (94,834,297 bytes in the December 2026 check build; the voice model alone is 73 MB), about 8.5 MB with `-NoVoice`. The build itself takes about 20 s without the tests. |
+| `build\` | PyInstaller's working files and spec files, and `voice-check\`, the dry-run WAV from the voice program's check. |
+
+The zip is named after the version only, so building again without a new
+`__version__` replaces the zip of that version (see
+[Bumping the version](#bumping-the-version)).
 
 `build/` and `dist/` are in `.gitignore`; never commit them.
 
@@ -78,7 +104,8 @@ The output is:
 1. Finds Python (see [Prerequisites](#prerequisites)) and reads the version from
    `__version__` in `race_engineer\__init__.py`.
 2. Checks that PyInstaller is installed, and stops with the install command if
-   not.
+   not. Unless `-NoVoice` is given, runs `tools\setup_voice.py` if
+   `.venv-voice` (with sherpa-onnx) or the converted voice is missing.
 3. Unless `-SkipTests` is given, runs the whole test suite
    (`python -m unittest discover -s tests`) as a separate process. It shows the
    last lines of the report and stops without building if any test fails. The
@@ -87,15 +114,37 @@ The output is:
 5. Runs PyInstaller on `run.py`: name `RaceEngineer`, one folder, console window,
    a clean build. It adds the web pages from `race_engineer\web\`, collects every
    module of the `race_engineer` package, and leaves out `tkinter`, `unittest`
-   and `pydoc`, which the app does not need, and `anthropic` (the Claude link),
-   which the tester build must not carry.
-6. Copies into the app folder what the tester sees next to the exe:
-   `packaging\READ ME.txt`, `packaging\Demo race (no game needed).bat`, and the
-   track maps from `tracks\*.json` (so a known track has a map from the first
-   lap).
-7. Writes `version.txt`, for example `Race engineer 0.2.0, built 2026-12-11
+   and `pydoc`, which the app does not need, `anthropic` (the Claude link),
+   which the tester build must not carry, and `sherpa_onnx`, `onnx` and `numpy`
+   (the speech engine belongs to the voice program only).
+6. Unless `-NoVoice` is given, builds the voice program:
+   - runs PyInstaller on `race_engineer\voice_helper.py` (name
+     `RaceEngineerVoice`, one folder, console, because it talks through its
+     stdin and stdout; the app starts it with no window) with `.venv-voice`'s
+     Python, through
+     `packaging\pyi_run.py`, which adds the build PC's PyInstaller folder to the
+     *end* of the search path. So the venv's own pinned sherpa-onnx is the one
+     packed, never another copy in the build PC's packages. It collects
+     sherpa-onnx's binaries and leaves out `onnx`, `numpy`, `ssl` and
+     `hashlib`, which the helper does not need;
+   - moves it to `dist\RaceEngineer\voice\`, deletes sherpa-onnx's C API DLLs
+     and `.lib` files (not used), and copies the converted voice into
+     `voice\en_GB-vctk-medium\`;
+   - checks it: pipes one line ("Box this lap. Fuel, sixty-four litres.") to
+     `RaceEngineerVoice.exe` with `RACE_ENGINEER_VOICE_DRYRUN` set to
+     `build\voice-check\`, so the line is written to a WAV file and never played.
+     It stops if no WAV was made, or if the ready line does not say
+     `"engine": "sherpa-onnx 1.13.8"`.
+7. Copies into the app folder what the tester sees next to the exe:
+   `packaging\READ ME.txt`, `packaging\Demo race (no game needed).bat`, the
+   project's `LICENSE` as `LICENSE.txt`, `packaging\THIRD-PARTY-NOTICES.txt` and
+   `packaging\licences\` (in every build, `-NoVoice` too: Python and
+   PyInstaller are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
+   Python that built it as `licences\python-LICENSE.txt`, and the track maps
+   from `tracks\*.json` (so a known track has a map from the first lap).
+8. Writes `version.txt`, for example `Race engineer 0.2.0, built 2026-12-11
    22:23`.
-8. Zips `dist\RaceEngineer\` into `dist\RaceEngineer-<version>.zip`, replacing
+9. Zips `dist\RaceEngineer\` into `dist\RaceEngineer-<version>.zip`, replacing
    any old zip of the same version, and prints its size.
 
 ## What is in the zip
@@ -108,10 +157,16 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `Demo race (no game needed).bat` | Runs a simulated race with `--source sim --lan`. |
 | `READ ME.txt` | Short instructions for testers. |
 | `version.txt` | Version and build time. Ask testers to send it back. |
+| `LICENSE.txt` | The project's MIT licence. |
+| `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0, with where to get the voice program's source and a written offer), ONNX Runtime (MIT) and its parts, Python and PyInstaller. |
+| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `onnxruntime-MIT.txt`, `MIT-and-BSD-components.txt` and `python-LICENSE.txt`. |
 | `tracks\` | Track maps recorded so far. New maps are added here. |
 | `_internal\` | Python, its libraries and the web pages. Testers leave it alone. |
+| `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |
+| `voice\en_GB-vctk-medium\` | The voice: `en_GB-vctk-medium.onnx` (73 MB, converted for sherpa-onnx), `en_GB-vctk-medium.onnx.json`, `tokens.txt`, `MODEL_CARD` (shipped as Piper publishes it), `SOURCE.txt` (the original files and their checksums) and `espeak-ng-data\` (the English part only, under 1 MB). |
 
-A `logs\` folder appears next to the exe after the first logged lap.
+A `logs\` folder appears next to the exe after the first logged lap, and
+`settings.json` once a voice or speed is picked on the main page.
 
 ## How the packaged app differs from running from source
 
@@ -123,6 +178,8 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | Data source | Simulator (`--source sim`) | Whichever live game is running (`--source auto`); the 0.2.0 build used `--source lmu` |
 | Other PCs | Not allowed unless `--lan` | Allowed; `--no-lan` turns it off |
 | Spoken calls | Off in the simulator, on with the live game | On (live game); off in the demo |
+| Piper voice | `.venv-voice\Scripts\python.exe` runs `race_engineer\voice_helper.py`, voice in `voices\en_GB-vctk-medium\` (after `python tools\setup_voice.py`); else the Windows voice | `voice\RaceEngineerVoice.exe`, voice in `voice\en_GB-vctk-medium\`; else the Windows voice |
+| `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
 | On an error | Python prints the error and exits | The window stays open with "Press Enter to close this window." so the tester can read it |
 | Claude link | Optional (`pip install anthropic` and a key) | Not included; calculated plans only |
@@ -151,6 +208,20 @@ once released, and so is everything in the repository once pushed.
 - `logs\` is not copied into the zip and is in `.gitignore`. Keep it that way.
 - The track maps in `tracks\` hold only the track name, length, sector
   boundaries and outline points.
+- `settings.json` is not copied into the zip and is in `.gitignore`.
+
+For the voice, before a release that carries it:
+
+- Listen to it. Run the app with `--voice on` (or press **Test voice**) on the
+  build PC and check the calls sound right, words with diphthongs especially
+  ("nine", "now", "rejoin", "change", "tyres"). The tests and the build check
+  only write WAV files.
+- Tag the release on the exact commit it was built from. The GPL section of
+  `THIRD-PARTY-NOTICES.txt` points testers to the project's repository, at the
+  version in `version.txt`, for the voice program's source, and makes a written
+  offer of that source for three years through the issue page.
+- Check `THIRD-PARTY-NOTICES.txt` and `licences\` are in the zip and up to date
+  with what is packed (for example after a new sherpa-onnx or Python).
 
 On the GitHub website:
 
@@ -196,9 +267,11 @@ Get-FileHash dist\RaceEngineer-0.2.0.zip -Algorithm SHA256
 
 Programs made with PyInstaller are sometimes flagged by antivirus software,
 because the same packing method is also used by real malware. This app also
-starts a hidden PowerShell process for the spoken calls, which behaviour-based
-scanners may notice. If a tester's antivirus blocks or deletes the
-exe:
+starts two hidden processes for the spoken calls (the voice program
+`voice\RaceEngineerVoice.exe`, and PowerShell for the Windows voice), which
+behaviour-based scanners may notice. If the voice program is blocked, the calls
+fall back to the Windows voice. If a tester's antivirus blocks or deletes
+either exe:
 
 - Do not ask testers to turn their antivirus off.
 - Check the zip yourself, for example by uploading it to an online multi-engine
@@ -208,15 +281,16 @@ exe:
 - Publish the SHA-256 checksum with each release (see above), so a tester can
   confirm their file matches yours.
 - Testers who prefer can [run from source](../README.md#run-from-source)
-  instead; it needs only Python.
+  instead; it needs only Python (and, for the British voice,
+  `python tools/setup_voice.py` once).
 - A rebuild with a newer PyInstaller sometimes changes what is flagged.
 
 ## Code signing (future)
 
-The build is not signed. Signing `RaceEngineer.exe` would make the SmartScreen
-warning go away over time and makes antivirus false positives less likely. It
-needs a code-signing certificate from a certificate authority, or a cloud
-signing service, and costs money every year. When that is in place, the exe
-would be signed (with Microsoft's `signtool`) after PyInstaller and before the
-zip is made, which means a new step in `build.ps1` between steps 5 and 8. Not
-started.
+The build is not signed. Signing `RaceEngineer.exe` and
+`voice\RaceEngineerVoice.exe` would make the SmartScreen warning go away over
+time and makes antivirus false positives less likely. It needs a code-signing
+certificate from a certificate authority, or a cloud signing service, and costs
+money every year. When that is in place, both exes would be signed (with
+Microsoft's `signtool`) after PyInstaller and before the zip is made, which
+means a new step in `build.ps1` between steps 6 and 9. Not started.

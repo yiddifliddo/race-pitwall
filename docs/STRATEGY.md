@@ -1025,11 +1025,42 @@ With no plan locked, the pit screen follows the recommended plan, labelled
 
 ## The spoken calls
 
-Calls come out of the speakers or headset of the PC running the app, through
-Windows speech. They are on by default with the live game and off in the
-simulator; `--voice on` or `--voice off` overrides that, and the pit screen has
-a switch and a "Test voice" button (it says "Race engineer voice check. Box this
-lap.").
+Calls come out of the speakers or headset of the PC running the app. They are
+on by default with the live game and off in the simulator; `--voice on` or
+`--voice off` overrides that, and the pit screen has a switch and a "Test
+voice" button (it says "Race engineer voice check. Box this lap."; the main
+page's Voice panel has the same button).
+
+The voice is Piper's British neural voice (en_GB-vctk-medium, VCTK speaker p254,
+a Surrey male, at speed 0.85) when it is installed (built into the packaged app;
+`python tools/setup_voice.py` from source), otherwise Windows' own voice. The
+main page's Voice panel picks Piper p254, p226, p232 or p228, or the Windows
+voice, and the speed (0.75, 0.85, 1.0); the choice is kept in `settings.json`
+for the next start, and `--voice-engine`, `--voice-speaker` and `--voice-speed`
+on the command line win over it. Piper runs in its own helper process. Whenever
+the helper is missing, still loading, stopped, or cannot say a line, that line
+is said by the Windows voice instead, so a box call is never lost to it. That
+includes a helper that takes lines but stops saying them: once nothing has
+started or ended for 5 s after the line being said should have ended, the
+helper is stopped and every line it still had goes to the Windows voice.
+
+Only one voice talks at a time, and the calls keep their order. While the
+Windows voice still has lines of its own (said while the helper was loading,
+had stopped, or failed a line), new lines join its queue instead of going to
+Piper, with the same urgent and info rules; Piper takes over once Windows is
+quiet. And the Windows voice waits while the helper is still saying lines it
+was given (an urgent line first tells the helper to drop its gap or sector
+line, and never cuts off an urgent one).
+
+Figures are said in words, British style, when spoken (the screens keep the
+figures): "Fuel ratio 0.95." is said "Fuel ratio nought point nine five.",
+"Rejoin P14." "Rejoin P fourteen.", "Fastest sector 2, 31.42." "Fastest sector
+two, thirty-one point four two.", "Energy to 85 percent." "Energy to eighty-five
+percent.", "Gap behind 8.0 seconds." "Gap behind eight seconds.", "#93" or
+"car #93" "car ninety-three". Zero is "nought"; the figures after the point are
+said one by one, a nought among them too ("1.05" is "one point nought five"),
+but not trailing noughts, as on race radio ("9.50" is "nine point five", "1.20"
+"one point two", "8.0" "eight").
 
 The calls follow the next stop: the locked plan's if one is locked, otherwise
 the recommended plan's. A locked undercut (U) or cover (D) gets the same box
@@ -1056,8 +1087,8 @@ What to take is said as "Energy to N percent." (if the car has energy), then
 the tyre wear rate is known). The litres are rounded as the pit screen shows them
 (halves up), so it is "Fuel, 1 litre." for one, and "No fuel." when it rounds to
 nothing. For a car with a fuel ratio the fuel is said as the ratio instead:
-"Energy to 85 percent. Fuel ratio 0.95. Keep these tyres." (Windows speech reads
-"0.95" as "zero point nine five").
+"Energy to 85 percent. Fuel ratio 0.95. Keep these tyres." (said "nought point
+nine five").
 
 Then where you come out (see
 [Where you come out after a stop](#where-you-come-out-after-a-stop)): "Rejoin
@@ -1104,12 +1135,20 @@ Rules:
   Mans Ultimate lap-invalid flag still up in the first second after the line is
   taken as the lap before's. A bad first reading is dropped from the best once
   later times show it up. Bests start again with each session.
-- **Known limit: an urgent call after an info line.** A call that cannot be
-  foreseen (a failed tyre, or "Box now" with no plan) can come just after a gap
-  or sector line has started. Windows says lines in order, so it can start up
-  to about 3 s later than it would have. Planned box calls are not affected:
-  the gap call is not made on those laps, and sector calls wait behind a
-  settling pit call.
+- **Urgent calls first, when spoken too.** Every pit call (the box calls, box
+  now, a failed tyre, the tyre warning, the fuel ratio warning, with any driver
+  change) is urgent; the gap and fastest-sector calls are not. An urgent call
+  cuts off a gap or sector line being said and drops the ones waiting; it never
+  cuts off another urgent call (it waits its turn). A gap or sector line more
+  than 8 seconds old when its turn comes is dropped. So a call that cannot be
+  foreseen (a failed tyre, "Box now" with no plan) no longer waits behind a gap
+  or sector line. Both voices follow these rules.
+- **Known limit: the time to make the words.** The Piper voice makes each line
+  before saying it: about 0.1 to 0.3 s for a short call and up to about 0.6 s
+  for the longest "Box this lap." with everything in it (measured on a Ryzen 9
+  7900X3D, 2 CPU threads). The helper loads the voice (under 1 s) when the app
+  starts with the voice on; a line asked for before then is said by the Windows
+  voice.
 - **The sped-up simulator.** At `--speed 20` a lap lasts about 5 seconds, so
   with the voice on the gap and sector calls (and the pit calls behind them)
   fall behind the screen. Use `--speed 1`, or `--gap-calls off --sector-calls
@@ -1246,3 +1285,14 @@ behave is still to be decided, so the code has not been changed for them:
 - A lap time from earlier sessions is matched on track and class only, not on
   the car, the weather or the fuel load. It is dropped as soon as you have a
   counted lap of your own.
+- **The Piper voice** has been checked in tests and by writing every kind of
+  call to WAV files (dry-run), not yet heard in a race. Making a call takes
+  about 0.1 to 0.6 s before it starts (see
+  [The spoken calls](#the-spoken-calls)); a call asked for while the helper is
+  still loading is said by the Windows voice.
+- **A helper that hangs** is found only by its silence: once nothing has
+  started or ended for 5 s after the line it was saying should have ended, it is
+  stopped and its lines go to the Windows voice (the line it was saying too, so
+  that one can be heard twice). Until then the Windows voice waits for it, so a
+  box call can come up to that much late. A line the helper never takes goes to
+  the Windows voice after about 3 s.

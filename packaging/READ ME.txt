@@ -24,6 +24,9 @@ NEW IN THIS VERSION
     than 1 second. Never on a lap with a stop due.
   - Spoken fastest sectors in every session: "Fastest sector 2, 31.42." when
     you beat your own best in that sector. Both games.
+  - A new voice for the engineer: Piper, a natural British voice that runs on
+    this PC (no internet needed). Pick the voice and its speed on the main
+    page (see THE VOICE below). Box calls now cut in over a gap or sector line.
 
 THE USER MANUAL
   Everything about the screens, the spoken calls and the plans, in plain words:
@@ -51,6 +54,22 @@ START
 
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
 
+THE VOICE
+  The calls are said by Piper, a British voice (VCTK speaker p254, a Surrey
+  male, a little slower than normal). It lives in the voice\ folder, which is
+  most of this download's size (about 90 MB in all): keep that folder next to
+  RaceEngineer.exe. On the main page, under Tyres, the Voice panel picks
+  another speaker (two more British men, one woman, or the Windows voice) and
+  the speed (0.75, 0.85 or 1.0), and has a Test voice button. The choice is kept
+  for next time in settings.json. If the Piper voice cannot start, the Windows
+  voice says the calls instead and the panel says why. A box call is never
+  lost. (The Voice panel shows once the app is following a session; before
+  that, use the --voice-... options below.)
+  Figures are said in words, the British way: "Fuel ratio nought point nine
+  five.", "Rejoin P fourteen." The screens keep the figures.
+  Credits and licences for the voice and everything else inside the program:
+  THIRD-PARTY-NOTICES.txt and the licences folder.
+
 PAGES
   /        full screen: map, fuel, tyres, plans, timing
   /pit     big pit screen for driving: tap a plan to lock it in
@@ -62,6 +81,9 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
                     (default: --source auto, whichever game is running)
   --no-lan          this PC only
   --voice off       no spoken calls
+  --voice-engine windows   the Windows voice instead of Piper
+  --voice-speaker p228     another Piper speaker (p254, p226, p232 or p228)
+  --voice-speed 1.0        voice speed, 0.6 to 1.3 (default 0.85)
   --gap-calls off   no spoken gaps to the cars ahead and behind
   --sector-calls off  no spoken fastest sectors
   --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
@@ -94,3 +116,5 @@ KNOWN LIMITS
   The spoken gaps and fastest sectors have not been tried in either game yet,
   only in the simulator. iRacing gives no "lap invalid" signal, so a sector driven
   off track can still be called as your fastest.
+  The Piper voice is new: tell us if a word sounds wrong, or if the Windows
+  voice keeps taking over (copy the note from the Voice panel).

@@ -21,7 +21,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
   (`text/html; charset=utf-8`).
 - Every answer carries `Cache-Control: no-store`.
 - There is no login and no CORS header. With `--lan`, anyone on the same network
-  can read the state, lock a plan and switch the voice. Use `--lan` on a home
+  can read the state, lock a plan, and switch or change the voice. Use `--lan` on a home
   network you trust.
 - Only `GET` and `POST` are handled (other methods get the standard library's
   `501` answer). An unknown path answers `404 {"error": "not found"}`.
@@ -45,7 +45,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | [`/api/history`](#get-apihistory) | Every logged track and session | `/review` |
 | GET | [`/api/history/session`](#get-apihistorysession) | One logged session, lap by lap | `/review` |
 | POST | [`/api/select`](#post-apiselect) | Lock or unlock a plan | `/`, `/pit` |
-| POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice | `/pit` |
+| POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed | `/pit` (on/off, test), `/` (voice, speed, test) |
 
 ### GET /api/state
 
@@ -245,20 +245,44 @@ Things to know:
 
 ### POST /api/voice
 
-Switch the spoken pit calls, or test them. Body: `{"on": true}` or `{"on": false}`,
-and/or `{"test": true}`.
+Switch the spoken pit calls, test them, or pick the voice. The body is a JSON
+object with any of these fields, together or alone:
+
+| Field | Value | What it does |
+|---|---|---|
+| `on` | `true` or `false` | Switches the spoken calls (the pit screen's Voice button). Lasts until the app is closed. |
+| `test` | `true` | Says "Race engineer voice check. Box this lap." (an urgent line) even if the voice is off, after any change in the same body. |
+| `engine` | `"piper"` or `"windows"` | Which voice says the calls. `"piper"` only when the Piper voice is installed (it is in the state's `voice.engines`). |
+| `speaker` | `"p254"`, `"p226"`, `"p232"` or `"p228"` | The Piper voice's VCTK speaker (or the one the app is using now, if it was started with another `--voice-speaker`). |
+| `speed` | a number from `0.6` to `1.3` | How fast the voice speaks; rounded to 2 places. The page offers 0.75, 0.85 and 1.0. |
+
+`engine`, `speaker` and `speed` take effect at once, and are saved in
+`settings.json` (next to the logs folder) for the next start: only the fields
+sent are written, on top of what was saved before. An option given on the
+command line at the next start wins over them. Picking `"piper"` starts the
+helper if it is not running.
+
+Every field is checked before anything changes. One bad field and nothing
+changes:
 
 | Request | Answer |
 |---|---|
-| `{"on": false}` | `200 {"ok": true, "on": false, "available": true, "last": null}` |
-| `{"test": true}` | Says "Race engineer voice check. Box this lap." even if the voice is off; same answer shape |
-| `{"on": "yes"}`, or a body that is not a JSON object | `400 {"error": "send on: true or false, or test: true"}` |
+| `{"on": false}` | `200 {"ok": true, "on": false, ...}`: `ok` and the [voice status](#voice) |
+| `{"engine": "piper", "speaker": "p228"}` | `200`, the status with the new choice |
+| `{"speed": 1}` | `200`, the status with `"speed": 1.0` |
+| `{"test": true}` | `200`, the status; the test line is queued |
+| An empty body, one longer than 200 bytes, or one that is not a JSON object | `400 {"error": "send on, test, engine, speaker or speed"}` |
+| An unknown field, for example `{"volume": 5}` | `400 {"error": "unknown field volume"}` |
+| `{"on": "yes"}` | `400 {"error": "on must be true or false"}` |
+| `{"test": false}` | `400 {"error": "test must be true"}` |
+| `{"engine": "auto"}`, or null, a list or an object | `400 {"error": "engine must be piper or windows"}` |
+| `{"engine": "piper"}` with no Piper voice installed | `400 {"error": "Piper voice not available: <why>"}` |
+| `{"speaker": "p300"}`, or null, a list or an object | `400 {"error": "speaker must be one of p254, p226, p232, p228"}` |
+| `{"speed": 2}`, `"0.85"`, `true`, null, NaN or Infinity | `400 {"error": "speed must be a number from 0.6 to 1.3"}` |
 
-An empty body, or one longer than 200 bytes, is read as `{}`: nothing changes
-and the answer is the current status. `available` is false on anything but
-Windows. `last` is the last line given to the voice (kept even while it is off,
-cleared when a new session starts). The on/off setting lasts until the app is
-closed.
+`available` is false on anything but Windows (unless the Piper helper is
+installed). `last` is the last line given to the voice, as written on screen
+(kept even while it is off, cleared when a new session starts).
 
 ## The /api/state JSON
 
@@ -506,7 +530,9 @@ carried `laps_apart`. Each of those is described in its section below
     "in_pit": false
   },
   "server_time": 1797046087.9713619,
-  "voice": {"on": false, "available": true, "last": null}
+  "voice": {"on": false, "available": true, "last": null, "engine": "windows", "speaker": "p254",
+            "speed": 0.85, "engines": ["windows"], "helper": "missing", "fallback": null,
+            "piper_problem": "the Piper voice is not installed"}
 }
 ```
 
@@ -541,7 +567,7 @@ The same race 30 seconds after the flag (only the parts that change):
   "next_stop": {"source": null, "plan_id": null, "plan_name": null, "phase": "none", "lap": null,
                 "laps_until": null, "take": null, "then": [], "stop_count": null, "tyre_risk": null,
                 "warning": null, "save": null, "in_pit": false},
-  "voice": {"on": false, "available": true, "last": "Box, box. Box this lap."}
+  "voice": {"on": false, "available": true, "last": "Box, box. Box this lap.", "engine": "windows", ...}
 }
 ```
 
@@ -574,7 +600,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `team` | object or null | Team races: who is driving, each driver's time, the swap rules; null with one driver |
 | `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
 | `server_time` | number | Unix time (seconds) of this update, added by the app |
-| `voice` | object | Spoken-call switch and last line |
+| `voice` | object | Spoken-call switch, last line, which voice says the calls and how its helper is doing |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
 
 `session.track_rev`, `server_time`, `voice` and `error` are added by `App`; a state made
@@ -944,8 +970,22 @@ stop it becomes Run long.
 
 ### voice
 
-`{"on": bool, "available": bool, "last": string or null}`: spoken calls on or
-off, whether this PC can speak (Windows only), and the last line given to the
-voice. That can be a pit call, a gap call ("Gap ahead 2.4 seconds.") or a sector
-call ("Fastest sector 2, 31.42."). `--gap-calls off` and `--sector-calls off`
-stop those two; they are not switched from the pages.
+The spoken calls and the voice that says them. The same object, with `"ok":
+true` added, is the answer to [`POST /api/voice`](#post-apivoice).
+
+| Key | Type | Meaning |
+|---|---|---|
+| `on` | bool | Spoken calls on or off (the pit screen's switch, `--voice`). |
+| `available` | bool | This PC can speak: Windows' voice is there (Windows only), or the Piper helper is installed. |
+| `last` | string or null | The last line given to the voice, as written on screen (figures, not words). That can be a pit call, a gap call ("Gap ahead 2.4 seconds.") or a sector call ("Fastest sector 2, 31.42."). `--gap-calls off` and `--sector-calls off` stop those two; they are not switched from the pages. |
+| `engine` | string | The voice chosen: `"piper"` or `"windows"` (`--voice-engine auto` is reported as the one it picked). |
+| `speaker` | string | The Piper voice's VCTK speaker, for example `"p254"`. Kept with the Windows voice too. |
+| `speed` | number | 0.6 to 1.3; 1 is the voice's own speed. The Windows voice follows it (Rate 1 at 0.85, its old rate). |
+| `engines` | list | The voices this PC has: `["piper", "windows"]`, or `["windows"]` when the Piper voice is not installed. |
+| `helper` | string | The Piper helper: `"missing"` (not installed), `"off"` (not started: it starts when the voice is on or Piper is picked), `"starting"`, `"ready"` or `"failed"`. |
+| `fallback` | string or null | With `engine` `"piper"`: why the last line was said by the Windows voice, for example "the voice helper is loading"; null once a line has gone to Piper. Always null with the Windows voice. |
+| `piper_problem` | string or null | When `helper` is `"missing"` or `"failed"`: why, for example "the Piper voice is not set up (run: python tools/setup_voice.py)". |
+
+A pit call is always urgent: it cuts off a gap or sector line being said, and
+the waiting ones are dropped (see
+[STRATEGY.md](STRATEGY.md#the-spoken-calls)).

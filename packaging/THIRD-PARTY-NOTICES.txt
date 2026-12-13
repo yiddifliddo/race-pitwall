@@ -1,0 +1,163 @@
+THIRD-PARTY NOTICES AND CREDITS
+===============================
+
+RaceEngineer.exe, the race engineer itself, is the project's own code (MIT licence,
+LICENSE.txt) with Python's standard library, packed with PyInstaller (see PYTHON AND
+PYINSTALLER at the end). It contains none of the voice parts listed below.
+
+The engineer's voice is a separate program in the voice\ folder (when this build has
+one): voice\RaceEngineerVoice.exe and the voice files next to it. RaceEngineer.exe
+starts it and sends it the words to say through a pipe. It is made of the following.
+
+The project's source: https://github.com/yiddifliddo/race-pitwall
+
+Licence texts are in the licences\ folder:
+  licences\sherpa-onnx-Apache-2.0.txt       the Apache License 2.0 (for every part
+                                            below marked Apache-2.0)
+  licences\espeak-ng-GPL-3.0.txt            the GNU GPL version 3
+  licences\onnxruntime-MIT.txt              ONNX Runtime's MIT licence
+  licences\MIT-and-BSD-components.txt       the MIT and BSD notices of the smaller
+                                            parts below, each with its copyright line
+  licences\python-LICENSE.txt               Python's licence, with the parts of Python
+                                            under other licences (bzip2, libffi, OpenSSL)
+
+
+THE VOICE: Piper en_GB-vctk-medium
+----------------------------------
+Files: voice\en_GB-vctk-medium\ (en_GB-vctk-medium.onnx, en_GB-vctk-medium.onnx.json,
+MODEL_CARD, tokens.txt, SOURCE.txt).
+
+From the Piper voices collection (Open Home Foundation / Rhasspy):
+  https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium
+Its model card is voice\en_GB-vctk-medium\MODEL_CARD. The model was converted for
+sherpa-onnx (metadata added, and a small step put in front of the model that joins
+the two halves of a diphthong into the one symbol the voice was trained with); it
+is otherwise unchanged. SOURCE.txt lists the original files and their checksums.
+
+The voice was trained on two datasets, both under the Creative Commons Attribution
+4.0 International licence (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/):
+
+  VCTK (the voice's speakers):
+    Yamagishi, Junichi; Veaux, Christophe; MacDonald, Kirsten (2019).
+    CSTR VCTK Corpus: English Multi-speaker Corpus for CSTR Voice Cloning
+    Toolkit (version 0.92). University of Edinburgh. The Centre for Speech
+    Technology Research (CSTR). https://doi.org/10.7488/ds/2645
+    Edinburgh DataShare: https://datashare.ed.ac.uk/handle/10283/3443
+    The speaker names used in the app (p254, p226, p232, p228) are VCTK's own
+    speaker ids.
+
+  Hi-Fi TTS (the base model the voice was fine-tuned from, reader 92):
+    Bakhturina, Evelina; Lavrukhin, Vitaly; Ginsburg, Boris; Zhang, Yang (2021).
+    Hi-Fi Multi-Speaker English TTS Dataset. Proc. Interspeech 2021.
+    https://www.openslr.org/109/
+
+Piper's own notes on commercial use list en_GB-vctk-medium as CC BY 4.0, with
+credit due to both VCTK and Hi-Fi TTS:
+  https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/COMMERCIAL_USE.md
+
+
+THE SPEECH ENGINE: sherpa-onnx 1.13.8
+-------------------------------------
+Apache License 2.0. Copyright the sherpa-onnx authors (Next-gen Kaldi).
+  https://github.com/k2-fsa/sherpa-onnx
+Licence text: licences\sherpa-onnx-Apache-2.0.txt
+
+Built into sherpa-onnx's engine (_sherpa_onnx.pyd), as fetched by its build
+(the cmake\ folder of sherpa-onnx 1.13.8):
+  OpenFst                Apache-2.0   Copyright Google LLC and the OpenFst authors
+                                      https://www.openfst.org
+  kaldifst               Apache-2.0   Copyright Xiaomi Corporation and the k2-fsa authors
+                                      https://github.com/k2-fsa/kaldifst
+  kaldi-decoder          Apache-2.0   Copyright Xiaomi Corporation and the k2-fsa authors
+                                      https://github.com/k2-fsa/kaldi-decoder
+  simple-sentencepiece   Apache-2.0   Copyright the simple-sentencepiece authors
+                                      https://github.com/pkufool/simple-sentencepiece
+  piper-phonemize        MIT          Copyright (c) 2023 Michael Hansen
+                                      https://github.com/csukuangfj/piper-phonemize
+  cppjieba               MIT          Copyright (c) 2013 Yanyi Wu and the cppjieba authors
+                                      https://github.com/yanyiwu/cppjieba
+  nlohmann/json          MIT          Copyright (c) 2013-2022 Niels Lohmann
+                                      https://github.com/nlohmann/json
+  pybind11               BSD-3-Clause Copyright (c) 2016 Wenzel Jakob
+                                      https://github.com/pybind/pybind11
+The MIT and BSD notices: licences\MIT-and-BSD-components.txt. The Apache-2.0
+text: licences\sherpa-onnx-Apache-2.0.txt.
+
+
+espeak-ng (inside sherpa-onnx, and its data in voice\en_GB-vctk-medium\espeak-ng-data)
+------------------------------------------------------------------------------------
+GNU General Public License version 3 (GPL-3.0). Turns the words into phonemes.
+  Source: https://github.com/espeak-ng/espeak-ng
+  The exact copy built into sherpa-onnx 1.13.8 (its cmake/espeak-ng-for-piper.cmake):
+  https://github.com/csukuangfj/espeak-ng/archive/ed530aa113046142eb5115cf2fc9157854d0ffe1.zip
+  The data files are the English part of
+  https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2
+Licence text: licences\espeak-ng-GPL-3.0.txt
+
+
+RaceEngineerVoice.exe AND THE GPL
+---------------------------------
+Because RaceEngineerVoice.exe contains espeak-ng, that program as a whole is
+distributed under the GNU GPL version 3. RaceEngineer.exe is a separate program
+that only talks to it through a pipe.
+
+Its Corresponding Source is:
+  - the project's own code, from the project's repository at
+    https://github.com/yiddifliddo/race-pitwall (the commit or tag of the version
+    in version.txt): race_engineer\voice_helper.py and race_engineer\voice.py (MIT
+    licence, which the GPL allows), and the scripts that build it and its voice,
+    packaging\build.ps1, tools\setup_voice.py and tools\voice_convert.py;
+  - sherpa-onnx 1.13.8 (https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8, and the
+    same release on PyPI as sherpa-onnx==1.13.8) and the copy of espeak-ng above.
+
+Written offer: for at least three years from the date you received this build, we
+will give anyone who has a copy of it the complete Corresponding Source of
+RaceEngineerVoice.exe, for no more than the cost of providing it. Ask through the
+project's issue page: https://github.com/yiddifliddo/race-pitwall/issues
+
+
+ONNX Runtime (inside sherpa-onnx: onnxruntime.dll)
+--------------------------------------------------
+MIT License. Copyright (c) Microsoft Corporation.
+  https://github.com/microsoft/onnxruntime
+Licence text: licences\onnxruntime-MIT.txt
+
+ONNX Runtime contains parts of other projects. Its own full list, for the version
+in onnxruntime.dll, is ThirdPartyNotices.txt in its source:
+  https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt
+Among them:
+  Abseil                 Apache-2.0   Copyright The Abseil Authors
+                                      https://github.com/abseil/abseil-cpp
+  Protocol Buffers       BSD-3-Clause Copyright 2008 Google Inc.
+                                      https://github.com/protocolbuffers/protobuf
+  RE2                    BSD-3-Clause Copyright (c) 2009 The RE2 Authors
+                                      https://github.com/google/re2
+  FlatBuffers            Apache-2.0   Copyright Google Inc.
+                                      https://github.com/google/flatbuffers
+  Eigen                  MPL-2.0      the Eigen authors. Source:
+                                      https://gitlab.com/libeigen/eigen
+                                      Licence: https://mozilla.org/MPL/2.0/
+  cpuinfo                BSD-2-Clause Copyright (c) 2019 Google LLC, (c) 2017-2018
+                                      Facebook Inc., (C) 2012-2017 Georgia Institute
+                                      of Technology, (C) 2010-2012 Marat Dukhan
+                                      https://github.com/pytorch/cpuinfo
+  SafeInt                MIT          Copyright (c) Microsoft Corporation
+                                      https://github.com/dcleblanc/SafeInt
+  GSL                    MIT          Copyright (c) 2015 Microsoft Corporation
+                                      https://github.com/microsoft/GSL
+The MIT and BSD notices: licences\MIT-and-BSD-components.txt.
+
+
+PYTHON AND PYINSTALLER
+----------------------
+RaceEngineer.exe (and RaceEngineerVoice.exe, when there is one) each carry a copy
+of Python 3.13 (python313.dll and its standard library; Python Software Foundation
+License), packed with PyInstaller (GPL-2.0 with an exception that allows this).
+  https://www.python.org   https://pyinstaller.org
+Python's licence, with the parts of Python under other licences, is
+licences\python-LICENSE.txt. Among those parts: bzip2 (_bz2), libffi
+(libffi-8.dll), OpenSSL (libssl-3.dll and libcrypto-3.dll, Apache-2.0) and the
+Microsoft Visual C++ runtime (VCRUNTIME140.dll). Also in Python:
+  mpdecimal (_decimal)   BSD-2-Clause Copyright (c) 2008-2024 Stefan Krah
+                                      https://www.bytereef.org/mpdecimal/
+  XZ Utils (_lzma)       0BSD / public domain   https://tukaani.org/xz/

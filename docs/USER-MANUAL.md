@@ -17,12 +17,14 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [The pit screen](#the-pit-screen)
 - [The review page](#the-review-page)
 - [Spoken pit calls](#spoken-pit-calls)
+- [Choosing the engineer's voice](#choosing-the-engineers-voice)
 - [How the plans work](#how-the-plans-work)
 - [Options](#options)
 - [iRacing notes](#iracing-notes)
 - [Troubleshooting](#troubleshooting)
 - [Privacy and safety](#privacy-and-safety)
 - [Known limits](#known-limits)
+- [Credits](#credits)
 
 ## What it is
 
@@ -45,8 +47,9 @@ It shows:
 - timing and gaps, a track map with stopped cars marked, and a page of past
   laps.
 
-It also says the pit calls out loud through the PC's speakers or headset, always
-with "box" wording: "Box next lap.", "Box this lap." In a race it also says the
+It also says the pit calls out loud through the PC's speakers or headset, in a
+natural British voice that runs on your PC, always with "box" wording: "Box
+next lap.", "Box this lap." In a race it also says the
 gaps to the cars just ahead and behind in your class once a lap, when more than
 1 second, and in any session your new best sector times ("Fastest sector 2,
 31.42.").
@@ -89,6 +92,11 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing.
    its lap logs and track maps next to itself, and Windows does not let it
    write there.
 4. In the unzipped folder, double-click `RaceEngineer.exe`.
+
+The zip is about 90 MB. Most of that is the engineer's voice, in the `voice`
+folder: keep it next to `RaceEngineer.exe`, or the calls are said in Windows'
+own voice instead (see
+[Choosing the engineer's voice](#choosing-the-engineers-voice)).
 
 Two Windows messages can come up the first time:
 
@@ -135,6 +143,23 @@ only this PC unless you give `--lan`. Run it from the project folder: its logs
 and maps are kept in the folder you start it from. Windows may ask whether to
 allow Python on private networks; allow it, as above.
 
+**The British voice, from source (optional).** The app itself needs nothing but
+Python. Without this step the calls are said in Windows' own voice. To get the
+Piper voice the downloaded app has, run this once in the project folder (it
+needs the internet once, about 100 MB):
+
+```powershell
+python tools/setup_voice.py
+```
+
+It makes a separate Python environment for the voice (`.venv-voice`) with the
+speech engine, downloads the voice from the official Piper voices on Hugging
+Face, checks the files, gets the voice ready in `voices\en_GB-vctk-medium`, and
+checks it works by writing one line to a file (nothing is played). Both folders
+stay in the project folder and are never added to git. Start the app as usual:
+it finds the voice by itself. Run the command again to repair a broken set-up,
+or with `--force` to start it again from nothing.
+
 ### Updating to a new version
 
 New versions are listed on the
@@ -151,7 +176,8 @@ when it restarts.
 3. To keep what the old copy recorded, copy its `tracks` folder (the track maps)
    and, if you want your past laps on the review page, its `logs` folder into
    the new folder, next to `RaceEngineer.exe`. Without `tracks` the app records
-   each map again from your first clean lap.
+   each map again from your first clean lap. To keep the voice you picked on
+   the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
    example `Race engineer 0.3.0 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time.
@@ -199,11 +225,14 @@ Race engineer is running.
   If the other PC cannot connect, allow this program through Windows Firewall for private networks.
 Claude link: Claude link not included in this build (calculated plans only)
 Pit screen for driving: /pit   Spoken pit calls: on
+Voice: Piper p254 (Surrey male), speed 0.85
 ```
 
 Your PC's address will be different from 192.168.1.50. Until a game is running it also prints what it is waiting for, for example
 "Waiting for Le Mans Ultimate or iRacing. Start one, then join a session." The
 "Claude link" line is normal (from source it may say "not installed" instead).
+The "Voice" line says "Windows voice" instead when the Piper voice is not
+there, with the reason.
 
 ### 3. Open the screens
 
@@ -320,6 +349,23 @@ When you lock a plan, a banner appears across the top:
   Ultimate says, else "Sets left: 3 of 4" counted against `--tyre-sets`.
 - A tyre with no tread left shows as failed: "FL has no tread left: punctured or
   destroyed. Pit for tyres."
+
+### Voice (middle)
+
+Under Tyres. It is there from the moment the app starts, also while it is still
+waiting for a game, so you can pick and test the voice before you drive:
+
+- **On** or **Off**: whether the calls are spoken. It is switched on the pit
+  screen, not here.
+- Whether the Piper voice is ready: "Piper loaded", "Piper loading…", "Piper
+  stopped", or "Piper loads when the voice is on".
+- **Voice**: Piper p254, p226, p232 or p228, or the Windows voice. **Speed**:
+  0.75, 0.85 or 1.0. **Test voice** says "Race engineer voice check. Box this
+  lap." in the voice chosen.
+- A note when something is not right, for example "Using the Windows voice for
+  now: the voice helper is loading."
+
+See [Choosing the engineer's voice](#choosing-the-engineers-voice).
 
 ### Drivers (middle, team races only)
 
@@ -468,8 +514,11 @@ names.
 ## Spoken pit calls
 
 The calls come out of the default speakers or headset of **the PC running the
-app** (not the tablet), in Windows' own voice. They follow the locked plan, or
-the recommended plan when nothing is locked.
+app** (not the tablet), in the engineer's British voice (see
+[Choosing the engineer's voice](#choosing-the-engineers-voice)). They follow the
+locked plan, or the recommended plan when nothing is locked. The table shows
+each call as it is written on screen; the figures in it are said in words
+("Box in three laps.").
 
 Two more calls are not about the stop: in a race, the gaps to the cars just
 ahead and behind in your class, once a lap; and in any session, your new best
@@ -494,7 +543,7 @@ race, and they always come after the pit calls, never in front of them.
 
 What to take is said in this order: "Energy to N percent." (if the car has
 energy), then "Fuel, N litres." or "No fuel." (or "Fuel ratio 0.95." for a
-fuel-ratio car; Windows reads it as "zero point nine five"), then "New tyres."
+fuel-ratio car, said "Fuel ratio nought point nine five."), then "New tyres."
 or "Keep these tyres." once the wear rate is known. Then "Rejoin P14." with one
 class in the race, or "Rejoin P5 in class." with more than one; it is left out
 while it is not known.
@@ -512,6 +561,12 @@ Rules:
   nothing else.
 - **Pit calls first.** While a pit call is waiting its 2.5 seconds, the gap and
   sector calls wait too, and when both are due the pit call is said first.
+- **Pit calls cut in.** Every pit call (the box calls, "Box now", the fuel ratio
+  and tyre warnings, a failed tyre) is urgent; the gap and sector calls are
+  not. An urgent call cuts off a gap or sector line that is being said, and the
+  gap or sector lines still waiting are dropped. An urgent call never cuts off
+  another urgent call: it waits for it to finish. A gap or sector line more than
+  8 seconds old by the time it could be said is dropped.
 - The gap call must be due within 12 seconds of the line, or that lap has none.
 - A new best sector is said at once (no 2.5 second wait), but not if it is
   more than 10 seconds old by the time it could be said.
@@ -565,7 +620,89 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
   with `--voice on` the gap and sector calls fall behind the screen. Use
   `--speed 1`, or switch them off, to hear the calls in step.
 - The **Voice** button on the pit screen switches it until the app is closed.
-- **Test voice** on the pit screen checks your sound.
+  The main screen's Voice panel shows whether it is on.
+- **Test voice** on the pit screen, or on the main screen's Voice panel, checks
+  your sound.
+
+## Choosing the engineer's voice
+
+The calls are said by **Piper**, a natural-sounding British voice that runs on
+your PC: no internet, no account. It is built into the downloaded app (the
+`voice` folder). From source it needs one set-up command (see
+[Running from source instead](#running-from-source-instead)).
+
+**The default** is the Piper voice, speaker **p254** (a Surrey male), at speed
+**0.85**, a little slower than the voice's own speed, so the calls are easy to
+follow while driving.
+
+### Picking the voice and speed
+
+On the main screen's **Voice** panel (under Tyres):
+
+| Voice | What it is |
+|---|---|
+| Piper p254 · Surrey male | The default. |
+| Piper p226 · Surrey male | Another Surrey male voice. |
+| Piper p232 · Southern English male | |
+| Piper p228 · Southern English female | |
+| Windows voice | Windows' own voice, the one the app used before. |
+
+**Speed**: 0.75 (slower), 0.85 (the default) or 1.0 (the voice's own speed).
+The speed works for the Windows voice too.
+
+A choice takes effect at once. Press **Test voice** to hear it ("Race engineer
+voice check. Box this lap."). The choice is kept for the next start in
+`settings.json`, next to the `logs` folder (next to `RaceEngineer.exe`; from
+source, in the folder you start it from).
+
+The Piper voices are only offered when the Piper voice is there. The panel
+shows as soon as the app starts, also while it waits for a game. To fix the
+voice for one start, use the options: `--voice-engine`,
+`--voice-speaker` and `--voice-speed` (see [Options](#options)). An option
+given when you start the app wins over the choice saved from the page.
+
+### When the Windows voice says the calls instead
+
+The Piper voice runs as a separate program next to the app. If it cannot say a
+call, that call is said in the Windows voice instead, so **a box call is never
+lost**. The Voice panel then says why, for example "Using the Windows voice for
+now: the voice helper is loading." This happens when:
+
+- the Piper voice is not there: the `voice` folder is missing from the
+  downloaded app, or from source `python tools/setup_voice.py` has not been
+  run;
+- it is still loading: it takes about a second when the app starts with the
+  voice on, or when you pick Piper on the page;
+- it did not get ready within 10 seconds, stopped, stopped answering, or
+  stopped saying the calls it was given;
+- it could not say one call.
+
+The app starts the Piper voice again by itself, at most once a minute. Only one
+voice talks at a time, and the calls keep their order: while the Windows voice
+still has calls to say, new calls wait behind them, and it waits while Piper
+finishes its own.
+
+### How figures are said
+
+The calls are said with figures in words, the British race-radio way. The
+screens, and "Last call:" on the pit screen, keep the figures.
+
+| On screen | Said |
+|---|---|
+| "Box in 3 laps." | "Box in three laps." |
+| "Fuel, 64 litres." | "Fuel, sixty-four litres." |
+| "Fuel, 120 litres." | "Fuel, one hundred and twenty litres." |
+| "Energy to 85 percent." | "Energy to eighty-five percent." |
+| "Fuel ratio 0.95." | "Fuel ratio nought point nine five." |
+| "Rejoin P14." | "Rejoin P fourteen." |
+| "Gap ahead 2.4 seconds." | "Gap ahead two point four seconds." |
+| "Fastest sector 2, 31.42." | "Fastest sector two, thirty-one point four two." |
+| "Fastest sector 3, 1 minute 2.35." | "Fastest sector three, one minute two point three five." |
+| "#93" | "car ninety-three" |
+
+Zero is "nought". After the point each figure is said on its own, a nought
+among them too ("1.05" is "one point nought five"), but noughts at the end are
+not said ("1.20" is "one point two", "8.0" is "eight").
 
 ## How the plans work
 
@@ -790,6 +927,9 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--no-lan` | | This PC only. | `--no-lan` |
 | `--port PORT` | `8765` | The port in the address. Use another if 8765 is busy. | `--port 8767` |
 | `--voice {on,off}` | on with a game, off in the demo | Spoken pit calls on this PC. | `--voice off` |
+| `--voice-engine {auto,piper,windows}` | the page's last choice, else `auto` | Which voice says the calls. `piper`: the British Piper voice (the app stops with an error if it is not there). `windows`: Windows' own voice. `auto`: Piper when it is there, else Windows. | `--voice-engine windows` |
+| `--voice-speaker pNNN` | the page's last choice, else `p254` | The Piper speaker: `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). The voice's other VCTK speakers work here too. | `--voice-speaker p228` |
+| `--voice-speed SPEED` | the page's last choice, else `0.85` | How fast the voice speaks, from 0.6 to 1.3; 1 is the voice's own speed. | `--voice-speed 1` |
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--tyre-sets N` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count is used instead when it gives one. | `--tyre-sets 6` |
@@ -918,6 +1058,32 @@ that port in the address (`http://localhost:8767`).
 - Check the pit screen's Voice button says "on", and try **Test voice**.
 - It is off by default in the demo race; start it with `--voice on`.
 - It works on Windows only.
+- The Voice panel on the main screen says which voice is in use, and why when it
+  is not the one picked.
+
+### A robot voice instead of the British one
+
+That is the Windows voice. It says the calls whenever the Piper voice cannot
+(see [When the Windows voice says the calls instead](#when-the-windows-voice-says-the-calls-instead)).
+Look at the main screen's Voice panel: the note under the pickers says why.
+
+- **"Windows voice" is picked** in the Voice panel, or the app was started with
+  `--voice-engine windows`. Pick a Piper voice.
+- **No Piper voices in the picker**, with "Piper voice: the Piper voice is not
+  in this build" or "... files are missing": the `voice` folder is not next to
+  `RaceEngineer.exe`. Unzip the whole zip again into a new folder.
+- **From source**, "the Piper voice is not set up": run
+  `python tools/setup_voice.py` in the project folder, then start the app
+  again.
+- **"the voice helper is loading"** just after the app starts: wait a second.
+  Calls said before then come in the Windows voice.
+- **"Piper stopped"**, or "the voice helper stopped ...": it is started again
+  by itself within a minute. If it keeps stopping, restart the app, and send us
+  the note.
+- The note can stay up for a while after Piper is working again: it clears with
+  the next call Piper says.
+- Antivirus software can block `voice\RaceEngineerVoice.exe`, a second program
+  the app starts. If it does, the calls stay in the Windows voice.
 
 ## Privacy and safety
 
@@ -927,11 +1093,14 @@ that port in the address (`http://localhost:8767`).
   fuel, energy and tyre wear, no driver names) are kept in `logs`, and track
   maps in `tracks`. Nothing is sent anywhere.
 - **On your network, anyone can open the screens** while other devices are
-  allowed: they can lock or unlock a plan and switch the voice. There is no
+  allowed: they can lock or unlock a plan, and switch or change the voice. There is no
   password. Use it on a home network you trust, allowed through the firewall for
   private networks only. `--no-lan` keeps it to this PC.
-- **The spoken calls** use Windows' built-in speech, in a hidden window, so
-  nothing pops up over the game.
+- **The spoken calls** are made on your PC: the Piper voice is a second program
+  (`voice\RaceEngineerVoice.exe`) that the app starts and talks to directly, and
+  Windows' own speech runs in a hidden window. Neither sends anything over the
+  internet, and nothing pops up over the game.
+- **settings.json** keeps only the voice and speed picked on the main screen.
 - **The optional Claude link** (from source only, not in the download) sends a
   race summary to Anthropic when it is set up. See the
   [README](../README.md#optional-the-claude-link).
@@ -959,11 +1128,14 @@ that port in the address (`http://localhost:8767`).
   known when the game clears this lap's sector times, or how its "lap invalid"
   flag behaves at the line. In iRacing the sectors are the app's own (see
   [iRacing notes](#iracing-notes)).
-- **An urgent call can start up to about 3 seconds late** if it comes just as a
-  gap or sector line has started: a failed tyre, or "Box now" with nothing
-  planned. Windows says the lines in turn. Planned box calls are not affected:
-  no gaps are said on those laps, and a sector call waits for a pit call that is
-  due.
+- **The Piper voice takes a moment to make each call**: about 0.1 to 0.3
+  seconds for a short call, up to about 0.6 seconds for the longest "Box this
+  lap." with everything in it (measured on a fast desktop PC). It has been
+  checked in tests and by writing calls to files, not yet heard in a real race.
+- **If the Piper voice hangs** part-way through its calls, the calls it still
+  had are said in the Windows voice about 5 seconds after the call it was
+  saying should have ended. A call that was being said when it hung can be
+  heard twice: better than losing a box call.
 - Le Mans Ultimate's window froze twice on one day with the app attached; the
   cause is not known, and a race later that day ran cleanly. See
   [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#open-problem-the-games-window-froze-twice).
@@ -985,3 +1157,30 @@ decided yet:
 4. **Gaps on lap 2 move about more** than the game's own timing does.
 
 [STRATEGY.md](STRATEGY.md#known-limits) has more on each.
+
+## Credits
+
+The race engineer itself is under the MIT licence (`LICENSE.txt` in the
+download). The engineer's voice is made from the work of others:
+
+- **The voice**: Piper's en_GB-vctk-medium, from the Piper voices on Hugging
+  Face (Open Home Foundation / Rhasspy). Its model card is in
+  `voice\en_GB-vctk-medium\MODEL_CARD`.
+- **VCTK**, the recordings of the voice's speakers (p254, p226, p232 and p228
+  are VCTK's own speaker names): CSTR VCTK Corpus, version 0.92, University of
+  Edinburgh, Centre for Speech Technology Research, by Junichi Yamagishi,
+  Christophe Veaux and Kirsten MacDonald (2019). Creative Commons Attribution
+  4.0 (CC BY 4.0).
+- **Hi-Fi TTS**, the recordings the voice was first trained on (reader 92), by
+  Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg and Yang Zhang (2021).
+  CC BY 4.0.
+- **sherpa-onnx**, the speech engine (Apache 2.0), with **ONNX Runtime**
+  (MIT) inside it.
+- **espeak-ng**, which turns the words into sounds for the voice (GNU GPL
+  version 3). Because of it, the voice program `voice\RaceEngineerVoice.exe` is
+  under the GPL as a whole. It is a separate program: the race engineer only
+  starts it and sends it the words to say.
+
+The full credits, every licence text, and where to get the voice program's
+source are in `THIRD-PARTY-NOTICES.txt` and the `licences` folder, next to
+`RaceEngineer.exe`. From source, they are in the project's `packaging` folder.

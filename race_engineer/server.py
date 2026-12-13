@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import socket
 import sys
 import threading
@@ -11,12 +12,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import history, netinfo
+from . import history, netinfo, voice
 from .engineer import Engineer
 from .model import SourceNotReady
-from .pitcalls import PitCalls, Speaker
+from .pitcalls import PitCalls
 from .strategist import Strategist
 from .team import Rules
+from .voice import Speaker
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
@@ -28,8 +30,16 @@ class App:
     def __init__(self, make_source, *, log_dir: str = "logs", tyre_sets: int | None = None,
                  use_claude: bool = True, restart_after_finish: bool = False, hz: float = 10.0,
                  voice: bool = False, team: Rules | None = None, gap_calls: bool = True,
-                 sector_calls: bool = True):
-        self.speaker = Speaker(on=voice)         # spoken pit calls on this PC; the pit page can switch it
+                 sector_calls: bool = True, voice_engine: str = "windows",
+                 voice_speaker: str = voice.DEFAULT_SPEAKER, voice_speed: float = voice.DEFAULT_SPEED,
+                 piper_command: list[str] | None = None, piper_reason: str = "",
+                 settings_path: Path | None = None):
+        # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
+        # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
+        # is kept in `settings_path` (settings.json) for the next start.
+        self.speaker = Speaker(on=voice, engine=voice_engine, speaker=voice_speaker, speed=voice_speed,
+                               piper_command=piper_command, piper_reason=piper_reason)
+        self.settings_path = settings_path
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.make_source = make_source
@@ -83,7 +93,9 @@ class App:
     def _wait(self, message: str) -> None:
         self.waiting, self.error = message, None
         with self.lock:
-            self.state_json = json.dumps({"waiting": message, "server_time": time.time()}).encode()
+            # The voice too, so it can be picked and tested on the main page before a game is running.
+            self.state_json = json.dumps({"waiting": message, "server_time": time.time(),
+                                          "voice": self.speaker.status()}).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -103,7 +115,7 @@ class App:
                 state["session"]["track_rev"] = self._track_rev
                 state["server_time"] = time.time()
                 for words in self.calls.update(state):
-                    self.speaker.say(words)
+                    self.speaker.say(words, urgent=getattr(words, "urgent", True))
                 state["voice"] = self.speaker.status()
                 with self.lock:
                     self.state_json = json.dumps(state).encode()
@@ -138,7 +150,59 @@ class App:
                 pass
 
     def start(self) -> None:
+        if self.speaker.on:
+            self.speaker.warm()                  # load the Piper voice now, before the first call
         threading.Thread(target=self.run_forever, daemon=True).start()
+
+    def set_voice(self, body: dict) -> tuple[int, dict]:
+        """POST /api/voice: {"on": bool}, {"test": true}, {"engine": "piper"|"windows",
+        "speaker": "p254", "speed": 0.85}, any of them together. Every value is checked first and
+        nothing changes if one is wrong (400)."""
+        if not isinstance(body, dict) or not body:
+            return 400, {"error": "send on, test, engine, speaker or speed"}
+        unknown = set(body) - {"on", "test", "engine", "speaker", "speed"}
+        if unknown:
+            return 400, {"error": f"unknown field {sorted(unknown)[0]}"}
+        if "on" in body and not isinstance(body["on"], bool):
+            return 400, {"error": "on must be true or false"}
+        if "test" in body and body["test"] is not True:
+            return 400, {"error": "test must be true"}
+        # A field that is sent must hold a value of the right kind: null, a list or an object is
+        # refused like any other unknown value.
+        chosen: dict = {}
+        if "engine" in body:
+            engine = body["engine"]
+            if not isinstance(engine, str) or engine not in voice.ENGINES:
+                return 400, {"error": "engine must be piper or windows"}
+            if engine == "piper" and "piper" not in self.speaker.engines():
+                return 400, {"error": f"Piper voice not available: {self.speaker.piper.reason}"}
+            chosen["engine"] = engine
+        if "speaker" in body:
+            speaker = body["speaker"]
+            if not isinstance(speaker, str) or (speaker not in voice.SPEAKERS and speaker != self.speaker.speaker):
+                return 400, {"error": "speaker must be one of " + ", ".join(voice.SPEAKERS)}
+            chosen["speaker"] = speaker
+        if "speed" in body:
+            speed = body["speed"]
+            if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(speed) \
+                    or not voice.SPEED_MIN <= speed <= voice.SPEED_MAX:
+                return 400, {"error": f"speed must be a number from {voice.SPEED_MIN} to {voice.SPEED_MAX}"}
+            chosen["speed"] = round(float(speed), 2)
+        if "on" in body:
+            self.speaker.on = body["on"]
+        if chosen:
+            self.speaker.configure(**chosen)
+            try:
+                # Only what was chosen here is kept, on top of what was kept before: an engine or
+                # speaker given on the command line is not saved as if it had been picked here.
+                voice.save_voice(self.settings_path, **chosen)
+            except OSError as exc:
+                print(f"Could not save the voice choice in {self.settings_path}: {exc}")
+        elif body.get("on"):
+            self.speaker.warm()
+        if body.get("test") is True:
+            self.speaker.say("Race engineer voice check. Box this lap.", urgent=True, even_if_off=True)
+        return 200, {"ok": True, **self.speaker.status()}
 
 
 def make_handler(app: App):
@@ -197,14 +261,9 @@ def make_handler(app: App):
                 body = json.loads(self.rfile.read(length)) if 0 < length <= 200 else {}
             except (ValueError, UnicodeDecodeError):
                 body = None
-            if path == "/api/voice":                   # {"on": true/false} and/or {"test": true}
-                if not isinstance(body, dict) or not isinstance(body.get("on", True), bool):
-                    return self._json({"error": "send on: true or false, or test: true"}, 400)
-                if "on" in body:
-                    app.speaker.on = body["on"]
-                if body.get("test") is True:
-                    app.speaker.say("Race engineer voice check. Box this lap.", even_if_off=True)
-                return self._json({"ok": True, **app.speaker.status()})
+            if path == "/api/voice":                   # on/off, test, and which voice (App.set_voice)
+                status, reply = app.set_voice(body)
+                return self._json(reply, status)
             plan_id = body.get("id") if isinstance(body, dict) else "?"
             if plan_id not in ("A", "B", "C", "U", "D", None):     # U, D: the undercut and the cover
                 return self._json({"error": "id must be A, B, C, U, D or null"}, 400)
@@ -242,6 +301,12 @@ def serve(app: App, host: str, port: int) -> None:
         print(line)
     print(f"Claude link: {app.strategist.status}")
     print(f"Pit screen for driving: /pit   Spoken pit calls: {'on' if app.speaker.on else 'off'}")
+    sp = app.speaker
+    if sp.engine == "piper":
+        print(f"Voice: Piper {sp.speaker} ({voice.SPEAKERS.get(sp.speaker, 'VCTK speaker')}), speed {sp.speed:g}")
+    else:
+        print(f"Voice: Windows voice, speed {sp.speed:g}"
+              + (f" (Piper voice: {sp.piper.reason})" if sp.piper.state == "missing" else ""))
     if app.waiting:
         print(app.waiting)
     try:

@@ -6,7 +6,8 @@ pages you can open
 on a tablet, a spare monitor or another PC: fuel and virtual energy per lap, tyre
 wear, Plan A/B/C pit strategy with a countdown to the stop, timing and gaps, a
 track map with stopped cars marked, and a lap-by-lap review afterwards. It also
-says the pit calls out loud ("Box next lap.", "Box this lap."). Nothing is
+says the pit calls out loud in a natural British voice that runs on the PC
+("Box next lap.", "Box this lap."). Nothing is
 installed on the tablet or other PC; it only opens a web page. All the strategy
 is worked out on your PC. You do not need a Claude account or API key; the
 optional Claude link only adds a written opinion on which plan to pick.
@@ -67,7 +68,14 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Pit screen for driving** (`/pit`): one big instruction you can read at a
   glance, with large buttons to lock a plan.
 - **Spoken pit calls** through the speakers or headset of the PC running the app,
-  always with "box" wording.
+  always with "box" wording, figures said the British way ("Fuel ratio nought
+  point nine five.", "Rejoin P fourteen."). A pit call cuts in over a gap or
+  sector line.
+- **A British voice for the engineer:** Piper's neural voice en_GB-vctk-medium,
+  run on the PC's own processor (no internet), speaker p254 (a Surrey male) at
+  speed 0.85 by default. The main page picks one of four speakers or the
+  Windows voice, and the speed. Windows' own voice takes over any call the
+  Piper voice cannot say, so a box call is never lost.
 - **Spoken gaps and fastest sectors** (both games and the simulator): in a race,
   once a lap, the gaps to the cars just ahead and behind in your class when more
   than 1 second ("Gap ahead 2.4 seconds. Gap behind 1.8 seconds."); in any
@@ -87,7 +95,9 @@ and troubleshooting, in plain words. This README is the project overview.
   game.
 - **Works from another PC or tablet** on the same home network (`--lan`); the
   address to type is printed at start-up and shown on the main page.
-- **Python standard library only.** No third-party packages are needed.
+- **Python standard library only.** The app needs no third-party packages. The
+  Piper voice is a separate helper program with its own Python environment
+  (from source: `python tools/setup_voice.py`, optional).
 
 ## Status
 
@@ -96,7 +106,7 @@ As of 12 December 2026 (version 0.3.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 483 automated tests pass (12 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 552 automated tests pass (12 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
@@ -105,8 +115,9 @@ As of 12 December 2026 (version 0.3.0, plus any changes listed under
 | Figures the app works out (rates, race length, gaps, rivals) | Faults found in that race are fixed and covered by a replay test of it. **Not yet seen in a second real race.** |
 | Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
+| Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet heard in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
-| Packaged build for testers | Builds (an 8 MB zip). Not yet run on a tester's PC. |
+| Packaged build for testers | Builds (a 90 MB zip, 73 MB of it the voice; 8.5 MB with `-NoVoice`). Not yet run on a tester's PC. |
 | Claude link (written opinion on the plans) | Code written, **never run against the real API**. Not included in the packaged build. |
 
 Everything below is about Le Mans Ultimate. For iRacing, nothing has been seen
@@ -184,7 +195,8 @@ move from an older version, see
 1. Download `RaceEngineer-<version>.zip` from this project's GitHub
    [Releases](https://github.com/yiddifliddo/race-pitwall/releases) page.
 2. Unzip it somewhere you own, for example Desktop or Documents (not Program
-   Files).
+   Files). The zip is about 90 MB, most of it the engineer's voice in the
+   `voice` folder; keep that folder next to `RaceEngineer.exe`.
 3. Le Mans Ultimate: in the game, make sure "Enable external plugins" is on.
    iRacing needs no setting.
 4. Double-click `RaceEngineer.exe` in the unzipped folder. You can start it
@@ -208,6 +220,7 @@ move from an older version, see
      If the other PC cannot connect, allow this program through Windows Firewall for private networks.
    Claude link: Claude link not included in this build (calculated plans only)
    Pit screen for driving: /pit   Spoken pit calls: on
+   Voice: Piper p254 (Surrey male), speed 0.85
    ```
 
    Until the game is running it also prints what it is waiting for. Type one of
@@ -233,7 +246,8 @@ simulated race at 20x speed.
 
 You need Windows and Python 3.13 (the version it is developed and tested on).
 Install Python from python.org and tick "Add python.exe to PATH". No third-party
-packages are needed.
+packages are needed. The British voice is an optional extra (see
+[below](#optional-the-british-voice)).
 
 ```powershell
 git clone https://github.com/yiddifliddo/race-pitwall.git
@@ -258,6 +272,26 @@ python -m race_engineer.iracing_source  # the same for iRacing
 
 With `--lan`, Windows may ask whether to allow Python on private networks. Allow
 it, or the other PC cannot connect.
+
+### Optional: the British voice
+
+From source the calls are said in Windows' own voice until the Piper voice is
+set up. Once, from the project folder (about 100 MB to download):
+
+```powershell
+python tools/setup_voice.py
+```
+
+It makes `.venv-voice`, a separate Python environment with sherpa-onnx 1.13.8
+(the speech engine), downloads the voice en_GB-vctk-medium from the official
+[Piper voices on Hugging Face](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/vctk/medium),
+checks every download against a known SHA-256 sum, converts the voice for
+sherpa-onnx into `voices\en_GB-vctk-medium\` (with its MODEL_CARD), and checks it
+by writing one line to a WAV file (nothing is played). `.venv-voice\` and
+`voices\` are in `.gitignore`: the 73 MB voice is never committed. The app finds
+them by itself; it never loads the speech engine, it starts the helper
+`race_engineer\voice_helper.py` with `.venv-voice`'s Python and talks to it
+through a pipe. `--force` starts the set-up again from nothing.
 
 ### Optional: the Claude link
 
@@ -300,8 +334,8 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Full screen: map, fuel and energy, tyres, plans, timing and gaps. Links to the other two pages top right. |
-| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, and large buttons to lock a plan. |
+| `/` | Full screen: map, fuel and energy, tyres, the Voice panel, plans, timing and gaps. Links to the other two pages top right. |
+| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. |
 | `/review` | Past laps and tyre wear, per track and per session, from the lap logs. |
 
 ### Plans
@@ -391,7 +425,7 @@ swap time is an assumption unless Le Mans Ultimate's pit estimate gives one. See
 ### Spoken pit calls
 
 They come out of the default speakers or headset of the PC running the app (not
-the tablet), using Windows' own voice. Each call is said once, only after it has
+the tablet), in the Piper voice (see [The voice](#the-voice)). Each call is said once, only after it has
 stayed true for a couple of seconds (a new best sector at once), never while you
 are in the pits, and never after the flag.
 
@@ -409,7 +443,9 @@ are in the pits, and never after the flag.
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
 
 The gap and sector calls always come after any pit call due at the same moment.
-Sectors driven partly in the pit lane, under a full-course yellow, before the
+Every pit call is urgent: it cuts off a gap or sector line being said and drops
+the ones waiting, but never cuts off another pit call. A gap or sector line more
+than 8 s old when its turn comes is dropped. Sectors driven partly in the pit lane, under a full-course yellow, before the
 racing starts, or on a lap Le Mans Ultimate marks invalid do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
 itself, and "sector 2" is the app's own middle sector (see
@@ -420,6 +456,31 @@ The calls are on by default with the live game and off in the simulator.
 `--voice on` or `--voice off` overrides that, and the pit screen has a voice
 switch and a "Test voice" button, which says "Race engineer voice check. Box
 this lap." even when the voice is off.
+
+### The voice
+
+The calls are said by Piper's British voice en_GB-vctk-medium, made on the PC's
+own processor by a separate helper program (no internet). The default is VCTK
+speaker p254, a Surrey male, at speed 0.85 (a little slower than the voice's
+own speed). The main page's **Voice** panel, under Tyres, picks Piper p254 or
+p226 (Surrey male), p232 (Southern English male), p228 (Southern English
+female) or the Windows voice, and the speed (0.75, 0.85 or 1.0), and has its own
+"Test voice" button. The choice is saved in `settings.json`, next to the logs
+folder, for the next start; `--voice-engine`, `--voice-speaker` and
+`--voice-speed` given on the command line win over it.
+
+If the Piper voice is missing, still loading, has stopped, or cannot say a
+line, that line is said in Windows' own voice and the Voice panel says why. The
+helper is started again at most once a minute. Only one voice talks at a time,
+and the calls keep their order.
+
+Figures are said in words, British style, when spoken; the screens keep the
+figures. "Fuel ratio 0.95." is said "Fuel ratio nought point nine five.",
+"Rejoin P14." "Rejoin P fourteen.", "Fastest sector 2, 31.42." "Fastest sector
+two, thirty-one point four two.", "#93" "car ninety-three". Noughts at the end
+are not said ("1.20" is "one point two"). The full rules are in
+[docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls) and the
+[user manual](docs/USER-MANUAL.md#choosing-the-engineers-voice).
 
 ### Opening it from another PC or tablet
 
@@ -455,6 +516,9 @@ takes the same options.
 | `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
 | `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
 | `--voice {on,off}` | on with a live game, off in the simulator | Speak pit calls through this PC's speakers. |
+| `--voice-engine {auto,piper,windows}` | the main page's last choice, else `auto` | `piper`: the Piper British voice (VCTK); the app stops with an error if it is not installed. `windows`: Windows' own voice. `auto`: Piper when it is installed, else Windows. |
+| `--voice-speaker pNNN` | the main page's last choice, else `p254` | The Piper voice's VCTK speaker, for example `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). It must be one the voice has. |
+| `--voice-speed SPEED` | the main page's last choice, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
 | `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
@@ -485,10 +549,16 @@ takes the same options.
   number and sector), and your last six logged laps. The packaged build does not
   include it. `--no-claude` switches it off.
 - **With `--lan`, anyone on the same network can open the pages**, lock or unlock
-  a plan, and switch the voice. There is no password. Use it on a home network
+  a plan, and switch or change the voice. There is no password. Use it on a home network
   you trust and allow it through the firewall for private networks only.
-- **The spoken calls** use Windows' built-in speech, run as a hidden PowerShell
-  process so nothing pops up over the game.
+- **The spoken calls** are made on the PC. The Piper voice runs in its own
+  helper process (`voice\RaceEngineerVoice.exe` packaged,
+  `race_engineer\voice_helper.py` from source), which the app talks to through
+  a pipe; Windows' built-in speech runs as a hidden PowerShell process. Neither
+  sends anything over the internet, and nothing pops up over the game. The only
+  downloads are made by `tools/setup_voice.py`, from source, when you run it.
+- **`settings.json`** holds only the voice chosen on the main page. It is in
+  `.gitignore`.
 
 ## Known issues
 
@@ -506,9 +576,12 @@ takes the same options.
   not foreseen until it is in the pit lane.
 - The Claude link has never been run against the real API.
 - The spoken gap and fastest sector calls have been tried only in the simulator
-  and against stand-ins for the games. A failed tyre, or "Box now" with nothing
-  planned, can start up to about 3 s late if a gap or sector line has just
-  started. See [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
+  and against stand-ins for the games. See
+  [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
+- The Piper voice has been checked by tests and by writing calls to WAV files,
+  not yet heard in a race. It takes about 0.1 to 0.6 s to make a call before
+  saying it. If its helper hangs, the calls it still had are said in the
+  Windows voice about 5 s after its current line should have ended.
 - If a game update changes the shared-memory layout, the reader must be updated.
   The Le Mans Ultimate reader refuses to run if the memory is smaller than it
   expects; the iRacing reader refuses a layout it does not know.
@@ -575,6 +648,32 @@ and not yet decided:
 MIT. See [LICENSE](LICENSE). You may use, change and share it, including in
 other projects, as long as the licence notice stays with it. It comes with no
 warranty.
+
+**The voice, and what it is made of**, are other people's work under their own
+licences. The full list, with every licence text and where to get the source,
+is [packaging/THIRD-PARTY-NOTICES.txt](packaging/THIRD-PARTY-NOTICES.txt), with
+the texts in [packaging/licences](packaging/licences); the packaged zip carries
+both.
+
+- **The voice**: Piper's en_GB-vctk-medium (Open Home Foundation / Rhasspy),
+  from the [Piper voices on Hugging Face](https://huggingface.co/rhasspy/piper-voices),
+  shipped with its MODEL_CARD. It was trained on two datasets under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+  - **VCTK** (the speakers): Yamagishi, Junichi; Veaux, Christophe; MacDonald,
+    Kirsten (2019). *CSTR VCTK Corpus: English Multi-speaker Corpus for CSTR
+    Voice Cloning Toolkit (version 0.92)*. University of Edinburgh, The Centre
+    for Speech Technology Research (CSTR).
+    [doi:10.7488/ds/2645](https://doi.org/10.7488/ds/2645).
+  - **Hi-Fi TTS** (the base model, reader 92): Bakhturina, Evelina; Lavrukhin,
+    Vitaly; Ginsburg, Boris; Zhang, Yang (2021). *Hi-Fi Multi-Speaker English
+    TTS Dataset*. Interspeech 2021. <https://www.openslr.org/109/>.
+- **sherpa-onnx** 1.13.8, the speech engine: Apache 2.0. Inside it, **ONNX
+  Runtime** (MIT) and smaller parts listed in the notices.
+- **espeak-ng**, which turns words into phonemes inside sherpa-onnx: GNU GPL
+  version 3. So the voice helper program, `voice\RaceEngineerVoice.exe`, is
+  distributed under the GPL 3 as a whole, with an offer of its full source in
+  the notices. It is a **separate program**: `RaceEngineer.exe` (MIT, standard
+  library only) only starts it and sends it the words through a pipe.
 
 Le Mans Ultimate and iRacing are trademarks of their owners. This project is not
 made or endorsed by either of them; it only reads the telemetry each game

@@ -7,6 +7,9 @@ It is one Python process using the standard library only. It reads telemetry
 from a source (live Le Mans Ultimate, live iRacing, whichever of the two is
 running, or the built-in simulator), turns each reading into
 one "state" for the screens, and serves that state and three web pages over HTTP.
+The engineer's Piper voice runs in a second process of its own, the voice
+helper, which the app talks to through a pipe; the app never loads the speech
+engine itself.
 
 See also:
 
@@ -42,7 +45,9 @@ flowchart LR
     ENG -- "one line per lap" --> LOGS[("logs/(track)/*.jsonl")]
 
     STATE --> CALLS["PitCalls.update()"]
-    CALLS -- "words" --> SPEAK["Speaker<br/>PowerShell helper process"]
+    CALLS -- "calls, urgent or info" --> SPEAK["Speaker (voice.py)<br/>wording, queue, fallback"]
+    SPEAK -- "JSON lines on a pipe" --> PIPER["Piper voice helper<br/>(voice_helper.py, own process)"]
+    SPEAK -- "fallback, or chosen" --> WIN["Windows voice<br/>hidden PowerShell process"]
 
     STATE --> APP["App<br/>(pre-encoded JSON)"]
     APP --> HTTP["HTTP server :8765"]
@@ -54,7 +59,7 @@ flowchart LR
     HTTP --> PIT["/pit driving screen"]
     HTTP --> REV["/review past laps"]
     PIT -- "POST /api/select, /api/voice" --> HTTP
-    MAIN -- "POST /api/select" --> HTTP
+    MAIN -- "POST /api/select, /api/voice" --> HTTP
 ```
 
 In words:
@@ -65,8 +70,10 @@ In words:
    tyre wear, race length, gaps, rivals, incidents, Plan A/B/C, the locked-plan
    countdown and the next stop.
 3. **PitCalls** decides which pit calls are worth saying out loud (and, after
-   them, the once-a-lap gaps and new best sectors), and the **Speaker** says
-   them through Windows speech.
+   them, the once-a-lap gaps and new best sectors), marking each one urgent (a
+   pit call) or not (a gap or sector line). The **Speaker** words the figures
+   for speech and says them in the Piper voice, through its helper process, or
+   in Windows' own voice, which also takes any line the helper cannot say.
 4. **App** keeps the latest state as ready-made JSON; the **HTTP server** hands
    it to the pages, which ask for it four times a second.
 5. Each completed lap is written to a **lap log**; **history.py** reads the logs
@@ -89,8 +96,9 @@ In words:
    simulated team car with nothing locked stops and swaps as the recommended
    plan says.
 6. Add `session.track_rev` and `server_time` to the state.
-7. `PitCalls.update(state)` returns the lines to speak; each goes to `Speaker.say()`.
-   Then add the speaker's status to the state as `voice`.
+7. `PitCalls.update(state)` returns the lines to speak, as `Call` strings with
+   an `urgent` flag; each goes to `Speaker.say(words, urgent=...)`, which only
+   queues it. Then add the speaker's status to the state as `voice`.
 8. Under the app lock, store the state, the summary and the lap log as encoded
    JSON bytes. For the live state, HTTP threads only ever copy those bytes.
 9. In the simulator only: 20 seconds (wall clock) after the race finishes, start
@@ -118,7 +126,9 @@ In words:
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
-| `pitcalls.py` | The next stop, spoken calls, Windows speech | `next_stop()`, `PitCalls`, `Speaker`, `gap_words()`, `sector_words()` |
+| `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `sector_words()` |
+| `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
+| `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back | `overview()`, `session()`, `reference_lap()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
@@ -139,7 +149,18 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 | On an error | normal traceback | the window waits for Enter, so a tester can read it |
 
 Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
-simulator (`--voice on|off` overrides). `--gap-calls on|off` and
+simulator (`--voice on|off` overrides). `voice_choice()` settles the voice: an
+option given on the command line (`--voice-engine`, `--voice-speaker`,
+`--voice-speed`) wins, then the choice saved from the main page in
+`settings.json` (next to the logs folder: `HOME`), then the defaults (`auto`,
+`p254`, `0.85`). `voice.find_piper()` finds the helper (packaged:
+`voice\RaceEngineerVoice.exe`; from source: `.venv-voice\Scripts\python.exe`
+running `race_engineer\voice_helper.py`, with `voices\en_GB-vctk-medium`). A
+saved choice that no longer fits (`piper` with no Piper voice, a speaker the
+voice does not have) falls back quietly, with the reason in the state. On the
+command line, `--voice-engine piper` with no Piper voice, a `--voice-speaker`
+that is not `p` and three figures or not in the voice, or a `--voice-speed`
+outside 0.6 to 1.3 stops with an error. `--gap-calls on|off` and
 `--sector-calls on|off` (both on by default) go through `App` to `PitCalls` as
 `gap_calls` and `sector_calls`. The team-race options (`--drivers`,
 `--max-stint-min`, `--min-drive-min`, `--share`) are checked at start-up (a bad
@@ -466,9 +487,92 @@ build (calculated plans only)". `--no-claude` switches the link off.
   "Box now" or a failed tyre), and in any session a new best sector from the
   state's `fastest_sector`, said at once (`sector_words()`). `gap_calls=False` or
   `sector_calls=False` (from `--gap-calls off`, `--sector-calls off`) stops them.
-- `Speaker`: speaks through Windows' own voice in one hidden PowerShell helper
-  process, fed one line per call so the loop never waits. Only plain characters
-  reach the helper. It remembers the last line even when switched off.
+- `Call`: a `str` with an `urgent` flag, so every existing string comparison
+  still works. Urgent: every pit call (the box countdown, "Box, box", box now,
+  the fuel ratio warning, the tyre warning, a failed tyre, with any driver
+  change). Not urgent ("info"): the gap and fastest-sector calls. `Speaker` is
+  still importable from here (it lives in `voice.py`).
+
+### voice.py
+
+Standard library only. Everything about saying a call:
+
+- `spoken(text)`: the British wording for speech, used for both voices at the
+  moment of speaking ("Fuel ratio 0.95." is said "Fuel ratio nought point nine
+  five.", "P14" "P fourteen", "#93" "car ninety-three"; trailing noughts are
+  not said). The screens, `voice.last` and the API keep the text as written.
+  `plain(text)` first strips everything but plain words and figures.
+- `Announcer`: one line at a time through a player, with the rules: an urgent
+  line cuts off an info line being said and drops the info lines waiting; it
+  never cuts off another urgent line (it queues); an info line more than 8 s old
+  (`STALE_S`) when its turn comes is dropped. An optional `gate` holds the next
+  line while the other voice is talking. Used by the helper and by the Windows
+  voice, so both follow the same rules. `thread=False` and `pump()` let tests
+  step it with a fake clock.
+- `WindowsPlayer`: Windows' own voice in one hidden PowerShell process
+  (System.Speech `SpeakAsync`, cut off with `SpeakAsyncCancelAll`), started the
+  first time it is needed. It prints `done <id>` when a line ends. Its Rate
+  follows the speed (`windows_rate()`: Rate 1 at 0.85, as before; 0 at 0.75; 2
+  at 1.0).
+- `PiperVoice`: the app's side of the helper. It starts the helper, sends it
+  lines and reads its answers. A watch thread checks it every 0.5 s: not ready
+  within 10 s, a line not taken within 3 s, or nothing started or ended for 5 s
+  after the current line should have ended, and the helper is stopped (killed)
+  and every line it still had is handed back (`on_lost`). It is started again at
+  most once a minute.
+- `Speaker`: the one the app uses. With the Piper voice chosen, each line goes
+  to the helper when it is ready; otherwise (missing, loading, failed) to the
+  Windows voice at once, with the reason in `fallback`. While the Windows voice
+  still has lines, new lines join its queue, and the Windows voice waits while
+  the helper still has lines (its `gate`), so only one voice talks at a time and
+  the order is kept. An urgent line given to the Windows voice tells the helper
+  to drop its info line (`{"drop_info": true}`). `status()` is the state's
+  `voice` ([API.md](API.md#voice)). It remembers the last line even when
+  switched off.
+- `find_piper()`, `speaker_ids()`: where the helper and the voice are, and the
+  voice's speakers (from its `onnx.json`). `saved_voice()`, `save_voice()`:
+  `settings.json`, read with only valid values kept, and written atomically
+  with only the fields picked on the page.
+- `RACE_ENGINEER_VOICE_DRYRUN=<folder>`: nothing is played; each voice writes
+  every line to that folder as a WAV file instead (the Windows voice as
+  `windows-<id>.wav`).
+
+### voice_helper.py
+
+The Piper voice, in a process of its own: `.venv-voice\Scripts\python.exe -I
+race_engineer\voice_helper.py --voice-dir voices\en_GB-vctk-medium` from source,
+`voice\RaceEngineerVoice.exe --voice-dir voice\en_GB-vctk-medium` packaged. Only
+this process imports `sherpa_onnx` (1.13.8, which runs the Piper VITS model on
+the CPU with espeak-ng for the phonemes). It loads the voice once (under 1 s),
+keeps it loaded, makes each line with 2 CPU threads into a temporary WAV file,
+and plays it with the standard library's `winsound` (`SND_FILENAME |
+SND_ASYNC`; cut off with `PlaySound(None, 0)`). It knows when a line ends from
+the WAV's length. It keeps its own queue with the same `Announcer` rules. The
+noise settings come from the voice's `onnx.json` (0.333 and 0.5); the speed is
+passed to sherpa-onnx, so 0.85 is Piper's length scale 1/0.85.
+
+The pipe, one JSON object a line, UTF-8:
+
+| Direction | Message |
+|---|---|
+| to the helper | `{"id": 7, "say": "Box this lap.", "speaker": "p254", "speed": 0.85, "urgent": true}` (words already worded by `spoken()`) |
+| to the helper | `{"drop_info": true}`: an urgent call is being said by the other voice; stop the info line |
+| to the helper | `{"quit": true}`, or close stdin: it finishes what it still has to say (for up to 15 s) and exits, so it never outlives the app |
+| from the helper | `{"ready": true, "voice": "en_GB-vctk-medium", "engine": "sherpa-onnx 1.13.8", "load_s": ..., ...}` once the voice is loaded |
+| from the helper | `{"id": 7, "status": "queued"}`, then `"playing"` (with `audio_s`, the line's length), `"done"`, `"interrupted"`, `"dropped"` or `"error"` (with `error`) |
+| from the helper | `{"error": "...", "fatal": true}`: the voice cannot be loaded; it then exits |
+
+In dry-run each line is written to the folder as `0001-urgent-7.wav` and so on,
+with `lines.txt` listing them, and "plays" for as long as the WAV lasts (times
+`RACE_ENGINEER_VOICE_DRYRUN_TIMESCALE`, so tests can make it quicker).
+
+The voice files come from `tools/setup_voice.py` (from source) or `build.ps1`
+(packaged): `en_GB-vctk-medium.onnx` converted for sherpa-onnx by
+`tools/voice_convert.py`, its `onnx.json`, `tokens.txt`, `MODEL_CARD`,
+`SOURCE.txt` and the English part of `espeak-ng-data`. The conversion adds
+sherpa-onnx's metadata and a small step in front of the model that joins the
+two halves of a diphthong ("aɪ", "aʊ", "eɪ", "oʊ", "ɔɪ") into the one symbol
+this Piper 1.5 voice was trained with; sherpa-onnx 1.13.8 sends them as two.
 
 ### incidents.py
 
@@ -508,9 +612,12 @@ The same addresses are served at `/api/info` and shown on the main page.
 ### server.py
 
 `App` owns the source, the Engineer, PitCalls, the Strategist and the Speaker,
-and runs the polling loop. `make_handler()` builds the request handler (the
+and runs the polling loop. `App.set_voice()` checks and applies a
+`POST /api/voice` body (all of it or none of it) and saves the voice chosen in
+`settings.json`. `make_handler()` builds the request handler (the
 endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
-start-up lines and serves forever. On Windows the port is taken with
+start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
+Windows voice, ...") and serves forever. On Windows the port is taken with
 `SO_EXCLUSIVEADDRUSE`, so a second copy on the same port fails with a plain
 message ("Cannot open port 8765 ... Is the race engineer already running?")
 instead of silently sharing the port.
@@ -524,7 +631,10 @@ Three static pages, each with its own small script and no build step:
   race, plan cards you tap to lock (each with where its next stop comes out,
   "out P14 (P5 in class) est.", and its swaps), the undercut and cover cards
   (U, D) with the undercut reason and tyre-fade line, the locked-plan banner,
-  timing, incidents, and the address for other PCs.
+  timing, incidents, the address for other PCs, and the Voice panel (on or
+  off, the helper's state, the voice and speed pickers and "Test voice", which
+  `POST /api/voice`; the pickers are not redrawn while in use or for about
+  1.5 s after a choice, so an older state cannot flick them back).
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
   what to take and "Out P14" for the stop, shrunk to fit the box), a warning
   row (every warning, and the undercut offer or risk), laps left on fuel,
@@ -544,14 +654,18 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
 | `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate and the pit menu's settings every time, car numbers and new tyres every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
-| Speech helper | `Speaker.say()`, the first time something is spoken (voice on, or the voice test) | A hidden `powershell.exe` process using System.Speech; reads one line per call from its stdin. |
+| Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or the first line said while it is not running (at most once a minute after a failure) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |
+| `piper-out`, `piper-err`, `piper-watch` | `PiperVoice.start()` (daemon) | Read the helper's answers and its error output; check its timeouts every 0.5 s. |
+| Windows voice (process) | the first line the Windows voice says (chosen, or a fallback) | A hidden `powershell.exe` process using System.Speech `SpeakAsync`; reads `say`, `stop` and `rate` commands on its stdin and prints `done <id>`. |
+| `announcer`, `windows-voice` | the first line for the Windows voice (daemon) | Step the Windows voice's queue; read its `done` lines. |
 
 After start-up (the first `poll()` runs on the main thread inside `App`'s
 constructor), only the polling thread touches the source and the Engineer's
 working data. Other
 threads talk to it through small hand-offs: a plan tap sets a pending choice that
 the next update picks up (`Engineer.select_plan`), the voice switch sets
-`Speaker.on`, and the published state is immutable bytes.
+`Speaker.on`, a voice choice goes through `Speaker.configure()` (under the
+Speaker's own lock), and the published state is immutable bytes.
 
 ## Session changes
 
@@ -570,7 +684,7 @@ settings) are made:
 
 The Strategist and the Speaker live for the whole run. At a session change the
 Speaker's last line ("Last call:" on the pit screen) is cleared, and its on/off
-setting is kept. After a session change the track answer is rebuilt on the next
+setting, the voice chosen and the Piper helper are kept. After a session change the track answer is rebuilt on the next
 update.
 
 ## Errors in the loop
@@ -598,7 +712,11 @@ update.
 - **Standard library only.** The tablet needs a browser and nothing else; the
   sim PC needs Python or the packaged build. The one optional extra, the
   `anthropic` package for the Claude link, is imported inside a `try` and the app
-  works fully without it.
+  works fully without it. The Piper voice's engine (`sherpa_onnx`) is imported
+  only by `voice_helper.py`, which runs as its own process with its own Python
+  environment; no module of the app imports the helper (a test scans for this).
+- **A box call is never lost.** Anything the Piper helper cannot say goes to
+  Windows' own voice, and a pit call cuts in over a gap or sector line.
 - **Read-only on the game.** Shared memory is opened for reading only and the
   game's lock is never taken; the web API is only ever sent GET requests. Nothing
   is installed into the game.
@@ -606,9 +724,10 @@ update.
   `Snapshot`, so the same code runs on simulated and real races, and the tests
   drive it with the simulator, made-up cars, a stand-in for the game's memory, or
   a replay of a real race. Tests never touch a running game, never bind the app's
-  port and never make a sound.
+  port and never make a sound (fake players, or the dry-run switch
+  `RACE_ENGINEER_VOICE_DRYRUN`, which writes WAV files instead).
 - **Never a made-up number.** Unknown is `None` and shows as a dash or
   "measuring", not 0.0. The numbers in the plans are arithmetic; Claude, when
   linked, only chooses.
 - **Plain words for a driver.** Short sentences, "box" wording for pit calls,
-  speeds in mph.
+  speeds in mph, figures said the British way ("nought point nine five").

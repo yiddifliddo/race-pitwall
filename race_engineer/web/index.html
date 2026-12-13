@@ -101,6 +101,8 @@ tr.me td{background:var(--panel2);font-weight:600}
 #g-alt{display:none;margin-top:4px}
 button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}
 #guide.box button.b{background:#2b1d00;color:#fff;border-color:#2b1d00}
+.vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.vrow select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;margin-left:4px}
 .plan{cursor:pointer}
 .plan.locked{box-shadow:0 0 0 2px var(--text)}
 @media (max-width:1000px){
@@ -160,6 +162,15 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
       <div class="wheels" id="wheels"></div>
       <div class="small" id="t-line1"></div>
       <div class="small" id="t-line2"></div>
+    </section>
+    <section class="panel fit" id="voice-panel" style="flex:none;display:none">
+      <h2>Voice <span class="chip" id="v-on">–</span><span class="small" id="v-state"></span></h2>
+      <div class="vrow">
+        <label class="small">Voice <select id="v-voice" aria-label="Voice"></select></label>
+        <label class="small">Speed <select id="v-speed" aria-label="Speed"></select></label>
+        <button class="b" id="v-test">Test voice</button>
+      </div>
+      <div class="small" id="v-note"></div>
     </section>
     <section class="panel fit" id="team-panel" style="flex:none;display:none">
       <h2>Drivers <span class="small" id="d-now"></span></h2>
@@ -559,6 +570,55 @@ function drawIncidents(s) {
   }) : [el('div', 'small', 'No incidents yet.')]));
 }
 
+// The voice that says the calls: Piper (a neural British voice, VCTK speakers) or Windows' own,
+// and how fast. Switching it on and off stays on the pit screen. The choice is kept for the next start.
+const VOICES = [['piper:p254', 'Piper p254 · Surrey male'], ['piper:p226', 'Piper p226 · Surrey male'],
+                ['piper:p232', 'Piper p232 · Southern English male'], ['piper:p228', 'Piper p228 · Southern English female'],
+                ['windows:', 'Windows voice']];
+const SPEEDS = [[0.75, '0.75 · slower'], [0.85, '0.85 · normal'], [1, '1.0 · quicker']];
+let voiceHold = 0;   // just after a choice, an older state in flight must not put the old one back for a moment
+function options(sel, items, value) {
+  const have = items.map(i => String(i[0]));
+  if (!have.includes(String(value))) items = items.concat([[value, String(value)]]);
+  const key = items.map(i => i[0] + '=' + i[1]).join('|');
+  if (sel.dataset.key !== key) {
+    sel.replaceChildren(...items.map(([v, label]) => { const o = el('option', '', label); o.value = String(v); return o; }));
+    sel.dataset.key = key;
+  }
+  sel.value = String(value);
+}
+function drawVoice(v, fromPost) {
+  $('voice-panel').style.display = v ? '' : 'none';
+  if (!v || (!fromPost && Date.now() < voiceHold)) return;
+  $('v-on').className = 'chip' + (v.on ? ' good' : '');
+  $('v-on').textContent = v.on ? 'On' : 'Off';
+  const piper = (v.engines || []).includes('piper'), sel = $('v-voice'), spd = $('v-speed');
+  if (document.activeElement !== sel) {
+    const current = v.engine === 'piper' ? 'piper:' + v.speaker : 'windows:';
+    options(sel, VOICES.filter(([k]) => piper || !k.startsWith('piper:')), current);
+  }
+  if (document.activeElement !== spd) options(spd, SPEEDS, v.speed);
+  $('v-state').textContent = v.engine !== 'piper' ? '' : { ready: 'Piper loaded', starting: 'Piper loading…',
+    failed: 'Piper stopped', off: 'Piper loads when the voice is on' }[v.helper] || '';
+  const notes = [];
+  if (!v.on) notes.push('Switch the voice on from the pit screen.');
+  if (v.engine === 'piper' && v.fallback) notes.push('Using the Windows voice for now: ' + v.fallback + '.');
+  if (!piper && v.piper_problem) notes.push('Piper voice: ' + v.piper_problem + '.');
+  $('v-note').textContent = notes.join(' ');
+}
+function postVoice(body) {
+  voiceHold = Date.now() + 1500;
+  fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(v => { voiceHold = Date.now() + 500; if (v && v.engine) drawVoice(v, true); })
+    .catch(() => { voiceHold = 0; });
+}
+$('v-voice').addEventListener('change', ev => {
+  const [engine, speaker] = ev.target.value.split(':');
+  postVoice(engine === 'piper' ? { engine, speaker } : { engine });
+});
+$('v-speed').addEventListener('change', ev => postVoice({ speed: Number(ev.target.value) }));
+$('v-test').addEventListener('click', () => postVoice({ test: true }));
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
@@ -566,6 +626,7 @@ async function tick() {
   try {
     const s = await (await fetch('/api/state')).json();
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
+    drawVoice(s.voice);
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
     stopped = s.error ? 'Data stopped: ' + s.error : '';

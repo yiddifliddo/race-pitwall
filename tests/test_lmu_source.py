@@ -410,7 +410,9 @@ class LmuSourceTests(unittest.TestCase):
         name = self.game.name + "_late"
         app = App(lambda: lmu.LmuSource(cache_dir=self.tmp.name, map_name=name, web_api_port=None),
                   log_dir=None, use_claude=False)
-        self.assertIn("Waiting for Le Mans Ultimate", json.loads(app.state_json)["waiting"])
+        waiting = json.loads(app.state_json)
+        self.assertIn("Waiting for Le Mans Ultimate", waiting["waiting"])
+        self.assertIn("speed", waiting["voice"])        # the voice can be picked before the game is running
         self.assertIsNotNone(app.waiting)
 
     # -- the game's web API ---------------------------------------------------

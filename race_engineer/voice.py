@@ -1,0 +1,845 @@
+"""The engineer's voice: how a call is worded aloud, the order calls are said in, and which voice
+says them.
+
+Two voices, behind one Speaker:
+  - Piper ("en_GB-vctk-medium", a neural British voice) runs in voice_helper.py, a separate
+    process that loads the voice once and keeps it loaded. This module never imports the speech
+    engine: it talks to the helper over its stdin and stdout, one JSON object a line.
+  - Windows' own voice, through a hidden PowerShell process, as before. It is also the fallback:
+    whenever the Piper helper is missing, still loading, stopped or fails a line, that line is
+    said by the Windows voice, so a box call is never lost because of the helper.
+
+The order calls are said in (Announcer, the same rules for both voices):
+  - an urgent call (anything about the stop or the tyres) cuts off a gap or sector line being
+    said and drops the ones waiting;
+  - an urgent call never cuts off another urgent call: it waits its turn;
+  - a gap or sector line more than 8 seconds old when its turn comes is dropped.
+
+Numbers are worded for speech only when said (spoken()): "Fuel ratio 0.95." is said "Fuel ratio
+nought point nine five."; the screens and the API keep the text as it was.
+
+RACE_ENGINEER_VOICE_DRYRUN=<folder>: nothing is played. Each line is written to that folder as a
+WAV file instead, by whichever voice says it. Standard library only.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DRYRUN_ENV = "RACE_ENGINEER_VOICE_DRYRUN"
+VOICE_NAME = "en_GB-vctk-medium"
+# The VCTK speakers offered on the main page (any VCTK id in the voice works from the command line).
+SPEAKERS = {"p254": "Surrey male", "p226": "Surrey male", "p232": "Southern English male",
+            "p228": "Southern English female"}
+SPEEDS = (0.75, 0.85, 1.0)            # offered on the page
+SPEED_MIN, SPEED_MAX = 0.6, 1.3
+DEFAULT_SPEAKER, DEFAULT_SPEED = "p254", 0.85
+ENGINES = ("piper", "windows")
+SPEAKER_ID = re.compile(r"^p\d{3}$")
+STALE_S = 8.0                          # an info line older than this when its turn comes is dropped
+
+
+# -- how numbers are said -------------------------------------------------------------------------
+
+_ONES = ["nought", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+         "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+         "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+
+def number_words(n: int) -> str:
+    """A whole number in British words: 0 "nought", 14 "fourteen", 85 "eighty-five", 120 "one
+    hundred and twenty", 1005 "one thousand and five". A million or more is said digit by digit."""
+    if n < 0:
+        return "minus " + number_words(-n)
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        tens, ones = divmod(n, 10)
+        return _TENS[tens] + ("-" + _ONES[ones] if ones else "")
+    if n < 1000:
+        hundreds, rest = divmod(n, 100)
+        return _ONES[hundreds] + " hundred" + (" and " + number_words(rest) if rest else "")
+    if n < 1_000_000:
+        thousands, rest = divmod(n, 1000)
+        tail = "" if not rest else (" and " if rest < 100 else " ") + number_words(rest)
+        return number_words(thousands) + " thousand" + tail
+    return " ".join(_ONES[int(d)] for d in str(n))
+
+
+def decimal_words(whole: str, frac: str) -> str:
+    """"0", "95" -> "nought point nine five"; "31", "42" -> "thirty-one point four two". The digits
+    after the point are said one by one; a nought inside them is said ("1.05" "one point nought
+    five") but trailing noughts are not, as on race radio ("8.0" "eight", "1.20" "one point two",
+    "9.50" "nine point five")."""
+    frac = frac.rstrip("0")
+    if not frac:
+        return number_words(int(whole))
+    return number_words(int(whole)) + " point " + " ".join(_ONES[int(d)] for d in frac)
+
+
+def spoken(text: str) -> str:
+    """A call worded for the voice, British style, numbers in words:
+        "Fuel ratio 0.95."              -> "Fuel ratio nought point nine five."
+        "Rejoin P14."                   -> "Rejoin P fourteen."
+        "Fastest sector 2, 1 minute 2.35." -> "Fastest sector two, one minute two point three five."
+        "Energy to 85 percent." / "85%" -> "Energy to eighty-five percent."
+        "#93" / "car #93"               -> "car ninety-three"
+        "Gap behind 8.0 seconds."       -> "Gap behind eight seconds."
+    Only for saying: the screens and the API keep the text as it was."""
+    text = re.sub(r"(?i)\b(car)\s*#\s*(?=\d)", r"\1 ", text)                   # "car #93": "car" once
+    text = re.sub(r"#\s*(?=\d)", "car ", text)
+    text = re.sub(r"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])", " ", text)      # P14 -> P 14
+    text = re.sub(r"(\d)\s*%", r"\1 percent", text)
+    text = re.sub(r"(?<![\w.])-(?=\d)", "minus ", text)
+    text = re.sub(r"(?<![\d.])(\d+)\.(\d+)(?!\d)", lambda m: decimal_words(m.group(1), m.group(2)), text)
+    text = re.sub(r"\d+", lambda m: number_words(int(m.group())), text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def plain(text: str) -> str:
+    """Only plain words and figures reach a voice: nothing a shell or the helper could read as code."""
+    return re.sub(r"[^A-Za-z0-9.,:%+'#-]+", " ", text).strip()
+
+
+def windows_rate(speed: float) -> int:
+    """The Windows voice's Rate (-10 to 10) for a speed. The default speed (0.85) is Rate 1, the
+    rate it always had; a Rate step is about 11.6% (Rate 10 is three times as fast as Rate 0)."""
+    return max(-10, min(10, 1 + round(10 * math.log(speed / DEFAULT_SPEED) / math.log(3))))
+
+
+# -- the order calls are said in ------------------------------------------------------------------
+
+@dataclass
+class Line:
+    text: str                          # as it is to be said (worded)
+    urgent: bool
+    at: float                          # when it was asked for (the Announcer's clock)
+    id: int = 0
+    speaker: str | None = None
+    speed: float | None = None
+    extra: dict = field(default_factory=dict)
+
+
+class Announcer:
+    """Says lines one at a time through a player, urgent ones first (see the module's rules).
+
+    The player: prepare(line) -> handle (may take a while: the speech is made here, outside the
+    lock), start(handle) (starts it and returns at once), busy() -> bool, stop(). `on_event(line,
+    status, info)` hears "playing", "done", "interrupted", "dropped" and "error" for each line; it
+    is called with the lock held and must not call back into the Announcer. `gate()`, if given,
+    says whether the next line may start: False while another voice is talking (the line waits).
+    thread=False leaves the stepping to the caller (pump()), for tests with a fake clock.
+    """
+
+    def __init__(self, player, *, clock=time.monotonic, stale_s: float = STALE_S, on_event=None,
+                 thread: bool = True, gate=None):
+        self.player, self.clock, self.stale_s = player, clock, stale_s
+        self.on_event = on_event
+        self.gate = gate
+        self.queue: deque = deque()
+        self.current: Line | None = None
+        self.lock = threading.Lock()
+        self._preparing: Line | None = None
+        self._superseded = False
+        self._wake = threading.Event()
+        self._closed = False
+        if thread:
+            threading.Thread(target=self._run, daemon=True, name="announcer").start()
+
+    def _event(self, line: Line, status: str, **info) -> None:
+        if self.on_event:
+            try:
+                self.on_event(line, status, info)
+            except Exception:                    # noqa: BLE001 - a report must never stop the voice
+                pass
+
+    def add(self, line: Line) -> None:
+        with self.lock:
+            if line.urgent:
+                self._cut_info("an urgent call came")
+            self.queue.append(line)
+        self._wake.set()
+
+    def cut_info(self, why: str = "an urgent call came") -> None:
+        """Stop an info line being said and drop the waiting ones (an urgent call went elsewhere)."""
+        with self.lock:
+            self._cut_info(why)
+
+    def _cut_info(self, why: str) -> None:
+        cur = self.current
+        if cur is not None and not cur.urgent:
+            try:
+                self.player.stop()
+            except Exception:                    # noqa: BLE001
+                pass
+            self.current = None
+            self._event(cur, "interrupted", why=why)
+        keep = deque()
+        for line in self.queue:
+            if line.urgent:
+                keep.append(line)
+            else:
+                self._event(line, "dropped", why=why)
+        self.queue = keep
+        if self._preparing is not None and not self._preparing.urgent:
+            self._superseded = True
+
+    def pump(self) -> float | None:
+        """One step: end the current line if it is over, start the next. Returns how long to wait
+        before the next step (None: nothing to do until a line is added)."""
+        free = True
+        if self.gate is not None:                # asked outside the lock: the gate has a lock of its own
+            try:
+                free = bool(self.gate())
+            except Exception:                    # noqa: BLE001 - a broken gate must never silence a call
+                free = True
+        with self.lock:
+            if self.current is not None:
+                if self.player.busy():
+                    return 0.05
+                self._event(self.current, "done")
+                self.current = None
+            if self.queue and not free:
+                return 0.05                      # the other voice is still talking: wait for it
+            line = None
+            while self.queue:
+                cand = self.queue.popleft()
+                if not cand.urgent and self.clock() - cand.at > self.stale_s:
+                    self._event(cand, "dropped", why="stale")
+                    continue
+                line = cand
+                break
+            if line is None:
+                return None
+            self._preparing, self._superseded = line, False
+        try:
+            handle = self.player.prepare(line)
+        except Exception as exc:                 # noqa: BLE001 - reported, the next line goes on
+            with self.lock:
+                self._preparing = None
+                self._event(line, "error", error=f"{type(exc).__name__}: {exc}")
+            return 0.0
+        with self.lock:
+            self._preparing = None
+            if self._superseded:
+                self._event(line, "dropped", why="an urgent call came")
+                return 0.0
+            try:
+                self.player.start(handle)
+            except Exception as exc:             # noqa: BLE001
+                self._event(line, "error", error=f"{type(exc).__name__}: {exc}")
+                return 0.0
+            self.current = line
+            self._event(line, "playing", **(handle.get("info", {}) if isinstance(handle, dict) else {}))
+            return 0.05
+
+    def _run(self) -> None:
+        while not self._closed:
+            wait = self.pump()
+            if wait == 0.0:
+                continue
+            self._wake.wait(1.0 if wait is None else wait)
+            self._wake.clear()
+
+    def idle(self) -> bool:
+        with self.lock:
+            return self.current is None and not self.queue and self._preparing is None
+
+    def close(self) -> None:
+        self._closed = True
+        with self.lock:
+            self.queue.clear()
+            if self.current is not None:
+                try:
+                    self.player.stop()
+                except Exception:                # noqa: BLE001
+                    pass
+                self.current = None
+        self._wake.set()
+
+
+# -- Windows' own voice ---------------------------------------------------------------------------
+
+# PowerShell 5.1. Commands on stdin: "say <id> <words>", "stop", "rate <n>". Prints "done <id>"
+# when a line has been said (or cut off) and "error <id> <message>". Reads stdin without blocking
+# so it can watch the speech; ends when stdin closes. In dry-run each line goes to a WAV file.
+WINDOWS_SCRIPT = r"""
+Add-Type -AssemblyName System.Speech
+$v = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$v.Rate = 1
+$dry = $env:RACE_ENGINEER_VOICE_DRYRUN
+if ($dry) { $v.SetOutputToNull() }
+$in =New-Object System.IO.StreamReader([Console]::OpenStandardInput())
+$out = [Console]::Out
+$task = $in.ReadLineAsync()
+$cur = $null
+$prompt = $null
+while ($true) {
+  if ($task.Wait(40)) {
+    $line = $task.Result
+    if ($null -eq $line) { break }
+    $task = $in.ReadLineAsync()
+    $p = $line.Split(' ', 3)
+    try {
+      if ($p[0] -eq 'rate') { $v.Rate = [int]$p[1] }
+      elseif ($p[0] -eq 'stop') { $v.SpeakAsyncCancelAll() }
+      elseif ($p[0] -eq 'say' -and $p.Count -eq 3) {
+        $v.SpeakAsyncCancelAll()
+        if ($dry) {
+          if ($null -ne $prompt) { while (-not $prompt.IsCompleted) { Start-Sleep -Milliseconds 10 } }
+          $v.SetOutputToWaveFile((Join-Path $dry ('windows-' + $p[1] + '.wav')))
+        }
+        $cur = $p[1]
+        $prompt = $v.SpeakAsync($p[2])
+      }
+    } catch {
+      $out.WriteLine('error ' + $p[1] + ' ' + $_.Exception.Message)
+      $out.Flush()
+    }
+  }
+  if ($null -ne $cur -and $prompt.IsCompleted) {
+    if ($dry) { $v.SetOutputToNull() }
+    $out.WriteLine('done ' + $cur)
+    $out.Flush()
+    $cur = $null
+  }
+}
+"""
+
+
+class WindowsPlayer:
+    """Windows' own voice (System.Speech) through one hidden PowerShell process, started the first
+    time something is said. A player for the Announcer; `popen` is there for the tests."""
+
+    def __init__(self, *, popen=subprocess.Popen, clock=time.monotonic):
+        self.popen, self.clock = popen, clock
+        self.available = sys.platform == "win32"
+        self.rate = windows_rate(DEFAULT_SPEED)
+        self._proc = None
+        self._playing: int | None = None
+        self._deadline = 0.0
+        self._lock = threading.Lock()
+
+    def set_speed(self, speed: float) -> None:
+        rate = windows_rate(speed)
+        if rate != self.rate:
+            self.rate = rate
+            with self._lock:
+                if self._proc is not None and self._proc.poll() is None:
+                    self._write(f"rate {rate}")
+
+    def _start(self):
+        script = base64.b64encode(WINDOWS_SCRIPT.encode("utf-16-le")).decode("ascii")
+        return self.popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))   # nothing may pop up over the game
+
+    def _ensure(self) -> None:
+        if self._proc is None or self._proc.poll() is not None:
+            self._proc = self._start()
+            if getattr(self._proc, "stdout", None) is not None:
+                threading.Thread(target=self._read, args=(self._proc,), daemon=True, name="windows-voice").start()
+            self._write(f"rate {self.rate}")
+
+    def _write(self, cmd: str) -> None:
+        self._proc.stdin.write((cmd + "\n").encode("ascii", "ignore"))
+        self._proc.stdin.flush()
+
+    def _read(self, proc) -> None:
+        for raw in proc.stdout:
+            bits = raw.decode("ascii", "ignore").split(" ", 2)
+            if len(bits) >= 2 and bits[0] in ("done", "error"):
+                try:
+                    done = int(bits[1])
+                except ValueError:
+                    continue
+                with self._lock:
+                    if self._playing == done:
+                        self._playing = None
+
+    def prepare(self, line: Line) -> Line:
+        return line
+
+    def start(self, line: Line) -> None:
+        with self._lock:
+            for attempt in (1, 2):
+                try:
+                    self._ensure()
+                    self._write(f"say {line.id} {line.text}")
+                    break
+                except OSError:
+                    self._proc = None
+                    if attempt == 2:
+                        raise
+            self._playing = line.id
+            # In case "done" never comes: about 3 words a second, and a margin.
+            self._deadline = self.clock() + 5.0 + 0.5 * len(line.text.split())
+
+    def busy(self) -> bool:
+        with self._lock:
+            if self._playing is not None and self.clock() > self._deadline:
+                self._playing = None
+            return self._playing is not None
+
+    def stop(self) -> None:
+        with self._lock:
+            self._playing = None
+            if self._proc is not None and self._proc.poll() is None:
+                try:
+                    self._write("stop")
+                except OSError:
+                    self._proc = None
+
+    def close(self) -> None:
+        with self._lock:
+            if self._proc is not None and self._proc.poll() is None:
+                try:
+                    self._proc.stdin.close()
+                except OSError:
+                    pass
+            self._proc = None
+
+
+# -- the Piper voice, in its helper process ---------------------------------------------------------
+
+def voice_files_ok(voice_dir: Path) -> bool:
+    """The converted voice is all there: the model, its tokens, its config and espeak-ng's data."""
+    return (voice_dir / f"{VOICE_NAME}.onnx").is_file() and (voice_dir / "tokens.txt").is_file() \
+        and (voice_dir / f"{VOICE_NAME}.onnx.json").is_file() and (voice_dir / "espeak-ng-data").is_dir()
+
+
+def find_piper(home: Path, packaged: bool) -> tuple[list[str] | None, str]:
+    """The command that starts the Piper helper, or (None, why not).
+
+    Packaged: voice\\RaceEngineerVoice.exe next to RaceEngineer.exe, the voice in
+    voice\\en_GB-vctk-medium. From source: the project's .venv-voice and voices\\en_GB-vctk-medium,
+    both made by python tools/setup_voice.py."""
+    if packaged:
+        exe, voice_dir = home / "voice" / "RaceEngineerVoice.exe", home / "voice" / VOICE_NAME
+        if not exe.is_file():
+            return None, "the Piper voice is not in this build"
+        if not voice_files_ok(voice_dir):
+            return None, f"the Piper voice files are missing from {voice_dir}"
+        return [str(exe), "--voice-dir", str(voice_dir)], ""
+    root = Path(__file__).resolve().parent.parent
+    python = root / ".venv-voice" / "Scripts" / "python.exe"
+    voice_dir = root / "voices" / VOICE_NAME
+    if not python.is_file() or not voice_files_ok(voice_dir):
+        return None, "the Piper voice is not set up (run: python tools/setup_voice.py)"
+    return [str(python), "-I", str(root / "race_engineer" / "voice_helper.py"), "--voice-dir", str(voice_dir)], ""
+
+
+def speaker_ids(command: list[str] | None) -> set[str]:
+    """The VCTK speaker ids the installed voice has (empty when it cannot be read)."""
+    if not command or "--voice-dir" not in command:
+        return set()
+    path = Path(command[command.index("--voice-dir") + 1]) / f"{VOICE_NAME}.onnx.json"
+    try:
+        return set(json.loads(path.read_text(encoding="utf-8")).get("speaker_id_map", {}))
+    except (OSError, ValueError):
+        return set()
+
+
+class PiperVoice:
+    """The client side of the Piper helper (voice_helper.py): starts it, sends it lines, and hears
+    back. A line it cannot say (not ready, stopped, failed, no answer) is handed to `on_lost(line,
+    why)`, which says it with the Windows voice. Restarted at most once a minute after a failure.
+
+    Watched all the time it runs (check(), every half second): it must be ready within 10 s, take
+    each line within 3 s, and keep saying the lines it took. While it has lines to say, the next
+    one must start or end within 5 s of the line before ending (or of being sent, when it was
+    quiet); a line being said is given its own length first. If not, it is stopped and every line
+    it still had goes to the Windows voice."""
+    READY_TIMEOUT_S = 10.0
+    ACK_TIMEOUT_S = 3.0
+    STALL_S = 5.0
+    WATCH_EVERY_S = 0.5
+    RESTART_EVERY_S = 60.0
+
+    def __init__(self, command: list[str] | None, *, why_missing: str = "", popen=subprocess.Popen,
+                 clock=time.monotonic, on_lost=None, timers: bool = True):
+        self.command = command
+        self.popen, self.clock, self.on_lost, self.timers = popen, clock, on_lost, timers
+        self.state = "off" if command else "missing"   # missing, off, starting, ready, failed
+        self.reason: str | None = None if command else (why_missing or "the Piper voice is not installed")
+        self.info: dict = {}
+        self._proc = None
+        self._started_at: float | None = None
+        self._pending: dict[int, dict] = {}            # id -> {"line", "sent", "acked"}
+        self._progress_at = 0.0                        # when it last started, ended or dropped a line
+        self._busy_until = 0.0                         # when the line it is saying should end
+        self._lock = threading.RLock()
+        self._stderr: deque = deque(maxlen=5)
+
+    # starting and stopping
+    def start(self) -> bool:
+        """Start the helper unless it is running or was started less than a minute ago."""
+        with self._lock:
+            if self.command is None or self.state in ("starting", "ready"):
+                return self.state in ("starting", "ready")
+            if self._started_at is not None and self.clock() - self._started_at < self.RESTART_EVERY_S:
+                return False
+            self._started_at = self.clock()
+            try:
+                proc = self.popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except OSError as exc:
+                self.state, self.reason = "failed", f"the voice helper did not start: {exc}"
+                return False
+            self._proc, self.state = proc, "starting"
+            self.reason = "the voice helper is loading"
+            threading.Thread(target=self._read, args=(proc,), daemon=True, name="piper-out").start()
+            if getattr(proc, "stderr", None) is not None:
+                threading.Thread(target=self._read_err, args=(proc,), daemon=True, name="piper-err").start()
+            if self.timers:
+                threading.Thread(target=self._watch, args=(proc,), daemon=True, name="piper-watch").start()
+            return True
+
+    def _watch(self, proc) -> None:
+        """The timeouts in check(), run every half second for as long as this helper is the one."""
+        while self._proc is proc:
+            time.sleep(self.WATCH_EVERY_S)
+            try:
+                self.check()
+            except Exception:                          # noqa: BLE001 - the watch must keep going
+                pass
+
+    def talking(self) -> bool:
+        """The helper still has lines to say (the Windows voice waits for it)."""
+        with self._lock:
+            return bool(self._pending)
+
+    def close(self) -> None:
+        with self._lock:
+            proc, self._proc = self._proc, None
+            if self.state in ("starting", "ready"):
+                self.state = "off"
+            self._pending.clear()
+        if proc is not None:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    def _fail(self, why: str, proc=None) -> None:
+        with self._lock:
+            if proc is not None and proc is not self._proc:
+                return                                 # an old helper's last words
+            old, self._proc = self._proc, None
+            self.state, self.reason = "failed", why
+            lost = [p["line"] for p in self._pending.values()]
+            self._pending.clear()
+        if old is not None:
+            try:
+                old.kill()
+            except OSError:
+                pass
+        for line in lost:
+            self._lost(line, why)
+
+    def _lost(self, line: Line, why: str) -> None:
+        if self.on_lost:
+            self.on_lost(line, why)
+
+    # the conversation
+    def send(self, line: Line) -> bool:
+        """Hand a line to the helper. False if it is not ready (the caller says it another way)."""
+        with self._lock:
+            if self.state != "ready" or self._proc is None:
+                return False
+            req = {"id": line.id, "say": line.text, "speaker": line.speaker, "speed": line.speed,
+                   "urgent": line.urgent}
+            try:
+                self._proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
+                self._proc.stdin.flush()
+            except (OSError, ValueError):
+                proc = self._proc
+            else:
+                now = self.clock()
+                if not self._pending:                  # it was quiet: the clock for this line starts now
+                    self._progress_at = self._busy_until = now
+                self._pending[line.id] = {"line": line, "sent": now, "acked": False}
+                proc = None
+        if proc is not None:
+            self._fail("the voice helper stopped", proc)
+            return False
+        return True
+
+    def drop_info(self) -> None:
+        """An urgent call is being said by the other voice: the helper stops its gap or sector line."""
+        with self._lock:
+            if self.state == "ready" and self._proc is not None:
+                try:
+                    self._proc.stdin.write(b'{"drop_info": true}\n')
+                    self._proc.stdin.flush()
+                except (OSError, ValueError):
+                    pass
+
+    def check(self) -> None:
+        """Timeouts: not ready within 10 s, a line not taken within 3 s, or lines taken but not
+        being said (nothing started or ended for 5 s after the line being said should have ended)."""
+        with self._lock:
+            now = self.clock()
+            if self.state == "starting" and self._started_at is not None \
+                    and now - self._started_at > self.READY_TIMEOUT_S:
+                why = f"the voice helper was not ready within {self.READY_TIMEOUT_S:.0f} s"
+            elif self.state == "ready" and any(not p["acked"] and now - p["sent"] > self.ACK_TIMEOUT_S
+                                               for p in self._pending.values()):
+                why = "the voice helper stopped answering"
+            elif self.state == "ready" and self._pending \
+                    and now > max(self._progress_at, self._busy_until) + self.STALL_S:
+                why = "the voice helper stopped saying the lines it was given"
+            else:
+                return
+        self._fail(why)
+
+    def _read(self, proc) -> None:
+        for raw in proc.stdout:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(msg, dict):
+                self._heard(msg, proc)
+        if proc is self._proc:
+            err = " ".join(self._stderr)
+            self._fail("the voice helper stopped" + (f": {err[-200:]}" if err else ""), proc)
+
+    def _read_err(self, proc) -> None:
+        for raw in proc.stderr:
+            text = raw.decode("utf-8", "replace").strip()
+            if text:
+                self._stderr.append(text)
+
+    def _heard(self, msg: dict, proc) -> None:
+        lost = None
+        with self._lock:
+            if proc is not self._proc:
+                return
+            if msg.get("ready"):
+                self.state, self.reason, self.info = "ready", None, msg
+                return
+            if msg.get("fatal"):
+                lost = "fatal"
+            else:
+                p = self._pending.get(msg.get("id"))
+                status = msg.get("status")
+                if p is None:
+                    return
+                if status in ("playing", "done", "dropped", "interrupted", "error"):
+                    now = self.clock()
+                    self._progress_at = now
+                    if status == "playing":
+                        try:
+                            audio_s = min(60.0, max(0.0, float(msg.get("audio_s") or 0.0)))
+                        except (TypeError, ValueError):
+                            audio_s = 0.0
+                        self._busy_until = now + audio_s
+                    elif status in ("done", "interrupted"):
+                        self._busy_until = now
+                if status in ("queued", "playing"):
+                    p["acked"] = True
+                elif status in ("done", "dropped", "interrupted"):
+                    del self._pending[msg["id"]]
+                elif status == "error":
+                    del self._pending[msg["id"]]
+                    lost = p["line"]
+        if lost == "fatal":
+            self._fail(f"the voice helper failed: {msg.get('error', 'unknown error')}", proc)
+        elif lost is not None:
+            self._lost(lost, f"the voice helper could not say a line: {msg.get('error', 'unknown error')}")
+
+
+# -- the one Speaker the app uses -----------------------------------------------------------------
+
+class Speaker:
+    """Speaks the calls on this PC's default sound device, with the chosen voice (Piper or Windows),
+    falling back to the Windows voice line by line whenever the Piper helper cannot say it."""
+
+    def __init__(self, on: bool = True, *, engine: str = "windows", speaker: str = DEFAULT_SPEAKER,
+                 speed: float = DEFAULT_SPEED, piper_command: list[str] | None = None,
+                 piper_reason: str = "", clock=time.monotonic, windows=None, piper=None):
+        self.on = on
+        self.clock = clock
+        self.last: str | None = None
+        self.speaker, self.speed = speaker, speed
+        self._lock = threading.RLock()
+        self._next_id = 0
+        self.fallback: str | None = None
+        self.windows_player = windows if windows is not None else WindowsPlayer(clock=clock)
+        self._windows: Announcer | None = None
+        self.piper = piper if piper is not None else PiperVoice(piper_command, why_missing=piper_reason,
+                                                                clock=clock)
+        self.piper.on_lost = self._lost
+        self.engine = "windows"
+        self.set_engine(engine)
+
+    @property
+    def available(self) -> bool:
+        return bool(getattr(self.windows_player, "available", False)) or self.piper.command is not None
+
+    def engines(self) -> list[str]:
+        return [e for e, ok in (("piper", self.piper.command is not None),
+                                ("windows", getattr(self.windows_player, "available", False))) if ok]
+
+    def set_engine(self, engine: str) -> None:
+        """"piper", "windows" or "auto" (Piper when it is installed)."""
+        if engine == "auto":
+            engine = "piper" if self.piper.command is not None else "windows"
+        if engine not in ENGINES:
+            raise ValueError(f"unknown voice engine {engine!r}")
+        if engine == "piper" and self.piper.command is None:
+            raise ValueError(self.piper.reason or "the Piper voice is not installed")
+        self.engine = engine
+        if engine == "windows":
+            self.fallback = None
+
+    def configure(self, engine: str | None = None, speaker: str | None = None, speed: float | None = None) -> None:
+        with self._lock:
+            if engine is not None:
+                self.set_engine(engine)
+            if speaker is not None:
+                self.speaker = speaker
+            if speed is not None:
+                self.speed = speed
+                if hasattr(self.windows_player, "set_speed"):
+                    self.windows_player.set_speed(speed)
+        if self.engine == "piper":
+            self.warm()
+
+    def warm(self) -> None:
+        """Start the Piper helper now, so the voice is loaded before the first call."""
+        if self.engine == "piper":
+            self.piper.start()
+
+    def say(self, text: str, urgent: bool = True, even_if_off: bool = False) -> bool:
+        """Queue one line to be said. Returns False if it was not sent."""
+        text = plain(text)
+        if not text:
+            return False
+        self.last = text
+        if not self.available or not (self.on or even_if_off):
+            return False
+        with self._lock:
+            self._next_id += 1
+            line = Line(spoken(text), urgent, self.clock(), self._next_id, self.speaker, self.speed)
+            if self.engine == "piper":
+                self.piper.check()
+                if self.piper.state != "ready":
+                    self.piper.start()
+                if self._windows_talking():
+                    # One voice at a time, in order: the Windows voice still has lines of its own
+                    # (said while the helper was loading, stopped or failed a line), so this one
+                    # joins its queue (an urgent one still cuts off its info line) rather than
+                    # having Piper talk over it. Piper takes over once Windows is quiet.
+                    self._to_windows(line)
+                    return True
+                if self.piper.send(line):
+                    self.fallback = None
+                    if urgent and self._windows is not None:
+                        self._windows.cut_info()
+                    return True
+                self.fallback = self.piper.reason or "the voice helper is not ready"
+            self._to_windows(line)
+            return True
+
+    def _windows_talking(self) -> bool:
+        """The Windows voice is saying a line, or has lines waiting."""
+        return self._windows is not None and not self._windows.idle()
+
+    def _to_windows(self, line: Line) -> None:
+        if line.urgent:
+            self.piper.drop_info()                 # the helper must not keep it waiting with a gap line
+        self._say_windows(line)
+
+    def _say_windows(self, line: Line) -> None:
+        if not getattr(self.windows_player, "available", False):
+            return
+        if self._windows is None:
+            if hasattr(self.windows_player, "set_speed"):
+                self.windows_player.set_speed(self.speed)
+            # It waits while the helper is still saying lines it was given, so the two voices
+            # never talk at once (an urgent line here has already told the helper to drop its
+            # info line; an urgent line the helper is saying is never cut off).
+            self._windows = Announcer(self.windows_player, clock=self.clock,
+                                      gate=lambda: not self.piper.talking())
+        self._windows.add(line)
+
+    def _lost(self, line: Line, why: str) -> None:
+        """The helper could not say a line: the Windows voice says it (an old info line is dropped
+        by the Announcer's own rule)."""
+        with self._lock:
+            self.fallback = why
+            self._to_windows(line)
+
+    def close(self) -> None:
+        self.piper.close()
+        if self._windows is not None:
+            self._windows.close()
+        if hasattr(self.windows_player, "close"):
+            self.windows_player.close()
+
+    def status(self) -> dict:
+        helper = self.piper.state
+        return {"on": self.on, "available": self.available, "last": self.last,
+                "engine": self.engine, "speaker": self.speaker, "speed": self.speed,
+                "engines": self.engines(), "helper": helper,
+                "fallback": self.fallback if self.engine == "piper" else None,
+                "piper_problem": self.piper.reason if helper in ("missing", "failed") else None}
+
+
+# -- the saved choice -----------------------------------------------------------------------------
+
+def load_settings(path: Path | None) -> dict:
+    """settings.json, next to the logs folder: {} if there is none or it cannot be read."""
+    if path is None:
+        return {}
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def saved_voice(path: Path | None) -> dict:
+    """The voice chosen on the page last time, only the values that are valid."""
+    v = load_settings(path).get("voice")
+    if not isinstance(v, dict):
+        return {}
+    out = {}
+    if v.get("engine") in ENGINES + ("auto",):
+        out["engine"] = v["engine"]
+    if isinstance(v.get("speaker"), str) and SPEAKER_ID.match(v["speaker"]):
+        out["speaker"] = v["speaker"]
+    if isinstance(v.get("speed"), (int, float)) and not isinstance(v.get("speed"), bool) \
+            and SPEED_MIN <= v["speed"] <= SPEED_MAX:
+        out["speed"] = float(v["speed"])
+    return out
+
+
+def save_voice(path: Path | None, **chosen) -> None:
+    """Keep what was chosen on the page (engine, speaker and/or speed) for the next start. Only
+    those are written, on top of what was kept before; other settings are left as they are."""
+    if path is None or not chosen:
+        return
+    path = Path(path)
+    data = load_settings(path)
+    kept = data.get("voice")
+    data["voice"] = {**(kept if isinstance(kept, dict) else {}),
+                     **{k: v for k, v in chosen.items() if k in ("engine", "speaker", "speed")}}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)

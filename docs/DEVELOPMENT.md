@@ -26,6 +26,39 @@ game readers in detail).
 
 Nothing needs installing with pip: the app uses the standard library only.
 
+**The Piper voice (optional).** Without it the calls are said in Windows' own
+voice. To set it up, once, from the project folder (about 100 MB to download):
+
+```powershell
+python tools/setup_voice.py                 # --force starts again from nothing
+```
+
+It makes `.venv-voice` (a separate environment with the exact versions
+`sherpa-onnx==1.13.8` and, for the conversion only, `onnx==1.23.2` and the
+packages it needs), downloads `en_GB-vctk-medium` (`.onnx`, `.onnx.json`,
+`MODEL_CARD`) from `huggingface.co/rhasspy/piper-voices` and espeak-ng's data
+from the sherpa-onnx releases on GitHub, checks all four against pinned SHA-256
+sums (it stops if Hugging Face changes them; `--ignore-checksums` exists, but
+then listen to the voice and check its licence again), converts the voice with
+`tools/voice_convert.py` into `voices\en_GB-vctk-medium\`, and checks it with
+one line in dry-run. Archives are unpacked with `tarfile`'s safe `data` filter
+and the download folder is deleted afterwards (`--keep-downloads` keeps it).
+`.venv-voice\` and `voices\` are in `.gitignore`. Stay on sherpa-onnx 1.13.8:
+2.x dropped the espeak-ng front end Piper voices need.
+
+Why a conversion: sherpa-onnx needs metadata in the model (`model_type` vits,
+`comment` piper, the language, `has_espeak`, the speaker count, sample rate and
+so on) and a `tokens.txt` from the voice's `phoneme_id_map`, as its own
+`scripts/piper` does. This voice is a "Piper 1.5" voice, trained with each
+diphthong ("aɪ", "aʊ", "eɪ", "oʊ", "ɔɪ") as one symbol; sherpa-onnx 1.13.8
+sends them as two, and its own script drops them. So `voice_convert.py` also
+puts a small step in front of the model that joins the two halves back up, as
+Piper 1.5 does (tested against Piper's rule in `tests/test_voice.py`).
+
+The app finds the voice by itself (`voice.find_piper()`): `.venv-voice\Scripts\python.exe`
+runs `race_engineer\voice_helper.py` as a separate process. The app never
+imports `sherpa_onnx` or `onnx`.
+
 **The Claude link is optional and not needed.** Nobody you give the app to needs
 a Claude account or API key: all plans, the recommended plan, the countdown and
 the pit calls are worked out on the PC without it, and the packaged build does
@@ -43,6 +76,7 @@ python run.py --help                          # every option
 python run.py                                 # simulated race, 20x speed, this PC only
 python run.py --speed 1 --race-minutes 20     # a short race in real time
 python run.py --voice on                      # hear the pit calls in the simulator
+python run.py --voice on --speed 1 --voice-engine windows --voice-speed 1   # Windows' voice, its own speed
 python run.py --lan                           # reachable from a tablet, e.g. http://192.168.1.50:8765
 python run.py --source lmu --lan              # the live game
 python run.py --source lmu --no-web-api       # live game, shared memory only
@@ -51,8 +85,20 @@ python run.py --source auto                   # whichever game is running (the p
 python run.py --port 8767                     # if 8765 is taken
 ```
 
-From source, `logs/` and `tracks/` are relative to the folder you start it in,
-so start it from the project folder.
+From source, `logs/`, `tracks/` and `settings.json` (the voice chosen on the
+main page) are relative to the folder you start it in, so start it from the
+project folder.
+
+**Dry-run: the voice without a sound.** With `RACE_ENGINEER_VOICE_DRYRUN` set to
+a folder, nothing is played: every line either voice would say is written there
+as a WAV file instead (the Piper helper's as `0001-urgent-7.wav` and so on, with
+`lines.txt` listing their words; the Windows voice's as `windows-<id>.wav`).
+Use it for anything automated, and whenever you try "Test voice" on a PC where
+nobody should hear it:
+
+```powershell
+$env:RACE_ENGINEER_VOICE_DRYRUN = "C:\temp\voice-out"; python run.py --voice on --port 8767
+```
 
 Only one copy can use a port. A second copy on the same port stops with
 "Cannot open port 8765 ... Is the race engineer already running?".
@@ -78,7 +124,9 @@ race_engineer/
   team.py                      team races: who is driving, driving time, which stops are driver swaps
   strategist.py                picks a plan: calculated, or Claude if linked
   sectors.py                   the player's best sector times this session, and when one is beaten
-  pitcalls.py                  next stop, spoken pit calls (and the gap and sector calls), Windows speech
+  pitcalls.py                  next stop, spoken pit calls (and the gap and sector calls), urgent or not
+  voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
+  voice_helper.py              the Piper voice helper, run as its own process (the only user of sherpa_onnx)
   incidents.py                 cars stopped on track
   history.py                   reads lap logs back
   netinfo.py                   LAN addresses and the start-up message
@@ -88,9 +136,15 @@ tests/                         unittest, one file per area (below)
   data/watkins_glen_race.json  a real race, for the replay test
   data/lmu_pit_menu_gt3.json   Le Mans Ultimate's pit menu for a GT3 (cut down), for the fuel ratio and DRIVER item
 tracks/                        track maps recorded from the live games (iRacing's start "iracing-")
-packaging/                     build.ps1, READ ME.txt for testers, demo .bat
+tools/
+  setup_voice.py               sets up the Piper voice from source: .venv-voice and voices/
+  voice_convert.py             converts the Piper voice for sherpa-onnx (run inside .venv-voice)
+packaging/                     build.ps1, pyi_run.py, READ ME.txt for testers, demo .bat,
+                               THIRD-PARTY-NOTICES.txt and licences/ (credits and licence texts)
 docs/                          these documents; USER-MANUAL.md is the one for drivers
 logs/                          your lap logs (created at the first completed lap, simulator included; not in git)
+.venv-voice/, voices/          the Piper voice's environment and files (made by tools/setup_voice.py; not in git)
+settings.json                  the voice chosen on the main page (not in git)
 build/, dist/                  build output (not in git)
 ```
 
@@ -98,11 +152,13 @@ build/, dist/                  build output (not in git)
 
 The tests use `unittest` from the standard library. They never touch a running
 game, never use port 8765 (servers in tests bind a free port on 127.0.0.1) and
-never make a sound (the speaker is left off, or replaced with a quiet stand-in
-where a test needs it to speak).
+never make a sound: the speaker is left off, or replaced with a quiet stand-in
+or a fake player where a test needs it to speak, and the tests that run the real
+Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
+goes to a WAV file. Never add a test that plays sound.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (483 on 12 December 2026, about 100 s; it prints the count)
+python -m unittest discover tests                                   # all of them (552 on 12 December 2026, about 125 s; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -120,9 +176,10 @@ python tests\test_racelength.py                                     # a file on 
 | `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, the lap in progress's sectors and the lap-invalid flag (and the lap before's still showing making no false best), session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark. Windows only (skipped elsewhere). |
 | `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times (given as each is done, a missed reading over a split point or over the line and a split point together, the lap count going up before the distance wraps), the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the raw printout. A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream (the gap calls on the same laps within 0.5 s, the best sectors within 0.05 s). `--source auto` picking and switching games. Windows only where shared memory is used. |
 | `test_netinfo.py` | LAN address choice, the start-up message, `/api/info`, the busy-port message. |
-| `test_packaging.py` | The packaged build leaves out the Claude link; the tester's READ ME names every class not yet seen. |
+| `test_packaging.py` | The packaged build leaves out the Claude link and the speech engine from `RaceEngineer.exe`; it builds the voice program separately (with the voice venv's own sherpa-onnx, checked to be 1.13.8) and checks it in dry-run; the notices credit every part and say where the GPL source is, and go into every build; `.gitignore` has the voice folders and `settings.json`; the set-up downloads only from Hugging Face and the sherpa-onnx GitHub, with exact versions and every download hash-checked; no personal paths in shipped files; the tester's READ ME names every class not yet seen and explains the voice. |
 | `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends (the main page's "Your best sectors" included; the pit page has no sector or gap line), and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. |
-| `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a fake process), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
+| `test_voice.py` | The voice. The British wording of every kind of line PitCalls makes (made by the real functions) and the examples; trailing noughts; "car" not said twice. Every pit call marked urgent and the gap and sector calls not, over a whole simulated race too, and the app passing that on. The queue rules (`Announcer`) with a fake player and a fake clock. Falling back to the Windows voice with a fake helper: missing, fails to start, still loading, not ready in 10 s, a crash with an urgent line unsaid, a failed line, a slow or stuck helper, a broken pipe, restarts once a minute. One voice at a time, in order. The options and `settings.json` (a command-line option wins; only what the page picked is saved). `POST /api/voice` (every bad body gets 400). The main page's Voice panel and the pit page unchanged. No module of the app imports anything outside the standard library (besides `anthropic`, and `sherpa_onnx` in the helper), and none imports the helper. With the voice set up (skipped otherwise): the real helper over pipes in dry-run (ready with sherpa-onnx 1.13.8, cut-in, an unknown speaker, a bad request, quit, every call rendered at a sensible speed and not silent), the Speaker with the real helper, and the diphthong step of the conversion against Piper's own rule. On Windows: the Windows voice in dry-run. |
+| `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a quiet stand-in), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
 | `test_gap_sector_calls.py` | The gap and fastest sector calls: the words and rounding (1.0 and 1.04 not said, 1.05 said as 1.1; "1 minute", "2 minutes"; only characters the speaker allows), each rule that holds the gap call back (lap 1, pit laps, a stop due, "Box now", a failed tyre, the 12 s window, a gap that flickers), a sector call said at once and once only, held behind a settling pit call and said after it; `SectorBests` (the first time not said, pit and caution and pre-green sectors, Le Mans Ultimate's invalid lap, bad readings, waiting for a late sector 3, a best by under a hundredth kept but not said, a stale sector 1); bests starting again with a new session; `--gap-calls` and `--sector-calls` reaching `PitCalls` (with `App` and `serve` faked, so nothing starts); simulated races where the pit calls are the same with and without the new calls, and a practice session with sector calls and no gap calls. |
 | `test_racelength.py` | Race length: the leader decides, the answer is held steady, one lap of doubt not two, clock and lap limit. |
 | `test_rejoin.py` | Where the car comes out after a stop: a stop worked by hand, later stops counting the earlier ones, a saving plan, class pace for a car with no laps, more than one class, lapped cars, the player leading, a car in the pit lane now (and one that overruns or is parked), every plan and the locked plan carrying it, "Rejoin P14." with "Box this lap." only, the pages, the simulator's `rival_stops` and `exact_pits`, simulated stops where the place predicted is the place the car comes out in (with and without a rival in the pits), and the time it takes for 60 cars. |
@@ -209,7 +266,10 @@ same kind of rows. (Suggestion, not yet done.)
 What the existing code does, and new code should match:
 
 - **Standard library only** in the app. The one optional import (`anthropic`)
-  sits inside a `try` and the app works without it.
+  sits inside a `try` and the app works without it. The speech engine
+  (`sherpa_onnx`) is imported only in `voice_helper.py`, which runs as its own
+  process; never import it, or the helper, from the app (`test_voice.py`
+  scans for this).
 - **Read-only on the game**: open shared memory for reading only, never take
   the game's locks, send the web API GET requests only.
 - `from __future__ import annotations` and type hints throughout; `X | None` for
@@ -236,7 +296,14 @@ What the existing code does, and new code should match:
   "Box next lap.", "Box this lap.", "Box, box. Box this lap.", "Box now.".
 - **Speeds in mph** on screen. The state carries km/h (`speed_kph`); the pages
   convert.
-- Nothing may pop up over the game: the speech helper runs with no window.
+- **Spoken figures are worded at speak time** (`voice.spoken()`), British style:
+  build call text with figures, as the screens show it, and let the voice say
+  "nought point nine five". Mark a new call urgent (a pit call) or not with
+  `pitcalls.Call`.
+- Nothing may pop up over the game: both voice processes (the Piper helper and
+  the Windows voice's PowerShell) run with no window.
+- **Never play sound from a test or script.** Use a fake player or
+  `RACE_ENGINEER_VOICE_DRYRUN`.
 
 ## Adding a game (e.g. iRacing)
 
@@ -495,7 +562,23 @@ at the line, the "none" values, replays, team races), is in
   after a header line, or `/api/laps` for the session running now.
 - **Rule the web API in or out:** `--no-web-api`.
 - **Hear the calls without the game:** `python run.py --voice on`, or the pit
-  screen's "Test voice" button.
+  screen's (or main page's) "Test voice" button.
+- **See what the voice would say, without a sound:** set
+  `RACE_ENGINEER_VOICE_DRYRUN` to a folder (see
+  [Useful ways to start it](#useful-ways-to-start-it)); the WAV files and the
+  helper's `lines.txt` land there.
+- **Which voice, and why not Piper?** `voice` in `/api/state`: `engine`,
+  `helper` (`missing`, `off`, `starting`, `ready`, `failed`), `fallback` and
+  `piper_problem`. The start-up message has a "Voice:" line.
+- **Talk to the helper by hand** (dry-run, so nothing is heard):
+
+  ```powershell
+  $env:RACE_ENGINEER_VOICE_DRYRUN = "C:\temp\voice-out"
+  '{"id": 1, "say": "Box this lap.", "speaker": "p254", "speed": 0.85, "urgent": true}' | .venv-voice\Scripts\python.exe -I race_engineer\voice_helper.py --voice-dir voices\en_GB-vctk-medium
+  ```
+
+  It prints its `ready` line (with `load_s`), then `queued`, `playing` (with
+  `synth_s`, the time to make the line, and `audio_s`) and `done`.
 - **Try a state in Python:** drive an `Engineer` with the simulator as in
   [Driving the simulator in a test](#driving-the-simulator-in-a-test) and print
   `state["player"]`, `state["plans"]` or `state["next_stop"]`.
@@ -510,18 +593,25 @@ The full steps, and how to publish a release, are in
 python -m pip install --user pyinstaller        # once, on the build PC only
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1               # runs the tests first
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -SkipTests
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -NoVoice      # Windows voice only, about 8.5 MB
 ```
 
 It uses the Python 3.13 in `%LOCALAPPDATA%\Programs\Python\Python313\` if it is
 there, else `python` on the PATH. It makes `dist\RaceEngineer\` and
-`dist\RaceEngineer-<version>.zip` (about 8 MB for 0.2.0): a PyInstaller
-one-folder build with `RaceEngineer.exe`, the web
-pages, `READ ME.txt`, `Demo race (no game needed).bat`, the recorded track maps
-and a `version.txt`. Testers need nothing installed. Double-clicked, the exe
+`dist\RaceEngineer-<version>.zip` (about 90 MB with the voice, 73 MB of it the
+voice): a PyInstaller one-folder build with `RaceEngineer.exe`, the web
+pages, `READ ME.txt`, `Demo race (no game needed).bat`, the recorded track maps,
+`THIRD-PARTY-NOTICES.txt` and `licences\`, a `version.txt`, and the voice
+program `voice\RaceEngineerVoice.exe` with the voice in
+`voice\en_GB-vctk-medium\` (built by `.venv-voice`'s Python, which
+`build.ps1` sets up with `tools\setup_voice.py` if it is missing). The build
+checks the voice program says one line in dry-run with sherpa-onnx 1.13.8. Testers need nothing installed. Double-clicked, the exe
 starts with `--source auto` (whichever game is running) and `--lan`, keeps `logs\` and `tracks\` next to
 itself, and keeps its window open on an error. The version comes from
 `race_engineer/__init__.py`.
 
 The Claude link is not in the build: `build.ps1` leaves the `anthropic` package
 out by name (`--exclude-module anthropic`), even if it is installed on the build
-PC, and the app then reports "Claude link not included in this build".
+PC, and the app then reports "Claude link not included in this build". The
+speech engine is left out of `RaceEngineer.exe` the same way (`sherpa_onnx`,
+`onnx`, `numpy`).

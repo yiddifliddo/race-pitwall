@@ -8,6 +8,8 @@
     python run.py --source iracing   live iRacing (start it before or after the game)
     python run.py --source auto      whichever of the two is running
     python run.py --voice on         speak the pit calls in the simulator too
+    python run.py --voice-engine windows --voice-speed 1
+                                     Windows' own voice instead of Piper, at its normal speed
     python run.py --gap-calls off --sector-calls off
                                      only the pit calls: no gaps, no fastest sectors
     python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
@@ -26,6 +28,8 @@ from pathlib import Path
 
 from race_engineer import __version__
 from race_engineer.server import App, serve
+from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
+                                 saved_voice, speaker_ids)
 
 PACKAGED = getattr(sys, "frozen", False)          # running as RaceEngineer.exe, not from source
 HOME = Path(sys.executable).parent if PACKAGED else Path(".")
@@ -55,6 +59,17 @@ def main() -> None:
                          "(no tyre count or pit timing)")
     ap.add_argument("--voice", choices=["on", "off"], default=None,
                     help="speak pit calls through this PC's speakers (default: on with a live game, off in the simulator)")
+    ap.add_argument("--voice-engine", choices=["auto", "piper", "windows"], default=None,
+                    help="which voice says the calls: piper = the Piper neural British voice (VCTK), windows = "
+                         "Windows' own voice, auto = Piper when it is installed, else Windows (default: the "
+                         "choice last made on the main page, else auto)")
+    ap.add_argument("--voice-speaker", default=None, metavar="pNNN",
+                    help=f"the Piper voice's VCTK speaker, e.g. p254 Surrey male, p226 Surrey male, p232 Southern "
+                         f"English male, p228 Southern English female (default: the page's last choice, else "
+                         f"{DEFAULT_SPEAKER})")
+    ap.add_argument("--voice-speed", type=float, default=None, metavar="SPEED",
+                    help=f"how fast the voice speaks, {SPEED_MIN} to {SPEED_MAX}; 1 is the voice's normal speed "
+                         f"(default: the page's last choice, else {DEFAULT_SPEED})")
     ap.add_argument("--gap-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say once a lap in a race the gaps to the cars one place ahead and "
                          "behind in your class, when more than 1 second (default: on; in the simulator above "
@@ -117,8 +132,38 @@ def main() -> None:
     print(f"Race engineer {__version__} ({SOURCES[args.source]})")
     app = App(make_source, log_dir=args.logs, tyre_sets=args.tyre_sets or None,
               use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules,
-              gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on")
+              gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on", **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
+
+
+def settings_path() -> Path:
+    """settings.json, next to the logs folder: the voice chosen on the main page is kept there."""
+    return HOME / "settings.json"
+
+
+def voice_choice(args, ap) -> dict:
+    """The voice to start with: an option given on the command line wins, then the choice last made
+    on the main page (settings.json), then the defaults (Piper p254 at 0.85 when it is installed)."""
+    saved = saved_voice(settings_path())
+    command, why = find_piper(HOME, PACKAGED)
+    engine = args.voice_engine or saved.get("engine", "auto")
+    if engine == "piper" and command is None:
+        if args.voice_engine:
+            ap.error(f"--voice-engine piper: {why}")
+        engine = "auto"                           # chosen on the page, since removed: Windows, and say so
+    speaker = args.voice_speaker or saved.get("speaker", DEFAULT_SPEAKER)
+    if not SPEAKER_ID.match(speaker):
+        ap.error(f"--voice-speaker {speaker}: a VCTK speaker id is p and three figures, such as p254")
+    known = speaker_ids(command)
+    if known and speaker not in known:
+        if args.voice_speaker:
+            ap.error(f"--voice-speaker {speaker}: the voice has no such speaker")
+        speaker = DEFAULT_SPEAKER
+    speed = args.voice_speed if args.voice_speed is not None else saved.get("speed", DEFAULT_SPEED)
+    if not SPEED_MIN <= speed <= SPEED_MAX:
+        ap.error(f"--voice-speed must be from {SPEED_MIN} to {SPEED_MAX}")
+    return {"voice_engine": engine, "voice_speaker": speaker, "voice_speed": speed, "piper_command": command,
+            "piper_reason": why, "settings_path": settings_path()}
 
 
 def _pause(message: str) -> None:

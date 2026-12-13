@@ -9,6 +9,14 @@ dist/
 # Lap-by-lap logs of your own sessions: personal race data, not source
 logs/
 
+# The Piper voice (tools/setup_voice.py): its own Python environment and the 73 MB voice, never committed
+.venv-voice/
+voices/
+
+# The voice chosen on the main page, kept for the next start
+settings.json
+settings.tmp
+
 # Editors and OS
 .vscode/
 .idea/
