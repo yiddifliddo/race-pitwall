@@ -61,9 +61,12 @@ imports `sherpa_onnx` or `onnx`.
 
 **The Claude link is optional and not needed.** Nobody you give the app to needs
 a Claude account or API key: all plans, the recommended plan, the countdown and
-the pit calls are worked out on the PC without it, and the packaged build does
-not include it. The link only adds a written opinion choosing between the
-calculated plans. To try it from source, run `python tools/setup_claude.py`: it
+the pit calls are worked out on the PC without it. The packaged build has it
+built in since 0.5.0 (testers add a key with `Set up Claude link.bat`, which
+runs `RaceEngineer.exe --setup-claude`). The link only adds a written opinion
+choosing between the calculated plans. To try it from source, run
+`python tools/setup_claude.py` (or `python run.py --setup-claude`; both use
+`race_engineer/claude_setup.py`): it
 installs the `anthropic` package with pip if it is missing (or updates it if it
 is too old for the app's request), asks for the key
 (hidden), checks it with Anthropic and saves it as the Windows user's
@@ -135,6 +138,7 @@ race_engineer/
   team.py                      team races: who is driving, driving time, which stops are driver swaps
   strategist.py                picks a plan: calculated, or Claude if linked
   claude_key.py                the Claude key: kept in the Windows user's environment, checked before saving
+  claude_setup.py              the key set-up: tools/setup_claude.py and RaceEngineer.exe --setup-claude
   sectors.py                   the player's best sector times this session, and when one is beaten
   pitcalls.py                  next stop, spoken pit calls (and the gap and sector calls), urgent or not
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
@@ -152,9 +156,12 @@ tracks/                        track maps recorded from the live games (iRacing'
 tools/
   setup_voice.py               sets up the Piper voice from source: .venv-voice and voices/
   setup_claude.py              sets up the optional Claude link: the anthropic package and the API key
+                               (from source; the work is in race_engineer/claude_setup.py)
   voice_convert.py             converts the Piper voice for sherpa-onnx (run inside .venv-voice)
-packaging/                     build.ps1, pyi_run.py, READ ME.txt for testers, demo .bat,
+packaging/                     build.ps1, pyi_run.py, claude_packages.py (the Claude link's pinned packages),
+                               READ ME.txt for testers, demo .bat, Set up Claude link.bat (the download's),
                                THIRD-PARTY-NOTICES.txt and licences/ (credits and licence texts)
+Set up Claude link.bat         double-click set-up of the Claude link from source (runs tools/setup_claude.py)
 docs/                          these documents; USER-MANUAL.md is the one for drivers
 logs/                          your lap logs (created at the first completed lap, simulator included; not in git)
 .venv-voice/, voices/          the Piper voice's environment and files (made by tools/setup_voice.py; not in git)
@@ -185,13 +192,13 @@ python tests\test_racelength.py                                     # a file on 
 | File | Covers |
 |---|---|
 | `test_engineer.py` | The maths the driver relies on: burn-rate tracking (clean laps, freak laps, pit laps, provisional figure), fuel-to-finish sums, Plan A/B/C and the time stopped, tyre wear and sets, incidents, a whole simulated race, locked plans and their countdown, the representative-lap rule, race length inside the Engineer, the finish freeze, stops for tyres, bad readings, the calculated recommendation, the reserve kept at every stop, a long race still getting plans, an energy rate with no fuel rate, a saving plan still asking for the saving once on target, "BOX NOW" when the car cannot do another lap (locked or not), the headline agreeing with the pit screen, full-course and local yellows, retirements, pit and tyre wording, a missing player car, a lap position that is not a number, a lap count that goes back. |
-| `test_claude_key.py` | Adding the Claude key, with a fake registry, a fake `anthropic` module in `sys.modules` and obvious fake keys (never the real registry, the network or the real package): the store (the kind of value kept, the settings-change message, removing, not Windows), the key's shape, the free check (accepted, not accepted, unreachable, other errors), where the credentials come from and in what order, the start-up line and the page's words, a key saved and used at once, a late answer for an old key dropped, removing it, the request sent to `claude-opus-5-5` (no thinking, sampling or `tool_choice` settings, effort set, refusal fallback on), a refusal and other failures falling back to the calculated plan, every rule of `POST /api/claude` (other PCs, content type, origin, size, body, key shape) and `GET /api/claude`, on ports 8780-8789 only, the key never in a reply or the console, the `claude` object in the state (waiting too), the main page's panel, and `tools/setup_claude.py` (install, add, refused, unreachable, nothing typed, `--check`, `--remove`). |
+| `test_claude_key.py` | Adding the Claude key, with a fake registry, a fake `anthropic` module in `sys.modules` and obvious fake keys (never the real registry, the network or the real package): the store (the kind of value kept, the settings-change message, removing, not Windows), the key's shape, the free check (accepted, not accepted, unreachable, other errors), where the credentials come from and in what order, the start-up line and the page's words, a key saved and used at once, a late answer for an old key dropped, removing it, the request sent to `claude-opus-5-5` (no thinking, sampling or `tool_choice` settings, effort set, refusal fallback on), a refusal and other failures falling back to the calculated plan, every rule of `POST /api/claude` (other PCs, content type, origin, size, body, key shape) and `GET /api/claude`, on ports 8780-8789 only (or the range in `RACE_ENGINEER_TEST_PORTS`, such as `8770-8779`, when another program has those), the key never in a reply or the console, the `claude` object in the state (waiting too), the main page's panel, and `tools/setup_claude.py` (install, add, refused, unreachable, nothing typed, `--check`, `--remove`). The download (`strategist.FROZEN` patched): the link works with the package built in, "not included" only without it, the start-up hint names the double-click file; `RaceEngineer.exe --setup-claude` (`claude_setup.main(frozen=True)`: never pip, `--check`, `--remove`, a build without the package), `run.py` handing over to it without a second pause, and the download's `Set up Claude link.bat`. |
 | `test_gaps.py` | Time gaps between cars at each car's own pace, unknown gaps as null, the class cars ahead and behind, the closing rate, where the pit-lane figure comes from. |
 | `test_lapprofile.py` | Learning the lap shape, the sector and distance fall-backs, laps that must teach it nothing. |
 | `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, the lap in progress's sectors and the lap-invalid flag (and the lap before's still showing making no false best), session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark, the weather from the scoring info (and readings out of range), every car's compound from its telemetry slot, the pit menu's tyres and the tyre management screen's compounds. Windows only (skipped elsewhere). |
 | `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times (given as each is done, a missed reading over a split point or over the line and a split point together, the lap count going up before the distance wraps), the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the weather variables (and none at all), every car's compound through the player's tyre list, the raw printout (with the weather). A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream (the gap calls on the same laps within 0.5 s, the best sectors within 0.05 s). `--source auto` picking and switching games. Windows only where shared memory is used. |
 | `test_netinfo.py` | LAN address choice, the start-up message, `/api/info`, the busy-port message. |
-| `test_packaging.py` | The packaged build leaves out the Claude link and the speech engine from `RaceEngineer.exe`; it builds the voice program separately (with the voice venv's own sherpa-onnx, checked to be 1.13.8) and checks it in dry-run; the notices credit every part with its version and its copyright lines word for word (cppjieba, not in sherpa-onnx 1.13.8, is gone), ship ONNX Runtime's own ThirdPartyNotices.txt for the 1.28.2 in `onnxruntime.dll`, give directions to the GPL source (the release tag, sherpa-onnx v1.13.8, the espeak-ng commit and the data's SHA-256) with no written offer, and go into every build, with every file in `licences\`; `.gitignore` has the voice folders and `settings.json`; the set-up downloads only from Hugging Face and the sherpa-onnx GitHub, with exact versions and every download hash-checked; no personal paths in shipped files; the tester's READ ME names every class not yet seen and explains the voice. |
+| `test_packaging.py` | The packaged build packs the Claude link into `RaceEngineer.exe` (all of `anthropic`, without its aiohttp transport, pydantic's mypy plugins or setuptools; every pinned package's metadata; the pins checked before PyInstaller and the packing after, both stopping the build; the pin check catching a missing or different version), credits every pinned package at its version with its own licence text word for word (compared with the installed copy where there is one) and no leftover licence files, and leaves the speech engine out of `RaceEngineer.exe` and the Claude link out of the voice program; it builds the voice program separately (with the voice venv's own sherpa-onnx, checked to be 1.13.8) and checks it in dry-run; the notices credit every part with its version and its copyright lines word for word (cppjieba, not in sherpa-onnx 1.13.8, is gone), ship ONNX Runtime's own ThirdPartyNotices.txt for the 1.28.2 in `onnxruntime.dll`, give directions to the GPL source (the release tag, sherpa-onnx v1.13.8, the espeak-ng commit and the data's SHA-256) with no written offer, and go into every build, with every file in `licences\`; `.gitignore` has the voice folders and `settings.json`; the set-up downloads only from Hugging Face and the sherpa-onnx GitHub, with exact versions and every download hash-checked; no personal paths in shipped files; the tester's READ ME names every class not yet seen and explains the voice. |
 | `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends (the main page's "Your best sectors" included; the pit page has no sector or gap line), and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. Every weather field the pages read is sent; the main page's Weather panel and chip; the pit screen has one short weather line. |
 | `test_voice.py` | The voice. The British wording of every kind of line PitCalls makes (made by the real functions) and the examples; trailing noughts; "car" not said twice. Every pit call marked urgent and the gap and sector calls not, over a whole simulated race too, and the app passing that on. The queue rules (`Announcer`) with a fake player and a fake clock. Falling back to the Windows voice with a fake helper: missing, fails to start, still loading, not ready in 10 s, a crash with an urgent line unsaid, a failed line, a slow or stuck helper, a broken pipe, restarts once a minute. One voice at a time, in order. The options and `settings.json` (a command-line option wins; only what the page picked is saved). `POST /api/voice` (every bad body gets 400). The main page's Voice panel and the pit page unchanged. No module of the app imports anything outside the standard library (besides `anthropic`, and `sherpa_onnx` in the helper), and none imports the helper. With the voice set up (skipped otherwise): the real helper over pipes in dry-run (ready with sherpa-onnx 1.13.8, cut-in, an unknown speaker, a bad request, quit, every call rendered at a sensible speed and not silent), the Speaker with the real helper, and the diphthong step of the conversion against Piper's own rule. On Windows: the Windows voice in dry-run. |
 | `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a quiet stand-in), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
@@ -287,7 +294,9 @@ same kind of rows. (Suggestion, not yet done.)
 What the existing code does, and new code should match:
 
 - **Standard library only** in the app. The one optional import (`anthropic`)
-  sits inside a `try` and the app works without it. The speech engine
+  sits inside a `try` and the app works without it. The packaged app carries it
+  (and what it uses) for the Claude link; the project's own code still imports
+  nothing else outside the standard library. The speech engine
   (`sherpa_onnx`) is imported only in `voice_helper.py`, which runs as its own
   process; never import it, or the helper, from the app (`test_voice.py`
   scans for this).
@@ -629,9 +638,10 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -NoVoice      # Win
 
 It uses the Python 3.13 in `%LOCALAPPDATA%\Programs\Python\Python313\` if it is
 there, else `python` on the PATH. It makes `dist\RaceEngineer\` and
-`dist\RaceEngineer-<version>.zip` (about 90 MB with the voice, 73 MB of it the
+`dist\RaceEngineer-<version>.zip` (about 100 MB with the voice, 73 MB of it the
 voice): a PyInstaller one-folder build with `RaceEngineer.exe`, the web
-pages, `READ ME.txt`, `Demo race (no game needed).bat`, the recorded track maps,
+pages, `READ ME.txt`, `Demo race (no game needed).bat`,
+`Set up Claude link.bat`, the recorded track maps,
 `THIRD-PARTY-NOTICES.txt` and `licences\`, a `version.txt`, and the voice
 program `voice\RaceEngineerVoice.exe` with the voice in
 `voice\en_GB-vctk-medium\` (built by `.venv-voice`'s Python, which
@@ -641,8 +651,11 @@ starts with `--source auto` (whichever game is running) and `--lan`, keeps `logs
 itself, and keeps its window open on an error. The version comes from
 `race_engineer/__init__.py`.
 
-The Claude link is not in the build: `build.ps1` leaves the `anthropic` package
-out by name (`--exclude-module anthropic`), even if it is installed on the build
-PC, and the app then reports "Claude link not included in this build". The
-speech engine is left out of `RaceEngineer.exe` the same way (`sherpa_onnx`,
-`onnx`, `numpy`).
+The Claude link is in the build since 0.5.0: `build.ps1` packs `anthropic`
+2.20.0 and the packages it uses into `RaceEngineer.exe`, after
+`packaging\claude_packages.py check` has made sure the build Python has exactly
+the pinned versions (the ones credited in `THIRD-PARTY-NOTICES.txt`), and
+checks afterwards that each was packed. Install them on the build PC with
+`python -m pip install anthropic==2.20.0`. The speech engine is left out of
+`RaceEngineer.exe` by name (`sherpa_onnx`, `onnx`, `numpy`), and the voice
+program leaves out `anthropic`. See [PACKAGING.md](PACKAGING.md).

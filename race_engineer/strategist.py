@@ -16,6 +16,9 @@ key is added or removed on the main page (checked, saved and used at once: save_
 and every WATCH_S seconds while the app runs (refresh): a key saved, changed or removed
 by "Set up Claude link.bat" / tools/setup_claude.py, or Claude's package installed, is
 picked up by itself, with no restart.
+
+The download (RaceEngineer.exe, FROZEN) has the package built in. "not_included" is only for
+a build made without it: then there is nothing to set up, and the main page hides the panel.
 """
 from __future__ import annotations
 
@@ -179,7 +182,8 @@ def fallback_call(plans: list[dict], note: str) -> dict:
 
 
 def load_sdk():
-    """Anthropic's `anthropic` package, or None when it is not installed (or left out of the build)."""
+    """Anthropic's `anthropic` package, or None when it is not installed (or, in the download,
+    when the build was made without it)."""
     try:
         import anthropic
     except ImportError:
@@ -439,7 +443,7 @@ class Strategist:
         if self.state == "not_installed":
             return f"package not installed - {claude_key.INSTALL_HINT}"
         if self.state == "no_key":
-            return f"no key - add one on the main page or {claude_key.INSTALL_HINT}"
+            return f"no key - add one on the main page or {claude_key.setup_hint(FROZEN)}"
         if self.state == "ready":
             return f"ready ({self.credential})"
         return f"not working: {self.last_error}"

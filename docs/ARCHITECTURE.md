@@ -595,14 +595,36 @@ unreachable, or any other answer all mean "do not save" (a 402 says there is no
 credit). It cannot show whether the account has credit. `package_too_old()`
 reads the arguments of `client.beta.messages.create` (`inspect.signature`, a
 client made with a placeholder, nothing sent) and says whether the installed
-package can send the app's request; `tools/setup_claude.py` uses it to update
-the package and `--check` to report it. `scrub()` takes any key out of text
+package can send the app's request; `claude_setup.py` uses it to update the
+package (from source) and `--check` to report it, and the build
+(`packaging\claude_packages.py check`) refuses a package too old for the
+request. `setup_hint()` is how the start-up line says to add a key: the
+double-click file in the download, the script from source. `scrub()` takes any key out of text
 before it is shown. Nothing here prints or returns the key.
 
 **Nobody needs a Claude API key to use the app.** Every number, plan,
-countdown, pit call and recommendation works without it. The packaged build does
-not include the link; its status then reads "Claude link not included in this
-build (calculated plans only)". `--no-claude` switches the link off.
+countdown, pit call and recommendation works without it. Since 0.5.0 the
+packaged build has the link built in (`anthropic` and what it uses, pinned in
+`packaging\claude_packages.py`); with no key it reads "no key" and the plans are
+calculated as before. `not_included` ("Claude link not included in this build")
+is only for a packaged build made without the package (`strategist.FROZEN` and
+no `anthropic`). `--no-claude` switches the link off.
+
+### claude_setup.py
+
+The Claude link's key set-up, one implementation for `tools/setup_claude.py`
+(from source) and `RaceEngineer.exe --setup-claude` (the download's
+`Set up Claude link.bat`; `run.py` hands over to it before parsing its own
+options, and the packaged app does not add its own "Press Enter" pause, since
+the `.bat` pauses). `main(argv, frozen=...)`: with no option it makes sure the
+package is there, says where to get a key and what it costs, asks for the key
+(`getpass`, hidden), checks it (`claude_key.check_key()`) and saves it
+(`RegistryStore`). From source a missing or too old package is installed or
+updated with pip; with `frozen` it never runs pip, and says the package is
+built in (or, in a build without it, where to get the full zip). `--check`
+reports the package and where the key comes from, never the key; `--remove`
+deletes the saved key. Every Windows and Anthropic part is an argument, so the
+tests use fakes.
 
 ### pitcalls.py
 

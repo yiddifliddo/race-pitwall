@@ -6,7 +6,8 @@ Windows' "Edit environment variables for your account". Programs started afterwa
 The app also reads it from there at start-up, so it finds the key even when it is started
 from a window opened before the key was saved. An app that is already running looks again
 every few seconds (strategist.Strategist.refresh), so a key saved by tools/setup_claude.py
-is picked up by itself; a key added on its main page is used at once.
+or the download's "Set up Claude link.bat" (RaceEngineer.exe --setup-claude) is picked up by
+itself; a key added on its main page is used at once.
 
 Nothing here ever prints, logs or returns the key itself. The store and the check take their
 Windows and Anthropic parts as arguments, so the tests use fakes and never touch the real
@@ -22,6 +23,15 @@ ENV_NAME = "ANTHROPIC_API_KEY"
 KEYS_URL = "https://platform.claude.com/settings/keys"
 MIN_LEN, MAX_LEN = 20, 300
 INSTALL_HINT = "run python tools/setup_claude.py"
+# The download has the package built in: there the key is added with the double-click file.
+SETUP_BAT = "Set up Claude link.bat"
+PACKAGED_HINT = f'double-click "{SETUP_BAT}"'
+
+
+def setup_hint(frozen: bool) -> str:
+    """How to add a key: the double-click file in the download, the script from source."""
+    return PACKAGED_HINT if frozen else INSTALL_HINT
+
 
 # What check_key() says, by outcome. None of them includes the key.
 REJECTED = "Anthropic did not accept that key"

@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import socket
 import sys
 import threading
@@ -33,7 +34,16 @@ KEY = "sk-ant-test-0000-aaaaaaaaaaaaaaaaaaaa"
 OTHER = "sk-ant-test-0000-bbbbbbbbbbbbbbbbbbbb"
 ENV_KEY = "sk-ant-test-0000-cccccccccccccccccccc"
 KEYS = (KEY, OTHER, ENV_KEY)
-PORTS = range(8780, 8790)            # the only ports these tests may use
+
+
+def _ports():
+    """The only ports these tests may use: 8780-8789, or RACE_ENGINEER_TEST_PORTS ("8770-8779")
+    when another program on this PC has those."""
+    first, _, last = os.environ.get("RACE_ENGINEER_TEST_PORTS", "8780-8789").partition("-")
+    return range(int(first), int(last or first) + 1)
+
+
+PORTS = _ports()
 
 
 # --- fakes -----------------------------------------------------------------------------------
@@ -691,7 +701,7 @@ def free_port():
             except OSError:
                 continue
         return port
-    raise unittest.SkipTest("no free port in 8780-8789")
+    raise unittest.SkipTest(f"no free port in {PORTS.start}-{PORTS.stop - 1}")
 
 
 class HttpRuleTests(WithSdk):
@@ -822,7 +832,7 @@ class HttpRuleTests(WithSdk):
 
 
 class HttpServerTests(WithSdk):
-    """The same through a real server on 127.0.0.1 (a port from 8780-8789)."""
+    """The same through a real server on 127.0.0.1 (a port from PORTS: 8780-8789 by default)."""
 
     def setUp(self):
         super().setUp()
@@ -932,8 +942,9 @@ class PageTests(unittest.TestCase):
         self.assertIn("drawClaude(s.claude);", self.page)
 
     def test_hidden_when_nothing_can_be_set_up(self):
-        # The download (not_included) and --no-claude (off): the panel would only push the
-        # Drivers panel down the middle column.
+        # --no-claude (off) and a build made without the package (not_included): the panel would
+        # only push the Drivers panel down the middle column. The download has the package built
+        # in, so there the status is no_key, ready or failed and the panel shows.
         self.assertIn("const CLAUDE_HIDDEN = ['off', 'not_included'];", self.page)
         draw = self.script[:self.script.index("function postClaude")]
         self.assertIn("const show = !!c && !CLAUDE_HIDDEN.includes(c.status);", draw)
@@ -941,6 +952,7 @@ class PageTests(unittest.TestCase):
         self.assertLess(draw.index("if (!show) return;"), draw.index("$('c-text').textContent"))
         for shown in ("ready", "failed", "no_key", "not_installed"):
             self.assertIn(shown + ":", self.page[self.page.index("const CLAUDE_CHIP"):])
+        self.assertNotIn("the download (not included)", self.page)
 
 
 # --- tools/setup_claude.py -------------------------------------------------------------------------
@@ -1072,10 +1084,196 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(self.run_setup(["--remove"], store=store), 0)
         self.assertNotIn(ENV_NAME, reg.values)
         self.assertIn("removed", self.text)
+        # the running app drops a removed saved key by itself (Strategist.refresh every WATCH_S)
+        self.assertIn("stops using it by itself within about 10 seconds", self.text)
+        self.assertEqual(strategist.WATCH_S, 10.0)
+        self.assertNotIn("keeps using it", self.text)
+        self.assertNotIn("restart", self.text)
         self.assertEqual(self.run_setup(["--remove"], store=store), 0)
         self.assertIn("There was no saved key", self.text)
+        self.assertNotIn("stops using it", self.text)             # nothing was removed, so nothing to say
         self.assertEqual(self.run_setup(["--remove"], store=BrokenStore()), 1)
         self.assertEqual(self.asked, [])
+
+    def test_the_script_and_the_exe_share_one_implementation(self):
+        from race_engineer import claude_setup
+        self.assertIs(self.setup.main, claude_setup.main)
+        script = (ROOT / "tools" / "setup_claude.py").read_text(encoding="utf-8")
+        self.assertIn("from race_engineer.claude_setup import", script)
+        self.assertNotIn("def main", script)
+
+
+# --- the download: Claude's package built into RaceEngineer.exe --------------------------------------
+
+class FrozenStrategistTests(WithSdk):
+    """RaceEngineer.exe (strategist.FROZEN) with the package built in, and a build without it."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(strategist, "FROZEN", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_link_works_in_the_download(self):
+        store, reg, _ = fake_store()
+        s = Strategist(store=store, environ={})
+        self.assertEqual(s.state, "no_key")                 # not "not_included": the panel shows
+        self.assertTrue(s.info()["installed"])
+        self.assertEqual(s.startup_text(), 'no key - add one on the main page or double-click "Set up Claude link.bat"')
+        self.assertNotIn("python", s.startup_text())
+        self.assertEqual(s.save_key(KEY), (200, "Key accepted and saved"))
+        self.assertEqual(reg.values[ENV_NAME][0], KEY)
+        self.assertEqual((s.state, s.credential), ("ready", CRED_SAVED))
+        ask(s)
+        self.assertEqual(s.current(PLANS)["source"], "claude")
+
+    def test_a_key_in_the_environment(self):
+        s = Strategist(store=fake_store()[0], environ={ENV_NAME: ENV_KEY})
+        self.assertEqual(s.startup_text(), "ready (key in this app's environment)")
+        self.assertEqual(s.info()["sdk_version"], "0.0.0-fake")
+
+    def test_not_included_only_when_the_package_really_is_missing(self):
+        self.use_sdk(None)
+        store, reg, _ = fake_store()
+        s = Strategist(store=store, environ={})
+        self.assertEqual(s.state, "not_included")
+        self.assertEqual(s.text(), "Not included in this build (calculated plans only)")
+        self.assertEqual(s.save_key(KEY), (409, "The Claude link is not included in this build"))
+        self.assertEqual(reg.values, {})
+
+    def test_from_source_the_hint_is_the_script(self):
+        with mock.patch.object(strategist, "FROZEN", False):
+            s = Strategist(store=fake_store()[0], environ={})
+            self.assertIn("python tools/setup_claude.py", s.startup_text())
+        self.assertEqual(claude_key.setup_hint(True), 'double-click "Set up Claude link.bat"')
+        self.assertEqual(claude_key.setup_hint(False), "run python tools/setup_claude.py")
+
+
+class FrozenSetupTests(unittest.TestCase):
+    """RaceEngineer.exe --setup-claude: the same set-up, but the package is built in, so never pip."""
+
+    def run_setup(self, argv, *, sdk=..., key=KEY, store=None, environ=None):
+        from race_engineer import claude_setup
+        sdk = make_sdk() if sdk is ... else sdk
+        self.store, self.reg, _ = (store, None, None) if store is not None else fake_store()
+        self.pip, self.asked, lines = [], [], []
+
+        def run(cmd):
+            self.pip.append(cmd)
+            return types.SimpleNamespace(returncode=0)
+
+        def ask(prompt):
+            self.asked.append(prompt)
+            return key
+        self.sdk = sdk
+        code = claude_setup.main(argv, frozen=True, run=run, ask=ask, store=self.store, importer=lambda: sdk,
+                                 environ={} if environ is None else environ, out=lines.append)
+        self.text = "\n".join(lines)
+        for k in KEYS:
+            self.assertNotIn(k, self.text)
+        self.assertEqual(self.pip, [])                       # never pip in the download
+        self.assertNotIn("pip install", self.text)
+        return code
+
+    def test_adds_a_key_with_the_built_in_package(self):
+        self.assertEqual(self.run_setup([]), 0)
+        self.assertIn("built into this program (version 0.0.0-fake)", self.text)
+        self.assertEqual(self.reg.values[ENV_NAME][0], KEY)
+        self.assertEqual(self.sdk.retrieved, [(KEY, MODEL)])
+        for words in ("platform.claude.com", "credit", "costs", "saved for your Windows user", "picks it up by itself"):
+            self.assertIn(words, self.text)
+
+    def test_a_build_without_the_package_says_so(self):
+        self.assertEqual(self.run_setup([], sdk=None), 1)
+        self.assertIn("not included in this build", self.text)
+        self.assertIn("https://github.com/yiddifliddo/race-pitwall/releases", self.text)
+        self.assertEqual((self.asked, self.reg.values), ([], {}))
+
+    def test_a_built_in_package_too_old_says_so(self):
+        self.assertEqual(self.run_setup([], sdk=old_sdk()), 1)
+        self.assertIn("too old", self.text)
+        self.assertEqual((self.asked, self.reg.values), ([], {}))
+
+    def test_check(self):
+        self.assertEqual(self.run_setup(["--check"], environ={ENV_NAME: ENV_KEY}), 0)
+        self.assertIn("Claude's package: built in, version 0.0.0-fake", self.text)
+        self.assertIn("ANTHROPIC_API_KEY is set in this window", self.text)
+        self.assertEqual(self.run_setup(["--check"]), 1)
+        self.assertIn("none found", self.text)
+        self.assertEqual(self.run_setup(["--check"], sdk=None, store=fake_store(KEY)[0]), 1)
+        self.assertIn("not included in this build", self.text)
+
+    def test_remove(self):
+        store, reg, _ = fake_store(KEY)
+        self.assertEqual(self.run_setup(["--remove"], store=store), 0)
+        self.assertNotIn(ENV_NAME, reg.values)
+
+
+class Console(io.StringIO):
+    def reconfigure(self, **kw):                  # run.main() line-buffers the real console
+        pass
+
+
+class ExeSetupModeTests(unittest.TestCase):
+    """run.py / RaceEngineer.exe --setup-claude hands over to claude_setup.main, and the download's
+    "Set up Claude link.bat" runs it."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("race_engineer_run", ROOT / "run.py")
+        cls.entry = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.entry)
+
+    def dispatch(self, argv, packaged):
+        calls = []
+
+        def fake_main(args, **kw):
+            calls.append((args, kw))
+            return 0
+        out = Console()
+        with mock.patch.object(self.entry, "PACKAGED", packaged), \
+                mock.patch("race_engineer.claude_setup.main", side_effect=fake_main), \
+                mock.patch.object(sys, "argv", ["RaceEngineer.exe", *argv]), \
+                mock.patch("builtins.input", side_effect=AssertionError("no pause here: the .bat pauses")), \
+                contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                (self.entry.run_packaged if packaged else self.entry.main)()
+        return cm.exception.code, calls, out.getvalue()
+
+    def test_the_exe_runs_the_set_up_with_the_package_built_in(self):
+        code, calls, out = self.dispatch(["--setup-claude", "--check"], packaged=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(["--check"], {"frozen": True, "prog": "RaceEngineer.exe --setup-claude"})])
+        self.assertIn("Claude link set-up", out)
+
+    def test_from_source_it_is_the_script(self):
+        code, calls, _ = self.dispatch(["--setup-claude"], packaged=False)
+        self.assertEqual(calls, [([], {"frozen": False, "prog": "python run.py --setup-claude"})])
+
+    def test_a_failed_set_up_does_not_pause_twice(self):
+        with mock.patch.object(self.entry, "PACKAGED", True), \
+                mock.patch("race_engineer.claude_setup.main", return_value=1), \
+                mock.patch.object(sys, "argv", ["RaceEngineer.exe", "--setup-claude"]), \
+                mock.patch("builtins.input", side_effect=AssertionError("paused")), \
+                contextlib.redirect_stdout(Console()):
+            with self.assertRaises(SystemExit) as cm:
+                self.entry.run_packaged()
+        self.assertEqual(cm.exception.code, 1)
+
+    def test_the_download_ships_the_double_click_file(self):
+        bat = (ROOT / "packaging" / "Set up Claude link.bat").read_text(encoding="utf-8")
+        self.assertIn('"%~dp0RaceEngineer.exe" --setup-claude', bat)
+        self.assertIn("pause", bat)
+        self.assertNotIn("python", bat.lower().replace("no python is needed", ""))
+        build = (ROOT / "packaging" / "build.ps1").read_text(encoding="utf-8")
+        self.assertIn('Copy-Item (Join-Path $PSScriptRoot "Set up Claude link.bat") $app', build)
+        # The source tree's own double-click file still runs the script with this PC's Python.
+        self.assertIn(r"tools\setup_claude.py", (ROOT / "Set up Claude link.bat").read_text(encoding="utf-8"))
+
+    def test_the_option_is_in_the_help(self):
+        source = (ROOT / "run.py").read_text(encoding="utf-8")
+        self.assertIn('"--setup-claude"', source)
+        self.assertIn("claude_key.setup_hint(PACKAGED)", source)
 
 
 

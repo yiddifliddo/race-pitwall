@@ -741,7 +741,8 @@ $('v-test').addEventListener('click', () => postVoice({ test: true }));
 let claudeCanSet = false, claudeSending = false;
 const CLAUDE_CHIP = { ready: ['good', 'On'], failed: ['warn', 'Problem'], no_key: ['', 'No key'],
                       not_installed: ['', 'Not set up'] };
-// Hidden when nothing can be done about it here: the download (not included) and --no-claude (off).
+// Hidden when nothing can be done about it here: --no-claude (off), and a build made without
+// Claude's package (not included). The download has the package built in, so it shows there.
 // It would only take room from the panels under it.
 const CLAUDE_HIDDEN = ['off', 'not_included'];
 function drawClaude(c) {

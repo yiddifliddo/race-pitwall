@@ -43,7 +43,8 @@ It shows:
 - the weather: rain, how wet the track is and whether it is getting wetter or
   drying, temperatures and wind; which tyres every car is on; and when to box
   for wets or back to slicks, from the lap times (see
-  [Weather, tyres and the crossover](#weather-tyres-and-the-crossover));
+  [Weather, tyres and the crossover](#weather-tyres-and-the-crossover); new
+  since 0.5.0, running from source only, not in the download yet);
 - up to three pit plans (A, B, C), one marked as recommended, and a countdown
   to the stop once you lock one;
 - for Le Mans Ultimate cars with a fuel ratio (the GT3): the fuel ratio to set;
@@ -63,8 +64,9 @@ gaps to the cars just ahead and behind in your class once a lap, when more than
 
 All the working-out is done on your PC. You do not need an account, an API key
 or an internet connection. (There is an optional link to Claude that only adds a
-written opinion on which plan to pick. It is not in the download, and nothing
-in this manual needs it.)
+written opinion on which plan to pick. It is built into the download since
+0.5.0 but does nothing until you add your own key, and nothing else in this
+manual needs it: see [Adding your Claude key](#adding-your-claude-key).)
 
 Le Mans Ultimate support has been checked in the real game. **iRacing support
 is a beta**: it has not been checked in the real sim yet (see
@@ -80,7 +82,7 @@ is a beta**: it has not been checked in the real sim yet (see
   sends anything that changes the game. `--no-web-api` turns this off.
 - With iRacing it never sends the SDK messages that change things in the sim.
 - It never needs an account or an API key, and sends nothing over the internet
-  (the optional Claude link, which is not in the download, aside).
+  (the optional Claude link aside, and only once you have added a key).
 - It never changes your pit menu. When the app wants a setting changed (a fuel
   ratio, the next driver), it tells you, and you set it in the game.
 
@@ -100,7 +102,7 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing.
    write there.
 4. In the unzipped folder, double-click `RaceEngineer.exe`.
 
-The zip is about 90 MB. Most of that is the engineer's voice, in the `voice`
+The zip is about 100 MB. Most of that is the engineer's voice, in the `voice`
 folder: keep it next to `RaceEngineer.exe`, or the calls are said in Windows'
 own voice instead (see
 [Choosing the engineer's voice](#choosing-the-engineers-voice)).
@@ -114,8 +116,12 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.4.0, the latest: it adds the British Piper
-voice and the spoken gaps and fastest sectors. 0.3.0 brought iRacing support
+**Which version has what.** Use 0.5.0, the latest: the optional Claude link
+works in the download, with `Set up Claude link.bat` to add your key. The
+weather, every car's tyres and the "Box for wets" calls are new since 0.5.0:
+they run from source and are not in the download yet. 0.4.0
+added the British Piper voice and the spoken gaps and fastest sectors. 0.3.0
+brought iRacing support
 (beta), the fuel ratio, where you come out, the undercut and driver swaps. The
 older 0.2.0 zip follows Le Mans Ultimate only and has none of those. The
 [CHANGELOG](../CHANGELOG.md) lists what each version has.
@@ -187,8 +193,10 @@ when it restarts.
    each map again from your first clean lap. To keep the voice you picked on
    the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.4.0 (...)`. SmartScreen and the firewall may ask
-   again, because Windows sees a new program; answer as the first time.
+   example `Race engineer 0.5.0 (...)`. SmartScreen and the firewall may ask
+   again, because Windows sees a new program; answer as the first time. A
+   Claude key you added before is kept: it is saved for your Windows user, not
+   in the app's folder.
 5. On the tablet or other PC, reload the screens. The addresses stay the same.
 
 When the new copy works, you can delete the old folder.
@@ -225,21 +233,22 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.4.0 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.5.0 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   From another PC:  http://192.168.1.50:8765
   Pit screen there: http://192.168.1.50:8765/pit
   If the other PC cannot connect, allow this program through Windows Firewall for private networks.
-Claude link: Claude link not included in this build (calculated plans only)
+Claude link: no key - add one on the main page or double-click "Set up Claude link.bat"
 Pit screen for driving: /pit   Spoken pit calls: on
 Voice: Piper p254 (Surrey male), speed 0.85
 ```
 
 Your PC's address will be different from 192.168.1.50. Until a game is running it also prints what it is waiting for, for example
 "Waiting for Le Mans Ultimate or iRacing. Start one, then join a session." The
-"Claude link" line is normal (from source it may say "package not installed" or
-"no key" instead; see [Adding your Claude key](#adding-your-claude-key)).
+"Claude link" line is normal: the strategy works without it. Once you have
+added a key it says "ready (saved key)" (from source it may say "package not
+installed" instead; see [Adding your Claude key](#adding-your-claude-key)).
 The "Voice" line says "Windows voice" instead when the Piper voice is not
 there, with the reason.
 
@@ -409,12 +418,13 @@ See [Choosing the engineer's voice](#choosing-the-engineers-voice).
 
 ### Claude link (middle)
 
-Under Voice. A small panel for the optional Claude link (from source only; the
-download does not include it). The panel is hidden in the download and when the
-app was started with `--no-claude`, since there is nothing to set up then.
-Otherwise it says how the link stands, in plain words:
+Under Voice. A small panel for the optional Claude link (in the download since
+0.5.0, and from source). The panel is hidden when the app was started with
+`--no-claude`, since there is nothing to set up then. Otherwise it says how the
+link stands, in plain words:
 
-- "Claude's package not installed: run python tools/setup_claude.py".
+- "Claude's package not installed: run python tools/setup_claude.py" (from
+  source only: the download has it built in).
 - "No key yet".
 - "Ready (saved key)", or "Ready (key in this app's environment)" or "Ready
   (Claude sign-in)".
@@ -1035,6 +1045,11 @@ app. Everything here works in the demo race (`--weather`) and against stand-ins
 for both games; the thresholds are careful guesses, to be tuned once real rain
 has been logged. Please send your logs from a wet race.
 
+**New since 0.5.0: running from source only, not in the download yet.** The
+0.5.0 download has none of this section (no Weather panel, no Tyre column, no
+weather or tyre calls); it comes in the next release. To try it now, run the
+app from source (see [Running from source instead](#running-from-source-instead)).
+
 **There is no forecast.** Neither game gives one the app can use (Le Mans
 Ultimate's has no times on it, and iRacing publishes none). So the app reacts to
 what is happening now: it never says rain is coming, and it does not hold back
@@ -1201,33 +1216,41 @@ watch the calls without the car obeying).
 
 ## Adding your Claude key
 
-The Claude link is optional and only works when you run the app from source
-(the download does not include it). With it, Claude picks one of the calculated
-plans and writes a short reason for each. Without it you get the same plans,
-picked by the app's own arithmetic.
+The Claude link is optional. It is built into the download (since 0.5.0, no
+Python needed) and works from source too. With it, Claude picks one of the
+calculated plans and writes a short reason for each. Without it you get the
+same plans, picked by the app's own arithmetic.
 
 **1. Get a key.** Make one in the Claude Console at
 [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys).
 The Console is separate from claude.ai and has its own billing: add some credit
-first. Each call costs a little; the app asks at most once every 20 seconds,
-and only when the plans or the race change.
+first.
+
+**What it costs.** Each answer from Claude uses a little of your Console
+credit. The app asks at most once every 20 seconds, and only when the plans or
+the race change: you complete a lap, the flag changes, or a car in your class
+pits. Start the app with `--no-claude` to stop it asking.
 
 **2. Add it.** Either way works:
 
-- **Double-click `Set up Claude link.bat`** in the project folder (the folder
-  with `run.py` in it). A black window opens. It installs Anthropic's package if
-  it is missing (or updates it if it is too old), then asks for the key. Paste
-  it and press Enter: what you paste does not show. It checks the key with
+- **Double-click `Set up Claude link.bat`.** In the download it is in the
+  unzipped folder, next to `RaceEngineer.exe` (it runs
+  `RaceEngineer.exe --setup-claude`; Claude's package is built in, so nothing
+  is installed). From source it is in the project folder (the folder with
+  `run.py` in it); there it installs Anthropic's package first if it is missing
+  (or updates it if it is too old). A black window opens and asks for the key.
+  Paste it and press Enter: what you paste does not show. It checks the key with
   Anthropic (free, no tokens) and saves it. **You do not need to restart
   anything:** a race engineer that is already running picks the key up by itself
   within about 10 seconds, and the Claude link panel then says "Ready (saved
   key)". (The same from PowerShell in the project folder:
   `python tools/setup_claude.py`.)
-- **The main screen.** If the package is installed (the script does that, or
-  `python -m pip install anthropic`), open the main screen **on the PC running
-  the app** (`http://localhost:8765`). In the Claude link panel, press
-  **Add key**, paste the key and press **Save**. It is checked and used straight
-  away: "Key accepted and saved". Another PC or tablet cannot add a key.
+- **The main screen.** Open the main screen **on the PC running the app**
+  (`http://localhost:8765`). In the Claude link panel, press **Add key**, paste
+  the key and press **Save**. It is checked and used straight away: "Key
+  accepted and saved". Another PC or tablet cannot add a key. (From source, the
+  package must be installed first: the set-up file does that, or
+  `python -m pip install anthropic`.)
 
 A key Anthropic does not accept is not saved ("Anthropic did not accept that
 key"), and nor is one it could not check ("Could not reach Anthropic to check the
@@ -1244,13 +1267,23 @@ first call.
 
 **Where the key is kept.** As your Windows user's `ANTHROPIC_API_KEY`
 environment variable, the same as setting it by hand under "Edit environment
-variables for your account". The app never shows it or writes it to a file.
-Never paste a key into a chat, an issue or a file.
+variables for your account". It is saved for your Windows user only: another
+Windows user on the PC does not get it, and it stays when you update to a new
+version. The app never shows it or writes it to a file. Never paste a key into
+a chat, an issue or a file.
 
-**Removing it.** Press **Remove saved key** on the main screen, or run
-`python tools/setup_claude.py --remove`. `python tools/setup_claude.py --check`
-says what is set up without changing anything, including whether the package is
-too old.
+**What is sent.** With a key, the app sends a short summary of the race to
+Anthropic when it asks: time left, flags, your position, fuel, energy and
+tyres, the plans, the class rivals just ahead and behind, and your last six
+laps. Nothing is sent without a key.
+
+**Removing it.** Press **Remove saved key** on the main screen. Or, from a
+command prompt in the download's folder, run
+`RaceEngineer.exe --setup-claude --remove` (from source:
+`python tools/setup_claude.py --remove`). A race engineer that is running
+stops using the removed key by itself within about 10 seconds, unless
+`ANTHROPIC_API_KEY` is set in its own window. `--check` instead of `--remove`
+says what is set up without changing anything.
 
 ## Options
 
@@ -1285,9 +1318,10 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--tracks FOLDER` | `tracks` | Where track maps are kept, in the same place. | `--tracks D:\racemaps` |
 | `--speed N` | `20` | Demo race only: how many times real speed. | `--source sim --speed 1` |
 | `--race-minutes N` | `120` | Demo race only: race length in minutes. | `--source sim --race-minutes 360` |
-| `--weather "..."` | no rain | Demo race only: rain, times in race minutes. `rain-at:MIN` (`rain-at:MIN:0-1` for how hard, 0.6 if left out), `dry-at:MIN`, `start-wet:0-1`, in time order, separated by commas. See [Trying it in the demo race](#trying-it-in-the-demo-race). | `--weather "rain-at:20,dry-at:45"` |
-| `--follow-calls`, `--no-follow-calls` | on with `--weather` | Demo race only: whether your simulated car boxes when the screen calls a change of tyres. | `--no-follow-calls` |
+| `--weather "..."` | no rain | Demo race only, from source (new since 0.5.0, not in the download yet): rain, times in race minutes. `rain-at:MIN` (`rain-at:MIN:0-1` for how hard, 0.6 if left out), `dry-at:MIN`, `start-wet:0-1`, in time order, separated by commas. See [Trying it in the demo race](#trying-it-in-the-demo-race). | `--weather "rain-at:20,dry-at:45"` |
+| `--follow-calls`, `--no-follow-calls` | on with `--weather` | Demo race only, from source (not in the download yet): whether your simulated car boxes when the screen calls a change of tyres. | `--no-follow-calls` |
 | `--no-claude` | | Never use the optional Claude link. To set it up instead, see [Adding your Claude key](#adding-your-claude-key). | `--no-claude` |
+| `--setup-claude` | | Add the Claude link's key, then stop (what `Set up Claude link.bat` runs). With `--check`: say what is set up. With `--remove`: delete the saved key. | `--setup-claude --check` |
 | `--version` | | Show the version and stop. | `--version` |
 | `-h`, `--help` | | List the options and stop. | `--help` |
 
@@ -1476,12 +1510,13 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   Windows' own speech runs in a hidden window. Neither sends anything over the
   internet, and nothing pops up over the game.
 - **settings.json** keeps only the voice and speed picked on the main screen.
-- **The optional Claude link** (from source only, not in the download) sends a
-  race summary (including the weather and your class's tyres by car number) to
-  Anthropic when it is set up. See the
-  [README](../README.md#optional-the-claude-link). Its key is kept in your
-  Windows user's environment, never shown, and can only be added or removed on
-  the PC running the app, from the app's own page.
+- **The optional Claude link** (in the download and from source) sends a race
+  summary to Anthropic once you have added a key; nothing without one. Running
+  from source, the summary also has the weather and your class's tyres by car
+  number (new since 0.5.0, not in the download yet). See
+  [Adding your Claude key](#adding-your-claude-key). Its key is saved for your
+  Windows user only, never shown, and can only be added or removed on the PC
+  running the app: on the app's own page, or with `Set up Claude link.bat`.
 
 ## Known limits
 
@@ -1549,7 +1584,8 @@ decided yet:
 ## Credits
 
 The race engineer itself is under the MIT licence (`LICENSE.txt` in the
-download). The engineer's voice is made from the work of others:
+download). The engineer's voice and the Claude link are made from the work of
+others:
 
 - **The voice**: Piper's en_GB-vctk-medium, from the Piper voices on Hugging
   Face (Open Home Foundation / Rhasspy). Its model card is in
@@ -1568,6 +1604,9 @@ download). The engineer's voice is made from the work of others:
   version 3 or later). Because of it, the voice program
   `voice\RaceEngineerVoice.exe` is under the GPL as a whole. It is a separate
   program: the race engineer only starts it and sends it the words to say.
+- **The Claude link**: Anthropic's Python package (`anthropic`, Apache 2.0) and
+  the packages it uses (MIT, BSD, Apache 2.0 and PSF licences), inside
+  `RaceEngineer.exe`. Each is listed at its exact version.
 
 The full credits and every licence text are in `THIRD-PARTY-NOTICES.txt` and
 the `licences` folder, next to `RaceEngineer.exe` (ONNX Runtime's own list of
@@ -1576,5 +1615,5 @@ are in the project's `packaging` folder.
 
 The voice program's source is all free to download. `THIRD-PARTY-NOTICES.txt`
 says where: the project's code at the tag matching your `version.txt` (for
-example `v0.4.0`) on the project's GitHub page, and sherpa-onnx and espeak-ng
+example `v0.5.0`) on the project's GitHub page, and sherpa-onnx and espeak-ng
 at the exact versions used.

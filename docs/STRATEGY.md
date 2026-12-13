@@ -45,10 +45,11 @@ of them and writes a short reason. It cannot change any number in a plan. Withou
 it the Strategy panel is labelled "Calculated" and the app picks the plan itself
 (see [How the recommended plan is chosen](#how-the-recommended-plan-is-chosen)).
 
-- The packaged build (`RaceEngineer.exe`) is built without the Claude link (see
-  [PACKAGING.md](PACKAGING.md)). Its start-up message has the line "Claude
-  link: Claude link not included in this build (calculated plans only)".
-  Testers need no account and no key.
+- The packaged build (`RaceEngineer.exe`) has the Claude link built in since
+  0.5.0 (see [PACKAGING.md](PACKAGING.md)). Until a key is added its start-up
+  message has the line "Claude link: no key - add one on the main page or
+  double-click "Set up Claude link.bat"", and the plans are calculated as
+  without it. Testers need no account and no key.
 - Running from source, the link is only tried if the `anthropic` package is
   installed and API credentials are found. The credentials come from a Claude
   Console account, which is billed separately (see the
@@ -56,7 +57,7 @@ it the Strategy panel is labelled "Calculated" and the app picks the plan itself
   or the main page's Add key box sets it up. `--no-claude` switches the link off.
 - When Claude declines a request (a refusal, even after the server-side
   fallback), or a call fails, the calculated pick is shown, as without the link.
-- The link has never been run against the real API (see the
+- The link has never been run with a real key against the real API (see the
   [README's status table](../README.md#status)).
 
 One thing to know if you do use it: with no plan locked, the pit screen and the
