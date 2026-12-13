@@ -9,7 +9,7 @@ Three things are never incidents:
   be warned about;
 - a car in the pit lane or the garage;
 - the field going slowly together (a grid, a formation lap, the pack bunched
-  behind a safety car, a stopped session). The source says so when it knows
+  under a full-course yellow or behind iRacing's pace car, a stopped session). The source says so when it knows
   (extra["no_racing"]), and the detector also sees it for itself: when more
   than half the cars on track are below racing speed, nothing is logged.
 """

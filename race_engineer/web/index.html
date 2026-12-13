@@ -504,6 +504,7 @@ function drawStrategy(s) {
 // The lap-time crossover between kinds of tyre: what it says, the evidence ("Wets 4.2 s a lap
 // quicker (car #7, 2 laps)") and the sum behind a change ("Worth 23 s over 9 laps against ...").
 const CAT_WORD = { dry: 'slicks', inter: 'inters', wet: 'wets' };
+const WATCH_WORD = /Watching:/, WATCH_LEAD = /^Watching:\s*/;
 function drawCrossover(xo) {
   const line = $('xo-line');
   if (!xo || xo.status === 'none') { line.replaceChildren(); line.className = 'xo'; $('xo-why').textContent = ''; return; }
@@ -514,9 +515,15 @@ function drawCrossover(xo) {
     : { watch: 'Watching', next_stop: Word + ' at the next stop', box: 'BOX FOR ' + word.toUpperCase(),
         no_sets: '' }[xo.status] || '';
   line.className = 'xo' + (xo.status === 'box' && !locked ? ' box' : xo.status === 'next_stop' || locked ? ' next' : '');
+  // The crossover's own watch words already say "Watching: ...": say it once. Leading, it becomes
+  // the label; further in (after a thin-evidence figure), the label is left off.
+  let text = xo.text || '', label = status;
+  if (xo.status === 'watch' && !locked && WATCH_WORD.test(text)) {
+    if (WATCH_LEAD.test(text)) text = text.replace(WATCH_LEAD, ''); else label = '';
+  }
   const bits = [];
-  if (status) bits.push(el('span', 'st', status + (xo.text ? ':' : '')));
-  if (xo.text) bits.push(document.createTextNode(xo.text));
+  if (label) bits.push(el('span', 'st', label + (text ? ':' : '')));
+  if (text) bits.push(document.createTextNode(text));
   if (xo.menu_warning) bits.push(el('span', 'chip warn', xo.menu_warning));
   line.replaceChildren(...bits);
   $('xo-why').textContent = xo.why || '';

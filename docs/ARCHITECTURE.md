@@ -754,7 +754,8 @@ the car is back above 60 km/h (about 37 mph) or goes into the pits. The code
 works in km/h because the sources do. The player's own car is never an incident.
 Nothing is logged in the first 20 s of a session, after the flag, while the
 source says there is no racing, or while more than half the cars on track (and
-at least three) are below 60 km/h at once (a start, a safety car).
+at least three) are below 60 km/h at once (a start, a full-course yellow,
+iRacing's pace car).
 `hot_spots()` groups incidents into 5% stretches of the lap.
 
 ### history.py

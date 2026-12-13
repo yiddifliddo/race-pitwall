@@ -83,7 +83,7 @@ decides which laps those are. A lap does **not** count if it is:
 | The first lap the app sees | The app may have started part-way round, so it never saw the whole lap. |
 | The opening lap of a session (lap 1) | A rolling start includes formation running, a standing start includes the launch, and in practice it is the lap out of the garage. None of it is racing pace. |
 | Any lap with time in the pits | The in-lap and the out-lap both include pit lane running, and fuel may have gone in. |
-| Any lap with time under a full-course yellow | Behind the safety car a lap takes much longer on much less fuel. Three such laps once read as fuel for 59 laps with fuel for 24 in the car. |
+| Any lap with time under a full-course yellow | Under a full-course yellow (in iRacing, behind the pace car) a lap takes much longer on much less fuel. Three such laps once read as fuel for 59 laps with fuel for 24 in the car. |
 
 A full-course yellow means the game's own full-course-yellow phase, or a yellow
 flag showing in all three sectors at once (the way the simulator reports it). A
@@ -339,7 +339,8 @@ lap's worth of extra fuel at the last stop.
 ### What is still imperfect
 
 - The forecast assumes the leader keeps lapping at its recent pace. Traffic, a
-  stop or a safety car near the end can move the answer late.
+  stop or a full-course yellow (in iRacing, a safety car) near the end can move
+  the answer late.
 - In long simulated multi-class races the count still moves by several laps and
   can change back and forth (see [Known limits](#known-limits)).
 - A lap-limited race, a standing start, finishing behind the leader and
@@ -1491,7 +1492,9 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - A pit stop: refuelling and tyre-change detection, the stop time estimate, the
   32 s pit lane loss, the plans after a stop, and the spoken box calls through a
   real stop.
-- A full-course yellow or safety car, and the 45% stop discount under it.
+- A full-course yellow (in iRacing, a pace car or safety car period), and the 45%
+  stop discount under it. Le Mans Ultimate has no safety car, only full-course
+  yellows.
 - A lap-limited race, a standing start, finishing behind the leader, finishing a
   lap down.
 - Gaps and race length in a multi-class race.

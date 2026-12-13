@@ -152,7 +152,8 @@ class Engineer:
                 self._lap_cat = compound_category(snap.tyre_compound)
                 self._lap_name = snap.tyre_compound
             counts = not self._lap_dirty
-            # Formation running and safety-car running are not racing pace: no provisional figure from them.
+            # Formation running and running under a full-course yellow (iRacing: behind the pace car) are
+            # not racing pace: no provisional figure from them.
             racing = not (fcy or snap.extra.get("no_racing"))
             self.fuel.update(player.laps, player.lap_frac, snap.fuel_l, player.in_pit, counts, racing)
             self.energy.update(player.laps, player.lap_frac, snap.energy_pct, player.in_pit, counts, racing)
@@ -1328,8 +1329,8 @@ class Engineer:
         the app sees (it may have joined part-way round), the opening lap of a session (a
         standing or rolling start with the formation running, or the lap out of the
         garage), a lap with any time in the pits, or a lap with any of it under a
-        full-course yellow (`fcy`): behind the safety car a lap takes twice as long on
-        less than half the fuel, and three of those once read as fuel for 59 laps with 24
+        full-course yellow (`fcy`; in iRacing, behind the pace car too): under one a lap
+        takes twice as long on less than half the fuel, and three of those once read as fuel for 59 laps with 24
         in the car.
         """
         done = None
@@ -1364,7 +1365,7 @@ class Engineer:
         """Keep every car's last few ordinary lap times: the leader's decide when the race ends,
         and each car's own turn its distance behind into seconds."""
         for c in order:
-            # Not its usual pace: a lap through the pits, a lap behind the safety car, or a
+            # Not its usual pace: a lap through the pits, a lap under a full-course yellow, or a
             # lap on which it came nearly to a stop on track (a spin, a crash).
             spoiled = c.in_pit or fcy or c.speed_kph < self.detector.stop_kph
             seen = self._car_laps.get(c.id)

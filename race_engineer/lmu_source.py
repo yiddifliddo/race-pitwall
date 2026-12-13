@@ -36,8 +36,9 @@ matched the game's results file), except where marked:
   as it is driven, so it is not mirrored.
 - NOT yet seen live: a lap-limited race, a standing start, a full-course yellow, a pit
   stop (refuelling, a tyre change), classes other than GT3, a car without virtual energy.
-- flag is "yellow" only under a full-course yellow / safety car, because that is what
-  makes a pit stop cheap. Local yellows only light up `yellow_sectors`.
+- flag is "yellow" only under a full-course yellow, because that is what makes a pit stop
+  cheap. (Le Mans Ultimate has no safety car: it neutralises a race with full-course
+  yellows only.) Local yellows only light up `yellow_sectors`.
 - The number of new tyres left comes from the game's web API (it matched the game in
   the race). Without the web API the app counts tyre changes itself against --tyre-sets.
 - Weather (Snapshot.weather): mRaining, mMin/Avg/MaxPathWetness, mTrackTemp, mAmbientTemp,
@@ -897,6 +898,8 @@ class LmuSource:
         cars: list[CarSnap] = []
         for v in vehicles:
             cls = class_name(_text(v.mVehicleClass))
+            # A precaution only: Le Mans Ultimate has no safety car (it neutralises a race with
+            # full-course yellows), but a pace or safety class would be no racing car.
             if "pace" in cls.lower() or "safety" in cls.lower():
                 continue
             frac = min(0.9999, max(0.0, v.mLapDist / length)) if math.isfinite(v.mLapDist) else 0.0

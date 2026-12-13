@@ -508,6 +508,57 @@ class PageTests(unittest.TestCase):
                       "'BOX FOR ' + word.toUpperCase()", "' at the next stop'", "watch: 'Watching'"):
             self.assertIn(words, self.main)
 
+    def _crossover_line(self, xo: dict) -> str:
+        """The main page's crossover line in words, as drawCrossover builds it (label, then text).
+        Its two patterns are read from the page itself."""
+        start = self.main.index("function drawCrossover")
+        body = self.main[start:self.main.index("\n}", start)]
+        for line in ("let text = xo.text || '', label = status;",
+                     "if (xo.status === 'watch' && !locked && WATCH_WORD.test(text)) {",
+                     "if (WATCH_LEAD.test(text)) text = text.replace(WATCH_LEAD, ''); else label = '';",
+                     "if (label) bits.push(el('span', 'st', label + (text ? ':' : '')));",
+                     "if (text) bits.push(document.createTextNode(text));"):
+            self.assertIn(line, body)
+        found = re.search(r"const WATCH_WORD = /(.+?)/, WATCH_LEAD = /(.+?)/;", self.main)
+        self.assertIsNotNone(found)
+        watch_word, watch_lead = re.compile(found.group(1)), re.compile(found.group(2))
+        label = {"watch": "Watching", "next_stop": "Wets at the next stop", "box": "BOX FOR WETS"}.get(xo["status"], "")
+        text = xo.get("text") or ""
+        if xo["status"] == "watch" and watch_word.search(text):
+            if watch_lead.match(text):
+                text = watch_lead.sub("", text, count=1)
+            else:
+                label = ""
+        return (label + (":" if text else "") + " " if label else "") + text
+
+    def test_watching_is_said_once(self):
+        # The crossover's watch words begin "Watching: ...": the page's "Watching" label must not
+        # come before them as well ("Watching: Watching: #7 on wets").
+        cases = {
+            "Watching: #7 on wets, 2 sectors so far": "Watching: #7 on wets, 2 sectors so far",
+            "Watching: no car in your class on wets yet.": "Watching: no car in your class on wets yet.",
+            "Watching: your kind of tyre is not known.": "Watching: your kind of tyre is not known.",
+            "No dry lap to compare yet.": "Watching: No dry lap to compare yet.",
+            "Wets about 3.1 s a lap quicker (your earlier sessions here). Thin evidence. Watching: #7 on wets, "
+            "1 lap so far.": "Wets about 3.1 s a lap quicker (your earlier sessions here). Thin evidence. "
+                             "Watching: #7 on wets, 1 lap so far.",
+        }
+        for text, shown in cases.items():
+            self.assertEqual(self._crossover_line({"status": "watch", "text": text}), shown)
+        # Other calls keep their label.
+        self.assertEqual(self._crossover_line({"status": "next_stop", "text": "Wets 4.2 s a lap quicker"}),
+                         "Wets at the next stop: Wets 4.2 s a lap quicker")
+        # And every watch line of a simulated shower.
+        sim, eng = Simulator(race_minutes=20, seed=3, weather="rain-at:1:0.8"), Engineer(log_dir=None)
+        seen = 0
+        while sim.t < 8 * 60:
+            sim.step(0.5)
+            xo = eng.update(sim.snapshot())["crossover"]
+            if xo.get("status") == "watch" and xo.get("text"):
+                seen += 1
+                self.assertLessEqual(self._crossover_line(xo).count("Watching"), 1, xo["text"])
+        self.assertGreater(seen, 0)
+
     def test_every_crossover_field_the_pages_read_is_sent(self):
         sim, eng = Simulator(race_minutes=20, seed=3, weather="rain-at:1:0.8"), Engineer(log_dir=None)
         state = None

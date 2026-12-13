@@ -75,8 +75,8 @@ class UsageTrackerTests(unittest.TestCase):
         self.assertAlmostEqual(t.per_lap, 3.0, places=6)
 
     def test_fuel_used_before_the_lap_starts_is_not_part_of_it(self):
-        # A rolling start: the car is held at the start of lap 1 while it runs round behind the
-        # safety car, burning fuel. That fuel must not be charged to the lap.
+        # A rolling start: the car is held at the start of lap 1 while it runs the formation lap,
+        # burning fuel. That fuel must not be charged to the lap.
         t = UsageTracker()
         for i in range(51):
             t.update(0, 0.0, 96.0 - 0.012 * i, False, False)
@@ -431,7 +431,7 @@ class IncidentTests(unittest.TestCase):
         self.assertEqual([h["count"] for h in d.hot_spots()], [2])
 
     def test_a_field_going_slowly_together_is_not_a_set_of_incidents(self):
-        # A grid, a formation lap, the pack held up behind a safety car: the source may not say so.
+        # A grid, a formation lap, the pack held up under a full-course yellow: the source may not say so.
         d = IncidentDetector()
         crawl = [(20.0, False)] * 9
         for t in range(100, 160):
@@ -724,7 +724,7 @@ class RepresentativeLapTests(unittest.TestCase):
 
     def test_formation_fuel_does_not_skew_the_first_figure(self):
         s = Stint(Engineer(log_dir=None))
-        s.hold(105.0, burn=0.6)              # rolling start: round behind the safety car, held at zero
+        s.hold(105.0, burn=0.6)              # rolling start: the formation lap, held at zero
         mid = s.part(0.5, burn=3.0)
         self.assertTrue(mid["player"]["burn_provisional"])
         self.assertAlmostEqual(mid["player"]["fuel_per_lap"], 3.0, delta=0.01)
@@ -1040,7 +1040,7 @@ class NotRacingLapTests(unittest.TestCase):
         for _ in range(3):
             s.lap(burn=3.0)
         s.flag, s.yellow, s.extra["full_course_yellow"] = "yellow", [True] * 3, True
-        for _ in range(3):                                  # behind the safety car: twice the time, 40% of the fuel
+        for _ in range(3):                                  # under the full-course yellow: twice the time, 40% of the fuel
             s.lap(lap_s=200.0, burn=1.2, wear=(0.2,) * 4)
         s.flag, s.yellow, s.extra["full_course_yellow"] = "green", [False] * 3, False
         after = s.line()
@@ -1103,7 +1103,7 @@ class LocalYellowTests(unittest.TestCase):
         self.assertAlmostEqual(now["est_time_cost_s"], cost, delta=1.0)
         self.assertNotEqual(local["call"]["recommended"], now["id"])
         self.assertEqual(s.said, [])
-        s.yellow = [True, True, True]                       # the whole field behind the safety car
+        s.yellow = [True, True, True]                       # the whole field under a full-course yellow
         full = s.part(0.7, start=0.5)
         now = next(p for p in full["plans"] if p["key"] == "now")
         self.assertLess(now["est_time_cost_s"], cost - 15.0)

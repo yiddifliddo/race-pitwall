@@ -27,8 +27,8 @@ class UsageTracker:
 
     Before the first sample a tracker made with `live_estimate` (fuel, energy)
     gives a provisional figure from the lap in progress, counted only over
-    running the caller calls racing (`racing`: not a formation lap, not behind
-    the safety car). Once there has been one it is kept until a newer one is
+    running the caller calls racing (`racing`: not a formation lap, not under a
+    full-course yellow). Once there has been one it is kept until a newer one is
     ready, so the figure does not vanish for the first quarter of each lap.
     Tyres do not: wear comes in lumps, so part of a lap says little about a
     whole one.

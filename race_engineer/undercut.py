@@ -159,7 +159,7 @@ class Stints:
                 self.cars[c.id] = CarStint(laps=c.laps, in_pit=c.in_pit, first_laps=c.laps,
                                            start=0 if c.laps <= 1 else c.laps)
                 continue
-            # As engineer._note_car_laps: a lap through the pits, behind the safety car, or with
+            # As engineer._note_car_laps: a lap through the pits, under a full-course yellow, or with
             # the car nearly stopped on track (a spin) is not a pace lap; nor is the opening lap.
             spoiled = c.in_pit or fcy or c.speed_kph < slow_kph
             if c.laps != s.laps:

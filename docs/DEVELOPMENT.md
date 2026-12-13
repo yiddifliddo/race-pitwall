@@ -179,7 +179,7 @@ Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
 goes to a WAV file. Never add a test that plays sound.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (777 on 13 December 2026, about 5 to 6 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (801 on 13 December 2026, about 6 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -386,9 +386,9 @@ the console once for each different error.
 |---|---|---|---|
 | `elapsed_s` | float | s | Session time. Must only go forward within a session (pit-call timing, lap starts and hold-offs use it). If the game's clock goes back, treat it as a new session (`session_id`). |
 | `time_left_s` | float | s | Time left in the session, 0 or more. For a race with a lap limit, fold the laps left into it (as `LmuSource` does) and send the clock alone as `extra["clock_left_s"]`. |
-| `flag` | str | | `"green"`, `"yellow"` or `"finish"`. Send `"yellow"` for a **full-course** yellow or safety car (that is what makes a stop cheap), with all three `yellow_sectors` true; local yellows go in `yellow_sectors` only. The Engineer counts a full-course yellow when `extra["full_course_yellow"]` is true, or `flag` is `"yellow"` with all three sectors yellow. (The simulator sends `"yellow"` for a local yellow too; that rule is why it does no harm.) `"finish"` once the chequered flag is out. |
+| `flag` | str | | `"green"`, `"yellow"` or `"finish"`. Send `"yellow"` for a **full-course** yellow, or iRacing's pace car or safety car period (that is what makes a stop cheap; Le Mans Ultimate has no safety car, only full-course yellows), with all three `yellow_sectors` true; local yellows go in `yellow_sectors` only. The Engineer counts a full-course yellow when `extra["full_course_yellow"]` is true, or `flag` is `"yellow"` with all three sectors yellow. (The simulator sends `"yellow"` for a local yellow too; that rule is why it does no harm.) `"finish"` once the chequered flag is out. |
 | `yellow_sectors` | list of 3 bool | | Local yellow in sectors 1, 2, 3 |
-| `cars` | list of `CarSnap` | | Every car in the session, **including the player's** (leave out pace and safety cars) |
+| `cars` | list of `CarSnap` | | Every car in the session, **including the player's** (leave out pace and safety cars, such as iRacing's pace car) |
 | `player_id` | int | | The `CarSnap.id` of the player's car |
 | `fuel_l` | float | L | Fuel in the player's tank |
 | `fuel_capacity_l` | float | L | Tank size. Must be above 0. |
@@ -546,7 +546,7 @@ Do it in this order, with the raw-value printout (write one like
 
 **Not yet seen with LMU either**, so check when they come up: a lap-limited
 race, a standing start, finishing behind the leader or a lap down, a full-course
-yellow or safety car, other classes, gaps in a multi-class race, a real pit stop
+yellow (Le Mans Ultimate has no safety car), other classes, gaps in a multi-class race, a real pit stop
 (refuel and tyre detection, stop-time estimate, the 32 s pit-lane figure, the
 spoken calls), the new-tyre count going down when a set is fitted, a car without
 virtual energy.

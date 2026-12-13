@@ -103,8 +103,9 @@ the app searches the other slots.
 Gaps between cars are not taken from the game. The app works them out from
 each car's own pace and the lap shape.
 
-Pace cars and safety cars (any car whose class name contains "pace" or
-"safety") are left out of the car list.
+Le Mans Ultimate has no safety car: it neutralises a race with full-course
+yellows only. As a precaution, any car whose class name contains "pace" or
+"safety" is left out of the car list.
 
 ### Classes
 
@@ -125,7 +126,7 @@ GT3 has been seen live.
 
 | What | How it is read |
 |---|---|
-| Full-course yellow or safety car | Only the game phase for a full-course yellow makes the flag "yellow". All three sectors are then shown yellow. This is the flag that makes a pit stop cheap. Not yet seen live. |
+| Full-course yellow | Le Mans Ultimate has no safety car: it neutralises a race with full-course yellows only. Only the game phase for a full-course yellow makes the flag "yellow". All three sectors are then shown yellow. This is the flag that makes a pit stop cheap. Not yet seen live. |
 | Local yellows | The three sector flags in the scoring info. A value of 1 means yellow. The order is sector 1, 2, 3. This was checked live: a car stopped in sector 2 raised the second flag, and a car crawling through sector 3 raised the third. (The per-car sector number uses a different order; see [Track maps](#track-maps).) |
 | Finish | The game phase for "session over", or your car's finish status. |
 
@@ -372,7 +373,7 @@ These are still assumptions:
 
 - a lap-limited race, a standing start, finishing behind the leader or a lap
   down;
-- a full-course yellow or safety car (it should show as "Full course yellow");
+- a full-course yellow (it should show as "Full course yellow"; the game has no safety car);
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
   game gives them), and gaps in a multi-class race;
 - a pit stop: refuelling and tyre-change detection, the stop-time estimate, the
