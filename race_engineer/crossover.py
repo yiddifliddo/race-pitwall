@@ -31,7 +31,9 @@ them at the stop already planned). On the player's own laps alone, a planned sto
 the hold could finish gets the change on the evidence as it stands, and raining on a very wet track
 one new lap is enough. With no rival on the other kind of tyre yet, the player's own laps are
 compared with earlier sessions in these conditions, or with their own dry pace, and the evidence
-is said to be thin. The same code works both ways (to wets, and back to slicks).
+is said to be thin. The same code works both ways (to wets, and back to slicks). On a drying track
+with class rivals already gone to slicks, a planned stop that comes before their lap times could
+count fits slicks too (thin evidence), rather than the stop going by and a stop of its own later.
 
 There is no forecast: the horizon is the laps left in the race, cut to a few when the trend runs
 against the change. Every constant below is a reasoned guess, named so it can be tuned from the
@@ -91,6 +93,10 @@ HISTORY_MIN_LAPS = 3           # earlier sessions count with this many matching 
 OWN_RECENT_LAPS = THIN_HOLD_LAPS
 OWN_RECENT_WINDOW_LAPS = 5.0   # the player's recent laps: ended within this many of their own laps of time
                                # (room for an in-lap, an out-lap and a warm-up lap between them)
+# -- rivals already changed, a stop coming ------------------------------------------------------
+SWITCHED_MIN_CARS = 2          # slicks at a planned stop with this many class rivals already on them ...
+SWITCHED_MAX_WETNESS = 0.30    # ... on a track no wetter than this, drying, with no rain ...
+SWITCHED_FIT_LAPS = 2.0        # ... when the stop is this close: before their lap times could count and hold
 
 ORDER = ("dry", "inter", "wet")
 SECTORS = ("s1", "s2", "s3")
@@ -545,8 +551,24 @@ class Crossover:
         out.update(text=text, evidence=source, thin=thin,
                    gain_s_per_lap=None if gain is None else round(gain, 2),
                    gain_se_s=None if se is None else round(se, 2))
+        # Class rivals already gone to drier tyres on a drying track, and the planned stop comes
+        # before their lap times could count and hold: the change is fitted at that stop, as with the
+        # player's own laps (before_hold below), rather than the stop going by on the old tyres and
+        # the change costing a stop of its own a few laps later. Thin evidence. Once called it stays
+        # to the stop while the rivals stay on them (the trend may read steady for a moment).
+        switched_on = others_on.get(to) or []
+        stop_in = self._stop_in(plans, base, race)
+        switched = bool(ORDER.index(to) < ORDER.index(player_cat) and not raining and wet is not None
+                        and wet <= SWITCHED_MAX_WETNESS and len(switched_on) >= SWITCHED_MIN_CARS
+                        and (trend == "drying" or self.status == "next_stop")
+                        and stop_in is not None and stop_in <= SWITCHED_FIT_LAPS)
         if gain is None:
             self._box_since = self._next_since = None
+            if switched:
+                out.update(status="next_stop", evidence="switched", thin=True, cars=list(switched_on),
+                           text=f"{_cars_words(switched_on).capitalize()} on {word} already, track "
+                                f"{wet * 100:.0f} % wet and drying. No lap times yet. Thin evidence.")
+                return self._blocked(out, has, sets_left)
             out["status"] = "watch" if (changing or ev["any"]) else "none"
             return self._blocked(out, has, sets_left)
 
@@ -638,10 +660,25 @@ class Crossover:
             status = "next_stop"
         elif raw_next and (held(self._next_since) or before_hold):
             status = "next_stop"
+        elif switched and gain > 0:
+            status = "next_stop"                            # rivals on them already, the stop first
         else:
             status = "watch" if (changing or ev["any"]) else "none"
         out["status"] = status
         return self._blocked(out, has, sets_left)
+
+    @staticmethod
+    def _stop_in(plans, base: dict | None, race: dict | None) -> float | None:
+        """Laps to the first stop of the plan in force (`base`, else the cheapest): None with no plans,
+        no lap, or no stop planned."""
+        race = race or {}
+        cur_lap = race.get("current_lap")
+        if not plans or cur_lap is None:
+            return None
+        base = base or min(plans, key=lambda p: p["est_time_cost_s"])
+        if not base["stops"]:
+            return None
+        return base["stops"][0]["lap"] - cur_lap + (1.0 - (race.get("lap_frac") or 0.0))
 
     @staticmethod
     def _default_target(cands: list[str], available) -> str:

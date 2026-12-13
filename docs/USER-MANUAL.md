@@ -1160,7 +1160,17 @@ compare like for like. Then the app uses your own laps:
 Thin evidence takes the bigger margin (10 s) and two of your own clean laps to
 hold (one when it is raining on a track at least half wet, or when rivals have
 already changed). If a planned stop comes before the evidence could settle, the
-change is fitted at that stop on the evidence as it stands. The voice says
+change is fitted at that stop on the evidence as it stands.
+
+On a drying track with no rain (30% wet or less), if two or more cars in your
+class are already on slicks and your planned stop is a lap or two away, their
+lap times cannot come in before it. The app then fits slicks at that stop
+rather than leaving you on wets and calling "Box for slicks." a few laps later,
+which would cost a stop of its own: "Cars #43, #42 on slicks already, track
+18 % wet and drying. No lap times yet. Thin evidence." The box call says "New
+slicks." If their lap times then show slicks are slower, the call goes.
+
+The voice says
 "Your lap times only." or "Earlier sessions only." instead of the seconds (and
 "Tyres not confirmed." when the cars it compares with had their tyres worked
 out).

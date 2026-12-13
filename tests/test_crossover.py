@@ -655,5 +655,76 @@ class ReviewFixTests(unittest.TestCase):
         self.assertAlmostEqual(ev["gain"], 3.0, delta=0.3)          # 105 against 102 (the whole window: 100, -2 s)
 
 
+class RivalsOnSlicksTests(unittest.TestCase):
+    """On wets, the track drying, class rivals already gone to slicks but none of their laps clean
+    yet, and the planned stop comes first: slicks are fitted there, not a stop of their own later."""
+
+    DRYING = dict(wetness=0.18, rain=0.0, raining=False, trend="drying")
+
+    def assess(self, xo=None, *, stop_lap=11, weather=None, others=None, t=100.0):
+        xo = xo or Crossover()
+        xo.player_id = PLAYER
+        base = {"est_time_cost_s": 50.0, "stops": [{"lap": stop_lap}]}
+        return xo, xo.assess(t, ref_lap=100.0, player_cat="wet", weather=weather or wx(**self.DRYING),
+                             plans=[base], base=base, race=RACE, follow=follow_costing([30.0]),
+                             others_on={"dry": ["43", "42"]} if others is None else others)
+
+    def test_slicks_at_a_stop_that_comes_before_the_rivals_laps(self):
+        _xo, out = self.assess()                                     # the stop 1.5 laps away
+        self.assertEqual((out["status"], out["to"], out["evidence"], out["thin"], out["call"]),
+                         ("next_stop", "dry", "switched", True, None))
+        self.assertIsNone(out["gain_s_per_lap"])
+        self.assertEqual(out["cars"], ["43", "42"])
+        self.assertEqual(out["text"], "Cars #43, #42 on slicks already, track 18 % wet and drying. "
+                                      "No lap times yet. Thin evidence.")
+        self.assertEqual(out["episode"], 1)
+
+    def test_not_without_the_conditions_for_it(self):
+        for why, kw in (("the stop is far off: their laps will come first", {"stop_lap": 30}),
+                        ("one car may be gambling", {"others": {"dry": ["43"]}}),
+                        ("still raining", {"weather": wx(wetness=0.18, rain=0.3, raining=True, trend="drying")}),
+                        ("too wet", {"weather": wx(wetness=0.35, rain=0.0, raining=False, trend="drying")}),
+                        ("not drying", {"weather": wx(wetness=0.18, rain=0.0, raining=False, trend="steady")})):
+            _xo, out = self.assess(**kw)
+            self.assertNotEqual(out["status"], "next_stop", why)
+            self.assertNotEqual(out["evidence"], "switched", why)
+
+    def test_once_called_it_stays_to_the_stop(self):
+        xo, out = self.assess()
+        self.assertEqual(out["status"], "next_stop")
+        steady = wx(wetness=0.15, rain=0.0, raining=False, trend="steady")   # the trend reads steady for a moment
+        _xo, out = self.assess(xo, weather=steady, t=110.0)
+        self.assertEqual((out["status"], out["episode"]), ("next_stop", 1))
+
+    def test_rivals_lap_times_overrule_it(self):
+        # Their laps come in and say slicks are slower: no change at the stop.
+        weather = wx(**self.DRYING)
+        base = {"est_time_cost_s": 50.0, "stops": [{"lap": 11}]}
+        d = Decision(self, player_cat="wet", to="dry", gain=-4.0, weather=weather, plans=[base], base=base,
+                     others_on={"dry": ["20", "21"]})
+        for i in range(6):
+            out = d.sector(car=20 + i % 2)
+        self.assertEqual(out["evidence"], "rivals")
+        self.assertLess(out["gain_s_per_lap"], 0)
+        self.assertEqual(out["status"], "watch")
+        # And quicker: the change stays at the stop.
+        d = Decision(self, player_cat="wet", to="dry", gain=1.0, weather=weather, plans=[base], base=base,
+                     others_on={"dry": ["20", "21"]})
+        for i in range(3):
+            out = d.sector(car=20 + i % 2)
+        self.assertEqual((out["evidence"], out["status"]), ("rivals", "next_stop"))
+
+    def test_the_plans_fit_slicks_at_that_stop(self):
+        from race_engineer.plans import build_plans
+        _xo, out = self.assess()
+        race = dict(current_lap=10, lap_frac=0.5, laps_to_finish=20.0, fuel_l=20.0, fuel_per_lap=3.0,
+                    capacity_l=100.0, change={"to": out["to"], "name": "Medium",
+                                        "gain_s_per_lap": out["gain_s_per_lap"] or 0.0,
+                                        "horizon_laps": out["horizon_laps"], "box": False})
+        plans = build_plans(**race)
+        first = plans[0]["stops"][0]
+        self.assertEqual((first["compound"], first["compound_change"]), ("dry", True))
+
+
 if __name__ == "__main__":
     unittest.main()

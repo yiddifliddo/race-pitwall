@@ -1387,6 +1387,18 @@ the evidence is thin:
 
 The spread of your own laps gives `se` (1% of a lap with one lap).
 
+**Rivals already on slicks, a stop coming.** On wets or inters, with no rain,
+the track drying and no wetter than 30%, at least 2 class rivals already on
+slicks, and the planned stop no more than 2 laps away: their laps cannot count
+and hold before that stop (the out-lap and the warm-up sector are left out).
+Rather than the stop going by on the old tyres and "Box for slicks" costing a
+stop of its own a few laps later, the status is `next_stop` and the planned
+stop fits slicks (`evidence` `"switched"`, thin, no gain): "Cars #43, #42 on
+slicks already, track 18 % wet and drying. No lap times yet. Thin evidence."
+Once their lap times are enough they decide as usual: slicks slower lets the
+call go; slicks quicker keeps it. Only towards slicks: in the rain, your own
+laps already count from 30% wet.
+
 ### The decision
 
 ```text
@@ -1402,7 +1414,7 @@ worth   = benefit − extra − margin
 |---|---|---|
 | `none` | nothing changing, nobody on other tyres | nothing |
 | `watch` | the weather is changing or a car is on other tyres, but no call | "Watching: #7 on wets, 2 sectors so far" |
-| `next_stop` | a stop is planned and gain − 2 se > 0.5% of a lap, held | "Wets at the next stop": every plan fits wets there |
+| `next_stop` | a stop is planned and gain − 2 se > 0.5% of a lap, held (or rivals already on slicks with the stop first: see above) | "Wets at the next stop": every plan fits wets there |
 | `box` | worth > 0, held | "BOX FOR WETS": the Box for wets plan |
 | `no_sets` | the car has none of that kind, or none left | "No wets for this car." / "No new wets left." |
 

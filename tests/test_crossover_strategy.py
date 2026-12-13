@@ -473,6 +473,29 @@ class LockedPlanRaceTests(unittest.TestCase):
         self.assertEqual(self.cats[:2], ["dry", "wet"])
 
 
+class RivalsOnSlicksRaceTests(unittest.TestCase):
+    """The planned stop comes while the track dries, class rivals already on slicks and none of
+    their laps clean yet: slicks are fitted there. Before, the stop kept the wets and "Box for
+    slicks." came two laps later, a stop of its own (seed 4: three stops, now two)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = RaceTests.race(60, 4, "rain-at:10,dry-at:30", follow_calls=True, exact_pits=True)
+
+    def test_slicks_at_the_planned_stop_and_no_extra_stop(self):
+        r = self.r
+        words = [w for _t, w, _u in r["said"]]
+        self.assertEqual(r["cats"], ["dry", "wet", "dry"])
+        self.assertEqual(r["sim"].player.pit_stops, 2)
+        self.assertFalse([w for w in words if w.startswith("Box for slicks.")], words)
+        box = next(w for w in words if w.startswith("Box this lap.") and "New slicks." in w)
+        xo = r["xo_at_call"][box]
+        self.assertEqual((xo["status"], xo["to"], xo["evidence"], xo["thin"]), ("next_stop", "dry", "switched", True))
+        self.assertGreaterEqual(len(xo["cars"]), 2)
+        self.assertRegex(xo["text"], r"^Cars #\d+, #\d+.* on slicks already, track \d+ % wet and drying\. "
+                                     r"No lap times yet\. Thin evidence\.$")
+
+
 class PageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -120,7 +120,7 @@ As of 13 December 2026 (version 0.5.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 801 automated tests pass (13 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 807 automated tests pass (13 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -532,6 +532,8 @@ extra stop costs over the laps to the planned stop, with a margin, and only once
 the evidence has held. It works the other way on a drying track ("Box for
 slicks"). With nobody in your class on the other tyres yet, it uses your own lap
 times against earlier sessions or your dry pace, and says the evidence is thin.
+On a drying track with rivals already on slicks, a planned stop that comes
+before their lap times fits slicks, rather than a stop of its own later.
 The change becomes part of the plans (the stop fits new tyres of that kind), the
 pit screen shows "BOX FOR WETS" with the evidence, and the voice says it as an
 urgent pit call. Tyre wear is kept per condition, and earlier sessions are

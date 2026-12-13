@@ -65,7 +65,8 @@ drying or steady), the kind of tyre each car in the class is on (slicks, inters 
 it or the software worked it out), a `crossover` block and a short `history` of earlier sessions at this track. The
 weather is current only: there is no forecast, so do not predict rain or a drying track. The crossover's gain per lap
 comes from the lap and sector times of class cars on each kind of tyre, compared like for like; `thin` evidence means
-only the driver's own laps or earlier sessions, so give it less weight. Its `worth_s` is `benefit_s` (the gain over
+only the driver's own laps, earlier sessions, or class rivals already on that kind with no lap times yet (evidence
+`switched`), so give it less weight. Its `worth_s` is `benefit_s` (the gain over
 the laps to the planned stop) less `extra_stop_s` (what stopping now costs over that stop) less `margin_s`, and `why`
 says the same in words. A change of tyre kind is already part of the
 plans (a stop with compound_change, and compound_cost_s for the laps run on the wrong tyres): do not add, remove or

@@ -918,8 +918,8 @@ pits. **Simulated only.**
 | `fitted` | string | | The player's kind of tyre now |
 | `to`, `to_word` | string or null | | The kind compared with, and its word ("wets", "slicks", "inters") |
 | `gain_s_per_lap`, `gain_se_s` | number or null | s | What the other kind gains a lap (negative: loses), and its standard error |
-| `evidence` | string or null | | `"rivals"` (class cars' sector or lap times), `"history"` (your laps against earlier sessions) or `"assumed"` (your laps against your dry pace) |
-| `thin` | bool | | Thin evidence: your own laps only, or rivals whose tyres were worked out |
+| `evidence` | string or null | | `"rivals"` (class cars' sector or lap times), `"history"` (your laps against earlier sessions), `"assumed"` (your laps against your dry pace) or `"switched"` (at least two class rivals already on slicks, the track drying and the planned stop too close for their lap times: `next_stop` with no gain) |
+| `thin` | bool | | Thin evidence: your own laps only, rivals whose tyres were worked out, or `"switched"` |
 | `cars`, `laps`, `sectors` | list, number, int | | The car numbers on the other kind, the laps of running and the sectors the gain rests on |
 | `horizon_laps` | number or null | laps | The laps the gain counts over (the laps to the finish, at most 5 against the trend) |
 | `benefit_s`, `extra_stop_s`, `margin_s`, `worth_s` | number or null | s | The sum: `worth_s = benefit_s − extra_stop_s − margin_s` |

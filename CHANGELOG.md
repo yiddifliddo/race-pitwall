@@ -44,7 +44,13 @@ While the version starts with 0, anything can still change between versions.
   tyres it falls back to your own laps against earlier sessions or your dry
   pace, and says the evidence is thin: then one slow lap is enough while it
   rains on a half-wet track or when rivals have already switched, and the
-  change is fitted at a stop that comes before the evidence could settle.
+  change is fitted at a stop that comes before the evidence could settle. On a
+  drying track (no rain, 30% wet or less) with two or more class rivals already
+  on slicks, a planned stop that comes before their lap times could count fits
+  slicks too ("Cars #43, #42 on slicks already, track 18 % wet and drying. No
+  lap times yet. Thin evidence."), so the stop does not go by on wets with
+  "Box for slicks." a stop of its own a few laps later. Their lap times
+  overrule it once they come.
 - **Tyre-kind changes in the plans.** The stop that changes kind fits new
   tyres of that kind (with the tyre change time, even with iRacing's
   pits-only tread), later wear uses the new kind's rate in the current
