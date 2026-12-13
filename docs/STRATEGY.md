@@ -48,8 +48,10 @@ it the Strategy panel is labelled "Calculated" and the app picks the plan itself
 - Running from source, the link is only tried if the `anthropic` package is
   installed and API credentials are found. The credentials come from a Claude
   Console account, which is billed separately (see the
-  [README](../README.md#optional-the-claude-link)). `--no-claude` switches the
-  link off.
+  [README](../README.md#optional-the-claude-link)). `python tools/setup_claude.py`
+  or the main page's Add key box sets it up. `--no-claude` switches the link off.
+- When Claude declines a request (a refusal, even after the server-side
+  fallback), or a call fails, the calculated pick is shown, as without the link.
 - The link has never been run against the real API (see the
   [README's status table](../README.md#status)).
 

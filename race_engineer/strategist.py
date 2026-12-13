@@ -6,15 +6,40 @@ time cost. With credentials, Claude reads the live race summary and returns
 a recommended plan, a verdict on each plan and what would change the call.
 
 Calls run on a background thread so the dashboard never waits on the network.
+
+Credentials, in this order: ANTHROPIC_API_KEY in this app's own environment (the
+package reads it itself); else the key saved for the Windows user (claude_key.py,
+read from the registry, so a key saved after this app started still counts); else
+whatever the package finds by itself, such as an `ant auth login` browser sign-in.
+A key added on the main page is checked, saved and used at once (save_key).
 """
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import sys
 import threading
 import time
 
+from . import claude_key
+from .claude_key import ENV_NAME
+
 MODEL = "claude-opus-5-5"
+# Thinking is always on with this model and cannot be switched off or given a budget; effort is
+# the control, and its default there is medium, so it is always sent. Low suits a short
+# pick-a-plan answer. max_tokens leaves room for the thinking as well as the answer.
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+MAX_TOKENS = 4000
+# Server-side refusal fallback: a request a safety classifier declines is run again on the
+# model Anthropic recommends for it, inside the same call.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+# Where the credentials came from, as GET /api/claude and the main page say it. Never the key.
+CRED_ENV = "key in this app's environment"
+CRED_SAVED = "saved key"
+CRED_SIGNIN = "Claude sign-in"
+FROZEN = getattr(sys, "frozen", False)
 
 # The game is not named: the same prompt serves Le Mans Ultimate, iRacing and the demo race.
 SYSTEM = """You are the race engineer for one car in a race in a racing sim. The race may have several classes.
@@ -127,35 +152,228 @@ def fallback_call(plans: list[dict], note: str) -> dict:
     }
 
 
+def load_sdk():
+    """Anthropic's `anthropic` package, or None when it is not installed (or left out of the build)."""
+    try:
+        import anthropic
+    except ImportError:
+        return None
+    return anthropic
+
+
+def resolve_credentials(environ, store) -> tuple[str | None, str | None]:
+    """Where the credentials come from, and the key to hand the package (None: it finds its own).
+
+    A key in this app's environment wins and the package reads it itself; it counts as the
+    saved key when it is the same one (the usual case: the app inherited the saved key at
+    start-up). Else the saved key, read from the registry. Else (None, None): the package
+    looks for anything else, such as an `ant auth login` sign-in, at the first call."""
+    env = (environ.get(ENV_NAME) or "").strip()
+    try:
+        saved = store.read() if store is not None else None
+    except OSError:
+        saved = None
+    if env:
+        return (CRED_SAVED if saved == env else CRED_ENV), None
+    if saved:
+        return CRED_SAVED, saved
+    return None, None
+
+
+def request_params(payload: str, effort: str) -> dict:
+    """The Messages request for one call (client.beta.messages.create). For claude-opus-5-5:
+    no `thinking` (always on; disabling it or giving a budget is refused), no temperature or
+    top_p/top_k, no tool_choice, no prefilled answer; effort is set explicitly, the answer's
+    shape comes from structured outputs, and refusals fall back server-side."""
+    return {
+        "model": MODEL,
+        "max_tokens": MAX_TOKENS,
+        "betas": [FALLBACK_BETA],
+        "fallbacks": "default",
+        "system": SYSTEM,
+        "output_config": {"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+        "messages": [{"role": "user", "content": payload}],
+    }
+
+
 class Strategist:
-    def __init__(self, enabled: bool = True, min_interval_s: float = 20.0, effort: str = "low"):
+    """The Claude link. `state` is one of off, not_included, not_installed, no_key, ready, failed;
+    `credential` says where the key came from; `last_error` why the last call failed."""
+
+    def __init__(self, enabled: bool = True, min_interval_s: float = 20.0, effort: str = "low", *,
+                 store=None, environ=None):
+        if effort not in EFFORTS:
+            raise ValueError(f"effort must be one of {', '.join(EFFORTS)}")
+        self.enabled = enabled
         self.min_interval_s = min_interval_s
         self.effort = effort
-        self.status = "off"
+        self.environ = os.environ if environ is None else environ
+        self._store = store                      # the saved key's store; made when first needed
+        self.state = "off"
+        self.credential: str | None = None
+        self.last_error: str | None = None
         self._client = None
+        self._anthropic = None
+        self._key: str | None = None             # the key handed to the package, to keep it out of messages
+        self._gen = 0                            # bumped on every new client: a late answer for an old one is dropped
         self._lock = threading.Lock()
+        self._key_lock = threading.Lock()        # one save or remove at a time
         self._busy = False
         self._last_call = 0.0
         self._last_trigger = None
         self._result: dict | None = None
         self._result_plans_sig = None
-        if not enabled:
-            self.status = "Claude link switched off"
-            return
+        self._installed: bool | None = None
+        if enabled:
+            self._connect()
+
+    # --- credentials -------------------------------------------------------------------------
+
+    @property
+    def store(self):
+        if self._store is None:
+            self._store = claude_key.default_store()
+        return self._store
+
+    def _connect(self, key: str | None = None) -> None:
+        """A new client: with `key` (just saved), else from resolve_credentials()."""
+        sdk = load_sdk()
+        with self._lock:
+            self._gen += 1
+            self._client, self._key, self.credential, self.last_error = None, None, None, None
+            self._result = self._result_plans_sig = self._last_trigger = None
+            self._last_call = 0.0                # ask again soon with the new credentials
+            self._anthropic, self._installed = sdk, sdk is not None
+            if sdk is None:
+                self.state = "not_included" if FROZEN else "not_installed"
+                return
+        credential, api_key = (CRED_SAVED, key) if key else resolve_credentials(self.environ, self.store)
         try:
-            import anthropic
-            self._anthropic = anthropic
-            self._client = anthropic.Anthropic(timeout=45.0, max_retries=1)
-            self.status = "ready"
-        except ImportError:
-            self.status = ("Claude link not included in this build (calculated plans only)"
-                           if getattr(sys, "frozen", False) else "Claude link not installed (pip install anthropic)")
-        except Exception as exc:  # no credentials found by the SDK
-            self.status = f"Claude link not signed in ({type(exc).__name__})"
+            client = (sdk.Anthropic(api_key=api_key, timeout=45.0, max_retries=1) if api_key
+                      else sdk.Anthropic(timeout=45.0, max_retries=1))
+        except Exception as exc:                 # no credentials the package can find, or a broken install
+            with self._lock:
+                self.state = "no_key" if credential is None else "failed"
+                if credential is not None:
+                    self.last_error = f"Claude's package would not start ({type(exc).__name__})"
+            return
+        with self._lock:
+            self._client, self._key = client, api_key
+            if credential is None and getattr(client, "auth_token", None):
+                credential = CRED_SIGNIN         # ANTHROPIC_AUTH_TOKEN, a sign-in token
+            self.credential = credential
+            # With nothing found yet the package may still find an `ant auth login` sign-in at the
+            # first call: the client is kept, and a call that works makes it "Claude sign-in".
+            self.state = "ready" if credential else "no_key"
+
+    def apply_key(self, key: str) -> None:
+        """Use a key from now on (it has been checked and saved): a new client, and any "no key"
+        or "stop trying" state from before is cleared."""
+        self._connect(key)
+
+    def forget_key(self, removed: str | None) -> None:
+        """The saved key was removed: stop using it. If this app inherited the same key in its
+        environment at start-up, that copy goes too, so it is not used until the next start."""
+        if removed and (self.environ.get(ENV_NAME) or "").strip() == removed:
+            self.environ.pop(ENV_NAME, None)
+        self._connect()
+
+    def save_key(self, key) -> tuple[int, str]:
+        """Check `key` with Anthropic, save it for the Windows user and use it now:
+        (HTTP status, message). Nothing is saved unless Anthropic accepted it."""
+        if not claude_key.valid_format(key):
+            return 400, claude_key.BAD_FORMAT
+        if not self.enabled:
+            return 409, "The Claude link is switched off (--no-claude)"
+        with self._key_lock:
+            sdk = load_sdk()
+            if sdk is None:
+                return 409, ("The Claude link is not included in this build" if FROZEN else claude_key.NOT_INSTALLED)
+            outcome, message = claude_key.check_key(key, sdk, MODEL)
+            if outcome != "ok":
+                return {"rejected": 400, "unreachable": 503, "not_installed": 409}.get(outcome, 502), message
+            try:
+                self.store.save(key)
+            except claude_key.NotSupported as exc:
+                return 501, str(exc)
+            except (OSError, ValueError):
+                return 500, "Could not save the key (Windows refused) - try again"
+            self.apply_key(key)
+        return 200, "Key checked and saved. The Claude link is ready."
+
+    def remove_key(self) -> tuple[int, str]:
+        """Delete the saved key and stop using it: (HTTP status, message)."""
+        with self._key_lock:
+            try:
+                saved = self.store.read()
+                removed = self.store.remove()
+            except claude_key.NotSupported as exc:
+                return 501, str(exc)
+            except OSError:
+                return 500, "Could not remove the saved key (Windows refused) - try again"
+            if self.enabled:
+                self.forget_key(saved)
+        return 200, "Saved key removed" if removed else "There was no saved key"
+
+    # --- what it says ------------------------------------------------------------------------
 
     @property
     def available(self) -> bool:
         return self._client is not None
+
+    @property
+    def installed(self) -> bool:
+        if self._installed is None:              # switched off: never imported, only looked for
+            try:
+                self._installed = importlib.util.find_spec("anthropic") is not None
+            except ValueError:                   # already imported, without a spec
+                self._installed = sys.modules.get("anthropic") is not None
+        return self._installed
+
+    @property
+    def status(self) -> str:
+        """One line for the console, /api/health, `claude_status` and the strategy panel's note."""
+        return {
+            "off": "Claude link switched off",
+            "not_included": "Claude link not included in this build (calculated plans only)",
+            "not_installed": f"Claude link not installed ({claude_key.INSTALL_HINT})",
+            "no_key": "Claude link has no key yet",
+            "ready": "ready",
+        }.get(self.state) or (self.last_error or "Claude link not working")
+
+    def text(self) -> str:
+        """The plain words the main page's Claude link panel shows."""
+        if self.state == "ready":
+            return f"Ready ({self.credential})" if self.credential else "Ready"
+        if self.state == "failed":
+            return f"Last call failed: {self.last_error}"
+        return {
+            "off": "Off (--no-claude)",
+            "not_included": "Not included in this build (calculated plans only)",
+            "not_installed": f"Claude's package not installed: {claude_key.INSTALL_HINT}",
+            "no_key": "No key yet",
+        }[self.state]
+
+    def startup_text(self) -> str:
+        """The start-up message's "Claude link:" line."""
+        if self.state in ("off", "not_included"):
+            return self.status
+        if self.state == "not_installed":
+            return f"package not installed - {claude_key.INSTALL_HINT}"
+        if self.state == "no_key":
+            return f"no key - add one on the main page or {claude_key.INSTALL_HINT}"
+        if self.state == "ready":
+            return f"ready ({self.credential})"
+        return f"not working: {self.last_error}"
+
+    def info(self) -> dict:
+        """GET /api/claude and the state's "claude" (the server adds can_set_key). Never the key."""
+        sdk = self._anthropic
+        return {"installed": self.installed, "sdk_version": getattr(sdk, "__version__", None) if sdk else None,
+                "credential": self.credential, "status": self.state, "model": MODEL,
+                "last_error": self.last_error, "text": self.text()}
+
+    # --- the calls ---------------------------------------------------------------------------
 
     def current(self, plans: list[dict]) -> dict:
         """Latest call. Falls back to the calculated ranking if Claude's answer is stale."""
@@ -164,7 +382,8 @@ class Strategist:
             res = self._result
             if res and self._result_plans_sig == sig:
                 return dict(res, age_s=round(time.monotonic() - res["_at"], 0), thinking=self._busy)
-        out = fallback_call(plans, self.status if not self.available else "Waiting for Claude")
+        waiting = self.available and self.state in ("ready", "no_key")
+        out = fallback_call(plans, "Waiting for Claude" if waiting else self.status)
         out["thinking"] = self._busy
         return out
 
@@ -180,26 +399,40 @@ class Strategist:
         self._busy = True
         self._last_call = now
         self._last_trigger = trigger
-        threading.Thread(target=self._ask, args=(summary, plans, sig, trigger), daemon=True).start()
+        args = (summary, plans, sig, trigger, self._gen, self._client, self._anthropic)
+        threading.Thread(target=self._ask, args=args, daemon=True).start()
 
-    def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None) -> None:
-        anthropic = self._anthropic
+    def _fail(self, gen: int, message: str | None, stop: bool = False) -> None:
+        """A call that failed. stop: the credentials are no good, so no more calls until a new
+        key is added (or the app restarts); with no credentials at all it is "no key yet"."""
+        with self._lock:
+            if gen != self._gen:                 # a new key arrived meanwhile: this is old news
+                return
+            if stop:
+                self._client = None
+            if message is None:
+                self.state, self.credential, self.last_error = "no_key", None, None
+            else:
+                self.state, self.last_error = "failed", claude_key.scrub(message, self._key)[:120]
+
+    def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic) -> None:
         try:
             payload = json.dumps({"trigger": trigger, "race": summary, "plans": plans}, sort_keys=True)
-            # Server-side refusal fallback is on ("default" routing); a refusal that still
-            # comes back is handled below by showing the calculated ranking instead.
-            response = self._client.beta.messages.create(
-                model=MODEL,
-                max_tokens=2000,
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                system=SYSTEM,
-                output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SCHEMA}},
-                messages=[{"role": "user", "content": payload}],
-            )
-            if response.stop_reason in ("refusal", "max_tokens"):
-                raise ValueError(f"no usable answer (stop_reason={response.stop_reason})")
-            text = next(b.text for b in response.content if b.type == "text")
+            response = client.beta.messages.create(**request_params(payload, self.effort))
+            if response.stop_reason == "refusal":
+                # Declined even after the server-side fallback: show the calculated plan instead,
+                # and do not ask about the same plans again until something changes.
+                with self._lock:
+                    if gen == self._gen:
+                        self._result, self._result_plans_sig = None, sig
+                self._fail(gen, "Claude declined to answer; showing the calculated plan")
+                return
+            if response.stop_reason == "max_tokens":
+                raise ValueError("the answer was cut off")
+            # Read by block type: thinking (and fallback) blocks can come first.
+            text = next((b.text for b in response.content if getattr(b, "type", None) == "text"), None)
+            if text is None:
+                raise ValueError("no text in the answer")
             data = json.loads(text)
             ids = {p["id"] for p in plans}
             if data["recommended"] not in ids:
@@ -207,29 +440,30 @@ class Strategist:
             data["plans"] = [p for p in data["plans"] if p["id"] in ids]
             data.update(source="claude", note="", _at=time.monotonic())
             with self._lock:
+                if gen != self._gen:
+                    return
                 self._result, self._result_plans_sig = data, sig
-            self.status = "ready"
+                self.state, self.last_error = "ready", None
+                if self.credential is None:      # the package found a sign-in by itself
+                    self.credential = CRED_SIGNIN
         except anthropic.AuthenticationError:
-            self.status = "Claude link not signed in"
-            self._client = None
+            self._fail(gen, "Anthropic did not accept the key", stop=True)
         except anthropic.RateLimitError:
-            self.status = "Claude rate limited, retrying later"
+            self._fail(gen, "Claude rate limited, retrying later")
         except anthropic.APIStatusError as exc:
-            self.status = f"Claude error {exc.status_code}"
+            self._fail(gen, f"Claude error {exc.status_code}")
         except anthropic.APIConnectionError:
-            self.status = "Claude unreachable (no internet?)"
+            self._fail(gen, "Claude unreachable (no internet?)")
         except anthropic.AnthropicError:
-            # Raised before any request is sent when the SDK finds no credentials.
-            self.status = "Claude link not signed in"
-            self._client = None
+            # Raised before any request is sent when the package finds no credentials.
+            self._fail(gen, None, stop=True)
         except TypeError as exc:
             if "authentication" not in str(exc).lower():
                 raise
-            # The SDK found no API key or sign-in: stop trying until the app is restarted.
-            self.status = "Claude link not signed in"
-            self._client = None
+            # The package found no API key or sign-in: stop trying until a key is added.
+            self._fail(gen, None, stop=True)
         except Exception as exc:
-            self.status = f"Claude answer unusable ({type(exc).__name__}: {exc})"[:120]
+            self._fail(gen, f"Claude answer unusable ({type(exc).__name__}: {exc})")   # scrubbed, then cut short
         finally:
             self._busy = False
 

@@ -103,6 +103,8 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
 #guide.box button.b{background:#2b1d00;color:#fff;border-color:#2b1d00}
 .vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
 .vrow select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;margin-left:4px}
+.vrow input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;flex:1;min-width:140px}
+.vrow a{color:var(--text2)}
 .plan{cursor:pointer}
 .plan.locked{box-shadow:0 0 0 2px var(--text)}
 @media (max-width:1000px){
@@ -171,6 +173,21 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
         <button class="b" id="v-test">Test voice</button>
       </div>
       <div class="small" id="v-note"></div>
+    </section>
+    <section class="panel fit" id="claude-panel" style="flex:none;display:none">
+      <h2>Claude link <span class="chip" id="c-chip">–</span></h2>
+      <div class="small" id="c-text"></div>
+      <div class="vrow" id="c-actions" style="display:none;margin-top:4px">
+        <button class="b" id="c-add">Add key</button>
+        <button class="b" id="c-remove" style="display:none">Remove saved key</button>
+        <a class="small" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key (Claude Console)</a>
+      </div>
+      <form class="vrow" id="c-form" style="display:none;margin-top:4px" autocomplete="off">
+        <input type="password" id="c-key" autocomplete="off" spellcheck="false" maxlength="300" aria-label="Claude API key" placeholder="Paste your API key">
+        <button class="b" type="submit">Save</button>
+        <button class="b" type="button" id="c-cancel">Cancel</button>
+      </form>
+      <div class="small" id="c-msg"></div>
     </section>
     <section class="panel fit" id="team-panel" style="flex:none;display:none">
       <h2>Drivers <span class="small" id="d-now"></span></h2>
@@ -619,6 +636,51 @@ $('v-voice').addEventListener('change', ev => {
 $('v-speed').addEventListener('change', ev => postVoice({ speed: Number(ev.target.value) }));
 $('v-test').addEventListener('click', () => postVoice({ test: true }));
 
+// The optional Claude link: its status in plain words, and on the PC running the app (only there)
+// a box to add the API key. The server checks the key with Anthropic before it saves it, and never
+// sends it back. Every piece of server text goes in with textContent.
+let claudeCanSet = false, claudeSending = false;
+const CLAUDE_CHIP = { ready: ['good', 'On'], failed: ['warn', 'Problem'], no_key: ['', 'No key'],
+                      not_installed: ['', 'Not set up'], not_included: ['', 'Not in build'], off: ['', 'Off'] };
+function drawClaude(c) {
+  $('claude-panel').style.display = c ? '' : 'none';
+  if (!c) return;
+  const [cls, label] = CLAUDE_CHIP[c.status] || ['', '–'];
+  $('c-chip').className = 'chip' + (cls ? ' ' + cls : '');
+  $('c-chip').textContent = label;
+  let words = c.text || '';
+  if (!claudeCanSet && (c.status === 'no_key' || c.status === 'failed')) words += '. Add the key on the PC running the app.';
+  $('c-text').textContent = words;
+  const canAdd = claudeCanSet && ['no_key', 'ready', 'failed'].includes(c.status);
+  $('c-actions').style.display = canAdd && $('c-form').style.display === 'none' ? '' : 'none';
+  $('c-add').textContent = c.credential ? 'Change key' : 'Add key';
+  $('c-remove').style.display = claudeCanSet && c.credential === 'saved key' ? '' : 'none';
+}
+function postClaude(body) {
+  claudeSending = true;
+  $('c-msg').textContent = body.key ? 'Checking the key with Anthropic…' : 'Removing the saved key…';
+  fetch('/api/claude', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(j => { $('c-msg').textContent = j.message || ''; if (j.ok) hideClaudeForm(); drawClaude(j); })
+    .catch(() => { $('c-msg').textContent = 'No answer from the app.'; })
+    .finally(() => { claudeSending = false; });
+}
+function hideClaudeForm() { $('c-key').value = ''; $('c-form').style.display = 'none'; }
+$('c-add').addEventListener('click', () => {
+  $('c-form').style.display = ''; $('c-actions').style.display = 'none'; $('c-msg').textContent = ''; $('c-key').focus();
+});
+$('c-cancel').addEventListener('click', () => { hideClaudeForm(); $('c-msg').textContent = ''; });
+$('c-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const key = $('c-key').value.trim();
+  $('c-key').value = '';                        // out of the page at once, whatever the answer
+  if (!key || claudeSending) return;
+  postClaude({ key });
+});
+$('c-remove').addEventListener('click', () => {
+  if (!claudeSending && confirm('Remove the saved Claude key from this PC?')) postClaude({ remove: true });
+});
+fetch('/api/claude').then(r => r.json()).then(c => { claudeCanSet = !!c.can_set_key; drawClaude(c); }).catch(() => {});
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
@@ -627,6 +689,7 @@ async function tick() {
     const s = await (await fetch('/api/state')).json();
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     drawVoice(s.voice);
+    drawClaude(s.claude);
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
     stopped = s.error ? 'Data stopped: ' + s.error : '';

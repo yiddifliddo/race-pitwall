@@ -19,6 +19,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [Spoken pit calls](#spoken-pit-calls)
 - [Choosing the engineer's voice](#choosing-the-engineers-voice)
 - [How the plans work](#how-the-plans-work)
+- [Adding your Claude key](#adding-your-claude-key)
 - [Options](#options)
 - [iRacing notes](#iracing-notes)
 - [Troubleshooting](#troubleshooting)
@@ -230,7 +231,8 @@ Voice: Piper p254 (Surrey male), speed 0.85
 
 Your PC's address will be different from 192.168.1.50. Until a game is running it also prints what it is waiting for, for example
 "Waiting for Le Mans Ultimate or iRacing. Start one, then join a session." The
-"Claude link" line is normal (from source it may say "not installed" instead).
+"Claude link" line is normal (from source it may say "package not installed" or
+"no key" instead; see [Adding your Claude key](#adding-your-claude-key)).
 The "Voice" line says "Windows voice" instead when the Piper voice is not
 there, with the reason.
 
@@ -366,6 +368,25 @@ waiting for a game, so you can pick and test the voice before you drive:
   now: the voice helper is loading."
 
 See [Choosing the engineer's voice](#choosing-the-engineers-voice).
+
+### Claude link (middle)
+
+Under Voice. A small panel for the optional Claude link (from source only; the
+download does not include it). It says how the link stands, in plain words:
+
+- "Off (--no-claude)": switched off when the app was started.
+- "Not included in this build (calculated plans only)": the download.
+- "Claude's package not installed: run python tools/setup_claude.py".
+- "No key yet".
+- "Ready (saved key)", or "Ready (key in this app's environment)" or "Ready
+  (Claude sign-in)".
+- "Last call failed: ..." with the reason, for example "Claude unreachable (no
+  internet?)". The strategy panel shows the calculated plans meanwhile.
+
+On the PC running the app it also has **Add key** (or **Change key**),
+**Remove saved key** and a link to get a key. See
+[Adding your Claude key](#adding-your-claude-key). On another PC or tablet it
+shows the status only.
 
 ### Drivers (middle, team races only)
 
@@ -909,6 +930,54 @@ says "Set DRIVER to Test Driver 2 in the pit menu."
 
 With one driver none of this shows, and nothing else changes.
 
+## Adding your Claude key
+
+The Claude link is optional and only works when you run the app from source
+(the download does not include it). With it, Claude picks one of the calculated
+plans and writes a short reason for each. Without it you get the same plans,
+picked by the app's own arithmetic.
+
+**1. Get a key.** Make one in the Claude Console at
+[platform.claude.com/settings/keys](https://platform.claude.com/settings/keys).
+The Console is separate from claude.ai and has its own billing: add some credit
+first. Each call costs a little; the app asks at most once every 20 seconds,
+and only when the plans or the race change.
+
+**2. Add it.** Either way works:
+
+- **The set-up script.** In PowerShell, in the project folder:
+
+  ```powershell
+  python tools/setup_claude.py
+  ```
+
+  It installs Anthropic's package if it is missing, then asks for the key. What
+  you paste does not show. It checks the key with Anthropic (free, no tokens)
+  and saves it. Then start the app: it should say
+  `Claude link: ready (saved key)`.
+- **The main screen.** If the package is installed (the script does that, or
+  `python -m pip install anthropic`), open the main screen **on the PC running
+  the app** (`http://localhost:8765`). In the Claude link panel, press
+  **Add key**, paste the key and press **Save**. It is checked and used straight
+  away. Another PC or tablet cannot add a key.
+
+A key Anthropic does not accept is not saved ("Anthropic did not accept that
+key"), and nor is one it could not check ("Could not reach Anthropic to check the
+key - try again").
+
+**Instead of a key**, you can sign in through your browser with Anthropic's
+`ant` command-line tool (`ant auth login`). The app tries that sign-in at its
+first call.
+
+**Where the key is kept.** As your Windows user's `ANTHROPIC_API_KEY`
+environment variable, the same as setting it by hand under "Edit environment
+variables for your account". The app never shows it or writes it to a file.
+Never paste a key into a chat, an issue or a file.
+
+**Removing it.** Press **Remove saved key** on the main screen, or run
+`python tools/setup_claude.py --remove`. `python tools/setup_claude.py --check`
+says what is set up without changing anything.
+
 ## Options
 
 Add options after `RaceEngineer.exe`, or after `python run.py` from source. For
@@ -942,7 +1011,7 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--tracks FOLDER` | `tracks` | Where track maps are kept, in the same place. | `--tracks D:\racemaps` |
 | `--speed N` | `20` | Demo race only: how many times real speed. | `--source sim --speed 1` |
 | `--race-minutes N` | `120` | Demo race only: race length in minutes. | `--source sim --race-minutes 360` |
-| `--no-claude` | | Never use the optional Claude link. | `--no-claude` |
+| `--no-claude` | | Never use the optional Claude link. To set it up instead, see [Adding your Claude key](#adding-your-claude-key). | `--no-claude` |
 | `--version` | | Show the version and stop. | `--version` |
 | `-h`, `--help` | | List the options and stop. | `--help` |
 
@@ -1103,7 +1172,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
 - **settings.json** keeps only the voice and speed picked on the main screen.
 - **The optional Claude link** (from source only, not in the download) sends a
   race summary to Anthropic when it is set up. See the
-  [README](../README.md#optional-the-claude-link).
+  [README](../README.md#optional-the-claude-link). Its key is kept in your
+  Windows user's environment, never shown, and can only be added or removed on
+  the PC running the app, from the app's own page.
 
 ## Known limits
 

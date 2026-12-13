@@ -124,7 +124,8 @@ In words:
 | `rejoin.py` | Where the car comes out after a stop | `Field`, `Rival`, `pit_lane_car()` |
 | `undercut.py` | Tyre fade, rivals' next stops, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `due_lap()`, `project_gap()`, `undercut_gain()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
-| `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()` |
+| `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
+| `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
 | `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `sector_words()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
@@ -459,6 +460,43 @@ Chooses which plan to recommend.
   calculated plans and explain why; it never changes the numbers. Its answer is
   shown only while the plans' stop laps are unchanged, else the calculated pick
   is shown.
+- **The request** (`request_params()`) suits `claude-opus-5-5`: no `thinking`
+  field (thinking is always on there; disabling it or giving a budget is
+  refused), no sampling settings, no `tool_choice`, no prefilled answer.
+  `output_config.effort` is always sent (`low`; the model's default is `medium`),
+  the answer's shape comes from structured outputs (`json_schema`), and
+  `max_tokens` (4000) leaves room for the thinking. It goes through
+  `client.beta.messages.create` with server-side refusal fallbacks
+  (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). A
+  `stop_reason` of `"refusal"` that still comes back clears Claude's last answer
+  and shows the calculated pick, with "Claude declined to answer" as the reason.
+- **Credentials**, in this order: `ANTHROPIC_API_KEY` in the app's own
+  environment (the package reads it; it counts as the "saved key" when it is the
+  same one); else the key saved for the Windows user, read from the registry by
+  `claude_key.py` and passed as `api_key`; else the package's own search, which
+  also finds an `ant auth login` sign-in (only known to work once a call has).
+  `credential` says which, never the key. `save_key()` checks a new key
+  (`claude_key.check_key()`), saves it and rebuilds the client at once
+  (`apply_key()`), clearing any "no key" or "stop trying" state; `remove_key()`
+  deletes it and stops using it. Every new client bumps a generation number, so
+  a late answer for an old client is dropped. `state` (`off`, `not_included`,
+  `not_installed`, `no_key`, `ready`, `failed`), `last_error`, `text()` and
+  `startup_text()` give the plain words for the page and the console.
+
+### claude_key.py
+
+Where the Claude key is kept and how a new one is checked. `RegistryStore`
+reads, saves and deletes `ANTHROPIC_API_KEY` under
+`HKEY_CURRENT_USER\Environment` with `winreg`, keeping the kind (`REG_SZ` or
+`REG_EXPAND_SZ`) a value made by hand has, then broadcasts `WM_SETTINGCHANGE`
+"Environment" (`SendMessageTimeoutW`, 0.5 s a window, hung windows skipped,
+failures ignored) so programs started later see it. Its `winreg` and broadcast
+are arguments, so the tests use a fake registry. `UnsupportedStore` (anything
+but Windows) refuses to save. `valid_format()` is the key's shape (one line, 20
+to 300 printable characters, no spaces). `check_key()` asks
+`client.models.retrieve(model)`, which uses no tokens: not accepted (401, 403),
+unreachable, or any other answer all mean "do not save". `scrub()` takes any key
+out of text before it is shown. Nothing here prints or returns the key.
 
 **Nobody needs a Claude API key to use the app.** Every number, plan,
 countdown, pit call and recommendation works without it. The packaged build does
@@ -614,7 +652,12 @@ The same addresses are served at `/api/info` and shown on the main page.
 `App` owns the source, the Engineer, PitCalls, the Strategist and the Speaker,
 and runs the polling loop. `App.set_voice()` checks and applies a
 `POST /api/voice` body (all of it or none of it) and saves the voice chosen in
-`settings.json`. `make_handler()` builds the request handler (the
+`settings.json`. `App.claude_info()` and `App.claude_post()` are
+`GET`/`POST /api/claude`: the post is taken only from a loopback address, as
+JSON, with no `Origin` or the app's own, at most 4 KB, with a key of the right
+shape, and the key never goes into an answer or the console; the strategist does
+the checking and saving. The state carries the same Claude status as `claude`.
+`make_handler()` builds the request handler (the
 endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
 Windows voice, ...") and serves forever. On Windows the port is taken with
@@ -634,7 +677,11 @@ Three static pages, each with its own small script and no build step:
   timing, incidents, the address for other PCs, and the Voice panel (on or
   off, the helper's state, the voice and speed pickers and "Test voice", which
   `POST /api/voice`; the pickers are not redrawn while in use or for about
-  1.5 s after a choice, so an older state cannot flick them back).
+  1.5 s after a choice, so an older state cannot flick them back), and under it
+  the Claude link panel (the status in plain words; on the PC running the app
+  only, "Add key" with a password box that is emptied as the key is sent,
+  "Remove saved key" and a link to get a key; server text goes in with
+  `textContent`).
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
   what to take and "Out P14" for the stop, shrunk to fit the box), a warning
   row (every warning, and the undercut offer or risk), laps left on fuel,
@@ -665,7 +712,9 @@ working data. Other
 threads talk to it through small hand-offs: a plan tap sets a pending choice that
 the next update picks up (`Engineer.select_plan`), the voice switch sets
 `Speaker.on`, a voice choice goes through `Speaker.configure()` (under the
-Speaker's own lock), and the published state is immutable bytes.
+Speaker's own lock), a Claude key goes through `Strategist.save_key()` (one at a
+time; the new client is swapped in under the Strategist's lock), and the
+published state is immutable bytes.
 
 ## Session changes
 
@@ -691,7 +740,7 @@ update.
 
 - `SourceNotReady` from `poll()`, or from `Engineer.update()` when a reading has
   no player car and there is no good state yet: the published state becomes
-  just `{"waiting": "<message>", "server_time": ...}`. The pages keep the last
+  just `{"waiting": "<message>", "server_time": ..., "voice": ..., "claude": ...}`. The pages keep the last
   picture they drew and show the message.
 - Any other exception (`App._show_error`): the error is kept as `App.error`
   (visible at `/api/health`), the **last good state stays published** with an
@@ -705,7 +754,10 @@ update.
   trying.
 - Problems reaching the game's web API are swallowed in its own thread; the app
   carries on with shared memory alone and assumed pit timing.
-- Claude errors set the strategist status text and the calculated pick is shown.
+- Claude errors set the strategist status text (and `claude.last_error`, shown
+  on the main page as "Last call failed: ...") and the calculated pick is shown.
+  A key Anthropic stops accepting, or no credentials at all, stops the calls
+  until a key is added on the main page or the app restarts.
 
 ## Design rules
 
