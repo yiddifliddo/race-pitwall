@@ -659,28 +659,46 @@ class Engineer:
                                for_tyres=lk["for_tyres"], **race)
         if plans and base is None:
             base = strategist_pick(plans)
+        sizing: dict = {}
+
+        def size(to: str, gain: float | None) -> dict:
+            """The change to `to` as the plans will have it (crossover.assess weighs stopping now on
+            it): the lap time expected on the new kind and, in a race the clock ends, how many laps fit
+            after the stop at it; its burn; its sets and wear. Worked out once an update for each."""
+            key = (to, gain)
+            if key not in sizing:
+                lap_s = self.crossover.expected_lap(
+                    snap.elapsed_s, ref_lap=ref_lap, player_cat=cat, to=to, gain=gain,
+                    history_lap=self._history_lap(snap, player, self._band(), to),
+                    history_dry_ref=self._dry_reference(snap, player))
+                fuel_new, energy_new = self._new_kind_burn(snap, player, to)
+                max_laps = snap.extra.get("max_laps")
+                # A race with a lap limit is sized on the clock only when the clock ends it first.
+                timed = not max_laps or bool(self.race_length.clock_binds)
+                sizing[key] = {
+                    "to": to, "name": book.name_for(to), "gain_s_per_lap": gain or 0.0,
+                    "sets_left": self.tyres.sets_left_for(to), "tyre_rate": self._rate_for(to),
+                    "laps_factor": ref_lap / lap_s if lap_s and ref_lap and timed else None,
+                    "laps_max": max(0.0, max_laps - player.laps - player.lap_frac) if max_laps and timed else None,
+                    "fuel_per_lap": fuel_new, "energy_per_lap": energy_new, "expected_lap_s": lap_s}
+            return sizing[key]
+
         xo = self.crossover.assess(
             snap.elapsed_s, ref_lap=ref_lap, player_cat=cat, weather=self.weather, plans=plans, base=base,
             race=race, follow=follow_plan, in_pit=player.in_pit, has=book.has, sets_left=self.tyres.sets_left_for,
             history_laps=lambda kind, band_: self._xo_history_laps(snap, player, kind, band_),
-            history_dry_ref=self._dry_reference(snap, player), others_on=others_on, available=book.available)
+            history_dry_ref=self._dry_reference(snap, player), others_on=others_on, available=book.available,
+            size=size)
         to = xo.get("to")
         if xo["status"] in ("box", "next_stop") and to and to != cat:
             # The laps after the change are on the new kind: its lap time (in a timed race, how many
-            # laps fit after the stop) and its burn, and what is expected is kept for just after the
-            # change, until the new kind has laps of its own (_ref_lap, _burn_on).
-            lap_s = self.crossover.expected_lap(
-                snap.elapsed_s, ref_lap=ref_lap, player_cat=cat, to=to, gain=xo.get("gain_s_per_lap"),
-                history_lap=self._history_lap(snap, player, self._band(), to),
-                history_dry_ref=self._dry_reference(snap, player))
-            fuel_new, energy_new = self._new_kind_burn(snap, player, to)
-            self._expected[to] = (snap.elapsed_s, lap_s, fuel_new, energy_new)
-            timed = not snap.extra.get("max_laps")
-            change = {"to": to, "name": book.name_for(to), "gain_s_per_lap": xo.get("gain_s_per_lap") or 0.0,
-                      "horizon_laps": xo.get("horizon_laps"), "sets_left": self.tyres.sets_left_for(to),
-                      "tyre_rate": self._rate_for(to), "box": xo["status"] == "box",
-                      "laps_factor": ref_lap / lap_s if lap_s and timed else None,
-                      "fuel_per_lap": fuel_new, "energy_per_lap": energy_new}
+            # laps fit after the stop) and its burn, the same sizing the call was weighed on, and what
+            # is expected is kept for just after the change, until the new kind has laps of its own
+            # (_ref_lap, _burn_on).
+            change = dict(size(to, xo.get("gain_s_per_lap")))
+            lap_s = change.pop("expected_lap_s")
+            self._expected[to] = (snap.elapsed_s, lap_s, change["fuel_per_lap"], change["energy_per_lap"])
+            change.update(horizon_laps=xo.get("horizon_laps"), box=xo["status"] == "box")
             race["change"] = change
             race["tyre_sets_left"] = change["sets_left"]          # the plans count sets of the kind they fit
             plans = build_plans(**race)

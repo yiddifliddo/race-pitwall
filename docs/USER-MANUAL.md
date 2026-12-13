@@ -1104,7 +1104,9 @@ round. Worked-out tyres are shown in grey italics in the Timing table.
    times the laps until your planned stop, has to beat what stopping now costs
    over that planned stop, plus a margin of 5 seconds (10 seconds when the
    evidence is thin or comes from one car). The planned stop fits the new tyres
-   anyway, so only the extra stop counts.
+   anyway, so only the extra stop counts. Both stops are sized as the plans
+   size them, for the laps after the change on the new tyres, so the call and
+   the plans you see agree.
 4. **It waits for the evidence to hold**: at least 15 seconds and three new
    sectors on the other tyres (one new lap where the game gives only lap times,
    two of your own laps for thin evidence). A single quick lap never makes a

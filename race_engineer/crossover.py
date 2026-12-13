@@ -452,11 +452,13 @@ class Crossover:
     def assess(self, now: float, *, ref_lap: float | None, player_cat: str, weather=None, plans=None,
                base: dict | None = None, race: dict | None = None, follow=None, in_pit: bool = False, has=None,
                sets_left=None, history_laps=None, history_dry_ref: float | None = None,
-               others_on: dict | None = None, available: list | None = None) -> dict:
+               others_on: dict | None = None, available: list | None = None, size=None) -> dict:
         """The call, every update. `weather`: the WeatherTracker; `plans`: the plans as built without
         any change of tyres, and `base` the one the driver is on (the locked plan, else the one
         recommended; the cheapest when not given); `race`: build_plans' arguments; `follow`:
-        plans.follow_plan; `has(cat)` and
+        plans.follow_plan; `size(to, gain)`: the `change` for build_plans that sizes the laps after a
+        change to `to` as the plans will (their lap time, how many fit, their burn), or None, so that
+        stopping now and stopping later are weighed on the stops the plans will show; `has(cat)` and
         `sets_left(cat)`: whether the car has that kind of tyre and new sets of it left; `history_laps(cat,
         band)`: history.conditions_laps for this track and class; `others_on`: {cat: [numbers]} of the
         class cars (not the player) on each kind of tyre now."""
@@ -622,12 +624,19 @@ class Crossover:
             laps = max(0.0, min(to_stop, horizon))
             # Like with like: stopping now for new tyres against the planned stop with new tyres too
             # (the change fits them there anyway, so the tyre change is no extra cost of stopping
-            # now). With no stop planned, the change is a stop of its own, tyres and all.
-            now_plan = follow(stop_lap=cur_lap, fresh_tyres=True, **race) if follow else None
+            # now). With no stop planned, the change is a stop of its own, tyres and all. Both stops
+            # are sized for the laps after them on the new kind, as the plans size them (`size`):
+            # with no gain in it, as the gain is weighed here (`benefit`), not in the plans' costs.
+            sized = race
+            change = size(to, out["gain_s_per_lap"]) if size else None
+            if change and change.get("sets_left") != 0:   # (no set of it left: _blocked says so)
+                sized = dict(race, change=dict(change, gain_s_per_lap=0.0, box=False),
+                             tyre_sets_left=change.get("sets_left"))
+            now_plan = follow(stop_lap=cur_lap, fresh_tyres=True, **sized) if follow else None
             then_plan = base
             if follow and base_lap is not None:
                 then_plan = now_plan if base_lap <= cur_lap else \
-                    (follow(stop_lap=base_lap, fresh_tyres=True, **race) or base)
+                    (follow(stop_lap=base_lap, fresh_tyres=True, **sized) or base)
             extra = (now_plan["est_time_cost_s"] - then_plan["est_time_cost_s"]) if now_plan and then_plan else None
             more_stops = bool(now_plan and then_plan and
                               len(now_plan["stops"]) > len(then_plan["stops"]))

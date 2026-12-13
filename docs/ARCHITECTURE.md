@@ -341,8 +341,12 @@ Its parts:
   (now, or at the next stop) the plans are built again with the `change`, and
   the stop this lap is named "Box for wets" (`_name_plans`). The `change` carries
   what the laps after it are run on: `laps_factor` (the reference lap over the
-  lap expected on the new kind, `Crossover.expected_lap`; timed races only) and
-  the new kind's fuel and energy per lap (`_new_kind_burn`). What was expected
+  lap expected on the new kind, `Crossover.expected_lap`; only in a race the
+  clock ends, `RaceLength.clock_binds`, with `laps_max` the most laps a lap
+  limit as well leaves) and the new kind's fuel and energy per lap
+  (`_new_kind_burn`). The same `change` (the `size` callback, worked out before
+  the crossover is weighed) sizes the stops `Crossover.assess` weighs, with no
+  gain in it, so the call and the plans agree. What was expected
   is kept (`_expected`) for just after the change. A box call with a
   locked plan that stops later becomes news (`call` None, `locked_stop_lap`)
   and the Box for wets plan is offered as `guide.alt`. `menu_warning` comes

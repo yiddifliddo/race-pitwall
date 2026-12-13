@@ -157,9 +157,12 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     The laps after the change are run on the new kind, so the stop that changes it is sized for
     them (see laps_after_change): `change` may also give "laps_factor", the lap time the race is
     planned on over the lap time expected on the new kind (a timed race: more laps fit when the new
-    kind is quicker; None or 1 or less: the same laps, as in a race of so many laps), and
-    "fuel_per_lap" / "energy_per_lap", the burn on the new kind (None: as now). Up to that stop the
-    car is on the old kind, and nothing before it changes.
+    kind is quicker; None or 1 or less: the same laps, as in a race of so many laps), "laps_max", the
+    most laps from now a lap limit allows when the race has one as well as the clock (None: no cap),
+    and "fuel_per_lap" / "energy_per_lap", the burn on the new kind (None: as now). Up to that stop the
+    car is on the old kind, and nothing before it changes. In a team race the stints after the change
+    are timed at the new kind's lap time (the lap time now over "laps_factor"), so the drivers' times
+    still add up to the time the race has left.
     """
     a = assume or Assumptions()
     ch = change if change and change.get("to") else None
@@ -190,6 +193,10 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         tread, sets = tyre_tread, tyre_sets_left
         rate = tyre_rate                              # wear per lap: the new kind's after a change of kind
         changed = False                               # the change of tyre kind has been made
+        # Team races: the lap time of the stint being walked. After a change of kind in a timed race
+        # the laps are the new kind's (more of them, see laps_after_change), so quicker ones.
+        stint_lap_s = crew.lap_s if team_on else None
+        lap_s_after = stint_lap_s
         low = tyre_tread                              # the least tread any set is run down to
         tyre_risk = False
         remaining = laps_to_finish
@@ -221,12 +228,12 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                     set_ends = max(1, int(math.floor(in_hand - seg + 1e-9)) + 1)
             stint_ends = None                         # crossings until the driver in the car reaches the maximum stint
             if team_on and crew.max_stint_s:
-                cap = (crew.max_stint_s - (crew.block_s if first else costs[-1])) / crew.lap_s
+                cap = (crew.max_stint_s - (crew.block_s if first else costs[-1])) / stint_lap_s
                 if cap < remaining - 1e-9:
                     stint_ends = max(1, int(math.floor(cap - seg + 1e-9)) + 1)
             cap_s = None if not (team_on and even_s) else even_s[0] if first else even_s[1]
             if cap_s:
-                cap = (cap_s - (0.0 if first else costs[-1])) / crew.lap_s
+                cap = (cap_s - (0.0 if first else costs[-1])) / stint_lap_s
                 if cap < remaining - 1e-9:
                     ends = max(1, int(math.floor(cap - seg + 1e-9)) + 1)
                     stint_ends = ends if stint_ends is None else min(stint_ends, ends)
@@ -261,7 +268,12 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             compound_change = (ch is not None and first and not changed
                                and (not tyres_known or sets is None or sets > 0))
             if compound_change:
-                remaining = laps_after_change(remaining, ch.get("laps_factor"))
+                more = laps_after_change(remaining, ch.get("laps_factor"))
+                if ch.get("laps_max") is not None:    # a lap limit as well as the clock: no more than it allows
+                    more = max(remaining, min(more, float(ch["laps_max"]) - (laps_to_finish - remaining)))
+                if team_on and (ch.get("laps_factor") or 0.0) > 1.0:
+                    lap_s_after = crew.lap_s / ch["laps_factor"]
+                remaining = more
                 if ch.get("fuel_per_lap"):
                     fpl = ch["fuel_per_lap"] * k
                 if has_energy and ch.get("energy_per_lap"):
@@ -323,6 +335,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                     sets -= 1
             if compound_change:                       # (new_tyres is True here: see above)
                 changed = True
+                stint_lap_s = lap_s_after             # the stints from here are on the new kind
                 if ch.get("tyre_rate"):               # wear per condition: the new kind's rate from here on
                     rate = ch["tyre_rate"]
             disc = a.yellow_pit_discount if first and yellow and crossings == 1 else 1.0
@@ -361,11 +374,12 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         drivers, drivers_note = None, None
         if team_on:
             lap_s = crew.lap_s
-            # Each stint's time: the laps, and for every stint after the first the stop before it.
+            # Each stint's time: the laps, and for every stint after the first the stop before it. The
+            # stints after a change of kind (the first stop) at the new kind's lap time (stint_lap_s).
             stints = [(runs[0] if stops else remaining) * lap_s]
-            stints += [runs[j] * lap_s + costs[j - 1] for j in range(1, len(stops))]
+            stints += [runs[j] * stint_lap_s + costs[j - 1] for j in range(1, len(stops))]
             if stops:
-                stints.append(remaining * lap_s + costs[-1])
+                stints.append(remaining * stint_lap_s + costs[-1])
             plan_tyres = any(s["new_tyres"] for s in stops)
             # What a swap adds to each stop: all of it if it does not run alongside the fuel and
             # energy, else only what they do not cover.

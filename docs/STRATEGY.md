@@ -609,7 +609,16 @@ call):
     them, so one more lap is planned for once it is more likely than about one
     in four (a lap of fuel too many costs a few seconds at the stop, one too
     few a stop more). Never fewer laps than the forecast. In a race of so many
-    laps the laps stay as they are.
+    laps the laps stay as they are. A race with both a clock and a lap limit
+    (Le Mans Ultimate and iRacing send both) counts as timed while the clock
+    ends it first, and then no more laps are planned than the lap limit
+    leaves.
+  - In a team race, the stints after the change are timed at the new kind's
+    lap time, so the drivers' planned times still add up to the time the race
+    has left (more laps, but quicker ones). The longest-stint limit and the
+    evenly spaced stops use it too. Before, a driver after the change was
+    credited with about a lap more driving for every lap more planned, which
+    could hide a driver short of the minimum.
   - The pace expected on the new kind: for slicks, your dry pace (your dry laps
     on slicks this session, else earlier sessions here): the track is drying
     and slicks close on it within a lap or two. For wets or inters, your recent
@@ -635,6 +644,14 @@ call):
 - **A box call offers a stop now** ("Pit now") even when the fuel would reach
   the finish. The plan that stops this lap is renamed **Box for wets** (or
   slicks, or inters) and marked `crossover_box`.
+- **The crossover weighs the same stops the plans show.** When it weighs
+  stopping now against the planned stop, both are sized for the laps after the
+  change on the new kind, as above (how many fit, its burn, its wear), so the
+  call and the plans agree. Before, it weighed them on the old kind's laps: in
+  the simulator's race starting on a track 50% wet, it said "Box for slicks"
+  on lap 7 although, sized for slicks, stopping then needed a third stop and
+  the plans costed it slower. It now waits until the change is worth it on
+  those stops (lap 9, two stops in all).
 - With no sets of that kind (`change_blocked`), nothing changes.
 
 ### Example
@@ -1461,7 +1478,10 @@ could hold, the change is fitted at that stop on the evidence as it stands. Once
 called, "box" stays while worth ≥ −5 s, and "next stop" while gain − se > 0.
 
 Because the planned stop fits the new tyres anyway, `extra` charges only the
-extra stop, not the tyre change on top. The crossover's output (`crossover` in
+extra stop, not the tyre change on top. Both stops are sized as the plans size
+them, for the laps after the change on the new kind (see
+[A change of tyre kind](#a-change-of-tyre-kind)), so the box call and the plans
+agree. The crossover's output (`crossover` in
 [API.md](API.md#crossover)) gives every term, and `why` puts the sum in words:
 "Worth 38 s over 9 laps against 25 s for stopping now + 7 s margin."
 

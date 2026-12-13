@@ -152,6 +152,28 @@ class ClockAndLapLimitTests(unittest.TestCase):
         self.assertEqual(laps_only.update(time_left_s=None, me=me(20.0, laps=23), max_laps=30), 30)
         self.assertFalse(laps_only.clock_seen)
 
+    def test_whether_the_clock_or_the_lap_limit_ends_the_race(self):
+        # (For the plans: in a race the clock ends, quicker tyres fit more laps; under a lap limit not.)
+        self.assertIsNone(RaceLength().clock_binds)                                     # no forecast yet
+        r = RaceLength()
+        r.update(time_left_s=1000.0, me=me(50.0))                                       # a clock, no limit
+        self.assertTrue(r.clock_binds)
+        r = RaceLength()
+        r.update(time_left_s=1000.0, me=me(50.0), max_laps=100000 - 1)                  # a limit far off (LMU, iRacing)
+        self.assertTrue(r.clock_binds)
+        r = RaceLength()
+        r.update(time_left_s=1000.0, me=me(50.0), max_laps=12)                          # 6 laps to the limit, 10 on the clock
+        self.assertFalse(r.clock_binds)
+        r = RaceLength()
+        r.update(time_left_s=None, me=me(50.0), max_laps=12)                            # laps only
+        self.assertFalse(r.clock_binds)
+        # Once the clock has run out it ends the race at the next crossing, whatever the limit.
+        r = RaceLength()
+        r.update(time_left_s=40.0, me=me(60.0, laps=23), max_laps=30)
+        self.assertTrue(r.clock_binds)
+        r.update(time_left_s=None, me=me(20.0, laps=23), max_laps=30)
+        self.assertTrue(r.clock_binds)
+
 
 if __name__ == "__main__":
     unittest.main()

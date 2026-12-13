@@ -56,11 +56,16 @@ While the version starts with 0, anything can still change between versions.
   pits-only tread), later wear uses the new kind's rate in the current
   conditions, and every lap still run on the wrong tyres counts against the
   plan. The stop is sized for the laps after it on the new kind: in a timed
-  race as many as fit at its pace (on slicks after wets, often one more), at
+  race as many as fit at its pace (on slicks after wets, often one more; a race
+  with a lap limit as well counts as timed while the clock ends it first), at
   its fuel and energy per lap; once it is fitted, the race length is worked out
   from laps on it only (until the first clean lap, the lap time expected on it:
   "expected on these tyres" on the main screen), so no splash is called on the
-  last lap for a lap the stop should have fuelled. A box call adds a "Box for wets" plan that the pick, the pit screen and
+  last lap for a lap the stop should have fuelled. The crossover weighs
+  stopping now on those same stops, so "Box for slicks" is not called for a
+  stop the plans cost slower. In a team race the stints after the change are
+  timed at the new kind's lap time, so the drivers' times add up to the race.
+  A box call adds a "Box for wets" plan that the pick, the pit screen and
   the voice follow; a "Pit now" for the other kind of tyre is never skipped as
   "no hurry". A used-up dry tyre allocation does not block a change to wets or
   inters; in Le Mans Ultimate the game's list of compounds offered as new sets

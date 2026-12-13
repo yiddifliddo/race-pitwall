@@ -3,6 +3,7 @@ the spoken calls, the pages, Claude's summary, and whole simulated races (rain s
 stopping, and a dry race that must come out as it always did)."""
 from __future__ import annotations
 
+import dataclasses
 import re
 import sys
 import unittest
@@ -131,6 +132,48 @@ class PlanChangeTests(unittest.TestCase):
         for factor in (None, 1.0, 0.9):
             self.assertEqual(build_plans(**race, change=dict(slicks, laps_factor=factor)),
                              build_plans(**race, change=slicks))
+
+    def test_a_lap_limit_caps_the_laps_after_a_change(self):
+        # As above (12 laps after the stop on slicks), with a lap limit as well as the clock: no more
+        # laps after the change than the limit leaves, and never fewer than the forecast's 11.
+        race = dict(RACE, laps_to_finish=30.5)
+        slicks = {"to": "dry", "name": "Medium", "gain_s_per_lap": 0.0, "horizon_laps": None, "sets_left": None,
+                  "tyre_rate": None, "box": False, "laps_factor": 1.08}
+        for laps_max, add in ((None, 39.0), (40.0, 39.0), (31.5, 39.0), (30.5, 36.0), (20.0, 36.0)):
+            with self.subTest(laps_max=laps_max):
+                long = by_key(build_plans(**race, change=dict(slicks, laps_max=laps_max)))["long"]
+                self.assertEqual(long["stops"][0]["add_l"], add)
+
+    def test_team_driver_times_after_a_change_add_up_to_the_time_left(self):
+        # 16 laps of 110 s left, the stop for slicks 7 % quicker than now: more laps after it, but
+        # quicker ones, so the drivers are not credited with time the race does not have (before,
+        # the laps after it were timed at the wets' 110 s: driver B 1670 s against 1518 s).
+        from race_engineer.team import Crew
+        lap, left = 110.0, 16 * 110.0
+        race = dict(current_lap=20, lap_frac=0.0, laps_to_finish=16.0, fuel_l=20.0, fuel_per_lap=3.0,
+                    capacity_l=90.0, energy_pct=25.0, energy_per_lap=7.0, tyre_tread=60.0, tyre_rate=1.0)
+        crew = Crew(names=("A", "B"), current=0, driven_s=(1900.0, 0.0), block_s=1900.0, lap_s=lap,
+                    max_stint_s=None, min_drive_s=1500.0)
+        slicks = {"to": "dry", "name": "Medium", "gain_s_per_lap": 5.0, "horizon_laps": None, "sets_left": None,
+                  "tyre_rate": None, "box": True}
+        for factor in (None, 1.07):
+            plans = build_plans(**race, crew=crew, change=dict(slicks, laps_factor=factor))
+            self.assertTrue(plans)
+            for p in plans:
+                with self.subTest(factor=factor, plan=p["key"]):
+                    self.assertTrue(p["drivers"])
+                    stopped = sum(s["est_stop_s"] - (s["swap_extra_s"] or 0.0) for s in p["stops"])
+                    driving = sum(r["planned_s"] - r["driven_s"] for r in p["drivers"]) - stopped
+                    if factor is None:
+                        self.assertAlmostEqual(driving, left, delta=2.0 * len(p["stops"]) + 1.0)
+                    else:
+                        # The clock is taken to run out three-quarters of the way round the last lap,
+                        # and the laps that begin in that time are planned (laps_after_change): from a
+                        # quarter of a lap short, to less than one lap on the new kind more than that.
+                        # (Before: 1870 s, a whole 110 s lap over.)
+                        slack = 2.0 * len(p["stops"]) + 1.0          # the stop times are shown rounded
+                        self.assertGreaterEqual(driving, left - 0.25 * lap - slack)
+                        self.assertLess(driving, left - 0.25 * lap + lap / factor + slack)
 
     def test_laps_after_change(self):
         cases = {(11, 1.08): 12, (8, 1.064): 9, (8, 1.02): 8, (8, 1.033): 9, (8, None): 8, (8, 0.95): 8,
@@ -539,14 +582,20 @@ class SlicksStopFuelRaceTests(unittest.TestCase):
     and "Box this lap. Energy to 19 percent" was called on the last lap."""
 
     @staticmethod
-    def race(seed):
+    def race(seed, max_laps=None):
+        """`max_laps`: the race also reports this lap limit, the clock running too (LMU and iRacing
+        send both)."""
         sim = Simulator(race_minutes=60, seed=seed, weather="rain-at:10,dry-at:30", follow_calls=True)
         eng, calls = Engineer(log_dir=None), PitCalls()
-        out = {"said": [], "stops": [], "after": [], "from": set(), "laps": set()}
+        out = {"said": [], "stops": [], "after": [], "from": set(), "laps": set(), "eng": eng}
         was, stop = False, None
         while not sim.finished:
             sim.step(0.5)
-            st = eng.update(sim.snapshot())
+            snap = sim.snapshot()
+            if max_laps:
+                snap = dataclasses.replace(snap, extra=dict(snap.extra, max_laps=max_laps,
+                                                            clock_left_s=snap.time_left_s))
+            st = eng.update(snap)
             sim.follow(eng.orders)
             sim.advise(st.get("next_stop"), crossover=st.get("crossover"))
             p = st["player"]
@@ -595,6 +644,64 @@ class SlicksStopFuelRaceTests(unittest.TestCase):
                 self.assertEqual(late, [])
                 self.assertEqual(r["sim"].player.pit_stops, 2)
                 self.assertGreater(r["sim"].player.energy, 7.0)      # a lap's worth left when the clock ran out
+
+    def test_a_lap_limit_the_clock_comes_before_changes_nothing(self):
+        # LMU and iRacing send a lap limit with the clock. When the clock ends the race first it is a
+        # timed race all the same: the stop for slicks is sized for the laps that fit on slicks.
+        # (Before, any lap limit made it a race of so many laps: 70 % at seed 4, then a splash.)
+        r, plain = self.race(4, max_laps=500), self.runs[4]
+        self.assertTrue(r["eng"].race_length.clock_binds)
+        self.assertEqual([(s["lap"], s["take"]) for s in r["stops"]], [(s["lap"], s["take"]) for s in plain["stops"]])
+        self.assertEqual(r["said"], plain["said"])
+        self.assertEqual(r["sim"].player.pit_stops, 2)
+
+
+class BoxPlanCostRaceTests(unittest.TestCase):
+    """The crossover weighs stopping now on the stops the plans will show: the laps after the change
+    on the new kind (how many fit, its burn). Before, it weighed them on the old kind's laps, so it
+    could say "Box for slicks" when the plans, sized for slicks, cost that stop slower (a third stop
+    at start-wet:0.5 seed 15, 35 s slower than the cheapest plan), and "Slicks at the next stop."
+    came first on the same lap."""
+
+    @staticmethod
+    def race(seed):
+        sim = Simulator(race_minutes=60, seed=seed, weather="start-wet:0.5", follow_calls=True)
+        eng, calls = Engineer(log_dir=None), PitCalls()
+        out = {"said": [], "box": []}
+        while not sim.finished:
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+            sim.follow(eng.orders)
+            sim.advise(st.get("next_stop"), crossover=st.get("crossover"))
+            for c in calls.update(st):
+                out["said"].append((st["player"]["lap"], str(c)))
+            box = next((p for p in st["plans"] if p.get("crossover_box")), None)
+            if box:
+                others = [p["est_time_cost_s"] for p in st["plans"] if p is not box]
+                out["box"].append((st["player"]["lap"], box["name"], box["est_time_cost_s"], min(others, default=None)))
+        out["sim"] = sim
+        return out
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runs = {seed: cls.race(seed) for seed in (4, 15)}
+
+    def test_the_box_plan_is_never_costed_slower_than_another(self):
+        for seed, r in self.runs.items():
+            with self.subTest(seed=seed):
+                self.assertTrue(r["box"])
+                for lap, name, cost, other in r["box"]:
+                    self.assertEqual(name, "Box for slicks")
+                    if other is not None:
+                        self.assertLessEqual(cost, other, (lap, cost, other))
+
+    def test_the_box_call_is_not_on_the_lap_of_the_next_stop_call(self):
+        for seed, r in self.runs.items():
+            with self.subTest(seed=seed):
+                nxt = [lap for lap, w in r["said"] if w == "Slicks at the next stop."]
+                box = [lap for lap, w in r["said"] if w.startswith("Box for slicks.")]
+                self.assertFalse(set(nxt) & set(box), r["said"])
+                self.assertEqual(r["sim"].player.pit_stops, 2)
 
 
 class PageTests(unittest.TestCase):

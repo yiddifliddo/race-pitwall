@@ -64,6 +64,9 @@ class RaceLength:
         self._flag_out = False                   # the leader has taken the chequered flag
         self._clock_seen = False                 # the clock has been seen with time on it
         self._lower_since: float | None = None   # when a lower count was first on the cards
+        # The clock, not a lap limit, is what ends the race on the latest forecast (True for a race
+        # with a clock and no lap limit; False with no clock, or a lap limit the leader reaches first).
+        self.clock_binds: bool | None = None
 
     @property
     def flag_out(self) -> bool:
@@ -90,6 +93,9 @@ class RaceLength:
             time_left_s = 0.0
         if time_left_s is None and not max_laps:
             return self.total
+        lead = leader or me
+        self.clock_binds = time_left_s is not None and (
+            not max_laps or _laps_after(lead, time_left_s) < max(0, max_laps - lead.laps - 1))
         if not self._flag_out and self._leader_finished(time_left_s, leader or me, leader_id, max_laps):
             # From here it is a fact, not a forecast: the leader is done, and everyone
             # else finishes at the next crossing of the line.
