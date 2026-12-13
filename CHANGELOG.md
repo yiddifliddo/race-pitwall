@@ -8,6 +8,55 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- **Adding your Claude key is now easy** (running from source). Run
+  `python tools/setup_claude.py`: it installs Anthropic's package if it is
+  missing or too old, asks for your API key (hidden), checks it with Anthropic
+  (a free look-up, no tokens) and saves it as your Windows user's
+  `ANTHROPIC_API_KEY`. `--check` says what is set up; `--remove` deletes the
+  saved key.
+- A **Claude link panel** on the main page, under Voice. It shows the link's
+  status in plain words ("No key yet", "Ready (saved key)", "Last call failed:
+  ..."). On the PC running the app (open http://localhost:8765) it also has an
+  Add key box, Remove saved key, and a link to get a key. A key added there is
+  checked, saved and used at once, with no restart. Hidden in the download and
+  with `--no-claude`, where there is nothing to set up.
+- For developers: `GET /api/claude` (the link's status, never the key) and
+  `POST /api/claude` (add or remove the key). Keys are taken only from the PC
+  running the app, only as JSON, only from the app's own page, and at most 4 KB;
+  the key is never echoed in a reply or a log line. `/api/state` has a new
+  `claude` object, in the waiting state too.
+
+### Changed
+
+- The Claude link finds the key saved for your Windows user at start-up, even
+  when the app is started from a window opened before the key was saved. Order:
+  a key in the app's own environment, then the saved key, then an
+  `ant auth login` sign-in. A running app sees a key saved by
+  `tools/setup_claude.py` only after a restart; a key added on the main page is
+  used at once.
+- The start-up line says what to do, for example "Claude link: ready (saved
+  key)" or "Claude link: no key - add one on the main page or run python
+  tools/setup_claude.py".
+- Adding a key on the main page replies "Key accepted and saved": the free check
+  cannot see whether the account has credit.
+
+### Fixed
+
+- After a missing or rejected key, the Claude link no longer stays off until
+  the app is restarted: a key added on the main page is used straight away.
+- When Claude declines a request, the calculated plan is shown with the reason,
+  and the same situation is not asked about again. Claude's answer is read by
+  block type, and `max_tokens` is raised to 4000 to leave room for thinking on
+  claude-opus-5-5.
+- With an `anthropic` package too old for the request, the Claude link says
+  "Claude's package is too old: run python -m pip install -U anthropic" and
+  stops trying, instead of printing a traceback at every try.
+- A Claude Console account with no credit (a 402) reads "No credit on the
+  Claude Console account - add some at platform.claude.com", both when a key is
+  checked and on a call. Calls keep trying, so adding credit fixes it.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
