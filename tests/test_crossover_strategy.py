@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from race_engineer import strategist
 from race_engineer.engineer import Engineer
 from race_engineer.pitcalls import PitCalls, cross_evidence_words, next_stop, take_words
-from race_engineer.plans import build_plans, follow_plan
+from race_engineer.plans import build_plans, follow_plan, laps_after_change
 from race_engineer.simulator import Simulator
 from race_engineer.tyres import TyreTracker
 
@@ -101,6 +101,42 @@ class PlanChangeTests(unittest.TestCase):
     def test_follow_plan_takes_the_change_too(self):
         p = follow_plan(stop_lap=10, fresh_tyres=True, **RACE, change=WETS)
         self.assertTrue(p["stops"][0]["compound_change"])
+
+    def test_laps_after_a_change_fit_the_new_kinds_pace(self):
+        # Half a lap then 30 whole laps to go; one stop, at the end of lap 29, leaves 11 laps. On slicks
+        # 8 % quicker than the laps the race is forecast on, the 10.75 laps of time (the clock taken
+        # to run out three-quarters of the way round the last) are 11.6 laps: 12 begin in it.
+        race = dict(RACE, laps_to_finish=30.5)
+        slicks = {"to": "dry", "name": "Medium", "gain_s_per_lap": 0.0, "horizon_laps": None, "sets_left": None,
+                  "tyre_rate": None, "box": False}
+        same = by_key(build_plans(**race, change=slicks))["long"]
+        quick = by_key(build_plans(**race, change=dict(slicks, laps_factor=1.08)))["long"]
+        a, b = same["stops"][0], quick["stops"][0]
+        # Up to the change nothing moves: the same stop, the same laps to it, on the old kind.
+        self.assertEqual((a["lap"], a["in_laps"], a["compound_change"]), (29, 19.5, True))
+        self.assertEqual((b["lap"], b["in_laps"], b["compound_change"]), (29, 19.5, True))
+        # The stop takes a lap more: 12 laps + the 0.5 margin + the 1-lap finish margin at 3 L a lap,
+        # less the 1.5 L left (11 laps before).
+        self.assertEqual((a["add_l"], b["add_l"]), (36.0, 39.0))
+        self.assertEqual((same["end_tread_pct"], quick["end_tread_pct"]), (89.0, 88.0))
+        # Its burn too: 3.3 L a lap on the new kind (12 x 3.3 + 1.5 x 3.3 - 1.5).
+        thirsty = by_key(build_plans(**race, change=dict(slicks, laps_factor=1.08, fuel_per_lap=3.3)))["long"]
+        self.assertEqual(thirsty["stops"][0]["add_l"], 43.0)
+        # Energy: 4 % a lap on the new kind against 3.5 % now: (12 + 1.5) x 4 = 54 %.
+        e = dict(race, energy_pct=70.0, energy_per_lap=3.5)
+        self.assertEqual(by_key(build_plans(**e, change=slicks))["long"]["stops"][0]["energy_to_pct"], 44)
+        self.assertEqual(by_key(build_plans(**e, change=dict(slicks, laps_factor=1.08, energy_per_lap=4.0)))
+                         ["long"]["stops"][0]["energy_to_pct"], 54)
+        # A race of so many laps (no factor), or new tyres no quicker: the laps as they were.
+        for factor in (None, 1.0, 0.9):
+            self.assertEqual(build_plans(**race, change=dict(slicks, laps_factor=factor)),
+                             build_plans(**race, change=slicks))
+
+    def test_laps_after_change(self):
+        cases = {(11, 1.08): 12, (8, 1.064): 9, (8, 1.02): 8, (8, 1.033): 9, (8, None): 8, (8, 0.95): 8,
+                 (3, 1.07): 3, (0.2, 1.5): 0.2}
+        for (laps, factor), want in cases.items():
+            self.assertEqual(laps_after_change(laps, factor), want, (laps, factor))
 
 
 class WearByConditionTests(unittest.TestCase):
@@ -494,6 +530,71 @@ class RivalsOnSlicksRaceTests(unittest.TestCase):
         self.assertGreaterEqual(len(xo["cars"]), 2)
         self.assertRegex(xo["text"], r"^Cars #\d+, #\d+.* on slicks already, track \d+ % wet and drying\. "
                                      r"No lap times yet\. Thin evidence\.$")
+
+
+class SlicksStopFuelRaceTests(unittest.TestCase):
+    """The stop for slicks after wets is sized for the laps that fit on slicks (60 minutes, rain at 10,
+    dry at 30, the car boxing when told). Before, it took energy for the laps on the wets' lap times
+    (70 % at seed 4, for eight laps): on slicks nine fitted, the plans then said "Save to cut a stop"
+    and "Box this lap. Energy to 19 percent" was called on the last lap."""
+
+    @staticmethod
+    def race(seed):
+        sim = Simulator(race_minutes=60, seed=seed, weather="rain-at:10,dry-at:30", follow_calls=True)
+        eng, calls = Engineer(log_dir=None), PitCalls()
+        out = {"said": [], "stops": [], "after": [], "from": set(), "laps": set()}
+        was, stop = False, None
+        while not sim.finished:
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+            sim.follow(eng.orders)
+            sim.advise(st.get("next_stop"), crossover=st.get("crossover"))
+            p = st["player"]
+            for c in calls.update(st):
+                out["said"].append((p["lap"], str(c)))
+            if p["in_pit"] and not was:
+                stop = {"lap": p["lap"], "take": dict(st["next_stop"].get("take") or {})}
+                out["stops"].append(stop)
+            if was and not p["in_pit"]:
+                stop.update(energy_out=sim.player.energy, epl=p["energy_per_lap"])
+            was = p["in_pit"]
+            if len(out["stops"]) == 2 and not p["in_pit"] and "energy_out" in stop:
+                out["after"].append([(q["key"], q["stop_count"]) for q in st["plans"]])
+                out["from"].add(p["avg_lap_from"])
+                if p["race_laps"] is not None and not p["finished"]:
+                    out["laps"].add(p["race_laps"])
+        out["sim"] = sim
+        return out
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runs = {seed: cls.race(seed) for seed in (4, 14)}
+
+    def test_the_stop_for_slicks_takes_energy_for_the_laps_on_slicks(self):
+        for seed, r in self.runs.items():
+            with self.subTest(seed=seed):
+                self.assertEqual(len(r["stops"]), 2)
+                wets, slicks = r["stops"]
+                self.assertEqual((wets["take"]["compound"], slicks["take"]["compound"]), ("wet", "dry"))
+                self.assertTrue(slicks["take"]["compound_change"])
+                # Enough for every lap the race was forecast to run after it, with the plans' half-lap margin.
+                laps_after = max(r["laps"]) - slicks["lap"]
+                self.assertGreaterEqual(slicks["energy_out"], (laps_after + 0.5) * slicks["epl"])
+                self.assertGreaterEqual(slicks["take"]["energy_to_pct"], 78)
+                # Just after the change, the lap time expected on slicks, then the laps on them.
+                self.assertIn("expected", r["from"])
+                self.assertIn("laps", r["from"])
+
+    def test_no_stop_or_saving_after_it_and_no_splash_on_the_last_lap(self):
+        for seed, r in self.runs.items():
+            with self.subTest(seed=seed):
+                slicks_lap = r["stops"][1]["lap"]
+                for plans in r["after"]:                     # (none once the clock has run out)
+                    self.assertIn(plans, ([("long", 0)], []))
+                late = [w for lap, w in r["said"] if lap > slicks_lap and ("Box" in w or "box" in w)]
+                self.assertEqual(late, [])
+                self.assertEqual(r["sim"].player.pit_stops, 2)
+                self.assertGreater(r["sim"].player.energy, 7.0)      # a lap's worth left when the clock ran out
 
 
 class PageTests(unittest.TestCase):

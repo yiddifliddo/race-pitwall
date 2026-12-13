@@ -348,7 +348,7 @@ function drawFuel(p) {
   $('f-energy').textContent = p.energy_pct == null ? 'n/a' : num(p.energy_pct, 0) + '%';
   $('f-energy-s').textContent = p.energy_per_lap == null ? '' : num(p.energy_per_lap, 1) + '% per lap · ' + num(p.laps_left_energy) + ' laps';
   $('f-tofinish').textContent = num(p.laps_to_finish);
-  const lapFrom = { history: ' (from earlier sessions)', class: ' (class best so far)', own: ' (your only lap)' }[p.avg_lap_from] || '';
+  const lapFrom = { history: ' (from earlier sessions)', class: ' (class best so far)', own: ' (your only lap)', expected: ' (expected on these tyres)' }[p.avg_lap_from] || '';
   $('f-avglap').textContent = p.finished ? 'race over' : p.avg_lap_s == null ? '' : 'at ' + lapTime(p.avg_lap_s) + lapFrom;
   $('f-need').textContent = p.fuel_to_finish_l == null ? '–' : num(p.fuel_to_finish_l, 0) + ' L';
   $('f-delta').textContent = p.fuel_delta_l == null ? '' : (p.fuel_delta_l >= 0 ? num(p.fuel_delta_l, 0) + ' L spare' : num(-p.fuel_delta_l, 0) + ' L short in tank');

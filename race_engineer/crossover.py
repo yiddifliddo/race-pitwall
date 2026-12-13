@@ -325,6 +325,36 @@ class Crossover:
             return None
         return (laps[0] - laps[-1]) / 2.0
 
+    def expected_lap(self, now: float, *, ref_lap: float | None, player_cat: str, to: str,
+                     gain: float | None = None, history_lap: float | None = None,
+                     history_dry_ref: float | None = None) -> float | None:
+        """The player's lap time to expect on `to` after a change to it: what the plans run the laps
+        after the change on (how many fit in a timed race), and the lap time to plan on once it is
+        made until there is a clean lap on it.
+
+        The crossover's evidence first: the player's recent laps on the tyres now (`ref_lap` without
+        them) less the `gain` it measured. Else earlier sessions here on that kind in the wetness of
+        now (`history_lap`). Else, for wets or inters, the player's dry pace (this session's, else
+        `history_dry_ref`) plus ASSUMED_WET_DEFICIT, and never quicker than that dry pace. Slicks go
+        on a track that is drying, and laps on them close on the dry pace within a lap or two: for
+        them the dry pace itself when there is one. Quicker means more laps to fuel for, the safe
+        way round. None when nothing says, or when the new kind is no quicker than `ref_lap` (then
+        the laps are left as they are)."""
+        if not ref_lap:
+            return None
+        dry = self.dry_ref or history_dry_ref
+        own, _laps = self.own_recent(now, player_cat, ref_lap)
+        measured = (own or ref_lap) - gain if gain is not None else None
+        if to == "dry":
+            exp = dry or measured or history_lap
+        else:
+            exp = measured or history_lap or (dry * (1.0 + ASSUMED_WET_DEFICIT) if dry else None)
+            if exp and dry:
+                exp = max(exp, dry)
+        if exp is None or exp <= 0 or exp >= ref_lap:
+            return None
+        return exp
+
     # -- the comparison ------------------------------------------------------------------------
     @staticmethod
     def candidates(player_cat: str, trend: str | None, raining: bool, wetness: float | None = None,

@@ -31,6 +31,27 @@ RATIO_MAX = 1.20
 MIN_DRIVE_SPARE_LAPS = 3.0
 _NO_BETTER: set = set()      # team plans for which even spacing was tried and did no better
 
+# A timed race and a change of tyre kind (see laps_after_change): the clock is taken to run out this
+# far round the last lap of the forecast, for the laps that fit after the change on the new kind.
+CHANGE_CLOCK_AT = 0.75
+
+
+def laps_after_change(laps: float, factor: float | None) -> float:
+    """The laps still to run after a stop that changes the kind of tyre, in a timed race.
+
+    `laps` is what the race-length forecast gives on the lap time of now (the old kind), and
+    `factor` that lap time over the one expected on the new kind. Where in the last of those laps
+    the clock runs out is not known (anywhere: the time left is between `laps` - 1 and `laps` of
+    them), so it is taken to run out CHANGE_CLOCK_AT of the way round, and the laps on the new kind
+    are as many as begin in that time. One more lap is planned for once it is more likely than about
+    one in four: a lap of fuel too many costs a few seconds at the stop, one too few a stop more.
+    Never fewer than `laps` (new tyres that are no quicker change nothing, the safe way round), and
+    `factor` None or 1 or less is `laps` as given.
+    """
+    if not factor or factor <= 1.0 or laps <= 1.0 - CHANGE_CLOCK_AT:
+        return laps
+    return max(laps, float(math.ceil((laps - 1.0 + CHANGE_CLOCK_AT) * factor - 1e-9)))
+
 
 def _ratio_up(x: float) -> float:
     """Up to the next 0.01, as the pit menu steps (a whisker over a step is not a step more)."""
@@ -132,6 +153,13 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     is always offered ("now"), even when the fuel would reach the finish. Without `change` every
     stop's `compound` and `compound_name` are None and `compound_change` False, every plan's
     `compound_cost_s` is 0.0 and `change_to` None, and the plans are otherwise as they always were.
+
+    The laps after the change are run on the new kind, so the stop that changes it is sized for
+    them (see laps_after_change): `change` may also give "laps_factor", the lap time the race is
+    planned on over the lap time expected on the new kind (a timed race: more laps fit when the new
+    kind is quicker; None or 1 or less: the same laps, as in a race of so many laps), and
+    "fuel_per_lap" / "energy_per_lap", the burn on the new kind (None: as now). Up to that stop the
+    car is on the old kind, and nothing before it changes.
     """
     a = assume or Assumptions()
     ch = change if change and change.get("to") else None
@@ -227,6 +255,18 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             remaining -= run
             lap += crossings - 1
 
+            # The stop that changes the kind of tyre: it is always the first (the change takes new
+            # tyres there whatever the tread says, unless no set is left). From here the laps are run
+            # on the new kind: as many as fit in the time left at its pace, at its burn.
+            compound_change = (ch is not None and first and not changed
+                               and (not tyres_known or sets is None or sets > 0))
+            if compound_change:
+                remaining = laps_after_change(remaining, ch.get("laps_factor"))
+                if ch.get("fuel_per_lap"):
+                    fpl = ch["fuel_per_lap"] * k
+                if has_energy and ch.get("energy_per_lap"):
+                    epl = ch["energy_per_lap"] * k
+
             # Fill only what the next stint needs.
             stint = remaining + margin_laps + a.finish_margin_laps
             energy_to = None
@@ -281,8 +321,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 cost += a.tyre_change_s
                 if sets is not None:
                     sets -= 1
-            compound_change = bool(ch is not None and new_tyres and not changed)
-            if compound_change:
+            if compound_change:                       # (new_tyres is True here: see above)
                 changed = True
                 if ch.get("tyre_rate"):               # wear per condition: the new kind's rate from here on
                     rate = ch["tyre_rate"]

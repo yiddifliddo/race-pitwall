@@ -757,7 +757,7 @@ or "Green".
 | `burn_laps` | int | | How many laps the fuel rate rests on (0..5) | Under 3: "from N laps" |
 | `burn_from` | string or null | | `"laps"` (this session), `"history"` (earlier sessions in these conditions, until this session has a sample lap of its own; see [STRATEGY.md](STRATEGY.md#earlier-sessions-in-matching-conditions)) | Null with no rate. "from earlier sessions" |
 | `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
-| `avg_lap_from` | string | | `"laps"` (own recent laps), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
+| `avg_lap_from` | string | | `"laps"` (own recent laps on the kind of tyre fitted), `"expected"` (just after a change of tyre kind, before a clean lap on the new kind: the lap time the plans expected on it; see [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind)), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
 | `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
 | `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow, before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
 | `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |

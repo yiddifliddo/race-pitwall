@@ -29,6 +29,10 @@ from . import team as teammod
 from . import undercut as uc
 
 WAITING_FOR_CAR = "Waiting for your car's data"
+# What the plans expected on a kind of tyre a change was planned to is used after the change, until
+# the new kind has a clean lap of its own, if the change was planned this recently (the stop, the
+# out-lap and the first lap on the new tyres fit well inside it).
+EXPECT_KEEP_S = 600.0
 
 
 class Engineer:
@@ -51,6 +55,7 @@ class Engineer:
         self.profile = LapProfile()              # how the player's lap time is spread round the lap
         self.race_length = RaceLength()          # laps in the player's race, held steady
         self.lap_times: deque[float] = deque(maxlen=5)
+        self._lap_time_cats: deque[str | None] = deque(maxlen=5)   # the kind of tyre each of those was run on
         self.lap_log: list[dict] = []
         self._lap: int | None = None
         self._lap_dirty = False                  # the lap in progress is not a representative one
@@ -109,6 +114,14 @@ class Engineer:
         # The lap-time crossover between kinds of tyre (crossover.py), and earlier sessions' laps for it.
         self.crossover = Crossover()
         self._xo_history: dict[tuple[str, str], dict | None] = {}
+        # After a change of tyre kind the old kind's laps say nothing about the new one: the kind each
+        # fuel and energy sample was run on, this session's burn on each kind, and what was expected
+        # on the kind a change was planned to ({cat: (session time, lap_s, fuel_per_lap, energy_per_lap)}).
+        self._burn_cats: dict[str, deque] = {"fuel": deque(maxlen=self.fuel.samples.maxlen),
+                                             "energy": deque(maxlen=self.energy.samples.maxlen)}
+        self._burn_seen = {"fuel": 0, "energy": 0}
+        self._burn_by_cat: dict[str, dict[str, deque]] = {}
+        self._expected: dict[str, tuple] = {}
         self._hist_summary: dict | None = None
         # What has been seen already, for the strategist's triggers: weather episodes, tyre changes, the call.
         self._wx_eps: dict[str, int] = {}
@@ -157,6 +170,7 @@ class Engineer:
             racing = not (fcy or snap.extra.get("no_racing"))
             self.fuel.update(player.laps, player.lap_frac, snap.fuel_l, player.in_pit, counts, racing)
             self.energy.update(player.laps, player.lap_frac, snap.energy_pct, player.in_pit, counts, racing)
+            self._note_burn_cats()
             if lap_done and self.fuel.last_lap_counted and self.energy.last_lap_counted:
                 self.ratio_laps.append(self.fuel.last_lap_used / self.energy.last_lap_used)
             self.tyres.new_tyres_left = snap.extra.get("new_tyres_left")
@@ -569,12 +583,12 @@ class Engineer:
         wet = self.weather.lap_wetness()
         return f"{self._lap_cat or 'unknown'}-{'wet' if wet is not None and wet >= TRACK_WET_FROM else 'dry'}"
 
-    def _history_seed(self, snap: Snapshot, player: CarSnap) -> dict | None:
-        """Earlier sessions here, in this class, on this kind of tyre and in this wetness band
-        (history.seed): looked up once a session for each such pair, never at every update."""
+    def _history_seed(self, snap: Snapshot, player: CarSnap, cat: str | None = None) -> dict | None:
+        """Earlier sessions here, in this class, on this kind of tyre (`cat`, else the one fitted) and in
+        this wetness band (history.seed): looked up once a session for each such pair, never at every update."""
         if not self._log_dir:
             return None
-        cat = self.compounds.player_cat
+        cat = cat or self.compounds.player_cat
         key = ("dry" if cat == "unknown" else cat, self._band())
         if key not in self._seed:
             w = self.weather.now
@@ -591,8 +605,10 @@ class Engineer:
     def _burn_rates(self, snap: Snapshot, player: CarSnap) -> tuple[float | None, float | None, str | None]:
         """Fuel and energy per lap for the plans, and where the fuel figure comes from. This session's
         own figure as soon as it has one counted lap; until then earlier sessions' in these conditions
-        (seeded), and failing those the provisional figure from the lap in progress."""
-        fuel, energy = self.fuel.per_lap, self.energy.per_lap
+        (seeded), and failing those the provisional figure from the lap in progress. After a change of
+        kind of tyre, the laps on the kind fitted now (see _burn_on)."""
+        fuel = self._burn_on("fuel", self.fuel.per_lap, snap.elapsed_s)
+        energy = self._burn_on("energy", self.energy.per_lap, snap.elapsed_s)
         burn_from = "laps" if fuel else None
         if not self.fuel.samples or (snap.energy_pct is not None and not self.energy.samples):
             seed = self._history_seed(snap, player)
@@ -650,9 +666,21 @@ class Engineer:
             history_dry_ref=self._dry_reference(snap, player), others_on=others_on, available=book.available)
         to = xo.get("to")
         if xo["status"] in ("box", "next_stop") and to and to != cat:
+            # The laps after the change are on the new kind: its lap time (in a timed race, how many
+            # laps fit after the stop) and its burn, and what is expected is kept for just after the
+            # change, until the new kind has laps of its own (_ref_lap, _burn_on).
+            lap_s = self.crossover.expected_lap(
+                snap.elapsed_s, ref_lap=ref_lap, player_cat=cat, to=to, gain=xo.get("gain_s_per_lap"),
+                history_lap=self._history_lap(snap, player, self._band(), to),
+                history_dry_ref=self._dry_reference(snap, player))
+            fuel_new, energy_new = self._new_kind_burn(snap, player, to)
+            self._expected[to] = (snap.elapsed_s, lap_s, fuel_new, energy_new)
+            timed = not snap.extra.get("max_laps")
             change = {"to": to, "name": book.name_for(to), "gain_s_per_lap": xo.get("gain_s_per_lap") or 0.0,
                       "horizon_laps": xo.get("horizon_laps"), "sets_left": self.tyres.sets_left_for(to),
-                      "tyre_rate": self._rate_for(to), "box": xo["status"] == "box"}
+                      "tyre_rate": self._rate_for(to), "box": xo["status"] == "box",
+                      "laps_factor": ref_lap / lap_s if lap_s and timed else None,
+                      "fuel_per_lap": fuel_new, "energy_per_lap": energy_new}
             race["change"] = change
             race["tyre_sets_left"] = change["sets_left"]          # the plans count sets of the kind they fit
             plans = build_plans(**race)
@@ -1339,6 +1367,7 @@ class Engineer:
                     "pitted": self._lap_pitted or player.in_pit}
             if done["clean"]:
                 self.lap_times.append(player.last_lap_s)
+                self._lap_time_cats.append(self._lap_cat)      # (the kind as that lap began)
         if self._lap is None or done:
             first_seen = self._lap is None
             self._lap = player.laps
@@ -1434,28 +1463,107 @@ class Engineer:
         the field's best opening lap: a little slow, but far closer than the player's
         own opening lap, which once made the race look four laps shorter than it was);
         else whatever the player has.
+
+        Only laps on the kind of tyre fitted now count. Just after a change of kind (wets to slicks,
+        say), with no clean lap on the new kind yet: the lap time the plans expected on it when the
+        change was planned ("expected"), else earlier sessions on it in the wetness of now, else the
+        old kind's laps as before.
         """
+        cat = self.compounds.player_cat
         if self.lap_times:
             # The middle one of the last five, not their mean: one slow lap (a spin, traffic)
             # in a mean made the race look up to three laps shorter for five laps, which is
             # the unsafe way round. With two or four laps to go on, the quicker of the
             # middle pair, for the same reason.
+            laps = self._laps_on(cat, self.lap_times, self._lap_time_cats)
+            if laps:
+                return statistics.median_low(laps), "laps"
+            exp = self._expect(cat, snap.elapsed_s, 1)
+            if exp:
+                return exp, "expected"
+            hist = self._history_lap(snap, player, self._band(), cat)
+            if hist:
+                return hist, "history"
             return statistics.median_low(self.lap_times), "laps"
         # Earlier sessions in the conditions of now (wetness band, kind of tyre): a wet lap is never
         # the dry reference. Looked up once per conditions: they cannot change during a session.
-        cat = self.compounds.player_cat
-        key = (self._band(), None if cat == "unknown" else cat)
-        if key not in self._history_laps:
-            self._history_laps[key] = None if not self._log_dir else history.reference_lap(
-                self._log_dir, _slug(snap.track_name), player.cls,
-                skip_file=self._log_file.name if self._log_file else None, band=key[0], cat=key[1])
-        if self._history_laps[key]:
-            return self._history_laps[key], "history"
+        hist = self._history_lap(snap, player, self._band(), cat)
+        if hist:
+            return hist, "history"
         own = player.best_lap_s or player.last_lap_s
         rivals = [c.best_lap_s for c in order if c.cls == player.cls and c.id != player.id and c.best_lap_s]
         if rivals and (not own or min(rivals) < own):
             return min(rivals), "class"
         return own, "own" if own else None
+
+    def _history_lap(self, snap: Snapshot, player: CarSnap, band_: str, cat: str) -> float | None:
+        """Earlier sessions' lap time here in this wetness band on this kind of tyre (any kind when not
+        known): history.reference_lap, looked up once a session for each pair."""
+        key = (band_, None if cat == "unknown" else cat)
+        if key not in self._history_laps:
+            self._history_laps[key] = None if not self._log_dir else history.reference_lap(
+                self._log_dir, _slug(snap.track_name), player.cls,
+                skip_file=self._log_file.name if self._log_file else None, band=key[0], cat=key[1])
+        return self._history_laps[key]
+
+    @staticmethod
+    def _laps_on(cat: str, values, cats) -> list:
+        """The values (lap times, fuel or energy per lap) run on this kind of tyre: all of them when the
+        kind is not known, and those whose own kind is not known count as this one. In a race on one
+        kind of tyre that is every value, as it always was."""
+        if cat in (None, "unknown"):
+            return list(values)
+        return [v for v, c in zip(values, cats) if c in (cat, None, "unknown")]
+
+    def _expect(self, cat: str, now: float, i: int) -> float | None:
+        """What the plans expected on this kind of tyre when a change to it was last planned (1: the lap
+        time, 2: fuel per lap, 3: energy per lap), if that was within EXPECT_KEEP_S: for the laps just
+        after the change, before there is a clean lap on it."""
+        seen = self._expected.get(cat)
+        if not seen or not 0.0 <= now - seen[0] <= EXPECT_KEEP_S:
+            return None
+        return seen[i]
+
+    def _note_burn_cats(self) -> None:
+        """The kind of tyre each new fuel and energy sample was run on (the kind as the lap began)."""
+        for what, tracker in (("fuel", self.fuel), ("energy", self.energy)):
+            new = tracker.count - self._burn_seen[what]
+            if new <= 0:
+                continue
+            self._burn_seen[what] = tracker.count
+            for used in list(tracker.samples)[-new:]:
+                self._burn_cats[what].append(self._done_cat)
+                if self._done_cat not in (None, "unknown"):
+                    by = self._burn_by_cat.setdefault(self._done_cat, {"fuel": deque(maxlen=5),
+                                                                       "energy": deque(maxlen=5)})
+                    by[what].append(used)
+
+    def _burn_on(self, what: str, rate: float | None, now: float) -> float | None:
+        """Fuel or energy per lap on the kind of tyre fitted now: `rate` (the tracker's figure) unless its
+        laps include another kind (a change of kind in the last few laps); then this kind's laps among
+        them, else what the plans expected on it at the change, else `rate`."""
+        tracker = self.fuel if what == "fuel" else self.energy
+        cat = self.compounds.player_cat
+        cats = self._burn_cats[what]
+        if cat in (None, "unknown") or all(c in (cat, None, "unknown") for c in cats):
+            return rate
+        same = self._laps_on(cat, tracker.samples, cats)
+        if same:
+            return statistics.median(same)
+        return self._expect(cat, now, 2 if what == "fuel" else 3) or rate
+
+    def _new_kind_burn(self, snap: Snapshot, player: CarSnap, cat: str) -> tuple[float | None, float | None]:
+        """Fuel and energy per lap to plan the laps after a change to this kind of tyre on: this session's
+        clean laps on it, else earlier sessions on it in the wetness of now; None for what neither has."""
+        by = self._burn_by_cat.get(cat) or {}
+        fuel = statistics.median(by["fuel"]) if by.get("fuel") else None
+        energy = statistics.median(by["energy"]) if by.get("energy") else None
+        if fuel is None or (energy is None and snap.energy_pct is not None):
+            seed = self._history_seed(snap, player, cat)
+            if seed:
+                fuel = fuel or seed.get("fuel_per_lap")
+                energy = energy or seed.get("energy_per_lap")
+        return fuel, (energy if snap.energy_pct is not None else None)
 
     def _race_laps(self, snap: Snapshot, player: CarSnap, leader: CarSnap, ref_lap: float | None) -> int | None:
         """Laps in the player's race, completed and still to do (see racelength.py). None until

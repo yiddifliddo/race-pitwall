@@ -45,6 +45,7 @@ class UsageTracker:
 
     def __init__(self, window: int = 5, live_estimate: bool = True):
         self.samples: deque[float] = deque(maxlen=window)
+        self.count = 0                       # samples taken in all (the window keeps the last few)
         self.last_lap_used: float | None = None
         self.last_lap_counted = False        # the lap last completed was taken as a sample
         self._live = live_estimate
@@ -77,6 +78,7 @@ class UsageTracker:
             self.last_lap_counted = whole and not self._skip     # that lap went into the rate
             if whole and not self._skip:
                 self.samples.append(used)
+                self.count += 1
             self._begin(laps, lap_frac, amount, in_pit, counts)
         elif lap_frac <= self._start_frac and self._far <= self._start_frac + self.STILL:
             # Still standing where the lap began (the grid, or a formation lap the source

@@ -1285,7 +1285,10 @@ a chat, an issue or a file.
 **What is sent.** With a key, the app sends a short summary of the race to
 Anthropic when it asks: time left, flags, your position, fuel, energy and
 tyres, the plans, the class rivals just ahead and behind, and your last six
-laps. Nothing is sent without a key.
+laps. Running from source, it also includes the weather, the kind of tyre each
+car in your class is on (by car number), the lap-time crossover's evidence and
+short summaries of your earlier sessions at the track. Nothing is sent without
+a key.
 
 **Removing it.** Press **Remove saved key** on the main screen. Or, from a
 command prompt in the download's folder, run

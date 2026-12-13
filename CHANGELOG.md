@@ -55,7 +55,12 @@ While the version starts with 0, anything can still change between versions.
   tyres of that kind (with the tyre change time, even with iRacing's
   pits-only tread), later wear uses the new kind's rate in the current
   conditions, and every lap still run on the wrong tyres counts against the
-  plan. A box call adds a "Box for wets" plan that the pick, the pit screen and
+  plan. The stop is sized for the laps after it on the new kind: in a timed
+  race as many as fit at its pace (on slicks after wets, often one more), at
+  its fuel and energy per lap; once it is fitted, the race length is worked out
+  from laps on it only (until the first clean lap, the lap time expected on it:
+  "expected on these tyres" on the main screen), so no splash is called on the
+  last lap for a lap the stop should have fuelled. A box call adds a "Box for wets" plan that the pick, the pit screen and
   the voice follow; a "Pit now" for the other kind of tyre is never skipped as
   "no hurry". A used-up dry tyre allocation does not block a change to wets or
   inters; in Le Mans Ultimate the game's list of compounds offered as new sets

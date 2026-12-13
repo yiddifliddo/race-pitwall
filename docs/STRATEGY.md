@@ -277,8 +277,13 @@ have a counted lap, the app uses, in order:
 2. the fastest lap so far by another car in your class, if it beats your own;
 3. whatever lap time you have.
 
+Only laps on the kind of tyre fitted now count. Just after a change of kind,
+before a clean lap on the new tyres, the app uses the lap time the plans
+expected on them (see [A change of tyre kind](#a-change-of-tyre-kind)), else
+earlier sessions on them in these conditions, else the old tyres' laps.
+
 The main screen says where the figure came from: "from earlier sessions",
-"class best so far", or "your only lap".
+"class best so far", "your only lap", or "expected on these tyres".
 
 On lap 2 at Watkins Glen the driver's only lap was the 137.7 s opening lap.
 Planning on that made the race look 4 laps short. In the replay of that race
@@ -594,6 +599,36 @@ call):
   "NEW WETS" and the voice "New wets.".
 - **Wear after it** uses the new kind's rate in the conditions now (see
   [Wear per condition](#wear-per-condition)).
+- **The laps after it are run on the new kind**, and the stop that changes it is
+  sized for them. Up to that stop nothing changes: the car is still on the old
+  kind. After it:
+  - In a timed race, as many laps as fit in the time left at the new kind's
+    pace. The race-length forecast counts the laps on the lap time of now (the
+    old kind); the time those laps take is turned into laps on the new kind,
+    with the clock taken to run out three-quarters of the way round the last of
+    them, so one more lap is planned for once it is more likely than about one
+    in four (a lap of fuel too many costs a few seconds at the stop, one too
+    few a stop more). Never fewer laps than the forecast. In a race of so many
+    laps the laps stay as they are.
+  - The pace expected on the new kind: for slicks, your dry pace (your dry laps
+    on slicks this session, else earlier sessions here): the track is drying
+    and slicks close on it within a lap or two. For wets or inters, your recent
+    laps less the gain the crossover measured, else earlier sessions here on
+    that kind in the wetness of now, else your dry pace plus 6%, and never
+    quicker than your dry pace. A quicker lap means more laps to fuel for, the
+    safe way round; new tyres that are no quicker change nothing.
+  - Fuel and energy per lap on the new kind: this session's clean laps on it,
+    else earlier sessions here on it in the wetness of now, else the figures
+    of now.
+  - Once the change is made, the lap time the race length is forecast on uses
+    only laps on the kind fitted. Until there is a clean lap on it, the lap time
+    expected at the change (the main screen says "expected on these tyres"),
+    else earlier sessions on it in these conditions. The fuel and energy per
+    lap likewise leave out laps on the old kind. In the simulator's 60-minute
+    race with rain at 10 minutes and dry at 30 (seed 4), the stop for slicks
+    took energy for the eight laps that fit on wets; on slicks nine fitted, and
+    the app then called a splash on the last lap. It now takes energy to 78%
+    for nine, and no stop follows.
 - **Laps on the wrong tyres cost time.** Every lap still run on the old kind, up
   to the crossover's horizon, adds the gain a lap to the plan's estimate
   (`compound_cost_s`), so running long is not free.

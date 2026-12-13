@@ -339,12 +339,18 @@ Its parts:
   car's sectors and laps are noted with the kind of tyre they were run on; the
   crossover is weighed against the plans as they stand, and when it says change
   (now, or at the next stop) the plans are built again with the `change`, and
-  the stop this lap is named "Box for wets" (`_name_plans`). A box call with a
+  the stop this lap is named "Box for wets" (`_name_plans`). The `change` carries
+  what the laps after it are run on: `laps_factor` (the reference lap over the
+  lap expected on the new kind, `Crossover.expected_lap`; timed races only) and
+  the new kind's fuel and energy per lap (`_new_kind_burn`). What was expected
+  is kept (`_expected`) for just after the change. A box call with a
   locked plan that stops later becomes news (`call` None, `locked_stop_lap`)
   and the Box for wets plan is offered as `guide.alt`. `menu_warning` comes
   from the pit menu's tyres.
 - **The reference lap** the rest of the race is planned on: the middle of the
-  player's last five representative laps; else a lap time from saved logs for
+  player's last five representative laps on the kind of tyre fitted (just after
+  a change of kind, with none on it yet: the lap expected at the change, else
+  saved logs on it, else the old kind's laps); else a lap time from saved logs for
   this track and class in the same conditions (wetness band and kind of tyre);
   else the class's best lap so far if it beats the player's own; else the
   player's own. The state says which (`avg_lap_from`).
