@@ -54,6 +54,14 @@ How fields are interpreted (see IracingSource._snapshot):
   tracker only learns a rate from laps that are not in the pits and use some tread,
   and with iRacing no such lap exists. Tyre warnings and tyre-limited plans therefore
   do not appear with iRacing; the tread and the count of sets used still do.
+- Weather (Snapshot.weather): TrackWetness (iRacing's 7 words, mapped to 0..1), Precipitation
+  (normalised: 0..1 or 0..100 is not yet known), WeatherDeclaredWet, Skies, TrackTempCrew (else
+  TrackTemp), AirTemp and WindVel. Every car's compound from CarIdxTireCompound, named through the
+  player's DriverTires list: "game" for cars of the player's model, "mapped" (a guess) for other
+  models in the player's class, and none for other classes (their tyre lists differ: worked out
+  at their stops instead). PitSvTireCompound is the compound set for the next stop, and only when
+  PitSvFlags ticks a tyre change (else "No Change", as Le Mans Ultimate's menu). No forecast is
+  published.
 - flag is "yellow" only under a full-course caution (the caution bits), with all
   three sectors yellow. A local yellow (shown to the driver near an incident) lights
   the player's own sector only.
@@ -80,6 +88,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .model import CarSnap, Snapshot, SourceNotReady
+from .weather import IRACING_WET_WORDS, IRACING_WETNESS, Weather, finite, norm_precip, unit
 
 MAP_NAME = "Local\\IRSDKMemMapFileName"
 SDK_VERSION = 2
@@ -101,6 +110,7 @@ FLAG_YELLOW = 0x0008                         # local yellow
 FLAG_YELLOW_WAVING = 0x0100                  # local yellow, waved
 FLAG_CAUTION = 0x4000                        # full-course caution
 FLAG_CAUTION_WAVING = 0x8000                 # full-course caution being set up
+PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
 
@@ -779,6 +789,7 @@ class IracingSource:
         self._order: list[int] = []
         self._fuel_seen = self._fuel_last = 0.0
         self._last_snap = None
+        self._precip_pct = False                 # a Precipitation above 1 seen: this session runs 0..100
         if self._recorder:
             self._recorder = _LapRecorder(self._recorder.length)
 
@@ -892,6 +903,10 @@ class IracingSource:
         best_raw = v.array("CarIdxBestLapTime", n, -1.0)
         pace_idx = _int(dinfo.get("PaceCarIdx"), -1)
         team = _flag(weekend.get("TeamRacing"))
+        tyre_names = self._tyre_names(dinfo)
+        tyre_idx = v.array("CarIdxTireCompound", n, -1) if v.has("CarIdxTireCompound") else None
+        my_model = str(me.get("CarPath") or me.get("CarID") or "")
+        my_class = (me.get("CarClassID"), str(me.get("CarClassShortName") or ""))
 
         entries = []
         for d in drivers:
@@ -936,13 +951,26 @@ class IracingSource:
             lap_start = c.lap_start
             if lap_start is None and is_race and self._green_at is not None and c.laps == 0:
                 lap_start = self._green_at       # the first lap of a race begins at the green flag
+            compound = compound_from = None
+            if tyre_idx is not None:
+                compound = tyre_names.get(_int(tyre_idx[idx], -1))
+                # The index is read through the player's own car's tyre list: right for cars of the
+                # same model, a guess (dry first, Wet last) for other models in the player's class,
+                # and no use at all for another class (a Hypercar's list is not a GT3's): those are
+                # left without a compound, so it is worked out at their stops instead.
+                same = str(d.get("CarPath") or d.get("CarID") or "") == my_model
+                if compound and not same and (d.get("CarClassID"), str(d.get("CarClassShortName") or "")) != my_class:
+                    compound = None
+                if compound:
+                    compound_from = "game" if same else "mapped"
             cars.append(CarSnap(
                 id=idx, number=str(d.get("CarNumber") or idx).strip(), driver=name,
                 cls=class_name(str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""),
                                d.get("CarClassID")),
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
-                last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start))
+                last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start,
+                compound=compound, compound_from=compound_from))
 
         player = self._cars[player_id]
         self._map(v, player, mine[3])
@@ -966,6 +994,15 @@ class IracingSource:
             self._fuel_last = max(0.0, float(fuel))
         fuel = self._fuel_last                   # a broken reading: the last good one, not an empty tank
         self._fuel_seen = max(self._fuel_seen, fuel)
+        tyre_extra = {"game": "iracing"}
+        if tyre_names:
+            tyre_extra["compounds_available"] = list(dict.fromkeys(tyre_names.values()))
+        if v.has("PitSvTireCompound"):           # the compound set for the next pit stop ...
+            tyre_extra["pit_menu_tyres"] = tyre_names.get(_int(v.get("PitSvTireCompound"), -1))
+            # ... only when a tyre change is ticked (PitSvFlags, the four tyre bits): else no change,
+            # as Le Mans Ultimate's "No Change", and the app knows the menu is not set to new tyres.
+            if v.has("PitSvFlags") and not _int(v.get("PitSvFlags"), 0) & PIT_SV_TYRE_BITS:
+                tyre_extra["pit_menu_tyres"] = None
         return Snapshot(
             elapsed_s=t, time_left_s=time_left, flag=flag, yellow_sectors=yellow, cars=cars,
             player_id=player_id, fuel_l=fuel, fuel_capacity_l=self._capacity(dinfo), energy_pct=None,
@@ -981,7 +1018,46 @@ class IracingSource:
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
                    # Team races: the car is named by its team, so who is driving it now is given
                    # apart (the team's drivers are not in the telemetry: --drivers names them).
-                   "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None})
+                   "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None,
+                   **tyre_extra},
+            weather=self._weather(v))
+
+    @staticmethod
+    def _tyre_names(dinfo: dict) -> dict[int, str]:
+        """The player's car's tyre list from the session text: {TireIndex: TireCompoundType}."""
+        out = {}
+        for tyre in _list(dinfo.get("DriverTires")):
+            if isinstance(tyre, dict):
+                idx, name = _int(tyre.get("TireIndex")), str(tyre.get("TireCompoundType") or "").strip()
+                if idx is not None and name:
+                    out[idx] = name
+        return out
+
+    def _weather(self, v: Telemetry) -> Weather | None:
+        """The weather variables, each looked up by name (None: this build does not publish it).
+        NOT YET SEEN LIVE: TrackWetness in rain, and Precipitation's scale: 0..1 is taken, until a
+        value above 1 is seen, and from then on the session is read as 0..100 (weather.norm_precip).
+        None when the sim publishes none of them."""
+        names = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", "TrackTempCrew", "TrackTemp",
+                 "AirTemp", "WindVel")
+        if not any(v.has(n) for n in names):
+            return None
+        raw = finite(v.get("Precipitation"))
+        if raw is not None and raw > 1.0:
+            self._precip_pct = True
+        enum = _int(v.get("TrackWetness"), 0)
+        skies = finite(v.get("Skies"))
+        declared = v.get("WeatherDeclaredWet")
+        track = finite(v.get("TrackTempCrew"))
+        if track is None:
+            track = finite(v.get("TrackTemp"))
+        wind = finite(v.get("WindVel"))
+        return Weather(rain=norm_precip(raw, percent=self._precip_pct), wetness=IRACING_WETNESS.get(enum),
+                       words=IRACING_WET_WORDS.get(enum) if enum in IRACING_WETNESS else None,
+                       track_temp_c=track, air_temp_c=finite(v.get("AirTemp")),
+                       wind_ms=None if wind is None else max(0.0, wind),
+                       clouds=None if skies is None else unit(skies / 3.0),
+                       declared_wet=None if declared is None else bool(declared), source="iracing")
 
     def _follow(self, c: _Car, t: float, laps_raw: int, pct: float, in_world: bool, on_pit_road: bool,
                 last_raw: float, ends: list[float] | None, length: float, speed_ms: float | None) -> None:
@@ -1222,6 +1298,9 @@ USED_VARS = REQUIRED_VARS + (
     "LapLastLapTime", "PlayerTireCompound", "CarIdxOnPitRoad", "CarIdxPosition", "CarIdxLastLapTime",
     "CarIdxBestLapTime", "TireSetsAvailable", *[f"{w}TiresAvailable" for w in WHEELS],
     *[f"{w}wear{s}" for w in WHEELS for s in "LMR"])
+# The weather and every car's tyre compound: each optional, listed on a line of their own.
+WEATHER_VARS = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", "TrackTempCrew", "TrackTemp",
+                "AirTemp", "WindVel", "CarIdxTireCompound", "PitSvTireCompound", "PitSvFlags")
 
 
 def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
@@ -1249,6 +1328,7 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
             print(f"mapping {frame.size} bytes, tick rate {frame.tick_rate}, {len(v.vars)} variables")
             print(f"  used and missing: {[n for n in USED_VARS if not v.has(n)]}")
             print(f"  Lat/Lon live: {v.has('Lat') and v.has('Lon')}")
+            print(f"  weather and compound vars missing: {[n for n in WEATHER_VARS if not v.has(n)]}")
         weekend = _dict(info.get("WeekendInfo"))
         me = next(c for c in snap.cars if c.id == snap.player_id)
         classes = sorted({str(d.get("CarClassShortName") or "") + "|" + str(d.get("CarClassID") or "")
@@ -1278,6 +1358,17 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
         print(f"  app sees: fuel {snap.fuel_l:.2f} / {snap.fuel_capacity_l:.1f} L  tread {snap.tyre_tread_pct}  "
               f"compound {snap.tyre_compound}  new tyres left {snap.extra['new_tyres_left']}  map "
               f"{len(src.track_outline())} points {'complete' if src.track_extra()['complete'] else 'recording'}")
+        unit_of = v.vars.get("Precipitation")
+        print(f"  weather raw: TrackWetness {v.get('TrackWetness')}  Precipitation {v.get('Precipitation')} "
+              f"(unit {unit_of.unit if unit_of else None!r}, read as {'0..100' if src._precip_pct else '0..1'})  "
+              f"declared wet {v.get('WeatherDeclaredWet')}  Skies {v.get('Skies')}  TrackTempCrew "
+              f"{v.get('TrackTempCrew')}  TrackTemp {v.get('TrackTemp')}  AirTemp {v.get('AirTemp')}  WindVel "
+              f"{v.get('WindVel')}  -> {snap.weather}")
+        idx = v.get("CarIdxTireCompound")
+        print(f"  tyres: DriverTires {src._tyre_names(_dict(info.get('DriverInfo')))}  CarIdxTireCompound "
+              f"{None if idx is None else list(idx[:12])}  PitSvTireCompound {v.get('PitSvTireCompound')}  "
+              f"PitSvFlags {v.get('PitSvFlags')}  -> "
+              f"{[(c.number, c.compound, c.compound_from) for c in snap.cars[:8]]}")
         if polls != 0:
             time.sleep(1.0)
 

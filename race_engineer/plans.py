@@ -85,7 +85,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 tyre_threshold: float = 25.0, tyre_sets_left: int | None = None,
                 assume: Assumptions | None = None, fuel_ratio_lap: float | None = None,
                 fuel_ratio_max: float | None = None, crew: teammod.Crew | None = None,
-                _follow: dict | None = None) -> list[dict]:
+                change: dict | None = None, _follow: dict | None = None) -> list[dict]:
     """Return up to three plans, each a list of stops with the lap to pit at.
 
     `current_lap` is the lap the player is on (completed laps + 1). A stop
@@ -119,8 +119,25 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     then chosen (team.assign) and say who takes over (`swap_to`); a swap adds to a stop only
     what is not hidden under the fuel and energy (`swap_extra_s`). The plan gives each
     driver's time at the finish (`drivers`). Without a team every stop's `swap_to` is None.
+
+    A change of tyre kind (`change` given: the lap-time crossover, crossover.py, says the other kind
+    of tyre is quicker): {"to": "wet", "name": "Wet", "gain_s_per_lap": g, "horizon_laps": h,
+    "sets_left": n or None, "tyre_rate": wear per lap on the new kind or None, "box": the call is to
+    change now}. The first stop takes new tyres of that kind, whatever the fuel or the tread say
+    (with the tyre change time), and so does every later tyre stop (the conditions are taken to
+    hold: there is no forecast). Every lap still run on the old kind before the first stop, up to
+    the horizon, costs `gain_s_per_lap` (`compound_cost_s`, part of `est_time_cost_s`), so running
+    long pays for each lap on the wrong tyres. With no new set of that kind left (`sets_left` 0)
+    nothing is changed and the plan says `change_blocked`. With "box", a plan that stops this lap
+    is always offered ("now"), even when the fuel would reach the finish. Without `change` every
+    stop's `compound` and `compound_name` are None and `compound_change` False, every plan's
+    `compound_cost_s` is 0.0 and `change_to` None, and the plans are otherwise as they always were.
     """
     a = assume or Assumptions()
+    ch = change if change and change.get("to") else None
+    blocked = bool(ch and ch.get("sets_left") == 0)
+    if blocked:
+        ch = None
     if not fuel_per_lap or laps_to_finish is None:
         return []
     rest = 1.0 - lap_frac
@@ -143,6 +160,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         epl = energy_per_lap * k if has_energy else None
         fuel, energy = fuel_l, energy_pct
         tread, sets = tyre_tread, tyre_sets_left
+        rate = tyre_rate                              # wear per lap: the new kind's after a change of kind
+        changed = False                               # the change of tyre kind has been made
         low = tyre_tread                              # the least tread any set is run down to
         tyre_risk = False
         remaining = laps_to_finish
@@ -169,7 +188,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             committed = first and fresh_tyres_first and first_stop_after is not None
             set_ends = None                           # crossings until this set is at the wear limit
             if for_tyres and tyres_known and (sets is None or sets > 0):
-                in_hand = (tread - tyre_threshold) / tyre_rate
+                in_hand = (tread - tyre_threshold) / rate
                 if in_hand < remaining - 1e-9:        # it will not see the finish
                     set_ends = max(1, int(math.floor(in_hand - seg + 1e-9)) + 1)
             stint_ends = None                         # crossings until the driver in the car reaches the maximum stint
@@ -242,20 +261,31 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
 
             new_tyres = None
             if tyres_known:
-                tread -= run * tyre_rate
+                tread -= run * rate
                 low = min(low, tread)
                 if tread < tyre_threshold:
                     tyre_risk = True                  # worn past the limit before this stop
                 next_run = min(remaining, stint)
-                new_tyres = (tread - next_run * tyre_rate < tyre_threshold or (first and fresh_tyres_first)
+                new_tyres = (tread - next_run * rate < tyre_threshold
+                             or (first and (fresh_tyres_first or ch is not None))   # a change of kind: new tyres
                              or (set_ends is not None and crossings >= set_ends))
                 if new_tyres and sets is not None and sets <= 0:
-                    new_tyres, tyre_risk = False, tread - next_run * tyre_rate < tyre_threshold
+                    new_tyres, tyre_risk = False, tread - next_run * rate < tyre_threshold
                 if new_tyres:
                     tread = 100.0
                     cost += a.tyre_change_s
                     if sets is not None:
                         sets -= 1
+            elif first and ch is not None:            # no tread figures (iRacing on track): the change still needs tyres
+                new_tyres = True
+                cost += a.tyre_change_s
+                if sets is not None:
+                    sets -= 1
+            compound_change = bool(ch is not None and new_tyres and not changed)
+            if compound_change:
+                changed = True
+                if ch.get("tyre_rate"):               # wear per condition: the new kind's rate from here on
+                    rate = ch["tyre_rate"]
             disc = a.yellow_pit_discount if first and yellow and crossings == 1 else 1.0
             cost *= disc
             stops.append({
@@ -266,6 +296,10 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 "fuel_ratio": ratio, "fuel_after_l": None if ratio is None else round(fuel + add, 1),
                 # Team races: the driver who takes over here (None: no swap), and what the swap adds.
                 "swap_to": None, "swap_extra_s": None,
+                # A change of tyre kind (the crossover): the kind and the game's name fitted from this
+                # stop on (None: no change in the plan), and whether this is the stop that changes it.
+                "compound": ch["to"] if changed else None, "compound_name": ch.get("name") if changed else None,
+                "compound_change": compound_change,
             })
             runs.append(run)
             costs.append(cost)
@@ -282,8 +316,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             if len(stops) > max(12, int(laps_to_finish) + 2):    # a guard only: every stint is a lap or more
                 return None
         if tyres_known:
-            low = min(low, tread - remaining * tyre_rate)
-            if tread - remaining * tyre_rate < tyre_threshold:
+            low = min(low, tread - remaining * rate)
+            if tread - remaining * rate < tyre_threshold:
                 tyre_risk = True                      # final stint ends below the limit
         drivers, drivers_note = None, None
         if team_on:
@@ -308,17 +342,29 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                     time_cost += lost[j]
             drivers, drivers_note = teammod.table(crew, stints, who)
         save_cost = save * a.save_cost_s_per_pct * laps_to_finish
-        return {
+        # A change of tyre kind: every lap still run on the old kind, up to the horizon, costs the gain.
+        compound_cost = 0.0
+        if ch is not None:
+            before = runs[0] if stops else laps_to_finish
+            horizon = ch.get("horizon_laps")
+            compound_cost = max(0.0, (ch.get("gain_s_per_lap") or 0.0) *
+                                min(before, laps_to_finish if horizon is None else horizon))
+        out = {
             "key": key, "name": name, "idea": idea, "stops": stops, "stop_count": len(stops),
             # Team races: each driver's time on this plan (None without a team), and a broken rule.
             "drivers": drivers, "drivers_note": drivers_note,
-            "save_pct": round(save, 1), "est_time_cost_s": round(time_cost + save_cost, 1),
+            "save_pct": round(save, 1), "est_time_cost_s": round(time_cost + save_cost + compound_cost, 1),
             "tyre_risk": tyre_risk if tyres_known else None,
             "tyre_sets_used": sum(1 for st in stops if st["new_tyres"]),
-            "end_tread_pct": None if not tyres_known else round(tread - remaining * tyre_rate, 1),
+            "end_tread_pct": None if not tyres_known else round(tread - remaining * rate, 1),
             "min_tread_pct": None if not tyres_known else round(low, 1),
             "for_tyres": for_tyres,                   # stops are timed by the tyres as well as the fuel
+            # The change of tyre kind in the plan (None: none), and what running on the old kind costs.
+            "compound_cost_s": round(compound_cost, 1), "change_to": ch["to"] if ch is not None else None,
         }
+        if change and change.get("to"):
+            out["change_blocked"] = blocked           # no new set of that kind left: not changed
+        return out
 
     def short_s(plan: dict) -> float:
         """Team races: the most any driver is short of the minimum on this plan, with
@@ -412,7 +458,13 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         # A stop for a new set at the last time past the pits with the worst tyre still
         # above the limit (the end of this lap if it is below already).
         swap = stop_for_tyres(base)
-        if swap:
+        if ch is not None and ch.get("box"):
+            # The crossover says change now: a stop this lap is offered even though the fuel lasts.
+            now = simulate("now", "Pit now", "Stop at the end of this lap.", first_stop_after=1,
+                           fresh_tyres_first=True)
+            if now and now["stops"]:
+                plans.append(now)
+        if swap and len(plans) < 3:
             plans.append(swap)
         return _label(plans)
     plans = [base]

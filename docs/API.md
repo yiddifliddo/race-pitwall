@@ -224,6 +224,11 @@ are as in the state. `race`:
 | `class_rivals` | As `rivals` |
 | `open_incidents` | `[{sector, car, seconds}]` for incidents still in progress |
 | `recent_laps` | The last six lap-log entries (see `/api/laps`) |
+| `weather` | The weather now, in short (rain, wetness, words, trend, drying, temperatures, wind in mph, `rain_since_min`), or null when the game gives none |
+| `tyre_compound` | `{name, cat}`: the player's compound and its kind |
+| `class_compounds` | `[{number, cat, from, since_lap}]`: every car in the player's class, its kind of tyre, where that comes from and since which lap |
+| `crossover` | A subset of `crossover`: `status, to, gain_s_per_lap, gain_se_s, evidence, thin, cars, laps, horizon_laps, benefit_s, extra_stop_s, margin_s, worth_s, text, why`, or null |
+| `history` | Earlier sessions in these conditions, in short: `{sessions, laps, band, cat, fuel_per_lap, energy_per_lap, wear_per_lap, ref_lap_s, used_for}` (`used_for` lists what the app is taking from them now: fuel, wear, lap time), or null |
 
 ### GET /api/laps
 
@@ -253,8 +258,18 @@ first). These are the same entries written to the log file. One entry:
 | `tread_pct` | Tread left per wheel FL, FR, RL, RR (%), or null |
 | `tyre_wear` | Tread used over the lap per wheel (%), entries null when not measured |
 | `tyre_set`, `tyre_set_laps` | Which set (1 = the starting set) and laps on it |
-| `compound` | Tyre compound name, or null |
+| `compound` | The game's name for the tyres the lap began on, or null |
+| `compound_cat` | The kind of tyre the lap began on: `dry`, `inter` or `wet` (null if not known) |
 | `pitted` | Any time in the pits on this lap |
+| `rain`, `wetness` | Time-weighted mean rain and track wetness over the lap, 0 to 1 (null without weather) |
+| `wetness_min`, `wetness_max` | The driest and wettest track wetness seen on the lap |
+| `track_temp_c`, `air_temp_c` | Track and air temperature as the lap began, °C |
+
+Each log file (`logs/<track>/*.jsonl`) starts with a header line before the
+entries; besides the track, class and session it gives `game` (`lmu`,
+`iracing` or `sim`) and `weather` (whether any weather was seen in the
+session). Logs written before these fields existed lack them and are read as
+dry laps on slicks.
 
 ### GET /api/history
 
@@ -270,24 +285,28 @@ clean laps. Example (one track, one session):
       {"file": "20261211-222807.jsonl", "started": "2026-12-11 22:28", "cls": "Hypercar",
        "laps": 8, "clean_laps": 7, "best_lap_s": 104.135, "avg_lap_s": 105.332,
        "fuel_per_lap": 3.695, "energy_per_lap": 7.397, "wear_per_lap": [1.924, 1.613, 1.242, 1.21],
-       "tyre_sets": 1, "pit_laps": 0}
+       "tyre_sets": 1, "pit_laps": 0, "conditions": "dry", "wet_laps": 0, "game": "sim"}
     ],
     "totals": {"laps": 8, "clean_laps": 7, "best_lap_s": 104.135, "avg_lap_s": 105.332,
                "fuel_per_lap": 3.695, "energy_per_lap": 7.397, "wear_per_lap": [1.924, 1.613, 1.242, 1.21],
-               "tyre_sets": 1, "pit_laps": 0}
+               "tyre_sets": 1, "pit_laps": 0, "conditions": "dry", "wet_laps": 0}
   }
 ]
 ```
 
 An empty list when there are no logs. Averages (`avg_lap_s`, `fuel_per_lap`,
 `energy_per_lap`, `wear_per_lap`) are plain means over clean laps and can be null.
+`conditions` is `"dry"`, `"wet"` or `"mixed"`, and `wet_laps` the laps on a
+track 10% wet or more (a log without weather counts as dry). `game` is the
+session header's (null in older logs).
 
 ### GET /api/history/session
 
 `/api/history/session?track=<slug>&file=<file>`, with `slug` and `file` from
 `/api/history`. Answers `{"header": {...}, "laps": [...], "stats": {...}}`:
 `header` is the log file's first line
-(`{"type": "session", "track", "cls", "started", "track_length_m"}`), `laps` the
+(`{"type": "session", "track", "cls", "started", "track_length_m", "game",
+"weather"}`; older logs lack the last two), `laps` the
 lap entries as in `/api/laps`, and `stats` as one session in `/api/history`.
 
 `404 {"error": "not found"}` if the file does not exist or the names do not match
@@ -371,7 +390,13 @@ carried `laps_apart`. Each of those is described in its section below
 ([plans](#plans), with an example of `rejoin`; [guide](#guide);
 [pit_times](#pit_times); [team](#team); [undercut](#undercut);
 [session](#session); [player](#player); [rivals](#rivals)). In a solo race
-`swap_to`, `swap_extra_s`, `drivers`, `drivers_note` and `team` are null.
+`swap_to`, `swap_extra_s`, `drivers`, `drivers_note` and `team` are null. It
+also predates the weather: the state's `weather`, `compounds` and `crossover`,
+every car's `compound` keys, `player.burn_from`, the tyres' `wear_key`,
+`wear_from` and `wear_by_condition`, and the plans' and stops' tyre-change keys
+([weather](#weather), [compounds](#compounds), [crossover](#crossover),
+[cars](#cars), [tyres](#tyres), [plans](#plans)). Without `--weather` the
+simulator gives no weather, so `weather` is null and `crossover` says `"none"`.
 
 ```json
 {
@@ -659,6 +684,9 @@ the last call of the race.) A car that retired with the race still running shows
 | `player` | object | The player's car: position, fuel, energy, rates, laps to go, status |
 | `tyres` | object or null | The player's tyres; null until the source has given tread figures |
 | `tyre_compound` | string or null | Compound name; "Front / Rear" if they differ |
+| `weather` | object or null | The weather now, the trend and the last ten minutes ([weather](#weather)); null when the source gives none |
+| `compounds` | object | The player's kind of tyre, the car's compound list and the pit menu's tyres ([compounds](#compounds)) |
+| `crossover` | object or null | The lap-time crossover: when to box for wets, inters or slicks ([crossover](#crossover)); null once the race is over |
 | `rivals` | object | The class cars directly ahead and behind |
 | `cars` | list | Every car, in order of place |
 | `incidents` | list | The latest 12 incidents (cars stopped on track) |
@@ -718,8 +746,9 @@ or "Green".
 | `energy_per_lap` | number | %/lap | As `fuel_per_lap`, for energy | Null as above, or no energy |
 | `burn_provisional` | bool | | No whole lap measured yet: the rate is an early estimate | Pages add "provisional" / "(early estimate)" |
 | `burn_laps` | int | | How many laps the fuel rate rests on (0..5) | Under 3: "from N laps" |
+| `burn_from` | string or null | | `"laps"` (this session), `"history"` (earlier sessions in these conditions, until this session has a sample lap of its own; see [STRATEGY.md](STRATEGY.md#earlier-sessions-in-matching-conditions)) | Null with no rate. "from earlier sessions" |
 | `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
-| `avg_lap_from` | string | | `"laps"` (own recent laps), `"history"` (saved logs at this track and class), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
+| `avg_lap_from` | string | | `"laps"` (own recent laps), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
 | `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
 | `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow, before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
 | `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |
@@ -761,7 +790,10 @@ false and the rest are null:
 |---|---|---|---|---|
 | `wheels` | list | | Always `["FL", "FR", "RL", "RR"]` | |
 | `tread_pct` | list of 4 numbers | % | Tread left, 100 = new | |
-| `wear_per_lap` | list of 4 | %/lap | Wear rate per wheel (needs two representative laps) | Entries null: "wear rate: measuring". Always null with iRacing, which measures wear in the pits only. |
+| `wear_per_lap` | list of 4 | %/lap | Wear rate per wheel for the condition now (needs two representative laps in it; see `wear_from`) | Entries null: "wear rate: measuring". Always null with iRacing, which measures wear in the pits only. |
+| `wear_key` | string or null | | The condition the rate is for: the kind of tyre and the track state, e.g. `"dry-dry"` (slicks, dry track), `"wet-wet"`, `"wet-dry"` (wets on a dry track) | |
+| `wear_from` | string or null | | `"laps"` (this session in this condition), `"history"` (earlier sessions in it), `"other conditions"` (this session, the same tyres on the other track state) | Null with no rate. Tyres header: "wear from earlier sessions", "wear from other conditions" |
+| `wear_by_condition` | object | %/lap | This session's own rate per wheel for every condition seen: `{"dry-dry": [..4], "wet-wet": [..4]}` | Not drawn |
 | `failed` | list | | Wheels with less than 2% tread: punctured or destroyed | Empty when none. Pages and voice call "Box this lap". |
 | `worst_wheel` | string | | The wheel that reaches the limit first | Null until there is a wear rate |
 | `laps_left` | number | laps | Laps until `worst_wheel` reaches the limit | Null until there is a wear rate |
@@ -809,6 +841,87 @@ One row per car, sorted by place.
 | `sector_flags` | list of 3 or null | | Per sector: `"best"` (class best), `"pb"` (the car's own best) or `""` |
 | `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. |
 | `int_laps`, `int_s` | int, number or null | laps, s | The same, to the car one place ahead. Not drawn by the pages. |
+| `compound` | string or null | | The kind of tyre: `"dry"` (slicks), `"inter"`, `"wet"` or `"unknown"`. Timing panel's Tyre column: S, I, W or ? |
+| `compound_name` | string or null | | The game's name for it, when it gave one |
+| `compound_from` | string or null | | `"game"` (the game says), `"mapped"` (iRacing, a car of another model in the player's class, through the player's tyre list), `"inferred"` (worked out at its pit exit, checked against lap times) or `"assumed"` (first sight). Anything but `"game"` is drawn in grey italics |
+| `compound_since_lap` | int or null | | The car's lap count when it went onto this kind of tyre |
+
+### weather
+
+The weather now and over the last ten minutes (`weather.py`; see
+[STRATEGY.md](STRATEGY.md#weather-tyres-and-the-crossover)). Null when the
+source gives no weather (the simulator without `--weather`). **Simulated only:**
+not yet seen in rain in either game. There is no forecast.
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `rain` | number or null | 0..1 | How hard it is raining (iRacing's `Precipitation` scaled to 0..1) |
+| `rain_words` | string or null | | "Drizzle", "Light rain", "Rain", "Heavy rain" while raining; null otherwise |
+| `raining` | bool | | Rain has held at 5% or more for 20 s, and not yet under 2% for 45 s |
+| `rain_since_s` | number or null | s | How long it has been raining |
+| `wetness` | number or null | 0..1 | Mean track wetness (iRacing's seven steps mapped to 0 .. 0.92) |
+| `wetness_min`, `wetness_max` | number or null | 0..1 | The driest and wettest parts (Le Mans Ultimate); null from iRacing |
+| `wet_words` | string or null | | "Dry", "Mostly dry", "Very lightly wet", "Lightly wet", "Moderately wet", "Very wet", "Extremely wet" |
+| `words_from` | string | | `"game"` (iRacing's own words) or `"app"` (from the figure) |
+| `band` | string or null | | `"dry"` (under 10%), `"damp"` (under 35%), `"wet"` (under 65%), `"very wet"` |
+| `track_temp_c`, `air_temp_c` | number or null | °C | Temperatures |
+| `wind_mph` | number or null | mph | Wind speed |
+| `clouds` | number or null | 0..1 | Cloud |
+| `declared_wet` | bool or null | | iRacing's declared-wet flag; null from other sources |
+| `trend` | string or null | | `"wetter"`, `"drying"`, `"steady"`; from a line through the last three minutes of wetness; null until there are six readings over 90 s |
+| `trend_per_min` | number or null | /min | The wetness slope |
+| `drying` | bool | | Drying for 60 s with no rain, on a track at least 5% wet |
+| `dry_line` | bool | | The driest part under 10% wet while the wettest is 30 points wetter |
+| `episodes` | object | | `{rain, rain_stop, drying}`: how many times each has begun (the voice says each once) |
+| `history` | list | | Up to 40 points `[session time s, wetness, rain]`, one per 15 s: the sparkline |
+| `source` | string | | `"lmu"`, `"iracing"` or `"sim"` |
+
+Pages: the main screen's header chip and Weather panel; the pit screen's one
+chip ("Light rain · track 40% ↑", "Drying 25%", "Dry").
+
+### compounds
+
+The player's tyres, the car's compounds and the game's pit menu
+(`compounds.py`).
+
+| Key | Type | Meaning |
+|---|---|---|
+| `player` | object | `{name, cat}`: the game's name for the player's compound and its kind (`"dry"`, `"inter"`, `"wet"`, `"unknown"`) |
+| `available` | list or null | The compounds the car has, from the game (Le Mans Ultimate's web API, iRacing's `DriverTires`) |
+| `new_by_compound` | object or null | New tyres left per compound, when a source counts them so (none does yet) |
+| `new_offered` | list or null | Le Mans Ultimate: the compounds offered as new sets |
+| `pit_menu` | string or null | The tyres set in the game's pit menu ("No Change", "Medium", "Wet"); null when not known |
+| `pit_menu_cat` | string or null | Their kind |
+| `pit_menu_mixed` | bool | The pit menu has different tyres on different wheels |
+
+Every car's kind is in `cars` (`compound`, `compound_from`).
+
+### crossover
+
+The lap-time crossover (`crossover.py`; see
+[STRATEGY.md](STRATEGY.md#the-decision)). Frozen while the player is in the
+pits. **Simulated only.**
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `status` | string | | `"none"`, `"watch"`, `"next_stop"`, `"box"` or `"no_sets"` |
+| `call` | string or null | | `"box"` when the screens and the voice say box for the other tyres; null otherwise, and null when a locked plan stops later (then `status` stays `"box"` and `locked_stop_lap` is set) |
+| `fitted` | string | | The player's kind of tyre now |
+| `to`, `to_word` | string or null | | The kind compared with, and its word ("wets", "slicks", "inters") |
+| `gain_s_per_lap`, `gain_se_s` | number or null | s | What the other kind gains a lap (negative: loses), and its standard error |
+| `evidence` | string or null | | `"rivals"` (class cars' sector or lap times), `"history"` (your laps against earlier sessions) or `"assumed"` (your laps against your dry pace) |
+| `thin` | bool | | Thin evidence: your own laps only, or rivals whose tyres were worked out |
+| `cars`, `laps`, `sectors` | list, number, int | | The car numbers on the other kind, the laps of running and the sectors the gain rests on |
+| `horizon_laps` | number or null | laps | The laps the gain counts over (the laps to the finish, at most 5 against the trend) |
+| `benefit_s`, `extra_stop_s`, `margin_s`, `worth_s` | number or null | s | The sum: `worth_s = benefit_s − extra_stop_s − margin_s` |
+| `text` | string or null | | The evidence in words, e.g. "Wets 4.2 s a lap quicker (cars #7, #12, 2 laps)" |
+| `why` | string or null | | The sum in words, e.g. "Worth 38 s over 9 laps against 25 s for stopping now + 7 s margin." |
+| `episode` | int | | Counts each new call (the voice says each call once per episode) |
+| `menu_warning` | string or null | | "Pit menu: set New Wet" while the game's pit menu is not set to those tyres |
+| `locked_stop_lap` | int or null | | A locked plan's stop lap when it overrides the box call |
+
+Pages: the main screen's Strategy panel (the crossover line and `why`), the pit
+screen's big call ("BOX FOR WETS" with `text`) and its warning row.
 
 ### incidents and hot_spots
 
@@ -854,6 +967,12 @@ now"), or the race is over.
 | `wait_costs_s` | number or null | s | "Pit now" only: what waiting one more lap would cost. Null = the car cannot wait a lap. |
 | `drivers` | list or null | | Team races only (null with one driver): each driver's time on this plan, `{name, driving, driven_s, planned_s, target_s}` (below) |
 | `drivers_note` | string or null | | Team races: a rule this plan breaks, e.g. "Test Driver 3 is 12 min short of the minimum." or "A stint goes over the maximum: not enough stops to swap." The main page shows it in red under the plan. |
+| `change_to` | string or null | | The kind of tyre this plan changes to (`"wet"`, `"inter"`, `"dry"`) when the crossover says change; null otherwise |
+| `compound_cost_s` | number | s | What the laps still run on the old kind of tyre cost (the gain a lap times the laps to the first stop, up to the crossover's horizon); part of `est_time_cost_s`. 0.0 with no change |
+| `change_blocked` | bool | | Only with a change: no new set of that kind is left, so nothing is changed |
+| `crossover_box` | bool | | Only on the plan the crossover's box call follows: the stop this lap, renamed "Box for wets" (or slicks, or inters). It is the calculated pick |
+
+See [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind).
 
 Each stop:
 
@@ -870,6 +989,8 @@ Each stop:
 | `rejoin` | object or null | | Where the car comes out after this stop (below). Null with no lap time to go on yet. Worked out again on every update. |
 | `swap_to` | string or null | | Team races: the driver who gets in at this stop; null when it is not a driver swap (always null with one driver). The main page lists "Lap 44: swap to Test Driver 2"; the pit screen shows "DRIVER CHANGE"; the voice adds "Driver change." |
 | `swap_extra_s` | number or null | s | Team races: what the swap adds to this stop (0 when hidden under the refuelling; already in `est_stop_s`). Null when not a swap. |
+| `compound`, `compound_name` | string or null | | With a change of tyre kind: the kind and the game's name fitted from this stop on; null before it, or with no change |
+| `compound_change` | bool | | This is the stop that changes the kind (new tyres of it). The plan card says "new tyres (wets)", the pit screen "NEW WETS", the voice "New wets." |
 
 `rejoin` (see [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)): a car
 in the pit lane now is counted with its stop, a car due in before then (from its
@@ -918,7 +1039,7 @@ The locked plan, re-worked on every update; null when nothing is locked.
 | `stop_count` | int | Stops left on the plan |
 | `tyre_risk` | bool or null | As in plans |
 | `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12." |
-| `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. |
+| `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. When the crossover says box for other tyres and the locked plan stops later, the "Box for wets" plan is offered here at once. |
 | `save` | object or null | For a saving plan: `{fuel_target (L/lap), energy_target (%/lap or null), still_to_find_pct}` |
 | `drivers`, `drivers_note` | list or null, string or null | As in plans, for the locked plan; null with one driver |
 
@@ -979,8 +1100,9 @@ player is done; "Chequered flag. Finish this lap." once the flag
 is out; "In the pits." standing in the pits with nothing to plan on; "Box this
 lap: the front left tyre has failed." with a failed tyre; "BOX NOW" whenever
 `next_stop` says the car cannot get round to the pits again (`phase` `"box"`,
-`laps_until` null), a plan locked or not. The order is the pit screen's, so the
-two always say the same thing.
+`laps_until` null), a plan locked or not; "BOX FOR WETS" (or slicks, or inters)
+while `crossover.call` is `"box"` and the car is not in the pits. The order is
+the pit screen's, so the two always say the same thing.
 
 ### next_stop
 

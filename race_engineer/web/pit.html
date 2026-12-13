@@ -76,6 +76,7 @@ button.side.on{border-color:var(--good)}
   <span><span class="lbl">Time left</span><b id="h-time">–</b></span>
   <span><span class="lbl">Position</span><b id="h-pos">–</b></span>
   <span class="chip" id="h-flag">–</span>
+  <span class="chip" id="h-wx" style="display:none"></span>
   <span id="msg"></span>
   <a href="/">Full screen</a>
 </div>
@@ -127,9 +128,12 @@ function takeText(t) {
     const litres = num(t.add_l, 0);              // as the voice says it: "No fuel" when it rounds to nothing
     bits.push(Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
   }
-  if (t.new_tyres != null) bits.push(t.new_tyres ? 'NEW TYRES' : 'Keep tyres');
+  // A change of tyre kind at this stop (the lap-time crossover): 'NEW WETS', 'NEW SLICKS'.
+  if (t.compound_change && t.compound) bits.push('NEW ' + (CAT_WORD[t.compound] || 'tyres').toUpperCase());
+  else if (t.new_tyres != null) bits.push(t.new_tyres ? 'NEW TYRES' : 'Keep tyres');
   return bits.join('  ·  ');
 }
+const CAT_WORD = { dry: 'slicks', inter: 'inters', wet: 'wets' };
 
 // More than one class in the race: the class place is the one that counts.
 const multiClass = s => new Set((s.cars || []).map(c => c.cls)).size > 1;
@@ -151,6 +155,17 @@ function drawTop(s) {
   else if (ses.flag === 'yellow' && lit.length === 3) { flag.className = 'chip warn'; flag.textContent = 'Full course yellow'; }
   else if (lit.length) { flag.className = 'chip warn'; flag.textContent = 'Yellow: sector ' + lit.join(', '); }
   else { flag.className = 'chip good'; flag.textContent = 'Green'; }
+  // The weather: one short line, amber while it rains or the track is wet, hidden with no weather.
+  const w = s.weather, wx = $('h-wx');
+  wx.style.display = w ? '' : 'none';
+  if (w) {
+    const pct = w.wetness == null ? '' : ' ' + Math.round(w.wetness * 100) + '%';
+    const wet = w.raining || (w.wetness != null && w.wetness >= 0.10);
+    wx.className = 'chip' + (wet ? ' warn' : '');
+    // Raining: the rain's words, then the TRACK's wetness, so the % is not read as the rain's.
+    wx.textContent = w.raining ? (w.rain_words || 'Rain') + (pct ? ' · track' + pct : '') + (w.trend === 'wetter' ? ' ↑' : '')
+      : w.drying ? 'Drying' + pct : wet ? 'Wet' + pct : 'Dry';
+  }
 }
 
 function drawCall(s) {
@@ -158,6 +173,7 @@ function drawCall(s) {
   const failed = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.failed || [] : [];
   // The plan only works on less fuel a lap: still so once the driver is on the target.
   const saving = !!(n.save && n.save.fuel_target != null);
+  const xo = !p.finished && !s.session.finished ? s.crossover : null;   // the lap-time crossover (wets / slicks)
   let cls = '', head = '–', sub = '', take = takeText(n.take), out = '', swapTo = null;
   if (p.finished) {                              // the car's own race is over: nothing below is live
     cls = 'done'; head = 'Finished'; take = plural(p.laps_done, 'lap');
@@ -171,6 +187,12 @@ function drawCall(s) {
   // In the pit lane with no stop planned (nothing to plan from yet, or a stop the plan did not ask for).
   else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; }
   else if (n.phase === 'box' && n.laps_until == null) { cls = 'now'; head = 'BOX NOW'; }   // locked or not
+  // The lap times say the other tyres are quicker by more than the stop costs: box for them now,
+  // with the evidence under it ("Wets 4.2 s a lap quicker (car #7, 2 laps)").
+  else if (xo && xo.call === 'box' && !p.in_pit) {
+    cls = 'now'; head = 'BOX FOR ' + (xo.to_word || 'tyres').toUpperCase(); sub = xo.text || '';
+    out = outText(n.take, s);
+  }
   else if (!n.source) { head = 'No plan yet'; sub = p.advice || 'One clean lap is needed to measure fuel use.'; take = ''; }
   else if (n.phase === 'pit') {
     cls = 'pit'; head = 'In the pits'; out = n.source === 'locked' ? outText(n.take, s) : '';
@@ -204,7 +226,11 @@ function drawCall(s) {
   if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length) {
     const then = (n.then || []).length ? 'then lap ' + n.then.join(', ') : 'then to the finish';
     sub += (sub ? ' · ' : '') + then + (n.tyre_risk ? ' · tyres go past the wear limit' : '') +
-      (saving ? ' · save fuel: ' + num(n.save.fuel_target, 2) + ' L a lap or less' : '');
+      (saving ? ' · save fuel: ' + num(n.save.fuel_target, 2) + ' L a lap or less' : '') +
+      // The change of tyres is at the stop already planned (the crossover's "next stop").
+      (xo && xo.status === 'next_stop' && n.take && n.take.compound_change ? ' · ' + (xo.to_word || 'new tyres') + ' at this stop' : '') +
+      // A locked plan stops later than the lap times say: its countdown stays the call, this is news.
+      (xo && xo.status === 'box' && xo.call !== 'box' ? ' · ' + (xo.to_word || 'other tyres') + ' quicker now' : '');
   }
   box.className = cls;
   $('c-plan').textContent = !n.source ? '' : n.source === 'locked' ? 'Locked plan: ' + n.plan_name
@@ -222,7 +248,9 @@ function drawCall(s) {
   // Team races: the pit menu's DRIVER setting does not match the plan for this stop.
   const menu = s.team && s.team.menu_advice && !p.finished && !s.session.finished ? s.team.menu_advice : '';
   // Every warning that applies, not just the first.
-  const warn = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu]
+  // The game's pit menu is not set to the tyres the crossover calls for.
+  const tyreMenu = xo && xo.menu_warning && !p.in_pit ? xo.menu_warning : '';
+  const warn = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu, tyreMenu]
     .filter(Boolean).join(' · ');
   $('c-warn').style.display = warn ? 'inline-block' : 'none';
   $('c-warn').textContent = warn;

@@ -29,6 +29,8 @@ th{color:var(--text2);font-weight:500;border-top:none}
 td.l,th.l{text-align:left}
 tr.sel td{background:var(--panel2)} tr.click{cursor:pointer}
 tr.pit td{color:var(--text2)}
+/* A lap on a wet track (wetness 10% or more): tinted blue. */
+tr.wet td{background:rgba(59,158,255,.10)}
 .scroll{overflow-x:auto}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--text2);margin-bottom:4px}
 .sw{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
@@ -49,7 +51,7 @@ tr.pit td{color:var(--text2)}
   </section>
   <section class="panel" id="sessions-panel" style="display:none">
     <h2>Sessions at this track (choose one)</h2>
-    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Tyre sets</th></tr></thead><tbody id="sessions"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Tyre sets</th><th class="l">Conditions</th></tr></thead><tbody id="sessions"></tbody></table></div>
   </section>
   <section class="panel" id="chart-panel" style="display:none">
     <h2>Tread remaining by lap</h2>
@@ -62,7 +64,7 @@ tr.pit td{color:var(--text2)}
   </section>
   <section class="panel" id="laps-panel" style="display:none">
     <h2>Lap by lap</h2>
-    <div class="scroll"><table><thead><tr><th>Lap</th><th>Lap time</th><th>Pos</th><th>Fuel used</th><th>Energy used</th><th>FL %</th><th>FR %</th><th>RL %</th><th>RR %</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Set</th><th class="l">Note</th></tr></thead><tbody id="laps"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Lap</th><th>Lap time</th><th>Pos</th><th>Fuel used</th><th>Energy used</th><th>FL %</th><th>FR %</th><th>RL %</th><th>RR %</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Set</th><th>Rain %</th><th>Wet %</th><th>Track °C</th><th class="l">Tyre</th><th class="l">Note</th></tr></thead><tbody id="laps"></tbody></table></div>
   </section>
 </main>
 <script>
@@ -74,6 +76,8 @@ const num = (v, d = 1) => v == null ? '–' : Number(v).toFixed(d);
 const lapTime = s => s == null ? '–' : Math.floor(s / 60) + ':' + (s % 60).toFixed(3).padStart(6, '0');
 const COLORS = ['var(--fl)', 'var(--fr)', 'var(--rl)', 'var(--rr)'], NAMES = ['FL', 'FR', 'RL', 'RR'];
 let data = [], cur = null, curFile = null;
+const CONDITIONS = { dry: 'Dry', wet: 'Wet', mixed: 'Mixed' };
+const TYRE_KIND = { dry: 'slicks', inter: 'inters', wet: 'wets' };
 
 function tile(k, v) { const d = el('div', 'tile'); d.append(el('div', 'k', k), el('div', 'v', v)); return d; }
 
@@ -89,7 +93,8 @@ function showTrack(t) {
   $('sessions').replaceChildren(...t.sessions.map(x => {
     const tr = el('tr', 'click'); tr.dataset.file = x.file;
     tr.append(el('td', 'l', x.started), el('td', 'l', x.cls || ''), el('td', '', x.laps), el('td', '', lapTime(x.best_lap_s)), el('td', '', lapTime(x.avg_lap_s)),
-      el('td', '', num(x.fuel_per_lap, 2)), el('td', '', num(x.energy_per_lap, 2)), ...x.wear_per_lap.map(v => el('td', '', num(v, 2))), el('td', '', x.tyre_sets));
+      el('td', '', num(x.fuel_per_lap, 2)), el('td', '', num(x.energy_per_lap, 2)), ...x.wear_per_lap.map(v => el('td', '', num(v, 2))), el('td', '', x.tyre_sets),
+      el('td', 'l', CONDITIONS[x.conditions] ? CONDITIONS[x.conditions] + (x.conditions === 'mixed' ? ` (${x.wet_laps} wet)` : '') : ''));
     tr.onclick = () => showSession(x.file);
     return tr;
   }));
@@ -103,10 +108,15 @@ async function showSession(file) {
   const s = await (await fetch(`/api/history/session?track=${encodeURIComponent(cur.slug)}&file=${encodeURIComponent(file)}`)).json();
   if (!s.laps) return;
   $('laps').replaceChildren(...s.laps.map(l => {
-    const tr = el('tr', l.pitted ? 'pit' : ''), t = l.tread_pct || [], w = l.tyre_wear || [];
+    const t = l.tread_pct || [], w = l.tyre_wear || [];
+    // The lap's conditions (logs from before they were recorded have none: shown as dashes).
+    const pct = v => v == null ? '–' : String(Math.round(v * 100));
+    const tr = el('tr', [l.pitted ? 'pit' : '', l.wetness != null && l.wetness >= 0.10 ? 'wet' : ''].filter(Boolean).join(' '));
     tr.append(el('td', '', l.lap), el('td', '', lapTime(l.lap_time_s)), el('td', '', 'P' + l.place), el('td', '', num(l.fuel_used_l, 2)), el('td', '', num(l.energy_used, 2)),
       ...[0, 1, 2, 3].map(i => el('td', '', num(t[i], 1))), ...[0, 1, 2, 3].map(i => el('td', '', num(w[i], 2))),
-      el('td', '', l.tyre_set ?? ''), el('td', 'l', [l.pitted ? 'pit stop' : '', l.flag === 'yellow' ? 'yellow' : ''].filter(Boolean).join(', ')));
+      el('td', '', l.tyre_set ?? ''), el('td', '', pct(l.rain)), el('td', '', pct(l.wetness)), el('td', '', num(l.track_temp_c, 0)),
+      el('td', 'l', [l.compound || '', TYRE_KIND[l.compound_cat] && l.compound_cat !== 'dry' ? `(${TYRE_KIND[l.compound_cat]})` : ''].filter(Boolean).join(' ')),
+      el('td', 'l', [l.pitted ? 'pit stop' : '', l.flag === 'yellow' ? 'yellow' : ''].filter(Boolean).join(', ')));
     return tr;
   }));
   drawChart(s.laps.filter(l => l.tread_pct));

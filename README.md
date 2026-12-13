@@ -4,7 +4,8 @@ A second screen for the sim racing games Le Mans Ultimate (LMU) and iRacing. It
 runs on the PC that runs the game, reads the game's live data, and serves web
 pages you can open
 on a tablet, a spare monitor or another PC: fuel and virtual energy per lap, tyre
-wear, Plan A/B/C pit strategy with a countdown to the stop, timing and gaps, a
+wear, the weather and when to box for wets or slicks, Plan A/B/C pit strategy
+with a countdown to the stop, timing and gaps, a
 track map with stopped cars marked, and a lap-by-lap review afterwards. It also
 says the pit calls out loud in a natural British voice that runs on the PC
 ("Box next lap.", "Box this lap."). Nothing is
@@ -45,6 +46,12 @@ and troubleshooting, in plain words. This README is the project overview.
   sets left, and a warning for a tyre that has failed (no tread left). iRacing
   measures wear only in the pits, so with iRacing the app shows the last
   measured tread but no wear rate and no tyre warnings.
+- **Weather and tyres:** rain, track wetness and its trend (getting wetter,
+  drying), track and air temperature and wind in mph, from both games; which
+  kind of tyre every car is on (slicks, inters, wets); and the lap-time
+  crossover: "Box for wets" when your class's lap times on wets beat slicks by
+  more than the extra stop costs, and "Box for slicks" on a drying track. No
+  forecast: it reacts to what is happening. Simulated only so far.
 - **Pit plans:** up to three plans (A, B, C) worked out from your real numbers,
   each with its stop laps, fuel to add, energy target, tyres and an estimated
   time cost. One is marked as recommended.
@@ -90,9 +97,13 @@ and troubleshooting, in plain words. This README is the project overview.
   every car as it goes round; iRacing: from one clean lap of your own car).
   Stopped cars are marked on it and yellow sectors are highlighted.
 - **Review page** (`/review`): every logged lap, per track and per session, with
-  fuel, energy and tyre wear.
+  fuel, energy, tyre wear and the conditions (rain, wetness, track temperature,
+  tyre kind).
+- **Earlier sessions:** until a session has laps of its own, the plans start
+  from earlier sessions at the same track and class in similar conditions
+  (same kind of tyre, same wetness band).
 - **Built-in simulator:** a simulated multiclass race for trying it without a
-  game.
+  game, with rain if you ask for it (`--weather "rain-at:20,dry-at:45"`).
 - **Works from another PC or tablet** on the same home network (`--lan`); the
   address to type is printed at start-up and shown on the main page.
 - **Python standard library only.** The app needs no third-party packages. The
@@ -106,9 +117,10 @@ As of 13 December 2026 (version 0.4.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 638 automated tests pass (13 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 777 automated tests pass (13 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
+| Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
@@ -179,7 +191,9 @@ a second real race:
   as a fixed number: 14 new at the start of practice, 2 in the race), and
   whether the game adds the tyre-change time on top of refuelling as the app
   assumes;
-- a car without virtual energy (should show no energy figure).
+- a car without virtual energy (should show no energy figure);
+- rain, a wet or drying track, and any change of tyres: the game's weather
+  figures, the tyre names in the pit menu, and the crossover calls.
 
 ## Quick start for testers
 
@@ -359,7 +373,9 @@ this repository.
 Each call costs money on the Console account. The app asks only when there are
 at least two plans to choose between, at most once every 20 seconds, and only
 when the plans or the race situation change: you complete a lap, the flag
-changes, or a car in your class pits. Use `--no-claude` to switch the link off.
+changes, a car in your class pits or changes tyres, the rain starts or stops,
+the track starts drying, or the crossover makes a new call. Use `--no-claude` to
+switch the link off.
 
 ## Using it
 
@@ -370,9 +386,9 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Full screen: map, fuel and energy, tyres, the Voice panel, plans, timing and gaps. Links to the other two pages top right. |
-| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. |
-| `/review` | Past laps and tyre wear, per track and per session, from the lap logs. |
+| `/` | Full screen: map, fuel and energy, tyres, the weather, the Voice panel, plans, timing and gaps (with each car's tyres). Links to the other two pages top right. |
+| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. One short weather chip in the top bar. |
+| `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
 
 ### Plans
 
@@ -397,7 +413,10 @@ against the quickest. The recommended plan is the cheapest on estimate, with
 some sense added: plans within 10 seconds of the cheapest count as a tie and
 the one that stops latest wins, "Pit now" is not recommended while waiting a
 lap would cost next to nothing, and a plan that runs a set of tyres until it
-fails is not recommended if another plan avoids it.
+fails is not recommended if another plan avoids it. When the lap times say box
+for other tyres now (see [Weather and tyres](#weather-and-tyres)), the stop this
+lap becomes **Box for wets** (or slicks, or inters) and is the recommended plan;
+when they say change at the next stop, every plan fits the new tyres there.
 [docs/STRATEGY.md](docs/STRATEGY.md) has the detail.
 
 Plans need one clean lap before they appear (the opening lap of a session and
@@ -458,6 +477,37 @@ With one driver nothing changes. Checked only in the simulator so far; the 20 s
 swap time is an assumption unless Le Mans Ultimate's pit estimate gives one. See
 [docs/STRATEGY.md](docs/STRATEGY.md#driver-swaps-team-races).
 
+### Weather and tyres
+
+The app reads the weather from both games: rain, track wetness (and, from Le
+Mans Ultimate, its driest and wettest parts), track and air temperature, wind
+and cloud. It says when the rain starts and stops and when the track is drying,
+and shows whether it is getting wetter, drying or steady. **There is no
+forecast:** neither game gives one the app can use, so it reacts to what is
+happening and never predicts rain.
+
+It also knows which kind of tyre every car is on (slicks, inters or wets):
+from the game where it says, otherwise worked out from when a car pits and how
+the track is, and checked against its lap times. The **crossover** compares
+your class's lap and sector times on each kind of tyre like for like, and calls
+"Box for wets" (or inters) when the other tyres are quicker by more than the
+extra stop costs over the laps to the planned stop, with a margin, and only once
+the evidence has held. It works the other way on a drying track ("Box for
+slicks"). With nobody in your class on the other tyres yet, it uses your own lap
+times against earlier sessions or your dry pace, and says the evidence is thin.
+The change becomes part of the plans (the stop fits new tyres of that kind), the
+pit screen shows "BOX FOR WETS" with the evidence, and the voice says it as an
+urgent pit call. Tyre wear is kept per condition, and earlier sessions are
+matched by conditions. **Simulated only so far**: see
+[docs/STRATEGY.md](docs/STRATEGY.md#weather-tyres-and-the-crossover) and
+[the user manual](docs/USER-MANUAL.md#weather-tyres-and-the-crossover).
+
+To try it without a game:
+
+```powershell
+python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"
+```
+
 ### Spoken pit calls
 
 They come out of the default speakers or headset of the PC running the app (not
@@ -470,18 +520,25 @@ are in the pits, and never after the flag.
 | Three laps before the stop | "Box in 3 laps." |
 | The lap before | "Box next lap." |
 | On the lap you pit at the end of | "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." ("Rejoin P5 in class." in a race with more than one class; "Fuel ratio 0.95." instead of the litres for a fuel-ratio car). In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. |
-| Three-quarters of the way round that lap | "Box, box. Box this lap." |
+| Three-quarters of the way round that lap (not when the box call itself came that late) | "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre) |
+| The lap times say the other kind of tyre is quicker by more than the extra stop costs (the crossover), with nothing locked that stops later | "Box for wets. Wets 4 seconds a lap quicker." as one call with the box call, then what to take ("New wets.") and where you come out. "Box for slicks." on a drying track, "Box for inters." for a car that has them. Thin evidence says "Your lap times only." or "Earlier sessions only." instead of the seconds, or adds "Tyres not confirmed." when the rivals' tyres were worked out. If you stay out: "Box, box. Box for wets." once a lap. |
+| The change is for a stop already planned more than a lap away | "Wets at the next stop." |
+| After either, when the game's pit menu is not set to those tyres | "Set wets in the pit menu." |
+| A locked plan stops later than the lap times say | "Wets quicker. Locked plan stops lap 13." (news, not a second instruction) |
+| The tyres for this stop change after "Box this lap." was said | "Box for slicks." (once) |
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | A tyre is two laps or less from the wear limit (not when this lap's stop already takes new tyres, nor when the race ends first) | "Tyre warning. The rear right is nearly at the wear limit." |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
+| The rain has started or stopped (after holding for 20 s or 45 s), or the track has been drying for a minute with no rain: once each time | "Rain starting.", "Rain stopping.", "Track drying." |
 
-The gap and sector calls always come after any pit call due at the same moment.
-Every pit call is urgent: it cuts off a gap or sector line being said and drops
-the ones waiting, but never cuts off another pit call. A gap or sector line more
-than 8 s old when its turn comes is dropped. Sectors driven partly in the pit lane, under a full-course yellow, before the
+The gap, sector and weather calls always come after any pit call due at the same moment.
+Every pit call (the tyre calls included) is urgent: it cuts off a gap, sector or
+weather line being said and drops the ones waiting, but never cuts off another
+pit call. A gap, sector or weather line more than 8 s old when its turn comes is
+dropped. Sectors driven partly in the pit lane, under a full-course yellow, before the
 racing starts, or on a lap Le Mans Ultimate marks invalid do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
 itself, and "sector 2" is the app's own middle sector (see
@@ -543,6 +600,9 @@ takes the same options.
 | `--source {sim,lmu,iracing,auto}` | `sim` from source, `auto` packaged | `sim`: the built-in simulated race. `lmu`: live Le Mans Ultimate. `iracing`: live iRacing (not yet checked against the real game). `auto`: whichever of the two games is running. |
 | `--speed SPEED` | `20` | Simulator time multiplier. `1` is real time. |
 | `--race-minutes RACE_MINUTES` | `120` | Simulated race length. |
+| `--weather "rain-at:20,dry-at:45"` | no rain | Simulator only: rain, times in race minutes. `rain-at:MIN` (or `rain-at:MIN:0-1` for the intensity, default 0.6), `dry-at:MIN`, `start-wet:0-1` (start on a wet track, every car on wets), in time order. A bad part stops the app with a message naming it; refused with a live game. |
+| `--follow-calls` | on with `--weather`, else off | Simulator only: the simulated driver boxes when the screen calls a change of tyres, and makes the recommended stop while a change is called. |
+| `--no-follow-calls` | | Simulator only: the simulated driver ignores tyre-change calls. |
 | `--tyre-sets TYRE_SETS` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count of new tyres is used instead when there is one: from Le Mans Ultimate's web API, or from iRacing when the series limits tyres. |
 | `--port PORT` | `8765` | Port for the web pages. |
 | `--lan` | off from source, on packaged | Allow other devices on the network to connect. |
@@ -573,8 +633,9 @@ takes the same options.
   sim. With Le Mans Ultimate it also asks the game's local web API (port 6397)
   for a few extras, with GET requests only; `--no-web-api` turns that off.
 - **Your data stays on your PC.** Lap logs are kept in `logs\<track>\`, one file
-  per session: your own lap times, sectors, position, fuel, energy and tyre
-  wear. No driver names are logged. Track maps are kept in `tracks\`. The
+  per session: your own lap times, sectors, position, fuel, energy, tyre wear
+  and each lap's conditions (rain, wetness, temperatures, tyre kind). No driver
+  names are logged. Track maps are kept in `tracks\`. The
   `logs/` folder is in `.gitignore`, so lap logs are not committed.
 - **The one exception is the optional Claude link.** When it is installed and
   signed in, it sends a race summary to Anthropic's API when the race situation
@@ -582,7 +643,9 @@ takes the same options.
   20 seconds: time left, flags and yellow sectors, your position, fuel, energy
   and tyres, your locked plan, the calculated plans, the class rivals just ahead
   and behind (car number, driver name, gap and pit stops), stopped cars (car
-  number and sector), and your last six logged laps. The packaged build does not
+  number and sector), your last six logged laps, the weather, the kind of tyre
+  each car in your class is on (car numbers only), the crossover's evidence,
+  and a short summary of your earlier sessions at the track. The packaged build does not
   include it. `--no-claude` switches it off.
 - **The Claude key** is kept as your Windows user's `ANTHROPIC_API_KEY`
   environment variable (in the registry under your user, as Windows keeps it),
@@ -620,6 +683,15 @@ takes the same options.
   come out is an estimate: a car that stops early, for damage or a penalty, is
   not foreseen until it is in the pit lane.
 - The Claude link has never been run against the real API.
+- **Weather, tyre kinds and the crossover are simulated only.** Rain has not
+  been driven in either game. Not yet seen: how Le Mans Ultimate's rain and
+  path wetness move, the unit of its wind figure, whether it names other cars'
+  tyres (offline or online), iRacing's `TrackWetness` in rain and whether its
+  `Precipitation` runs 0 to 1 or 0 to 100. Every threshold (when it is
+  raining, when a car is taken to have gone to wets, the crossover's margins
+  and holds) is a reasoned guess, to be tuned from the per-lap condition logs.
+  There is no forecast: the calls react to the lap times and the track as they
+  are, so a shower that is about to stop can still bring a box call.
 - The spoken gap and fastest sector calls have been tried only in the simulator
   and against stand-ins for the games. See
   [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
@@ -664,7 +736,7 @@ and not yet decided:
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the parts fit together, and the project layout. |
 | [docs/API.md](docs/API.md) | The web endpoints the pages use. |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Working on the code and running the tests. |
-| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans, the recommendation, the fuel ratio, where you come out, the undercut and driver swaps are worked out, and the rules for every spoken call. |
+| [docs/STRATEGY.md](docs/STRATEGY.md) | How rates, race length, plans, the recommendation, the fuel ratio, where you come out, the undercut, driver swaps, the weather and the tyre crossover are worked out, and the rules for every spoken call. |
 | [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The Le Mans Ultimate reader, what has been checked live, and the freeze investigation. |
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
@@ -684,8 +756,11 @@ and not yet decided:
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).
 - **Settle the freeze question** (see [Known issues](#known-issues)).
-- **More from the game's web API:** damage and the weather forecast are not used
-  yet.
+- **Rain in a real race:** check the weather, the tyre kinds and the crossover
+  against the live games, and tune the thresholds from the lap logs.
+- **More from the game's web API:** damage is not used yet. Le Mans Ultimate's
+  weather forecast is left out on purpose: its points have no times and give
+  only a chance of rain.
 - **Code signing** for the packaged build, so Windows stops warning about it. See
   [docs/PACKAGING.md](docs/PACKAGING.md).
 

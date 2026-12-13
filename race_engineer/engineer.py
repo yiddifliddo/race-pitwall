@@ -11,6 +11,8 @@ from pathlib import Path
 
 from . import fuel as fuelmod
 from . import history
+from .compounds import CompoundBook
+from .crossover import Crossover
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady
@@ -20,7 +22,9 @@ from .racelength import RaceLength, Runner
 from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, pit_lane_car
 from .sectors import SectorBests
 from .strategist import Strategist
+from .strategist import pick as strategist_pick
 from .tyres import TyreTracker
+from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
 from . import team as teammod
 from . import undercut as uc
 
@@ -53,7 +57,6 @@ class Engineer:
         self._lap_pitted = False
         self._lap_seen_at: float | None = None   # session time the lap in progress was first seen
         self._car_laps: dict[int, list] = {}     # car id -> [laps done, pitted this lap, recent lap times]
-        self._history_lap: float | None | bool = False   # lap time from earlier sessions; False = not looked up
         self._flag_laps: int | None = None       # laps the player had done when the chequered flag came out
         self._final: dict | None = None          # the player's numbers as the car finished
         self._best_sectors: dict[int, list[float]] = {}
@@ -93,6 +96,24 @@ class Engineer:
         self._shown_offers: list[dict] = []      # the undercut and cover plans the screen last showed
         self._uc_shown = None                    # (target id, box lap) of the undercut on screen
         self._walk = None                        # this update's rejoin sums, for the offers' stops
+        # The weather and every car's kind of tyre (weather.py, compounds.py).
+        self.weather = WeatherTracker()
+        self.compounds = CompoundBook()
+        self._lap_cat: str | None = None         # the player's kind of tyre as the lap in progress began
+        self._done_cat: str | None = None        # ... and as the lap just completed began
+        self._lap_name: str | None = None        # the game's name for those tyres as the lap in progress began
+        self._done_name: str | None = None       # ... and as the lap just completed began
+        # Earlier sessions in these conditions, looked up once a session per (tyre kind, wetness band).
+        self._seed: dict[tuple[str, str], dict | None] = {}
+        self._history_laps: dict[tuple[str, str | None], float | None] = {}
+        # The lap-time crossover between kinds of tyre (crossover.py), and earlier sessions' laps for it.
+        self.crossover = Crossover()
+        self._xo_history: dict[tuple[str, str], dict | None] = {}
+        self._hist_summary: dict | None = None
+        # What has been seen already, for the strategist's triggers: weather episodes, tyre changes, the call.
+        self._wx_eps: dict[str, int] = {}
+        self._changes_seen = 0
+        self._xo_status: tuple | None = None
 
     def select_plan(self, plan_id: str | None) -> None:
         """Lock plan "A", "B" or "C", or the undercut "U" or cover "D" while on offer (or unlock
@@ -125,6 +146,11 @@ class Engineer:
         lap_done = None
         if self._final is None:                  # still racing, or flagged and on the way to the line
             lap_done = self._mark_lap(snap, player, fcy)
+            self.weather.update(snap.elapsed_s, snap.weather, lap_done)
+            if lap_done or self._lap_cat is None:
+                self._done_cat, self._done_name = self._lap_cat, self._lap_name
+                self._lap_cat = compound_category(snap.tyre_compound)
+                self._lap_name = snap.tyre_compound
             counts = not self._lap_dirty
             # Formation running and safety-car running are not racing pace: no provisional figure from them.
             racing = not (fcy or snap.extra.get("no_racing"))
@@ -133,18 +159,28 @@ class Engineer:
             if lap_done and self.fuel.last_lap_counted and self.energy.last_lap_counted:
                 self.ratio_laps.append(self.fuel.last_lap_used / self.energy.last_lap_used)
             self.tyres.new_tyres_left = snap.extra.get("new_tyres_left")
-            self.tyres.update(player.laps, player.lap_frac, snap.tyre_tread_pct, player.in_pit, counts)
+            self.tyres.update(player.laps, player.lap_frac, snap.tyre_tread_pct, player.in_pit, counts,
+                              condition=self._wear_key())
             self._time_lap(snap, player, lap_done)
             self.sectors.update(
                 now=snap.elapsed_s, laps=player.laps, frac=player.lap_frac, in_pit=player.in_pit,
                 spoiled=fcy or bool(snap.extra.get("no_racing")), lap_invalid=bool(snap.extra.get("lap_invalid")),
                 cur=player.cur_sectors, last=player.last_sectors, last_lap=player.last_lap_s,
                 ends=snap.extra.get("sector_ends"), lap_start=player.lap_start_s)
+        else:
+            self.weather.update(snap.elapsed_s, snap.weather, None)
         self.detector.update(snap)
         pit = self._pit_times(snap)
         self._note_car_laps(order, fcy)
+        self.compounds.update(snap.elapsed_s, order, player, self.weather, snap.extra, snap.tyre_compound,
+                              fcy=fcy, stop_kph=self.detector.stop_kph)
         self.stints.update(order, fcy, self.detector.stop_kph)
         if self._final is None:
+            # Every class car's sectors and laps with the kind of tyre it ran them on (the crossover).
+            self.crossover.note(snap.elapsed_s, order, player, fcy=fcy, yellow_sectors=snap.yellow_sectors,
+                                stop_kph=self.detector.stop_kph, book=self.compounds,
+                                sector_ends=snap.extra.get("sector_ends"),
+                                wetness=snap.weather.wetness if snap.weather is not None else None)
             self._note_player_lap(snap, player, lap_done)
         self._note_pit_lane(snap, order)
 
@@ -184,10 +220,12 @@ class Engineer:
         else:
             lap_frac = player.lap_frac
             laps_after = None if race_laps is None else race_laps - player.laps - 1
+        # The session's own burn rates; until there are some, earlier sessions' in these conditions.
+        fuel_rate, energy_rate, burn_from = self._burn_rates(snap, player)
         plan = fuelmod.plan(
             time_left_s=snap.time_left_s, avg_lap_s=ref_lap, lap_frac=lap_frac,
-            fuel_l=fuel_l, fuel_per_lap=self.fuel.per_lap, capacity_l=snap.fuel_capacity_l,
-            energy_pct=energy_pct, energy_per_lap=self.energy.per_lap, laps_after=laps_after)
+            fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
+            energy_pct=energy_pct, energy_per_lap=energy_rate, laps_after=laps_after)
         if final:
             words = (f"Stopped after {final['laps']} laps. Fuel, energy and tyres are as the car stopped."
                      if final["early"] else
@@ -199,6 +237,8 @@ class Engineer:
             # Standing in the pit box before the fuel goes in, the sums read "will not reach
             # the pits": true of the numbers, and no use to anyone.
             plan["advice"] = "In the pits."
+        self._seed_tyres(snap, player)
+        self._tyre_names()
         worst = self.tyres.worst()
         # A car with virtual energy whose pit menu has no fuel item (Le Mans Ultimate's GT3 and
         # the like): a stop fills the tank to energy target x fuel ratio. Only the game's web API
@@ -209,8 +249,8 @@ class Engineer:
         crew = None if over else self.team.crew(ref_lap, self._swap_hold)
         race = dict(
             current_lap=player.laps + 1, lap_frac=player.lap_frac, laps_to_finish=plan["laps_to_finish"],
-            fuel_l=fuel_l, fuel_per_lap=self.fuel.per_lap, capacity_l=snap.fuel_capacity_l,
-            energy_pct=energy_pct, energy_per_lap=self.energy.per_lap,
+            fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
+            energy_pct=energy_pct, energy_per_lap=energy_rate,
             yellow=fcy,                          # only the whole field slowed makes a stop cheap, not a local yellow
             tyre_tread=worst[1] if worst else None, tyre_rate=worst[2] if worst else None,
             tyre_threshold=self.tyres.threshold, tyre_sets_left=self.tyres.sets_left,
@@ -220,7 +260,20 @@ class Engineer:
             crew=crew,                           # team races: driver swaps on the stops (None: one driver)
         )
         plans = build_plans(**race) if not over else []
+        # The lap-time crossover: weighed against the plans as they stand, and when it says change
+        # tyres (now, or at the next stop) the plans are built again with the change in them. `race`
+        # then carries it, so the locked plan and the undercut fit the same tyres.
+        xo = None
+        if not over:
+            xo, plans = self._crossover(snap, player, order, ref_lap, race, plans)
         guide = self._guide(snap, player, plans, race, plan.get("limiting"), over)
+        if xo and guide and xo.get("call") == "box" and (guide.get("stop_lap") is None
+                                                         or guide["stop_lap"] > race["current_lap"]):
+            # A locked plan is the driver's: its countdown stays the one instruction (screen, voice and
+            # the stop), and the lap times are said as news, "Wets quicker: locked plan stops lap 13",
+            # with the "Box for wets" plan offered to lock instead (guide["alt"]). Never "box" twice.
+            xo["call"] = None
+            xo["locked_stop_lap"] = guide.get("stop_lap")
         self._walk = None
         if not over:
             guide = self._add_rejoins(snap, order, player, ref_lap, pit["assume"], plans, guide)
@@ -244,9 +297,12 @@ class Engineer:
                 "class_place": me["class_place"], "cls": player.cls, "in_pit": player.in_pit,
                 "fuel_l": round(fuel_l, 1), "fuel_capacity_l": snap.fuel_capacity_l,
                 "energy_pct": None if energy_pct is None else round(energy_pct, 1),
-                "fuel_per_lap": _r(self.fuel.per_lap, 2), "fuel_last_lap": _r(self.fuel.last_lap_used, 2),
-                "energy_per_lap": _r(self.energy.per_lap, 2),
+                "fuel_per_lap": _r(fuel_rate, 2), "fuel_last_lap": _r(self.fuel.last_lap_used, 2),
+                "energy_per_lap": _r(energy_rate, 2),
                 "burn_provisional": self.fuel.provisional, "burn_laps": len(self.fuel.samples),
+                # Where the burn rate comes from: "laps" (this session), "history" (earlier sessions in
+                # these conditions, until this session has a whole lap of its own) or None.
+                "burn_from": burn_from,
                 "avg_lap_s": _r(ref_lap, 3), "avg_lap_from": ref_from,
                 "last_lap_s": _r(player.last_lap_s, 3), "best_lap_s": _r(player.best_lap_s, 3),
                 # The player's best valid time in each sector this session (sectors.py).
@@ -265,8 +321,15 @@ class Engineer:
             "plans": plans,
             "guide": guide,
             "pit_times": pit["shown"],
+            # The weather now and its trend (None when the source gives none), the compounds, and the
+            # lap-time crossover between them (crossover.py; None after the finish).
+            "weather": self.weather.state(),
+            "compounds": self.compounds.state(),
+            "crossover": xo,
         }
         if not over:
+            self._note_weather_events(player, xo)
+            self._hist_summary = self._history_summary(snap, player, state)
             self.strategist.maybe_ask(self.summary(state), plans, self._trigger)
         state["call"] = self.strategist.current(plans)
         state["claude_status"] = self.strategist.status
@@ -291,6 +354,10 @@ class Engineer:
         elif state["next_stop"]["phase"] == "box" and state["next_stop"]["laps_until"] is None:
             # The car cannot do another lap, a plan locked or not: not "need one clean lap", nor a plan name.
             state["call"]["headline"] = "BOX NOW"
+        elif xo and xo.get("call") == "box" and not player.in_pit:
+            # The lap times say the other tyres are quicker by more than the stop costs, and no locked
+            # plan says otherwise (see above): the driving screen and the voice say this.
+            state["call"]["headline"] = f"BOX FOR {(xo.get('to_word') or 'tyres').upper()}"
         self._last_state = state
         return state
 
@@ -436,6 +503,15 @@ class Engineer:
             self._last_take, self._last_until = stop, until
             self.orders = {"stop_lap": stop["lap"], "take": stop, "fuel_target": lk["fuel_target"]}
 
+        # The lap-time crossover says box for the other tyres now, and the locked plan does not stop
+        # this lap: the "Box for wets" plan is offered to lock instead, at once (the crossover has held).
+        boxed = next((p for p in plans if p.get("crossover_box")), None)
+        if boxed and (out["stop_lap"] is None or out["stop_lap"] > lap):
+            out["alt"] = {"id": boxed["id"], "name": boxed["name"],
+                          "gain_s": round(max(0.0, live["est_time_cost_s"] - boxed["est_time_cost_s"]))}
+            self._alt_seen = None
+            self._last_guide = out
+            return out
         # Point out a quicker plan only once it has stayed quicker for a few seconds.
         best = min(plans, key=lambda p: p["est_time_cost_s"]) if plans else None
         gain = live["est_time_cost_s"] - best["est_time_cost_s"] if best else 0.0
@@ -479,6 +555,198 @@ class Engineer:
             "menu_stop_s": None if menu is None else round(menu, 1),
             "driver_swap_s": a.driver_swap_s, "driver_swap_source": "game" if a.driver_swap_s == swap else "assumed",
             "swap_with_fuel": a.swap_with_fuel, "swap_with_fuel_source": "assumed" if along is None else "game"}}
+
+    # -- weather, tyres and earlier sessions --------------------------------------------
+    def _band(self) -> str:
+        """The wetness band now ("dry" without weather)."""
+        w = self.weather.now
+        return band(w.wetness if w is not None else None)
+
+    def _wear_key(self) -> str:
+        """The tyre-wear condition of the lap in progress: the kind of tyre as it began, and whether
+        the track has been wet on it so far ("dry-dry", "wet-wet", "wet-dry" ...)."""
+        wet = self.weather.lap_wetness()
+        return f"{self._lap_cat or 'unknown'}-{'wet' if wet is not None and wet >= TRACK_WET_FROM else 'dry'}"
+
+    def _history_seed(self, snap: Snapshot, player: CarSnap) -> dict | None:
+        """Earlier sessions here, in this class, on this kind of tyre and in this wetness band
+        (history.seed): looked up once a session for each such pair, never at every update."""
+        if not self._log_dir:
+            return None
+        cat = self.compounds.player_cat
+        key = ("dry" if cat == "unknown" else cat, self._band())
+        if key not in self._seed:
+            w = self.weather.now
+            game = (w.source if w else None) or snap.extra.get("game")
+            try:
+                self._seed[key] = history.seed(
+                    self._log_dir, _slug(snap.track_name), player.cls, key[0], key[1],
+                    track_temp_c=w.track_temp_c if w else None,
+                    skip_file=self._log_file.name if self._log_file else None, game=game)
+            except OSError:
+                self._seed[key] = None
+        return self._seed[key]
+
+    def _burn_rates(self, snap: Snapshot, player: CarSnap) -> tuple[float | None, float | None, str | None]:
+        """Fuel and energy per lap for the plans, and where the fuel figure comes from. This session's
+        own figure as soon as it has one counted lap; until then earlier sessions' in these conditions
+        (seeded), and failing those the provisional figure from the lap in progress."""
+        fuel, energy = self.fuel.per_lap, self.energy.per_lap
+        burn_from = "laps" if fuel else None
+        if not self.fuel.samples or (snap.energy_pct is not None and not self.energy.samples):
+            seed = self._history_seed(snap, player)
+            if seed:
+                if not self.fuel.samples and seed.get("fuel_per_lap"):
+                    fuel, burn_from = seed["fuel_per_lap"], "history"
+                if snap.energy_pct is not None and not self.energy.samples and seed.get("energy_per_lap"):
+                    energy = seed["energy_per_lap"]
+        return fuel, energy, burn_from
+
+    def _seed_tyres(self, snap: Snapshot, player: CarSnap) -> None:
+        """No wear rate yet for the condition now: earlier sessions' figure for it, if they have one."""
+        key = self.tyres.condition
+        if not key or key in self.tyres.seeds or any(r is not None for r in self.tyres.rates(key)):
+            return
+        seed = self._history_seed(snap, player)
+        cat = self.compounds.player_cat
+        if seed and key.startswith(("dry" if cat == "unknown" else cat) + "-") \
+                and (seed.get("band") != "dry") == key.endswith("-wet"):
+            self.tyres.seed(key, seed.get("wear_per_lap"))
+
+    def _tyre_names(self) -> None:
+        """The game's per-compound tyre count and the names to fit, for TyreTracker.sets_left_for."""
+        book = self.compounds
+        self.tyres.new_by_compound = book.new_by_compound
+        self.tyres.new_offered = book.new_offered
+        self.tyres.compound_names = {cat: book.name_for(cat) for cat in ("dry", "inter", "wet")}
+
+    # -- the lap-time crossover (crossover.py) --------------------------------------------------
+    def _crossover(self, snap: Snapshot, player: CarSnap, order: list[CarSnap], ref_lap: float | None,
+                   race: dict, plans: list[dict]) -> tuple[dict, list[dict]]:
+        """The call between kinds of tyre, and the plans with the change in them when it says change.
+        `race` is given the change (and the new sets of that kind) for everything planned after."""
+        book = self.compounds
+        cat = book.player_cat
+        others_on: dict[str, list[str]] = {}
+        for c in order:
+            known = book.get(c.id) if c.cls == player.cls and c.id != player.id else None
+            if known:
+                others_on.setdefault(known.cat, []).append(c.number)
+        # What changing now is weighed against: the plan the driver is on (the locked one, else the one
+        # the calculated ranking recommends: strategist.pick).
+        base = None
+        lk = self._locked
+        if plans and lk and race["fuel_per_lap"]:
+            save = max(0.0, (1.0 - lk["fuel_target"] / race["fuel_per_lap"]) * 100.0) if lk["fuel_target"] else 0.0
+            base = follow_plan(stop_lap=lk["stop_lap"], save_pct=save, fresh_tyres=lk["fresh_tyres"],
+                               for_tyres=lk["for_tyres"], **race)
+        if plans and base is None:
+            base = strategist_pick(plans)
+        xo = self.crossover.assess(
+            snap.elapsed_s, ref_lap=ref_lap, player_cat=cat, weather=self.weather, plans=plans, base=base,
+            race=race, follow=follow_plan, in_pit=player.in_pit, has=book.has, sets_left=self.tyres.sets_left_for,
+            history_laps=lambda kind, band_: self._xo_history_laps(snap, player, kind, band_),
+            history_dry_ref=self._dry_reference(snap, player), others_on=others_on, available=book.available)
+        to = xo.get("to")
+        if xo["status"] in ("box", "next_stop") and to and to != cat:
+            change = {"to": to, "name": book.name_for(to), "gain_s_per_lap": xo.get("gain_s_per_lap") or 0.0,
+                      "horizon_laps": xo.get("horizon_laps"), "sets_left": self.tyres.sets_left_for(to),
+                      "tyre_rate": self._rate_for(to), "box": xo["status"] == "box"}
+            race["change"] = change
+            race["tyre_sets_left"] = change["sets_left"]          # the plans count sets of the kind they fit
+            plans = build_plans(**race)
+            self._name_plans(plans, xo, race["current_lap"])
+            if book.pit_menu_known and not book.pit_menu_mixed and book.menu_cat != to:
+                xo["menu_warning"] = f"Pit menu: set New {change['name'] or CAT_WORDS.get(to, to)}"
+        return xo, plans
+
+    @staticmethod
+    def _name_plans(plans: list[dict], xo: dict, current_lap: int) -> None:
+        """Box: the plan that stops this lap (Pit now, or Run long if it stops this lap) becomes "Box for
+        wets", the one the call and the voice follow. At the next stop: every plan says so."""
+        word = xo.get("to_word") or "tyres"
+        if xo["status"] == "box":
+            this_lap = [p for p in plans if p["stops"] and p["stops"][0]["lap"] == current_lap]
+            target = next((p for p in this_lap if p["key"] == "now"), None) or \
+                next((p for p in this_lap if p["key"] == "long"), None)
+            if target:
+                why = (xo.get("text") or "").rstrip(".")
+                target.update(name=f"Box for {word}", idea=(why + ": change now." if why else "Change now."),
+                              crossover_box=True)
+        else:
+            for p in plans:
+                p["idea"] = (p["idea"] + f" {word.capitalize()} at the next stop.").strip()
+
+    def _rate_for(self, cat: str) -> float | None:
+        """Tyre wear per lap on another kind of tyre in the conditions now (the wheel that wears
+        fastest, as all four are new after the change): for the plans after a change of kind."""
+        w = self.weather.now
+        wet = w.wetness if w is not None else None
+        rates, _from = self.tyres.rates_for(f"{cat}-{'wet' if wet is not None and wet >= TRACK_WET_FROM else 'dry'}")
+        known = [r for r in rates if r]
+        return max(known) if known else None
+
+    def _xo_history_laps(self, snap: Snapshot, player: CarSnap, cat: str, band_: str) -> dict | None:
+        """Earlier sessions' clean laps here on this kind of tyre in this wetness band: looked up once
+        a session for each pair (history.conditions_laps), for the crossover's thin fallback."""
+        if not self._log_dir:
+            return None
+        key = (cat, band_)
+        if key not in self._xo_history:
+            try:
+                self._xo_history[key] = history.conditions_laps(
+                    self._log_dir, _slug(snap.track_name), player.cls, cat, band_,
+                    skip_file=self._log_file.name if self._log_file else None)
+            except OSError:
+                self._xo_history[key] = None
+        return self._xo_history[key]
+
+    def _dry_reference(self, snap: Snapshot, player: CarSnap) -> float | None:
+        """A dry lap on slicks from earlier sessions here (the crossover's fallback for the player's
+        dry pace when this session has no dry lap)."""
+        key = ("dry", "dry")
+        if key not in self._history_laps:
+            self._history_laps[key] = None if not self._log_dir else history.reference_lap(
+                self._log_dir, _slug(snap.track_name), player.cls,
+                skip_file=self._log_file.name if self._log_file else None, band="dry", cat="dry")
+        return self._history_laps[key]
+
+    def _note_weather_events(self, player: CarSnap, xo: dict | None) -> None:
+        """The weather, a class rival's change of tyres and the crossover's call: worth asking Claude again."""
+        for kind, words in (("rain", "rain started"), ("rain_stop", "rain stopped"), ("drying", "track drying")):
+            n = self.weather.episodes.get(kind, 0)
+            if n != self._wx_eps.get(kind, 0):
+                self._wx_eps[kind] = n
+                self._trigger = words
+        changes = self.compounds.changes
+        if len(changes) < self._changes_seen:
+            self._changes_seen = 0
+        for _t, car_id, _old, new, _src in changes[self._changes_seen:]:
+            if car_id != player.id and self.compounds._cls.get(car_id) == player.cls:
+                number = next((r["number"] for r in (self._last_state or {}).get("cars", []) if r["id"] == car_id),
+                              str(car_id))
+                self._trigger = f"class rival #{number} changed to {CAT_WORDS.get(new, new)}"
+        self._changes_seen = len(changes)
+        seen = None if not xo else (xo["status"], xo.get("to"), xo.get("episode"))
+        if seen != self._xo_status:
+            self._xo_status = seen
+            if seen and seen[0] in ("box", "next_stop"):
+                word = CAT_WORDS.get(seen[1], seen[1])
+                self._trigger = f"crossover: box for {word}" if seen[0] == "box" else f"crossover: {word} at the next stop"
+
+    def _history_summary(self, snap: Snapshot, player: CarSnap, state: dict) -> dict | None:
+        """Earlier sessions in these conditions, in short, for Claude: what they give and what is used."""
+        seed = self._history_seed(snap, player) if self._log_dir else None
+        if not seed:
+            return None
+        p = state["player"]
+        used = [what for what, on in (("fuel", p.get("burn_from") == "history"),
+                                      ("wear", (state.get("tyres") or {}).get("wear_from") == "history"),
+                                      ("lap time", p.get("avg_lap_from") == "history")) if on]
+        return {"sessions": seed.get("sessions"), "laps": seed.get("laps"), "band": seed.get("band"),
+                "cat": seed.get("cat"), "fuel_per_lap": seed.get("fuel_per_lap"),
+                "energy_per_lap": seed.get("energy_per_lap"), "wear_per_lap": seed.get("wear_per_lap"),
+                "ref_lap_s": seed.get("lap_s"), "used_for": used}
 
     # -- team races (team.py) -----------------------------------------------------
     def _note_team(self, snap: Snapshot, player: CarSnap, over: bool) -> None:
@@ -1172,12 +1440,16 @@ class Engineer:
             # the unsafe way round. With two or four laps to go on, the quicker of the
             # middle pair, for the same reason.
             return statistics.median_low(self.lap_times), "laps"
-        if self._history_lap is False:           # looked up once: it cannot change during a session
-            self._history_lap = None if not self._log_dir else history.reference_lap(
+        # Earlier sessions in the conditions of now (wetness band, kind of tyre): a wet lap is never
+        # the dry reference. Looked up once per conditions: they cannot change during a session.
+        cat = self.compounds.player_cat
+        key = (self._band(), None if cat == "unknown" else cat)
+        if key not in self._history_laps:
+            self._history_laps[key] = None if not self._log_dir else history.reference_lap(
                 self._log_dir, _slug(snap.track_name), player.cls,
-                skip_file=self._log_file.name if self._log_file else None)
-        if self._history_lap:
-            return self._history_lap, "history"
+                skip_file=self._log_file.name if self._log_file else None, band=key[0], cat=key[1])
+        if self._history_laps[key]:
+            return self._history_laps[key], "history"
         own = player.best_lap_s or player.last_lap_s
         rivals = [c.best_lap_s for c in order if c.cls == player.cls and c.id != player.id and c.best_lap_s]
         if rivals and (not own or min(rivals) < own):
@@ -1240,7 +1512,12 @@ class Engineer:
                 pb, cb = self._best_sectors[c.id], class_best[c.cls]
                 flags = ["best" if s <= cb[i] + 1e-9 else "pb" if s <= pb[i] + 1e-9 else ""
                          for i, s in enumerate(c.last_sectors)]
+            tyre = self.compounds.get(c.id)
             rows.append({
+                # The kind of tyre ("dry", "inter", "wet", "unknown"), the game's name for it, how it
+                # is known ("game", "mapped", "inferred", "assumed") and the lap it went onto it.
+                "compound": tyre.cat if tyre else None, "compound_name": tyre.name if tyre else None,
+                "compound_from": tyre.src if tyre else None, "compound_since_lap": tyre.since_lap if tyre else None,
                 "id": c.id, "place": c.place, "class_place": class_count[c.cls], "cls": c.cls,
                 "number": c.number, "driver": c.driver, "laps": c.laps,
                 "frac": round(c.lap_frac, 4), "x": round(c.x, 1), "y": round(c.y, 1),
@@ -1283,8 +1560,16 @@ class Engineer:
             "tread_pct": None if self.tyres.tread is None else [round(t, 2) for t in self.tyres.tread],
             "tyre_wear": [_r(w, 3) for w in self.tyres.last_lap_wear],
             "tyre_set": self.tyres.sets_used, "tyre_set_laps": self.tyres.set_laps,
-            "compound": snap.tyre_compound, "pitted": lap_done["pitted"],
+            # The game's name for the tyres the lap BEGAN on, as compound_cat below (on an in-lap with a
+            # change of tyres, the name at the line would be the new ones').
+            "compound": self._done_name if self._done_cat is not None else snap.tyre_compound,
+            "pitted": lap_done["pitted"],
         }
+        # The conditions of the lap (time-weighted means; None without weather) and the kind of tyre
+        # it was driven on, so later sessions can be matched by conditions (history.py).
+        entry.update(self.weather.lap_conditions())
+        cat = self._done_cat or compound_category(snap.tyre_compound)
+        entry["compound_cat"] = None if cat == "unknown" else cat
         self.lap_log.append(entry)
         self._write_log(snap, player, entry)
         self._trigger = f"player completed lap {player.laps}"
@@ -1298,7 +1583,10 @@ class Engineer:
             folder.mkdir(parents=True, exist_ok=True)
             self._log_file = folder / f"{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
             header = {"type": "session", "track": snap.track_name, "cls": player.cls,
-                      "started": time.strftime("%Y-%m-%d %H:%M"), "track_length_m": round(snap.track_length_m)}
+                      "started": time.strftime("%Y-%m-%d %H:%M"), "track_length_m": round(snap.track_length_m),
+                      # Which game (or the simulator), and whether it gave the weather.
+                      "game": (snap.weather.source if snap.weather else None) or snap.extra.get("game"),
+                      "weather": self.weather.seen}
             self._log_file.write_text(json.dumps(header) + "\n", encoding="utf-8")
         with self._log_file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
@@ -1360,7 +1648,30 @@ class Engineer:
             "open_incidents": [{"sector": i["sector"], "car": i["number"], "seconds": i["duration_s"]}
                                for i in state["incidents"] if i["open"]],
             "recent_laps": self.lap_log[-6:],
+            # The weather now (no forecast), every class car's kind of tyre, the lap-time crossover
+            # and earlier sessions in these conditions: see strategist.SYSTEM.
+            "weather": self._weather_summary(state.get("weather")),
+            "tyre_compound": {"name": state.get("tyre_compound"), "cat": self.compounds.player_cat},
+            "class_compounds": [{"number": r["number"], "cat": r.get("compound"), "from": r.get("compound_from"),
+                                 "since_lap": r.get("compound_since_lap")}
+                                for r in state["cars"] if r["cls"] == p.get("cls")],
+            "crossover": None if not state.get("crossover") else {
+                k: state["crossover"].get(k) for k in ("status", "to", "gain_s_per_lap", "gain_se_s", "evidence",
+                                                       "thin", "cars", "laps", "horizon_laps", "benefit_s",
+                                                       "extra_stop_s", "margin_s", "worth_s", "text", "why")},
+            "history": self._hist_summary,
         }
+
+    @staticmethod
+    def _weather_summary(w: dict | None) -> dict | None:
+        if not w:
+            return None
+        out = {k: w.get(k) for k in ("rain", "rain_words", "wetness", "wet_words", "wetness_min", "wetness_max",
+                                     "trend", "raining", "drying", "dry_line", "track_temp_c", "air_temp_c",
+                                     "declared_wet")}
+        since = w.get("rain_since_s")
+        out["rain_since_min"] = None if since is None else round(since / 60.0, 1)
+        return out
 
 
 def _slug(name: str) -> str:

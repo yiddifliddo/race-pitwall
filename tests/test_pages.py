@@ -188,7 +188,7 @@ class PitPageOrderTests(unittest.TestCase):
 
     def test_every_warning_is_shown_not_just_the_first(self):
         # A low fuel ratio once hid the pit menu's DRIVER advice on the driving screen.
-        self.assertIn("[n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu]\n"
+        self.assertIn("[n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu, tyreMenu]\n"
                       "    .filter(Boolean).join(' · ')", self.call)
 
     def test_plan_buttons_are_not_rebuilt_when_only_their_words_change(self):
@@ -206,9 +206,77 @@ class PitPageOrderTests(unittest.TestCase):
         self.assertIn(".col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow-y:auto}",
                       self.main)
         self.assertIn(".panel.fit{min-height:auto}", self.main)
-        for head in ("<h2>Fuel and energy", "<h2>Tyres", "<h2>Drivers", "<h2>Strategy"):
+        for head in ("<h2>Fuel and energy", "<h2>Tyres", "<h2>Drivers", "<h2>Strategy", "<h2>Weather"):
             opening = self.main[self.main.rindex("<section", 0, self.main.index(head)):self.main.index(head)]
             self.assertIn(" fit", opening.split(">")[0], head)
+
+
+class WeatherPageTests(unittest.TestCase):
+    """The weather on the three pages: every field they read is one the Engineer sends."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        cls.review = (WEB / "review.html").read_text(encoding="utf-8")
+        sim, eng = Simulator(race_minutes=20, seed=3, weather="rain-at:1:0.8"), Engineer(log_dir=None)
+        while sim.t < 12 * 60:
+            sim.step(0.5)
+            cls.state = eng.update(sim.snapshot())
+        cls.laps = eng.lap_log
+
+    def test_every_weather_field_the_pages_read_is_sent(self):
+        sent = set(self.state["weather"])
+        for page in (self.pit, self.main):
+            fields = set(re.findall(r"\bw\.([a-z_]+)\b", page[page.index("const w = s.weather"):]))
+            fields -= {"length"}
+            self.assertTrue(fields)
+            self.assertLessEqual(fields, sent, fields - sent)
+        self.assertIn("rain_since_s", self.main)
+        self.assertLessEqual({"history", "dry_line", "wind_mph", "trend", "drying"}, sent)
+
+    def test_every_tyre_field_the_main_page_reads_is_sent(self):
+        row = self.state["cars"][0]
+        for key in set(re.findall(r"\bc\.(compound[a-z_]*)\b", self.main)):
+            self.assertIn(key, row)
+        weather = self.main[self.main.index("function drawWeather"):self.main.index("function drawTyres")]
+        tyres = self.main[self.main.index("function drawTyres"):self.main.index("function drawStrategy")]
+        for key in set(re.findall(r"\bcp\.([a-z_]+)\b", weather)):
+            self.assertIn(key, self.state["compounds"])
+        for key in set(re.findall(r"\bcp\.([a-z_]+)\b", tyres)):          # there, cp is compounds.player
+            self.assertIn(key, self.state["compounds"]["player"])
+        self.assertIn("wear_from", self.state["tyres"])
+        self.assertIn("burn_from", self.state["player"])
+        self.assertIn("p.burn_from === 'history'", self.main)
+        self.assertIn("<th title=\"Tyres: S slicks, I intermediates, W wets", self.main)
+
+    def test_the_main_page_weather_panel_and_chip(self):
+        for el in ('id="h-wx"', 'id="weather-panel"', 'id="w-spark"', 'id="w-rain"', 'id="w-wet"', 'id="w-temp"',
+                   'id="w-cars"', 'id="w-compounds"'):
+            self.assertIn(el, self.main)
+        self.assertIn("'wind ' + num(w.wind_mph, 0) + ' mph'", self.main)       # mph, never km/h
+        self.assertNotIn("km/h", self.main[self.main.index("function drawWeather"):self.main.index("function drawTyres")])
+        self.assertIn("drawWeather(s)", self.main)
+        self.assertIn("$('weather-panel').style.display = w ? '' : 'none'", self.main)   # no weather: no panel
+
+    def test_the_pit_screen_has_one_short_weather_line(self):
+        self.assertEqual(self.pit.count('id="h-wx"'), 1)
+        self.assertEqual(len(re.findall(r"weather|w-[a-z]+\"", self.pit[:self.pit.index("<script>")], re.I)), 0)
+        body = self.pit[self.pit.index("const w = s.weather"):self.pit.index("function drawCall")]
+        self.assertIn("wx.style.display = w ? '' : 'none'", body)                  # hidden with no weather
+        self.assertIn("wx.className = 'chip' + (wet ? ' warn' : '')", body)       # amber while wet
+        # The longest it can be: the longest rain words, a percentage and an arrow.
+        self.assertLessEqual(len("Heavy rain 100% ↑"), 20)
+        self.assertNotIn("forecast", self.pit.lower())
+
+    def test_the_review_page_shows_the_conditions(self):
+        for words in ("<th class=\"l\">Conditions</th>", "<th>Rain %</th>", "<th>Wet %</th>", "<th>Track °C</th>",
+                      "<th class=\"l\">Tyre</th>", "tr.wet td{", "x.conditions", "l.wetness >= 0.10"):
+            self.assertIn(words, self.review)
+        for key in ("rain", "wetness", "track_temp_c", "compound_cat", "compound"):
+            self.assertIn(key, self.laps[-1])
+            self.assertIn("l." + key, self.review)
+        self.assertGreater(self.laps[-1]["wetness"], 0.1)
 
 
 if __name__ == "__main__":

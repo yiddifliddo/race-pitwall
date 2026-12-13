@@ -6,6 +6,7 @@ All drivers and the circuit are made up.
 """
 from __future__ import annotations
 
+import math
 import random
 import time
 
@@ -13,6 +14,7 @@ from .model import CarSnap, Snapshot
 from .plans import Assumptions
 from .rejoin import RIVAL_SERVICE_S
 from .track import Track
+from .weather import Weather, compound_category
 
 CLASSES = {
     # class: (lap time s, fuel L/lap, tank L, energy %/lap or None)
@@ -30,6 +32,67 @@ PIT_SPEED = 16.7          # m/s, 60 km/h
 SECTOR_ENDS = (1 / 3, 2 / 3, 1.0)
 TYRE_WEAR = (1.9, 1.6, 1.3, 1.2)   # % tread per lap: FL, FR, RL, RR
 TYRE_LIMIT = 25.0                  # change tyres if they would drop below this next stint
+
+# Rain (off unless the Simulator is given `weather`). A model to exercise the app, not a claim
+# about either game: the numbers are reasoned guesses.
+DRY_COMPOUND, WET_COMPOUND = "Medium", "Wet"     # as Le Mans Ultimate's GT3 and Hypercar pit menus name them
+DEFAULT_RAIN = 0.6         # rain-at without an intensity
+RAIN_RAMP_S = 120.0        # rain builds to its intensity over this long ...
+RAIN_DOWN_S = 60.0         # ... and dies away over this long after dry-at
+WET_TAU_S = 300.0          # the track takes minutes to wet: wetness closes on its target with this time constant
+DRY_RATE = 0.04 / 60.0     # with no rain the track dries this much a second (0.6 to 0 in about 15 minutes)
+SECTOR_WET = (0.9, 1.1, 1.0)   # the sectors are not equally wet, so sector times differ
+WIND_MS = 3.0
+
+
+def slick_loss(w: float) -> float:
+    """Share of lap time lost on slicks at this wetness (0 when dry)."""
+    return 0.35 * w ** 1.3
+
+
+def wet_loss(w: float) -> float:
+    """Share of lap time lost on wets: 4.5 % slower on a dry track. The two cross near w = 0.29."""
+    return 0.045 + 0.08 * w
+
+
+def lap_loss(cat: str, w: float) -> float:
+    return wet_loss(w) if cat == "wet" else slick_loss(w)
+
+
+def parse_weather(spec: str) -> list[tuple[float, str, float]]:
+    """'rain-at:20,dry-at:45' -> [(1200.0, 'rain', 0.6), (2700.0, 'dry', 0.0)]. Times are race minutes.
+
+    rain-at:M[:I]  rain starts at minute M, building to intensity I (0..1, default 0.6)
+    dry-at:M       the rain stops at minute M
+    start-wet:W    the race starts on a track this wet (0..1), every car on wets
+    Several, in time order. A bad part raises ValueError naming it."""
+    if spec is None or not str(spec).strip():
+        raise ValueError("no weather given: use rain-at:MIN[:0-1], dry-at:MIN or start-wet:0-1")
+    out: list[tuple[float, str, float]] = []
+    for part in str(spec).split(","):
+        p = part.strip()
+        bits = [b.strip() for b in p.split(":")]
+        kind = bits[0].lower()
+        try:
+            nums = [float(b) for b in bits[1:]]
+            if not nums or not all(math.isfinite(x) for x in nums):
+                raise ValueError
+            if kind == "rain-at" and len(nums) in (1, 2):
+                event = (nums[0] * 60.0, "rain", nums[1] if len(nums) == 2 else DEFAULT_RAIN)
+                if nums[0] < 0 or not 0.0 < event[2] <= 1.0:
+                    raise ValueError
+            elif kind == "dry-at" and len(nums) == 1 and nums[0] >= 0:
+                event = (nums[0] * 60.0, "dry", 0.0)
+            elif kind == "start-wet" and len(nums) == 1 and 0.0 <= nums[0] <= 1.0:
+                event = (0.0, "start_wet", nums[0])
+            else:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"bad weather part {p!r}: use rain-at:MIN[:0-1], dry-at:MIN or start-wet:0-1") from None
+        if out and event[0] < out[-1][0]:
+            raise ValueError(f"bad weather part {p!r}: the parts must be in time order")
+        out.append(event)
+    return out
 
 
 class _Car:
@@ -68,6 +131,13 @@ class _Car:
         self.last_lap = None
         self.best_lap = None
         self.last_sectors = None
+        self.compound = DRY_COMPOUND           # the tyres on the car (rain: see Simulator weather)
+        self.next_compound: str | None = None  # what this car will fit at its stop, when it has decided
+        self.to_wet_w = self.to_dry_w = None   # wetness at which this car goes to wets / back to slicks
+
+    @property
+    def cat(self) -> str:
+        return compound_category(self.compound)
 
     @property
     def total(self) -> float:
@@ -111,14 +181,31 @@ class Simulator:
     names the driver in the car. At a stop where the locked plan says `swap_to`, that driver
     takes over in the box (unless `follow_swaps` is False); with `exact_pits` the swap then
     takes plans.Assumptions().driver_swap_s, alongside the fuel and energy. With nothing locked,
-    a team car's driver does what the screen recommends (see advise()), swaps included."""
+    a team car's driver does what the screen recommends (see advise()), swaps included.
+
+    `weather` (off by default): rain, as parse_weather reads it ("rain-at:20,dry-at:45", race
+    minutes). The track wets over minutes while it rains and dries slowly after, a little
+    differently in each sector, with a drying line. Every car is on "Medium" (slicks) or "Wet"
+    (`compound`, as the snapshot gives it for every car): slicks lose 0.35 x wetness^1.3 of their
+    lap time, wets 4.5 % + 8 % x wetness, so they cross near 0.29. Wets wear up to 4x faster on a
+    track drier than 0.3, slicks less in the wet, and the cars burn a little less fuel. Each other
+    car draws, from a random draw of its own (so a race with no weather is the same race), the
+    wetness at which it goes to wets and back, and pits for them when that comes (so cars change
+    on different laps, both ways). `compound_stops` ({car id: {lap: "Wet"}}) sends a car in to fit
+    a compound at the end of that lap, as rival_stops does. The player fits a stop's
+    take["compound_name"] when the take has one, and keeps its tyres' compound otherwise.
+    `follow_calls` (for scenarios and tests): with nothing locked, the simulated driver pits this
+    lap when the screen's crossover says "box" (see advise())."""
 
     def __init__(self, race_minutes: float = 120.0, speed: float = 1.0, seed: int | None = None,
                  fuel_ratio: float | None = None, follow_ratio: bool = True,
                  rival_stops: dict[int, list[int]] | None = None, exact_pits: bool = False,
                  exact_rival_pits: bool = False, tyre_fade_s: float = 0.0, cold_tyre_s: float = 0.0,
                  fuel_s_per_l: float = 0.0, tyre_wear: float = 1.0,
-                 team: list[str] | tuple[str, ...] | None = None, follow_swaps: bool = True):
+                 team: list[str] | tuple[str, ...] | None = None, follow_swaps: bool = True,
+                 weather: str | None = None, compound_stops: dict[int, dict[int, str]] | None = None,
+                 follow_calls: bool = False):
+        events = parse_weather(weather) if weather else None    # checked first: a bad spec starts nothing
         self.rnd = random.Random(seed)
         self.team = list(team) if team else None
         self.follow_swaps = follow_swaps
@@ -166,6 +253,25 @@ class Simulator:
             if not car.is_player:
                 car.number = str(numbers[i])
         self.lane_loss_s = self.pit_lane_loss_s(self.player)
+        # Rain: everything below is off without `weather`, and draws only from its own Random.
+        self.compound_stops = {k: {int(lap): str(name) for lap, name in v.items()}
+                               for k, v in (compound_stops or {}).items()}
+        self.follow_calls = follow_calls
+        self._xo_box = False                     # the screen's crossover says box (follow_calls)
+        self._xo_take: dict | None = None
+        self._xo_follow = False                  # ... or says change at the next stop: follow the screen's stop
+        self._weather = events
+        self.rain = self.wet = 0.0               # rain and the track's mean wetness, 0..1
+        self._rain_target = self._rain_peak = 0.0
+        if events is not None:
+            own = random.Random(f"weather {seed}") if seed is not None else random.Random()
+            for car in self.cars:
+                car.to_wet_w = own.uniform(0.20, 0.40)
+                car.to_dry_w = own.uniform(0.15, 0.30)
+            if events and events[0][1] == "start_wet":
+                self.wet = events.pop(0)[2]
+                for car in self.cars:
+                    car.compound = WET_COMPOUND
         self._wall = time.monotonic()
 
     def pit_lane_loss_s(self, car: _Car) -> float:
@@ -205,9 +311,67 @@ class Simulator:
             s = max(s, a.driver_swap_s) if a.swap_with_fuel else s + a.driver_swap_s
         stint = new_fuel / car.burn if new_energy is None else min(new_fuel / car.burn, new_energy / car.eburn)
         worn = min(tr - w * stint for tr, w in zip(car.tread, car.wear)) < TYRE_LIMIT
-        if take["new_tyres"] if take and take.get("new_tyres") is not None else worn:
+        change = self._fit(car, take)
+        if (change and change != car.compound) or (take["new_tyres"] if take and take.get("new_tyres") is not None
+                                                  else worn):
             s += a.tyre_change_s
         return s
+
+    def _fit(self, car: _Car, take: dict | None) -> str | None:
+        """The compound a car fits at the stop it is making: the player's from the take; another car's
+        as it decided on the way in (or as conditions are now, with rain); None = what it has on."""
+        if car.is_player:
+            return take.get("compound_name") if take else None
+        if car.next_compound:
+            return car.next_compound
+        return self._rival_choice(car) if self._weather is not None else None
+
+    def _raining(self) -> bool:
+        return self.rain >= 0.02
+
+    def _sector_wet(self, frac: float) -> float:
+        return min(1.0, max(0.0, self.wet * SECTOR_WET[min(2, int(frac * 3))]))
+
+    def _rival_choice(self, car: _Car) -> str | None:
+        """Another car's call: wets once it rains and the track is as wet as this car waits for; back
+        to slicks once the rain has stopped and the track is as dry as it waits for."""
+        if car.to_wet_w is None:
+            return None
+        if car.cat != "wet" and self._raining() and self.wet >= car.to_wet_w:
+            return WET_COMPOUND
+        if car.cat == "wet" and not self._raining() and self.wet <= car.to_dry_w:
+            return DRY_COMPOUND
+        return None
+
+    def _weather_step(self, h: float) -> None:
+        events = self._weather
+        while events and events[0][0] <= self.t:
+            _t, kind, x = events.pop(0)
+            if kind == "rain":
+                self._rain_target, self._rain_peak = x, max(self._rain_peak, x)
+            elif kind == "dry":
+                self._rain_target = 0.0
+        if self.rain < self._rain_target:
+            self.rain = min(self._rain_target, self.rain + self._rain_target / RAIN_RAMP_S * h)
+        elif self.rain > self._rain_target:
+            self.rain = max(self._rain_target, self.rain - max(self._rain_peak, 0.05) / RAIN_DOWN_S * h)
+        if self._raining():
+            target = min(1.0, 0.35 + 0.65 * self.rain)
+            self.wet += (target - self.wet) * min(1.0, h / WET_TAU_S)
+        else:
+            self.wet = max(0.0, self.wet - DRY_RATE * h)
+
+    def _use_wet(self, car: _Car, k: float, used: float) -> None:
+        """Fuel, energy and tyres used over `used` of a lap, with rain (see the class notes)."""
+        w = self._sector_wet(car.frac)
+        car.fuel = max(0.0, car.fuel - car.burn * k * used * (1.0 - 0.08 * w))
+        if car.energy is not None:
+            car.energy = max(0.0, car.energy - car.eburn * k * used)
+        if car.cat == "wet":
+            more = 1.0 + 3.0 * max(0.0, 0.3 - w) / 0.3       # wets on a drying track wear fast
+        else:
+            more = 1.0 - 0.5 * min(1.0, w / 0.5)              # slicks in the wet wear less
+        car.tread = [max(0.0, tr - wr * more * used) for tr, wr in zip(car.tread, car.wear)]
 
     def _swapping(self, car: _Car, take: dict | None) -> bool:
         """The player's team car hands over at this stop, as the locked plan says."""
@@ -224,14 +388,23 @@ class Simulator:
         """Make the simulated driver obey the locked plan: when to pit, what to take, burn target."""
         self.orders = orders
 
-    def advise(self, next_stop: dict | None) -> None:
+    def advise(self, next_stop: dict | None, crossover: dict | None = None) -> None:
         """The next stop the screen shows (state["next_stop"]). Only a team car's driver uses it,
         and only with nothing locked: it pits when and as the recommended plan says, so the swap
         the screen asks for is made. Otherwise the simulated driver stops when it runs low, as
-        it always has (the race is the same race)."""
+        it always has (the race is the same race).
+
+        `crossover` (state["crossover"]): with `follow_calls`, when it says call "box" and nothing
+        is locked, the simulated driver pits this lap and takes next_stop["take"]; and while it says
+        change at the next stop (or box), the driver stops as the recommended plan says, so the stop
+        fits the other tyres."""
         n = next_stop or {}
         self.advice = ({"stop_lap": n["lap"], "take": n.get("take"), "fuel_target": None}
                        if n.get("source") == "recommended" and n.get("lap") is not None else None)
+        xo = crossover or {}
+        self._xo_box = bool(self.follow_calls and xo.get("call") == "box")
+        self._xo_take = n.get("take") if self._xo_box else None
+        self._xo_follow = bool(self.follow_calls and xo.get("status") in ("next_stop", "box"))
 
     def step(self, dt: float) -> None:
         while dt > 1e-9 and not self.finished:
@@ -240,6 +413,8 @@ class Simulator:
             dt -= h
 
     def _substep(self, h: float) -> None:
+        if self._weather is not None:
+            self._weather_step(h)
         for car in self.cars:
             self._move(car, h)
         self.t += h
@@ -274,13 +449,19 @@ class Simulator:
                     car.energy = 100.0
             stint = car.laps_left()
             worn = min(tr - w * stint for tr, w in zip(car.tread, car.wear)) < TYRE_LIMIT
-            if take["new_tyres"] if take and take.get("new_tyres") is not None else worn:
+            fit = self._fit(car, take)
+            car.next_compound = None
+            if fit and fit != car.compound:      # another compound: a new set of it
+                car.compound = fit
+                car.tread = [100.0] * 4
+                car.tyre_age = 0.0
+            elif take["new_tyres"] if take and take.get("new_tyres") is not None else worn:
                 car.tread = [100.0] * 4
                 car.tyre_age = 0.0
             car.wants_pit = False
         orders = self.orders if car.is_player else None
-        if car.is_player and orders is None and self.team and self.follow_swaps:
-            orders = self.advice                  # a team car with nothing locked: as the screen says
+        if car.is_player and orders is None and ((self.team and self.follow_swaps) or self._xo_follow):
+            orders = self.advice                  # a team car (or a change of tyres called), nothing locked: as the screen says
         k = 1.0                                  # share of normal burn while saving to a target
         if orders and orders.get("fuel_target"):
             k = min(1.0, orders["fuel_target"] / car.burn)
@@ -288,6 +469,8 @@ class Simulator:
         if self._pace_effects:                    # off by default: the race is otherwise the same race
             lap_s += car.fade * car.tyre_age + self.fuel_s_per_l * car.fuel + \
                 (self.cold_tyre_s if car.tyre_age < 1.0 else 0.0)
+        if self._weather is not None:             # off by default: the race is otherwise the same race
+            lap_s *= 1.0 + lap_loss(car.cat, self._sector_wet(car.frac))
         v = self.track.speed_factor(car.frac) * self.track.t0 / lap_s
         if car.in_pit:
             v = min(v, PIT_SPEED)
@@ -302,10 +485,13 @@ class Simulator:
             return
 
         used = d
-        car.fuel = max(0.0, car.fuel - car.burn * k * used)
-        if car.energy is not None:
-            car.energy = max(0.0, car.energy - car.eburn * k * used)
-        car.tread = [max(0.0, tr - w * used) for tr, w in zip(car.tread, car.wear)]
+        if self._weather is None:
+            car.fuel = max(0.0, car.fuel - car.burn * k * used)
+            if car.energy is not None:
+                car.energy = max(0.0, car.energy - car.eburn * k * used)
+            car.tread = [max(0.0, tr - w * used) for tr, w in zip(car.tread, car.wear)]
+        else:
+            self._use_wet(car, k, used)
         car.tyre_age += used
 
         while car.sector_idx < 2 and new >= SECTOR_ENDS[car.sector_idx]:
@@ -323,10 +509,19 @@ class Simulator:
                 if on_plan or reach < 1.02 + (1 - new):
                     car.wants_pit = True
                     car.pit_take = orders.get("take") if on_plan else None
+            elif car.is_player and self._xo_box and not orders:
+                car.wants_pit = True              # follow_calls: the screen says box for the other tyres
+                car.pit_take = self._xo_take
             elif reach < 1.25 + (1 - new) and laps_to_go > reach:
                 car.wants_pit = True
             elif car.laps + 1 in self.rival_stops.get(car.id, ()) and not car.is_player:
                 car.wants_pit = True              # sent in by the test: see rival_stops
+            elif car.laps + 1 in self.compound_stops.get(car.id, {}) and not car.is_player:
+                car.wants_pit = True              # sent in by the test for another compound: see compound_stops
+                car.next_compound = self.compound_stops[car.id][car.laps + 1]
+            elif self._weather is not None and not car.is_player and self._rival_choice(car):
+                car.wants_pit = True              # conditions have reached this car's point to change
+                car.next_compound = self._rival_choice(car)
         if car.wants_pit and not car.in_pit and car.frac < PIT_ENTRY <= new:
             car.in_pit = True
 
@@ -346,6 +541,8 @@ class Simulator:
             car.cur_sectors = []
             car.lap_target = car.pace * self.rnd.uniform(0.992, 1.012)
             if car.in_pit:
+                if self._weather is not None and not car.is_player and car.next_compound is None:
+                    car.next_compound = self._rival_choice(car)   # in for fuel: the tyres for now's conditions
                 stay = self.rnd.uniform(28.0, 42.0)      # drawn either way: the race is the same race
                 car.stopped_until = cross + (self._stop_time(car) if self.exact_pits else stay)
                 car.pit_release = True
@@ -377,10 +574,17 @@ class Simulator:
                 in_pit=c.in_pit, last_lap_s=c.last_lap, best_lap_s=c.best_lap,
                 last_sectors=c.last_sectors, pit_stops=c.pit_stops, lap_start_s=c.lap_start,
                 # Sectors 1 and 2 as each is done (none on the grid, before the first lap begins).
-                cur_sectors=tuple(c.cur_sectors[:2]) if c.laps >= 0 and c.cur_sectors else None))
+                cur_sectors=tuple(c.cur_sectors[:2]) if c.laps >= 0 and c.cur_sectors else None,
+                compound=c.compound, compound_from="game"))
         flag = "finish" if self.finished else ("yellow" if any(yellow) else "green")
         p = self.player
-        extra = {"sector_ends": list(SECTOR_ENDS[:2])}
+        extra = {"sector_ends": list(SECTOR_ENDS[:2]), "game": "sim",
+                 "compounds_available": [DRY_COMPOUND, WET_COMPOUND]}
+        weather = None
+        if self._weather is not None:            # the same keys as the Le Mans Ultimate reader gives
+            weather = self.weather()
+            extra.update(raining=round(weather.rain, 4), wetness=weather.wetness,
+                         track_temp_c=weather.track_temp_c, ambient_temp_c=weather.air_temp_c)
         if self.exact_pits:                      # this circuit's pit lane, as the plans should cost it
             extra["pit_times"] = {"pit_lane_loss_s": round(self.lane_loss_s, 2)}
         if self.fuel_ratio is not None:          # the pit menu as the game's web API reports it
@@ -393,8 +597,22 @@ class Simulator:
             yellow_sectors=yellow, cars=cars, player_id=p.id, fuel_l=p.fuel,
             fuel_capacity_l=p.tank, energy_pct=p.energy, track_name=self.track.name,
             track_length_m=self.track.length, finished=self.finished,
-            tyre_tread_pct=list(p.tread), tyre_compound="Medium",
-            extra=extra)
+            tyre_tread_pct=list(p.tread), tyre_compound=p.compound,
+            extra=extra, weather=weather)
+
+    def weather(self) -> Weather:
+        """The weather as a game would report it: wetness averaged round the lap, with the driest
+        and wettest parts (a drying line while it dries)."""
+        w = self.wet
+        mean = sum(min(1.0, max(0.0, w * k)) for k in SECTOR_WET) / len(SECTOR_WET)
+        if self._raining():
+            lo, hi = 0.85 * w, min(1.0, 1.15 * w)
+        else:          # drying: the racing line first, so a dry line on a damp track (about 0.15 to 0.3)
+            lo, hi = max(0.0, 2.0 * w - 0.5), min(1.0, w + min(w, 0.15))
+        return Weather(rain=round(self.rain, 4), wetness=round(mean, 4), wetness_min=round(lo, 4),
+                       wetness_max=round(hi, 4), track_temp_c=round(30.0 - 8.0 * w, 1),
+                       air_temp_c=round(20.0 - 2.0 * self.rain, 1), wind_ms=WIND_MS,
+                       clouds=round(min(1.0, 0.3 + self.rain), 3), source="sim")
 
     def track_outline(self) -> list[list[float]]:
         return self.track.outline()

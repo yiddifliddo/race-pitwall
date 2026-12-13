@@ -136,7 +136,7 @@ GT3 has been seen live.
 | Fuel | Fuel in litres and tank capacity | If the game gives no capacity, the largest fuel figure seen is used. Telemetry arrives in the garage too, not only on track. |
 | Virtual energy | A fraction from 0 to 1, shown as a percentage | Shown only once a value above zero has been seen in the session, so a car without virtual energy shows no energy figure. If a build ever reports a percentage instead, the app copes. |
 | Tyre wear | Wear per wheel: front left, front right, rear left, rear right | 1.0 means new; shown as tread left in %. A tyre with under 2% tread left (a puncture or a destroyed tyre) is shown as failed, and the voice says, for example, "The front left tyre has failed. Box this lap." |
-| Tyre compound | Front and rear compound names | Shown as one name, or "front / rear" when they differ. |
+| Tyre compound | Front and rear compound names | Shown as one name, or "front / rear" when they differ. The kind (slicks, inters, wets) is worked out from the name ("Wet" is wets; Soft, Medium and Hard are slicks). |
 
 Rates per lap (fuel, energy, wear) are worked out by the app from these
 figures, lap by lap. The rules for which laps count are in
@@ -158,10 +158,36 @@ The app starts new fuel, tyre and lap records when the track, the session, or
 your car changes, and when the session clock jumps back by more than 5 seconds
 (a restart).
 
-### Read but not used yet
+### Weather and every car's tyres
 
-Rain, track and air temperature and track wetness are read from the game, but
-nothing in the app uses them yet and no screen shows them.
+The weather comes from the scoring info in shared memory, on every poll:
+
+| What | From the game | What the app does with it |
+|---|---|---|
+| Rain | `mRaining`, 0 to 1 | Raining from 5% held 20 s; stopped under 2% held 45 s. Shown in percent, in words ("Drizzle", "Light rain", "Rain", "Heavy rain"). |
+| Track wetness | `mAvgPathWetness`, with `mMinPathWetness` and `mMaxPathWetness` (the driest and wettest parts of the racing line), 0 to 1 | The trend (getting wetter, drying), a drying track, a dry line (the driest part under 10% while the wettest is 30 points wetter), iRacing's wetness words, the wetness band for matching earlier sessions, and when other cars are taken to have gone to wets. |
+| Track and air temperature | `mTrackTemp`, `mAmbientTemp`, °C | Shown; dry laps of earlier sessions are matched within 10°C of the track now. |
+| Wind | The size of the `mWind` vector, taken as m/s | Shown in mph. **The unit is not confirmed.** |
+| Cloud | `mDarkCloud`, 0 to 1 | Sent to the pages; not shown. |
+
+Rain, wetness and cloud are clamped to 0 to 1, and a value that is not a number
+is left out. Every car's compound is
+read from its telemetry slot (the front and rear compound names). Your own car
+always has them; **whether the game fills them for other cars, offline or
+online, has not been seen.** Where it does, those cars' tyres are shown as the
+game gives them; otherwise the app works them out from when they pit and how
+wet the track is, and checks that against their lap times (see
+[STRATEGY.md](STRATEGY.md#which-kind-of-tyre-each-car-is-on)).
+
+**There is no forecast.** The web API has one, but its points have no times and
+give only a chance of rain, so the app does not use it: it reacts to what is
+happening.
+
+**Not seen in rain yet.** How `mRaining` and the path wetness move in a real
+shower, how fast the track dries, the wind's unit, and the pit menu with wets
+set are all unchecked. The whole weather side, and the crossover calls built on
+it, has been checked only against the simulator's rain and a stand-in for the
+game's memory.
 
 ## Track maps
 
@@ -210,14 +236,21 @@ for them:
 | Endpoint | How often | Kept for | Used for |
 |---|---|---|---|
 | `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds, and its driver swap time (see [Team races](#team-races)). |
-| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), and the DRIVER item (see [Team races](#team-races)). Read only; the app never changes the menu. |
+| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), the DRIVER item (see [Team races](#team-races)), and the tyres for the next stop (the `TIRES:` item, else the four per-wheel items: "No Change", "New Medium", "New Wet", or mixed). Read only; the app never changes the menu. |
 | `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
-| `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation. The app divides by four to get sets left. |
+| `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation (the app divides by four to get sets left), the car's compounds (`optimalCompoundConditions`: `Medium` and `Wet` for the GT3) and which are offered as new sets (`tireInvGarageOptions`). The game counts new tyres only in all, not per compound. |
 | `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
 
-Each endpoint is asked once a round, even when the app takes two things from its
-answer (the pit menu gives the fuel ratio and the DRIVER item; the estimate
-gives the stop time and the swap time), so both come from the same answer.
+Each endpoint is asked once a round, even when the app takes several things from
+its answer (the pit menu gives the fuel ratio, the DRIVER item and the tyres; the
+estimate gives the stop time and the swap time; tyre management gives the new
+tyres and the compounds), so they all come from the same answer.
+
+The tyres are used for the crossover calls: a change to wets is called only if
+the car has them and new sets of them are offered (a used-up allocation of
+slicks does not block it), and when the pit menu is not set to the tyres called
+for, both screens say "Pit menu: set New Wet" and the voice "Set wets in the pit
+menu." The app never sets them.
 
 The two garage screens are asked for rarely on purpose: they are the game's own
 menu pages, they are large, and what the app wants from them only changes at a
@@ -288,7 +321,8 @@ answers above were learned by reading what the game sent. A game update could
 change them without warning. The app checks each answer and ignores one it does
 not understand.
 
-Not used from the web API yet: damage and the weather forecast.
+Not used from the web API: damage (not yet), and the weather forecast (on
+purpose: its points have no times and give only a chance of rain).
 
 ## What has been checked in the real game
 
@@ -351,7 +385,11 @@ These are still assumptions:
 - the sectors of the lap in progress (`mCurSector1`, `mCurSector2`): when the
   game clears them for a new lap (the diagnostic printout shows "this lap");
 - the lap-invalid flag (`mLapInvalidated`): when it goes up, and when it clears
-  at the line.
+  at the line;
+- rain: how `mRaining` and the path wetness move, how fast the track dries, the
+  unit of `mWind`, whether other cars' compound names are filled in (offline and
+  online), the pit menu's tyres with wets set, and every weather and crossover
+  call built on them.
 
 ## Diagnostic printout
 
@@ -383,7 +421,13 @@ It shows:
 - what the web API has given: new tyres left, pit timing, and the stop as set
   in the pit menu;
 - the team: the drivers in the DRIVER item, who is driving, the driver chosen in
-  the menu, and the swap time from the stop estimate.
+  the menu, and the swap time from the stop estimate;
+- the raw weather: `mRaining`, the driest, average and wettest path wetness,
+  track and air temperature, dark cloud, cloud coverage, and the wind vector
+  with its size ("m/s?": the unit is not confirmed);
+- the compounds: how many cars name one (and the first few), the car's compound
+  list, those offered as new sets, and the pit menu's tyres (with its options and
+  whether they are mixed).
 
 While there is no data it prints the waiting message instead, once each time it
 changes.

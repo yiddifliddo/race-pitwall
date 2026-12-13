@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .weather import Weather
+
 
 class SourceNotReady(Exception):
     """Raised by a source's poll() when there is nothing to show yet (game not running,
@@ -35,6 +37,12 @@ class CarSnap:
     cur_sectors: tuple[float, ...] | None = None
     pit_stops: int = 0
     lap_start_s: float | None = None   # session time (as Snapshot.elapsed_s) at which the current lap began
+    # The game's name for the compound this car is on now ("Medium", "Wet", "Medium / Wet" when front
+    # and rear differ), or None when the game does not say (then compounds.CompoundBook infers it).
+    compound: str | None = None
+    # Where `compound` came from: "game", or "mapped" (iRacing: a car of another model, its compound
+    # index read through the player's own car's tyre list, which may not match).
+    compound_from: str | None = None
 
 
 @dataclass
@@ -55,5 +63,11 @@ class Snapshot:
     tyre_compound: str | None = None
     # Also read from extra when a source gives them: "sector_ends", "full_course_yellow",
     # "no_racing", "session" (10 and up = a race), and "lap_invalid" (the game says the
-    # player's lap in progress will not count: Le Mans Ultimate only).
+    # player's lap in progress will not count: Le Mans Ultimate only). For the tyres:
+    # "compounds_available" (the game's names for the player's car, e.g. ["Medium", "Wet"]),
+    # "new_tyres_by_compound" ({"Medium": 8, ...} single tyres, when the game counts them per
+    # compound), "pit_menu_tyres" (the compound set in the pit menu for the next stop; None for
+    # "No Change"; the key is absent when not known) and "game" ("lmu", "iracing", "sim").
     extra: dict = field(default_factory=dict)
+    # The weather and the track's wetness (weather.py). None when the source gives none.
+    weather: Weather | None = None

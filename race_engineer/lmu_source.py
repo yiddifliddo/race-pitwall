@@ -40,6 +40,11 @@ matched the game's results file), except where marked:
   makes a pit stop cheap. Local yellows only light up `yellow_sectors`.
 - The number of new tyres left comes from the game's web API (it matched the game in
   the race). Without the web API the app counts tyre changes itself against --tyre-sets.
+- Weather (Snapshot.weather): mRaining, mMin/Avg/MaxPathWetness, mTrackTemp, mAmbientTemp,
+  mDarkCloud and the size of mWind (taken as m/s), from the scoring info. Every car's tyre
+  compound is read from its telemetry slot (only the two compound names). The pit menu's TIRES
+  item (the compound set for the next stop) and the TireManagement screen's compound list come
+  from the web API. NOT YET SEEN LIVE: rain itself, and whether other cars' slots are filled.
 
 The track outline is not exposed either. It is recorded from the cars' positions as
 they go round (a full grid covers the lap in well under a lap), then saved in the
@@ -60,6 +65,7 @@ from ctypes import (Structure, c_bool, c_byte, c_char, c_double, c_float, c_long
 from pathlib import Path
 
 from .model import CarSnap, Snapshot, SourceNotReady
+from .weather import Weather, finite, unit
 
 MAP_NAME = "LMU_Data"
 WEB_API_PORT = 6397          # "WebUI port" in the game's UserData\player\Settings.JSON
@@ -294,7 +300,8 @@ def _stable(addr: int, size: int, tries: int = 4) -> bytes:
 
 def read_raw(map_name: str = MAP_NAME):
     """One consistent copy of what the game publishes: (generic, scoring data, player telemetry,
-    mapping size). Player telemetry is None when the game has none for the player's car."""
+    mapping size, every car's tyre compound). Player telemetry is None when the game has none for
+    the player's car; the compounds are {slot id: name} for the telemetry slots that name one."""
     k32, u32 = _api()
     handle = k32.OpenFileMappingW(_FILE_MAP_READ, 0, map_name)
     if not handle:
@@ -321,13 +328,15 @@ def read_raw(map_name: str = MAP_NAME):
         scoring = _ScoringData.from_buffer_copy(raw + bytes(sizeof(_ScoringData) - len(raw)))
         info = scoring.scoringInfo
         telem = None
+        compounds: dict[int, str] = {}
         count = info.mNumVehicles
         if 0 < count <= MAX_VEHICLES:
             player = next((scoring.vehScoringInfo[i].mID for i in range(count)
                            if scoring.vehScoringInfo[i].mIsPlayer), None)
             if player is not None:
                 telem = _player_telemetry(view, player)
-        return generic, scoring, telem, mbi.RegionSize
+            compounds = _compounds(view)
+        return generic, scoring, telem, mbi.RegionSize, compounds
     finally:
         if view:
             k32.UnmapViewOfFile(view)
@@ -346,6 +355,37 @@ def _player_telemetry(view: int, player_id: int) -> _Telem | None:
         if telem.mID == player_id:
             return telem
     return None
+
+
+_OFF_FRONT_COMPOUND = _Telem.mFrontTireCompoundName.offset
+_OFF_REAR_COMPOUND = _Telem.mRearTireCompoundName.offset
+
+
+def compound_name(front: str, rear: str) -> str | None:
+    """'Medium', or 'Medium / Wet' when the front and rear differ; None when there is none."""
+    front, rear = front.strip(), rear.strip()
+    if front.upper() in ("N/A", "-"):
+        front = ""
+    if rear.upper() in ("N/A", "-"):
+        rear = ""
+    return (front if front == rear or not rear else f"{front} / {rear}" if front else rear) or None
+
+
+def _compounds(view: int) -> dict[int, str]:
+    """Every car's compound names, from the telemetry slots of all active cars: only the slot id and
+    the two 18-byte names are read, not whole telemetry blocks. NOT YET SEEN LIVE whether the game
+    fills the other cars' slots (offline or online); an empty slot gives nothing for that car."""
+    active = ctypes.string_at(view + _OFF_TELEMETRY, 1)[0]
+    out: dict[int, str] = {}
+    for i in range(min(active, MAX_VEHICLES)):
+        addr = view + _OFF_TELEM_ARRAY + i * sizeof(_Telem)
+        slot = c_long.from_address(addr).value
+        front = _text(_stable(addr + _OFF_FRONT_COMPOUND, 18).split(b"\0", 1)[0])
+        rear = _text(_stable(addr + _OFF_REAR_COMPOUND, 18).split(b"\0", 1)[0])
+        name = compound_name(front, rear)
+        if name and c_long.from_address(addr).value == slot:
+            out[slot] = name
+    return out
 
 
 # -- helpers ------------------------------------------------------------------
@@ -505,6 +545,105 @@ def parse_pit_drivers(data) -> dict | None:
     return None
 
 
+def _menu_items(data) -> list | None:
+    items = data
+    for _ in range(2):
+        if isinstance(items, dict):
+            items = items.get("pitMenu")
+    return items if isinstance(items, list) else None
+
+
+def _tyre_setting(item: dict) -> tuple[str | None, bool, bool] | None:
+    """One TIRES item's current setting: (compound, mixed, changes). The setting's `type` is the
+    clean compound name; its `text` ("New Wet ") ends in a space. "No Change" fits nothing; the
+    game's "INVALID" and "Mixed Tyres" settings are a mixed set (per wheel)."""
+    settings, i = item.get("settings"), item.get("currentSetting")
+    if not isinstance(settings, list) or not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(settings):
+        return None
+    s = settings[i] if isinstance(settings[i], dict) else {}
+    text = s.get("text").strip() if isinstance(s.get("text"), str) else ""
+    kind = s.get("type").strip() if isinstance(s.get("type"), str) else ""
+    low = text.lower()
+    if low == "no change":
+        return None, False, False
+    if low == "invalid" or "mixed" in low:
+        return None, True, True
+    if kind:
+        return kind, False, True
+    if low.startswith("new "):
+        return text[4:].strip() or None, False, True
+    return None, False, False
+
+
+def parse_pit_tyres(data) -> dict | None:
+    """/rest/garage/PitMenu/receivePitMenu -> the tyres set for the next stop, from the 'TIRES:' item
+    (settings 'No Change', 'New Medium ', 'New Wet ' ...; each new set has a `type`): {"tyres": the
+    compound, None for No Change, "options": the compounds on offer, "mixed": a different compound
+    per wheel}. Without a TIRES item, the four per-wheel items ('FL TIRE:' ...) decide. None when
+    the menu has no tyre items. Read only: the app never sets the menu."""
+    items = _menu_items(data)
+    if items is None:
+        return None
+    whole, wheels, options = None, [], []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        name = item["name"].strip().upper()
+        if name not in ("TIRES:", "FL TIRE:", "FR TIRE:", "RL TIRE:", "RR TIRE:"):
+            continue
+        for s in item.get("settings") if isinstance(item.get("settings"), list) else []:
+            if isinstance(s, dict) and isinstance(s.get("text"), str) and s["text"].strip().lower().startswith("new ") \
+                    and isinstance(s.get("type"), str) and s["type"].strip() and s["type"].strip() not in options:
+                options.append(s["type"].strip())
+        got = _tyre_setting(item)
+        if got is None:
+            continue
+        if name == "TIRES:":
+            whole = got
+        else:
+            wheels.append(got)
+    if whole is None and not wheels:
+        return None
+    if whole is not None and not whole[1]:
+        tyres, mixed = whole[0], False
+    elif wheels:
+        kinds = {w[0] for w in wheels}
+        mixed = len(kinds) > 1 or any(w[1] for w in wheels)
+        tyres = None if mixed else kinds.pop()
+    else:
+        tyres, mixed = None, True
+    return {"tyres": tyres, "options": options, "mixed": mixed}
+
+
+def parse_tyre_compounds(data) -> dict | None:
+    """/rest/garage/UIScreen/TireManagement -> the compounds this car has, from
+    optimalCompoundConditions.compounds[].type (["Medium", "Wet"] for a GT3), and the ones the
+    garage offers new tyres of (tireInvGarageOptions.tireOptions: for each wheel, one entry per
+    choice, its compoundIndex pointing into that list). As captured on 11 December 2026 the game
+    counts new tyres only in all (tireInventory.newTires), not per compound, so no per-compound
+    count is made up here."""
+    try:
+        compounds = data["optimalCompoundConditions"]["compounds"]
+    except (KeyError, TypeError):
+        return None
+    names = [c["type"].strip() for c in compounds if isinstance(c, dict) and isinstance(c.get("type"), str)
+             and c["type"].strip()] if isinstance(compounds, list) else []
+    if not names:
+        return None
+    offered = None
+    try:
+        wheels = data["tireInvGarageOptions"]["tireOptions"]
+    except (KeyError, TypeError):
+        wheels = None
+    if isinstance(wheels, list) and len(wheels) == 4 and all(isinstance(w, list) for w in wheels):
+        per_wheel = []
+        for w in wheels:
+            per_wheel.append({names[o["compoundIndex"]] for o in w if isinstance(o, dict) and o.get("isUsed") is False
+                              and isinstance(o.get("compoundIndex"), int) and 0 <= o["compoundIndex"] < len(names)})
+        offered = [n for n in names if all(n in s for s in per_wheel)]
+    return {"available": names, "new_offered": offered}
+
+
 def parse_menu_swap(data) -> dict | None:
     """/rest/strategy/pitstop-estimate -> the driver swap time, when the pit menu has a swap set
     (`driverSwap` is 0 with no swap: then there is nothing to learn and None is returned). From
@@ -539,10 +678,12 @@ class _WebApi(threading.Thread):
         # Kept a minute, so one slow answer does not switch the fuel-ratio plans off and on.
         ("pit_menu", "/rest/garage/PitMenu/receivePitMenu", parse_pit_menu, 1, 60.0),
         ("pit_drivers", "/rest/garage/PitMenu/receivePitMenu", parse_pit_drivers, 1, 60.0),   # the team
+        ("pit_tyres", "/rest/garage/PitMenu/receivePitMenu", parse_pit_tyres, 1, 60.0),       # tyres for the stop
         ("numbers", "/rest/watch/standings", parse_standings, 6, None),
         # The two garage screens are asked for rarely: they are the game's own menu pages,
         # they are large, and what is wanted from them only changes at a pit stop.
         ("new_tyres", "/rest/garage/UIScreen/TireManagement", parse_new_tyres, 6, 120.0),
+        ("compounds", "/rest/garage/UIScreen/TireManagement", parse_tyre_compounds, 6, 120.0),
         ("pit_times", "/rest/garage/UIScreen/RepairAndRefuel", parse_pit_times, 0, None),   # 0 = until it answers
     )
     CYCLE_S = 5.0
@@ -692,11 +833,11 @@ class LmuSource:
 
     # -- interface ----------------------------------------------------------
     def poll(self) -> Snapshot:
-        generic, scoring, telem, _size = read_raw(self.map_name)
+        generic, scoring, telem, _size, compounds = read_raw(self.map_name)
         if self._api is None and self._api_port:  # the game is there: start asking its web API too
             self._api = _WebApi(self._api_port)
             self._api.start()
-        return self._snapshot(scoring, telem)
+        return self._snapshot(scoring, telem, compounds)
 
     def close(self) -> None:
         if self._api:
@@ -711,7 +852,9 @@ class LmuSource:
         return {"complete": bool(o and o.complete), "sector_ends": o.sector_ends if o else None}
 
     # -- translation --------------------------------------------------------
-    def _snapshot(self, scoring: _ScoringData, telem: _Telem | None) -> Snapshot:
+    def _snapshot(self, scoring: _ScoringData, telem: _Telem | None,
+                  compounds: dict[int, str] | None = None) -> Snapshot:
+        compounds = compounds or {}
         info = scoring.scoringInfo
         track = _text(info.mTrackName)
         length = info.mLapDist
@@ -748,6 +891,8 @@ class LmuSource:
         menu = api.get("pit_menu") or {}
         crew = api.get("pit_drivers") or {}
         swap = api.get("menu_swap") or {}
+        tyres_menu = api.get("pit_tyres")
+        kinds = api.get("compounds") or {}
 
         cars: list[CarSnap] = []
         for v in vehicles:
@@ -794,7 +939,9 @@ class LmuSource:
                 driver=_text(v.mDriverName),
                 cls=cls, place=v.mPlace, laps=laps, lap_frac=frac, x=x, y=y, speed_kph=speed,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=_positive(v.mBestLapTime),
-                last_sectors=sectors, cur_sectors=cur, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start))
+                last_sectors=sectors, cur_sectors=cur, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start,
+                # The car's compound from its telemetry slot, when the game fills it (None: inferred).
+                compound=compounds.get(v.mID), compound_from="game" if compounds.get(v.mID) else None))
 
             on_track = v.mID in self._started and not in_pit
             if on_track and speed > 60.0:
@@ -812,6 +959,14 @@ class LmuSource:
         tele = self._player_values(telem)
         lap_limit = info.mMaxLaps if is_race and 0 < info.mMaxLaps < 100000 else None
         clock = self._clock_left(info)
+        tyre_extra = {"game": "lmu"}
+        if kinds.get("available"):
+            tyre_extra["compounds_available"] = list(kinds["available"])
+        if kinds.get("new_offered") is not None:
+            tyre_extra["compounds_new_offered"] = list(kinds["new_offered"])
+        if tyres_menu is not None:               # absent until the pit menu has been read
+            tyre_extra.update(pit_menu_tyres=tyres_menu["tyres"], pit_menu_tyre_options=tyres_menu["options"],
+                              pit_menu_tyres_mixed=tyres_menu["mixed"])
         return Snapshot(
             elapsed_s=et, time_left_s=self._time_left(info, vehicles), flag=flag,
             yellow_sectors=[True, True, True] if fcy and not finished else local,
@@ -842,7 +997,21 @@ class LmuSource:
                    "player_finished": me.mFinishStatus != 0,
                    "session": info.mSession, "game_phase": phase, "raining": info.mRaining,
                    "track_temp_c": info.mTrackTemp, "ambient_temp_c": info.mAmbientTemp,
-                   "wetness": info.mAvgPathWetness})
+                   "wetness": info.mAvgPathWetness, **tyre_extra},
+            weather=self._weather(info))
+
+    @staticmethod
+    def _weather(info: _Scoring) -> Weather:
+        """The weather from the scoring info, as the game publishes it ten times a second. Rain and
+        path wetness are 0..1 (clamped); the wind is the size of the mWind vector, taken as m/s.
+        NOT YET SEEN LIVE in rain: how mRaining and the path wetness move, and the wind's unit."""
+        wind = None
+        if all(finite(x) is not None for x in (info.mWind.x, info.mWind.y, info.mWind.z)):
+            wind = math.sqrt(info.mWind.x ** 2 + info.mWind.y ** 2 + info.mWind.z ** 2)
+        return Weather(rain=unit(info.mRaining), wetness=unit(info.mAvgPathWetness),
+                       wetness_min=unit(info.mMinPathWetness), wetness_max=unit(info.mMaxPathWetness),
+                       track_temp_c=finite(info.mTrackTemp), air_temp_c=finite(info.mAmbientTemp),
+                       wind_ms=wind, clouds=unit(info.mDarkCloud), source="lmu")
 
     def _player_values(self, t: _Telem | None) -> dict:
         if t is not None and math.isfinite(t.mFuel) and (t.mFuelCapacity > 0 or t.mFuel > 0):
@@ -920,8 +1089,8 @@ def _report() -> None:
     said = None
     while True:
         try:
-            generic, scoring, telem, size = read_raw()
-            snap = src._snapshot(scoring, telem)
+            generic, scoring, telem, size, compounds = read_raw()
+            snap = src._snapshot(scoring, telem, compounds)
         except SourceNotReady as exc:
             if str(exc) != said:
                 said = str(exc)
@@ -960,6 +1129,16 @@ def _report() -> None:
         print(f"  team: drivers {snap.extra['team_drivers']}  driving {snap.extra['driver_name']}  menu DRIVER "
               f"{snap.extra['pit_menu_driver']}  swap {snap.extra['driver_swap_s']} s "
               f"(alongside fuel: {snap.extra['swap_alongside']})")
+        w = snap.weather
+        print(f"  weather (raw): mRaining {info.mRaining:.3f}  wetness min/avg/max {info.mMinPathWetness:.3f} / "
+              f"{info.mAvgPathWetness:.3f} / {info.mMaxPathWetness:.3f}  track {info.mTrackTemp:.1f} C  air "
+              f"{info.mAmbientTemp:.1f} C  dark cloud {info.mDarkCloud:.2f}  cloud coverage {info.mCloudCoverage}  "
+              f"wind ({info.mWind.x:.2f}, {info.mWind.y:.2f}, {info.mWind.z:.2f}) -> {None if w.wind_ms is None else round(w.wind_ms, 2)} (m/s?)")
+        named = sorted(compounds.items())
+        print(f"  compounds: {len(named)} of {len(snap.cars)} cars name one {named[:8]}{' ...' if len(named) > 8 else ''}  "
+              f"available {snap.extra.get('compounds_available')}  new offered {snap.extra.get('compounds_new_offered')}  "
+              f"pit menu tyres {snap.extra.get('pit_menu_tyres', 'not read')} "
+              f"(options {snap.extra.get('pit_menu_tyre_options')}, mixed {snap.extra.get('pit_menu_tyres_mixed')})")
         time.sleep(1.0)
 
 

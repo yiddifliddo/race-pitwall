@@ -451,7 +451,7 @@ class TeamEngineerTests(unittest.TestCase):
         self.assertEqual(len(box_laps), len(set(box_laps)))
         self.assertFalse([lap for lap in box_laps if lap + 1 in box_laps and lap + 2 in box_laps], box_laps)
         server = (Path(__file__).resolve().parents[1] / "race_engineer" / "server.py").read_text(encoding="utf-8")
-        self.assertIn('self.source.advise(state.get("next_stop"))', server)
+        self.assertIn('self.source.advise(state.get("next_stop"), crossover=state.get("crossover"))', server)
 
     def test_the_simulator_advice_is_only_for_a_team_car(self):
         # No team: the simulated driver still stops when it runs low, whatever the screen says.

@@ -38,6 +38,8 @@ flowchart LR
     IR -- "poll()" --> SNAP
     SIM -- "poll()" --> SNAP
     SNAP --> ENG["Engineer.update()"]
+    ENG --> WX["WeatherTracker, CompoundBook,<br/>Crossover (weather, tyres)"]
+    WX --> ENG
     ENG --> STATE["state dict"]
     ENG -- "summary + plans" --> STRAT["Strategist<br/>(optional Claude link)"]
     STRAT -- "call" --> ENG
@@ -53,6 +55,7 @@ flowchart LR
     APP --> HTTP["HTTP server :8765"]
     LOGS --> HIST["history.py"]
     HIST --> HTTP
+    HIST -- "earlier sessions in<br/>matching conditions" --> ENG
     NET["netinfo.py<br/>LAN addresses"] --> HTTP
 
     HTTP --> MAIN["/ full screen"]
@@ -64,20 +67,25 @@ flowchart LR
 
 In words:
 
-1. A **source** produces a `Snapshot` on every `poll()`: the session, every car,
-   and the player's fuel, energy and tyres.
+1. A **source** produces a `Snapshot` on every `poll()`: the session, every car
+   (with its tyre compound where the game names it), the player's fuel, energy
+   and tyres, and the weather.
 2. The **Engineer** turns snapshots into everything the screens show: burn rates,
-   tyre wear, race length, gaps, rivals, incidents, Plan A/B/C, the locked-plan
-   countdown and the next stop.
+   tyre wear (per condition), race length, gaps, rivals, incidents, the weather
+   and its trend, every car's kind of tyre, the lap-time crossover, Plan A/B/C
+   (with any change of tyre kind), the locked-plan countdown and the next stop.
 3. **PitCalls** decides which pit calls are worth saying out loud (and, after
-   them, the once-a-lap gaps and new best sectors), marking each one urgent (a
-   pit call) or not (a gap or sector line). The **Speaker** words the figures
+   them, the once-a-lap gaps, new best sectors and weather changes), marking
+   each one urgent (a pit call, the tyre calls included) or not (a gap, sector
+   or weather line). The **Speaker** words the figures
    for speech and says them in the Piper voice, through its helper process, or
    in Windows' own voice, which also takes any line the helper cannot say.
 4. **App** keeps the latest state as ready-made JSON; the **HTTP server** hands
    it to the pages, which ask for it four times a second.
-5. Each completed lap is written to a **lap log**; **history.py** reads the logs
-   back for the review page and for a starting lap time at a known track.
+5. Each completed lap is written to a **lap log**, with its conditions;
+   **history.py** reads the logs back for the review page and, matched by
+   conditions, for a starting lap time, fuel, energy and tyre wear at a known
+   track, and for the crossover's comparison with earlier sessions.
 
 ## One update, step by step
 
@@ -92,9 +100,10 @@ In words:
 4. `state = engineer.update(snap)`.
 5. If the source has a `follow()` method (only the simulator does), give it the
    Engineer's `orders`, so the simulated driver obeys the locked plan. If it has
-   `advise()` (the simulator again), give it the state's `next_stop`, so a
-   simulated team car with nothing locked stops and swaps as the recommended
-   plan says.
+   `advise()` (the simulator again), give it the state's `next_stop` and
+   `crossover`, so a simulated team car with nothing locked stops and swaps as
+   the recommended plan says, and with `--follow-calls` the simulated driver
+   boxes when the crossover calls a change of tyres.
 6. Add `session.track_rev` and `server_time` to the state.
 7. `PitCalls.update(state)` returns the lines to speak, as `Call` strings with
    an `urgent` flag; each goes to `Speaker.say(words, urgent=...)`, which only
@@ -117,7 +126,10 @@ In words:
 | `track.py` | The simulator's made-up circuit | `Track` |
 | `engineer.py` | Turning snapshots into the state | `Engineer` |
 | `fuel.py` | Per-lap usage and the fuel-to-finish sums | `UsageTracker`, `plan()` |
-| `tyres.py` | Tyre wear, laps left on the set, sets used | `TyreTracker` |
+| `tyres.py` | Tyre wear (per condition), laps left on the set, sets used | `TyreTracker` |
+| `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
+| `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
+| `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
@@ -131,7 +143,7 @@ In words:
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
-| `history.py` | Reading lap logs back | `overview()`, `session()`, `reference_lap()` |
+| `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()` |
 | `web/*.html` | The three pages (plain HTML and script, no build step) | `index.html`, `pit.html`, `review.html` |
@@ -167,7 +179,10 @@ outside 0.6 to 1.3 stops with an error. `--gap-calls on|off` and
 `--max-stint-min`, `--min-drive-min`, `--share`) are checked at start-up (a bad
 `--share`, or a maximum or minimum of 0 or less, stops with an error) and go to
 `App` as a `team.Rules`; in the simulator, two or more `--drivers` make the
-player's car a team car. Only the simulator starts a new race after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
+player's car a team car. `--weather` (parsed by `simulator.parse_weather()`; a
+bad part stops with a message naming it) and `--follow-calls` /
+`--no-follow-calls` (on with `--weather`) are for the simulator only and stop
+with an error for a live game. Only the simulator starts a new race after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
 only in its own branch, so one game's code is never loaded for another.
 
 ### model.py
@@ -189,9 +204,15 @@ agree. On top of the raw data it:
 - reads a few extras from the game's local web API on port 6397 in a background
   thread (GET only): new tyres left, the game's pit timing, the pit-menu stop time,
   what the pit menu is set to (fuel ratio, energy target, whether there is a fuel
-  item, the DRIVER item's team and chosen driver), the pit estimate's driver swap
-  time, and car numbers. Each path is fetched at most once a round, and every
-  value read from that path comes from the same answer;
+  item, the DRIVER item's team and chosen driver, the tyres: No Change, New
+  Medium, New Wet or mixed), the car's compounds and which are offered as new
+  sets (tyre management), the pit estimate's driver swap time, and car numbers.
+  Each path is fetched at most once a round, and every value read from that path
+  comes from the same answer;
+- reads the weather from scoring (`mRaining`, the minimum, average and maximum
+  path wetness, `mTrackTemp`, `mAmbientTemp`, `mDarkCloud`, the size of `mWind`)
+  into `Snapshot.weather`, and each car's compound names from its telemetry slot
+  where the game fills them (not yet seen whether it does for other cars);
 - passes on the game's own sector times for every car: the last lap's
   (`last_sectors`) and sectors 1 and 2 of the lap in progress (`cur_sectors`,
   left out while they still equal the last lap's; only the player's are used),
@@ -222,6 +243,11 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   Lat/Lon if published, else dead reckoning from `LapDist` and `YawNorth`) and
   saves it as `tracks/iracing-<track>.json`; every car is drawn on it by lap
   fraction;
+- reads the weather (`TrackWetness`, `Precipitation`, `WeatherDeclaredWet`,
+  `Skies`, `TrackTempCrew`, `AirTemp`, `WindVel`), every car's compound
+  (`CarIdxTireCompound` through `DriverTires`: `game` for cars of the player's
+  model, `mapped` for other models in the player's class) and the pit menu's
+  tyres (`PitSvTireCompound` with `PitSvFlags`);
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 
@@ -276,6 +302,13 @@ screens' recommended plan says (`Simulator.advise()`, called by the server after
 `follow()`), as a team would. With `exact_pits` the swap takes `driver_swap_s`, alongside the
 refuelling as `plans.py` assumes. All are off by default, so existing seeds run
 the same race.
+`weather=parse_weather("rain-at:20,dry-at:45")` (off by default; `--weather`)
+adds rain: the track wets and dries over minutes, unevenly by sector; slicks
+and wets each lose lap time with the wetness and cross near 29%; every car runs
+`Medium` or `Wet` and reports it, and each rival changes to wets and back at its
+own random wetness. `follow_calls=True` (on with `--weather`) makes the player
+box when `advise(..., crossover=)` says box, and make the recommended stop
+while a change is called. Without `weather` the race is unchanged.
 `Track` is the made-up circuit: outline,
 speed profile and the three slowest corners where incidents cluster.
 
@@ -293,11 +326,28 @@ Its parts:
   lap of a session, a lap with any time in the pits, or a lap with any of it
   under a full-course yellow. This is the fix for the first real race, where the
   formation lap and a crash on lap 1 skewed every rate.
-- **Fuel and energy** (`fuel.UsageTracker` twice) and **tyres** (`TyreTracker`).
+- **Fuel and energy** (`fuel.UsageTracker` twice) and **tyres** (`TyreTracker`,
+  fed the condition of each lap: the kind of tyre and whether the track is wet).
+  Until the session has its own, burn and wear come from earlier sessions in
+  the same conditions (`_history_seed`, `history.seed`, looked up once per
+  condition; `player.burn_from`, `tyres.wear_from`).
+- **The weather and the tyres** (`weather.WeatherTracker`,
+  `compounds.CompoundBook`): the weather now, its trend and episodes, every
+  car's kind of tyre (state `weather`, `compounds`, each car's `compound`). Each
+  lap's conditions go in the lap log.
+- **The crossover** (`_crossover`, with `crossover.Crossover`): every class
+  car's sectors and laps are noted with the kind of tyre they were run on; the
+  crossover is weighed against the plans as they stand, and when it says change
+  (now, or at the next stop) the plans are built again with the `change`, and
+  the stop this lap is named "Box for wets" (`_name_plans`). A box call with a
+  locked plan that stops later becomes news (`call` None, `locked_stop_lap`)
+  and the Box for wets plan is offered as `guide.alt`. `menu_warning` comes
+  from the pit menu's tyres.
 - **The reference lap** the rest of the race is planned on: the middle of the
   player's last five representative laps; else a lap time from saved logs for
-  this track and class; else the class's best lap so far if it beats the
-  player's own; else the player's own. The state says which (`avg_lap_from`).
+  this track and class in the same conditions (wetness band and kind of tyre);
+  else the class's best lap so far if it beats the player's own; else the
+  player's own. The state says which (`avg_lap_from`).
 - **Race length** (`RaceLength`), fed with the player and the leader as
   `Runner`s timed with the lap profile.
 - **Gaps and rivals**: a gap in seconds is how long the car behind needs to reach
@@ -322,7 +372,7 @@ Its parts:
   state with `waiting` set.
 - **The headline** (`call.headline`): after the plans, in the pit screen's
   order, so the main page and the pit screen say the same thing (finished, the
-  flag, in the pits, a failed tyre, then "BOX NOW").
+  flag, in the pits, a failed tyre, then "BOX NOW", then "BOX FOR WETS").
 - **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
   `plans.follow_plan`; produces the countdown and the `orders`.
 - **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,
@@ -343,8 +393,14 @@ Its parts:
   `build_plans` and `follow_plan`, which mark the swap stops. The swap for the
   stop a lap away or less is held as shown (`Crew.hold`). The driver table goes
   in `state["team"]`; it is null with one driver, and then nothing else changes.
-- **Lap logging**: one JSON line per completed lap in `logs/<track-slug>/`.
-- `summary(state)`: the compact race picture sent to Claude.
+- **Lap logging**: one JSON line per completed lap in `logs/<track-slug>/`,
+  with the lap's conditions (mean rain and wetness, the driest and wettest,
+  temperatures, the kind of tyre); the file's header line gives the game and
+  whether it gave weather.
+- `summary(state)`: the compact race picture sent to Claude, with the weather,
+  every class car's kind of tyre, the crossover and earlier sessions in short.
+  Rain starting or stopping, the track drying, a class rival changing tyres and
+  a new crossover call are triggers to ask again.
 
 ### fuel.py
 
@@ -362,7 +418,28 @@ advice text.
 a wear rate only after two sample laps (the lower of the two; the median from
 three). It counts tyre changes itself (tread jumping up by more than 5 points) and
 uses the game's own new-tyre count when the source gives one. A tread under 2% is
-reported as failed at once. The wear limit is 25%.
+reported as failed at once. The wear limit is 25%. Wear samples are kept per
+condition (`"dry-dry"`, `"wet-wet"`, ...); `rates_for(key)` gives this
+session's rate in that condition, else earlier sessions' (`seed()`), else this
+session's on the same tyres on the other track state. `sets_left_for(cat)`
+gives the new sets of one kind.
+
+### weather.py, compounds.py and crossover.py
+
+`Weather` is one reading (rain, wetness and its driest and wettest parts, the
+game's wetness words, temperatures, wind, cloud, iRacing's declared-wet flag).
+`WeatherTracker` keeps ten minutes of it and works out raining (with holds), the
+trend, drying, a dry line, the episodes, each lap's time-weighted conditions,
+and the page state. `compound_category()` turns a compound name into `dry`,
+`inter` or `wet`. `CompoundBook` keeps every car's kind of tyre with where it
+comes from (`game`, `mapped`, `inferred` at the pit exit, `assumed`), checks a
+worked-out kind against lap times, and holds the car's compounds and the pit
+menu's tyres. `Crossover` keeps 15 minutes of every class car's sector and lap
+times with their kind of tyre, compares the kinds like for like, falls back to
+the player's own laps (thin), and decides `none`, `watch`, `next_stop`, `box` or
+`no_sets` with the plans' own sums. Every threshold is a named constant, a
+reasoned guess to be tuned from logs. The rules are in
+[STRATEGY.md](STRATEGY.md#weather-tyres-and-the-crossover).
 
 ### lapprofile.py
 
@@ -401,7 +478,11 @@ no fuel item, each stop also gives the fuel ratio for its stint
 race (`crew=`), no stint is planned longer than the maximum stint, and
 `team.assign()` marks each stop's `swap_to`; a swap adds to the stop only what is
 not hidden under the refuelling (`Assumptions.driver_swap_s`, 20 s, and
-`swap_with_fuel`, both assumed until the game's estimate says otherwise).
+`swap_with_fuel`, both assumed until the game's estimate says otherwise). With
+`change=` (the crossover says change tyre kind) the first stop fits new tyres
+of that kind, later wear uses that kind's rate, the laps still run on the old
+kind cost the gain a lap (`compound_cost_s`), and a box call always offers a
+stop this lap.
 
 ### team.py
 
@@ -449,14 +530,18 @@ Chooses which plan to recommend.
 - **Without the Claude link (the normal case):** `pick()` takes the cheapest plan
   on estimate, treats plans within 10 s as a tie and gives the tie to the plan
   that stops latest. "Pit now" is left out while waiting a lap would cost less
-  than 10 s, and a plan that runs a set of tyres down to 5% tread is not
-  recommended while another is on offer. The screen labels this "Calculated".
+  than 10 s (never with a change of tyre kind in it), and a plan that runs a set
+  of tyres down to 5% tread is not recommended while another is on offer. When
+  the crossover says box for other tyres, the "Box for wets" plan
+  (`crossover_box`) is the pick. The screen labels this "Calculated".
 - **With the Claude link:** if the `anthropic` package is installed and finds API
   credentials, `Strategist` sends the race summary and the plans to Claude on a
   background thread (only with at least two plans to choose from, at most one
   request at a time, at least 20 s apart, and only when the plans changed or
   something happened: a lap completed, a flag change, a pit stop in the player's
-  class). Claude may only choose between the
+  class, a class rival changing tyres, rain starting or stopping, the track
+  drying, a new crossover call). Claude is told there is no forecast and that a
+  change of tyres is already in the plans. Claude may only choose between the
   calculated plans and explain why; it never changes the numbers. Its answer is
   shown only while the plans' stop laps are unchanged, else the calculated pick
   is shown.
@@ -541,10 +626,20 @@ build (calculated plans only)". `--no-claude` switches the link off.
   "Box now" or a failed tyre), and in any session a new best sector from the
   state's `fastest_sector`, said at once (`sector_words()`). `gap_calls=False` or
   `sector_calls=False` (from `--gap-calls off`, `--sector-calls off`) stops them.
+  The weather's episodes give "Rain starting.", "Rain stopping." and "Track
+  drying.", once each, at once, after any pit call. The crossover gives the tyre
+  calls: "Box for wets." with the evidence (`cross_evidence_words()`; one call
+  with the box call when the stop is this lap), "Wets at the next stop.", "Set
+  wets in the pit menu.", the locked-plan news "Wets quicker. Locked plan stops
+  lap 13.", a short "Box for slicks." when the tyres change after "Box this
+  lap." was said, and a reminder that names the tyres ("Box, box. New slicks.";
+  never in the same moment as the box call). `take_words()` says "New wets."
+  for a stop that changes the kind.
 - `Call`: a `str` with an `urgent` flag, so every existing string comparison
   still works. Urgent: every pit call (the box countdown, "Box, box", box now,
-  the fuel ratio warning, the tyre warning, a failed tyre, with any driver
-  change). Not urgent ("info"): the gap and fastest-sector calls. `Speaker` is
+  the fuel ratio warning, the tyre warning, a failed tyre, the crossover's tyre
+  calls, with any driver change). Not urgent ("info"): the gap, fastest-sector
+  and weather calls. `Speaker` is
   still importable from here (it lives in `voice.py`).
 
 ### voice.py
@@ -642,10 +737,16 @@ at least three) are below 60 km/h at once (a start, a safety car).
 
 ### history.py
 
-Reads the lap logs for the review page (`overview()`, `session()`), and
-`reference_lap()` gives a starting lap time for a track and class: the average
-clean lap of the newest earlier session in that class with at least three clean
-laps. File and folder names are
+Reads the lap logs for the review page (`overview()`, `session()`, with each
+session's conditions: dry, wet or mixed), and matches earlier sessions by
+conditions (the wetness band and the kind of tyre of each lap; logs without
+them count as dry laps on slicks). `reference_lap()` gives a starting lap time
+for a track and class: the average clean lap, in the same conditions, of the
+newest earlier session in that class with at least three such laps. `seed()`
+gives fuel, energy, tyre wear and a lap time from up to five recent sessions in
+the same conditions (dry laps within 10°C of the track now, the same game).
+`conditions_laps()` gives the clean laps on one kind of tyre in one band, with
+each session's dry pace, for the crossover. File and folder names are
 checked against strict patterns before anything is opened.
 
 ### netinfo.py
@@ -699,13 +800,21 @@ Three static pages, each with its own small script and no build step:
   only, "Add key" with a password box that is emptied as the key is sent,
   "Remove saved key" and a link to get a key; server text goes in with
   `textContent`; hidden with `off` and `not_included`, where nothing can be
-  set up, so it takes no room from the Drivers panel under it).
+  set up, so it takes no room from the Drivers panel under it). With weather:
+  the header's weather chip, the Weather panel (rain, track wetness and trend,
+  temperatures and wind in mph, the ten-minute sparkline, the class's cars per
+  kind of tyre, the car's compounds and pit menu), the kind of tyre in the
+  Tyres header, the crossover line and its sum in the Strategy panel, and the
+  Tyre column (S, I, W; worked-out kinds in grey italics) in the timing table.
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
-  what to take and "Out P14" for the stop, shrunk to fit the box), a warning
-  row (every warning, and the undercut offer or risk), laps left on fuel,
-  energy and tyres, big lock buttons (U and D too while offered), and the voice
-  switch and "Test voice" button.
-- `review.html` (`/review`): logged laps per track and session, with a tread chart.
+  "BOX FOR WETS" with the evidence, what to take ("NEW WETS") and "Out P14" for
+  the stop, shrunk to fit the box), one short weather chip in the top bar, a
+  warning row (every warning, "Pit menu: set New Wet", and the undercut offer or
+  risk), laps left on fuel, energy and tyres, big lock buttons (U and D too
+  while offered), and the voice switch and "Test voice" button.
+- `review.html` (`/review`): logged laps per track and session, with a tread
+  chart, each session's conditions, and per lap the rain, wetness, track
+  temperature and tyre (wet laps tinted).
 
 The main and pit pages poll `/api/state` every 250 ms and draw only when the
 answer has a `session` key. Speeds arrive in km/h and are shown in mph.
@@ -717,7 +826,7 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Main thread | `serve()` | Runs the HTTP server (`ThreadingHTTPServer`). |
 | One thread per HTTP request | the server (daemon threads) | Copies the pre-encoded JSON under `App.lock`, reads history files, or takes a POST. |
 | Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
-| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate and the pit menu's settings every time, car numbers and new tyres every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
+| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate and the pit menu's settings (tyres included) every time, car numbers, new tyres and the car's compounds every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
 | Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or the first line said while it is not running (at most once a minute after a failure) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |
 | `piper-out`, `piper-err`, `piper-watch` | `PiperVoice.start()` (daemon) | Read the helper's answers and its error output; check its timeouts every 0.5 s. |

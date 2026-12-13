@@ -14,6 +14,8 @@
                                      only the pit calls: no gaps, no fastest sectors
     python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
                                      a simulated 6-hour team race with driver swaps
+    python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"
+                                     a simulated race with rain from minute 10 to minute 30
     python tools/setup_claude.py     set up the optional Claude link (or add the key on the main page)
 
 The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
@@ -46,6 +48,15 @@ def main() -> None:
                          f"game is running (default: {'auto' if PACKAGED else 'sim'})")
     ap.add_argument("--speed", type=float, default=20.0, help="simulator time multiplier")
     ap.add_argument("--race-minutes", type=float, default=120.0, help="simulated race length")
+    ap.add_argument("--weather", default=None, metavar='"rain-at:20,dry-at:45"',
+                    help="simulator only: simulated rain, times in race minutes (rain-at:MIN[:0-1 intensity], "
+                         "dry-at:MIN, start-wet:0-1)")
+    follow = ap.add_mutually_exclusive_group()
+    follow.add_argument("--follow-calls", dest="follow_calls", action="store_true", default=None,
+                        help="simulator only: the simulated driver boxes when the screen calls a change of "
+                             "tyres (on with --weather)")
+    follow.add_argument("--no-follow-calls", dest="follow_calls", action="store_false",
+                        help="simulator only: the simulated driver ignores tyre-change calls")
     ap.add_argument("--tyre-sets", type=int, default=4, help="tyre sets allowed for the race, 0 = unlimited")
     ap.add_argument("--port", type=int, default=8765)
     lan = ap.add_mutually_exclusive_group()
@@ -109,13 +120,22 @@ def main() -> None:
                   max_stint_s=None if args.max_stint_min is None else args.max_stint_min * 60.0,
                   min_drive_s=None if args.min_drive_min is None else args.min_drive_min * 60.0)
 
+    if args.source != "sim" and (args.weather or args.follow_calls is not None):
+        ap.error("--weather and --follow-calls are for the simulator only (--source sim); a live game has its own weather")
     # Each game's reader is imported in its own branch, so one game's code is never loaded for another.
     if args.source == "sim":
-        from race_engineer.simulator import Simulator
+        from race_engineer.simulator import Simulator, parse_weather
+        if args.weather:
+            try:
+                parse_weather(args.weather)
+            except ValueError as exc:
+                ap.error(f"--weather: {exc}")
+        follow_calls = bool(args.weather) if args.follow_calls is None else args.follow_calls
 
         def make_source():
             return Simulator(race_minutes=args.race_minutes, speed=args.speed,
-                             team=drivers if len(drivers) >= 2 else None)
+                             team=drivers if len(drivers) >= 2 else None,
+                             weather=args.weather or None, follow_calls=follow_calls)
     elif args.source == "lmu":
         from race_engineer.lmu_source import LmuSource
 

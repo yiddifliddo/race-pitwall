@@ -11,6 +11,16 @@ Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
 NEW IN THIS VERSION
+  - Weather and tyres: rain, how wet the track is (getting wetter or drying),
+    temperatures and wind in mph, in a Weather panel on the main page and one
+    short chip on the pit screen. The timing table shows each car's tyres
+    (S slicks, I inters, W wets; grey when the app worked them out).
+  - "Box for wets" and "Box for slicks": the app compares your class's lap
+    times on each kind of tyre and calls the change when it beats the extra
+    stop. The pit screen shows BOX FOR WETS with the reason, and the voice
+    says "Box for wets. Wets 4 seconds a lap quicker." Also "Rain starting.",
+    "Rain stopping." and "Track drying." No forecast: it reacts to what is
+    happening. Try it without a game: see WET RACES below.
   - Spoken gaps: once a lap in a race, "Gap ahead 2.4 seconds. Gap behind 1.8
     seconds." for the cars just ahead and behind in your class, only when more
     than 1 second. Never on a lap with a stop due.
@@ -62,10 +72,19 @@ THE VOICE
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 
+WET RACES
+  The app never sets the game's pit menu: when it calls for wets and the menu
+  is not set to them, both screens say "Pit menu: set New Wet". With a plan
+  locked that stops later, it tells you the wets are quicker but keeps your
+  plan. To see it in the demo race, start RaceEngineer.exe from a command
+  prompt in this folder with:
+    RaceEngineer.exe --source sim --weather "rain-at:10,dry-at:30"
+  (rain from minute 10 to minute 30 of the race).
+
 PAGES
-  /        full screen: map, fuel, tyres, plans, timing
+  /        full screen: map, fuel, tyres, weather, plans, timing
   /pit     big pit screen for driving: tap a plan to lock it in
-  /review  past laps and tyre wear
+  /review  past laps, tyre wear and the conditions
 
 OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --source lmu      Le Mans Ultimate only
@@ -110,3 +129,6 @@ KNOWN LIMITS
   off track can still be called as your fastest.
   The Piper voice is new: tell us if a word sounds wrong, or if the Windows
   voice keeps taking over (copy the note from the Voice panel).
+  Weather and the "Box for wets" calls: only tried in the simulator. Rain has
+  not been driven in either game yet, and the thresholds are guesses. There is
+  no forecast. Please send your logs from any wet session.

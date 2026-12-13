@@ -19,6 +19,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [Spoken pit calls](#spoken-pit-calls)
 - [Choosing the engineer's voice](#choosing-the-engineers-voice)
 - [How the plans work](#how-the-plans-work)
+- [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)
 - [Adding your Claude key](#adding-your-claude-key)
 - [Options](#options)
 - [iRacing notes](#iracing-notes)
@@ -39,6 +40,10 @@ It shows:
 - fuel and virtual energy: what you use a lap, laps left, and which runs out
   first;
 - tyre wear per lap, laps to the wear limit and new sets left;
+- the weather: rain, how wet the track is and whether it is getting wetter or
+  drying, temperatures and wind; which tyres every car is on; and when to box
+  for wets or back to slicks, from the lap times (see
+  [Weather, tyres and the crossover](#weather-tyres-and-the-crossover));
 - up to three pit plans (A, B, C), one marked as recommended, and a countdown
   to the stop once you lock one;
 - for Le Mans Ultimate cars with a fuel ratio (the GT3): the fuel ratio to set;
@@ -50,7 +55,8 @@ It shows:
 
 It also says the pit calls out loud through the PC's speakers or headset, in a
 natural British voice that runs on your PC, always with "box" wording: "Box
-next lap.", "Box this lap." In a race it also says the
+next lap.", "Box this lap.", "Box for wets." It says when the rain starts and
+stops and when the track is drying. In a race it also says the
 gaps to the cars just ahead and behind in your class once a lap, when more than
 1 second, and in any session your new best sector times ("Fastest sector 2,
 31.42.").
@@ -289,6 +295,9 @@ Address `/`. It updates four times a second.
   **Position** (overall, then your place in your class).
 - The flag: "Green", "Yellow: sector 2" (a local yellow), "Full course yellow",
   or "Finished".
+- The weather chip: "Dry", "Light rain", "Rain ↑" (getting wetter), "Drying
+  25%" or the track's wetness in words ("Lightly wet"). Blue while it rains,
+  amber while the track is wet. Hidden when the game gives no weather.
 - Messages: what the app is waiting for (amber), "Data stopped: ..." or "No data
   from the app" (red; see [Troubleshooting](#troubleshooting)).
 - "Other PCs: ..." the address to use on another device, or "This PC only".
@@ -334,8 +343,10 @@ When you lock a plan, a banner appears across the top:
 - **Fuel ratio** (Le Mans Ultimate fuel-ratio cars only): "Fuel ratio: set 0.90 ·
   needs 0.95", with a warning in red when the setting is too low (see
   [The fuel ratio](#the-fuel-ratio-le-mans-ultimate)).
-- Six tiles: **Burn rate** in litres a lap ("provisional" before a whole lap,
-  "from 2 laps" until there are three, and last lap's figure); **Fuel in tank**;
+- Six tiles: **Burn rate** in litres a lap ("from earlier sessions" until your
+  first whole lap when earlier sessions here match the conditions, see
+  [Earlier sessions](#earlier-sessions); else "provisional" before a whole lap,
+  "from 2 laps" until there are three; and last lap's figure); **Fuel in tank**;
   **Virtual energy** (% left, % a lap and laps left; "n/a" for a car without
   it); **Laps to finish** and the lap time the race is planned on (with "from
   earlier sessions", "class best so far" or "your only lap" when it is not yet
@@ -344,6 +355,10 @@ When you lock a plan, a banner appears across the top:
 
 ### Tyres (middle)
 
+- In the header: the compound name, and when the game gives weather the kind of
+  tyre ("Medium · slicks"). "wear from earlier sessions" or "wear from other
+  conditions" when the wear rate is not yet from your own laps in these
+  conditions (see [Tyre wear in the wet](#tyre-wear-in-the-wet)).
 - Each wheel's tread left in percent (100 = new), with its wear a lap, or "wear
   rate: measuring" until two clean laps have been driven on it. The bar turns
   amber under 50% and red near the limit.
@@ -353,9 +368,31 @@ When you lock a plan, a banner appears across the top:
 - A tyre with no tread left shows as failed: "FL has no tread left: punctured or
   destroyed. Pit for tyres."
 
+### Weather (middle)
+
+Under Tyres, only when the game gives weather (both games do; the demo race
+only with `--weather`). See
+[Weather, tyres and the crossover](#weather-tyres-and-the-crossover).
+
+- The same chip as the top bar, and "declared wet" when iRacing has declared the
+  session wet.
+- **Rain**: how hard it is raining, in percent, and "for 6 min", "stopped" or
+  "none".
+- **Track**: how wet the track is on average, in percent, with the words
+  ("Lightly wet", "Very wet"), the trend ("getting wetter", "drying",
+  "steady") and "dry line" when part of the track is nearly dry while the rest
+  is still wet.
+- **Track / air**: the temperatures in °C, and the wind in mph.
+- A small chart of the last ten minutes: the track's wetness (filled) and the
+  rain (dashed line).
+- How many cars in your class are on each kind of tyre: "LMGT3: 5 on slicks · 3
+  on wets".
+- The compounds your car has, and what the game's pit menu is set to:
+  "Compounds: Medium, Wet · pit menu set to Wet".
+
 ### Voice (middle)
 
-Under Tyres. It is there from the moment the app starts, also while it is still
+Under Tyres (and Weather, when it shows). It is there from the moment the app starts, also while it is still
 waiting for a game, so you can pick and test the voice before you drive:
 
 - **On** or **Off**: whether the calls are spoken. It is switched on the pit
@@ -409,8 +446,16 @@ Shown only when there are two or more drivers (see
 ### Strategy (right)
 
 - A chip, **Calculated** (the app's own pick) or **Claude** (only with the
-  optional link), and the headline: the recommended plan, or "BOX NOW", "In the
-  pits", "Finished: 24 laps." and so on.
+  optional link), and the headline: the recommended plan, or "BOX NOW", "BOX
+  FOR WETS", "In the pits", "Finished: 24 laps." and so on.
+- **The crossover line**, when the weather is changing or a car in your class is
+  on other tyres: "Watching", "Wets at the next stop" (amber) or "BOX FOR WETS"
+  (red), with the evidence, for example "Wets 4.2 s a lap quicker (cars #7, #12,
+  2 laps)", and under it the sum behind it: "Worth 38 s over 9 laps against
+  25 s for stopping now + 7 s margin." A chip says "Pit menu: set New Wet" when
+  the game's pit menu is not set to those tyres. With a locked plan that stops
+  later it says "Wets quicker: locked plan stops lap 13" instead (see
+  [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)).
 - **The plan cards**, A, B and C, and the undercut and cover plans U and D when
   they are on offer (purple border). Each card has:
   - its letter and name, and chips: **Recommended**, **Locked**, **Undercut** or
@@ -419,7 +464,8 @@ Shown only when there are two or more drivers (see
     sometimes "4 s quicker est.";
   - the next stop: "Next stop: end of lap 13 · energy to 92% · +4 L · keep tyres
     · about 67 s · out P7 (P7 in class) est." (a fuel-ratio car shows "ratio
-    0.95" instead of litres);
+    0.95" instead of litres; a stop that changes the kind of tyre says "new
+    tyres (wets)");
   - the stops after it and the total: "Then L22 · 2 stops in all", and "save
     5.5% a lap" on a saving plan;
   - who you come out between: "Comes out 68.0 s behind #42 · 18.4 s ahead of
@@ -441,8 +487,11 @@ Shown only when there are two or more drivers (see
   the line.
 - The table: place, class, car number, driver, gap to the leader ("Leader",
   "+1 lap", or a dash while it is not known), last lap ("In pit" while in the
-  pits), the three sector times (purple: class best, green: the car's own best)
-  and pit stops. It shows the leader and the cars around you.
+  pits), the three sector times (purple: class best, green: the car's own best),
+  pit stops and **Tyre**: S (slicks), I (inters), W (wets) or ? (not known). A
+  letter in grey italics was worked out by the app, not reported by the game;
+  hover over it to see how it is known and since which lap. It shows the leader
+  and the cars around you.
 - At the end of the "Class ahead ... Class behind" line: "Your best sectors
   31.42 / 34.66 / 36.80", your best valid time in each sector this session (a
   dash for one not set yet). These are the times the "Fastest sector" call
@@ -456,9 +505,14 @@ portrait.
 
 ### The top bar
 
-Lap, time left, your class place and class ("P5 Hypercar"), the flag, any message
-("Waiting ...", "Data stopped ...", "No data from the app"), and a link back to
-the full screen.
+Lap, time left, your class place and class ("P5 Hypercar"), the flag, one short
+weather chip, any message ("Waiting ...", "Data stopped ...", "No data from the
+app"), and a link back to the full screen.
+
+The weather chip is the only weather on the pit screen: "Dry", "Light rain ·
+track 40% ↑" (the percentage is always how wet the track is, the arrow means
+getting wetter), "Drying 25%" or "Wet 30%". It is amber while it rains or the
+track is wet, and hidden when the game gives no weather.
 
 ### The big call
 
@@ -471,6 +525,7 @@ locked)". With nothing locked, the pit screen follows the recommended plan.
 | "Box next lap" | The stop is at the end of the next lap | Amber border |
 | "BOX THIS LAP" | Pit at the end of this lap | Amber |
 | "BOX NOW" | The car cannot do another lap on its fuel or energy | Red |
+| "BOX FOR WETS" (or "BOX FOR SLICKS", "BOX FOR INTERS") with the evidence under it, for example "Wets 4.2 s a lap quicker (cars #7, #12, 2 laps)" | The lap times say the other tyres are quicker by more than the extra stop costs, and no locked plan stops later (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) | Red |
 | "BOX THIS LAP" with "The front left tyre has failed." | A tyre has failed | Red |
 | "In the pits" | You are in the pit lane | White border |
 | "No stop needed" | The plan has no more stops | Green border |
@@ -483,16 +538,20 @@ Under the call, when they apply:
 
 - **"DRIVER CHANGE"** and the name of the driver who gets in (team races).
 - What to take: "Energy to 85% · Fuel +40 L · NEW TYRES". For a fuel-ratio car:
-  "Energy to 85% · ratio 0.95".
+  "Energy to 85% · ratio 0.95". A stop that changes the kind of tyre says "NEW
+  WETS" or "NEW SLICKS".
 - Where you come out: "Out P14 (P5 in class)" with a small "est." ("Out P14"
   with one class in the race).
-- A small line: "End of lap 13 · stop about 67 s · then lap 44".
+- A small line: "End of lap 13 · stop about 67 s · then lap 44", with "· wets
+  at this stop" when the change of tyres is at the stop already planned, or "·
+  wets quicker now" when a locked plan stops later than the lap times say.
 
 Below the call is a warning row, used only when needed:
 
 - red: every warning that applies, joined by " · ", for example "Cannot reach
   lap 13 on the fuel you have. Box by the end of lap 12.", "Fuel ratio too low:
-  set 0.95", "Set DRIVER to Test Driver 2 in the pit menu.";
+  set 0.95", "Set DRIVER to Test Driver 2 in the pit menu.", "Pit menu: set New
+  Wet" (the game's pit menu is not set to the tyres the app calls for);
 - amber: an undercut on offer ("Undercut #44: box lap 16, 2 laps before they're
   due. Gain about 1.8 s. Out P6, ahead of #44 after their stop."), or the risk
   of one ("Undercut risk: #12 could get ahead by boxing lap 17. Cover it: box
@@ -527,10 +586,18 @@ session, the demo race included.
 - Averages for the track over clean laps: laps logged, best lap, fuel and energy
   a lap, and wear a lap per tyre.
 - A list of sessions (start time, class, laps, best and average lap, fuel and
-  energy a lap, wear per tyre, tyre sets). Tap one to see it.
+  energy a lap, wear per tyre, tyre sets, and **Conditions**: "Dry", "Wet", or
+  "Mixed (5 wet)" with the number of wet laps). Tap one to see it.
 - A chart of tread left per tyre, lap by lap, with pit stops as dashed lines.
 - Lap by lap: lap time, place, fuel and energy used, tread and wear per tyre,
-  the set, and notes ("pit stop", "yellow").
+  the set, **Rain %** and **Wet %** (the lap's average), **Track °C** (as the lap
+  began), **Tyre** (the compound the lap began on, with "(wets)" or "(inters)"
+  when not slicks), and notes ("pit stop", "yellow"). Laps on a wet track (10%
+  or more) are tinted blue.
+
+A lap counts as wet when the track was 10% wet or more on average over it. Logs
+from before the app recorded the weather show dashes in the weather columns and
+count as dry.
 
 The logs are in the `logs` folder next to `RaceEngineer.exe` (from source: in
 the folder you started it from). They hold your own lap data only, no driver
@@ -545,10 +612,11 @@ locked plan, or the recommended plan when nothing is locked. The table shows
 each call as it is written on screen; the figures in it are said in words
 ("Box in three laps.").
 
-Two more calls are not about the stop: in a race, the gaps to the cars just
-ahead and behind in your class, once a lap; and in any session, your new best
-sector times. They work the same with Le Mans Ultimate, iRacing and the demo
-race, and they always come after the pit calls, never in front of them.
+Three more kinds of call are not about the stop: in a race, the gaps to the
+cars just ahead and behind in your class, once a lap; in any session, your new
+best sector times; and the weather ("Rain starting."). They work the same with
+Le Mans Ultimate, iRacing and the demo race, and they always come after the pit
+calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 
 ### Every call
 
@@ -558,18 +626,27 @@ race, and they always come after the pit calls, never in front of them.
 | "Box next lap." | The stop is at the end of the next lap. Once a stint. |
 | "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." | On the lap you pit at the end of. Once a lap. |
 | "Driver change." | Team races: straight after "Box this lap." at a swap stop. |
-| "Box, box. Box this lap." | Three-quarters of the way round that lap. Once a lap. |
+| "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre) | Three-quarters of the way round that lap. Once a lap, and not when "Box this lap." itself was said that late in the lap. |
+| "Box for wets. Wets 4 seconds a lap quicker." then what to take ("New wets.") and where you come out | The lap times say wets are quicker by more than the extra stop costs, and no locked plan stops later. Said as one call with the box call. "Box for slicks." on a drying track, "Box for inters." for a car that has them. With thin evidence, "Your lap times only." or "Earlier sessions only." instead of the seconds, or "Tyres not confirmed." after them when the rivals' tyres were worked out. Once; if you stay out, "Box, box. Box for wets." once a lap after. |
+| "Wets at the next stop." | The change is worth making at the stop already planned, more than a lap away. Once. |
+| "Set wets in the pit menu." | After either call above, while the game's pit menu is not set to those tyres. Once. |
+| "Wets quicker. Locked plan stops lap 13." | A locked plan stops later than the lap times say: news, not an instruction. Your countdown stays as it is. Once. |
+| "Box for slicks." | The tyres for this stop changed after "Box this lap." was said. Once. |
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
 | "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit (not when this lap's stop takes new tyres, nor when the race ends first). Once a set. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Races only, a few seconds after you cross the line, from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as soon as the sector is done: sectors 1 and 2 during the lap, sector 3 at the line. Once for each new best. |
+| "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
+| "Rain stopping." | The rain has stayed off for 45 seconds. Once each time. |
+| "Track drying." | The track has been drying for a minute with no rain. Once each time. |
 
 What to take is said in this order: "Energy to N percent." (if the car has
 energy), then "Fuel, N litres." or "No fuel." (or "Fuel ratio 0.95." for a
 fuel-ratio car, said "Fuel ratio nought point nine five."), then "New tyres."
-or "Keep these tyres." once the wear rate is known. Then "Rejoin P14." with one
+or "Keep these tyres." once the wear rate is known ("New wets." or "New
+slicks." when the stop changes the kind of tyre). Then "Rejoin P14." with one
 class in the race, or "Rejoin P5 in class." with more than one; it is left out
 while it is not known.
 
@@ -584,14 +661,19 @@ Rules:
   to 2, it is skipped.
 - A locked undercut (U) or cover (D) gets the same countdown as any plan, and
   nothing else.
-- **Pit calls first.** While a pit call is waiting its 2.5 seconds, the gap and
-  sector calls wait too, and when both are due the pit call is said first.
-- **Pit calls cut in.** Every pit call (the box calls, "Box now", the fuel ratio
-  and tyre warnings, a failed tyre) is urgent; the gap and sector calls are
-  not. An urgent call cuts off a gap or sector line that is being said, and the
-  gap or sector lines still waiting are dropped. An urgent call never cuts off
-  another urgent call: it waits for it to finish. A gap or sector line more than
-  8 seconds old by the time it could be said is dropped.
+- **Pit calls first.** While a pit call is waiting its 2.5 seconds, the gap,
+  sector and weather calls wait too, and when both are due the pit call is said
+  first.
+- **Pit calls cut in.** Every pit call (the box calls, "Box now", the tyre
+  calls such as "Box for wets.", the fuel ratio and tyre warnings, a failed
+  tyre) is urgent; the gap, sector and weather calls are not. An urgent call
+  cuts off a gap, sector or weather line that is being said, and those still
+  waiting are dropped. An urgent call never cuts off another urgent call: it
+  waits for it to finish. A gap, sector or weather line more than 8 seconds old
+  by the time it could be said is dropped.
+- The weather calls are said at once (no 2.5 second wait: the app has already
+  held each one before it calls it). A weather change while you are in the pits
+  is said once you are out.
 - The gap call must be due within 12 seconds of the line, or that lap has none.
 - A new best sector is said at once (no 2.5 second wait), but not if it is
   more than 10 seconds old by the time it could be said.
@@ -751,7 +833,10 @@ Wear per lap needs two clean laps on a set. A tyre is taken as finished at 25%
 tread (fixed). A tyre under 2% has failed. The plans always change all four
 tyres together. A stop takes new tyres when the set would go past 25% before the
 next stop and a set is left, or when the plan is about tyres ("Stop for tyres",
-"Fresh tyres early", an undercut).
+"Fresh tyres early", an undercut), or when it changes the kind of tyre (see
+[Weather, tyres and the crossover](#weather-tyres-and-the-crossover)). Wear is
+measured separately for each condition (slicks or wets, dry or wet track), and
+the plans use the rate for the conditions now.
 
 ### Race length
 
@@ -784,7 +869,10 @@ With Le Mans Ultimate the app uses the game's own refuelling and tyre times.
 **The recommended plan** is the cheapest on estimate, with some sense added:
 plans within 10 s count as a tie and the one that stops latest wins; "Pit now"
 is not recommended while waiting a lap costs next to nothing; a plan that runs
-tyres until they fail is not recommended if another avoids it.
+tyres until they fail is not recommended if another avoids it. When the lap
+times call a change of tyres now, the stop this lap is renamed **Box for wets**
+(or slicks, or inters); it is the calculated pick, and with nothing locked the
+pit screen and the voice follow it.
 
 ### Locking a plan
 
@@ -935,6 +1023,182 @@ says "Set DRIVER to Test Driver 2 in the pit menu."
 
 With one driver none of this shows, and nothing else changes.
 
+## Weather, tyres and the crossover
+
+Rain changes the race: the track gets wetter or dries, slicks get slow, and at
+some point wets (or inters) are quicker. That point is the **crossover**. The
+app watches for it from the lap times, and tells you when to box for wets and
+when to box back for slicks.
+
+**Simulated only so far.** Rain has not yet been driven in either game with the
+app. Everything here works in the demo race (`--weather`) and against stand-ins
+for both games; the thresholds are careful guesses, to be tuned once real rain
+has been logged. Please send your logs from a wet race.
+
+**There is no forecast.** Neither game gives one the app can use (Le Mans
+Ultimate's has no times on it, and iRacing publishes none). So the app reacts to
+what is happening now: it never says rain is coming, and it does not hold back
+a call because the rain might stop.
+
+### What it reads
+
+From both games: how hard it is raining, how wet the track is on average, the
+track and air temperature, the wind (shown in mph) and the cloud. From Le Mans
+Ultimate also the driest and wettest parts of the track (so a dry line shows),
+and from iRacing whether the session is declared wet. iRacing gives the track's
+wetness as words ("Lightly wet", "Very wet"); the app uses the same words for Le
+Mans Ultimate.
+
+From that it works out:
+
+- **Rain starting**: rain has stayed on for 20 seconds. A few drops do not count.
+- **Rain stopping**: rain has stayed off for 45 seconds, so a shower that
+  flickers does not flip it on and off.
+- **The trend**: getting wetter, drying or steady, from the last three minutes
+  of wetness.
+- **Track drying**: drying for a minute with no rain.
+- **A dry line**: part of the track nearly dry while the rest is still wet.
+
+### Which tyres every car is on
+
+Each car is on **slicks** (any dry compound: soft, medium, hard), **inters** or
+**wets**. No intermediate tyre has been seen in either game yet, but the app
+understands one if a car lists it. Where the game says, the app shows what it
+says: your own car always; in iRacing, cars of your model (cars of another
+model in your class are read through your car's tyre list, which is a guess);
+in Le Mans Ultimate, other cars when the game names their tyres (not yet seen
+whether it does). Otherwise the app works it out: a car that leaves the pits
+onto a track 25% wet or more (or while it rains and gets wetter) is taken to be
+on wets, and one on wets that leaves the pits onto a track 20% wet or less with
+no rain is taken to be back on slicks. After its first clean lap, its lap time
+is checked against the cars whose tyres are known, and a wrong guess is turned
+round. Worked-out tyres are shown in grey italics in the Timing table.
+
+### When it says box for wets, inters or slicks, and why
+
+1. **It watches every car in your class**, sector by sector, with the kind of
+   tyre each is on.
+2. **It compares like with like.** Only ordinary running counts: not in-laps or
+   out-laps, not the first sector after an out-lap (the tyres are still coming
+   in), not under a yellow, not a lap with a spin, not the opening lap. Each
+   car's own pace is taken out, so one quick car on wets does not make wets look
+   quick, and a sector well off (or well under) its group's middle time is left
+   out as traffic or a moment. It compares the same sectors on both kinds of
+   tyre over the last two laps or so, because the conditions keep moving.
+3. **It weighs the gain against the stop.** The time the other tyres gain a lap,
+   times the laps until your planned stop, has to beat what stopping now costs
+   over that planned stop, plus a margin of 5 seconds (10 seconds when the
+   evidence is thin or comes from one car). The planned stop fits the new tyres
+   anyway, so only the extra stop counts.
+4. **It waits for the evidence to hold**: at least 15 seconds and three new
+   sectors on the other tyres (one new lap where the game gives only lap times,
+   two of your own laps for thin evidence). A single quick lap never makes a
+   call.
+5. **Box now, or at the next stop.** When the gain is clear but not worth an
+   extra stop, it says "Wets at the next stop." and every plan fits wets there.
+   When it is worth an extra stop, it says "Box for wets.": the stop at the end
+   of this lap becomes the plan **Box for wets**, the pit screen shows "BOX FOR
+   WETS", and the voice says it as an urgent pit call.
+6. **Both ways.** In the rain it looks at wetter tyres; on a drying track it
+   looks at slicks ("Box for slicks."), even in a drizzle while the track dries.
+   It never looks at wets on a dry track with no rain, even if a car pits for
+   them. Going against the trend (wets while it dries), only the next five laps
+   count.
+7. **A locked plan stays yours.** If you have locked a plan that stops later,
+   the lap times are news, not a second instruction: "Wets quicker. Locked plan
+   stops lap 13." The countdown and the box call stay at the locked stop (which
+   then fits wets), and the main screen offers the Box for wets plan to lock
+   instead.
+
+### The evidence line
+
+The main screen's Strategy panel and the pit screen show what the call rests
+on:
+
+- "Wets 4.2 s a lap quicker (cars #7, #12, 2 laps)": the gain, the cars on
+  wets it comes from, and how much running it covers. "· inferred" at the end
+  means those cars' tyres were worked out, not reported, so it counts as thin.
+- Under it on the main screen, the sum: "Worth 38 s over 9 laps against 25 s
+  for stopping now + 7 s margin." ("for an extra stop" when changing now adds a
+  stop to the plan).
+- "Watching: #7 on wets, 2 sectors so far": a car is on the other tyres, but
+  there is not enough clean running to compare yet.
+
+The voice says the gain rounded to whole seconds: "Box for wets. Wets 4
+seconds a lap quicker."
+
+### Thin evidence
+
+When nobody in your class is on the other tyres yet, there is nothing to
+compare like for like. Then the app uses your own laps:
+
+- against your earlier sessions at this track on those tyres in this much wet:
+  "Wets about 3.1 s a lap quicker (your earlier sessions here). Thin evidence.";
+- or against your own dry pace this session (or from earlier sessions), taking
+  wets to run about 6% off dry pace on a wet track: "Wets likely quicker: 9.0 s
+  off your dry pace, track 45 % wet. Thin evidence." Only from 30% wetness; on
+  a drier track a slow lap is more likely traffic.
+- Back to slicks on your own laps only once the track is under 12% wet with no
+  rain: "Slicks likely quicker: track 8 % wet, your laps 2.4 s off dry pace."
+  with "Your laps 0.6 s quicker each lap." when your laps are coming down.
+
+Thin evidence takes the bigger margin (10 s) and two of your own clean laps to
+hold (one when it is raining on a track at least half wet, or when rivals have
+already changed). If a planned stop comes before the evidence could settle, the
+change is fitted at that stop on the evidence as it stands. The voice says
+"Your lap times only." or "Earlier sessions only." instead of the seconds (and
+"Tyres not confirmed." when the cars it compares with had their tyres worked
+out).
+
+### What changes in the plans
+
+- The stop that changes kind fits **new tyres of that kind** (with the tyre
+  change time), whatever the fuel or the tread say: "new tyres (wets)" on the
+  plan card, "NEW WETS" on the pit screen, "New wets." in the voice.
+- After it, the plans use the wear rate for those tyres in the conditions now.
+- Every lap still run on the wrong tyres counts against a plan, so running long
+  costs time.
+- If the car has no wets ("No wets for this car.") or none left ("No new wets
+  left."), nothing is called. In Le Mans Ultimate the game's list of compounds
+  offered as new sets decides; a used-up allocation of slicks does not block
+  wets.
+- The app never sets the pit menu. When the game's pit menu is not set to the
+  tyres it calls for, both screens say "Pit menu: set New Wet" and the voice
+  says "Set wets in the pit menu." Set it yourself.
+
+### Tyre wear in the wet
+
+Wets wear fast on a drying track, and slicks wear less in the wet. So the app
+keeps the wear rate separately for each condition: the kind of tyre, and
+whether the track was wet on the lap (10% or more). The plans use the rate for
+the conditions now. Until there is one from your laps, it uses your earlier
+sessions' rate in the same conditions ("wear from earlier sessions" in the Tyres
+header), then this session's rate for the same tyres on the other track state
+("wear from other conditions"). In a dry race nothing changes.
+
+### Earlier sessions
+
+Every lap in the logs records its conditions: rain, wetness (average, driest,
+wettest), the temperatures and the kind of tyre. Until this session has laps of
+its own, fuel, energy and tyre wear come from earlier sessions at the same
+track, in the same class and the same game, on the same kind of tyre in the
+same wetness band (dry, damp, wet, very wet), and for dry laps within 10°C of
+the track temperature now. A wet lap is never used as the dry reference lap.
+Logs from before the weather was recorded count as dry laps.
+
+### Trying it in the demo race
+
+```powershell
+python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"
+```
+
+Rain starts at minute 10 and stops at minute 30. `rain-at:10:0.9` makes it
+heavy (0 to 1; 0.6 if left out), and `start-wet:0.5` starts on a wet track with
+every car on wets. The track wets over a few minutes and dries slowly, the other
+cars change tyres on different laps, and by default your simulated car boxes
+when the screen calls for it (`--no-follow-calls` leaves it out, so you can
+watch the calls without the car obeying).
+
 ## Adding your Claude key
 
 The Claude link is optional and only works when you run the app from source
@@ -1021,6 +1285,8 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--tracks FOLDER` | `tracks` | Where track maps are kept, in the same place. | `--tracks D:\racemaps` |
 | `--speed N` | `20` | Demo race only: how many times real speed. | `--source sim --speed 1` |
 | `--race-minutes N` | `120` | Demo race only: race length in minutes. | `--source sim --race-minutes 360` |
+| `--weather "..."` | no rain | Demo race only: rain, times in race minutes. `rain-at:MIN` (`rain-at:MIN:0-1` for how hard, 0.6 if left out), `dry-at:MIN`, `start-wet:0-1`, in time order, separated by commas. See [Trying it in the demo race](#trying-it-in-the-demo-race). | `--weather "rain-at:20,dry-at:45"` |
+| `--follow-calls`, `--no-follow-calls` | on with `--weather` | Demo race only: whether your simulated car boxes when the screen calls a change of tyres. | `--no-follow-calls` |
 | `--no-claude` | | Never use the optional Claude link. To set it up instead, see [Adding your Claude key](#adding-your-claude-key). | `--no-claude` |
 | `--version` | | Show the version and stop. | `--version` |
 | `-h`, `--help` | | List the options and stop. | `--help` |
@@ -1042,7 +1308,14 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   when the car is in its pit stall. So with iRacing the app shows the last
   measured tread, but never a wear rate: "wear rate: measuring" stays, there are
   no tyre warnings, no "Stop for tyres" plan, and no tyre words in the box call.
-  A tyre that fails on track is not seen until it is measured in the pits.
+  A tyre that fails on track is not seen until it is measured in the pits. A
+  change of tyre kind ("Box for wets.", "New wets.") still works: it does not
+  need the tread.
+- **Weather**: the track's wetness comes in iRacing's seven steps ("Dry" to
+  "Extremely wet"); "Mostly dry" counts as dry. Cars of your model show their
+  tyres as iRacing gives them; others in your class are matched through your
+  car's tyre list (a guess, shown in grey italics); other classes are worked
+  out.
 - **No virtual energy**: fuel alone decides the stops.
 - **No fuel ratio**: fuel is given in litres.
 - **The map** appears after your first clean lap, recorded from your own car,
@@ -1140,6 +1413,28 @@ that port in the address (`http://localhost:8767`).
 - The Voice panel on the main screen says which voice is in use, and why when it
   is not the one picked.
 
+### Weather and tyres
+
+- **No Weather panel and no weather chip**: the game is not giving weather (the
+  demo race gives it only with `--weather`). Nothing else changes.
+- **A Tyre letter in grey italics, or "?"**: the game does not say which tyres
+  that car is on, so the app worked it out from when it pitted, or could not
+  yet. Hover over it to see why.
+- **"Watching: no car in your class on wets yet."**: the track is changing but
+  nobody in your class is on the other tyres, and your own laps do not yet say
+  enough. Nothing to do.
+- **"No dry lap to compare yet."**: the rain came before you set a clean dry
+  lap, and there are no earlier sessions here to compare with.
+- **"No wets for this car." / "No new wets left."**: the car's tyre list has
+  none, or the allocation is used up, so no change is called.
+- **"Pit menu: set New Wet"**: the app never changes the game's pit menu. Set
+  the tyres there yourself.
+- **The call seems late or early**: it waits for the other tyres to be quicker
+  by more than the stop costs, with a margin, and for that to hold. With thin
+  evidence it waits longer. The sum under the crossover line on the main screen
+  shows how close it is. Please send your lap logs: the thresholds are still
+  guesses.
+
 ### A robot voice instead of the British one
 
 That is the Windows voice. It says the calls whenever the Piper voice cannot
@@ -1169,7 +1464,8 @@ Look at the main screen's Voice panel: the note under the pickers says why.
 - **It only reads the game**, as described in
   [What it never does](#what-it-never-does).
 - **Your data stays on your PC.** Lap logs (your lap times, sectors, place,
-  fuel, energy and tyre wear, no driver names) are kept in `logs`, and track
+  fuel, energy, tyre wear and each lap's weather and tyre kind, no driver
+  names) are kept in `logs`, and track
   maps in `tracks`. Nothing is sent anywhere.
 - **On your network, anyone can open the screens** while other devices are
   allowed: they can lock or unlock a plan, and switch or change the voice. There is no
@@ -1181,7 +1477,8 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   internet, and nothing pops up over the game.
 - **settings.json** keeps only the voice and speed picked on the main screen.
 - **The optional Claude link** (from source only, not in the download) sends a
-  race summary to Anthropic when it is set up. See the
+  race summary (including the weather and your class's tyres by car number) to
+  Anthropic when it is set up. See the
   [README](../README.md#optional-the-claude-link). Its key is kept in your
   Windows user's environment, never shown, and can only be added or removed on
   the PC running the app, from the app's own page.
@@ -1200,7 +1497,15 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   cars' stops are assumptions. Where you come out does not foresee a car that
   stops early, for damage or a penalty.
 - The plans change all four tyres at once and assume today's pace and burn hold
-  to the finish: no weather, no change of pace with fuel or tyres.
+  to the finish: no change of pace with fuel or tyres, and no forecast. A change
+  of tyre kind is planned only from the lap times now (see
+  [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)).
+- **Weather, tyre kinds and the crossover are simulated only.** Rain has not
+  been driven in either game. Not yet known: how each game's rain and wetness
+  figures move, whether Le Mans Ultimate names other cars' tyres, and how
+  iRacing's rain figure is scaled. The thresholds are careful guesses. A shower
+  that is about to stop can still bring a box call, because the app cannot see
+  ahead.
 - Not yet seen in Le Mans Ultimate: a full-course yellow, a lap-limited race, a
   standing start, classes other than GT3 (Hypercar, LMP2, LMP3, GTE), a car
   without virtual energy, and a team race.

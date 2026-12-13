@@ -12,7 +12,11 @@ The rules live in these files, all under `race_engineer/`:
 |---|---|
 | `engineer.py` | which laps count, the reference lap time, gaps and rivals, the locked-plan guide, what happens after the flag |
 | `fuel.py` | fuel and energy per lap, laps left, the "Pit within N laps" advice |
-| `tyres.py` | tyre wear per lap, laps to the wear limit, failed tyres, sets left |
+| `tyres.py` | tyre wear per lap (kept per condition), laps to the wear limit, failed tyres, sets left |
+| `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
+| `compounds.py` | which kind of tyre (slicks, inters, wets) every car is on, and the car's compound list and pit menu |
+| `crossover.py` | when the lap times say box for wets, inters or slicks |
+| `history.py` | earlier sessions in matching conditions (the reference lap, and fuel, energy and wear until this session has its own) |
 | `lapprofile.py` | how lap time is spread round the lap |
 | `racelength.py` | how many laps your race will run |
 | `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate |
@@ -21,7 +25,7 @@ The rules live in these files, all under `race_engineer/`:
 | `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
 | `strategist.py` | which plan is recommended, and the optional Claude link |
 | `sectors.py` | which of your sector times count, your best in each sector, and when one is beaten |
-| `pitcalls.py` | the next stop, and when to say it out loud; the gap and fastest sector calls |
+| `pitcalls.py` | the next stop, and when to say it out loud; the tyre calls; the gap, fastest sector and weather calls |
 | `incidents.py` | stopped cars on the map |
 
 Numbers in this page are the defaults in the code today. For how the app reads
@@ -60,8 +64,12 @@ voice follow the recommended plan, so Claude's pick would drive the countdown.
 If Claude's answer is about plans whose stop laps have since changed, the app's
 own pick is shown instead until a new answer arrives. Claude is asked at most
 once every 20 seconds, only when the plans' stop laps change or something
-happens (a lap completed, a flag change, a car in your class pitting), and only
-when there are at least two plans to choose from.
+happens (a lap completed, a flag change, a car in your class pitting or changing
+tyres, the rain starting or stopping, the track drying, a new crossover call),
+and only when there are at least two plans to choose from. Claude is told there
+is no forecast and that a change of tyres is already in the plans; with a box
+call for other tyres, the "Box for wets" plan is the calculated pick (see
+[Weather, tyres and the crossover](#weather-tyres-and-the-crossover)).
 
 ## Which laps count as samples
 
@@ -167,7 +175,31 @@ Tread is shown as percent remaining (100 = new). The game reports it per wheel.
 - **Sets left:** if the game's web API answers, the app uses the game's count of
   new tyres left, divided by four for whole sets. Otherwise it counts tyre
   changes itself (any wheel's tread jumping up by more than 5 points) against
-  `--tyre-sets` (default 4, 0 = unlimited).
+  `--tyre-sets` (default 4, 0 = unlimited). For a change of tyre kind, the sets
+  left of that kind count (`sets_left_for`): a used-up allocation of slicks does
+  not block wets, and in Le Mans Ultimate the game's list of compounds offered
+  as new sets decides.
+
+### Wear per condition
+
+Wets on a drying track wear far faster than slicks on a dry one, so one rate
+for the session would be wrong after a change. The wear samples are kept per
+**condition**: the kind of tyre the lap was driven on and whether the track was
+wet on it (10% wetness or more), written as a key such as `dry-dry` (slicks on
+a dry track), `wet-wet` or `wet-dry` (wets on a dry track). Each condition has
+its own rate by the rules above. The rate in use (`tyres.wear_key`) is for the
+condition now, taken in this order:
+
+1. this session's laps in this condition (`wear_from: "laps"`);
+2. earlier sessions in this condition (`"history"`, see
+   [Earlier sessions](#earlier-sessions-in-matching-conditions));
+3. this session's laps on the same tyres on the other track state (`"other
+   conditions"`).
+
+The main screen's Tyres header says "wear from earlier sessions" or "wear from
+other conditions" for the last two. With one condition all session (every dry
+race), this is the same single rate as before. After a change of kind the plans
+use the new kind's rate in the conditions now.
 
 In the Watkins Glen race the rear right wore about 0.55% a lap and the fronts up
 to about 1% a lap. At the flag the worst tyre (the front right, at 78%) still had
@@ -238,7 +270,9 @@ Your own laps come first: the middle of your last five counted laps. Before you
 have a counted lap, the app uses, in order:
 
 1. the average clean lap from the newest earlier session at this track in this
-   class that has at least three clean laps (from the lap logs);
+   class that has at least three clean laps **in the same conditions** (the
+   same wetness band and the same kind of tyre; from the lap logs). A wet lap
+   is never used as the dry reference lap;
 2. the fastest lap so far by another car in your class, if it beats your own;
 3. whatever lap time you have.
 
@@ -250,6 +284,28 @@ Planning on that made the race look 4 laps short. In the replay of that race
 (which has no earlier sessions to draw on), the app now uses the class's best
 lap so far instead (about 121 s, still an opening lap but far closer), and the
 count is within one lap of the truth from then on.
+
+### Earlier sessions in matching conditions
+
+Until this session has laps of its own, `history.seed` gives fuel, energy, tyre
+wear and a lap time from earlier sessions that match the conditions now:
+
+- the same track and class, and the same game (a log that does not say which
+  game is kept);
+- the same kind of tyre (slicks, inters, wets);
+- the same wetness band, from the lap's mean wetness: **dry** under 10%,
+  **damp** under 35%, **wet** under 65%, **very wet** above;
+- for dry laps, a track temperature within **10°C** of now (a lap or a moment
+  with no temperature passes);
+- clean laps only, from sessions with at least **3** matching laps, the newest
+  first, at most **5** sessions and **30** laps. Each figure is the median.
+
+The fuel rate is used until the session has a sample lap of its own
+(`player.burn_from: "history"`, "from earlier sessions" on the fuel panel); the
+wear rate as above. Logs from before the conditions were recorded count as dry
+laps on slicks. The crossover also uses earlier sessions' laps on the other
+tyres (`history.conditions_laps`), each scaled by that session's dry pace (see
+[Thin evidence](#thin-evidence-your-own-laps)).
 
 ### The held total, and why it holds the higher count
 
@@ -518,6 +574,31 @@ the finish. Its card shows a "Tyre risk" chip, and the pit screen says "tyres go
 past the wear limit". A plan that runs a set down to 5% or less is treated as
 running it until it fails (see below). Tyres are always changed four at a time:
 the plans have no single-side changes.
+
+### A change of tyre kind
+
+When the lap-time crossover says the other kind of tyre is worth it (status
+"next stop" or "box", see
+[Weather, tyres and the crossover](#weather-tyres-and-the-crossover)), the plans
+are built with a `change` (to, the game's name for it, the gain a lap, the
+horizon, the sets left of that kind, its wear rate, and whether it is a box
+call):
+
+- **The first stop changes the kind**: it fits new tyres of that kind whatever
+  the fuel or the tread say, with the tyre change time (with iRacing's
+  pits-only tread too). Later tyre stops fit the same kind. The stop carries
+  `compound` and `compound_name` from then on, and `compound_change` on the
+  stop that changes it. The plan card says "new tyres (wets)", the pit screen
+  "NEW WETS" and the voice "New wets.".
+- **Wear after it** uses the new kind's rate in the conditions now (see
+  [Wear per condition](#wear-per-condition)).
+- **Laps on the wrong tyres cost time.** Every lap still run on the old kind, up
+  to the crossover's horizon, adds the gain a lap to the plan's estimate
+  (`compound_cost_s`), so running long is not free.
+- **A box call offers a stop now** ("Pit now") even when the fuel would reach
+  the finish. The plan that stops this lap is renamed **Box for wets** (or
+  slicks, or inters) and marked `crossover_box`.
+- With no sets of that kind (`change_blocked`), nothing changes.
 
 ### Example
 
@@ -958,11 +1039,18 @@ order:
 2. **Do not call "Pit now" when waiting costs little.** If pitting a lap later
    would lose less than 10 s, Pit now is left out. It stays in when waiting
    would lose 10 s or more (under a full-course yellow, for example) or when the
-   car cannot wait a lap at all.
+   car cannot wait a lap at all. Never with a change of tyre kind in the plan:
+   every lap on the wrong tyres costs the gain again, so one lap of waiting
+   always looks cheap while the whole run to the planned stop is not.
 3. **Near-ties go to the later stop.** Estimates within 10 s of the cheapest
    count as a tie, because the estimates are rough. A tie goes to the plan
    whose first stop is latest (no stop at all is the latest of all), because it
    keeps the most options open. On the same lap, the cheaper estimate wins.
+
+Before all three: when the crossover says box for other tyres now (its own
+margin and hold already passed), the "Box for wets" plan is the pick, unless it
+runs a set until it fails. Its reason reads "The lap times say the other tyres
+are quicker by more than the stop costs".
 
 The plan card gives the reason, for example "Lowest estimated time cost", "As
 quick as any on estimate, and it stops latest", or "Pitting now is quicker on
@@ -1020,6 +1108,12 @@ Rules behind it:
   8 seconds.
 - **No burn figure for a moment** does not mean the car cannot do another lap.
   The guide keeps what it last showed instead of calling "BOX NOW".
+- **A box call for other tyres with a locked plan that stops later** (or not at
+  all) does not override the lock. The locked countdown stays the one
+  instruction; the crossover's call is turned into news ("Wets quicker. Locked
+  plan stops lap 13." on both screens and in the voice), and the "Box for wets"
+  plan is offered at once as the better plan to lock, without the 10 s and 8 s
+  rule. The locked plan itself fits the new tyres at its stop.
 - The lock is cleared when the chequered flag comes out.
 
 With no plan locked, the pit screen follows the recommended plan, labelled
@@ -1066,27 +1160,35 @@ but not trailing noughts, as on race radio ("9.50" is "nine point five", "1.20"
 
 The calls follow the next stop: the locked plan's if one is locked, otherwise
 the recommended plan's. A locked undercut (U) or cover (D) gets the same box
-countdown as any plan; nothing extra is said about it. The last two calls in the
-table, the gaps and the fastest sector, are not about the stop. They work the
-same for Le Mans Ultimate, iRacing and the simulator, and `--gap-calls off` and
-`--sector-calls off` stop them without touching the pit calls.
+countdown as any plan; nothing extra is said about it. The last three rows in
+the table, the gaps, the fastest sector and the weather, are not about the stop.
+They work the same for Le Mans Ultimate, iRacing and the simulator, and
+`--gap-calls off` and `--sector-calls off` stop the first two without touching
+the pit calls (the weather calls have no switch).
 
 | Call | Fires when | Said |
 |---|---|---|
 | "Box in 3 laps." | the stop is exactly three laps away | once per stint |
 | "Box next lap." | the stop is at the end of the next lap | once per stint |
 | "Box this lap." plus what to take and where you come out, for example "Energy to 50 percent. Fuel, 45 litres. Keep these tyres. Rejoin P14." In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. | the stop is at the end of this lap | once per lap |
-| "Box, box. Box this lap." | on the lap of the stop, once you are three-quarters of the way round | once per lap |
+| "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre; "Box, box. Box for wets." while the crossover says box) | on the lap of the stop, once you are three-quarters of the way round; never in the same moment as the box call, nor on a lap whose box call itself came that late | once per lap |
+| "Box for wets. Wets 4 seconds a lap quicker." (or slicks, or inters) | the crossover says box (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) and no locked plan stops later. On the lap of the stop it replaces "Box this lap." as one call, with what to take ("New wets.") and where you come out. Evidence from your own laps says "Your lap times only.", from earlier sessions "Earlier sessions only.", from rivals whose tyres were worked out adds "Tyres not confirmed."; a gain under a second says "Wets quicker." | once per crossover episode (again after a stop that did not change the tyres); if you stay out, only the "Box, box. Box for wets." reminder after |
+| "Wets at the next stop." | the crossover says change at the stop already planned, more than a lap away | once per episode |
+| "Set wets in the pit menu." | after either call above (or the locked-plan news, or a box call fitting them), while the game's pit menu is not set to those tyres (`crossover.menu_warning`) | once per episode |
+| "Wets quicker. Locked plan stops lap 13." ("Locked plan has no stop.") | the crossover says box, but a locked plan stops later: news, the locked countdown stays the instruction | once per episode |
+| "Box for slicks." | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
 | "Tyre warning. The rear right is nearly at the wear limit." | the worst tyre is 2 laps or less from the 25% limit, unless this lap is the stop and it takes new tyres, or the race ends before the tyre reaches the limit | once per set of tyres |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | races only: 2.5 s after you cross the line, the gaps to the cars one place ahead and behind in your class (the Timing panel's), each side only if more than 1.0 s after rounding to a tenth (1.04 is not said, 1.05 is said as 1.1), not a lap or more, and that car not in the pit lane; nothing if neither side qualifies. Not on lap 1, not on the in-lap or out-lap, not on a lap with a stop due (box next lap, box this lap, box now, a failed tyre). `--gap-calls off` stops it | once per lap |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
+| "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |
 
 What to take is said as "Energy to N percent." (if the car has energy), then
 "Fuel, N litres." or "No fuel.", then "New tyres." or "Keep these tyres." (once
-the tyre wear rate is known). The litres are rounded as the pit screen shows them
+the tyre wear rate is known), or "New wets." / "New slicks." when the stop
+changes the kind of tyre. The litres are rounded as the pit screen shows them
 (halves up), so it is "Fuel, 1 litre." for one, and "No fuel." when it rounds to
 nothing. For a car with a fuel ratio the fuel is said as the ratio instead:
 "Energy to 85 percent. Fuel ratio 0.95. Keep these tyres." (said "nought point
@@ -1138,11 +1240,12 @@ Rules:
   taken as the lap before's. A bad first reading is dropped from the best once
   later times show it up. Bests start again with each session.
 - **Urgent calls first, when spoken too.** Every pit call (the box calls, box
-  now, a failed tyre, the tyre warning, the fuel ratio warning, with any driver
-  change) is urgent; the gap and fastest-sector calls are not. An urgent call
-  cuts off a gap or sector line being said and drops the ones waiting; it never
-  cuts off another urgent call (it waits its turn). A gap or sector line more
-  than 8 seconds old when its turn comes is dropped. So a call that cannot be
+  now, a failed tyre, the tyre warning, the fuel ratio warning, the crossover's
+  tyre calls, with any driver change) is urgent; the gap, fastest-sector and
+  weather calls are not. An urgent call cuts off a gap, sector or weather line
+  being said and drops the ones waiting; it never cuts off another urgent call
+  (it waits its turn). A gap, sector or weather line more than 8 seconds old
+  when its turn comes is dropped. So a call that cannot be
   foreseen (a failed tyre, "Box now" with no plan) no longer waits behind a gap
   or sector line. Both voices follow these rules.
 - **Known limit: the time to make the words.** The Piper voice makes each line
@@ -1163,6 +1266,180 @@ whatever the plan says.
 In the Watkins Glen race no stop was needed and no tyre came near the limit, so
 the replay checks that no pit call was said (only the gaps, once a lap from lap
 2, and the new best sectors).
+
+## Weather, tyres and the crossover
+
+Rain changes three things: the lap times (slicks get slow on a wet track, wets
+get slow on a dry one), the tyre wear, and which earlier sessions are worth
+comparing with. The app reads the weather (`weather.py`), knows which kind of
+tyre every car is on (`compounds.py`), and compares the lap times on each kind
+(`crossover.py`) to say when to change.
+
+**There is no forecast.** Le Mans Ultimate's web API has one, but its points
+have no times and give only a chance of rain; iRacing publishes none. The app
+reacts to what is happening and never predicts. **Simulated only**: none of this
+has been seen in rain in either game, and every threshold below is a reasoned
+guess, to be tuned from the per-lap condition logs.
+
+### What the games give
+
+| | Le Mans Ultimate | iRacing |
+|---|---|---|
+| Rain | `mRaining` (0 to 1) | `Precipitation` (0 to 1; taken as 0 to 100 once a reading above 1 is seen) |
+| Track wetness | `mAvgPathWetness`, with the driest and wettest parts (`mMinPathWetness`, `mMaxPathWetness`) | `TrackWetness`, seven steps, mapped to 0, 0.07, 0.22, 0.37, 0.55, 0.75, 0.92 |
+| Declared wet | | `WeatherDeclaredWet` (with no rain figure, taken as rain) |
+| Temperatures | `mTrackTemp`, `mAmbientTemp` | `TrackTempCrew` (else `TrackTemp`), `AirTemp` |
+| Wind, cloud | the size of `mWind` (taken as m/s), `mDarkCloud` | `WindVel`, `Skies` |
+| Every car's tyres | the compound names in each car's telemetry, when the game fills them | `CarIdxTireCompound`, through `DriverTires` for your car's model |
+| Pit menu tyres | the web API's pit menu (No Change, New Medium, New Wet, mixed) | `PitSvTireCompound`, when `PitSvFlags` ticks a tyre change |
+| Compounds offered | the web API's tyre management (and which come as new sets) | `DriverTires` |
+
+The wetness words are iRacing's for both games: under 5% Dry, under 15% Mostly
+dry, under 30% Very lightly wet, under 45% Lightly wet, under 65% Moderately
+wet, under 85% Very wet, else Extremely wet. Rain words: under 2% none, under
+15% Drizzle, under 45% Light rain, under 75% Rain, else Heavy rain. The wind is
+shown in mph.
+
+### Rain, trend and drying
+
+`WeatherTracker` keeps ten minutes of readings (one every 5 s; a 40-point
+sparkline at 15 s steps):
+
+- **Rain starting**: rain at 5% or more for 20 s. Rain already falling at the
+  first reading is not "starting".
+- **Rain stopping**: rain under 2% for 45 s. The two thresholds and holds keep
+  a flickering shower from flipping it.
+- **Trend**: the wetness change a minute over the last three minutes (at least
+  six readings over 90 s): "wetter" from +0.02 a minute, "drying" from -0.02,
+  back to "steady" under 0.01.
+- **Drying**: drying with no rain for 60 s on a track at least 5% wet.
+- **Dry line** (Le Mans Ultimate): the driest part under 10% wet while the
+  wettest is at least 30 points wetter.
+- **Wetness bands** (for matching earlier sessions): dry under 10%, damp under
+  35%, wet under 65%, very wet above. A lap counts as wet from 10%.
+
+Each start of rain, stop of rain and drying spell is an **episode**, counted, so
+each is said once.
+
+### Which kind of tyre each car is on
+
+The kinds are slicks (any dry compound), inters and wets, from the compound's
+name. Where it comes from (`compound_from`):
+
+| Source | When | Shown |
+|---|---|---|
+| `game` | the game names it: your car always; iRacing cars of your model; Le Mans Ultimate cars whose telemetry carries it | plain |
+| `mapped` | iRacing cars of another model in your class, through your car's tyre list | grey italics |
+| `inferred` | worked out at the car's pit exit: on wets when the track is 25% wet or more (or it is raining and getting wetter); back on slicks from wets when the track is 20% or less with no rain | grey italics |
+| `assumed` | first sight of a car the game says nothing about: your kind (most races start the whole field on the same), else slicks on a track under 10% wet, else unknown | grey italics |
+
+A worked-out kind is checked against the lap times of cars whose kind is known
+(laps ended within 1.5 laps of time, at least two cars in each group) and
+turned round if its lap time sits nearer the other group. A car whose kind the
+game stopped naming keeps the last known kind until its next stop, then it is
+worked out again. Other classes are never mapped through your car's list.
+
+### The crossover: comparing like with like
+
+`Crossover` keeps 15 minutes of every class car's sector times (lap times where
+the game gives no sectors) with the kind of tyre they were run on. It leaves out:
+in-laps and out-laps, the first sector after an out-lap (the tyres are still
+coming in), a full-course yellow, a yellow in that sector, a spin or stop, the
+opening lap, the first lap seen, and sectors more than 6% off (either side) the
+middle of their group of at least three.
+
+Each car's own pace is factored out first: the median of its last 10 lap
+ratios against the other cars on the same kind of tyre (laps ended within a lap
+of time; 1.0 until it has two). Then the same sectors are compared on the two
+kinds over the same time span: the last 2 laps, widened to 3 while the trend is
+steady and the other group is short, and your kind counts only from when the
+other kind's first sample began (older laps were run in other conditions). Rival evidence counts only with at least 3 sectors of 2
+different sectors and 2 laps on the other kind, against at least 2 samples of
+yours. The gain a lap is sized by the current lap times, so slicks in the wet
+(slow) are not compared at dry pace. Its spread (median absolute deviation, at
+least 0.2% of a lap) gives the standard error `se`.
+
+Which way it looks: in the rain or on a wetter track, at wetter tyres first;
+at drier tyres in the rain only while the track dries (trend drying, or under
+30% wet) or class rivals are already on them, so a drizzle on a drying track
+still looks at slicks. Otherwise drier tyres first. It never looks at a wetter
+kind on a track under 5% wet with no rain, even if a car pits for wets. With
+no car on another kind, the target is wets (or slicks when drying), or inters
+if the car lists those and not wets.
+
+### Thin evidence: your own laps
+
+With no clean rival evidence on the other kind, it falls back to your own laps
+(the median of your last two clean laps, within five laps of time), and says
+the evidence is thin:
+
+1. **Earlier sessions**: with at least 3 matching laps on the other kind in this
+   wetness band (`history.conditions_laps`), each scaled by that session's dry
+   pace: gain = your laps minus their median.
+2. **Assumed wets**: on a track at least 30% wet, gain = your laps minus your
+   dry pace × 1.06 (wets taken to run 6% off dry pace). The dry pace is the
+   median of your last 5 clean laps on a track under 5% wet, or from earlier
+   sessions.
+3. **Assumed slicks**: on a track 12% wet or less, no rain, drying or steady,
+   gain = your laps minus dry pace × (1 + 0.3 × wetness).
+
+The spread of your own laps gives `se` (1% of a lap with one lap).
+
+### The decision
+
+```text
+benefit = gain a lap × laps (to the planned stop, or to the finish with none;
+          at most 5 laps when going against the trend, wets while it dries)
+extra   = cost of stopping now with new tyres − cost of the planned stop with new tyres
+          (no stop planned: the whole stop)
+margin  = 5 s (10 s for thin evidence or one car) + se × laps
+worth   = benefit − extra − margin
+```
+
+| Status | When | Shown and said |
+|---|---|---|
+| `none` | nothing changing, nobody on other tyres | nothing |
+| `watch` | the weather is changing or a car is on other tyres, but no call | "Watching: #7 on wets, 2 sectors so far" |
+| `next_stop` | a stop is planned and gain − 2 se > 0.5% of a lap, held | "Wets at the next stop": every plan fits wets there |
+| `box` | worth > 0, held | "BOX FOR WETS": the Box for wets plan |
+| `no_sets` | the car has none of that kind, or none left | "No wets for this car." / "No new wets left." |
+
+**Held** means true for at least 15 s and over new evidence: 3 new sectors
+(1 new lap where there are no sectors), or 2 of your own laps with thin
+evidence (1 when it rains on a track at least 50% wet going wetter, or when
+rivals are already on that kind). If a planned stop comes before your own laps
+could hold, the change is fitted at that stop on the evidence as it stands. Once
+called, "box" stays while worth ≥ −5 s, and "next stop" while gain − se > 0.
+
+Because the planned stop fits the new tyres anyway, `extra` charges only the
+extra stop, not the tyre change on top. The crossover's output (`crossover` in
+[API.md](API.md#crossover)) gives every term, and `why` puts the sum in words:
+"Worth 38 s over 9 laps against 25 s for stopping now + 7 s margin."
+
+### What it changes
+
+- The plans (see [A change of tyre kind](#a-change-of-tyre-kind)) and the pick
+  (see [How the recommended plan is chosen](#how-the-recommended-plan-is-chosen)).
+- The headline on both screens: "BOX FOR WETS" while the call is box and you
+  are not in the pits; the pit screen's sub line "· wets at this stop" (next
+  stop) or "· wets quicker now" (a locked plan stops later).
+- `menu_warning` "Pit menu: set New Wet" while the game's pit menu is not set
+  to those tyres. The app never changes the pit menu.
+- The spoken tyre calls (see [The spoken calls](#the-spoken-calls)).
+- Claude's summary: the weather, every class car's kind, the crossover's terms
+  and `why`, and a short summary of earlier sessions.
+
+### The simulator's rain
+
+`--weather "rain-at:20,dry-at:45"` (also `rain-at:MIN:0-1`, default 0.6, and
+`start-wet:0-1`) gives the simulator rain. It ramps up over 2 minutes and down
+over 1; the track wets towards the rain with a 5-minute time constant and dries
+at 0.04 a minute; sectors wet unevenly (0.9, 1.1, 1.0). Slicks lose 0.35 × w^1.3
+of a lap and wets 4.5% + 8% × w, so they cross near 29% wetness. Each rival
+changes to wets at a random wetness between 20% and 40% and back between 15%
+and 30%. Track temperature is 30 − 8w °C, air 20 − 2 × rain, wind 3 m/s. With
+`--follow-calls` (on with `--weather`) your car boxes when the crossover calls
+and makes the recommended stop while a change is called.
 
 ## Incidents
 
@@ -1239,6 +1516,16 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - The fixes from the first real race (opening lap, race length, gaps, rivals,
   after the flag, own spin) are covered by the replay test, but have not yet
   been seen in a second real race.
+- The weather, every car's tyre kind, wear per condition and the crossover:
+  checked only in the simulator's rain and against stand-ins for both games.
+  Not yet known: how each game's rain and wetness figures move in a real
+  shower, the unit of Le Mans Ultimate's wind, whether it fills other cars'
+  compound names, how iRacing's `TrackWetness` and `Precipitation` behave, and
+  how the pit menu reads with wets set. Every threshold in
+  [Weather, tyres and the crossover](#weather-tyres-and-the-crossover) is a
+  reasoned guess. The simulator's crossover is built in, so the app finding it
+  there proves the sums, not the real tyres. With no forecast, a shower about to
+  stop can still bring a box call.
 
 **Race length in long multi-class simulated races still swings.** Two two-hour
 runs of the built-in simulator (seeds 1 and 2, the engineer updated every 0.5 s

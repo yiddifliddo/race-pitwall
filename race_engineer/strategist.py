@@ -57,6 +57,17 @@ gaps to the cars ahead and behind in class, whether a yellow flag makes a stop c
 sustained fuel saving is realistic, tyre wear and how many tyre sets are left, how reliable the burn-rate figure is (it is provisional early in a stint),
 and how much race is left for a plan to pay back.
 
+The snapshot may also give the weather now (rain and track wetness from 0 to 1, with the trend: getting wetter,
+drying or steady), the kind of tyre each car in the class is on (slicks, inters or wets, and whether the game reported
+it or the software worked it out), a `crossover` block and a short `history` of earlier sessions at this track. The
+weather is current only: there is no forecast, so do not predict rain or a drying track. The crossover's gain per lap
+comes from the lap and sector times of class cars on each kind of tyre, compared like for like; `thin` evidence means
+only the driver's own laps or earlier sessions, so give it less weight. Its `worth_s` is `benefit_s` (the gain over
+the laps to the planned stop) less `extra_stop_s` (what stopping now costs over that stop) less `margin_s`, and `why`
+says the same in words. A change of tyre kind is already part of the
+plans (a stop with compound_change, and compound_cost_s for the laps run on the wrong tyres): do not add, remove or
+re-time one, only choose between the plans. Word it as "Box for wets" or "Box for slicks".
+
 Recommend exactly one plan by its id. Write for someone reading at 155 mph: the headline is an instruction
 of at most ten words, each plan's reason is one short sentence, and `watch` names the one event that would
 make you switch plans. Estimated time costs are rough, so treat differences of a few seconds as a tie and let
@@ -97,8 +108,12 @@ def _tyres_gone(plan: dict) -> bool:
 
 
 def _no_hurry(plan: dict) -> bool:
-    """A "Pit now" that does as well a lap from now: nothing to call the driver in for yet."""
+    """A "Pit now" that does as well a lap from now: nothing to call the driver in for yet. Never
+    with a change of tyre kind in the plan: every lap on the wrong tyres costs the gain again, so a
+    lap of waiting always looks cheap while the whole run to the planned stop is not."""
     wait = plan.get("wait_costs_s")
+    if plan.get("change_to") and (plan.get("compound_cost_s") or 0.0) > 0.0:
+        return False
     return plan.get("key") == "now" and wait is not None and wait < TIE_S
 
 
@@ -113,7 +128,12 @@ def pick(plans: list[dict]) -> dict:
     race, for a saving that was still there ten laps later), and comes in when the
     saving is about to go (a yellow, the last lap it works on). And a plan that would
     run a set of tyres until it fails is not recommended while another on offer does not.
+    And when the lap-time crossover says box for the other kind of tyre now (crossover.py, with
+    its own margin and hold already passed), the plan that does so ("Box for wets") is the pick.
     """
+    boxed = [p for p in plans if p.get("crossover_box") and not _tyres_gone(p)]
+    if boxed:
+        return boxed[0]
     field = [p for p in plans if not _tyres_gone(p)] or plans
     field = [p for p in field if not _no_hurry(p)] or field
     cheapest = min(p["est_time_cost_s"] for p in field)
@@ -130,7 +150,8 @@ def fallback_call(plans: list[dict], note: str) -> dict:
     best = pick(plans)
     behind = best["est_time_cost_s"] - min(p["est_time_cost_s"] for p in plans)
     quicker = [p for p in plans if p["est_time_cost_s"] < best["est_time_cost_s"] - TIE_S]
-    why = ("Lowest estimated time cost" if behind <= 0 else
+    why = ("The lap times say the other tyres are quicker by more than the stop costs" if best.get("crossover_box") else
+           "Lowest estimated time cost" if behind <= 0 else
            "As quick as any on estimate, and it stops latest" if behind <= TIE_S else
            "The quicker plans run a set of tyres until it fails" if all(_tyres_gone(p) for p in quicker) else
            "Pitting now is quicker on estimate, but no quicker than pitting a lap from now")

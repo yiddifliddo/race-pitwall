@@ -130,7 +130,8 @@ class App:
                 if hasattr(self.source, "follow"):     # the simulated driver obeys the locked plan
                     self.source.follow(self.engineer.orders)
                 if hasattr(self.source, "advise"):     # ... and, in a team race, the recommended stop
-                    self.source.advise(state.get("next_stop"))
+                    # (and with --follow-calls, the crossover's change of tyres: see Simulator.advise)
+                    self.source.advise(state.get("next_stop"), crossover=state.get("crossover"))
                 state["session"]["track_rev"] = self._track_rev
                 state["server_time"] = time.time()
                 for words in self.calls.update(state):

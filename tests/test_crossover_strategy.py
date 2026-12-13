@@ -1,0 +1,527 @@
+"""The lap-time crossover in the strategy: plans with a change of tyre kind, wear per condition,
+the spoken calls, the pages, Claude's summary, and whole simulated races (rain starting, rain
+stopping, and a dry race that must come out as it always did)."""
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from race_engineer import strategist
+from race_engineer.engineer import Engineer
+from race_engineer.pitcalls import PitCalls, cross_evidence_words, next_stop, take_words
+from race_engineer.plans import build_plans, follow_plan
+from race_engineer.simulator import Simulator
+from race_engineer.tyres import TyreTracker
+
+WEB = Path(__file__).resolve().parent.parent / "race_engineer" / "web"
+
+# Lap 10 of a race with 30 laps to go; the fuel lasts 20 more: one stop, on lap 29.
+RACE = dict(current_lap=10, lap_frac=0.5, laps_to_finish=30.0, fuel_l=60.0, fuel_per_lap=3.0, capacity_l=90.0,
+            tyre_tread=80.0, tyre_rate=1.0)
+WETS = {"to": "wet", "name": "Wet", "gain_s_per_lap": 3.0, "horizon_laps": 30.0, "sets_left": None,
+        "tyre_rate": 2.5, "box": False}
+
+
+def by_key(plans):
+    return {p["key"]: p for p in plans}
+
+
+class PlanChangeTests(unittest.TestCase):
+    def test_no_change_is_as_it_always_was(self):
+        plans = build_plans(**RACE)
+        self.assertEqual(plans, build_plans(**RACE, change=None))
+        self.assertEqual(plans, build_plans(**RACE, change={"to": None}))
+        for p in plans:
+            self.assertEqual((p["compound_cost_s"], p["change_to"]), (0.0, None))
+            self.assertNotIn("change_blocked", p)
+            for s in p["stops"]:
+                self.assertEqual((s["compound"], s["compound_name"], s["compound_change"]), (None, None, False))
+
+    def test_the_change_is_made_at_the_first_stop_with_new_tyres(self):
+        before = by_key(build_plans(**RACE))
+        plans = by_key(build_plans(**RACE, change=WETS))
+        long = plans["long"]
+        first, *rest = long["stops"]
+        self.assertEqual(first["lap"], before["long"]["stops"][0]["lap"])        # the same stop, ...
+        self.assertTrue(first["new_tyres"])                                       # ... new tyres though the tread would do
+        self.assertFalse(before["long"]["stops"][0]["new_tyres"])
+        self.assertEqual((first["compound"], first["compound_name"], first["compound_change"]), ("wet", "Wet", True))
+        for s in rest:
+            self.assertEqual((s["compound"], s["compound_change"]), ("wet", False))
+        self.assertEqual(long["change_to"], "wet")
+        self.assertFalse(long["change_blocked"])
+        # Each lap run on slicks to that stop costs the gain: 3 s a lap x the laps to it.
+        self.assertAlmostEqual(long["compound_cost_s"], 3.0 * first["in_laps"], delta=0.2)
+        self.assertGreater(long["est_time_cost_s"], before["long"]["est_time_cost_s"] + long["compound_cost_s"] - 0.5)
+
+    def test_the_cost_of_the_wrong_tyres_makes_stopping_now_the_cheaper_plan(self):
+        plans = by_key(build_plans(**RACE, change=dict(WETS, gain_s_per_lap=8.0)))
+        self.assertLess(plans["now"]["compound_cost_s"], 8.0)                     # half a lap on slicks
+        self.assertGreater(plans["long"]["compound_cost_s"], 100.0)
+        self.assertLess(plans["now"]["est_time_cost_s"], plans["long"]["est_time_cost_s"])
+        self.assertTrue(plans["now"]["stops"][0]["compound_change"])
+        # Only the laps up to the horizon count (no forecast: a drying track, say, only a few).
+        short = by_key(build_plans(**RACE, change=dict(WETS, gain_s_per_lap=8.0, horizon_laps=5.0)))
+        self.assertAlmostEqual(short["long"]["compound_cost_s"], 40.0, places=1)
+
+    def test_wear_after_the_change_is_the_new_kinds(self):
+        dry = by_key(build_plans(**RACE, change=dict(WETS, tyre_rate=None)))["long"]
+        wet = by_key(build_plans(**RACE, change=WETS))["long"]
+        laps_after = RACE["laps_to_finish"] - wet["stops"][0]["in_laps"]
+        self.assertAlmostEqual(wet["end_tread_pct"], 100.0 - laps_after * 2.5, delta=0.2)
+        self.assertAlmostEqual(dry["end_tread_pct"], 100.0 - laps_after * 1.0, delta=0.2)
+
+    def test_no_new_set_of_that_kind_left_changes_nothing(self):
+        blocked = build_plans(**RACE, change=dict(WETS, sets_left=0))
+        plain = build_plans(**RACE)
+        for p, q in zip(blocked, plain):
+            self.assertTrue(p.pop("change_blocked"))
+            self.assertEqual(p, q)
+
+    def test_the_change_needs_tyres_even_without_tread_figures(self):
+        race = {k: v for k, v in RACE.items() if k not in ("tyre_tread", "tyre_rate")}
+        first = by_key(build_plans(**race, change=WETS))["long"]["stops"][0]
+        self.assertTrue(first["new_tyres"])
+        self.assertTrue(first["compound_change"])
+        self.assertIsNone(by_key(build_plans(**race))["long"]["stops"][0]["new_tyres"])
+
+    def test_box_offers_a_stop_this_lap_even_when_the_fuel_lasts(self):
+        race = dict(RACE, fuel_l=90.0, laps_to_finish=20.0)
+        self.assertEqual([p["key"] for p in build_plans(**race)], ["long"])          # no stop needed
+        plans = build_plans(**race, change=dict(WETS, box=True))
+        self.assertEqual([p["key"] for p in plans], ["long", "now"])
+        now = plans[1]["stops"][0]
+        self.assertEqual((now["lap"], now["new_tyres"], now["compound"], now["compound_change"]), (10, True, "wet", True))
+        self.assertEqual([p["key"] for p in build_plans(**race, change=WETS)], ["long"])   # not without box
+
+    def test_follow_plan_takes_the_change_too(self):
+        p = follow_plan(stop_lap=10, fresh_tyres=True, **RACE, change=WETS)
+        self.assertTrue(p["stops"][0]["compound_change"])
+
+
+class WearByConditionTests(unittest.TestCase):
+    def test_rates_for_a_condition_this_session_then_history_then_the_other_track_state(self):
+        t = TyreTracker()
+        self.assertEqual(t.rates_for("wet-wet"), ([None] * 4, None))
+        t.seed("wet-wet", [2.0, 2.0, 1.5, 1.5])
+        self.assertEqual(t.rates_for("wet-wet"), ([2.0, 2.0, 1.5, 1.5], "history"))
+        for w in t._window("wet-dry"):
+            w.extend([3.0] * 3)
+        self.assertEqual(t.rates_for("wet-dry")[1], "laps")
+        self.assertEqual(t.rates_for("wet-wet")[1], "history")                    # its own seed first
+        del t.seeds["wet-wet"]
+        rates, src = t.rates_for("wet-wet")
+        self.assertEqual(src, "other conditions")
+        self.assertEqual(rates, t.rates("wet-dry"))
+
+
+def call_state(*, lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, xo=None, weather=None, take=None):
+    stop = {"lap": stop_lap, "in_laps": 3.0, "add_l": 20.0, "energy_to_pct": 100, "new_tyres": True,
+            "est_stop_s": 70, **(take or {})}
+    plans = [{"id": "A", "key": "long", "name": "Run long", "stop_count": 1, "tyre_risk": False,
+              "stops": [dict(stop)] if stop_lap else []}]
+    if xo and xo.get("call") == "box":
+        plans.append({"id": "B", "key": "now", "name": "Box for wets", "stop_count": 1, "tyre_risk": False,
+                      "crossover_box": True, "stops": [dict(stop, lap=lap, compound="wet", compound_change=True)]})
+    state = {"session": {"elapsed_s": t, "finished": False}, "player": {"id": 1, "lap": lap, "in_pit": in_pit},
+             "cars": [{"id": 1, "frac": frac}], "plans": plans, "call": {"recommended": "A"}, "guide": None,
+             "tyres": None, "crossover": xo, "weather": weather}
+    state["next_stop"] = next_stop(state)
+    return state
+
+
+BOX = {"status": "box", "call": "box", "to": "wet", "to_word": "wets", "episode": 1, "gain_s_per_lap": 4.4,
+       "evidence": "rivals", "thin": False, "menu_warning": None}
+NEXT = dict(BOX, status="next_stop", call=None)
+
+
+def run_calls(calls, make, t0=100.0, seconds=6.0, **kw):
+    said = []
+    t = t0
+    while t <= t0 + seconds:
+        said += calls.update(make(t=t, **kw))
+        t += 0.5
+    return said
+
+
+class CrossoverCallTests(unittest.TestCase):
+    def test_evidence_words(self):
+        self.assertEqual(cross_evidence_words(BOX), "Wets 4 seconds a lap quicker.")
+        self.assertEqual(cross_evidence_words(dict(BOX, gain_s_per_lap=0.4)), "Wets quicker.")
+        self.assertEqual(cross_evidence_words(dict(BOX, gain_s_per_lap=1.2, thin=True)),
+                         "Wets 1 second a lap quicker. Tyres not confirmed.")
+        self.assertEqual(cross_evidence_words(dict(BOX, evidence="assumed", thin=True)), "Your lap times only.")
+        self.assertEqual(cross_evidence_words(dict(BOX, evidence="history", thin=True)), "Earlier sessions only.")
+        self.assertEqual(cross_evidence_words(dict(BOX, to="dry", gain_s_per_lap=3.6)), "Slicks 4 seconds a lap quicker.")
+
+    def test_take_words_name_the_tyres(self):
+        self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "wet", "compound_change": True}),
+                         "No fuel. New wets.")
+        self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "dry", "compound_change": True}),
+                         "No fuel. New slicks.")
+        self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "wet", "compound_change": False}),
+                         "No fuel. New tyres.")
+
+    def test_box_for_wets_is_urgent_settles_and_is_said_once(self):
+        calls = PitCalls()
+        said = run_calls(calls, call_state, xo=BOX)
+        self.assertEqual(said, ["Box for wets. Wets 4 seconds a lap quicker. Energy to 100 percent. Fuel, 20 litres. "
+                                "New wets."])
+        self.assertTrue(said[0].urgent)
+        self.assertEqual(run_calls(calls, call_state, t0=110.0, xo=BOX), [])          # once
+        # It must hold for the settle time: a flicker says nothing.
+        calls = PitCalls()
+        self.assertEqual(calls.update(call_state(t=100.0, xo=BOX)), [])
+        self.assertEqual(calls.update(call_state(t=101.0, xo=None)), [])
+        self.assertEqual(calls.update(call_state(t=102.0, xo=BOX)), [])
+
+    def test_box_for_wets_is_one_call_with_the_box_call_and_the_reminder_follows(self):
+        calls = PitCalls()
+        said = run_calls(calls, call_state, xo=BOX, lap=10, frac=0.2)
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("Box for wets. Wets 4 seconds a lap quicker."))
+        self.assertNotIn("Box this lap", said[0])
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, xo=BOX, lap=10, frac=0.8), ["Box, box. Box for wets."])
+
+    def test_wets_at_the_next_stop_then_the_pit_menu(self):
+        calls = PitCalls()
+        xo = dict(NEXT, menu_warning="Pit menu: set New Wet")
+        said = run_calls(calls, call_state, xo=xo, lap=5)
+        self.assertEqual(said, ["Wets at the next stop.", "Set wets in the pit menu."])
+        self.assertTrue(all(c.urgent for c in said))
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, xo=xo, lap=5), [])
+        # A new episode is a new call.
+        self.assertEqual(run_calls(calls, call_state, t0=140.0, xo=dict(NEXT, episode=2), lap=5),
+                         ["Wets at the next stop."])
+        # Not when the stop is next lap (the countdown says it), and the pit menu only after the call.
+        calls = PitCalls()
+        self.assertNotIn("Wets at the next stop.", run_calls(calls, call_state, xo=NEXT, lap=9))
+
+    def test_weather_calls_are_info_once_each_and_after_a_pit_call(self):
+        calls = PitCalls()
+        rain = {"raining": True, "drying": False, "episodes": {"rain": 1}}
+        said = run_calls(calls, call_state, weather=rain, lap=10)
+        self.assertEqual(said, ["Box this lap. Energy to 100 percent. Fuel, 20 litres. New tyres.", "Rain starting."])
+        self.assertEqual([c.urgent for c in said], [True, False])
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, weather=rain, lap=11, stop_lap=None), [])
+        stop = {"raining": False, "drying": True, "episodes": {"rain": 1, "rain_stop": 1, "drying": 1}}
+        self.assertEqual(run_calls(calls, call_state, t0=140.0, weather=stop, lap=11, stop_lap=None),
+                         ["Rain stopping.", "Track drying."])
+        again = {"raining": True, "drying": False, "episodes": {"rain": 2, "rain_stop": 1, "drying": 1}}
+        self.assertEqual(run_calls(calls, call_state, t0=160.0, weather=again, lap=11, stop_lap=None),
+                         ["Rain starting."])
+
+    def test_a_change_of_tyres_after_the_box_call_is_said(self):
+        # F5: "Keep these tyres." said, then the plan fits slicks at this stop: "Box for slicks.", and
+        # the reminder names them.
+        calls = PitCalls()
+        said = run_calls(calls, call_state, lap=10, frac=0.2, take={"new_tyres": False})
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("Box this lap.") and said[0].endswith("Keep these tyres."), said[0])
+        slicks = {"new_tyres": True, "compound": "dry", "compound_change": True}
+        self.assertEqual(run_calls(calls, call_state, t0=110.0, lap=10, frac=0.4, take=slicks), ["Box for slicks."])
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, lap=10, frac=0.8, take=slicks),
+                         ["Box, box. New slicks."])
+        # No change: the reminder as before.
+        calls = PitCalls()
+        run_calls(calls, call_state, lap=10, frac=0.2)
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, lap=10, frac=0.8), ["Box, box. Box this lap."])
+
+    def test_a_late_box_call_is_not_followed_by_the_reminder(self):
+        # F11: the box call itself came past the reminder point: it was the reminder.
+        calls = PitCalls()
+        said = run_calls(calls, call_state, xo=BOX, lap=10, frac=0.8)
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("Box for wets."))
+        self.assertEqual(run_calls(calls, call_state, t0=110.0, xo=BOX, lap=10, frac=0.9), [])
+
+    def test_a_driver_who_stays_out_hears_the_call_once_then_reminders(self):
+        # F12: the full call once an episode; then "Box, box. Box for wets." once a lap.
+        calls = PitCalls()
+        self.assertEqual(len(run_calls(calls, call_state, xo=BOX, lap=10, frac=0.2)), 1)
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, xo=BOX, lap=10, frac=0.8), ["Box, box. Box for wets."])
+        for lap, t0 in ((11, 200.0), (12, 300.0)):
+            self.assertEqual(run_calls(calls, call_state, t0=t0, xo=BOX, lap=lap, frac=0.2), [])
+            self.assertEqual(run_calls(calls, call_state, t0=t0 + 50.0, xo=BOX, lap=lap, frac=0.8),
+                             ["Box, box. Box for wets."])
+
+    def test_a_locked_plan_that_stops_later_hears_the_news_not_a_second_instruction(self):
+        # F7: the crossover says box, the locked plan stops on lap 13 (engineer.py holds the call).
+        calls = PitCalls()
+        locked = dict(BOX, call=None, locked_stop_lap=13, menu_warning="Pit menu: set New Wet")
+        said = run_calls(calls, call_state, xo=locked, lap=8, stop_lap=13)
+        self.assertEqual(said, ["Wets quicker. Locked plan stops lap 13.", "Set wets in the pit menu."])
+        self.assertFalse(any(w.startswith("Box") for w in said))
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, xo=locked, lap=9, stop_lap=13), [])
+        none = dict(locked, locked_stop_lap=None, menu_warning=None)
+        self.assertEqual(run_calls(PitCalls(), call_state, xo=none, lap=10, stop_lap=None),
+                         ["Wets quicker. Locked plan has no stop."])
+        # At the locked stop the call is the box call, with the wets.
+        said = run_calls(calls, call_state, t0=300.0, xo=BOX, lap=13, stop_lap=13)
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("Box for wets."))
+
+    def test_next_stop_follows_the_box_for_wets_plan(self):
+        n = call_state(xo=BOX, lap=7)["next_stop"]
+        self.assertEqual((n["plan_id"], n["plan_name"], n["lap"], n["laps_until"]), ("B", "Box for wets", 7, 0))
+        self.assertEqual(call_state(xo=NEXT, lap=7)["next_stop"]["plan_id"], "A")
+
+
+class StrategistTests(unittest.TestCase):
+    def test_the_box_for_wets_plan_is_the_pick(self):
+        plans = [{"id": "A", "key": "long", "name": "Run long", "idea": "", "est_time_cost_s": 40.0,
+                  "stops": [{"lap": 20}], "stop_count": 1, "tyre_risk": False},
+                 {"id": "B", "key": "now", "name": "Box for wets", "idea": "", "est_time_cost_s": 60.0,
+                  "stops": [{"lap": 10}], "stop_count": 1, "tyre_risk": False, "crossover_box": True}]
+        self.assertEqual(strategist.pick(plans)["id"], "B")
+        call = strategist.fallback_call(plans, "")
+        self.assertEqual(call["recommended"], "B")
+        self.assertIn("lap times say the other tyres are quicker", str(call))
+
+    def test_pit_now_for_the_other_tyres_is_not_left_out_as_no_hurry(self):
+        # F2: waiting a lap looks cheap, but every lap to the planned stop on the wrong tyres is not.
+        long = {"id": "A", "key": "long", "name": "Run long", "idea": "", "est_time_cost_s": 100.0,
+                "stops": [{"lap": 20}], "stop_count": 1, "tyre_risk": False, "change_to": "wet",
+                "compound_cost_s": 60.0}
+        now = {"id": "B", "key": "now", "name": "Pit now", "idea": "", "est_time_cost_s": 70.0,
+               "stops": [{"lap": 10}], "stop_count": 1, "tyre_risk": False, "change_to": "wet",
+               "compound_cost_s": 4.0, "wait_costs_s": 1.0}
+        self.assertEqual(strategist.pick([long, now])["id"], "B")
+        plain = [dict(long, change_to=None, compound_cost_s=0.0, est_time_cost_s=72.0),
+                 dict(now, change_to=None, compound_cost_s=0.0)]
+        self.assertEqual(strategist.pick(plain)["id"], "A")                        # as before: no hurry
+
+    def test_system_explains_the_new_fields(self):
+        s = strategist.SYSTEM
+        for words in ("no forecast", "crossover", "thin", "compound_change", "compound_cost_s", "Box for wets"):
+            self.assertIn(words, s)
+        self.assertIn("do not add, remove or\nre-time one", s)
+        for key in ("`worth_s`", "`benefit_s`", "`extra_stop_s`", "`margin_s`", "`why`"):   # F15: the sum
+            self.assertIn(key, s)
+
+
+class RaceTests(unittest.TestCase):
+    """Whole simulated races through the Engineer and the spoken calls."""
+
+    @staticmethod
+    def race(minutes, seed, weather=None, **kw):
+        sim = Simulator(race_minutes=minutes, seed=seed, weather=weather, **kw)
+        eng = Engineer(log_dir=None)
+        calls = PitCalls()
+        out = {"said": [], "cats": [], "states": [], "xo_at_call": {}, "summary": None, "plans_seen": []}
+        i = 0
+        while not sim.finished:
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+            sim.follow(eng.orders)
+            sim.advise(st.get("next_stop"), crossover=st.get("crossover"))
+            for c in calls.update(st):
+                out["said"].append((round(sim.t, 1), str(c), c.urgent))
+                out["xo_at_call"][str(c)] = dict(st["crossover"] or {})
+                out["states"].append((str(c), st["call"]["headline"], st["next_stop"].get("plan_name")))
+            cat = (st.get("compounds") or {}).get("player", {}).get("cat")
+            if cat and (not out["cats"] or out["cats"][-1] != cat):
+                out["cats"].append(cat)
+            if i % 10 == 0:
+                out["plans_seen"].append((round(sim.t, 1), st["call"]["headline"], st["call"]["recommended"],
+                                          [(p["id"], p["key"], p["est_time_cost_s"], [s["lap"] for s in p["stops"]])
+                                           for p in st["plans"]]))
+                if out["summary"] is None and (st.get("crossover") or {}).get("status") in ("next_stop", "box"):
+                    out["summary"] = eng.summary(st)
+            i += 1
+        out["sim"] = sim
+        return out
+
+    @classmethod
+    def setUpClass(cls):
+        cls.wet = cls.race(60, 7, "rain-at:10,dry-at:30", follow_calls=True, exact_pits=True)
+        cls.late = cls.race(75, 7, "rain-at:22,dry-at:38", follow_calls=True, exact_pits=True)
+
+    def words(self, r):
+        return [w for _t, w, _u in r["said"]]
+
+    def first(self, words, test):
+        return next(i for i, w in enumerate(words) if test(w))
+
+    def test_rain_starting_then_wets_then_rain_stopping_then_slicks(self):
+        words = self.words(self.wet)
+        for once in ("Rain starting.", "Rain stopping.", "Track drying."):
+            self.assertEqual(words.count(once), 1, once)
+        rain = words.index("Rain starting.")
+        wets = self.first(words, lambda w: w in ("Wets at the next stop.",) or w.startswith("Box for wets"))
+        new_wets = self.first(words, lambda w: "New wets." in w)
+        stop = words.index("Rain stopping.")
+        drying = words.index("Track drying.")
+        # (Said with the stop when the change is for a stop a lap or less away: "Box this lap ... New slicks.")
+        slicks = self.first(words, lambda w: w == "Slicks at the next stop." or w.startswith("Box for slicks")
+                            or "New slicks." in w)
+        new_slicks = self.first(words, lambda w: "New slicks." in w)
+        self.assertLess(rain, wets)
+        self.assertLessEqual(wets, new_wets)
+        self.assertLess(new_wets, stop)
+        self.assertLess(stop, drying)
+        self.assertLess(drying, slicks)
+        self.assertLessEqual(slicks, new_slicks)
+        # The player went to wets and back to slicks.
+        self.assertEqual(self.wet["cats"], ["dry", "wet", "dry"])
+        # The weather is information; the tyre calls are pit calls.
+        urgent = {w: u for _t, w, u in self.wet["said"]}
+        self.assertFalse(urgent["Rain starting."])
+        self.assertTrue(urgent[words[wets]])
+
+    def test_the_call_for_wets_waits_for_rivals_on_wets(self):
+        words = self.words(self.wet)
+        call = words[self.first(words, lambda w: w == "Wets at the next stop." or w.startswith("Box for wets"))]
+        xo = self.wet["xo_at_call"][call]
+        self.assertEqual((xo["to"], xo["evidence"], xo["thin"]), ("wet", "rivals", False))
+        self.assertGreaterEqual(xo["sectors"], 3)
+        self.assertGreater(xo["gain_s_per_lap"], 0)
+        self.assertTrue(xo["cars"])
+
+    def test_box_for_wets_as_one_call_and_wets_fitted(self):
+        words = self.words(self.late)
+        i = self.first(words, lambda w: w.startswith("Box for wets."))
+        self.assertIn("New wets.", words[i])
+        self.assertRegex(words[i], r"^Box for wets\. Wets \d+ seconds? a lap quicker\.")
+        self.assertEqual(sum(w.startswith("Box for wets.") for w in words), 1)
+        self.assertEqual(words[i + 1], "Box, box. Box for wets.")
+        self.assertNotIn("Box this lap.", " ".join(words[i:i + 2]))
+        said, headline, plan = next(s for s in self.late["states"] if s[0] == words[i])
+        self.assertEqual((headline, plan), ("BOX FOR WETS", "Box for wets"))
+        self.assertEqual(self.late["cats"], ["dry", "wet", "dry"])
+
+    def test_claude_gets_the_weather_the_compounds_and_the_crossover(self):
+        s = self.wet["summary"]
+        self.assertIsNotNone(s)
+        self.assertTrue(s["weather"]["raining"])
+        self.assertIsNotNone(s["weather"]["rain_since_min"])
+        self.assertEqual(s["tyre_compound"], {"name": "Medium", "cat": "dry"})
+        cats = {c["cat"] for c in s["class_compounds"]}
+        self.assertIn("wet", cats)
+        self.assertTrue(all(set(c) == {"number", "cat", "from", "since_lap"} for c in s["class_compounds"]))
+        xo = s["crossover"]
+        self.assertEqual(set(xo), {"status", "to", "gain_s_per_lap", "gain_se_s", "evidence", "thin", "cars", "laps",
+                                   "horizon_laps", "benefit_s", "extra_stop_s", "margin_s", "worth_s", "text", "why"})
+        # The sum behind worth_s, and why in words (F15).
+        if xo["worth_s"] is not None:
+            self.assertAlmostEqual(xo["worth_s"], xo["benefit_s"] - xo["extra_stop_s"] - xo["margin_s"], delta=0.2)
+            self.assertTrue(xo["why"].startswith("Worth "))
+        self.assertEqual(xo["to"], "wet")
+        self.assertIn("history", s)
+
+    def test_a_dry_race_says_nothing_about_weather_or_tyre_kinds_and_plans_as_before(self):
+        # Recorded from the code before the crossover (0.4.0): the same race must come out the same.
+        r = self.race(40, 1, exact_pits=True)
+        words = self.words(r)
+        for w in words:
+            self.assertNotRegex(w, r"Rain|drying|wets|slicks|inters|pit menu")
+        self.assertEqual([(t, w) for t, w, u in r["said"] if u], [
+            (934.0, "Box in 3 laps."), (1143.0, "Box next lap."),
+            (1246.0, "Box this lap. Energy to 93 percent. Fuel, 2 litres. Keep these tyres. Rejoin P2 in class."),
+            (1322.5, "Box, box. Box this lap.")])
+        seen = {t: rest for t, *rest in r["plans_seen"]}
+        self.assertEqual(seen[300.5], ["Plan A: Run long.", "A", [("A", "long", 48.8, [13]), ("B", "now", 61.9, [3, 16])]])
+        self.assertEqual(seen[1000.5], ["Plan A: Run long.", "A", [("A", "long", 48.7, [13]), ("B", "now", 64.7, [10, 23]),
+                                                                   ("C", "tyres", 66.7, [13])]])
+        self.assertEqual(seen[2000.5], ["Plan A: Run to the finish.", "A", [("A", "long", 0.0, [])]])
+        self.assertEqual([r["sim"].player.pit_stops, r["sim"].player.laps], [1, 22])
+        self.assertEqual(r["cats"], ["dry"])
+
+
+class LockedPlanRaceTests(unittest.TestCase):
+    """F7: a plan locked on lap 4, before the rain, that stops later than the crossover's box call."""
+
+    @classmethod
+    def setUpClass(cls):
+        sim = Simulator(race_minutes=60, seed=7, weather="rain-at:10:0.9", follow_calls=True, exact_pits=True)
+        eng, calls = Engineer(log_dir=None), PitCalls()
+        cls.said, cls.at, cls.cats = [], {}, []
+        locked = None
+        while not sim.finished:
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+            if locked is None and st["plans"] and st["player"]["lap"] >= 4:
+                locked = st["plans"][-1]["id"]
+                eng.select_plan(locked)
+            sim.follow(eng.orders)
+            sim.advise(st.get("next_stop"), crossover=st.get("crossover"))
+            for c in calls.update(st):
+                cls.said.append((st["player"]["lap"], str(c)))
+                cls.at[str(c)] = (dict(st["crossover"] or {}), dict(st.get("guide") or {}), st["call"]["headline"])
+            cat = (st.get("compounds") or {}).get("player", {}).get("cat")
+            if cat and (not cls.cats or cls.cats[-1] != cat):
+                cls.cats.append(cat)
+
+    def test_the_lap_times_are_news_and_the_box_call_comes_at_the_locked_stop(self):
+        news = [(lap, w) for lap, w in self.said if w.startswith("Wets quicker. Locked plan stops lap")]
+        self.assertEqual(len(news), 1, self.said)
+        lap, words = news[0]
+        stop = int(re.search(r"lap (\d+)\.$", words).group(1))
+        self.assertLess(lap, stop)
+        xo, guide, _headline = self.at[words]
+        self.assertEqual((xo["status"], xo["call"], xo["locked_stop_lap"]), ("box", None, stop))
+        self.assertTrue(guide["alt"] and guide["alt"]["id"])                    # "Box for wets" offered to lock
+        # No second instruction before the locked stop; there, the box call with the wets.
+        self.assertFalse([w for l, w in self.said if l < stop and w.startswith("Box for wets")])
+        box = [(l, w) for l, w in self.said if w.startswith("Box for wets.")]
+        self.assertEqual(box[0][0], stop)
+        self.assertIn("New wets.", box[0][1])
+        self.assertEqual(self.cats[:2], ["dry", "wet"])
+
+
+class PageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+
+    def test_box_for_wets_in_the_big_call_after_box_now(self):
+        start = self.pit.index("function drawCall")
+        body = self.pit[start:self.pit.index("\n}", start)]
+        box_now = body.index("head = 'BOX NOW'")
+        box_for = body.index("head = 'BOX FOR ' + (xo.to_word || 'tyres').toUpperCase()")
+        self.assertLess(box_now, box_for)
+        self.assertLess(box_for, body.index("head = 'No plan yet'"))
+        self.assertIn("xo.call === 'box' && !p.in_pit", body)
+        self.assertIn("tyreMenu", body)
+
+    def test_the_weather_chip_says_the_percentage_is_the_track_s(self):
+        # F14: "Drizzle · track 40 %", never "Drizzle 40 %" (read as the rain's).
+        self.assertIn("(w.rain_words || 'Rain') + (pct ? ' · track' + pct : '')", self.pit)
+
+    def test_a_locked_plan_shows_the_lap_times_as_news(self):
+        # F7: the big call keeps the locked plan's countdown; the crossover is a note under it.
+        self.assertIn("xo.status === 'box' && xo.call !== 'box' ? ' · ' + (xo.to_word || 'other tyres') + ' quicker now'",
+                      self.pit)
+        self.assertIn("Word + ' quicker: locked plan ' + (xo.locked_stop_lap != null ? 'stops lap '", self.main)
+
+    def test_the_take_names_the_tyres(self):
+        self.assertIn("bits.push('NEW ' + (CAT_WORD[t.compound] || 'tyres').toUpperCase())", self.pit)
+        self.assertIn("bits.push('New ' + (CAT_WORD[t.compound] || 'tyres'))", self.main)
+
+    def test_the_main_page_shows_the_evidence(self):
+        for words in ('id="xo-line"', 'id="xo-why"', "function drawCrossover", "drawCrossover(s.crossover)",
+                      "'BOX FOR ' + word.toUpperCase()", "' at the next stop'", "watch: 'Watching'"):
+            self.assertIn(words, self.main)
+
+    def test_every_crossover_field_the_pages_read_is_sent(self):
+        sim, eng = Simulator(race_minutes=20, seed=3, weather="rain-at:1:0.8"), Engineer(log_dir=None)
+        state = None
+        while sim.t < 8 * 60:
+            sim.step(0.5)
+            state = eng.update(sim.snapshot())
+        sent = set(state["crossover"])
+        for page in (self.pit, self.main):
+            fields = set(re.findall(r"\bxo\.([a-z_]+)\b", page[page.index("<script>"):]))
+            self.assertTrue(fields)
+            self.assertLessEqual(fields, sent)
+        stop_keys = set(state["plans"][0]["stops"][0]) if state["plans"][0]["stops"] else {"compound", "compound_change"}
+        self.assertLessEqual({"compound", "compound_change"}, stop_keys)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,6 +10,117 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **Weather.** The app now reads the weather in Le Mans Ultimate, iRacing and
+  the simulator: rain, track wetness (with its driest and wettest parts where
+  the game gives them), track and air temperature, wind (in mph), cloud and
+  iRacing's declared-wet flag. It tracks rain starting and stopping (with
+  holds, so a flickering shower does not flip it), the trend (getting wetter,
+  drying, steady), a drying track and a dry line. There is no forecast: the app
+  reacts to what is happening and never predicts rain. Rain has not yet been
+  seen live in either game.
+- **Every car's tyres.** The timing table has a Tyre column (S slicks, I
+  inters, W wets). Where the game says (your own car; in iRacing, cars of your
+  model; in Le Mans Ultimate, cars whose telemetry carries the compound) it is
+  shown as given. iRacing cars of another model in your class are "mapped"
+  through your car's tyre list (a guess). Otherwise the tyres are worked out
+  from the track's wetness at the car's pit exit and checked against its lap
+  times; worked-out or assumed tyres are shown in grey italics. A car whose
+  tyres the game stopped naming keeps the last known kind until its next stop,
+  then it is worked out again.
+- **The lap-time crossover** (`crossover.py`): when to box for wets (or
+  inters), and when to box back to slicks. It compares your class's sector
+  times (lap times where the game gives no sectors) on each kind of tyre like
+  for like: each car's own pace is factored out; in-laps, out-laps, the first
+  sector after an out-lap, yellows, spins, traffic and one-off laps (quick or
+  slow) are left out; the comparison is sized by the current lap times (slicks
+  in the wet are slow) and compares your kind of tyre over the same time span
+  as the other kind. It calls a change only when the time saved beats what
+  stopping now costs over the planned stop (which fits the new tyres anyway, so
+  only the extra stop counts) plus a margin, and only once the evidence has
+  held. It works both ways: to wets in the rain, back to slicks on a drying
+  track (still looked at in a drizzle while the track dries). No call for wets
+  on a dry track with no rain, even if a car pits for them, and evidence from a
+  single car needs the bigger margin. With nobody in your class on the other
+  tyres it falls back to your own laps against earlier sessions or your dry
+  pace, and says the evidence is thin: then one slow lap is enough while it
+  rains on a half-wet track or when rivals have already switched, and the
+  change is fitted at a stop that comes before the evidence could settle.
+- **Tyre-kind changes in the plans.** The stop that changes kind fits new
+  tyres of that kind (with the tyre change time, even with iRacing's
+  pits-only tread), later wear uses the new kind's rate in the current
+  conditions, and every lap still run on the wrong tyres counts against the
+  plan. A box call adds a "Box for wets" plan that the pick, the pit screen and
+  the voice follow; a "Pit now" for the other kind of tyre is never skipped as
+  "no hurry". A used-up dry tyre allocation does not block a change to wets or
+  inters; in Le Mans Ultimate the game's list of compounds offered as new sets
+  is used. With a locked plan that stops later, the lap times are news, not a
+  second instruction: both screens and the voice say "Wets quicker. Locked plan
+  stops lap 13.", the "Box for wets" plan is offered to lock instead, and the
+  box call comes at the locked stop.
+- **Spoken weather and tyre calls.** "Rain starting.", "Rain stopping." and
+  "Track drying." (information, once each time). Urgent tyre calls: "Box for
+  wets. Wets 4 seconds a lap quicker." (or slicks, or inters), "Wets at the
+  next stop." and "Set wets in the pit menu."; the stop call says "New wets."
+  or "New slicks.". If the tyres for this stop change after "Box this lap." was
+  said, a short "Box for slicks." follows, and the reminder names them ("Box,
+  box. New slicks."). Box calls are not stacked: no "Box, box" reminder in the
+  same moment as the box call, nor after a box call that came late in the lap.
+  If you stay out, the full call is said once, then "Box, box. Box for wets."
+  once a lap.
+- **Main screen:** a weather chip in the header, and a Weather panel beside
+  Tyres with rain, track wetness and trend, temperatures and wind in mph, a
+  ten-minute wetness sparkline, how many cars in your class are on each kind of
+  tyre, and the compounds your car has (with what the pit menu is set to). The
+  Tyres header shows the kind of tyre you are on, and says when the wear rate
+  comes from earlier sessions or other conditions. The Strategy panel shows the
+  crossover line (Watching, Wets at the next stop, BOX FOR WETS) with the
+  evidence ("Wets 4.2 s a lap quicker (car #7, 2 laps)") and the sum behind it,
+  and "new tyres (wets)" in the plans.
+- **Pit screen:** one short weather chip in the top bar ("Dry", "Light rain ·
+  track 40% ↑", "Drying 25%"; the percentage is always the track's wetness),
+  amber while it rains or the track is wet, hidden when the game gives no
+  weather. A box call for other tyres shows "BOX FOR WETS" with the evidence in
+  the big call area, the stop details say "NEW WETS", and the warning row says
+  "Pit menu: set New Wet" when the game's pit menu is not set to them.
+- **Le Mans Ultimate:** the pit menu's tyre setting (No Change, New Medium, New
+  Wet, mixed) and the car's compound list are read from the game's web API
+  (GET only, read only).
+- **iRacing:** the weather (`TrackWetness`, `Precipitation`,
+  `WeatherDeclaredWet`, `Skies`, `TrackTempCrew`, `AirTemp`, `WindVel`), every
+  car's compound (`CarIdxTireCompound` through `DriverTires`) and the pit
+  menu's tyres (`PitSvTireCompound`, only when `PitSvFlags` ticks a tyre
+  change; otherwise the app knows new tyres are not set). Other classes'
+  compounds are not guessed through your car's tyre list. "Mostly dry" counts
+  as a dry track. `Precipitation` is read as 0 to 1 unless the game shows it
+  running 0 to 100. The diagnostic printout (`python -m
+  race_engineer.iracing_source`) shows the weather variables, `Precipitation`'s
+  unit and `PitSvFlags`.
+- **Lap logs record each lap's conditions:** mean rain and wetness, the driest
+  and wettest wetness, track and air temperature at the start of the lap, and
+  the kind of tyre (`compound_cat`). The session header records the game and
+  whether it gave weather. Older logs are read as dry laps.
+- **Review page:** a Conditions column (Dry, Wet, or Mixed with the wet lap
+  count) for each session, and Rain %, Wet %, Track °C and Tyre columns per
+  lap, with wet laps tinted blue.
+- **Claude's race summary** includes the weather, every class car's tyre kind,
+  the crossover evidence with the sum behind its worth (benefit, extra stop
+  cost, margin) and the reason in words, and a short summary of earlier
+  sessions. Claude is told there is no forecast and that tyre changes are
+  already in the plans. Rain starting or stopping, the track drying, a class
+  rival changing tyres or a new crossover call asks Claude again.
+- **Simulator:** `--weather "rain-at:20,dry-at:45"` (also `rain-at:MIN:0-1`
+  for the intensity, and `start-wet:0-1`) for a race with rain. The track wets
+  over minutes and dries slowly, slicks and wets have a lap-time crossover, and
+  the other cars change to wets and back on different laps. `--follow-calls` /
+  `--no-follow-calls` (on with `--weather`) sets whether the simulated driver
+  boxes when the screen calls a change of tyres, and makes the recommended stop
+  while a change is called, so a "wets at the next stop" change is fitted. Both
+  are refused with a live game. A race without `--weather` is unchanged.
+- For developers: `/api/state` has new `weather`, `compounds` and `crossover`
+  objects, every car's `compound`, `compound_name`, `compound_from` and
+  `compound_since_lap`, `player.burn_from`, the tyres' `wear_key`, `wear_from`
+  and `wear_by_condition`, and the plans' and stops' tyre-change fields. See
+  [docs/API.md](docs/API.md).
 - **Adding your Claude key is now easy** (running from source). Double-click
   `Set up Claude link.bat` in the project folder (no typing, no paths; it runs
   `python tools/setup_claude.py`): it installs Anthropic's package if it is
@@ -31,6 +142,20 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- **Earlier sessions are matched by conditions.** A wet lap is never used as
+  the dry reference lap. Until the current session has laps of its own, fuel,
+  energy and tyre wear come from earlier sessions at the same track and class,
+  in the same game, on the same kind of tyre in the same wetness band (dry laps
+  also within 10°C of the current track temperature); the fuel panel says
+  "from earlier sessions" while it does.
+- **Tyre wear is kept separately for each condition** (the kind of tyre, and
+  whether the track was wet on the lap), and the plans use the rate for the
+  conditions now. With one condition all session, the rate is as before.
+- The lap log's `compound` is now the tyre the lap began on, matching
+  `compound_cat` (on an in-lap with a change of tyres it used to be the new
+  ones').
+- Dry races give the same plans and calls as before (checked against 0.4.0 on
+  five simulated races).
 - The Claude link finds the key saved for your Windows user at start-up, even
   when the app is started from a window opened before the key was saved. Order:
   a key in the app's own environment, then the saved key, then an

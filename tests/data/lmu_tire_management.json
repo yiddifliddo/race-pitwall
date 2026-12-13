@@ -1,0 +1,17 @@
+{
+  "optimalCompoundConditions": {
+    "compounds": [
+      {"type": "Medium", "minTemp": 10.0, "maxTemp": 45.0},
+      {"type": "Wet", "minTemp": 5.0, "maxTemp": 30.0}
+    ]
+  },
+  "tireInvGarageOptions": {
+    "tireOptions": [
+      [{"compoundIndex": 0, "isUsed": false, "type": 0}, {"compoundIndex": 1, "isUsed": false, "type": 0}, {"compoundIndex": 0, "isUsed": true, "type": 0}],
+      [{"compoundIndex": 0, "isUsed": false, "type": 0}, {"compoundIndex": 1, "isUsed": false, "type": 0}],
+      [{"compoundIndex": 0, "isUsed": false, "type": 0}, {"compoundIndex": 1, "isUsed": false, "type": 0}],
+      [{"compoundIndex": 0, "isUsed": false, "type": 0}, {"compoundIndex": 1, "isUsed": true, "type": 0}]
+    ]
+  },
+  "tireInventory": {"maxAvailableTires": 14, "newTires": 14}
+}

@@ -1,12 +1,26 @@
-"""Read saved lap logs back for the review page: per track, per session, lap by lap."""
+"""Read saved lap logs back: for the review page (per track, per session, lap by lap), and for the
+plans (a lap time, fuel, energy and tyre wear from earlier sessions in similar conditions).
+
+Each lap entry records the conditions it was driven in (rain, wetness, temperatures, the kind of
+tyre). Logs written before that have none of them: they read as a dry lap (rain 0, wetness 0) on
+the kind of tyre their compound name says, else on slicks ("assumed dry").
+"""
 from __future__ import annotations
 
 import json
 import re
+import statistics
 from pathlib import Path
+
+from .weather import band, compound_category
 
 _SAFE = re.compile(r"^[a-z0-9][a-z0-9\-]*$")
 _SAFE_FILE = re.compile(r"^[0-9]{8}-[0-9]{6}\.jsonl$")
+
+SEED_TEMP_C = 10.0          # dry laps match when the track is within this much of now
+SEED_MAX_LAPS = 30
+SEED_MAX_SESSIONS = 5
+SEED_MIN_LAPS = 3           # a session counts only with this many matching clean laps
 
 
 def _read(path: Path) -> tuple[dict, list[dict]]:
@@ -20,6 +34,8 @@ def _read(path: Path) -> tuple[dict, list[dict]]:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue                      # a half-written last line while a race is running
+            if not isinstance(row, dict):
+                continue
             if row.get("type") == "session":
                 header = row
             else:
@@ -31,11 +47,31 @@ def _avg(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 3) if values else None
 
 
+def _num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def lap_band(lap: dict) -> str:
+    """The wetness band a logged lap was driven in ("dry" for a log without conditions)."""
+    return band(_num(lap.get("wetness")) or 0.0)
+
+
+def lap_cat(lap: dict) -> str:
+    """The kind of tyre a logged lap was driven on. A log without it: from the compound's name,
+    else slicks (an old log from before rain was recorded is taken as a dry one)."""
+    cat = lap.get("compound_cat")
+    if cat in ("dry", "inter", "wet"):
+        return cat
+    cat = compound_category(lap.get("compound"))
+    return "dry" if cat == "unknown" else cat
+
+
 def _session_stats(laps: list[dict]) -> dict:
     clean = [l for l in laps if l.get("clean")]
     wear = [[l["tyre_wear"][i] for l in clean if l.get("tyre_wear") and l["tyre_wear"][i] is not None]
             for i in range(4)]
     times = [l["lap_time_s"] for l in clean if l.get("lap_time_s")]
+    wet = sum(1 for l in laps if lap_band(l) != "dry")
     return {
         "laps": len(laps), "clean_laps": len(clean),
         "best_lap_s": min(times) if times else None,
@@ -45,6 +81,9 @@ def _session_stats(laps: list[dict]) -> dict:
         "wear_per_lap": [_avg(w) for w in wear],
         "tyre_sets": max((l.get("tyre_set") or 1 for l in laps), default=1),
         "pit_laps": sum(1 for l in laps if l.get("pitted")),
+        # Dry, wet or mixed: laps in a wetness band other than dry are wet laps.
+        "conditions": "dry" if not wet else "wet" if wet == len(laps) else "mixed",
+        "wet_laps": wet,
     }
 
 
@@ -65,7 +104,7 @@ def overview(log_dir: str | Path) -> list[dict]:
                 continue
             name = header.get("track", name)
             sessions.append({"file": file.name, "started": header.get("started", file.stem),
-                             "cls": header.get("cls"), **_session_stats(laps)})
+                             "cls": header.get("cls"), "game": header.get("game"), **_session_stats(laps)})
             all_laps.extend(laps)
         if sessions:
             tracks.append({"slug": folder.name, "track": name, "sessions": sessions,
@@ -73,18 +112,11 @@ def overview(log_dir: str | Path) -> list[dict]:
     return tracks
 
 
-def reference_lap(log_dir: str | Path, slug: str, cls: str, skip_file: str | None = None,
-                  min_clean_laps: int = 3) -> float | None:
-    """A lap time to expect at this track in this class, from the newest earlier session that
-    has enough clean laps: the average of those laps. None if there is no such session.
-
-    The logs record the track and the class, not the exact car, the weather or the fuel
-    load, so this is a starting figure only: the engineer drops it as soon as the driver
-    has a clean lap in the session being run.
-    """
+def _sessions(log_dir: str | Path, slug: str, skip_file: str | None = None):
+    """(file name, header, laps) for each session at this track, newest first."""
     folder = Path(log_dir) / slug
     if not _SAFE.match(slug) or not folder.is_dir():
-        return None
+        return
     for file in sorted(folder.glob("*.jsonl"), reverse=True):
         if not _SAFE_FILE.match(file.name) or file.name == skip_file:
             continue
@@ -92,10 +124,101 @@ def reference_lap(log_dir: str | Path, slug: str, cls: str, skip_file: str | Non
             header, laps = _read(file)
         except OSError:
             continue
-        times = [l["lap_time_s"] for l in laps if l.get("clean") and l.get("lap_time_s")]
+        yield file.name, header, laps
+
+
+def _matches(lap: dict, cat: str | None, band_: str) -> bool:
+    return lap_band(lap) == band_ and (cat is None or lap_cat(lap) == cat)
+
+
+def reference_lap(log_dir: str | Path, slug: str, cls: str, skip_file: str | None = None,
+                  min_clean_laps: int = 3, band: str = "dry", cat: str | None = None) -> float | None:
+    """A lap time to expect at this track in this class, from the newest earlier session that
+    has enough clean laps in these conditions (the wetness `band`, and the kind of tyre `cat`
+    when given): the average of those laps. None if there is no such session. A wet lap never
+    becomes the dry reference.
+
+    The logs record the track and the class, not the exact car or the fuel load, so this is a
+    starting figure only: the engineer drops it as soon as the driver has a clean lap in the
+    session being run.
+    """
+    for _name, header, laps in _sessions(log_dir, slug, skip_file):
+        times = [l["lap_time_s"] for l in laps if l.get("clean") and l.get("lap_time_s") and _matches(l, cat, band)]
         if header.get("cls") == cls and len(times) >= min_clean_laps:
             return sum(times) / len(times)
     return None
+
+
+def seed(log_dir: str | Path, slug: str, cls: str, cat: str, band: str, track_temp_c: float | None = None,
+         skip_file: str | None = None, max_sessions: int = SEED_MAX_SESSIONS,
+         min_laps: int = SEED_MIN_LAPS, game: str | None = None) -> dict | None:
+    """Fuel, energy, tyre wear and a lap time from earlier sessions in similar conditions: the
+    same track and class, the same kind of tyre, the same wetness band and, for dry-band laps, a
+    track temperature within SEED_TEMP_C of now (a lap with no temperature, or no temperature now,
+    passes that check). Clean laps only, the newest sessions first: at most `max_sessions`
+    sessions that each have `min_laps` matching laps, and at most SEED_MAX_LAPS laps. Each figure
+    is the median over the matching laps. None when no session qualifies. With `game`, a session
+    logged in another game is left out (a log that does not say which game is kept)."""
+    picked: list[dict] = []
+    sessions, checked = 0, False
+    for _name, header, laps in _sessions(log_dir, slug, skip_file):
+        if header.get("cls") != cls or (game and header.get("game") and header.get("game") != game):
+            continue
+        match = []
+        for l in laps:
+            if not l.get("clean") or not _matches(l, cat, band):
+                continue
+            temp = _num(l.get("track_temp_c"))
+            if band == "dry" and temp is not None and track_temp_c is not None:
+                checked = True
+                if abs(temp - track_temp_c) > SEED_TEMP_C:
+                    continue
+            match.append(l)
+        if len(match) < min_laps:
+            continue
+        sessions += 1
+        picked.extend(match[:SEED_MAX_LAPS - len(picked)])
+        if sessions >= max_sessions or len(picked) >= SEED_MAX_LAPS:
+            break
+    if not picked:
+        return None
+
+    def med(values):
+        values = [v for v in values if v is not None and v > 0]
+        return round(statistics.median(values), 4) if values else None
+
+    wear = [med([_num((l.get("tyre_wear") or [None] * 4)[i]) if len(l.get("tyre_wear") or []) > i else None
+                 for l in picked]) for i in range(4)]
+    return {"fuel_per_lap": med([_num(l.get("fuel_used_l")) for l in picked]),
+            "energy_per_lap": med([_num(l.get("energy_used")) for l in picked]),
+            "wear_per_lap": wear, "lap_s": med([_num(l.get("lap_time_s")) for l in picked]),
+            "sessions": sessions, "laps": len(picked), "temp_checked": checked, "cat": cat, "band": band}
+
+
+def conditions_laps(log_dir: str | Path, slug: str, cls: str, cat: str, band: str,
+                    skip_file: str | None = None, max_sessions: int = SEED_MAX_SESSIONS) -> dict:
+    """The clean laps of earlier sessions at this track and class on this kind of tyre in this
+    wetness band, newest sessions first, each with its session's dry reference lap (the median of
+    that session's clean dry laps on slicks, None with fewer than 3): {"laps": [{lap_time_s,
+    sectors_s, wetness, file, session_dry_ref_s}], "dry_ref_s": the median of those sessions' dry
+    references, or None}. For comparing lap times across conditions (the crossover)."""
+    out, refs, sessions = [], [], 0
+    for name, header, laps in _sessions(log_dir, slug, skip_file):
+        if header.get("cls") != cls:
+            continue
+        match = [l for l in laps if l.get("clean") and l.get("lap_time_s") and _matches(l, cat, band)]
+        if not match:
+            continue
+        dry = [l["lap_time_s"] for l in laps if l.get("clean") and l.get("lap_time_s") and _matches(l, "dry", "dry")]
+        ref = round(statistics.median(dry), 3) if len(dry) >= 3 else None
+        if ref is not None:
+            refs.append(ref)
+        out += [{"lap_time_s": l["lap_time_s"], "sectors_s": l.get("sectors_s"), "wetness": l.get("wetness"),
+                 "file": name, "session_dry_ref_s": ref} for l in match]
+        sessions += 1
+        if sessions >= max_sessions:
+            break
+    return {"laps": out, "dry_ref_s": round(statistics.median(refs), 3) if refs else None}
 
 
 def session(log_dir: str | Path, slug: str, file: str) -> dict | None:

@@ -82,6 +82,8 @@ python run.py --help                          # every option
 python run.py                                 # simulated race, 20x speed, this PC only
 python run.py --speed 1 --race-minutes 20     # a short race in real time
 python run.py --voice on                      # hear the pit calls in the simulator
+python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"     # rain from minute 10 to 30
+python run.py --weather "start-wet:0.5,dry-at:20" --no-follow-calls  # starts wet; your car ignores tyre calls
 python run.py --voice on --speed 1 --voice-engine windows --voice-speed 1   # Windows' voice, its own speed
 python run.py --lan                           # reachable from a tablet, e.g. http://192.168.1.50:8765
 python run.py --source lmu --lan              # the live game
@@ -121,7 +123,10 @@ race_engineer/
   auto_source.py               --source auto: whichever of the two games is running
   simulator.py, track.py       simulated race on a made-up circuit
   engineer.py                  turns snapshots into the state the screens show
-  fuel.py, tyres.py            per-lap usage, fuel-to-finish sums, tyre wear and sets
+  fuel.py, tyres.py            per-lap usage, fuel-to-finish sums, tyre wear (per condition) and sets
+  weather.py                   the weather reading, rain starting and stopping, the trend, drying
+  compounds.py                 every car's kind of tyre (slicks, inters, wets), the car's compounds, the pit menu's tyres
+  crossover.py                 the lap-time crossover: when to box for wets, inters or slicks
   lapprofile.py                how lap time is spread round the lap
   racelength.py                how many laps the race will run
   plans.py                     Plan A/B/C arithmetic and following a locked plan
@@ -135,13 +140,14 @@ race_engineer/
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
   voice_helper.py              the Piper voice helper, run as its own process (the only user of sherpa_onnx)
   incidents.py                 cars stopped on track
-  history.py                   reads lap logs back
+  history.py                   reads lap logs back, matched by conditions
   netinfo.py                   LAN addresses and the start-up message
   server.py                    polling loop and HTTP server
   web/                         index.html (/), pit.html (/pit), review.html (/review)
 tests/                         unittest, one file per area (below)
   data/watkins_glen_race.json  a real race, for the replay test
   data/lmu_pit_menu_gt3.json   Le Mans Ultimate's pit menu for a GT3 (cut down), for the fuel ratio and DRIVER item
+  data/lmu_tire_management.json  Le Mans Ultimate's tyre management screen (cut down), for the compound list
 tracks/                        track maps recorded from the live games (iRacing's start "iracing-")
 tools/
   setup_voice.py               sets up the Piper voice from source: .venv-voice and voices/
@@ -166,7 +172,7 @@ Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
 goes to a WAV file. Never add a test that plays sound.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (638 on 13 December 2026, about 135 s; it prints the count)
+python -m unittest discover tests                                   # all of them (777 on 13 December 2026, about 5 to 6 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -182,11 +188,11 @@ python tests\test_racelength.py                                     # a file on 
 | `test_claude_key.py` | Adding the Claude key, with a fake registry, a fake `anthropic` module in `sys.modules` and obvious fake keys (never the real registry, the network or the real package): the store (the kind of value kept, the settings-change message, removing, not Windows), the key's shape, the free check (accepted, not accepted, unreachable, other errors), where the credentials come from and in what order, the start-up line and the page's words, a key saved and used at once, a late answer for an old key dropped, removing it, the request sent to `claude-opus-5-5` (no thinking, sampling or `tool_choice` settings, effort set, refusal fallback on), a refusal and other failures falling back to the calculated plan, every rule of `POST /api/claude` (other PCs, content type, origin, size, body, key shape) and `GET /api/claude`, on ports 8780-8789 only, the key never in a reply or the console, the `claude` object in the state (waiting too), the main page's panel, and `tools/setup_claude.py` (install, add, refused, unreachable, nothing typed, `--check`, `--remove`). |
 | `test_gaps.py` | Time gaps between cars at each car's own pace, unknown gaps as null, the class cars ahead and behind, the closing rate, where the pit-lane figure comes from. |
 | `test_lapprofile.py` | Learning the lap shape, the sector and distance fall-backs, laps that must teach it nothing. |
-| `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, the lap in progress's sectors and the lap-invalid flag (and the lap before's still showing making no false best), session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark. Windows only (skipped elsewhere). |
-| `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times (given as each is done, a missed reading over a split point or over the line and a split point together, the lap count going up before the distance wraps), the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the raw printout. A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream (the gap calls on the same laps within 0.5 s, the best sectors within 0.05 s). `--source auto` picking and switching games. Windows only where shared memory is used. |
+| `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, the lap in progress's sectors and the lap-invalid flag (and the lap before's still showing making no false best), session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark, the weather from the scoring info (and readings out of range), every car's compound from its telemetry slot, the pit menu's tyres and the tyre management screen's compounds. Windows only (skipped elsewhere). |
+| `test_iracing_source.py` | The iRacing reader against a stand-in that writes the SDK layout (header, variable list, rotating rows, session text in iRacing's style) into a private memory mapping: the session-text reader and its quirks, layout checks, picking the newest whole row, every Snapshot field, the "none" and "unlimited" values, caution and local yellow, the finish, pace car and spectators left out, replays, session ids, a lap time that arrives late, own sector times (given as each is done, a missed reading over a split point or over the line and a split point together, the lap count going up before the distance wraps), the map from a lap of dead reckoning (and from Lat/Lon) and reloading it, the weather variables (and none at all), every car's compound through the player's tyre list, the raw printout (with the weather). A whole simulated race written as iRacing would present it and read back: the same stops and box calls as the simulator's own stream (the gap calls on the same laps within 0.5 s, the best sectors within 0.05 s). `--source auto` picking and switching games. Windows only where shared memory is used. |
 | `test_netinfo.py` | LAN address choice, the start-up message, `/api/info`, the busy-port message. |
 | `test_packaging.py` | The packaged build leaves out the Claude link and the speech engine from `RaceEngineer.exe`; it builds the voice program separately (with the voice venv's own sherpa-onnx, checked to be 1.13.8) and checks it in dry-run; the notices credit every part with its version and its copyright lines word for word (cppjieba, not in sherpa-onnx 1.13.8, is gone), ship ONNX Runtime's own ThirdPartyNotices.txt for the 1.28.2 in `onnxruntime.dll`, give directions to the GPL source (the release tag, sherpa-onnx v1.13.8, the espeak-ng commit and the data's SHA-256) with no written offer, and go into every build, with every file in `licences\`; `.gitignore` has the voice folders and `settings.json`; the set-up downloads only from Hugging Face and the sherpa-onnx GitHub, with exact versions and every download hash-checked; no personal paths in shipped files; the tester's READ ME names every class not yet seen and explains the voice. |
-| `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends (the main page's "Your best sectors" included; the pit page has no sector or gap line), and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. |
+| `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends (the main page's "Your best sectors" included; the pit page has no sector or gap line), and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. Every weather field the pages read is sent; the main page's Weather panel and chip; the pit screen has one short weather line. |
 | `test_voice.py` | The voice. The British wording of every kind of line PitCalls makes (made by the real functions) and the examples; trailing noughts; "car" not said twice. Every pit call marked urgent and the gap and sector calls not, over a whole simulated race too, and the app passing that on. The queue rules (`Announcer`) with a fake player and a fake clock. Falling back to the Windows voice with a fake helper: missing, fails to start, still loading, not ready in 10 s, a crash with an urgent line unsaid, a failed line, a slow or stuck helper, a broken pipe, restarts once a minute. One voice at a time, in order. The options and `settings.json` (a command-line option wins; only what the page picked is saved). `POST /api/voice` (every bad body gets 400). The main page's Voice panel and the pit page unchanged. No module of the app imports anything outside the standard library (besides `anthropic`, and `sherpa_onnx` in the helper), and none imports the helper. With the voice set up (skipped otherwise): the real helper over pipes in dry-run (ready with sherpa-onnx 1.13.8, cut-in, an unknown speaker, a bad request, quit, every call rendered at a sensible speed and not silent), the Speaker with the real helper, and the diphthong step of the conversion against Piper's own rule. On Windows: the Windows voice in dry-run. |
 | `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a quiet stand-in), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
 | `test_gap_sector_calls.py` | The gap and fastest sector calls: the words and rounding (1.0 and 1.04 not said, 1.05 said as 1.1; "1 minute", "2 minutes"; only characters the speaker allows), each rule that holds the gap call back (lap 1, pit laps, a stop due, "Box now", a failed tyre, the 12 s window, a gap that flickers), a sector call said at once and once only, held behind a settling pit call and said after it; `SectorBests` (the first time not said, pit and caution and pre-green sectors, Le Mans Ultimate's invalid lap, bad readings, waiting for a late sector 3, a best by under a hundredth kept but not said, a stale sector 1); bests starting again with a new session; `--gap-calls` and `--sector-calls` reaching `PitCalls` (with `App` and `serve` faked, so nothing starts); simulated races where the pit calls are the same with and without the new calls, and a practice session with sector calls and no gap calls. |
@@ -195,6 +201,10 @@ python tests\test_racelength.py                                     # a file on 
 | `test_undercut.py` | Tyre fade (fuel taken out, one slow lap, 5 laps needed, the uncertainty, the fuel effect measured only when it can be), the cold out-lap, rivals' fades and next stops (their stints, the player's, unknown), the gap and gain sums worked by hand, the offer and its words, every "No undercut" reason, the risk from the car behind and the cover, U and D never recommended, the countdown of a locked U with nothing extra said, locking U passing the car ahead at the stops and locking D keeping the place (simulated), the pages, `/api/select`, the simulator's new options. |
 | `test_team.py` | Driver swaps in team races: choosing the swaps (hidden, at a full fill, never over the maximum stint, the minimum before the share, the shown swap held, a 24-hour race fast enough), the plans (solo unchanged, a 6-hour race with three drivers and a 2-hour maximum, the maximum bringing a stop forward, a swap not hidden adding to the stop, the minimum note, `--share`), who is driving, a simulated 6-hour team race end to end (stints, minimums, swaps hidden under fuel stops, "Driver change." said, the driver table), solo races unchanged end to end, the simulator's `team` option, the game's swap time, the Le Mans Ultimate DRIVER item and swap time (one GET a path a round), the pages, the options. |
 | `test_fuel_ratio.py` | The fuel ratio for Le Mans Ultimate cars whose pit menu has no fuel item: reading the pit menu, the ratio a stint needs, plans (and a menu whose top ratio is too low getting more energy instead), the Engineer through simulated races and a stop, the voice, the pages. |
+| `test_weather.py` | The weather helpers (compound kinds, wetness and rain words, bands, iRacing's wetness steps and `Precipitation` scale), `WeatherTracker` (rain starting and stopping with holds, rain at the first reading, the trend, drying, the dry line, each lap's conditions, the page state), `CompoundBook` (game, mapped, inferred and assumed tyres, the lap-time check, a car the game stopped naming, the compound list and pit menu), wear per condition in `TyreTracker`, and history matched by conditions (bands, kinds, the temperature check, the game, old logs read as dry). |
+| `test_crossover.py` | `Crossover` on its own: which sectors and laps are dropped (pits, yellows, spins, warm-up, outliers either side), the like-for-like comparison (each car's pace taken out, the time span matched, sized by current lap times), the decision (margins, holds, hysteresis, next stop or box, both ways, no wets on a dry track), thin evidence (earlier sessions, dry pace, slicks on a drying track), and fixes from review. |
+| `test_crossover_strategy.py` | The crossover in the plans and calls: a change of tyre kind in `build_plans` (new tyres of that kind, wear after it, the cost of laps on the wrong tyres, a box call offering a stop now, no sets left), wear by condition in the plans, the spoken tyre calls (box for wets, next stop, pit menu, locked-plan news, "Box for slicks.", reminders not stacked), the strategist's pick and no-hurry rule, whole simulated races, a locked plan that stops later, and the pages. |
+| `test_simulator_weather.py` | `parse_weather` (good forms, a bad part named) and the lap-time model crossing near 29%, the simulator's rain (the same race without it, the track wetting and the field changing tyres on different laps both ways, a dry line, `compound_stops`, the player fitting the take's compound, `follow_calls`), the Engineer with weather (rain all race, no weather, earlier sessions in these conditions seeding the burn), and the `--weather` / `--follow-calls` options (bad or misplaced ones refused at start-up). |
 | `test_race_replay.py` | The first real race replayed through the Engineer and checked against the game's own results (see below). |
 
 ### Driving the simulator in a test
@@ -216,7 +226,9 @@ sim = Simulator(race_minutes=30, seed=1)      # speed does not matter when stepp
 # (lap time per litre on board), tyre_wear=2.0 (tyres wear twice as fast),
 # team=("Test Driver", "Test Driver 2") (a team car: the driver changes at a swap stop of a
 # locked plan, or of the recommended plan given by sim.advise(state["next_stop"]) with nothing
-# locked; follow_swaps=False keeps the same driver in).
+# locked; follow_swaps=False keeps the same driver in),
+# weather=parse_weather("rain-at:10,dry-at:30") (rain; also "rain-at:10:0.9" and "start-wet:0.5"),
+# follow_calls=True (box when sim.advise(state["next_stop"], crossover=state["crossover"]) says).
 eng = Engineer(log_dir=None)                  # log_dir=None: write no lap logs
 calls = PitCalls()                            # gap_calls=False, sector_calls=False: pit calls only
 for _ in range(1200):                         # 10 simulated minutes in 0.5 s steps
@@ -377,6 +389,7 @@ the console once for each different error.
 | `finished` | bool | | The session's finish: true once the chequered flag is out (the leader has finished). Default False. |
 | `tyre_tread_pct` | list of 4 float or None | % | Tread left per wheel, FL, FR, RL, RR; 100 = new. None if unknown. |
 | `tyre_compound` | str or None | | Compound name |
+| `weather` | `weather.Weather` or None | | The weather: `rain` (0..1), `wetness`, `wetness_min`, `wetness_max` (0..1), `words` (the game's wetness words, or None), `track_temp_c`, `air_temp_c`, `wind_ms` (m/s), `clouds` (0..1), `declared_wet` (iRacing; None elsewhere), `source` (`"lmu"`, `"iracing"`, `"sim"`). Any field can be None. None when the source gives no weather (the simulator without `--weather`). Default None. |
 | `extra` | dict | | Optional extras (below). Default `{}`. |
 
 `model.CarSnap`, one per car:
@@ -399,6 +412,8 @@ the console once for each different error.
 | `cur_sectors` | 1 or 2 floats, or None | s | Sectors 1 and 2 of the lap in progress, each on its own, given as each is done (None before sector 1 is). Only the player's is used (the "Fastest sector" call, in `sectors.py`). Never send the lap before's times here after the line. Default None. |
 | `pit_stops` | int | | Stops so far. Default 0. |
 | `lap_start_s` | float or None | s | Session time (same clock as `elapsed_s`) at which the current lap began; None if unknown, and the Engineer uses when it first saw the lap |
+| `compound` | str or None | | The game's name for the compound the car is on now ("Medium", "Wet", "Medium / Wet" when front and rear differ); None when the game does not say (the app then works it out). Default None. |
+| `compound_from` | str or None | | `"game"`, or `"mapped"` (iRacing: a car of another model, read through the player's tyre list: a guess). Default None. |
 
 `model.SourceNotReady`: raise it from `poll()` with a short, plain message for
 the screen, for example "Waiting for the game. Start it, then join a session."
@@ -436,10 +451,17 @@ All optional. Leave a key out if the game does not give it.
 | `swap_alongside` | bool or None | The swap runs alongside the refuelling (true) or on top (false); None = cannot tell | from the web API (pit estimate total) | no | no |
 | `team_racing` | bool | The session is a team race. Not read by the Engineer yet | no | yes (`TeamRacing`) | no |
 | `lap_invalid` | bool | The game says the player's lap in progress will not count: its sectors are not counted as bests. A flag still up in the first second after the line is taken as the lap before's | yes (telemetry `mLapInvalidated`; not seen live yet) | no (iRacing has no usable flag) | no |
+| `game` | str | Which game (`"lmu"`, `"iracing"`, `"sim"`): the lap log's header, and matching earlier sessions by game | yes | yes | yes |
+| `compounds_available` | list of str | The player's car's compounds: whether it has wets or inters, and the names to fit | from the web API (tyre management) | yes (`DriverTires`) | yes (`Medium`, `Wet`) |
+| `compounds_new_offered` | list of str | The compounds offered as new sets: a change to one not offered is not called | from the web API | no | no |
+| `new_tyres_by_compound` | dict | New single tyres left per compound | no (the game counts only in all) | no | no |
+| `pit_menu_tyres` | str or None | The compound set in the pit menu for the next stop ("No Change", "Medium", "Wet"); None for no change. The key being there means the menu is known: "Pit menu: set New Wet" when it differs from the call | from the web API | yes (`PitSvTireCompound`, None when `PitSvFlags` ticks no tyre) | no |
+| `pit_menu_tyres_mixed` | bool | The pit menu has different tyres on different wheels (no warning then) | from the web API | no | no |
+| `pit_menu_tyre_options` | list | The TIRES item's settings. Not read by the Engineer | from the web API | no | no |
 
 `LmuSource` also sends `game_phase`, `raining`, `track_temp_c`, `ambient_temp_c`
-and `wetness`, and `IracingSource` sends `session_state` and `session_flags`;
-nothing reads them yet.
+and `wetness` in `extra` (the same figures now go in `Snapshot.weather`), and
+`IracingSource` sends `session_state` and `session_flags`; nothing reads them.
 
 ### Optional attributes and methods
 
@@ -451,7 +473,7 @@ nothing reads them yet.
 | `track_extra()` | A dict merged into `/api/track`. The main page reads `complete` (draw a closed loop) and `sector_ends`. |
 | `close()` | `LmuSource` has one to stop its web-API thread. `App` does not call it at present; the thread is a daemon and ends with the process. |
 | `follow(orders)` | Called after every update with `Engineer.orders` (`{"stop_lap", "take", "fuel_target"}` or None). Only for a simulated driver. |
-| `advise(next_stop)` | Called after `follow()` with the state's `next_stop`. Only for a simulated driver: the simulator's team car uses it to stop and swap as the recommended plan says when nothing is locked. |
+| `advise(next_stop, crossover=)` | Called after `follow()` with the state's `next_stop` and `crossover`. Only for a simulated driver: the simulator's team car uses it to stop and swap as the recommended plan says when nothing is locked, and with `follow_calls` the player boxes when the crossover says box. |
 
 ### Wiring a new `--source` choice in run.py
 

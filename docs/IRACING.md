@@ -162,6 +162,7 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `cur_sectors` | Your car only, timed by the reader | Sectors 1 and 2 of the lap in progress, each as it is done; None until sector 1 is. See [Sector times](#sector-times). |
 | `extra["lap_invalid"]` | Not sent | iRacing gives no lap-invalid flag the reader can use (`LapDelta..._OK` only says a delta exists). |
 | `lap_start_s` | Timed by the reader at each crossing | The first lap of a race starts at the green flag. |
+| `compound`, `compound_from` | `CarIdxTireCompound`, an index named through your car's `DriverTires` list in the session text | Cars of your model (`CarPath`): `game`. Other models in your class: `mapped`, a guess (the lists usually run dry first, Wet last), shown in grey italics. Other classes: not named (their lists differ); the app works their tyres out from when they pit. |
 
 #### Classes
 
@@ -200,6 +201,27 @@ GT3), then "Class" and iRacing's class number.
 | `tyre_tread_pct` | `LFwearL` ... `RRwearR`: three strips across each tyre | The most worn strip per wheel, 1 = new shown as 100%. A build sending 0..100 is coped with. None while every value is 0 (nothing measured yet), so nothing reads as a failed tyre. |
 | `tyre_compound` | `PlayerTireCompound`, matched to `DriverTires` in the session text | |
 | `extra["new_tyres_left"]` | `LFTiresAvailable` ... `RRTiresAvailable`: 4 x the fewest left on any corner | 255 means unlimited (None). Without the per-corner values, 4 x `TireSetsAvailable`. Without either, the app counts sets against `--tyre-sets`. |
+| `extra["compounds_available"]` | `DriverTires` in the session text | Whether the car has wets: no box call for wets without them. |
+| `extra["pit_menu_tyres"]` | `PitSvTireCompound`, named through `DriverTires` | Only when `PitSvFlags` ticks a tyre change (the four tyre bits); otherwise None, and the app knows new tyres are not set ("Pit menu: set New Wet" if the crossover calls for them). |
+
+### Weather
+
+| Snapshot.weather field | From iRacing | Notes |
+|---|---|---|
+| `wetness`, `words` | `TrackWetness`, an enum 1..7 | Mapped to 0, 0.07, 0.22, 0.37, 0.55, 0.75, 0.92, with iRacing's own words ("Dry", "Mostly dry", "Very lightly wet", "Lightly wet", "Moderately wet", "Very wet", "Extremely wet"). "Mostly dry" counts as a dry track. 0 (unknown) gives none. iRacing gives no driest or wettest part. |
+| `rain` | `Precipitation` | Read as 0 to 1, until a value above 1 is seen: from then on the session is read as 0 to 100. **The scale is not confirmed.** |
+| `declared_wet` | `WeatherDeclaredWet` | Shown as "declared wet"; with no rain figure it counts as rain. |
+| `track_temp_c`, `air_temp_c` | `TrackTempCrew` (else `TrackTemp`), `AirTemp` | |
+| `wind_ms` | `WindVel` (m/s) | Shown in mph. |
+| `clouds` | `Skies` (0..3) / 3 | |
+
+Each variable is looked up by name; a build that publishes none of them gives no
+weather, and the app runs as before. iRacing publishes no forecast, so the app
+reacts to what is happening. **Not seen in the real sim:** how `TrackWetness`
+moves in rain, the `Precipitation` scale, and the compounds and pit service
+flags with wets. See
+[STRATEGY.md](STRATEGY.md#weather-tyres-and-the-crossover) for what the app does
+with them.
 
 ## Quirks and how they are handled
 
@@ -389,7 +411,9 @@ Le Mans Ultimate: see
 | Other cars' positions on the map | Placed on your recorded lap by their lap fraction. |
 | The team's drivers | The telemetry does not list them, so for driver swaps start the app with `--drivers "Test Driver,Test Driver 2"` (and the race's `--max-stint-min`, `--min-drive-min`). Who is driving is the player car's `UserName`, sent as `driver_name` with `team_racing`; it is taken to be the driver in the car now (not checked). A driver swap time is not given: the app's 20 s is used. See [STRATEGY.md](STRATEGY.md#driver-swaps-team-races). |
 
-Rain, temperatures and damage are not read.
+Damage is not read. The weather and every car's tyres are (see
+[Weather](#weather)), but iRacing has no forecast and no driest or wettest part
+of the track.
 
 ## What has been checked
 
@@ -400,8 +424,9 @@ rotating rows, session text in iRacing's style). The tests cover the session-tex
 reader and its quirks, the layout checks, picking the newest whole row, every
 Snapshot field, the "none" values, flags, the finish, the pace car and
 spectators, replays, session changes, lap times arriving late, your own sector
-times, the map (from dead reckoning and from Lat/Lon, saved and reloaded) and
-the raw printout.
+times, the map (from dead reckoning and from Lat/Lon, saved and reloaded), the
+weather variables (and a build with none), every car's compound through your
+car's tyre list, and the raw printout.
 
 One test runs a whole 60-minute simulated race through the stand-in as iRacing
 would present it: car 0 is the pace car, laps start at -1 on the grid, the last
@@ -488,6 +513,19 @@ python -m race_engineer.iracing_source
 - [ ] The sim runs cleanly with the app attached, and polls stay fast with a full
       grid and a large session text.
 
+**A wet session (dynamic weather or a wet track):**
+
+- [ ] `TrackWetness` steps against the sim's own track state, and how fast it
+      moves as rain starts and the track dries.
+- [ ] `Precipitation`: its unit (the printout shows it) and whether it runs 0 to
+      1 or 0 to 100.
+- [ ] `WeatherDeclaredWet` when the session is declared wet.
+- [ ] `CarIdxTireCompound` for cars of your model and of other models, and
+      `PitSvTireCompound` with `PitSvFlags` when wets are ticked in the pit
+      service.
+- [ ] The weather panel, the Tyre column, and the crossover calls ("Box for
+      wets.", "Box for slicks.") against what the field is doing.
+
 **With `--source auto`:** it picks iRacing when iRacing is running, switches
 correctly between the games, and prints the right start-up line. With both
 games' shared memory present and nothing to show, it shows one steady message.
@@ -528,7 +566,14 @@ It shows:
   far, stops);
 - raw fuel, tank size and share, the twelve tyre wear values and tyres
   available, then fuel, tank, tread, compound and new tyres left as the app sees
-  them, and how far the map has got.
+  them, and how far the map has got;
+- once: the weather and compound variables the sim does not publish;
+- the raw weather: `TrackWetness`, `Precipitation` with its unit and the scale
+  the app reads it in, `WeatherDeclaredWet`, `Skies`, `TrackTempCrew`,
+  `TrackTemp`, `AirTemp`, `WindVel`, and the weather the app makes of them;
+- the tyres: `DriverTires`, `CarIdxTireCompound` for the first cars,
+  `PitSvTireCompound` and `PitSvFlags`, and each car's compound and where it
+  comes from.
 
 While there is no data it prints the waiting message instead, once each time it
 changes.

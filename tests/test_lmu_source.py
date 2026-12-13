@@ -518,6 +518,115 @@ class LmuSourceTests(unittest.TestCase):
             "FuelFillRate": 3.0, "FourTireChange": 20.0, "virtualEnergyFillRate": 0.0}}})
         self.assertEqual(no_energy, {"refuel_l_per_s": 3.0, "stationary_s": 0.0, "tyre_change_s": 20.0})
 
+    # -- the weather and every car's compound ------------------------------------------------
+    def test_weather_from_the_scoring_info(self):
+        info = self.game.data.scoring.scoringInfo
+        info.mRaining, info.mAvgPathWetness, info.mMinPathWetness, info.mMaxPathWetness = 0.4, 0.3, 0.05, 0.6
+        info.mTrackTemp, info.mAmbientTemp, info.mDarkCloud = 24.5, 17.0, 0.7
+        info.mWind.x, info.mWind.y, info.mWind.z = 3.0, 0.0, 4.0
+        self.game.publish(500.0)
+        s = self.src.poll()
+        w = s.weather
+        self.assertEqual((w.rain, w.wetness, w.wetness_min, w.wetness_max), (0.4, 0.3, 0.05, 0.6))
+        self.assertEqual((w.track_temp_c, w.air_temp_c, w.clouds, w.source), (24.5, 17.0, 0.7, "lmu"))
+        self.assertAlmostEqual(w.wind_ms, 5.0)
+        self.assertIsNone(w.declared_wet)
+        self.assertEqual(s.extra["raining"], 0.4)                         # the old extra keys are kept
+        self.assertEqual(s.extra["wetness"], 0.3)
+        state = Engineer(log_dir=None).update(s)
+        self.assertEqual(state["weather"]["wind_mph"], 11.2)
+        self.assertEqual(state["weather"]["source"], "lmu")
+        self.assertEqual((state["crossover"]["status"], state["crossover"]["call"]), ("none", None))
+
+    def test_weather_out_of_range_or_not_a_number(self):
+        info = self.game.data.scoring.scoringInfo
+        info.mRaining, info.mAvgPathWetness, info.mMaxPathWetness = 1.7, float("nan"), -0.5
+        info.mTrackTemp, info.mWind.x = float("inf"), float("nan")
+        self.game.publish(500.0)
+        w = self.src.poll().weather
+        self.assertEqual((w.rain, w.wetness, w.wetness_max, w.track_temp_c, w.wind_ms), (1.0, None, 0.0, None, None))
+
+    def test_every_cars_compound_from_its_telemetry_slot(self):
+        rival = self.game.data.telemetry.telemInfo[1]
+        rival.mFrontTireCompoundName = rival.mRearTireCompoundName = b"Wet"
+        self.game.publish(500.0)
+        s = self.src.poll()
+        cars = {c.id: c for c in s.cars}
+        self.assertEqual((cars[7].compound, cars[7].compound_from), ("Medium", "game"))
+        self.assertEqual((cars[3].compound, cars[3].compound_from), ("Wet", "game"))
+        rival.mRearTireCompoundName = b"Medium"
+        self.game.publish(501.0)
+        self.assertEqual(next(c for c in self.src.poll().cars if c.id == 3).compound, "Wet / Medium")
+        rival.mFrontTireCompoundName = rival.mRearTireCompoundName = b""      # an empty slot: not known
+        self.game.publish(502.0)
+        s = self.src.poll()
+        self.assertEqual([(c.compound, c.compound_from) for c in s.cars if c.id == 3], [(None, None)])
+        state = Engineer(log_dir=None).update(s)
+        row = next(r for r in state["cars"] if r["id"] == 3)
+        self.assertEqual((row["compound"], row["compound_from"]), ("dry", "assumed"))   # the player's kind, assumed
+        self.assertEqual(lmu.compound_name("Medium", "Medium"), "Medium")
+        self.assertEqual(lmu.compound_name("N/A", "-"), None)
+        self.assertEqual(lmu.compound_name("", "Wet"), "Wet")
+
+    def test_pit_menu_tyres(self):
+        menu = json.loads((DATA / "lmu_pit_menu_gt3.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(lmu.parse_pit_tyres(menu), {"tyres": None, "options": ["Medium", "Wet"], "mixed": False})
+        tyres = next(i for i in lmu._menu_items(menu) if i["name"] == "TIRES:")
+        tyres["currentSetting"] = 2
+        self.assertEqual(lmu.parse_pit_tyres(menu)["tyres"], "Wet")
+        tyres["settings"].append({"text": "Mixed Tyres", "type": "Wet"})
+        tyres["currentSetting"] = 3
+        self.assertEqual((lmu.parse_pit_tyres(menu)["tyres"], lmu.parse_pit_tyres(menu)["mixed"]), (None, True))
+        # Mixed in the TIRES item: the per-wheel items say what each wheel gets.
+        wheel = lambda name, i: {"name": name, "currentSetting": i, "settings": [
+            {"text": "No Change"}, {"text": "New Medium ", "type": "Medium"}, {"text": "New Wet ", "type": "Wet"}]}
+        menu2 = {"pitMenu": [dict(tyres)] + [wheel(n, 2) for n in ("FL TIRE:", "FR TIRE:", "RL TIRE:", "RR TIRE:")]}
+        self.assertEqual(lmu.parse_pit_tyres(menu2), {"tyres": "Wet", "options": ["Medium", "Wet", ], "mixed": False})
+        menu3 = {"pitMenu": [wheel("FL TIRE:", 1), wheel("FR TIRE:", 1), wheel("RL TIRE:", 2), wheel("RR TIRE:", 2)]}
+        self.assertEqual(lmu.parse_pit_tyres(menu3)["mixed"], True)
+        self.assertIsNone(lmu.parse_pit_tyres({"pitMenu": [{"name": "FUEL:", "currentSetting": 0, "settings": []}]}))
+        self.assertIsNone(lmu.parse_pit_tyres("nonsense"))
+        self.assertIsNone(lmu.parse_pit_tyres({"pitMenu": [{"name": "TIRES:", "currentSetting": 9, "settings": []}]}))
+
+    def test_tyre_management_compounds(self):
+        page = json.loads((DATA / "lmu_tire_management.json").read_text(encoding="utf-8"))
+        # The rear right has no new wet on offer: new wets are not offered for all four wheels.
+        self.assertEqual(lmu.parse_tyre_compounds(page), {"available": ["Medium", "Wet"], "new_offered": ["Medium"]})
+        page["tireInvGarageOptions"]["tireOptions"][3][1]["isUsed"] = False
+        self.assertEqual(lmu.parse_tyre_compounds(page)["new_offered"], ["Medium", "Wet"])
+        del page["tireInvGarageOptions"]
+        self.assertEqual(lmu.parse_tyre_compounds(page), {"available": ["Medium", "Wet"], "new_offered": None})
+        self.assertIsNone(lmu.parse_tyre_compounds({"tireInventory": {"newTires": 4}}))
+        self.assertIsNone(lmu.parse_tyre_compounds({"optimalCompoundConditions": {"compounds": [{"type": " "}]}}))
+        self.assertIsNone(lmu.parse_tyre_compounds([]))
+        self.assertEqual(lmu.parse_new_tyres(page), 14)                    # the count stays as it was read
+
+    def test_web_api_adds_the_compounds_and_the_pit_menu_tyres(self):
+        menu = json.loads((DATA / "lmu_pit_menu_gt3.json").read_text(encoding="utf-8-sig"))
+        next(i for i in lmu._menu_items(menu) if i["name"] == "TIRES:")["currentSetting"] = 2
+        tire = json.loads((DATA / "lmu_tire_management.json").read_text(encoding="utf-8"))
+        api = FakeWebApi({**WEB_API_PAGES, "/rest/garage/PitMenu/receivePitMenu": menu,
+                          "/rest/garage/UIScreen/TireManagement": tire})
+        self.addCleanup(api.close)
+        src = lmu.LmuSource(cache_dir=None, map_name=self.game.name, web_api_port=api.port)
+        self.addCleanup(src.close)
+        self.game.publish(500.0)
+        first = src.poll()
+        self.assertNotIn("pit_menu_tyres", first.extra)                    # not read yet: not known
+        self.assertEqual(first.extra["game"], "lmu")
+        self.wait_for_api(src, ("pit_tyres", "compounds", "new_tyres"))
+        s = src.poll()
+        self.assertEqual(s.extra["compounds_available"], ["Medium", "Wet"])
+        self.assertEqual(s.extra["compounds_new_offered"], ["Medium"])
+        self.assertEqual((s.extra["pit_menu_tyres"], s.extra["pit_menu_tyres_mixed"]), ("Wet", False))
+        self.assertEqual(s.extra["pit_menu_tyre_options"], ["Medium", "Wet"])
+        self.assertNotIn("new_tyres_by_compound", s.extra)                 # the game does not count per compound
+        state = Engineer(log_dir=None).update(s)
+        c = state["compounds"]
+        self.assertEqual((c["available"], c["pit_menu"], c["pit_menu_cat"]), (["Medium", "Wet"], "Wet", "wet"))
+        self.assertEqual(c["player"], {"name": "Medium", "cat": "dry"})
+        self.assertEqual(api.methods, {"GET"})                              # it only ever reads
+
 
 WEB_API_PAGES = {     # cut-down copies of what the game answered on 11 December 2026
     "/rest/garage/UIScreen/TireManagement": {"tireInventory": {"maxAvailableTires": 14, "newTires": 14}},

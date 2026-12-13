@@ -56,6 +56,7 @@ VARS = [
 ]
 ARRAY_DEFAULTS = {"CarIdxLapCompleted": -1, "CarIdxLapDistPct": -1.0, "CarIdxTrackSurface": -1,
                   "CarIdxLastLapTime": -1.0, "CarIdxBestLapTime": -1.0}
+VAR_UNITS = {"Precipitation": b"%"}             # the unit in a variable's header (iRacing labels it '%')
 
 
 def _align(n, k=16):
@@ -86,7 +87,7 @@ class FakeIracing:
         self.values = {name: [ARRAY_DEFAULTS.get(name, 0)] * count for name, _t, _o, count in self.vars if count > 1}
         for i, (vname, vtype, voff, count) in enumerate(self.vars):
             struct.pack_into("<iii?3x32s64s32s", self.map, self.var_off + 144 * i, vtype, voff, count, False,
-                             vname.encode(), b"made up", b"")
+                             vname.encode(), b"made up", VAR_UNITS.get(vname, b""))
         for i, boff in enumerate(self.buf_offs):
             struct.pack_into("<iiii", self.map, 48 + 16 * i, 0, boff, 0, 0)
         self.write_header()
@@ -1054,6 +1055,118 @@ class IracingSourceTests(unittest.TestCase):
         self.poll(500.0)
         self.assertFalse(self.src.track_extra()["complete"])     # not Le Mans Ultimate's map
         self.assertEqual(json.loads(lmu_file.read_text(encoding="utf-8")), lmu_map)
+
+    def test_no_weather_variables_no_weather(self):
+        s = self.poll(500.0)
+        self.assertIsNone(s.weather)
+        self.assertEqual(s.extra["game"], "iracing")
+        self.assertEqual(s.extra["compounds_available"], ["Hard", "Wet"])
+        self.assertNotIn("pit_menu_tyres", s.extra)                  # not published: not known
+        self.assertEqual([(c.compound, c.compound_from) for c in s.cars], [(None, None)] * len(s.cars))
+
+
+# The weather and tyre variables, added to the cut-down copy (irsdk_VarType: 1 bool, 2 int, 4 float).
+WEATHER_VARS = [("TrackWetness", 2, 1), ("Precipitation", 4, 1), ("WeatherDeclaredWet", 1, 1), ("Skies", 2, 1),
+                ("TrackTempCrew", 4, 1), ("TrackTemp", 4, 1), ("AirTemp", 4, 1), ("WindVel", 4, 1),
+                ("CarIdxTireCompound", 2, 64), ("PitSvTireCompound", 2, 1), ("PitSvFlags", 3, 1)]
+
+
+@unittest.skipUnless(WINDOWS, "iRacing and its shared memory are Windows only")
+class IracingWeatherTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.game = FakeIracing(f"RaceEngineerTest_iRacingWx_{os.getpid()}_{id(self)}", variables=VARS + WEATHER_VARS)
+        self.addCleanup(self.game.close)
+        # The player (Porsche GT3), a car of the same model, one of another model in the class, and one
+        # of another class.
+        self.drivers = [driver(0, "Pace Car", 0, cls="", screen="Safety Car", class_id=11, pace=1),
+                        driver(7, "Test Driver", 42), driver(5, "Same Model", 5),
+                        driver(3, "A Rival", 8, cls="GTP", screen="Porsche 963", class_id=4029),
+                        driver(4, "Class Rival", 9, screen="Ferrari 296 GT3")]
+        self.game.set_info(to_yaml(session_doc(self.drivers)))
+        self.game.values.update(
+            SessionTime=500.0, SessionNum=2, SessionState=4, SessionFlags=0x4, SessionUniqueID=1,
+            SessionTimeRemain=3100.0, SessionLapsTotal=32767, SessionLapsRemainEx=32767, PlayerCarIdx=7,
+            IsOnTrack=True, FuelLevel=60.0, Speed=70.0, PlayerTrackSurface=3, PlayerTireCompound=1,
+            TireSetsAvailable=255, LFTiresAvailable=255, RFTiresAvailable=255, LRTiresAvailable=255,
+            RRTiresAvailable=255, WeekendName="Test weekend",
+            TrackWetness=5, Precipitation=0.4, WeatherDeclaredWet=True, Skies=3, TrackTempCrew=21.5,
+            TrackTemp=99.0, AirTemp=16.0, WindVel=4.0, PitSvTireCompound=0, PitSvFlags=0x1F)
+        for idx, laps, frac in ((7, 3, 0.1), (5, 3, 0.2), (3, 3, 0.15), (4, 3, 0.25)):
+            self.game.set_car(idx, laps=laps, pct=frac, surface=3, pit=False)
+        self.game.values["CarIdxTireCompound"][7] = 1
+        self.game.values["CarIdxTireCompound"][5] = 1
+        self.game.values["CarIdxTireCompound"][3] = 0
+        self.game.values["CarIdxTireCompound"][4] = 0
+        self.game.values["LapDistPct"] = 0.1
+        self.src = ir.IracingSource(cache_dir=self.tmp.name, map_name=self.game.name)
+
+    def poll(self, t, **values):
+        self.game.publish(SessionTime=t, **values)
+        return self.src.poll()
+
+    def test_weather_variables(self):
+        s = self.poll(500.0)
+        w = s.weather
+        self.assertEqual((w.wetness, w.words, w.declared_wet), (0.55, "Moderately wet", True))   # irsdk 5
+        self.assertAlmostEqual(w.rain, 0.4, places=6)
+        self.assertEqual((w.track_temp_c, w.air_temp_c, w.wind_ms, w.clouds, w.source), (21.5, 16.0, 4.0, 1.0, "iracing"))
+        self.assertIsNone(w.wetness_min)                                  # iRacing gives no spread
+        state = Engineer(log_dir=None).update(s)
+        self.assertEqual((state["weather"]["wet_words"], state["weather"]["words_from"]), ("Moderately wet", "game"))
+        self.assertEqual(state["weather"]["wind_mph"], 8.9)
+        self.assertTrue(state["weather"]["raining"])                      # already raining when the app joined
+        s = self.poll(501.0, Precipitation=55.0, TrackWetness=0, TrackTempCrew=float("nan"))   # a percentage; unknown
+        self.assertEqual((s.weather.wetness, s.weather.words), (None, None))
+        self.assertAlmostEqual(s.weather.rain, 0.55, places=6)
+        self.assertEqual(s.weather.track_temp_c, 99.0)                    # the crew figure missing: TrackTemp
+
+    def test_every_cars_compound_through_the_players_tyre_list(self):
+        s = self.poll(500.0)
+        cars = {c.id: c for c in s.cars}
+        self.assertEqual((cars[7].compound, cars[7].compound_from), ("Wet", "game"))
+        self.assertEqual((cars[5].compound, cars[5].compound_from), ("Wet", "game"))     # the same model
+        self.assertEqual((cars[4].compound, cars[4].compound_from), ("Hard", "mapped"))  # another model: a guess
+        # Another class: its tyre list is not the player's (a Hypercar's 0 may be a Medium), so no
+        # compound: worked out at its stops instead.
+        self.assertEqual((cars[3].compound, cars[3].compound_from), (None, None))
+        self.assertEqual(s.tyre_compound, "Wet")
+        self.assertEqual((s.extra["compounds_available"], s.extra["pit_menu_tyres"]), (["Hard", "Wet"], "Hard"))
+        self.game.values["CarIdxTireCompound"][4] = -1
+        s = self.poll(501.0, PitSvTireCompound=1)
+        self.assertIsNone(next(c for c in s.cars if c.id == 4).compound)
+        self.assertEqual(s.extra["pit_menu_tyres"], "Wet")
+        state = Engineer(log_dir=None).update(s)
+        rows = {r["id"]: r for r in state["cars"]}
+        self.assertEqual((rows[7]["compound"], rows[5]["compound"]), ("wet", "wet"))
+        self.assertEqual(state["compounds"]["pit_menu_cat"], "wet")
+        # No tyre change ticked in the pit menu (PitSvFlags: fuel only): no new tyres, as LMU's "No
+        # Change", so the app knows the menu is not set to wets.
+        s = self.poll(502.0, PitSvFlags=0x10)
+        self.assertIn("pit_menu_tyres", s.extra)
+        self.assertIsNone(s.extra["pit_menu_tyres"])
+
+    def test_the_raw_value_printout_shows_the_weather(self):
+        import contextlib
+        import io
+        self.poll(500.0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ir._report(map_name=self.game.name, polls=1)
+        text = out.getvalue()
+        self.assertIn("weather and compound vars missing: []", text)
+        self.assertIn("TrackWetness 5", text)
+        self.assertIn("CarIdxTireCompound", text)
+        # Precipitation's unit from its header, and the scale it is read on, settle 0..1 or 0..100 live.
+        self.assertIn("(unit '%', read as 0..1)", text)
+        self.assertIn("PitSvFlags 31", text)
+
+    def test_precipitation_is_0_to_1_until_a_percentage_is_seen(self):
+        self.assertAlmostEqual(self.poll(500.0, Precipitation=0.5).weather.rain, 0.5, places=6)   # 50 %
+        self.assertAlmostEqual(self.poll(501.0, Precipitation=40.0).weather.rain, 0.4, places=6)  # a percentage ...
+        # ... so the session runs 0..100: half a percent is light rain, not 50 %.
+        self.assertAlmostEqual(self.poll(502.0, Precipitation=0.5).weather.rain, 0.005, places=6)
 
 
 # -- a whole simulated race, read back through the stand-in ---------------------------

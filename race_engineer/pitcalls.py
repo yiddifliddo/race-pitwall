@@ -10,6 +10,7 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
+from .weather import CAT_WORDS
 
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
@@ -44,7 +45,12 @@ def next_stop(state: dict) -> dict:
             out.update(phase="box", warning=f"Not enough {player.get('limiting') or 'fuel'} to complete another lap.")
         return out
     wanted = (state.get("call") or {}).get("recommended")
-    plan = next((p for p in plans if p["id"] == wanted), plans[0])
+    # The lap-time crossover says box for the other tyres now (and nothing is locked): the plan that
+    # does so, as the big call and the voice say (see crossover.py, strategist.pick).
+    boxed = None
+    if (state.get("crossover") or {}).get("call") == "box":
+        boxed = next((p for p in plans if p.get("crossover_box")), None)
+    plan = boxed or next((p for p in plans if p["id"] == wanted), plans[0])
     out.update(source="recommended", plan_id=plan["id"], plan_name=plan["name"],
                stop_count=plan["stop_count"], tyre_risk=plan["tyre_risk"])
     if plan.get("save_pct") and player.get("fuel_per_lap"):
@@ -74,9 +80,26 @@ def take_words(take: dict | None) -> str:
     else:
         litres = _whole(take.get("add_l") or 0.0)
         bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
-    if take.get("new_tyres") is not None:
+    if take.get("compound_change") and take.get("compound"):
+        bits.append(f"New {CAT_WORDS.get(take['compound'], 'tyres')}.")      # "New wets.", "New slicks."
+    elif take.get("new_tyres") is not None:
         bits.append("New tyres." if take["new_tyres"] else "Keep these tyres.")
     return " ".join(bits)
+
+
+def cross_evidence_words(xo: dict) -> str:
+    """The crossover's evidence as said after "Box for wets.": "Wets 4 seconds a lap quicker." from
+    rivals' lap times, rounded to whole seconds; thin evidence says where it comes from."""
+    to = xo.get("to")
+    word = CAT_WORDS.get(to or "", "tyres").capitalize()
+    if xo.get("evidence") == "assumed":
+        return "Your lap times only."
+    if xo.get("evidence") == "history":
+        return "Earlier sessions only."
+    gain = xo.get("gain_s_per_lap")
+    secs = _whole(gain) if gain is not None else 0
+    words = f"{word} {secs} second{'s' if secs != 1 else ''} a lap quicker." if secs >= 1 else f"{word} quicker."
+    return words + (" Tyres not confirmed." if xo.get("thin") else "")
 
 
 def rejoin_words(take: dict | None, multi_class: bool) -> str:
@@ -155,11 +178,31 @@ class PitCalls:
     the gaps to the cars one place ahead and behind in the class (see gap_words), not on a
     lap with a stop due or just made. `sector_calls`: a new best sector time for the player
     this session, as soon as the sector is done (state["fastest_sector"], from sectors.py).
+
+    The weather (state["weather"], weather.py): "Rain starting.", "Rain stopping." and "Track
+    drying.", once each time it happens (the episode counts), not urgent, said at once (the weather
+    tracker already holds each one before it says so) but after any pit call. The lap-time
+    crossover (state["crossover"], crossover.py) makes pit calls, urgent: "Box for wets. Wets 4
+    seconds a lap quicker." while it says box (said with "Box this lap", as one call, when the stop
+    is this lap: never "Box this lap" and "Box for wets" one after the other), "Wets at the next
+    stop." while the change is for a stop more than a lap away, and, after either, "Set wets in the
+    pit menu." when the game's pit menu is not set to them. Each once per crossover episode, and
+    again after a stop that did not change the tyres. When the box call for this lap has been said
+    and the tyres change after it ("Keep these tyres." and then the plan fits slicks, or the
+    crossover now says box), only "Box for slicks." is added, once; the reminder at REMIND_FRAC
+    names the tyres ("Box, box. New slicks.") and never comes in the same moment as the box call
+    (nor at all when the box call itself came that late in the lap: it was the reminder).
+    A driver who stays out hears the full crossover call once, then only "Box, box. Box for wets."
+    once a lap. With a locked plan that stops later, the lap times are news, not a second
+    instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown).
     """
     REMIND_FRAC = 0.75           # how far round the in-lap the reminder comes
     GAP_WINDOW_S = 12.0          # the gap call is made this soon after the line, or not that lap
     SECTOR_FRESH_S = 10.0        # a new best sector older than this is no longer news
-    INFO = ("gap", "sector")     # keys of the calls that are not about the stop
+    # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
+    # over the pit-exit reset.
+    INFO = ("gap", "sector", "rain", "rain_stop", "drying")
+    AT_ONCE = ("sector", "rain", "rain_stop", "drying")   # no settling: they do not flicker (or are held already)
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True):
         self.settle_s = settle_s
@@ -171,6 +214,7 @@ class PitCalls:
         self._line_lap: int | None = None    # the lap in progress as last seen
         self._line_at: float | None = None   # session time it was seen to begin (None: not seen)
         self._pit_lap: int | None = None     # the last lap on which the car was in the pit lane
+        self._box_kind: tuple | None = None  # (lap, kind of tyre or None, lap fraction) of the last box call
 
     def update(self, state: dict) -> list[Call]:
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
@@ -195,7 +239,20 @@ class PitCalls:
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
         frac = me["frac"] if me else 0.0
         wanted: dict = {}                    # key -> words, for everything that is true right now
+        together: dict = {}                  # key -> another key said with it (one call, not two)
         until, take = stop.get("laps_until"), stop.get("take")
+        xo = state.get("crossover") or {}
+        to, ep = xo.get("to"), xo.get("episode")
+        word = CAT_WORDS.get(to or "", "tyres")
+        cross_on = xo.get("call") == "box" and bool(to)
+        cross_key = ("cross", to, ep)
+        # The kind of tyre this stop changes to, when the plan fits another kind here.
+        take_kind = take.get("compound") if take and take.get("compound_change") else None
+        if self._box_kind is not None and self._box_kind[0] != lap:
+            self._box_kind = None
+        said_kind, said_frac = (self._box_kind[1], self._box_kind[2]) if self._box_kind else (None, None)
+        kinds: dict = {}                     # key -> the kind of tyre that call says (for the box call)
+        box_lap = until is not None and until <= 0 and stop.get("phase") in ("run", "box")
         if stop.get("phase") == "box" and until is None:
             wanted[("now", lap)] = "Box now. " + (stop.get("warning") or "")
         elif until is not None and stop.get("phase") in ("run", "box"):
@@ -204,18 +261,63 @@ class PitCalls:
             elif until == 1:
                 wanted[("next",)] = "Box next lap."
             elif until <= 0:
-                # With where the car comes out: said once, here, and not again with "Box, box".
-                multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
-                # A driver swap at this stop (team races): said straight after "Box this lap."
-                swap = "Driver change." if (take or {}).get("swap_to") else ""
-                wanted[("box", lap)] = " ".join(w for w in ("Box this lap.", swap, take_words(take),
-                                                            rejoin_words(take, multi)) if w)
-                if frac >= self.REMIND_FRAC:
-                    wanted[("remind", lap)] = "Box, box. Box this lap."
+                box_key = ("box", lap)
+                new_kind = to if cross_on else take_kind
+                box_said = box_key in self._said
+                if cross_on and ("cross_box", to, ep) in self._said and not box_said:
+                    # The full crossover call was said on an earlier lap and the driver stayed out:
+                    # from here only the short reminder below, once a lap.
+                    pass
+                elif not box_said:
+                    # With where the car comes out: said once, here, and not again with "Box, box".
+                    multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
+                    # A driver swap at this stop (team races): said straight after "Box this lap."
+                    swap = "Driver change." if (take or {}).get("swap_to") else ""
+                    # The crossover says box for the other tyres: one call, "Box for wets." with why.
+                    head = f"Box for {word}." if cross_on else "Box this lap."
+                    why = cross_evidence_words(xo) if cross_on else ""
+                    wanted[box_key] = " ".join(w for w in (head, why, swap, take_words(take),
+                                                           rejoin_words(take, multi)) if w)
+                    kinds[box_key] = new_kind
+                    if cross_on:
+                        together[box_key] = cross_key
+                elif new_kind and new_kind != said_kind:
+                    # The box call for this lap is said, and the tyres have changed since ("Keep these
+                    # tyres." then the plan fits slicks, or the crossover now says box): said short, once.
+                    up = ("box_for", lap, new_kind)
+                    wanted[up] = f"Box for {CAT_WORDS.get(new_kind, 'new tyres')}."
+                    kinds[up] = new_kind
+                    if cross_on:
+                        together[up] = cross_key
+                elif cross_on:
+                    self._said.add(cross_key)    # the box call already said these tyres: not again
+                # The reminder, with the kind of tyre: never in the same moment as the box call itself,
+                # nor after a box call that came this late in the lap (that call was the reminder).
+                if frac >= self.REMIND_FRAC and ((box_said and (said_frac or 0.0) < self.REMIND_FRAC)
+                                                 or (not box_said and ("cross_box", to, ep) in self._said)):
+                    kind = said_kind if box_said else to
+                    wanted[("remind", lap)] = "Box, box. " + (
+                        f"Box for {word}." if cross_on else
+                        f"New {CAT_WORDS.get(kind, 'tyres')}." if kind else "Box this lap.")
             # The pit menu's fuel ratio is too low for the coming stint: said once a stint, from
             # three laps out, while there is still time to change it.
             if until <= 3 and player.get("ratio_status") == "low" and player.get("ratio_recommended") is not None:
                 wanted[("ratio",)] = f"Fuel ratio too low. Set {ratio_words(player['ratio_recommended'])}."
+        # The crossover, on its own when the stop is not this lap (then it is said with the box call).
+        if cross_on and not box_lap and cross_key not in self._said:
+            wanted[cross_key] = f"Box for {word}. {cross_evidence_words(xo)}"
+        elif (xo.get("status") == "next_stop" and to and (until is None or until > 1)
+              and cross_key not in self._said):
+            wanted[("cross_next", to, ep)] = f"{word.capitalize()} at the next stop."
+        elif xo.get("status") == "box" and to and not cross_on:
+            # A locked plan stops later: its countdown is the instruction, the lap times are news.
+            n = xo.get("locked_stop_lap")
+            wanted[("cross_locked", to, ep)] = f"{word.capitalize()} quicker. " + (
+                f"Locked plan stops lap {n}." if n is not None else "Locked plan has no stop.")
+        if (to and xo.get("status") in ("box", "next_stop") and xo.get("menu_warning")
+                and (cross_key in self._said or ("cross_next", to, ep) in self._said
+                     or ("cross_locked", to, ep) in self._said or said_kind == to)):
+            wanted[("menu_tyres", to, ep)] = f"Set {word} in the pit menu."
         tyres = state.get("tyres") or {}
         left = tyres.get("laps_left")
         failed = tyres.get("failed") or []
@@ -234,6 +336,15 @@ class PitCalls:
         if sector and 0 <= now - sector["at_s"] <= self.SECTOR_FRESH_S:
             # Said at once (no settling: a sector time does not flicker), but after any pit call.
             wanted[("sector", sector["lap"], sector["sector"])] = sector_words(sector["sector"], sector["time_s"])
+        # The weather, once each time it happens (weather.py holds each before it says so).
+        wx = state.get("weather") or {}
+        eps = wx.get("episodes") or {}
+        if wx.get("raining") and eps.get("rain"):
+            wanted[("rain", eps["rain"])] = "Rain starting."
+        if not wx.get("raining") and eps.get("rain_stop"):
+            wanted[("rain_stop", eps["rain_stop"])] = "Rain stopping."
+        if wx.get("drying") and eps.get("drying"):
+            wanted[("drying", eps["drying"])] = "Track drying."
         if self.gap_calls and self._gap_lap(state, stop, failed, lap, now):
             words = gap_words(state.get("rivals"))
             if words:                        # must stay worth saying while it settles
@@ -247,8 +358,14 @@ class PitCalls:
             info = key[0] in self.INFO
             if info and waiting:
                 continue                     # a pit call is settling: it goes first
-            if key[0] == "sector" or now - self._pending[key] >= self.settle_s:
+            if key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s:
                 self._said.add(key)
+                if key in together:          # said as one call: the other is not said again
+                    self._said.add(together[key])
+                if key in kinds:             # what the box call for this lap said about the tyres
+                    self._box_kind = (lap, kinds[key], frac)
+                    if key[0] == "box" and cross_on:
+                        self._said.add(("cross_box", to, ep))   # the full crossover call: once an episode
                 out.append(Call(words.strip(), urgent=not info))
             elif not info:
                 waiting = True
