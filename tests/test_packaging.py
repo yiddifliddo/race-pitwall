@@ -57,10 +57,30 @@ class VoicePackagingTests(unittest.TestCase):
                      "COMMERCIAL_USE.md"):
             self.assertIn(text, notices)
         for name, first in (("espeak-ng-GPL-3.0.txt", "GNU GENERAL PUBLIC LICENSE"),
-                            ("sherpa-onnx-Apache-2.0.txt", "Apache License"), ("onnxruntime-MIT.txt", "MIT License")):
+                            ("sherpa-onnx-Apache-2.0.txt", "Apache License"), ("onnxruntime-MIT.txt", "MIT License"),
+                            ("onnxruntime-ThirdPartyNotices.txt", "THIRD PARTY SOFTWARE NOTICES AND INFORMATION"),
+                            ("espeak-ng-Unicode-data.txt", "UNICODE DATA IN ESPEAK-NG"),
+                            ("MIT-and-BSD-components.txt", "MIT AND BSD NOTICES")):
             text = (PACKAGING / "licences" / name).read_text(encoding="utf-8")
             self.assertIn(first, text[:200], name)
             self.assertIn(name, notices)
+        # The whole licences folder is copied, so every file in it goes into the zip.
+        self.assertIn('Copy-Item (Join-Path $PSScriptRoot "licences") (Join-Path $app "licences") -Recurse', self.build)
+
+    def test_onnx_runtimes_own_notices_match_the_dll(self):
+        # The notices are ONNX Runtime's own file for the version sherpa-onnx 1.13.8 ships (1.28.2).
+        notices = (PACKAGING / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        ort = (PACKAGING / "licences" / "onnxruntime-ThirdPartyNotices.txt").read_text(encoding="utf-8")
+        self.assertIn("ONNX Runtime 1.28.2", notices)
+        self.assertIn("https://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt", notices)
+        self.assertNotIn("onnxruntime/blob/main/", notices)
+        for part in ("protocolbuffers/protobuf", "google/re2", "abseil-cpp", "google/flatbuffers", "Eigen",
+                     "pytorch/cpuinfo", "dcleblanc/SafeInt", "Microsoft GSL", "Mozilla Public License"):
+            self.assertIn(part, ort)
+        dll = ROOT / ".venv-voice" / "Lib" / "site-packages" / "sherpa_onnx" / "lib" / "onnxruntime.dll"
+        if dll.exists():
+            # The version is in the DLL's version resource, stored as UTF-16 text.
+            self.assertIn("1.28.2".encode("utf-16-le"), dll.read_bytes(), "onnxruntime.dll is not 1.28.2")
 
     def test_the_voice_exe_packs_the_venvs_own_sherpa_onnx(self):
         # The build PC's PyInstaller is borrowed by adding its folder AFTER .venv-voice's packages:
@@ -79,43 +99,86 @@ class VoicePackagingTests(unittest.TestCase):
     def test_every_part_inside_the_programs_is_credited(self):
         notices = (PACKAGING / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
         notes = (PACKAGING / "licences" / "MIT-and-BSD-components.txt").read_text(encoding="utf-8")
-        # Built into sherpa-onnx's engine (_sherpa_onnx.pyd).
-        for name in ("OpenFst", "kaldifst", "kaldi-decoder", "simple-sentencepiece"):
+        # Built into sherpa-onnx's engine (_sherpa_onnx.pyd), as sherpa-onnx 1.13.8's cmake\ files fetch them.
+        for name in ("OpenFst 1.8.5", "kaldifst 1.8.0", "kaldi-decoder 0.3.0", "kaldi-native-fbank",
+                     "simple-sentencepiece", "Eigen 5.0.1", "uni-algo"):
             self.assertIn(name, notices)
-        for name in ("piper-phonemize", "cppjieba", "nlohmann/json", "pybind11"):
+        for name in ("piper-phonemize", "nlohmann/json 3.12.0", "pybind11 3.0.0", "KISS FFT", "hclust-cpp"):
             self.assertIn(name, notices)
             self.assertIn(name, notes)
+        # sherpa-onnx 1.13.8 has no cppjieba.
+        self.assertNotIn("cppjieba", notices)
+        self.assertNotIn("cppjieba", notes)
         # Inside onnxruntime.dll (ONNX Runtime's own third-party list).
-        for name in ("Abseil", "Protocol Buffers", "RE2", "FlatBuffers", "Eigen", "MPL-2.0", "cpuinfo",
-                     "SafeInt", "GSL", "ThirdPartyNotices.txt"):
+        for name in ("Abseil", "ONNX 1.22.0", "Protocol Buffers", "RE2", "FlatBuffers", "Eigen", "MPL-2.0",
+                     "cpuinfo", "SafeInt", "GSL", "onnxruntime-ThirdPartyNotices.txt"):
             self.assertIn(name, notices)
         for name in ("Protocol Buffers", "RE2", "cpuinfo", "SafeInt", "GSL", "mpdecimal"):
             self.assertIn(name, notes)
-        for text in ("Permission is hereby granted", "BSD 3-CLAUSE", "BSD 2-CLAUSE",
-                     "Neither the name of the copyright holder"):
+        # Each MIT or BSD part's copyright line, word for word as upstream writes it, in both files.
+        for line in ("Copyright (c) 2023 Michael Hansen", "Copyright (c) 2013-2025 Niels Lohmann",
+                     "Copyright (c) 2003-2010 Mark Borgerding . All rights reserved.",
+                     "Copyright 2008 Google Inc.  All rights reserved.",
+                     "Copyright (c) 2018 Microsoft", "Copyright (c) 2015 Microsoft Corporation. All",
+                     "Copyright (C) 2010-2012", "Copyright (c) 2008-2024 Stefan Krah. All",
+                     "Copyright 2005-2026 Google LLC.", "Copyright (c) 2016 Wenzel Jakob",
+                     "© 2011 Daniel Müllner", "© 2018 Christoph Dalitz"):
+            self.assertIn(line, notices)
+        for line in ("Copyright (c) 2023 Michael Hansen", "Copyright (c) 2013-2025 Niels Lohmann",
+                     "Copyright (c) 2016 Wenzel Jakob <wenzel.jakob@epfl.ch>, All rights reserved.",
+                     "Copyright (c) 2003-2010 Mark Borgerding . All rights reserved.",
+                     "© 2011 Daniel Müllner", "© 2018 Christoph Dalitz",
+                     "Copyright 2008 Google Inc.  All rights reserved.",
+                     "Copyright (c) 2009 The RE2 Authors. All rights reserved.",
+                     "Copyright (c) 2019 Google LLC", "Copyright (C) 2010-2012 Marat Dukhan",
+                     "Copyright (c) 2018 Microsoft", "Copyright (c) 2015 Microsoft Corporation. All rights reserved.",
+                     "Copyright (c) 2008-2024 Stefan Krah. All rights reserved."):
+            self.assertIn(line, notes)
+        # Each licence in its own words: Google's BSD texts name Google, mpdecimal's says "THE AUTHOR".
+        for text in ("Permission is hereby granted", "Neither the name of Google Inc. nor the names of its",
+                     "THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS"):
             self.assertIn(text, notes)
         # Python, from the Python that built it, with bzip2, libffi and OpenSSL; and what else is in Python.
-        for name in ("python-LICENSE.txt", "bzip2", "libffi", "OpenSSL", "mpdecimal", "XZ Utils", "PyInstaller"):
+        for name in ("python-LICENSE.txt", "bzip2", "libffi", "OpenSSL", "mpdecimal 4.0.0", "XZ Utils 5.2.5",
+                     "zlib 1.3.1", "PyInstaller"):
             self.assertIn(name, notices)
+        self.assertNotIn("0BSD", notices)          # XZ Utils 5.2.5's liblzma is public domain
         self.assertIn('"LICENSE.txt") (Join-Path $app "licences\\python-LICENSE.txt")', self.build)
         self.assertIn("MIT-and-BSD-components.txt", notices)
 
     def test_the_gpl_source_is_findable(self):
         notices = (PACKAGING / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
-        gpl = notices[notices.index("RaceEngineerVoice.exe AND THE GPL"):notices.index("ONNX Runtime (inside")]
-        for text in ("https://github.com/yiddifliddo/race-pitwall", "voice_helper.py", "voice.py",
-                     "packaging\\build.ps1", "tools\\voice_convert.py", "tools\\setup_voice.py",
-                     "three years", "https://github.com/yiddifliddo/race-pitwall/issues",
-                     "https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8"):
+        gpl = notices[notices.index("RaceEngineerVoice.exe AND THE GPL"):notices.index("ONNX Runtime 1.28.2 (inside")]
+        # Directions to the source, GPL-3 section 6(d) style: the project at the release's tag, and each part
+        # at its exact version. No written offer.
+        for text in ("https://github.com/yiddifliddo/race-pitwall/tree/v<version>", "the tag matching version.txt",
+                     "https://github.com/yiddifliddo/race-pitwall/releases", "voice_helper.py", "voice.py",
+                     "packaging\\build.ps1", "packaging\\pyi_run.py", "tools\\voice_convert.py",
+                     "tools\\setup_voice.py",
+                     "https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8",
+                     "https://github.com/csukuangfj/espeak-ng/tree/ed530aa113046142eb5115cf2fc9157854d0ffe1",
+                     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2",
+                     "https://github.com/microsoft/onnxruntime/tree/v1.28.2"):
             self.assertIn(text, gpl)
+        for text in ("Written offer", "written offer", "three years"):
+            self.assertNotIn(text, notices)
+        # The espeak-ng commit is the one sherpa-onnx 1.13.8 builds, and the data is the archive the set-up checks.
+        self.assertIn("espeak-ng/archive/ed530aa113046142eb5115cf2fc9157854d0ffe1.zip", notices)
+        setup = (ROOT / "tools" / "setup_voice.py").read_text(encoding="utf-8")
+        sha = re.search(r'"espeak-ng-data\.tar\.bz2": \(ESPEAK, "([0-9a-f]{64})"\)', setup).group(1)
+        self.assertIn(sha, gpl)
         # The repository in the notices is the one the tester is already pointed at.
         self.assertIn("https://github.com/yiddifliddo/race-pitwall/", (PACKAGING / "READ ME.txt").read_text(encoding="utf-8"))
 
     def test_the_notices_go_in_every_build(self):
         # Python and PyInstaller are inside RaceEngineer.exe too, so -NoVoice builds carry the notices.
         notices = (PACKAGING / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
-        self.assertIn("It contains none of the voice parts listed below", notices[:400])
-        self.assertNotIn("It contains nothing listed below", notices)
+        # The header says what RaceEngineer.exe does carry (Python, PyInstaller) as well as what it does not.
+        header = notices[:notices.index("The engineer's voice is a separate program")]
+        self.assertIn("PYTHON AND PYINSTALLER", header)
+        self.assertIn("It carries none of the voice parts", header)
+        self.assertNotIn("nothing listed below", notices)
+        self.assertNotIn("none of the voice parts listed below", notices)
         copy = self.build.index('Copy-Item (Join-Path $PSScriptRoot "THIRD-PARTY-NOTICES.txt") $app')
         block = self.build[:copy]
         self.assertEqual(block.count("{"), block.count("}"), "the notices are copied inside an if block")
@@ -148,10 +211,11 @@ class VoicePackagingTests(unittest.TestCase):
 
     def test_no_personal_paths_in_what_ships(self):
         for path in [PACKAGING / "build.ps1", PACKAGING / "THIRD-PARTY-NOTICES.txt", PACKAGING / "READ ME.txt",
-                     PACKAGING / "pyi_run.py", PACKAGING / "licences" / "MIT-and-BSD-components.txt",
-                     ROOT / "tools" / "setup_voice.py", ROOT / "tools" / "voice_convert.py"]:
+                     PACKAGING / "pyi_run.py", ROOT / "tools" / "setup_voice.py", ROOT / "tools" / "voice_convert.py",
+                     *sorted((PACKAGING / "licences").iterdir())]:
             text = path.read_text(encoding="utf-8")
             self.assertNotRegex(text, r"[A-Za-z]:\\Users\\", path.name)
+            self.assertNotRegex(text, r"192\.168\.2\.", path.name)
 
 
 if __name__ == "__main__":

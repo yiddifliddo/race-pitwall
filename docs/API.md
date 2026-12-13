@@ -983,7 +983,7 @@ true` added, is the answer to [`POST /api/voice`](#post-apivoice).
 | `speed` | number | 0.6 to 1.3; 1 is the voice's own speed. The Windows voice follows it (Rate 1 at 0.85, its old rate). |
 | `engines` | list | The voices this PC has: `["piper", "windows"]`, or `["windows"]` when the Piper voice is not installed. |
 | `helper` | string | The Piper helper: `"missing"` (not installed), `"off"` (not started: it starts when the voice is on or Piper is picked), `"starting"`, `"ready"` or `"failed"`. |
-| `fallback` | string or null | With `engine` `"piper"`: why the last line was said by the Windows voice, for example "the voice helper is loading"; null once a line has gone to Piper. Always null with the Windows voice. |
+| `fallback` | string or null | With `engine` `"piper"`: why the last line was said by the Windows voice, for example "the voice helper is loading"; null again once the helper is ready and the Windows voice has nothing left to say, or once a line has gone to Piper. Always null with the Windows voice. |
 | `piper_problem` | string or null | When `helper` is `"missing"` or `"failed"`: why, for example "the Piper voice is not set up (run: python tools/setup_voice.py)". |
 
 A pit call is always urgent: it cuts off a gap or sector line being said, and

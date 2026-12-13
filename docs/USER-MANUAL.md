@@ -107,9 +107,10 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.3.0 or later: it has iRacing support (beta),
-the fuel ratio, where you come out, the undercut and driver swaps. The older
-0.2.0 zip follows Le Mans Ultimate only and has none of those. The
+**Which version has what.** Use 0.4.0, the latest: it adds the British Piper
+voice and the spoken gaps and fastest sectors. 0.3.0 brought iRacing support
+(beta), the fuel ratio, where you come out, the undercut and driver swaps. The
+older 0.2.0 zip follows Le Mans Ultimate only and has none of those. The
 [CHANGELOG](../CHANGELOG.md) lists what each version has.
 
 ### Le Mans Ultimate: one setting
@@ -179,7 +180,7 @@ when it restarts.
    each map again from your first clean lap. To keep the voice you picked on
    the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.3.0 (...)`. SmartScreen and the firewall may ask
+   example `Race engineer 0.4.0 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time.
 5. On the tablet or other PC, reload the screens. The addresses stay the same.
 
@@ -217,7 +218,7 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.3.0 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.4.0 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   From another PC:  http://192.168.1.50:8765
@@ -677,7 +678,8 @@ now: the voice helper is loading." This happens when:
   stopped saying the calls it was given;
 - it could not say one call.
 
-The app starts the Piper voice again by itself, at most once a minute. Only one
+The note goes as soon as Piper is ready again and the Windows voice has
+finished its calls. The app starts the Piper voice again by itself, at most once a minute. Only one
 voice talks at a time, and the calls keep their order: while the Windows voice
 still has calls to say, new calls wait behind them, and it waits while Piper
 finishes its own.
@@ -1080,8 +1082,8 @@ Look at the main screen's Voice panel: the note under the pickers says why.
 - **"Piper stopped"**, or "the voice helper stopped ...": it is started again
   by itself within a minute. If it keeps stopping, restart the app, and send us
   the note.
-- The note can stay up for a while after Piper is working again: it clears with
-  the next call Piper says.
+- The note goes as soon as Piper is ready and the Windows voice has finished
+  its calls.
 - Antivirus software can block `voice\RaceEngineerVoice.exe`, a second program
   the app starts. If it does, the calls stay in the Windows voice.
 
@@ -1131,7 +1133,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
 - **The Piper voice takes a moment to make each call**: about 0.1 to 0.3
   seconds for a short call, up to about 0.6 seconds for the longest "Box this
   lap." with everything in it (measured on a fast desktop PC). It has been
-  checked in tests and by writing calls to files, not yet heard in a real race.
+  checked in tests and by writing calls to files, and samples made by its own
+  voice program were listened to and approved. It has not yet been used in a
+  real race.
 - **If the Piper voice hangs** part-way through its calls, the calls it still
   had are said in the Windows voice about 5 seconds after the call it was
   saying should have ended. A call that was being said when it hung can be
@@ -1177,10 +1181,16 @@ download). The engineer's voice is made from the work of others:
 - **sherpa-onnx**, the speech engine (Apache 2.0), with **ONNX Runtime**
   (MIT) inside it.
 - **espeak-ng**, which turns the words into sounds for the voice (GNU GPL
-  version 3). Because of it, the voice program `voice\RaceEngineerVoice.exe` is
-  under the GPL as a whole. It is a separate program: the race engineer only
-  starts it and sends it the words to say.
+  version 3 or later). Because of it, the voice program
+  `voice\RaceEngineerVoice.exe` is under the GPL as a whole. It is a separate
+  program: the race engineer only starts it and sends it the words to say.
 
-The full credits, every licence text, and where to get the voice program's
-source are in `THIRD-PARTY-NOTICES.txt` and the `licences` folder, next to
-`RaceEngineer.exe`. From source, they are in the project's `packaging` folder.
+The full credits and every licence text are in `THIRD-PARTY-NOTICES.txt` and
+the `licences` folder, next to `RaceEngineer.exe` (ONNX Runtime's own list of
+its parts is `licences\onnxruntime-ThirdPartyNotices.txt`). From source, they
+are in the project's `packaging` folder.
+
+The voice program's source is all free to download. `THIRD-PARTY-NOTICES.txt`
+says where: the project's code at the tag matching your `version.txt` (for
+example `v0.4.0`) on the project's GitHub page, and sherpa-onnx and espeak-ng
+at the exact versions used.

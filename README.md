@@ -101,12 +101,12 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 12 December 2026 (version 0.3.0, plus any changes listed under
+As of 13 December 2026 (version 0.4.0, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 552 automated tests pass (12 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 555 automated tests pass (13 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
@@ -115,7 +115,7 @@ As of 12 December 2026 (version 0.3.0, plus any changes listed under
 | Figures the app works out (rates, race length, gaps, rivals) | Faults found in that race are fixed and covered by a replay test of it. **Not yet seen in a second real race.** |
 | Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
-| Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet heard in a race.** |
+| Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
 | Packaged build for testers | Builds (a 90 MB zip, 73 MB of it the voice; 8.5 MB with `-NoVoice`). Not yet run on a tester's PC. |
 | Claude link (written opinion on the plans) | Code written, **never run against the real API**. Not included in the packaged build. |
@@ -186,7 +186,8 @@ a second real race:
 You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key.
 
-Use 0.3.0 or later: the older 0.2.0 zip follows Le Mans Ultimate only, without
+Use 0.4.0, the latest: it adds the British Piper voice and the spoken gaps and
+fastest sectors. The older 0.2.0 zip follows Le Mans Ultimate only, without
 iRacing, the fuel ratio, where you come out, the undercut or driver swaps. The
 [user manual](docs/USER-MANUAL.md#install) has these steps in more detail. To
 move from an older version, see
@@ -212,7 +213,7 @@ move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.3.0 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.4.0 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -499,7 +500,7 @@ Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
 ## Options
 
-From `python run.py --help` (version 0.3.0). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.4.0). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -579,7 +580,8 @@ takes the same options.
   and against stand-ins for the games. See
   [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
 - The Piper voice has been checked by tests and by writing calls to WAV files,
-  not yet heard in a race. It takes about 0.1 to 0.6 s to make a call before
+  and samples made by its own voice program were listened to and approved. It
+  has not yet been used in a race. It takes about 0.1 to 0.6 s to make a call before
   saying it. If its helper hangs, the calls it still had are said in the
   Windows voice about 5 s after its current line should have ended.
 - If a game update changes the shared-memory layout, the reader must be updated.
@@ -668,11 +670,15 @@ both.
     Vitaly; Ginsburg, Boris; Zhang, Yang (2021). *Hi-Fi Multi-Speaker English
     TTS Dataset*. Interspeech 2021. <https://www.openslr.org/109/>.
 - **sherpa-onnx** 1.13.8, the speech engine: Apache 2.0. Inside it, **ONNX
-  Runtime** (MIT) and smaller parts listed in the notices.
+  Runtime** 1.28.2 (MIT, with its own ThirdPartyNotices.txt in the zip) and
+  smaller parts listed in the notices, each at the version built in, with its
+  copyright lines and licence text.
 - **espeak-ng**, which turns words into phonemes inside sherpa-onnx: GNU GPL
-  version 3. So the voice helper program, `voice\RaceEngineerVoice.exe`, is
-  distributed under the GPL 3 as a whole, with an offer of its full source in
-  the notices. It is a **separate program**: `RaceEngineer.exe` (MIT, standard
+  version 3 or later. So the voice helper program, `voice\RaceEngineerVoice.exe`,
+  is distributed under the GPL 3 as a whole. Its source is all online, and the
+  notices say where: this repository at the release's tag (for example
+  `v0.4.0`), sherpa-onnx at `v1.13.8`, and the exact espeak-ng commit and data
+  it uses. It is a **separate program**: `RaceEngineer.exe` (MIT, standard
   library only) only starts it and sends it the words through a pipe.
 
 Le Mans Ultimate and iRacing are trademarks of their owners. This project is not

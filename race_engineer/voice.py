@@ -793,11 +793,16 @@ class Speaker:
             self.windows_player.close()
 
     def status(self) -> dict:
-        helper = self.piper.state
+        with self._lock:
+            helper = self.piper.state
+            if self.fallback is not None and helper == "ready" and not self._windows_talking():
+                # The Windows voice has said its lines and Piper is ready: the next line goes to
+                # Piper, so the note goes now rather than when Piper says that line.
+                self.fallback = None
+            fallback = self.fallback if self.engine == "piper" else None
         return {"on": self.on, "available": self.available, "last": self.last,
                 "engine": self.engine, "speaker": self.speaker, "speed": self.speed,
-                "engines": self.engines(), "helper": helper,
-                "fallback": self.fallback if self.engine == "piper" else None,
+                "engines": self.engines(), "helper": helper, "fallback": fallback,
                 "piper_problem": self.piper.reason if helper in ("missing", "failed") else None}
 
 

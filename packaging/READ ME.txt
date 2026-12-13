@@ -11,14 +11,6 @@ Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
 NEW IN THIS VERSION
-  - iRacing (beta), and finding whichever game is running.
-  - Fuel ratio (Le Mans Ultimate GT3 and other cars with no fuel item in the
-    pit menu): the ratio each stint needs, and a warning when it is set too low.
-  - Where you come out after each stop: "out P14 est.", and "Rejoin P14." said.
-  - Undercut: plan U when boxing early would get you ahead of the car in front,
-    plan D to cover the car behind. Offers you can lock, never the
-    recommendation.
-  - Driver swaps in team races (--drivers, --max-stint-min, --min-drive-min).
   - Spoken gaps: once a lap in a race, "Gap ahead 2.4 seconds. Gap behind 1.8
     seconds." for the cars just ahead and behind in your class, only when more
     than 1 second. Never on a lap with a stop due.
@@ -63,8 +55,8 @@ THE VOICE
   the speed (0.75, 0.85 or 1.0), and has a Test voice button. The choice is kept
   for next time in settings.json. If the Piper voice cannot start, the Windows
   voice says the calls instead and the panel says why. A box call is never
-  lost. (The Voice panel shows once the app is following a session; before
-  that, use the --voice-... options below.)
+  lost. The Voice panel shows as soon as the app starts, even while it is
+  waiting for a game.
   Figures are said in words, the British way: "Fuel ratio nought point nine
   five.", "Rejoin P fourteen." The screens keep the figures.
   Credits and licences for the voice and everything else inside the program:

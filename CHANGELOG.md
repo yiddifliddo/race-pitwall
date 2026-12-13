@@ -8,6 +8,8 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
 ### Added
 
 - User manual: "Updating to a new version", for the downloaded app and for
@@ -37,14 +39,17 @@ While the version starts with 0, anything can still change between versions.
 - **A British neural voice for the engineer: Piper, en_GB-vctk-medium.** VCTK
   speaker p254 (Surrey male) at speed 0.85 by default; p226, p232 and p228 and
   the speeds 0.75, 0.85 and 1.0 are on the main page's new Voice panel, with the
-  Windows voice. The choice is kept in `settings.json` next to the logs folder;
+  Windows voice. The panel shows as soon as the app starts, also while it is
+  waiting for a game, so the voice can be picked and tested before driving.
+  The choice is kept in `settings.json` next to the logs folder;
   `--voice-engine auto|piper|windows`, `--voice-speaker pNNN` and `--voice-speed
   0.6-1.3` win over it. The voice runs in its own helper program
   (`voice\RaceEngineerVoice.exe` in the zip; from source `.venv-voice` and
   `voices\`, made by `python tools/setup_voice.py`), so the app itself stays
   standard-library only. If the helper is missing, still loading, stops or
   cannot say a line, that line is said by the Windows voice and the Voice panel
-  says why; the helper is restarted at most once a minute. A helper that takes
+  says why. The note goes as soon as Piper is ready and the Windows voice has
+  finished its lines. The helper is restarted at most once a minute. A helper that takes
   lines but stops saying them is caught too (5 s with nothing started or ended,
   after the line being said should have ended). Only one voice talks at a time:
   while the Windows voice still has lines, new ones wait behind them, and it
@@ -62,11 +67,23 @@ While the version starts with 0, anything can still change between versions.
   voice would say is written to that folder as a WAV file (for testing).
 - The zip carries `THIRD-PARTY-NOTICES.txt` and `licences\` (in `-NoVoice`
   builds too): VCTK and Hi-Fi TTS (CC BY 4.0), the voice's MODEL_CARD,
-  sherpa-onnx (Apache-2.0) and the parts built into it (OpenFst, kaldifst,
-  kaldi-decoder, simple-sentencepiece, piper-phonemize, cppjieba, nlohmann/json,
-  pybind11), espeak-ng (GPL-3.0, with where to get the voice program's full
-  source and a written offer), ONNX Runtime (MIT) and the parts inside it, and
-  Python's own licence from the Python that built it.
+  sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it (OpenFst,
+  kaldifst, kaldi-decoder, kaldi-native-fbank with KISS FFT,
+  simple-sentencepiece, Eigen, piper-phonemize with uni-algo, nlohmann/json,
+  hclust-cpp, pybind11), espeak-ng (GPL-3.0 or later) with the Unicode data
+  notice for its Unicode tables (`licences\espeak-ng-Unicode-data.txt`), ONNX
+  Runtime 1.28.2 (MIT) with its own `licences\onnxruntime-ThirdPartyNotices.txt`,
+  and Python's own licence from the Python that built it. Each MIT or BSD part's
+  licence is in `licences\MIT-and-BSD-components.txt` in its own words, as its
+  project publishes it at the version built in. Every credit was checked
+  against the part's own files at that version.
+- The GPL section of `THIRD-PARTY-NOTICES.txt` gives directions to the voice
+  program's full source: this project at the tag matching `version.txt` (for
+  example `v0.4.0`) and the release page's source archive, sherpa-onnx at
+  `v1.13.8`, the exact espeak-ng commit, and the espeak-ng data archive with its
+  SHA-256. ONNX Runtime 1.28.2, Python 3.13.17 and PyInstaller 6.22.3 are named
+  at their versions. The notices' header says `RaceEngineer.exe` carries Python
+  and PyInstaller, and none of the voice parts.
 - The page's choice is saved field by field: only what was picked on the page
   is written to `settings.json`, so an engine given on the command line is not
   kept as if it had been picked.
@@ -100,13 +117,11 @@ While the version starts with 0, anything can still change between versions.
 - With the voice on in the demo race at its normal 20 times speed, the gap and
   sector calls fall behind the screen (a lap lasts seconds). Use `--speed 1`, or
   switch them off.
-- The tester's READ ME lists `--gap-calls` and `--sector-calls`.
+- The tester's READ ME lists `--gap-calls` and `--sector-calls`, and its "New
+  in this version" lists only what is new since 0.3.0.
 
 ### Fixed
 
-- The main page's Voice panel shows while the app is still waiting for a game,
-  so the voice can be picked and tested before driving (it showed only once a
-  session was running).
 - iRacing: when the lap count went up a moment before the lap distance wrapped
   past the line, a reading still just short of the line was taken as the car
   having passed both split points, and the next lap went untimed. The car is now
@@ -412,6 +427,7 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yiddifliddo/race-pitwall/releases/tag/v0.2.0

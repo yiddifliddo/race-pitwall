@@ -488,7 +488,9 @@ class FallbackTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: sp.lines))
         self.assertEqual(sp.lines[0].text, "Box now.")
         self.assertEqual(sp.piper.state, "ready")                 # one bad line does not stop the helper
-        self.assertIn("p999", sp.status()["fallback"])
+        # The list "says" it at once and Piper is ready, so there is no note left to show; the
+        # note while the Windows voice says it is in OneVoiceAtATimeTests.
+        self.assertIsNone(sp.status()["fallback"])
 
     def test_a_said_line_is_not_said_again(self):
         sp = Recorder(self.clock, [FakeHelper()], engine="piper")
@@ -712,6 +714,33 @@ class OneVoiceAtATimeTests(unittest.TestCase):
         self.helper.reply({"id": 2, "status": "done"})
         self.assertTrue(wait_until(lambda: self.win.started == ["Box this lap."]))
 
+    def test_the_fallback_note_goes_once_piper_is_ready_and_windows_is_quiet(self):
+        # It used to stay up until Piper said the next line, however long that took.
+        self.sp.warm()
+        self.sp.say("Box in 3 laps.", urgent=True)                # loading: Windows says it (3 s)
+        self.assertIn("loading", self.sp.status()["fallback"])
+        self.helper.reply({"ready": True})
+        self.assertTrue(wait_until(lambda: self.sp.piper.state == "ready"))
+        self.assertTrue(wait_until(lambda: self.win.started == ["Box in three laps."]))
+        self.assertIn("loading", self.sp.status()["fallback"])    # Windows is still saying it
+        self.run_windows(5)
+        self.assertTrue(wait_until(self.windows_idle))
+        self.assertIsNone(self.sp.status()["fallback"])           # gone, with no new line
+        self.assertEqual(self.said(self.helper), [])
+
+    def test_the_note_for_one_line_piper_could_not_say_goes_when_windows_has_said_it(self):
+        self.ready()
+        self.sp.say("Box now.", urgent=True)
+        for msg in ({"id": 1, "status": "queued"},
+                    {"id": 1, "status": "error", "error": "no speaker p999 in this voice"}):
+            self.helper.reply(msg)
+        self.assertTrue(wait_until(lambda: self.win.started == ["Box now."]))
+        self.assertIn("p999", self.sp.status()["fallback"])       # while Windows says it
+        self.run_windows(3)
+        self.assertTrue(wait_until(self.windows_idle))
+        self.assertIsNone(self.sp.status()["fallback"])
+        self.assertEqual(self.sp.piper.state, "ready")
+
 
 # -- the real helper, in dry-run ------------------------------------------------------------------
 
@@ -796,7 +825,10 @@ class HelperProtocolTests(unittest.TestCase):
                 self.assertGreater(w.getnframes() / 22050, 0.8)
 
     def test_every_call_renders_at_a_speaking_pace(self):
-        # espeak-ng reads the worded calls as words: roughly 2 to 4 words a second at speed 0.85.
+        # espeak-ng reads the worded calls as words: about 2 words a second on average at speed 0.85
+        # (a hyphenated number counts as one word). Piper's sampling noise moves each line's length
+        # from run to run (the slowest line measured 1.4 to 1.75), so each line gets a wide range and
+        # the average a narrow one.
         lines = [spoken(voice.plain(l)) for l in WordingTests().every_call()][::3]
         self.env[voice.DRYRUN_ENV + "_TIMESCALE"] = "0.01"
         proc, msgs = self.start()
@@ -805,14 +837,18 @@ class HelperProtocolTests(unittest.TestCase):
             self.send(proc, {"id": i, "say": text, "speaker": "p228", "speed": 0.85, "urgent": True})
         proc.stdin.close()
         self.assertEqual(proc.wait(timeout=120), 0)
+        rates = []
         for i, text in enumerate(lines, 1):
             path = next(Path(self.out).glob(f"*-urgent-{i}.wav"))
             with wave.open(str(path)) as w:
                 seconds = w.getnframes() / w.getframerate()
                 samples = array.array("h", w.readframes(w.getnframes()))
             rate = len(text.split()) / seconds
-            self.assertTrue(1.5 < rate < 4.5, f"{text!r}: {rate:.1f} words a second")
+            rates.append(rate)
+            self.assertTrue(1.0 < rate < 4.5, f"{text!r}: {rate:.1f} words a second")
             self.assertGreater(max(abs(x) for x in samples), 3000, text)   # not silence
+        mean = sum(rates) / len(rates)
+        self.assertTrue(1.7 < mean < 3.0, f"{mean:.2f} words a second on average")
 
     def test_the_speaker_with_the_real_helper(self):
         env = self.env

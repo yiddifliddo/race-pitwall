@@ -522,7 +522,8 @@ Standard library only. Everything about saying a call:
   most once a minute.
 - `Speaker`: the one the app uses. With the Piper voice chosen, each line goes
   to the helper when it is ready; otherwise (missing, loading, failed) to the
-  Windows voice at once, with the reason in `fallback`. While the Windows voice
+  Windows voice at once, with the reason in `fallback`. `status()` clears
+  `fallback` once the helper is ready and the Windows voice is idle. While the Windows voice
   still has lines, new lines join its queue, and the Windows voice waits while
   the helper still has lines (its `gate`), so only one voice talks at a time and
   the order is kept. An urgent line given to the Windows voice tells the helper

@@ -100,8 +100,9 @@ Copy-Item (Join-Path $PSScriptRoot "READ ME.txt") $app
 Copy-Item (Join-Path $PSScriptRoot "Demo race (no game needed).bat") $app
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $app "LICENSE.txt")   # MIT: the notice goes with every copy
 # Credits and licences, in every build (with -NoVoice too: Python and PyInstaller are in RaceEngineer.exe):
-# the voice and the speech engine (CC BY 4.0, Apache-2.0, GPL-3.0, MIT, BSD) and Python's own licence,
-# taken from the Python that built it (it lists bzip2, libffi and OpenSSL as well).
+# the voice and the speech engine (CC BY 4.0, Apache-2.0, GPL-3.0, MIT, BSD), ONNX Runtime's own
+# ThirdPartyNotices.txt (all of packaging\licences goes in), and Python's own licence, taken from the
+# Python that built it (it lists bzip2, libffi and OpenSSL as well).
 Copy-Item (Join-Path $PSScriptRoot "THIRD-PARTY-NOTICES.txt") $app
 Copy-Item (Join-Path $PSScriptRoot "licences") (Join-Path $app "licences") -Recurse
 Copy-Item (Join-Path (Split-Path -Parent $python) "LICENSE.txt") (Join-Path $app "licences\python-LICENSE.txt")

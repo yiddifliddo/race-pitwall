@@ -1286,8 +1286,9 @@ behave is still to be decided, so the code has not been changed for them:
   the car, the weather or the fuel load. It is dropped as soon as you have a
   counted lap of your own.
 - **The Piper voice** has been checked in tests and by writing every kind of
-  call to WAV files (dry-run), not yet heard in a race. Making a call takes
-  about 0.1 to 0.6 s before it starts (see
+  call to WAV files (dry-run), and samples made by its own voice program were
+  listened to and approved. It has not yet been used in a race. Making a call
+  takes about 0.1 to 0.6 s before it starts (see
   [The spoken calls](#the-spoken-calls)); a call asked for while the helper is
   still loading is said by the Windows voice.
 - **A helper that hangs** is found only by its silence: once nothing has

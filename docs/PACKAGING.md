@@ -142,7 +142,7 @@ The zip is named after the version only, so building again without a new
    PyInstaller are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
    Python that built it as `licences\python-LICENSE.txt`, and the track maps
    from `tracks\*.json` (so a known track has a map from the first lap).
-8. Writes `version.txt`, for example `Race engineer 0.2.0, built 2026-12-11
+8. Writes `version.txt`, for example `Race engineer 0.4.0, built 2026-12-13
    22:23`.
 9. Zips `dist\RaceEngineer\` into `dist\RaceEngineer-<version>.zip`, replacing
    any old zip of the same version, and prints its size.
@@ -158,8 +158,8 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `READ ME.txt` | Short instructions for testers. |
 | `version.txt` | Version and build time. Ask testers to send it back. |
 | `LICENSE.txt` | The project's MIT licence. |
-| `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0, with where to get the voice program's source and a written offer), ONNX Runtime (MIT) and its parts, Python and PyInstaller. |
-| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `onnxruntime-MIT.txt`, `MIT-and-BSD-components.txt` and `python-LICENSE.txt`. |
+| `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, Python and PyInstaller. |
+| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words) and `python-LICENSE.txt`. `build.ps1` copies the whole folder. |
 | `tracks\` | Track maps recorded so far. New maps are added here. |
 | `_internal\` | Python, its libraries and the web pages. Testers leave it alone. |
 | `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |
@@ -215,37 +215,49 @@ For the voice, before a release that carries it:
 - Listen to it. Run the app with `--voice on` (or press **Test voice**) on the
   build PC and check the calls sound right, words with diphthongs especially
   ("nine", "now", "rejoin", "change", "tyres"). The tests and the build check
-  only write WAV files.
-- Tag the release on the exact commit it was built from. The GPL section of
-  `THIRD-PARTY-NOTICES.txt` points testers to the project's repository, at the
-  version in `version.txt`, for the voice program's source, and makes a written
-  offer of that source for three years through the issue page.
+  only write WAV files. For 0.4.0 the owner listened to samples made by the
+  voice program itself, with the diphthong fix, and approved them; it has not
+  yet been used in a race.
+- Tag the exact commit the zip was built from, as `v` and the version (for
+  example `v0.4.0`). The GPL section of `THIRD-PARTY-NOTICES.txt` gives the
+  voice program's source as directions, not an offer: the project's code at the
+  tag matching `version.txt` (and the release page's source archive), and
+  sherpa-onnx, espeak-ng and its data at their exact versions. Without the tag,
+  those directions lead nowhere, so never publish a zip from an untagged
+  commit, and do not move or delete a tag once released.
+- The other sources are on their own projects' pages. If one of those links
+  ever stops working, upload a copy of that source to the release.
 - Check `THIRD-PARTY-NOTICES.txt` and `licences\` are in the zip and up to date
-  with what is packed (for example after a new sherpa-onnx or Python).
+  with what is packed. After a new sherpa-onnx, ONNX Runtime, Python or
+  PyInstaller, check every version and copyright line again against that
+  version's own files (sherpa-onnx's `cmake\*.cmake` files pin its parts;
+  ONNX Runtime's `cmake\deps.txt` pins its), and replace
+  `licences\onnxruntime-ThirdPartyNotices.txt` with the file from the matching
+  ONNX Runtime tag.
 
 On the GitHub website:
 
 1. Commit and push the version bump and the changelog.
 2. Go to the repository's **Releases** page and choose **Draft a new release**.
-3. Create a new tag, for example `v0.2.0`, on the commit you built from.
-4. Title it, for example "Race engineer 0.2.0 (test build)".
+3. Create a new tag, for example `v0.4.0`, on the commit you built from.
+4. Title it, for example "Race engineer 0.4.0 (test build)".
 5. Paste that version's section from [CHANGELOG.md](../CHANGELOG.md) as the
    release notes. Add one line saying testers need no Python and no API key.
-6. Upload `dist\RaceEngineer-0.2.0.zip` as an asset.
+6. Upload `dist\RaceEngineer-0.4.0.zip` as an asset.
 7. Tick **Set as a pre-release** while it is a test build, then publish.
 
 If you use the GitHub CLI (`gh`), the same thing is (with the notes saved to a
 file first):
 
 ```powershell
-gh release create v0.2.0 dist\RaceEngineer-0.2.0.zip --title "Race engineer 0.2.0 (test build)" --notes-file notes.md --prerelease
+gh release create v0.4.0 dist\RaceEngineer-0.4.0.zip --title "Race engineer 0.4.0 (test build)" --notes-file notes.md --prerelease
 ```
 
 It helps to publish the zip's SHA-256 checksum in the release notes, so testers
 can check they got the right file:
 
 ```powershell
-Get-FileHash dist\RaceEngineer-0.2.0.zip -Algorithm SHA256
+Get-FileHash dist\RaceEngineer-0.4.0.zip -Algorithm SHA256
 ```
 
 ## What testers will see
