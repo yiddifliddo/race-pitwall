@@ -14,6 +14,7 @@
                                      only the pit calls: no gaps, no fastest sectors
     python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
                                      a simulated 6-hour team race with driver swaps
+    python tools/setup_claude.py     set up the optional Claude link (or add the key on the main page)
 
 The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
 track maps in the folder it is in. RaceEngineer.exe --source sim runs the demo race.
@@ -51,7 +52,9 @@ def main() -> None:
     lan.add_argument("--lan", action="store_true", default=PACKAGED,
                      help="allow other devices on the network to connect" + (" (on by default)" if PACKAGED else ""))
     lan.add_argument("--no-lan", dest="lan", action="store_false", help="this PC only")
-    ap.add_argument("--no-claude", action="store_true", help="never call Claude; show calculated plans only")
+    ap.add_argument("--no-claude", action="store_true",
+                    help="never call Claude; show calculated plans only (to set the Claude link up instead, run "
+                         "python tools/setup_claude.py or add the key on the main page)")
     ap.add_argument("--logs", default=str(HOME / "logs"), help="folder for lap-by-lap race logs")
     ap.add_argument("--tracks", default=str(HOME / "tracks"), help="folder for track maps recorded from the live game")
     ap.add_argument("--no-web-api", action="store_true",

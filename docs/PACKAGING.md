@@ -61,7 +61,11 @@ Only on the PC that builds the zip:
   check that
   `dist\RaceEngineer\_internal\` has no `anthropic` folder, and that the
   start-up message says "Claude link: Claude link not included in this build
-  (calculated plans only)".
+  (calculated plans only)". The main page then hides its Claude link panel
+  (there is nothing to set up) and offers no Add key box:
+  a key cannot be added to the packaged app, and `tools\setup_claude.py` (which
+  installs the package with pip and saves a key) is for running from source
+  only. It is not in the zip.
 
 ## Building the zip
 
@@ -182,7 +186,7 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
 | On an error | Python prints the error and exits | The window stays open with "Press Enter to close this window." so the tester can read it |
-| Claude link | Optional (`pip install anthropic` and a key) | Not included; calculated plans only |
+| Claude link | Optional (`python tools/setup_claude.py`, or the main page's Add key box once the package is installed) | Not included (no `anthropic` package, no Add key box); calculated plans only |
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
 | Version | `--version` | `--version` and `version.txt` |
 

@@ -118,7 +118,7 @@ As of 13 December 2026 (version 0.4.0, plus any changes listed under
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
 | Packaged build for testers | Builds (a 90 MB zip, 73 MB of it the voice; 8.5 MB with `-NoVoice`). Not yet run on a tester's PC. |
-| Claude link (written opinion on the plans) | Code written, **never run against the real API**. Not included in the packaged build. |
+| Claude link (written opinion on the plans) | Code written, with a set-up script and an "Add key" box on the main page; **never run against the real API**. Not included in the packaged build. |
 
 Everything below is about Le Mans Ultimate. For iRacing, nothing has been seen
 live yet; the list to check is in
@@ -301,22 +301,58 @@ arithmetic. With it, Claude reads a summary of the race, picks one of the
 calculated plans, and writes a short reason for each. It never changes the
 numbers in the plans, and everything else works the same either way.
 
-1. Install the SDK:
+It needs an API key from the Claude Console
+([platform.claude.com](https://platform.claude.com/settings/keys)). The Console is
+separate from claude.ai and has its own billing: add some credit before the key
+will work.
 
-   ```powershell
-   python -m pip install anthropic
-   ```
+**The easy way: the set-up script.** From the project folder, once:
 
-2. Give the PC credentials for the Claude API. This needs a Claude Console account
-   (platform.claude.com), which is separate from claude.ai and has its own
-   billing. Create an API key there and put it in the `ANTHROPIC_API_KEY`
-   environment variable for your Windows user. The first version's notes also
-   named signing in through a browser with Anthropic's `ant` command-line tool
-   (`ant auth login`). Neither way has been tried with this app yet.
-3. Start the app. The start-up message has a "Claude link:" line ("ready" once
-   it has found the package and credentials). Once a call succeeds the strategy
-   panel says "Claude" instead of "Calculated". "Claude link not signed in"
-   means it found no credentials.
+```powershell
+python tools/setup_claude.py
+```
+
+It installs Anthropic's package (`anthropic`) if it is missing, or updates it if
+it is too old. It says where to get a key, asks for it (what you type is hidden),
+checks it with Anthropic (a free look-up that uses no tokens) and saves it for
+your Windows user. Then start the app, or restart it if it is running. Its
+start-up message says `Claude link: ready (saved key)`. The app finds the saved
+key even when it is started from a window opened before the key was saved.
+`python tools/setup_claude.py --check` only says what is set up, and `--remove`
+deletes the saved key.
+
+**Or on the main page.** With the package installed, the **Claude link** panel
+on the main page (under the Voice panel) has an **Add key** button. Paste the
+key and press Save. It is checked and saved the same way, and used at once: no
+restart. The box is only offered on the PC running the app (open
+`http://localhost:8765`); other PCs and tablets see the status only. A saved
+key can be removed there too.
+
+Either way the key is kept as your Windows user's `ANTHROPIC_API_KEY`
+environment variable, the same as setting it by hand. The app never shows it,
+logs it or writes it to a file. A key Anthropic does not accept is not saved,
+and nor is one it could not check (no internet). The check cannot see whether
+the account has credit: with none, the panel says "No credit on the Claude
+Console account" after the first call.
+
+**Other ways, if you prefer:**
+
+- Set the `ANTHROPIC_API_KEY` environment variable for your Windows user
+  yourself (Start, "Edit environment variables for your account"), install the
+  package with `python -m pip install anthropic`, and start the app from a new
+  PowerShell window. A key set in the app's own environment is used first.
+- Sign in through your browser with Anthropic's `ant` command-line tool
+  (`ant auth login`) instead of a key. The app then tries that sign-in at its
+  first call.
+
+The main page's panel and the start-up line say how it stands: "No key yet",
+"Ready (saved key)", "Claude's package not installed: run python
+tools/setup_claude.py", or "Last call failed: ..." with the reason. Once a call
+succeeds, the strategy panel says "Claude" instead of "Calculated". None of this
+has been tried against the real API yet.
+
+The packaged app (`RaceEngineer.exe`) does not include the Claude link or its
+package. It always shows the calculated plans.
 
 Never paste an API key or a login code into a chat, an issue, or any file in
 this repository.
@@ -549,15 +585,24 @@ takes the same options.
   and behind (car number, driver name, gap and pit stops), stopped cars (car
   number and sector), and your last six logged laps. The packaged build does not
   include it. `--no-claude` switches it off.
+- **The Claude key** is kept as your Windows user's `ANTHROPIC_API_KEY`
+  environment variable (in the registry under your user, as Windows keeps it),
+  never in the project folder. The app never shows it, logs it or sends it to a
+  page. A key can be added or removed only from the PC running the app, only from
+  the app's own page (another web site cannot send one), and it is checked with
+  Anthropic before it is saved.
 - **With `--lan`, anyone on the same network can open the pages**, lock or unlock
-  a plan, and switch or change the voice. There is no password. Use it on a home network
+  a plan, and switch or change the voice. They cannot add or remove the Claude
+  key. There is no password. Use it on a home network
   you trust and allow it through the firewall for private networks only.
 - **The spoken calls** are made on the PC. The Piper voice runs in its own
   helper process (`voice\RaceEngineerVoice.exe` packaged,
   `race_engineer\voice_helper.py` from source), which the app talks to through
   a pipe; Windows' built-in speech runs as a hidden PowerShell process. Neither
   sends anything over the internet, and nothing pops up over the game. The only
-  downloads are made by `tools/setup_voice.py`, from source, when you run it.
+  downloads are made by `tools/setup_voice.py`, from source, when you run it
+  (and `tools/setup_claude.py` installs Anthropic's package with pip, if you
+  run that).
 - **`settings.json`** holds only the voice chosen on the main page. It is in
   `.gitignore`.
 

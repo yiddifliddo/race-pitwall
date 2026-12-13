@@ -63,11 +63,17 @@ imports `sherpa_onnx` or `onnx`.
 a Claude account or API key: all plans, the recommended plan, the countdown and
 the pit calls are worked out on the PC without it, and the packaged build does
 not include it. The link only adds a written opinion choosing between the
-calculated plans. To try it from source: `python -m pip install anthropic`, then
-give the SDK Claude API credentials (for example an `ANTHROPIC_API_KEY`
-environment variable), as the [README](../README.md#optional-the-claude-link)
-describes. It has not yet been run against the real API. Never put a key in the
-code or in a commit. `--no-claude` turns the link off.
+calculated plans. To try it from source, run `python tools/setup_claude.py`: it
+installs the `anthropic` package with pip if it is missing (or updates it if it
+is too old for the app's request), asks for the key
+(hidden), checks it with Anthropic and saves it as the Windows user's
+`ANTHROPIC_API_KEY`. The main page's Claude link panel can add the key too, on the
+PC running the app. Setting `ANTHROPIC_API_KEY` by hand, or `ant auth login`,
+also works; see the [README](../README.md#optional-the-claude-link). It has not
+yet been run against the real API. Never put a key in the code, a test or a
+commit: the tests use obvious fakes such as `sk-ant-test-0000-...`, a fake
+registry and a fake `anthropic` module, and never read or write the real
+registry. `--no-claude` turns the link off.
 
 ### Useful ways to start it
 
@@ -123,6 +129,7 @@ race_engineer/
   undercut.py                  tyre fade, rivals' next stops, the undercut and cover sums
   team.py                      team races: who is driving, driving time, which stops are driver swaps
   strategist.py                picks a plan: calculated, or Claude if linked
+  claude_key.py                the Claude key: kept in the Windows user's environment, checked before saving
   sectors.py                   the player's best sector times this session, and when one is beaten
   pitcalls.py                  next stop, spoken pit calls (and the gap and sector calls), urgent or not
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
@@ -138,6 +145,7 @@ tests/                         unittest, one file per area (below)
 tracks/                        track maps recorded from the live games (iRacing's start "iracing-")
 tools/
   setup_voice.py               sets up the Piper voice from source: .venv-voice and voices/
+  setup_claude.py              sets up the optional Claude link: the anthropic package and the API key
   voice_convert.py             converts the Piper voice for sherpa-onnx (run inside .venv-voice)
 packaging/                     build.ps1, pyi_run.py, READ ME.txt for testers, demo .bat,
                                THIRD-PARTY-NOTICES.txt and licences/ (credits and licence texts)
@@ -171,6 +179,7 @@ python tests\test_racelength.py                                     # a file on 
 | File | Covers |
 |---|---|
 | `test_engineer.py` | The maths the driver relies on: burn-rate tracking (clean laps, freak laps, pit laps, provisional figure), fuel-to-finish sums, Plan A/B/C and the time stopped, tyre wear and sets, incidents, a whole simulated race, locked plans and their countdown, the representative-lap rule, race length inside the Engineer, the finish freeze, stops for tyres, bad readings, the calculated recommendation, the reserve kept at every stop, a long race still getting plans, an energy rate with no fuel rate, a saving plan still asking for the saving once on target, "BOX NOW" when the car cannot do another lap (locked or not), the headline agreeing with the pit screen, full-course and local yellows, retirements, pit and tyre wording, a missing player car, a lap position that is not a number, a lap count that goes back. |
+| `test_claude_key.py` | Adding the Claude key, with a fake registry, a fake `anthropic` module in `sys.modules` and obvious fake keys (never the real registry, the network or the real package): the store (the kind of value kept, the settings-change message, removing, not Windows), the key's shape, the free check (accepted, not accepted, unreachable, other errors), where the credentials come from and in what order, the start-up line and the page's words, a key saved and used at once, a late answer for an old key dropped, removing it, the request sent to `claude-opus-5-5` (no thinking, sampling or `tool_choice` settings, effort set, refusal fallback on), a refusal and other failures falling back to the calculated plan, every rule of `POST /api/claude` (other PCs, content type, origin, size, body, key shape) and `GET /api/claude`, on ports 8780-8789 only, the key never in a reply or the console, the `claude` object in the state (waiting too), the main page's panel, and `tools/setup_claude.py` (install, add, refused, unreachable, nothing typed, `--check`, `--remove`). |
 | `test_gaps.py` | Time gaps between cars at each car's own pace, unknown gaps as null, the class cars ahead and behind, the closing rate, where the pit-lane figure comes from. |
 | `test_lapprofile.py` | Learning the lap shape, the sector and distance fall-backs, laps that must teach it nothing. |
 | `test_lmu_source.py` | The Le Mans Ultimate reader against a stand-in for the game's shared memory (a private memory mapping with the same structures) and a fake web API: structure sizes, waiting messages, every Snapshot field, flags, finish, lap limits, grid and rolling start, pit lane, map and sector recording, the lap in progress's sectors and the lap-invalid flag (and the lap before's still showing making no false best), session ids, the App following it, the pit menu's fuel ratio read with GET only, web API answers that start with a byte order mark. Windows only (skipped elsewhere). |

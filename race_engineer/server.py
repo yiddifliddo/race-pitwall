@@ -1,6 +1,7 @@
 """Web server for the second screen. Standard library only, so the rig needs nothing but Python."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import socket
@@ -22,6 +23,23 @@ from .voice import Speaker
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
+CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
+NOT_HERE = "Add the key on the PC running the app"
+
+
+def is_loopback(address) -> bool:
+    """True for this PC's own addresses (127.0.0.1, ::1, and ::ffff:127.0.0.1 from a dual-stack socket)."""
+    try:
+        ip = ipaddress.ip_address(str(address).split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+def allowed_origins(port: int) -> set[str]:
+    return {f"http://localhost:{port}", f"http://127.0.0.1:{port}", f"http://[::1]:{port}"}
 
 
 class App:
@@ -33,7 +51,7 @@ class App:
                  sector_calls: bool = True, voice_engine: str = "windows",
                  voice_speaker: str = voice.DEFAULT_SPEAKER, voice_speed: float = voice.DEFAULT_SPEED,
                  piper_command: list[str] | None = None, piper_reason: str = "",
-                 settings_path: Path | None = None):
+                 settings_path: Path | None = None, strategist: Strategist | None = None):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -48,7 +66,7 @@ class App:
         self.team = team                         # the race's driver rules (team races), from the command line
         self.restart = restart_after_finish
         self.period = 1.0 / hz
-        self.strategist = Strategist(enabled=use_claude)
+        self.strategist = strategist or Strategist(enabled=use_claude)
         self.lock = threading.Lock()
         self.state_json = b"{}"
         self.summary_json = b"{}"
@@ -95,7 +113,8 @@ class App:
         with self.lock:
             # The voice too, so it can be picked and tested on the main page before a game is running.
             self.state_json = json.dumps({"waiting": message, "server_time": time.time(),
-                                          "voice": self.speaker.status()}).encode()
+                                          "voice": self.speaker.status(),
+                                          "claude": self.strategist.info()}).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -117,6 +136,7 @@ class App:
                 for words in self.calls.update(state):
                     self.speaker.say(words, urgent=getattr(words, "urgent", True))
                 state["voice"] = self.speaker.status()
+                state["claude"] = self.strategist.info()
                 with self.lock:
                     self.state_json = json.dumps(state).encode()
                     self.summary_json = json.dumps(
@@ -204,6 +224,49 @@ class App:
             self.speaker.say("Race engineer voice check. Box this lap.", urgent=True, even_if_off=True)
         return 200, {"ok": True, **self.speaker.status()}
 
+    def claude_info(self, client_ip) -> dict:
+        """GET /api/claude: the Claude link's status, and whether this client may add a key. Never the key."""
+        return {**self.strategist.info(), "can_set_key": is_loopback(client_ip)}
+
+    def claude_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
+        """POST /api/claude: {"key": "..."} checks, saves and uses a key; {"remove": true} deletes
+        the saved one. Only from this PC (the app may be open to the network with --lan), only as
+        JSON, only from this app's own page (another web site cannot post a key here), at most
+        4 KB. The key is never put in a reply or a log line."""
+        def reply(status: int, message: str, ok: bool = False) -> tuple[int, dict]:
+            return status, {"ok": ok, "message": message, **self.claude_info(client_ip)}
+
+        if not is_loopback(client_ip):
+            return reply(403, NOT_HERE)
+        ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return reply(415, "Send the key as JSON (Content-Type: application/json)")
+        origin = headers.get("Origin")
+        if origin is not None and origin not in allowed_origins(port):
+            return reply(403, "Keys are only taken from the race engineer's own page")
+        try:
+            length = int(headers.get("Content-Length") or "")
+        except ValueError:
+            return reply(411, "Content-Length needed")
+        if length < 0 or length > CLAUDE_BODY_MAX:
+            return reply(413, "Too much data")
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, UnicodeDecodeError):
+            return reply(400, "Send JSON: {\"key\": \"...\"} or {\"remove\": true}")
+        if not isinstance(body, dict) or set(body) not in ({"key"}, {"remove"}):
+            return reply(400, "Send JSON: {\"key\": \"...\"} or {\"remove\": true}")
+        try:
+            if "remove" in body:
+                if body["remove"] is not True:
+                    return reply(400, "remove must be true")
+                status, message = self.strategist.remove_key()
+            else:
+                status, message = self.strategist.save_key(body["key"])
+        except Exception as exc:                 # no traceback: nothing about the key may reach the console
+            return reply(500, f"Something went wrong ({type(exc).__name__})")
+        return reply(status, message, ok=status == 200)
+
 
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
@@ -250,10 +313,16 @@ def make_handler(app: App):
             if path == "/api/health":
                 return self._json({"ok": app.error is None, "error": app.error, "waiting": app.waiting,
                                    "claude": app.strategist.status})
+            if path == "/api/claude":                   # the Claude link's status (never the key)
+                return self._json(app.claude_info(self.client_address[0]))
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
             path = urlparse(self.path).path
+            if path == "/api/claude":                   # add or remove the key: App.claude_post has the rules
+                status, reply = app.claude_post(self.client_address[0], self.headers, self.rfile.read,
+                                                self.server.server_address[1])
+                return self._json(reply, status)
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)
             try:
@@ -299,7 +368,7 @@ def serve(app: App, host: str, port: int) -> None:
     app.start()
     for line in netinfo.startup_lines(host, port, app.addresses, frozen=getattr(sys, "frozen", False)):
         print(line)
-    print(f"Claude link: {app.strategist.status}")
+    print(f"Claude link: {app.strategist.startup_text()}")
     print(f"Pit screen for driving: /pit   Spoken pit calls: {'on' if app.speaker.on else 'off'}")
     sp = app.speaker
     if sp.engine == "piper":

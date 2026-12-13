@@ -22,7 +22,8 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 - Every answer carries `Cache-Control: no-store`.
 - There is no login and no CORS header. With `--lan`, anyone on the same network
   can read the state, lock a plan, and switch or change the voice. Use `--lan` on a home
-  network you trust.
+  network you trust. The one exception is the Claude key: only this PC can add or
+  remove it ([POST /api/claude](#post-apiclaude)).
 - Only `GET` and `POST` are handled (other methods get the standard library's
   `501` answer). An unknown path answers `404 {"error": "not found"}`.
 - The state is worked out about ten times a second by the app's polling loop.
@@ -40,12 +41,14 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
 | GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/` |
 | GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, Claude link status | nothing (for you) |
+| GET | [`/api/claude`](#get-apiclaude) | The Claude link's status, and whether this client may add a key | `/` |
 | GET | [`/api/summary`](#get-apisummary) | The compact race picture given to Claude | nothing (for you) |
 | GET | [`/api/laps`](#get-apilaps) | This session's lap log | nothing (for you) |
 | GET | [`/api/history`](#get-apihistory) | Every logged track and session | `/review` |
 | GET | [`/api/history/session`](#get-apihistorysession) | One logged session, lap by lap | `/review` |
 | POST | [`/api/select`](#post-apiselect) | Lock or unlock a plan | `/`, `/pit` |
 | POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed | `/pit` (on/off, test), `/` (voice, speed, test) |
+| POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/` |
 
 ### GET /api/state
 
@@ -54,7 +57,7 @@ The live state. It has one of these shapes:
 | Shape | When | Pages |
 |---|---|---|
 | `{}` | Right after start-up, before the first update | Draw nothing yet |
-| `{"waiting": "...", "server_time": ...}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
+| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
 | The full state, below | Normally | Draw everything |
 | The full state with `"waiting": "Waiting for your car's data"` | A snapshot came without your car in it: this is the last good state again | Draw it and show the message |
 | `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
@@ -132,6 +135,75 @@ main page shows the first one with `/pit` added.
 | `error` | That error as `"Type: message"`, else null |
 | `waiting` | The waiting message while the source has nothing to show, else null |
 | `claude` | The Claude link status (same text as `claude_status` in the state) |
+
+### GET /api/claude
+
+The optional Claude link's status. It never holds the key.
+
+```json
+{"installed": false, "sdk_version": null, "credential": null, "status": "not_installed",
+ "model": "claude-opus-5-5", "last_error": null,
+ "text": "Claude's package not installed: run python tools/setup_claude.py", "can_set_key": true}
+```
+
+| Key | Meaning |
+|---|---|
+| `installed` | Anthropic's `anthropic` package is installed |
+| `sdk_version` | Its version, or null |
+| `credential` | Where the credentials come from: `"key in this app's environment"` (`ANTHROPIC_API_KEY` was set when the app started, and is not the saved key), `"saved key"` (the key saved for the Windows user), `"Claude sign-in"` (an `ant auth login` sign-in the package found, known once a call has worked), or null |
+| `status` | `"off"` (`--no-claude`), `"not_included"` (the packaged app), `"not_installed"`, `"no_key"`, `"ready"` or `"failed"` |
+| `model` | The model asked, `"claude-opus-5-5"` |
+| `last_error` | Why the last call failed (with `"failed"`), else null, for example `"Claude unreachable (no internet?)"`, `"Claude declined to answer; showing the calculated plan"`, `"No credit on the Claude Console account - add some at platform.claude.com"` (a 402) or `"Claude's package is too old: run python -m pip install -U anthropic"` |
+| `text` | The plain words the main page shows: "No key yet", "Ready (saved key)", "Last call failed: ..." and so on. With `"off"` ("Off (--no-claude)") and `"not_included"` the page hides its panel. |
+| `can_set_key` | True only when the request came from this PC (127.0.0.1 or ::1): the page then offers the Add key box |
+
+With `"no_key"` the package may still find an `ant auth login` sign-in at the
+first call; when one works, `status` becomes `"ready"` and `credential`
+`"Claude sign-in"`.
+
+### POST /api/claude
+
+Add the API key, or remove the saved one. Body: `{"key": "sk-ant-..."}` or
+`{"remove": true}`, nothing else.
+
+A key is checked with Anthropic first (`models.retrieve` for the model: no
+tokens, no cost), then saved as the Windows user's `ANTHROPIC_API_KEY`
+(`HKEY_CURRENT_USER\Environment`, with a settings-change message so programs
+started later see it), then used at once: a new client, and any "no key" or
+"not accepted" state is cleared. The answer is "Key accepted and saved": the
+check cannot see whether the account has credit. If the app inherited the key
+this one replaces in its own environment, that copy is dropped too. Removing
+deletes the saved value, and the app's own inherited copy of it, and stops using
+it.
+
+The rules, all checked in this order before anything else happens:
+
+| Rule | Otherwise |
+|---|---|
+| The request comes from this PC (a loopback address: 127.0.0.1, ::1). With `--lan` other PCs can reach the app, but not this. | `403`, "Add the key on the PC running the app". The body is not read. |
+| `Content-Type: application/json` (a charset may follow) | `415` |
+| No `Origin` header, or exactly `http://localhost:<port>`, `http://127.0.0.1:<port>` or `http://[::1]:<port>` for the app's own port. Another web site open in the browser cannot post a key. | `403` |
+| A `Content-Length` of at most 4096 bytes | `411` (none), `413` (more) |
+| A JSON object with only `key`, or only `remove` (which must be `true`) | `400` |
+| The key is one line of 20 to 300 printable characters with no spaces | `400`, "That does not look like an API key..." |
+
+Then:
+
+| Outcome | Answer |
+|---|---|
+| Saved, or removed | `200`, `"ok": true` |
+| Anthropic did not accept the key (401, 403) | `400`, "Anthropic did not accept that key". Nothing is saved. |
+| Anthropic could not be reached | `503`, "Could not reach Anthropic to check the key - try again". Nothing is saved: a key is never saved unchecked. |
+| Any other answer from Anthropic | `502`. Nothing is saved. A 402 says "No credit on the Claude Console account - add some at platform.claude.com". |
+| The package is not installed | `409`, "Claude's package is not installed: run python tools/setup_claude.py" |
+| `--no-claude` | `409` |
+| Windows would not save it | `500` |
+| Not Windows | `501`: set `ANTHROPIC_API_KEY` yourself |
+
+Every answer is `{"ok": ..., "message": "...", ...}` with the rest of
+[GET /api/claude](#get-apiclaude) after it, so the page can redraw. The key is
+never in an answer, an error message or a log line; the app's console prints
+nothing about it.
 
 ### GET /api/summary
 
@@ -532,7 +604,9 @@ carried `laps_apart`. Each of those is described in its section below
   "server_time": 1797046087.9713619,
   "voice": {"on": false, "available": true, "last": null, "engine": "windows", "speaker": "p254",
             "speed": 0.85, "engines": ["windows"], "helper": "missing", "fallback": null,
-            "piper_problem": "the Piper voice is not installed"}
+            "piper_problem": "the Piper voice is not installed"},
+  "claude": {"installed": false, "sdk_version": null, "credential": null, "status": "off",
+             "model": "claude-opus-5-5", "last_error": null, "text": "Off (--no-claude)"}
 }
 ```
 
@@ -601,9 +675,10 @@ the last call of the race.) A car that retired with the race still running shows
 | `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
 | `server_time` | number | Unix time (seconds) of this update, added by the app |
 | `voice` | object | Spoken-call switch, last line, which voice says the calls and how its helper is doing |
+| `claude` | object | The Claude link's status: [GET /api/claude](#get-apiclaude) without `can_set_key` (which depends on who asks). Also in the waiting state. |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
 
-`session.track_rev`, `server_time`, `voice` and `error` are added by `App`; a state made
+`session.track_rev`, `server_time`, `voice`, `claude` and `error` are added by `App`; a state made
 by calling `Engineer.update()` directly (as the tests do) does not have them.
 
 ### session
