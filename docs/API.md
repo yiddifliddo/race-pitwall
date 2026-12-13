@@ -140,18 +140,27 @@ main page shows the first one with `/pit` added.
 
 The optional Claude link's status. It never holds the key.
 
+From source, without the package:
+
 ```json
 {"installed": false, "sdk_version": null, "credential": null, "status": "not_installed",
  "model": "claude-opus-5-5", "last_error": null,
  "text": "Claude's package not installed: run python tools/setup_claude.py", "can_set_key": true}
 ```
 
+The packaged app (0.5.0), with the package built in and no key yet:
+
+```json
+{"installed": true, "sdk_version": "2.20.0", "credential": null, "status": "no_key",
+ "model": "claude-opus-5-5", "last_error": null, "text": "No key yet", "can_set_key": true}
+```
+
 | Key | Meaning |
 |---|---|
-| `installed` | Anthropic's `anthropic` package is installed |
-| `sdk_version` | Its version, or null |
+| `installed` | Anthropic's `anthropic` package is installed (always true in the packaged app since 0.5.0: it is built in) |
+| `sdk_version` | Its version (`"2.20.0"` in the 0.5.0 download), or null |
 | `credential` | Where the credentials come from: `"key in this app's environment"` (`ANTHROPIC_API_KEY` was set when the app started, and is not the saved key), `"saved key"` (the key saved for the Windows user), `"Claude sign-in"` (an `ant auth login` sign-in the package found, known once a call has worked), or null |
-| `status` | `"off"` (`--no-claude`), `"not_included"` (the packaged app), `"not_installed"`, `"no_key"`, `"ready"` or `"failed"` |
+| `status` | `"off"` (`--no-claude`), `"not_included"` (a packaged app built without the package; the 0.5.0 download has it), `"not_installed"` (from source), `"no_key"`, `"ready"` or `"failed"` |
 | `model` | The model asked, `"claude-opus-5-5"` |
 | `last_error` | Why the last call failed (with `"failed"`), else null, for example `"Claude unreachable (no internet?)"`, `"Claude declined to answer; showing the calculated plan"`, `"No credit on the Claude Console account - add some at platform.claude.com"` (a 402) or `"Claude's package is too old: run python -m pip install -U anthropic"` |
 | `text` | The plain words the main page shows: "No key yet", "Ready (saved key)", "Last call failed: ..." and so on. With `"off"` ("Off (--no-claude)") and `"not_included"` the page hides its panel. |
@@ -195,7 +204,7 @@ Then:
 | Anthropic did not accept the key (401, 403) | `400`, "Anthropic did not accept that key". Nothing is saved. |
 | Anthropic could not be reached | `503`, "Could not reach Anthropic to check the key - try again". Nothing is saved: a key is never saved unchecked. |
 | Any other answer from Anthropic | `502`. Nothing is saved. A 402 says "No credit on the Claude Console account - add some at platform.claude.com". |
-| The package is not installed | `409`, "Claude's package is not installed: run python tools/setup_claude.py" |
+| The package is not installed | `409`, "Claude's package is not installed: run python tools/setup_claude.py" (from source), or "The Claude link is not included in this build" (a packaged app built without it) |
 | `--no-claude` | `409` |
 | Windows would not save it | `500` |
 | Not Windows | `501`: set `ANTHROPIC_API_KEY` yourself |

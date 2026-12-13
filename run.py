@@ -15,9 +15,12 @@
     python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
                                      a simulated 6-hour team race with driver swaps
     python tools/setup_claude.py     set up the optional Claude link (or add the key on the main page)
+    python run.py --setup-claude     the same (with --check or --remove too)
 
 The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
 track maps in the folder it is in. RaceEngineer.exe --source sim runs the demo race.
+RaceEngineer.exe --setup-claude adds the Claude link's key ("Set up Claude link.bat" runs it):
+the package is built in, so nothing is installed.
 
 Pages: /  the full screen     /pit  the big pit screen for driving     /review  past laps
 """
@@ -27,7 +30,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from race_engineer import __version__
+from race_engineer import __version__, claude_key
 from race_engineer.server import App, serve
 from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
                                  saved_voice, speaker_ids)
@@ -38,8 +41,24 @@ SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "
            "auto": "live Le Mans Ultimate or iRacing, whichever is running"}
 
 
+SETUP_FLAG = "--setup-claude"
+
+
+def setup_claude(argv: list[str]) -> int:
+    """--setup-claude: the Claude link's key set-up (race_engineer/claude_setup.py), the same as
+    python tools/setup_claude.py. Every other argument goes to it (--check, --remove). In the
+    download the package is built in, so it never runs pip."""
+    from race_engineer import claude_setup
+    rest = [a for a in argv if a != SETUP_FLAG]
+    prog = "RaceEngineer.exe --setup-claude" if PACKAGED else "python run.py --setup-claude"
+    print(f"Race engineer {__version__}: Claude link set-up")
+    return claude_setup.main(rest, frozen=PACKAGED, prog=prog)
+
+
 def main() -> None:
     sys.stdout.reconfigure(line_buffering=True)    # the address lines appear at once, even in a log file
+    if SETUP_FLAG in sys.argv[1:]:
+        raise SystemExit(setup_claude(sys.argv[1:]))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", choices=list(SOURCES), default="auto" if PACKAGED else "sim",
                     help="sim = the demo race, lmu = Le Mans Ultimate, iracing = iRacing, auto = whichever "
@@ -53,8 +72,12 @@ def main() -> None:
                      help="allow other devices on the network to connect" + (" (on by default)" if PACKAGED else ""))
     lan.add_argument("--no-lan", dest="lan", action="store_false", help="this PC only")
     ap.add_argument("--no-claude", action="store_true",
-                    help="never call Claude; show calculated plans only (to set the Claude link up instead, run "
-                         "python tools/setup_claude.py or add the key on the main page)")
+                    help="never call Claude; show calculated plans only (to set the Claude link up instead, "
+                         f"{claude_key.setup_hint(PACKAGED)} or add the key on the main page)")
+    ap.add_argument("--setup-claude", action="store_true",
+                    help="add the Claude link's API key (typed hidden), checked with Anthropic and saved for your "
+                         "Windows user, then stop; with --check only say what is set up, with --remove delete "
+                         "the saved key. A running race engineer picks the key up by itself")
     ap.add_argument("--logs", default=str(HOME / "logs"), help="folder for lap-by-lap race logs")
     ap.add_argument("--tracks", default=str(HOME / "tracks"), help="folder for track maps recorded from the live game")
     ap.add_argument("--no-web-api", action="store_true",
@@ -178,6 +201,9 @@ def _pause(message: str) -> None:
 
 def run_packaged() -> None:
     """Double-clicked: keep the window open on an error, or the tester never sees what went wrong."""
+    if SETUP_FLAG in sys.argv[1:]:
+        main()                                    # "Set up Claude link.bat" pauses itself at the end
+        return
     try:
         main()
     except SystemExit as exc:

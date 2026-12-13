@@ -22,13 +22,17 @@ Release. Back to the [README](../README.md).
 A folder with `RaceEngineer.exe` and its own copy of Python, made with
 PyInstaller in "onedir" mode and zipped. Testers unzip it and double-click the
 exe. They do not need Python, a Claude account or an API key. All the strategy
-works without the Claude link, and the packaged build does not include it.
+works without the Claude link. Since 0.5.0 the packaged build includes it
+(Anthropic's `anthropic` package and what it uses, inside `RaceEngineer.exe`),
+so a tester who has a key can add it with `Set up Claude link.bat` or on the
+main page, with nothing else to install.
 
 The engineer's Piper voice is a **second program**, `voice\RaceEngineerVoice.exe`,
 another PyInstaller one-folder build with sherpa-onnx 1.13.8 (and so espeak-ng
 and ONNX Runtime) inside, and the converted voice next to it in
-`voice\en_GB-vctk-medium\`. `RaceEngineer.exe` stays standard-library only: it
-starts the voice program and talks to it through a pipe. Two one-folder builds
+`voice\en_GB-vctk-medium\`. `RaceEngineer.exe` is the project's
+standard-library code plus the optional Claude link's packages: it starts the
+voice program and talks to it through a pipe. Two one-folder builds
 cannot share one `_internal`, so the voice program has its own, in `voice\`.
 `-NoVoice` builds without it (Windows' own voice only).
 
@@ -54,18 +58,26 @@ Only on the PC that builds the zip:
   [DEVELOPMENT.md](DEVELOPMENT.md#set-up-from-source-on-windows)). `build.ps1`
   runs it for you if either is missing, which downloads about 100 MB from
   Hugging Face, PyPI and the sherpa-onnx GitHub releases.
-- **The `anthropic` package is left out.** `build.ps1` excludes it
-  (`--exclude-module anthropic`), so it is not packed in even if it is installed
-  in that Python. (The first 0.2.0 zip was built before this was added, on a
-  Python without the package. Build again before publishing.) After building,
-  check that
-  `dist\RaceEngineer\_internal\` has no `anthropic` folder, and that the
-  start-up message says "Claude link: Claude link not included in this build
-  (calculated plans only)". The main page then hides its Claude link panel
-  (there is nothing to set up) and offers no Add key box:
-  a key cannot be added to the packaged app, and `tools\setup_claude.py` (which
-  installs the package with pip and saves a key) is for running from source
-  only. It is not in the zip.
+- **The Claude link's packages, at the pinned versions**, installed into that
+  same Python: Anthropic's `anthropic` 2.20.0 and what it uses (annotated-types,
+  anyio, docstring-parser, h11, httpcore2, httpx2, idna, jiter,
+  opentelemetry-api, pydantic, pydantic-core, sniffio, truststore,
+  typing-extensions, typing-inspection).
+
+  ```powershell
+  python -m pip install anthropic==2.20.0
+  ```
+
+  `packaging\claude_packages.py` holds every pin. `build.ps1` runs it before
+  PyInstaller and stops if a package is missing, is not the pinned version, or
+  (for `anthropic`) is too old to send the app's request
+  (`claude_key.package_too_old`). The pins are the versions credited in
+  `THIRD-PARTY-NOTICES.txt`, so to move to a new version, update the pin, the
+  notices and the licence file in `packaging\licences\` together (each
+  package's licence file is copied word for word from its own `.dist-info`
+  folder; `tests\test_packaging.py` checks they match the installed copy).
+  After PyInstaller, `build.ps1` checks PyInstaller's analysis
+  (`build\RaceEngineer\Analysis-00.toc`) holds each package's code.
 
 ## Building the zip
 
@@ -94,7 +106,7 @@ The output is:
 | Path | What it is |
 |---|---|
 | `dist\RaceEngineer\` | The unzipped app, ready to try on this PC. |
-| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 90 MB with the voice (94,834,297 bytes in the December 2026 check build; the voice model alone is 73 MB), about 8.5 MB with `-NoVoice`. The build itself takes about 20 s without the tests. |
+| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 100 MB with the voice (103,994,513 bytes for 0.5.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
 | `build\` | PyInstaller's working files and spec files, and `voice-check\`, the dry-run WAV from the voice program's check. |
 
 The zip is named after the version only, so building again without a new
@@ -108,8 +120,11 @@ The zip is named after the version only, so building again without a new
 1. Finds Python (see [Prerequisites](#prerequisites)) and reads the version from
    `__version__` in `race_engineer\__init__.py`.
 2. Checks that PyInstaller is installed, and stops with the install command if
-   not. Unless `-NoVoice` is given, runs `tools\setup_voice.py` if
-   `.venv-voice` (with sherpa-onnx) or the converted voice is missing.
+   not. Runs `packaging\claude_packages.py check`: it stops if the Claude link's
+   packages are missing, not the pinned versions, or too old for the app's
+   request (see [Prerequisites](#prerequisites)). Unless `-NoVoice` is given,
+   runs `tools\setup_voice.py` if `.venv-voice` (with sherpa-onnx) or the
+   converted voice is missing.
 3. Unless `-SkipTests` is given, runs the whole test suite
    (`python -m unittest discover -s tests`) as a separate process. It shows the
    last lines of the report and stops without building if any test fails. The
@@ -117,10 +132,18 @@ The zip is named after the version only, so building again without a new
 4. Deletes any old `dist\RaceEngineer\` folder.
 5. Runs PyInstaller on `run.py`: name `RaceEngineer`, one folder, console window,
    a clean build. It adds the web pages from `race_engineer\web\`, collects every
-   module of the `race_engineer` package, and leaves out `tkinter`, `unittest`
-   and `pydoc`, which the app does not need, `anthropic` (the Claude link),
-   which the tester build must not carry, and `sherpa_onnx`, `onnx` and `numpy`
-   (the speech engine belongs to the voice program only).
+   module of the `race_engineer` package, and packs the Claude link: every
+   module of `anthropic` (it loads parts of itself lazily), and the metadata
+   (`.dist-info`, with its licence files) of every pinned package, because
+   httpx2 and httpcore2 read their own version from it. HTTPS uses Windows' own
+   certificate store through truststore, so no certificate bundle is needed. It
+   leaves out `tkinter`, `unittest` and `pydoc`, which the app does not need;
+   `anthropic._vendor` and `aiohttp` (anthropic's optional aiohttp transport;
+   aiohttp is not installed); pydantic's mypy plugins and `setuptools` (they
+   would only pull in build tools); and `sherpa_onnx`, `onnx` and `numpy` (the
+   speech engine belongs to the voice program only). Then
+   `packaging\claude_packages.py packed` checks the analysis holds each Claude
+   link package, and stops if not.
 6. Unless `-NoVoice` is given, builds the voice program:
    - runs PyInstaller on `race_engineer\voice_helper.py` (name
      `RaceEngineerVoice`, one folder, console, because it talks through its
@@ -140,13 +163,14 @@ The zip is named after the version only, so building again without a new
      It stops if no WAV was made, or if the ready line does not say
      `"engine": "sherpa-onnx 1.13.8"`.
 7. Copies into the app folder what the tester sees next to the exe:
-   `packaging\READ ME.txt`, `packaging\Demo race (no game needed).bat`, the
+   `packaging\READ ME.txt`, `packaging\Demo race (no game needed).bat`,
+   `packaging\Set up Claude link.bat`, the
    project's `LICENSE` as `LICENSE.txt`, `packaging\THIRD-PARTY-NOTICES.txt` and
-   `packaging\licences\` (in every build, `-NoVoice` too: Python and
-   PyInstaller are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
+   `packaging\licences\` (in every build, `-NoVoice` too: Python, PyInstaller
+   and the Claude link's packages are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
    Python that built it as `licences\python-LICENSE.txt`, and the track maps
    from `tracks\*.json` (so a known track has a map from the first lap).
-8. Writes `version.txt`, for example `Race engineer 0.4.0, built 2026-12-13
+8. Writes `version.txt`, for example `Race engineer 0.5.0, built 2026-12-13
    22:23`.
 9. Zips `dist\RaceEngineer\` into `dist\RaceEngineer-<version>.zip`, replacing
    any old zip of the same version, and prints its size.
@@ -159,13 +183,14 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 |---|---|
 | `RaceEngineer.exe` | The app. Double-click to follow whichever live game is running (Le Mans Ultimate or iRacing). |
 | `Demo race (no game needed).bat` | Runs a simulated race with `--source sim --lan`. |
+| `Set up Claude link.bat` | Runs `RaceEngineer.exe --setup-claude` and waits for a key press: asks for the Claude API key (hidden), checks it with Anthropic and saves it for the Windows user. No Python needed. (The project folder's own `Set up Claude link.bat` is different: it runs `tools\setup_claude.py` with the PC's Python.) |
 | `READ ME.txt` | Short instructions for testers. |
 | `version.txt` | Version and build time. Ask testers to send it back. |
 | `LICENSE.txt` | The project's MIT licence. |
-| `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, Python and PyInstaller. |
-| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words) and `python-LICENSE.txt`. `build.ps1` copies the whole folder. |
+| `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, the Claude link's packages (anthropic 2.20.0 and what it uses), Python and PyInstaller. |
+| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words), `python-LICENSE.txt`, one `<package>-<version>-licence.txt` for each Claude link package (its own licence files, word for word), and the CycloneDX lists of the Rust parts of pydantic-core and jiter. `build.ps1` copies the whole folder. |
 | `tracks\` | Track maps recorded so far. New maps are added here. |
-| `_internal\` | Python, its libraries and the web pages. Testers leave it alone. |
+| `_internal\` | Python, its libraries, the Claude link's packages (with their `.dist-info` folders) and the web pages. Testers leave it alone. |
 | `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |
 | `voice\en_GB-vctk-medium\` | The voice: `en_GB-vctk-medium.onnx` (73 MB, converted for sherpa-onnx), `en_GB-vctk-medium.onnx.json`, `tokens.txt`, `MODEL_CARD` (shipped as Piper publishes it), `SOURCE.txt` (the original files and their checksums) and `espeak-ng-data\` (the English part only, under 1 MB). |
 
@@ -186,7 +211,8 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
 | On an error | Python prints the error and exits | The window stays open with "Press Enter to close this window." so the tester can read it |
-| Claude link | Optional (`python tools/setup_claude.py`, or the main page's Add key box once the package is installed) | Not included (no `anthropic` package, no Add key box); calculated plans only |
+| Claude link | Optional (`python tools/setup_claude.py` or `python run.py --setup-claude`, which install the package with pip if needed, or the main page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the main page's Add key box. With no key, calculated plans only |
+| Start-up hint with no key | "run python tools/setup_claude.py" | "double-click "Set up Claude link.bat"" |
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
 | Version | `--version` | `--version` and `version.txt` |
 
@@ -200,6 +226,16 @@ defaults. Every option can still be given on the command line or in a shortcut.
 3. Run `packaging\build.ps1` (with the tests).
 4. Try `dist\RaceEngineer\RaceEngineer.exe --version`, and the demo `.bat`, on
    the build PC.
+5. Check the Claude link without spending anything: in a PowerShell window, set
+   `$env:ANTHROPIC_API_KEY` to an obvious fake such as
+   `sk-ant-test-0000-ffffffffffffffffffff` (the app's own environment wins over
+   a saved key) and `$env:RACE_ENGINEER_VOICE_DRYRUN` to an empty folder, then
+   run `RaceEngineer.exe --source sim --port 8770`. The start-up line should
+   say "Claude link: ready (key in this app's environment)", and after the
+   first plans `/api/claude` should say `"installed": true` and then "Anthropic
+   did not accept the key": the packed package reached Anthropic over HTTPS.
+   `RaceEngineer.exe --setup-claude --check` should say "Claude's package:
+   built in, version 2.20.0".
 
 ## Publishing a GitHub Release
 
@@ -223,7 +259,7 @@ For the voice, before a release that carries it:
   voice program itself, with the diphthong fix, and approved them; it has not
   yet been used in a race.
 - Tag the exact commit the zip was built from, as `v` and the version (for
-  example `v0.4.0`). The GPL section of `THIRD-PARTY-NOTICES.txt` gives the
+  example `v0.5.0`). The GPL section of `THIRD-PARTY-NOTICES.txt` gives the
   voice program's source as directions, not an offer: the project's code at the
   tag matching `version.txt` (and the release page's source archive), and
   sherpa-onnx, espeak-ng and its data at their exact versions. Without the tag,
@@ -238,30 +274,35 @@ For the voice, before a release that carries it:
   ONNX Runtime's `cmake\deps.txt` pins its), and replace
   `licences\onnxruntime-ThirdPartyNotices.txt` with the file from the matching
   ONNX Runtime tag.
+- The same for the Claude link's packages after any new version: the pins in
+  `packaging\claude_packages.py`, the THE CLAUDE LINK section of the notices,
+  and each `licences\<package>-<version>-licence.txt` (from that package's own
+  `.dist-info` folder). The build and the tests stop until all three agree.
 
 On the GitHub website:
 
 1. Commit and push the version bump and the changelog.
 2. Go to the repository's **Releases** page and choose **Draft a new release**.
-3. Create a new tag, for example `v0.4.0`, on the commit you built from.
-4. Title it, for example "Race engineer 0.4.0 (test build)".
+3. Create a new tag, for example `v0.5.0`, on the commit you built from.
+4. Title it, for example "Race engineer 0.5.0 (test build)".
 5. Paste that version's section from [CHANGELOG.md](../CHANGELOG.md) as the
-   release notes. Add one line saying testers need no Python and no API key.
-6. Upload `dist\RaceEngineer-0.4.0.zip` as an asset.
+   release notes. Add one line saying testers need no Python, and no API key
+   unless they want the optional Claude link.
+6. Upload `dist\RaceEngineer-0.5.0.zip` as an asset.
 7. Tick **Set as a pre-release** while it is a test build, then publish.
 
 If you use the GitHub CLI (`gh`), the same thing is (with the notes saved to a
 file first):
 
 ```powershell
-gh release create v0.4.0 dist\RaceEngineer-0.4.0.zip --title "Race engineer 0.4.0 (test build)" --notes-file notes.md --prerelease
+gh release create v0.5.0 dist\RaceEngineer-0.5.0.zip --title "Race engineer 0.5.0 (test build)" --notes-file notes.md --prerelease
 ```
 
 It helps to publish the zip's SHA-256 checksum in the release notes, so testers
 can check they got the right file:
 
 ```powershell
-Get-FileHash dist\RaceEngineer-0.4.0.zip -Algorithm SHA256
+Get-FileHash dist\RaceEngineer-0.5.0.zip -Algorithm SHA256
 ```
 
 ## What testers will see
@@ -275,6 +316,9 @@ Get-FileHash dist\RaceEngineer-0.4.0.zip -Algorithm SHA256
   can cancel; `http://localhost:8765` still works.
 - **The black console window** with the addresses to open. Closing it stops the
   app.
+- **The Claude link line** at start-up: "Claude link: no key - add one on the
+  main page or double-click "Set up Claude link.bat"" until they add a key. It
+  is optional; the plans work without it.
 - **"Cannot open port 8765"** if a copy is already running. The message asks
   "Is the race engineer already running?" and says to close it or start with
   another `--port`. The window then waits for Enter, so the tester can read it.

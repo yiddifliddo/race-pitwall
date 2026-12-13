@@ -10,15 +10,13 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION
-  - Spoken gaps: once a lap in a race, "Gap ahead 2.4 seconds. Gap behind 1.8
-    seconds." for the cars just ahead and behind in your class, only when more
-    than 1 second. Never on a lap with a stop due.
-  - Spoken fastest sectors in every session: "Fastest sector 2, 31.42." when
-    you beat your own best in that sector. Both games.
-  - A new voice for the engineer: Piper, a natural British voice that runs on
-    this PC (no internet needed). Pick the voice and its speed on the main
-    page (see THE VOICE below). Box calls now cut in over a gap or sector line.
+NEW IN THIS VERSION (0.5.0)
+  - The Claude link now works in this download. It is optional: with your own
+    Claude API key, Claude reads the race and picks one of the calculated plans,
+    with a short reason for each. Without a key, nothing changes.
+  - Add the key by double-clicking "Set up Claude link.bat" in this folder, or
+    on the main page (Claude link panel, Add key) on this PC. No Python or
+    anything else to install. See THE CLAUDE LINK below.
 
 THE USER MANUAL
   Everything about the screens, the spoken calls and the plans, in plain words:
@@ -49,7 +47,7 @@ START
 THE VOICE
   The calls are said by Piper, a British voice (VCTK speaker p254, a Surrey
   male, a little slower than normal). It lives in the voice\ folder, which is
-  most of this download's size (about 90 MB in all): keep that folder next to
+  most of this download's size (about 100 MB in all): keep that folder next to
   RaceEngineer.exe. On the main page, under Tyres, the Voice panel picks
   another speaker (two more British men, one woman, or the Windows voice) and
   the speed (0.75, 0.85 or 1.0), and has a Test voice button. The choice is kept
@@ -61,6 +59,30 @@ THE VOICE
   five.", "Rejoin P fourteen." The screens keep the figures.
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
+
+THE CLAUDE LINK  (optional)
+  Without it the strategy panel says "Calculated" and the app picks a plan by
+  arithmetic. With it, Claude picks one of the same plans and says why. It never
+  changes the numbers in the plans.
+  1. Get an API key from the Claude Console:
+     https://platform.claude.com/settings/keys
+     The Console is separate from claude.ai and has its own billing. Add some
+     credit first, or the key will not work.
+  2. Double-click "Set up Claude link.bat". Paste the key and press Enter (it
+     does not show). It is checked with Anthropic (free, no tokens) and saved.
+     Or, on this PC, open the main page, find the Claude link panel under the
+     Voice panel, click Add key, paste the key and press Save.
+  3. Nothing to restart: a running race engineer picks the key up by itself
+     within about 10 seconds. The panel then says "Ready (saved key)".
+  Cost: each answer from Claude uses a little of your Console credit. The app
+  asks at most once every 20 seconds, and only when the race changes (a lap, a
+  flag, a car in your class pits). Start with --no-claude to switch it off.
+  Privacy: the key is saved for your Windows user only (as ANTHROPIC_API_KEY,
+  like setting it by hand). It is never shown, logged or written to a file.
+  When the link is on, a summary of the race (laps, fuel, tyres, gaps and the
+  plans) is sent to Anthropic. Nothing is sent without a key.
+  "Set up Claude link.bat" also takes --check (say what is set up) and
+  --remove (delete the saved key) from a command prompt.
 
 PAGES
   /        full screen: map, fuel, tyres, plans, timing
@@ -84,6 +106,8 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --drivers "Test Driver,Test Driver 2"   team race: the drivers, first one first
   --max-stint-min 120   team race: longest one driver may stay in the car
   --min-drive-min 90    team race: least each driver must drive
+  --no-claude       never call Claude: calculated plans only
+  --setup-claude    add the Claude key (what "Set up Claude link.bat" runs)
   --version         show the version
   The user manual lists every option.
 

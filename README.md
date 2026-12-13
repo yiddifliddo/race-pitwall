@@ -97,16 +97,18 @@ and troubleshooting, in plain words. This README is the project overview.
   address to type is printed at start-up and shown on the main page.
 - **Python standard library only.** The app needs no third-party packages. The
   Piper voice is a separate helper program with its own Python environment
-  (from source: `python tools/setup_voice.py`, optional).
+  (from source: `python tools/setup_voice.py`, optional). The optional Claude
+  link uses Anthropic's package: built into the download, installed by
+  `tools/setup_claude.py` from source.
 
 ## Status
 
-As of 13 December 2026 (version 0.4.0, plus any changes listed under
+As of 13 December 2026 (version 0.5.0, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 638 automated tests pass (13 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 668 automated tests pass (13 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
@@ -117,8 +119,8 @@ As of 13 December 2026 (version 0.4.0, plus any changes listed under
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
-| Packaged build for testers | Builds (a 90 MB zip, 73 MB of it the voice; 8.5 MB with `-NoVoice`). Not yet run on a tester's PC. |
-| Claude link (written opinion on the plans) | Code written, with a set-up script and an "Add key" box on the main page; **never run against the real API**. Not included in the packaged build. |
+| Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. |
+| Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the main page. The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
 Everything below is about Le Mans Ultimate. For iRacing, nothing has been seen
 live yet; the list to check is in
@@ -184,10 +186,13 @@ a second real race:
 ## Quick start for testers
 
 You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
-else: no Python, no Claude account, no API key.
+else: no Python, no Claude account, no API key. (A Claude API key is only
+needed for the optional Claude link.)
 
-Use 0.4.0, the latest: it adds the British Piper voice and the spoken gaps and
-fastest sectors. The older 0.2.0 zip follows Le Mans Ultimate only, without
+Use 0.5.0, the latest: the optional Claude link now works in the download
+(see [below](#the-claude-link-in-the-download)). 0.4.0 added the British Piper
+voice and the spoken gaps and fastest sectors. The older 0.2.0 zip follows Le
+Mans Ultimate only, without
 iRacing, the fuel ratio, where you come out, the undercut or driver swaps. The
 [user manual](docs/USER-MANUAL.md#install) has these steps in more detail. To
 move from an older version, see
@@ -196,7 +201,7 @@ move from an older version, see
 1. Download `RaceEngineer-<version>.zip` from this project's GitHub
    [Releases](https://github.com/yiddifliddo/race-pitwall/releases) page.
 2. Unzip it somewhere you own, for example Desktop or Documents (not Program
-   Files). The zip is about 90 MB, most of it the engineer's voice in the
+   Files). The zip is about 100 MB, most of it the engineer's voice in the
    `voice` folder; keep that folder next to `RaceEngineer.exe`.
 3. Le Mans Ultimate: in the game, make sure "Enable external plugins" is on.
    iRacing needs no setting.
@@ -213,13 +218,13 @@ move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.4.0 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.5.0 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
      Pit screen there: http://192.168.1.50:8765/pit
      If the other PC cannot connect, allow this program through Windows Firewall for private networks.
-   Claude link: Claude link not included in this build (calculated plans only)
+   Claude link: no key - add one on the main page or double-click "Set up Claude link.bat"
    Pit screen for driving: /pit   Spoken pit calls: on
    Voice: Piper p254 (Surrey male), speed 0.85
    ```
@@ -232,6 +237,30 @@ move from an older version, see
 
 No game to hand? Double-click **"Demo race (no game needed).bat"** for a
 simulated race at 20x speed.
+
+### The Claude link in the download
+
+Optional. Since 0.5.0 the download has the Claude link built in: no Python or
+anything else to install. With your own API key, Claude picks one of the
+calculated plans and says why. Without a key, nothing changes.
+
+1. Make a key in the Claude Console
+   ([platform.claude.com](https://platform.claude.com/settings/keys)). The
+   Console is separate from claude.ai and has its own billing: add some credit
+   first.
+2. Double-click **`Set up Claude link.bat`** in the unzipped folder (it runs
+   `RaceEngineer.exe --setup-claude`). Paste the key and press Enter; it does
+   not show. It is checked with Anthropic (free, no tokens) and saved for your
+   Windows user. Or open the main page on the PC running the app, and in the
+   **Claude link** panel click **Add key**.
+3. Nothing to restart: a running app picks the key up within about 10 seconds,
+   and the panel says "Ready (saved key)".
+
+Each answer from Claude uses a little of your Console credit (see
+[the cost](#optional-the-claude-link) below). The key is saved for your Windows
+user only, and never shown, logged or written to a file. When the link is on, a
+race summary goes to Anthropic (see [Privacy and safety](#privacy-and-safety)).
+`--no-claude` switches it off.
 
 **What to send back:**
 
@@ -347,11 +376,14 @@ Console account" after the first call.
 The main page's panel and the start-up line say how it stands: "No key yet",
 "Ready (saved key)", "Claude's package not installed: run python
 tools/setup_claude.py", or "Last call failed: ..." with the reason. Once a call
-succeeds, the strategy panel says "Claude" instead of "Calculated". None of this
-has been tried against the real API yet.
+succeeds, the strategy panel says "Claude" instead of "Calculated". It has not
+yet been tried with a real key against the real API.
 
-The packaged app (`RaceEngineer.exe`) does not include the Claude link or its
-package. It always shows the calculated plans.
+The packaged app (`RaceEngineer.exe`, since 0.5.0) has Claude's package built
+in: see [the Claude link in the download](#the-claude-link-in-the-download).
+There, `Set up Claude link.bat` runs `RaceEngineer.exe --setup-claude`, the
+same set-up without pip. From source, `python run.py --setup-claude` does the
+same as `python tools/setup_claude.py`.
 
 Never paste an API key or a login code into a chat, an issue, or any file in
 this repository.
@@ -535,7 +567,7 @@ Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
 ## Options
 
-From `python run.py --help` (version 0.4.0). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.5.0). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -548,6 +580,7 @@ takes the same options.
 | `--lan` | off from source, on packaged | Allow other devices on the network to connect. |
 | `--no-lan` | | This PC only. |
 | `--no-claude` | | Never call Claude; show calculated plans only. |
+| `--setup-claude` | | Add the Claude link's API key (typed hidden), checked with Anthropic and saved for your Windows user, then stop. With `--check`: only say what is set up. With `--remove`: delete the saved key. A running app picks the key up by itself. In the download, `Set up Claude link.bat` runs this. |
 | `--logs LOGS` | `logs` | Folder for lap-by-lap race logs. Packaged: next to the exe. |
 | `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
 | `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
@@ -576,14 +609,15 @@ takes the same options.
   per session: your own lap times, sectors, position, fuel, energy and tyre
   wear. No driver names are logged. Track maps are kept in `tracks\`. The
   `logs/` folder is in `.gitignore`, so lap logs are not committed.
-- **The one exception is the optional Claude link.** When it is installed and
-  signed in, it sends a race summary to Anthropic's API when the race situation
+- **The one exception is the optional Claude link.** When it has a key (or a
+  sign-in), it sends a race summary to Anthropic's API when the race situation
   changes (see [the Claude link](#optional-the-claude-link)), at most once every
   20 seconds: time left, flags and yellow sectors, your position, fuel, energy
   and tyres, your locked plan, the calculated plans, the class rivals just ahead
   and behind (car number, driver name, gap and pit stops), stopped cars (car
-  number and sector), and your last six logged laps. The packaged build does not
-  include it. `--no-claude` switches it off.
+  number and sector), and your last six logged laps. Nothing is sent without a
+  key. The packaged build includes it since 0.5.0. `--no-claude` switches it
+  off.
 - **The Claude key** is kept as your Windows user's `ANTHROPIC_API_KEY`
   environment variable (in the registry under your user, as Windows keeps it),
   never in the project folder. The app never shows it, logs it or sends it to a
@@ -601,7 +635,7 @@ takes the same options.
   sends anything over the internet, and nothing pops up over the game. The only
   downloads are made by `tools/setup_voice.py`, from source, when you run it
   (and `tools/setup_claude.py` installs Anthropic's package with pip, if you
-  run that).
+  run that from source; the download has it built in and never runs pip).
 - **`settings.json`** holds only the voice chosen on the main page. It is in
   `.gitignore`.
 
@@ -619,7 +653,8 @@ takes the same options.
   the simulator, and the fuel ratio only up to reading the pit menu. Where you
   come out is an estimate: a car that stops early, for damage or a penalty, is
   not foreseen until it is in the pit lane.
-- The Claude link has never been run against the real API.
+- The Claude link has never been run with a real key against the real API. The
+  packaged app has reached Anthropic and been refused a test key, as expected.
 - The spoken gap and fastest sector calls have been tried only in the simulator
   and against stand-ins for the games. See
   [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).
@@ -721,9 +756,13 @@ both.
   version 3 or later. So the voice helper program, `voice\RaceEngineerVoice.exe`,
   is distributed under the GPL 3 as a whole. Its source is all online, and the
   notices say where: this repository at the release's tag (for example
-  `v0.4.0`), sherpa-onnx at `v1.13.8`, and the exact espeak-ng commit and data
-  it uses. It is a **separate program**: `RaceEngineer.exe` (MIT, standard
-  library only) only starts it and sends it the words through a pipe.
+  `v0.5.0`), sherpa-onnx at `v1.13.8`, and the exact espeak-ng commit and data
+  it uses. It is a **separate program**: `RaceEngineer.exe` (MIT) only starts it
+  and sends it the words through a pipe.
+- **The Claude link's packages**, inside `RaceEngineer.exe` since 0.5.0:
+  Anthropic's `anthropic` 2.20.0 (Apache 2.0) and the packages it uses (MIT,
+  BSD, Apache 2.0 and PSF licences), each listed in the notices at its exact
+  version with its own licence text.
 
 Le Mans Ultimate and iRacing are trademarks of their owners. This project is not
 made or endorsed by either of them; it only reads the telemetry each game

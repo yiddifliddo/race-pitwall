@@ -3,8 +3,10 @@ THIRD-PARTY NOTICES AND CREDITS
 
 RaceEngineer.exe, the race engineer itself, is the project's own code (MIT licence,
 LICENSE.txt) with Python and its standard library, packed with PyInstaller: those are
-credited in PYTHON AND PYINSTALLER at the end. It carries none of the voice parts (the
-voice, sherpa-onnx, espeak-ng, ONNX Runtime).
+credited in PYTHON AND PYINSTALLER at the end. For the optional Claude link it also
+carries Anthropic's Python package and the packages it uses, credited in
+THE CLAUDE LINK near the end. It carries none of the voice parts (the voice,
+sherpa-onnx, espeak-ng, ONNX Runtime).
 
 The engineer's voice is a separate program in the voice\ folder (when this build has
 one): voice\RaceEngineerVoice.exe and the voice files next to it. RaceEngineer.exe
@@ -25,6 +27,12 @@ Licence texts are in the licences\ folder:
                                             parts below, each in its own words
   licences\python-LICENSE.txt               Python's licence, with the parts of Python
                                             under other licences (bzip2, libffi, OpenSSL)
+  licences\<name>-<version>-licence.txt     one for each of the Claude link's packages
+                                            (see THE CLAUDE LINK), each package's own
+                                            licence file(s), word for word
+  licences\pydantic-core-2.50.5-sbom.cyclonedx.json and
+  licences\jiter-0.19.0-sbom.cyclonedx.json  the Rust libraries built into those two
+                                            packages, with their versions and licences
 
 
 THE VOICE: Piper en_GB-vctk-medium
@@ -136,7 +144,7 @@ that only talks to it through a pipe.
 Where to get its source (its Corresponding Source). It is all free to download,
 from GitHub, where this build comes from:
   1. The project's own part: the repository at the tag matching version.txt
-     (for example, version 0.4.0 is tag v0.4.0):
+     (for example, version 0.5.0 is tag v0.5.0):
        https://github.com/yiddifliddo/race-pitwall/tree/v<version>
      or the "Source code" archive on that version's release page:
        https://github.com/yiddifliddo/race-pitwall/releases
@@ -197,6 +205,69 @@ Among them, at the versions in its cmake\deps.txt:
                                       https://github.com/microsoft/GSL
 The MIT and BSD licences of these, each in its own words, are also in
 licences\MIT-and-BSD-components.txt.
+
+
+THE CLAUDE LINK: Anthropic's Python package and what it uses (inside RaceEngineer.exe)
+--------------------------------------------------------------------------------------
+For the optional Claude link, RaceEngineer.exe carries Anthropic's Python package
+(anthropic) and every package it uses on Windows, at the versions below. Nothing
+of them runs until a key is added. Each one's licence file(s), copied word for word
+from the package's own dist-info folder, are in licences\<name>-<version>-licence.txt
+(and, with the package's details, in _internal\<name>-<version>.dist-info).
+  anthropic 2.20.0       Apache-2.0   "Copyright 2023 Anthropic, PBC." (its
+                                      LICENSE-MIT, for versions before 2.0.0 and
+                                      contributions from then, is in the same file)
+                                      https://github.com/anthropics/anthropic-sdk-python
+  annotated-types 0.8.0  MIT          "Copyright (c) 2022 the contributors"
+                                      https://github.com/annotated-types/annotated-types
+  anyio 4.16.0           MIT          "Copyright (c) 2018 Alex Grönholm"
+                                      https://github.com/agronholm/anyio
+  docstring-parser 0.18.0
+                         MIT          "Copyright (c) 2018 Marcin Kurczewski"
+                                      https://github.com/rr-/docstring_parser
+  h11 0.16.0             MIT          "Copyright (c) 2016 Nathaniel J. Smith
+                                      <njs@pobox.com> and other contributors"
+                                      https://github.com/python-hyper/h11
+  httpcore2 2.18.1       BSD-3-Clause "Copyright © 2026 to present Pydantic Services
+                                      Inc. and individual contributors." and
+                                      "Copyright © 2020, Encode OSS Ltd"
+                                      https://github.com/pydantic/httpx2
+  httpx2 2.18.1          BSD-3-Clause "Copyright © 2026 to present Pydantic Services
+                                      Inc. and individual contributors." and
+                                      "Copyright © 2019, Encode OSS Ltd"
+                                      https://github.com/pydantic/httpx2
+  idna 3.22              BSD-3-Clause "Copyright (c) 2013-2026, Kim Davies and
+                                      contributors."
+                                      https://github.com/kjd/idna
+  jiter 0.19.0           MIT          "Copyright (c) 2022 to present Samuel Colvin"
+                                      https://github.com/pydantic/jiter
+  opentelemetry-api 1.46.1
+                         Apache-2.0   The OpenTelemetry Authors (no copyright line
+                                      in its LICENSE)
+                                      https://github.com/open-telemetry/opentelemetry-python
+  pydantic 2.14.4        MIT          "Copyright (c) 2017 to present Pydantic
+                                      Services Inc. and individual contributors."
+                                      https://github.com/pydantic/pydantic
+  pydantic-core 2.50.5   MIT          "Copyright (c) 2022 Samuel Colvin"
+                                      https://github.com/pydantic/pydantic/tree/main/pydantic-core
+  sniffio 1.3.1          MIT or Apache-2.0, at your choice (no copyright line)
+                                      https://github.com/python-trio/sniffio
+  truststore 0.10.5      MIT          "Copyright (c) 2022 Seth Michael Larson"
+                                      https://github.com/sethmlarson/truststore
+  typing-extensions 4.16.0
+                         PSF-2.0      the Python Software Foundation
+                                      https://github.com/python/typing_extensions
+  typing-inspection 0.4.5
+                         MIT          "Copyright (c) Pydantic Services Inc. 2025 to
+                                      present"
+                                      https://github.com/pydantic/typing-inspection
+pydantic-core and jiter are written in Rust. The Rust libraries built into them
+(_pydantic_core and jiter .pyd files) are listed, each with its version and licence
+(MIT, Apache-2.0, BSD, Unicode, Zlib and others), in the packages' own CycloneDX
+lists: licences\pydantic-core-2.50.5-sbom.cyclonedx.json and
+licences\jiter-0.19.0-sbom.cyclonedx.json.
+anthropic's optional aiohttp transport (its _vendor folder, from httpx-aiohttp) is
+not in this build. HTTPS uses Windows' own certificate store (through truststore).
 
 
 PYTHON AND PYINSTALLER

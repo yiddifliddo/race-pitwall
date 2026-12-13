@@ -1,4 +1,6 @@
 """The tester package: what packaging/build.ps1 leaves out and puts in, and what the tester is told."""
+import importlib.metadata
+import importlib.util
 import re
 import unittest
 from pathlib import Path
@@ -7,16 +9,128 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / "packaging"
 
 
-class PackagingTests(unittest.TestCase):
-    def test_the_claude_link_is_never_bundled(self):
-        build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
-        self.assertIn("--exclude-module anthropic", build)
+def load_claude_packages():
+    spec = importlib.util.spec_from_file_location("claude_packages", PACKAGING / "claude_packages.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
+
+def pyinstaller_call(build: str, script: str) -> str:
+    start = build.index(f" {script} --name ")
+    return build[start:build.index("if ($LASTEXITCODE", start)]
+
+
+class PackagingTests(unittest.TestCase):
     def test_known_limits_name_every_class_not_yet_seen(self):
         text = (PACKAGING / "READ ME.txt").read_text(encoding="utf-8")
         limits = text[text.index("KNOWN LIMITS"):]
         for cls in ("Hypercar", "LMP2", "LMP3", "GTE"):
             self.assertIn(cls, limits)
+
+
+class ClaudeLinkPackagingTests(unittest.TestCase):
+    """The Claude link goes into RaceEngineer.exe: Anthropic's package and what it imports, each
+    pinned and credited at that exact version."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+        cls.main = pyinstaller_call(cls.build, "run.py")
+        cls.pins = load_claude_packages().PACKAGES
+        cls.notices = (PACKAGING / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+
+    def test_anthropic_is_bundled(self):
+        self.assertIsNone(re.search(r"--exclude-module anthropic(\s|`|$)", self.main))
+        self.assertIn("--collect-submodules anthropic", self.main)
+        # Its aiohttp transport needs aiohttp, which is not installed: left out, so not credited.
+        self.assertIn("--exclude-module anthropic._vendor", self.main)
+        self.assertIn("--exclude-module aiohttp", self.main)
+        # pydantic's mypy plugins would pull in setuptools; neither is needed to run.
+        for module in ("pydantic.mypy", "pydantic.v1.mypy", "setuptools"):
+            self.assertIn(f"--exclude-module {module}", self.main)
+
+    def test_every_pinned_package_goes_in_with_its_metadata(self):
+        for name in self.pins:
+            self.assertIn(f"--copy-metadata {name} ", self.main + " ", name)
+        self.assertEqual(len(re.findall(r"--copy-metadata ", self.main)), len(self.pins))
+        self.assertIn("anthropic", self.pins)
+        self.assertEqual(self.pins["anthropic"][0], "2.20.0")
+
+    def test_the_build_checks_the_pins_before_and_the_packing_after(self):
+        check = self.build.index('claude_packages.py") check')
+        packed = self.build.index('claude_packages.py") packed')
+        self.assertLess(check, self.build.index("-m PyInstaller run.py"))
+        self.assertGreater(packed, self.build.index("-m PyInstaller run.py"))
+        self.assertLess(packed, self.build.index("voice_helper.py --name"))
+        # Both stop the build.
+        for at in (check, packed):
+            self.assertIn("throw", self.build[at:at + 400])
+
+    def test_the_pin_check_needs_a_package_new_enough_for_the_request(self):
+        source = (PACKAGING / "claude_packages.py").read_text(encoding="utf-8")
+        self.assertIn("claude_key.package_too_old(anthropic, request_params(", source)
+
+    def test_the_pin_check_finds_a_missing_or_different_package(self):
+        cp = load_claude_packages()
+        versions = {name: v for name, (v, _m) in cp.PACKAGES.items()}
+        versions["anthropic"] = "1.0.0"
+        del versions["truststore"]
+
+        def version(name):
+            if name not in versions:
+                raise importlib.metadata.PackageNotFoundError(name)
+            return versions[name]
+        from unittest import mock
+        with mock.patch("importlib.metadata.version", side_effect=version):
+            problems = cp.check()
+        self.assertEqual(problems, ["anthropic is 1.0.0, the notices credit 2.20.0",
+                                    "truststore is not installed (needed: 0.10.5)"])
+
+    def test_the_packed_check_reads_pyinstallers_analysis(self):
+        cp = load_claude_packages()
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            toc = Path(tmp) / "Analysis-00.toc"
+            toc.write_text(" ".join(f"('{m}', 'x', 'PYMODULE')" for _v, m in cp.PACKAGES.values()), encoding="utf-8")
+            self.assertEqual(cp.packed(toc), [])
+            toc.write_text("('anthropic._client', 'x', 'PYMODULE')", encoding="utf-8")
+            self.assertIn("pydantic", cp.packed(toc))
+            self.assertNotIn("anthropic", cp.packed(toc))
+
+    def test_every_package_is_credited_at_its_version(self):
+        section = self.notices[self.notices.index("THE CLAUDE LINK:"):self.notices.index("PYTHON AND PYINSTALLER\n---")]
+        for name, (version, _m) in self.pins.items():
+            self.assertRegex(" ".join(section.split()), rf"{re.escape(name)} {re.escape(version)}\b", name)
+            licence = PACKAGING / "licences" / f"{name}-{version}-licence.txt"
+            self.assertTrue(licence.exists(), licence.name)
+            text = licence.read_text(encoding="utf-8")
+            self.assertRegex(text.splitlines()[0].lower().replace("_", "-"), rf"^{re.escape(name)} {re.escape(version)}$")
+            self.assertIn("copied word for word", text)
+        for sbom in ("pydantic-core-2.50.5-sbom.cyclonedx.json", "jiter-0.19.0-sbom.cyclonedx.json"):
+            self.assertTrue((PACKAGING / "licences" / sbom).exists(), sbom)
+            self.assertIn(sbom, " ".join(self.notices.split()))
+        self.assertIn("Copyright 2023 Anthropic, PBC.", section)
+        self.assertIn("THE CLAUDE LINK", self.notices[:self.notices.index("The engineer's voice is a separate program")])
+        # No licence file is left over from a package that is no longer pinned.
+        names = {f"{n}-{v}-licence.txt" for n, (v, _m) in self.pins.items()}
+        for f in (PACKAGING / "licences").glob("*-licence.txt"):
+            self.assertIn(f.name, names)
+
+    def test_the_licence_texts_are_the_packages_own(self):
+        # Word for word from the installed package's dist-info (checked where the build Python has them).
+        for name, (version, _m) in self.pins.items():
+            try:
+                dist = importlib.metadata.distribution(name)
+            except importlib.metadata.PackageNotFoundError:
+                continue
+            if dist.version != version:
+                continue
+            ours = (PACKAGING / "licences" / f"{name}-{version}-licence.txt").read_text(encoding="utf-8")
+            files = [f for f in dist.files or [] if re.search(r"dist-info[/\\](licenses[/\\])?LICEN[CS]E[^/\\]*$", str(f))]
+            self.assertTrue(files, name)
+            for f in files:
+                self.assertIn(Path(f.locate()).read_text(encoding="utf-8").rstrip("\n"), ours, f"{name}: {f}")
 
 
 class VoicePackagingTests(unittest.TestCase):
@@ -26,14 +140,17 @@ class VoicePackagingTests(unittest.TestCase):
         self.build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
 
     def pyinstaller_call(self, script):
-        start = self.build.index(f" {script} --name ")
-        return self.build[start:self.build.index("if ($LASTEXITCODE", start)]
+        return pyinstaller_call(self.build, script)
 
-    def test_the_main_exe_stays_standard_library_only(self):
+    def test_the_main_exe_has_no_voice_parts(self):
         main = self.pyinstaller_call("run.py")
-        for module in ("sherpa_onnx", "onnx", "numpy", "anthropic"):
+        for module in ("sherpa_onnx", "onnx", "numpy"):
             self.assertIn(f"--exclude-module {module}", main)
         self.assertIn("--name RaceEngineer ", main)
+
+    def test_the_voice_exe_has_no_claude_link(self):
+        helper = self.pyinstaller_call(r"race_engineer\voice_helper.py")
+        self.assertRegex(helper, r"--exclude-module anthropic(\s|`)")
 
     def test_the_voice_is_its_own_exe_in_the_voice_folder(self):
         helper = self.pyinstaller_call(r"race_engineer\voice_helper.py")
@@ -185,7 +302,7 @@ class VoicePackagingTests(unittest.TestCase):
 
     def test_the_tester_is_told_about_the_voice(self):
         text = " ".join((PACKAGING / "READ ME.txt").read_text(encoding="utf-8").split())
-        for words in ("THE VOICE", "voice\\ folder", "about 90 MB", "THIRD-PARTY-NOTICES.txt", "licences folder",
+        for words in ("THE VOICE", "voice\\ folder", "about 100 MB", "THIRD-PARTY-NOTICES.txt", "licences folder",
                       "--voice-engine windows", "--voice-speed", "Windows voice says the calls instead"):
             self.assertIn(words, text)
 
@@ -212,6 +329,8 @@ class VoicePackagingTests(unittest.TestCase):
     def test_no_personal_paths_in_what_ships(self):
         for path in [PACKAGING / "build.ps1", PACKAGING / "THIRD-PARTY-NOTICES.txt", PACKAGING / "READ ME.txt",
                      PACKAGING / "pyi_run.py", ROOT / "tools" / "setup_voice.py", ROOT / "tools" / "voice_convert.py",
+                     PACKAGING / "claude_packages.py", PACKAGING / "Set up Claude link.bat",
+                     PACKAGING / "Demo race (no game needed).bat", ROOT / "race_engineer" / "claude_setup.py",
                      *sorted((PACKAGING / "licences").iterdir())]:
             text = path.read_text(encoding="utf-8")
             self.assertNotRegex(text, r"[A-Za-z]:\\Users\\", path.name)

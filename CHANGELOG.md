@@ -8,8 +8,28 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 ### Added
 
+- **The Claude link works in the download.** `RaceEngineer.exe` now has
+  Anthropic's Python package (`anthropic` 2.20.0) and the packages it uses
+  built in, so testers need no Python to use it. Without a key nothing changes:
+  the plans are calculated as before. The Claude link panel now shows on the
+  main page of the download.
+- **`Set up Claude link.bat` in the download**, next to `RaceEngineer.exe`.
+  Double-click it to add your API key: it runs `RaceEngineer.exe
+  --setup-claude`, asks for the key (hidden), checks it with Anthropic (a free
+  look-up, no tokens) and saves it for your Windows user. A race engineer that
+  is already running picks the key up by itself within about 10 seconds. Or add
+  the key on the main page, on the PC running the app.
+- **`RaceEngineer.exe --setup-claude`** (also `python run.py --setup-claude`):
+  the same set-up as `tools/setup_claude.py`, with `--check` and `--remove`.
+  In the download it never runs pip: the package is built in. Both use one
+  implementation, `race_engineer/claude_setup.py`.
+- The credits list every package of the Claude link at its exact version, with
+  its own licence text in `licences\` (from each package's dist-info), and the
+  Rust parts of pydantic-core and jiter in their own lists.
 - **Adding your Claude key is now easy** (running from source). Double-click
   `Set up Claude link.bat` in the project folder (no typing, no paths; it runs
   `python tools/setup_claude.py`): it installs Anthropic's package if it is
@@ -21,8 +41,9 @@ While the version starts with 0, anything can still change between versions.
   status in plain words ("No key yet", "Ready (saved key)", "Last call failed:
   ..."). On the PC running the app (open http://localhost:8765) it also has an
   Add key box, Remove saved key, and a link to get a key. A key added there is
-  checked, saved and used at once, with no restart. Hidden in the download and
-  with `--no-claude`, where there is nothing to set up.
+  checked, saved and used at once, with no restart. Hidden with `--no-claude`,
+  and in a build made without Claude's package, where there is nothing to set
+  up.
 - For developers: `GET /api/claude` (the link's status, never the key) and
   `POST /api/claude` (add or remove the key). Keys are taken only from the PC
   running the app, only as JSON, only from the app's own page, and at most 4 KB;
@@ -31,6 +52,15 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- The build (`packaging\build.ps1`) packs the Claude link into
+  `RaceEngineer.exe` and stops if Anthropic's package, or a package it uses, is
+  missing or not the version the credits name (`packaging\claude_packages.py`
+  has the pins), or too old for the app's request. It checks afterwards that
+  each one was packed. HTTPS uses Windows' own certificate store. The download
+  is about 9 MB bigger (about 100 MB in all).
+- In the download, the start-up line says "Claude link: no key - add one on the
+  main page or double-click "Set up Claude link.bat"". "Not included in this
+  build" now only appears for a build made without Claude's package.
 - The Claude link finds the key saved for your Windows user at start-up, even
   when the app is started from a window opened before the key was saved. Order:
   a key in the app's own environment, then the saved key, then an
@@ -478,7 +508,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yiddifliddo/race-pitwall/releases/tag/v0.2.0
