@@ -372,16 +372,19 @@ See [Choosing the engineer's voice](#choosing-the-engineers-voice).
 ### Claude link (middle)
 
 Under Voice. A small panel for the optional Claude link (from source only; the
-download does not include it). It says how the link stands, in plain words:
+download does not include it). The panel is hidden in the download and when the
+app was started with `--no-claude`, since there is nothing to set up then.
+Otherwise it says how the link stands, in plain words:
 
-- "Off (--no-claude)": switched off when the app was started.
-- "Not included in this build (calculated plans only)": the download.
 - "Claude's package not installed: run python tools/setup_claude.py".
 - "No key yet".
 - "Ready (saved key)", or "Ready (key in this app's environment)" or "Ready
   (Claude sign-in)".
 - "Last call failed: ..." with the reason, for example "Claude unreachable (no
-  internet?)". The strategy panel shows the calculated plans meanwhile.
+  internet?)", "No credit on the Claude Console account - add some at
+  platform.claude.com" or "Claude's package is too old: run python -m pip
+  install -U anthropic". The strategy panel shows the calculated plans
+  meanwhile.
 
 On the PC running the app it also has **Add key** (or **Change key**),
 **Remove saved key** and a link to get a key. See
@@ -951,19 +954,25 @@ and only when the plans or the race change.
   python tools/setup_claude.py
   ```
 
-  It installs Anthropic's package if it is missing, then asks for the key. What
-  you paste does not show. It checks the key with Anthropic (free, no tokens)
-  and saves it. Then start the app: it should say
-  `Claude link: ready (saved key)`.
+  It installs Anthropic's package if it is missing (or updates it if it is too
+  old), then asks for the key. What you paste does not show. It checks the key
+  with Anthropic (free, no tokens) and saves it. Then start the app, or restart
+  it if it is running: it should say `Claude link: ready (saved key)`. An app
+  that is already running does not see a key saved by the script.
 - **The main screen.** If the package is installed (the script does that, or
   `python -m pip install anthropic`), open the main screen **on the PC running
   the app** (`http://localhost:8765`). In the Claude link panel, press
   **Add key**, paste the key and press **Save**. It is checked and used straight
-  away. Another PC or tablet cannot add a key.
+  away: "Key accepted and saved". Another PC or tablet cannot add a key.
 
 A key Anthropic does not accept is not saved ("Anthropic did not accept that
 key"), and nor is one it could not check ("Could not reach Anthropic to check the
 key - try again").
+
+The check does not show whether the account has credit. With none, the first
+call fails and the panel says "No credit on the Claude Console account - add
+some at platform.claude.com". Once you add credit, the next call works; the app
+keeps trying.
 
 **Instead of a key**, you can sign in through your browser with Anthropic's
 `ant` command-line tool (`ant auth login`). The app tries that sign-in at its
@@ -976,7 +985,8 @@ Never paste a key into a chat, an issue or a file.
 
 **Removing it.** Press **Remove saved key** on the main screen, or run
 `python tools/setup_claude.py --remove`. `python tools/setup_claude.py --check`
-says what is set up without changing anything.
+says what is set up without changing anything, including whether the package is
+too old.
 
 ## Options
 

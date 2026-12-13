@@ -475,10 +475,18 @@ Chooses which plan to recommend.
   same one); else the key saved for the Windows user, read from the registry by
   `claude_key.py` and passed as `api_key`; else the package's own search, which
   also finds an `ant auth login` sign-in (only known to work once a call has).
-  `credential` says which, never the key. `save_key()` checks a new key
+  `credential` says which, never the key. They are looked up at start-up and on
+  a save or remove from the page only: a key saved by `tools/setup_claude.py`
+  while the app runs is used after a restart. `save_key()` checks a new key
   (`claude_key.check_key()`), saves it and rebuilds the client at once
-  (`apply_key()`), clearing any "no key" or "stop trying" state; `remove_key()`
-  deletes it and stops using it. Every new client bumps a generation number, so
+  (`apply_key()`), clearing any "no key" or "stop trying" state. It also drops
+  the app's inherited environment copy of the key it replaced, so removing the
+  new key cannot bring the old one back. `remove_key()` deletes it and stops
+  using it. A 402 `billing_error` reads "No credit on the Claude Console
+  account" and is asked again as usual. A `TypeError` from `create()` is either
+  no credentials (it names authentication) or a package too old for the request
+  (no `fallbacks`, say); both stop the calls, the second with "Claude's package
+  is too old". Every new client bumps a generation number, so
   a late answer for an old client is dropped. `state` (`off`, `not_included`,
   `not_installed`, `no_key`, `ready`, `failed`), `last_error`, `text()` and
   `startup_text()` give the plain words for the page and the console.
@@ -495,8 +503,13 @@ are arguments, so the tests use a fake registry. `UnsupportedStore` (anything
 but Windows) refuses to save. `valid_format()` is the key's shape (one line, 20
 to 300 printable characters, no spaces). `check_key()` asks
 `client.models.retrieve(model)`, which uses no tokens: not accepted (401, 403),
-unreachable, or any other answer all mean "do not save". `scrub()` takes any key
-out of text before it is shown. Nothing here prints or returns the key.
+unreachable, or any other answer all mean "do not save" (a 402 says there is no
+credit). It cannot show whether the account has credit. `package_too_old()`
+reads the arguments of `client.beta.messages.create` (`inspect.signature`, a
+client made with a placeholder, nothing sent) and says whether the installed
+package can send the app's request; `tools/setup_claude.py` uses it to update
+the package and `--check` to report it. `scrub()` takes any key out of text
+before it is shown. Nothing here prints or returns the key.
 
 **Nobody needs a Claude API key to use the app.** Every number, plan,
 countdown, pit call and recommendation works without it. The packaged build does
@@ -681,7 +694,8 @@ Three static pages, each with its own small script and no build step:
   the Claude link panel (the status in plain words; on the PC running the app
   only, "Add key" with a password box that is emptied as the key is sent,
   "Remove saved key" and a link to get a key; server text goes in with
-  `textContent`).
+  `textContent`; hidden with `off` and `not_included`, where nothing can be
+  set up, so it takes no room from the Drivers panel under it).
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
   what to take and "Out P14" for the stop, shrunk to fit the box), a warning
   row (every warning, and the undercut offer or risk), laps left on fuel,

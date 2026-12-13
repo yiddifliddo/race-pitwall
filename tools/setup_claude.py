@@ -1,7 +1,8 @@
 """Set up the optional Claude link: Anthropic's package and your API key.
 
     python tools/setup_claude.py            from the project folder: install the package if
-                                            needed, then add your key (typed hidden)
+                                            needed (or update it if it is too old), then
+                                            add your key (typed hidden)
     python tools/setup_claude.py --check    only say what is set up (changes nothing)
     python tools/setup_claude.py --remove   delete the saved key
 
@@ -27,7 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from race_engineer import claude_key  # noqa: E402
-from race_engineer.strategist import CRED_ENV, CRED_SAVED, MODEL, resolve_credentials  # noqa: E402
+from race_engineer.strategist import CRED_ENV, CRED_SAVED, MODEL, request_params, resolve_credentials  # noqa: E402
 
 WHERE_TO_GET_A_KEY = f"""\
 Where to get a key:
@@ -48,9 +49,17 @@ def import_anthropic():
         return None
 
 
-def install(run, out) -> bool:
-    cmd = [sys.executable, "-m", "pip", "install", "anthropic"]
-    out("Claude's package (anthropic) is not installed. Installing it now with:")
+def too_old(sdk) -> bool:
+    """The installed package cannot send the app's request (it is older than the request needs)."""
+    return claude_key.package_too_old(sdk, request_params("", "low"))
+
+
+def install(run, out, upgrade=False) -> bool:
+    cmd = [sys.executable, "-m", "pip", "install", *(["-U"] if upgrade else []), "anthropic"]
+    if upgrade:
+        out("Claude's package (anthropic) is too old for the Claude link. Updating it now with:")
+    else:
+        out("Claude's package (anthropic) is not installed. Installing it now with:")
     out("  " + " ".join(cmd))
     try:
         done = run(cmd)
@@ -58,14 +67,20 @@ def install(run, out) -> bool:
         out(f"Could not run pip: {exc}")
         return False
     if done.returncode != 0:
-        out("pip could not install it (see above). Nothing else was changed.")
+        out(f"pip could not {'update' if upgrade else 'install'} it (see above). Nothing else was changed.")
         return False
     return True
 
 
 def report(sdk, store, environ, out) -> bool:
     """Say what is set up, never the key itself. True when the link has a package and a key."""
-    out(f"Claude's package: {'installed, version ' + str(getattr(sdk, '__version__', '?')) if sdk else 'not installed'}")
+    old = sdk is not None and too_old(sdk)
+    if sdk is None:
+        out("Claude's package: not installed")
+    else:
+        version = getattr(sdk, "__version__", "?")
+        out(f"Claude's package: installed, version {version}"
+            + (f" - too old for the Claude link: {claude_key.UPGRADE_HINT}" if old else ""))
     credential, _ = resolve_credentials(environ, store)
     if credential == CRED_SAVED:
         out("Key: a saved key (your Windows user's ANTHROPIC_API_KEY)")
@@ -73,7 +88,7 @@ def report(sdk, store, environ, out) -> bool:
         out("Key: ANTHROPIC_API_KEY is set in this window (not the saved one)")
     else:
         out("Key: none found (a browser sign-in with ant auth login may still work)")
-    return sdk is not None and credential is not None
+    return sdk is not None and not old and credential is not None
 
 
 def main(argv=None, *, run=subprocess.run, ask=getpass.getpass, store=None, importer=import_anthropic,
@@ -112,7 +127,14 @@ def main(argv=None, *, run=subprocess.run, ask=getpass.getpass, store=None, impo
         if sdk is None:
             out("The package installed but cannot be loaded yet. Run this again.")
             return 1
-    out(f"Claude's package is installed (version {getattr(sdk, '__version__', '?')}).")
+        out(f"Claude's package is installed (version {getattr(sdk, '__version__', '?')}).")
+    elif too_old(sdk):
+        # The old version stays loaded in this window; it is only used for the key check below.
+        if not install(run, out, upgrade=True):
+            return 1
+        out("Claude's package is updated.")
+    else:
+        out(f"Claude's package is installed (version {getattr(sdk, '__version__', '?')}).")
     out("")
     out(WHERE_TO_GET_A_KEY)
     out("")
@@ -143,7 +165,8 @@ def main(argv=None, *, run=subprocess.run, ask=getpass.getpass, store=None, impo
         return 1
     out("Anthropic accepted the key, and it is saved for your Windows user.")
     out("Start (or restart) the race engineer: its start-up message should say \"Claude link: ready (saved key)\".")
-    out("A race engineer that is already running picks it up when you add it on its main page instead.")
+    out("A race engineer that is already running does not see it until it restarts. Adding the key on its")
+    out("main page instead uses it at once.")
     return 0
 
 

@@ -641,10 +641,14 @@ $('v-test').addEventListener('click', () => postVoice({ test: true }));
 // sends it back. Every piece of server text goes in with textContent.
 let claudeCanSet = false, claudeSending = false;
 const CLAUDE_CHIP = { ready: ['good', 'On'], failed: ['warn', 'Problem'], no_key: ['', 'No key'],
-                      not_installed: ['', 'Not set up'], not_included: ['', 'Not in build'], off: ['', 'Off'] };
+                      not_installed: ['', 'Not set up'] };
+// Hidden when nothing can be done about it here: the download (not included) and --no-claude (off).
+// It would only take room from the panels under it.
+const CLAUDE_HIDDEN = ['off', 'not_included'];
 function drawClaude(c) {
-  $('claude-panel').style.display = c ? '' : 'none';
-  if (!c) return;
+  const show = !!c && !CLAUDE_HIDDEN.includes(c.status);
+  $('claude-panel').style.display = show ? '' : 'none';
+  if (!show) return;
   const [cls, label] = CLAUDE_CHIP[c.status] || ['', '–'];
   $('c-chip').className = 'chip' + (cls ? ' ' + cls : '');
   $('c-chip').textContent = label;

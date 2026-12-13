@@ -153,8 +153,8 @@ The optional Claude link's status. It never holds the key.
 | `credential` | Where the credentials come from: `"key in this app's environment"` (`ANTHROPIC_API_KEY` was set when the app started, and is not the saved key), `"saved key"` (the key saved for the Windows user), `"Claude sign-in"` (an `ant auth login` sign-in the package found, known once a call has worked), or null |
 | `status` | `"off"` (`--no-claude`), `"not_included"` (the packaged app), `"not_installed"`, `"no_key"`, `"ready"` or `"failed"` |
 | `model` | The model asked, `"claude-opus-5-5"` |
-| `last_error` | Why the last call failed (with `"failed"`), else null, for example `"Claude unreachable (no internet?)"` or `"Claude declined to answer; showing the calculated plan"` |
-| `text` | The plain words the main page shows: "Off (--no-claude)", "No key yet", "Ready (saved key)", "Last call failed: ..." and so on |
+| `last_error` | Why the last call failed (with `"failed"`), else null, for example `"Claude unreachable (no internet?)"`, `"Claude declined to answer; showing the calculated plan"`, `"No credit on the Claude Console account - add some at platform.claude.com"` (a 402) or `"Claude's package is too old: run python -m pip install -U anthropic"` |
+| `text` | The plain words the main page shows: "No key yet", "Ready (saved key)", "Last call failed: ..." and so on. With `"off"` ("Off (--no-claude)") and `"not_included"` the page hides its panel. |
 | `can_set_key` | True only when the request came from this PC (127.0.0.1 or ::1): the page then offers the Add key box |
 
 With `"no_key"` the package may still find an `ant auth login` sign-in at the
@@ -170,8 +170,11 @@ A key is checked with Anthropic first (`models.retrieve` for the model: no
 tokens, no cost), then saved as the Windows user's `ANTHROPIC_API_KEY`
 (`HKEY_CURRENT_USER\Environment`, with a settings-change message so programs
 started later see it), then used at once: a new client, and any "no key" or
-"not accepted" state is cleared. Removing deletes the saved value, and the
-app's own inherited copy of it, and stops using it.
+"not accepted" state is cleared. The answer is "Key accepted and saved": the
+check cannot see whether the account has credit. If the app inherited the key
+this one replaces in its own environment, that copy is dropped too. Removing
+deletes the saved value, and the app's own inherited copy of it, and stops using
+it.
 
 The rules, all checked in this order before anything else happens:
 
@@ -191,7 +194,7 @@ Then:
 | Saved, or removed | `200`, `"ok": true` |
 | Anthropic did not accept the key (401, 403) | `400`, "Anthropic did not accept that key". Nothing is saved. |
 | Anthropic could not be reached | `503`, "Could not reach Anthropic to check the key - try again". Nothing is saved: a key is never saved unchecked. |
-| Any other answer from Anthropic | `502`. Nothing is saved. |
+| Any other answer from Anthropic | `502`. Nothing is saved. A 402 says "No credit on the Claude Console account - add some at platform.claude.com". |
 | The package is not installed | `409`, "Claude's package is not installed: run python tools/setup_claude.py" |
 | `--no-claude` | `409` |
 | Windows would not save it | `500` |

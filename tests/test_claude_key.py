@@ -148,6 +148,30 @@ def make_sdk(*, retrieve_error=None, construct_error=None, reply=None):
     return m
 
 
+def old_sdk(**kwargs):
+    """A fake `anthropic` too old for the app's request: its beta.messages.create takes named
+    arguments only, and no `fallbacks`, so Python itself raises the TypeError a real one would."""
+    sdk = make_sdk(**kwargs)
+    original = sdk.Anthropic.__init__
+
+    def init(self, **kw):
+        original(self, **kw)
+
+        def create(*, model, max_tokens, messages, system=None, betas=None, output_config=None):
+            return self._create(model=model, max_tokens=max_tokens, messages=messages, system=system,
+                                betas=betas, output_config=output_config)
+        self.beta.messages.create = create
+    sdk.Anthropic.__init__ = init
+    return sdk
+
+
+def billing_error(sdk):
+    """A 402 billing_error: the Python package has no class of its own for it."""
+    exc = sdk.APIStatusError("Your credit balance is too low", status_code=402)
+    exc.type = "billing_error"
+    return exc
+
+
 def answer(recommended="B", stop_reason="end_turn"):
     data = {"recommended": recommended, "headline": f"Plan {recommended}.", "watch": "a yellow",
             "plans": [{"id": "A", "verdict": "viable", "reason": "Earlier."},
@@ -285,6 +309,32 @@ class CheckKeyTests(unittest.TestCase):
         outcome, message = claude_key.check_key(KEY, None, MODEL)
         self.assertEqual(outcome, "not_installed")
         self.assertIn("python tools/setup_claude.py", message)
+
+    def test_no_credit_says_so(self):
+        # A 402 is not "try again": trying again will not help until credit is added.
+        sdk = make_sdk()
+        for error in (billing_error(sdk), sdk.APIStatusError("x", status_code=402)):
+            sdk.retrieve_error = error
+            outcome, message = claude_key.check_key(KEY, sdk, MODEL)
+            self.assertEqual((outcome, message), ("error", claude_key.NO_CREDIT))
+            self.assertNotIn("try again", message)
+        tagged = sdk.APIStatusError("x", status_code=400)
+        tagged.type = "billing_error"
+        self.assertTrue(claude_key.is_billing_error(tagged))
+        self.assertFalse(claude_key.is_billing_error(sdk.InternalServerError("x")))
+
+    def test_a_package_too_old_for_the_request(self):
+        request = strategist.request_params("{}", "low")
+        self.assertFalse(claude_key.package_too_old(make_sdk(), request))      # takes **kwargs
+        old = old_sdk()
+        self.assertTrue(claude_key.package_too_old(old, request))              # no `fallbacks`
+        self.assertFalse(claude_key.package_too_old(old, {k: v for k, v in request.items()
+                                                          if k != "fallbacks"}))
+        self.assertEqual((old.requests, old.retrieved), ([], []))              # nothing is sent
+        for k in KEYS:
+            self.assertNotIn(k, [c.api_key for c in old.clients])               # never a real key
+        broken = make_sdk(construct_error=RuntimeError("cannot tell"))
+        self.assertFalse(claude_key.package_too_old(broken, request))
 
     def test_anything_else_is_not_saved_and_hides_the_message(self):
         sdk = make_sdk()
@@ -465,6 +515,57 @@ class RuntimeKeyTests(WithSdk):
         self.assertEqual((s.state, s.credential), ("no_key", None))
         self.assertEqual(s.remove_key(), (200, "There was no saved key"))
 
+    def test_replacing_then_removing_the_key_does_not_bring_back_the_old_one(self):
+        # The app inherited the saved key at start-up. A new key replaces it on the page, then is
+        # removed: the old (maybe revoked) key must not come back from the environment.
+        store, reg, _ = fake_store(ENV_KEY)
+        env = {ENV_NAME: ENV_KEY}
+        s = Strategist(store=store, environ=env)
+        self.assertEqual(s.credential, CRED_SAVED)
+        self.assertEqual(s.save_key(KEY), (200, "Key accepted and saved"))
+        self.assertNotIn(ENV_NAME, env)                  # the inherited copy of the old key is gone
+        self.assertEqual((s.credential, self.sdk.clients[-1].api_key), (CRED_SAVED, KEY))
+        self.assertEqual(s.remove_key(), (200, "Saved key removed"))
+        self.assertEqual((s.state, s.credential), ("no_key", None))
+        self.assertNotIn(ENV_NAME, reg.values)
+        self.assertIsNone(self.sdk.clients[-1].api_key)
+
+    def test_replacing_the_saved_key_keeps_a_different_key_set_by_hand(self):
+        store, _, _ = fake_store(OTHER)
+        env = {ENV_NAME: ENV_KEY}                        # set in this window, not the saved one
+        s = Strategist(store=store, environ=env)
+        self.assertEqual(s.save_key(KEY)[0], 200)
+        self.assertEqual(env[ENV_NAME], ENV_KEY)
+        s.remove_key()
+        self.assertEqual(s.credential, CRED_ENV)
+
+    def test_the_save_reply_does_not_promise_the_link_works(self):
+        # The free check cannot see the account's credit, so the reply only says what it knows.
+        status, message = Strategist(store=fake_store()[0], environ={}).save_key(KEY)
+        self.assertEqual((status, message), (200, "Key accepted and saved"))
+        self.assertNotIn("ready", message.lower())
+
+    def test_a_key_saved_by_the_script_while_the_app_runs_is_used_after_a_restart(self):
+        # What the docs promise: credentials are looked up at start-up and on the page only.
+        store, _, _ = fake_store()
+        s = Strategist(store=store, environ={})
+        self.sdk.reply = TypeError("Could not resolve authentication method")
+        ask(s)
+        store.save(KEY)                                  # as tools/setup_claude.py does
+        self.sdk.reply = answer()
+        s._last_call = 0.0
+        ask(s, "pit")
+        self.assertEqual((s.state, s.available), ("no_key", False))
+        restarted = Strategist(store=store, environ={})  # from a window opened before the save
+        self.assertEqual((restarted.state, restarted.credential), ("ready", CRED_SAVED))
+        self.assertEqual(self.sdk.clients[-1].api_key, KEY)
+
+    def test_the_docs_do_not_promise_a_running_app_sees_a_key_saved_elsewhere(self):
+        for text in (strategist.__doc__, claude_key.__doc__):
+            self.assertNotIn("saved after this app started", text)
+            self.assertNotIn("when it was started before the key was saved", text)
+            self.assertIn("restart", text)
+
     def test_remove_key_leaves_a_different_key_in_the_environment(self):
         store, _, _ = fake_store(KEY)
         env = {ENV_NAME: ENV_KEY}
@@ -540,6 +641,39 @@ class RequestTests(WithSdk):
             self.assertIn(words, self.s.last_error)
             self.assertNotIn(KEY, self.s.last_error + self.s.status + self.s.text())
             self.assertEqual(self.s.current(PLANS)["source"], "calculated")
+
+    def test_no_credit_says_so_and_keeps_asking(self):
+        self.sdk.reply = billing_error(self.sdk)
+        ask(self.s)
+        self.assertEqual(self.s.state, "failed")
+        self.assertEqual(self.s.text(), "Last call failed: " + claude_key.NO_CREDIT)
+        self.assertTrue(self.s.available)                # once credit is added, the next call works
+        self.assertEqual(self.s.current(PLANS)["source"], "calculated")
+        self.sdk.reply = answer()
+        self.s._last_call = 0.0
+        ask(self.s, "pit")
+        self.assertEqual((self.s.state, self.s.current(PLANS)["source"]), ("ready", "claude"))
+
+    def test_a_package_too_old_for_the_request_says_so_and_stops(self):
+        sdk = self.use_sdk(old_sdk(reply=answer()))
+        s = Strategist(store=fake_store(KEY)[0], environ={})
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            ask(s)                                       # no TypeError escapes the thread
+        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(sdk.requests, [])               # refused before anything was sent
+        self.assertEqual((s.state, s.available), ("failed", False))
+        self.assertEqual(s.last_error, claude_key.TOO_OLD)
+        self.assertIn("pip install -U anthropic", s.text())
+        self.assertEqual(s.current(PLANS)["source"], "calculated")
+
+    def test_a_type_error_reading_the_answer_is_not_a_crash(self):
+        self.sdk.reply = types.SimpleNamespace(stop_reason="end_turn", content=[
+            types.SimpleNamespace(type="text", text=json.dumps({"recommended": "B", "plans": [1, 2]}))])
+        ask(self.s)
+        self.assertEqual(self.s.state, "failed")
+        self.assertIn("unusable", self.s.last_error)
+        self.assertTrue(self.s.available)
 
     def test_a_key_anthropic_stops_accepting(self):
         self.sdk.reply = self.sdk.AuthenticationError("invalid x-api-key")
@@ -798,6 +932,17 @@ class PageTests(unittest.TestCase):
     def test_the_state_feeds_it(self):
         self.assertIn("drawClaude(s.claude);", self.page)
 
+    def test_hidden_when_nothing_can_be_set_up(self):
+        # The download (not_included) and --no-claude (off): the panel would only push the
+        # Drivers panel down the middle column.
+        self.assertIn("const CLAUDE_HIDDEN = ['off', 'not_included'];", self.page)
+        draw = self.script[:self.script.index("function postClaude")]
+        self.assertIn("const show = !!c && !CLAUDE_HIDDEN.includes(c.status);", draw)
+        self.assertIn("$('claude-panel').style.display = show ? '' : 'none';", draw)
+        self.assertLess(draw.index("if (!show) return;"), draw.index("$('c-text').textContent"))
+        for shown in ("ready", "failed", "no_key", "not_installed"):
+            self.assertIn(shown + ":", self.page[self.page.index("const CLAUDE_CHIP"):])
+
 
 # --- tools/setup_claude.py -------------------------------------------------------------------------
 
@@ -853,6 +998,35 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(self.pip, [[sys.executable, "-m", "pip", "install", "anthropic"]])
         self.assertIn("-m pip install anthropic", self.text)
         self.assertEqual(self.reg.values[ENV_NAME][0], KEY)
+
+    def test_updates_a_package_too_old_for_the_request(self):
+        self.assertEqual(self.run_setup([], sdk=old_sdk()), 0)
+        self.assertEqual(self.pip, [[sys.executable, "-m", "pip", "install", "-U", "anthropic"]])
+        self.assertIn("too old", self.text)
+        self.assertEqual(self.reg.values[ENV_NAME][0], KEY)
+        self.assertEqual(self.run_setup([], sdk=old_sdk(), pip_code=1), 1)
+        self.assertIn("could not update", self.text)
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.reg.values, {})
+        self.assertEqual(self.run_setup([]), 0)
+        self.assertEqual(self.pip, [])                   # a package new enough is left alone
+
+    def test_check_says_when_the_package_is_too_old(self):
+        store = fake_store(KEY)[0]
+        self.assertEqual(self.run_setup(["--check"], sdk=old_sdk(), store=store), 1)
+        self.assertIn("too old for the Claude link: run python -m pip install -U anthropic", self.text)
+        self.assertEqual(self.pip, [])                   # --check changes nothing
+
+    def test_no_credit_is_not_saved(self):
+        sdk = make_sdk()
+        sdk.retrieve_error = billing_error(sdk)
+        self.assertEqual(self.run_setup([], sdk=sdk), 1)
+        self.assertIn("No credit on the Claude Console account", self.text)
+        self.assertEqual(self.reg.values, {})
+
+    def test_says_a_running_app_needs_a_restart(self):
+        self.assertEqual(self.run_setup([]), 0)
+        self.assertIn("does not see it until it restarts", self.text)
 
     def test_pip_failing_stops_before_asking(self):
         self.assertEqual(self.run_setup([], sdk=None, pip_code=1), 1)

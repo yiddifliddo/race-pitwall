@@ -64,7 +64,8 @@ a Claude account or API key: all plans, the recommended plan, the countdown and
 the pit calls are worked out on the PC without it, and the packaged build does
 not include it. The link only adds a written opinion choosing between the
 calculated plans. To try it from source, run `python tools/setup_claude.py`: it
-installs the `anthropic` package with pip if it is missing, asks for the key
+installs the `anthropic` package with pip if it is missing (or updates it if it
+is too old for the app's request), asks for the key
 (hidden), checks it with Anthropic and saves it as the Windows user's
 `ANTHROPIC_API_KEY`. The main page's Claude link panel can add the key too, on the
 PC running the app. Setting `ANTHROPIC_API_KEY` by hand, or `ant auth login`,

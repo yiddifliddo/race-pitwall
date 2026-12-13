@@ -311,10 +311,12 @@ will work.
 python tools/setup_claude.py
 ```
 
-It installs Anthropic's package (`anthropic`) if it is missing, says where to get
-a key, asks for it (what you type is hidden), checks it with Anthropic (a free
-look-up that uses no tokens) and saves it for your Windows user. Then start the
-app. Its start-up message says `Claude link: ready (saved key)`.
+It installs Anthropic's package (`anthropic`) if it is missing, or updates it if
+it is too old. It says where to get a key, asks for it (what you type is hidden),
+checks it with Anthropic (a free look-up that uses no tokens) and saves it for
+your Windows user. Then start the app, or restart it if it is running. Its
+start-up message says `Claude link: ready (saved key)`. The app finds the saved
+key even when it is started from a window opened before the key was saved.
 `python tools/setup_claude.py --check` only says what is set up, and `--remove`
 deletes the saved key.
 
@@ -328,7 +330,9 @@ key can be removed there too.
 Either way the key is kept as your Windows user's `ANTHROPIC_API_KEY`
 environment variable, the same as setting it by hand. The app never shows it,
 logs it or writes it to a file. A key Anthropic does not accept is not saved,
-and nor is one it could not check (no internet).
+and nor is one it could not check (no internet). The check cannot see whether
+the account has credit: with none, the panel says "No credit on the Claude
+Console account" after the first call.
 
 **Other ways, if you prefer:**
 

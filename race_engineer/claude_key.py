@@ -2,8 +2,11 @@
 
 The key is kept as the Windows user's own environment variable ANTHROPIC_API_KEY (in the
 registry under HKEY_CURRENT_USER\\Environment), the same place as setting it by hand in
-Windows' "Edit environment variables for your account". Programs started afterwards see it,
-and the app reads it from there when it was started before the key was saved.
+Windows' "Edit environment variables for your account". Programs started afterwards see it.
+The app also reads it from there at start-up, so it finds the key even when it is started
+from a window opened before the key was saved. An app that is already running does not see
+a key saved by tools/setup_claude.py until it restarts (a key added on its main page is used
+at once).
 
 Nothing here ever prints, logs or returns the key itself. The store and the check take their
 Windows and Anthropic parts as arguments, so the tests use fakes and never touch the real
@@ -11,6 +14,7 @@ registry or the network.
 """
 from __future__ import annotations
 
+import inspect
 import re
 import sys
 
@@ -24,6 +28,30 @@ REJECTED = "Anthropic did not accept that key"
 UNREACHABLE = "Could not reach Anthropic to check the key - try again"
 NOT_INSTALLED = f"Claude's package is not installed: {INSTALL_HINT}"
 BAD_FORMAT = f"That does not look like an API key: one line of {MIN_LEN} to {MAX_LEN} characters, no spaces"
+# A 402 billing_error: the key is real, but its Console account has no credit to spend.
+NO_CREDIT = "No credit on the Claude Console account - add some at platform.claude.com"
+UPGRADE_HINT = "run python -m pip install -U anthropic"
+TOO_OLD = f"Claude's package is too old: {UPGRADE_HINT}"
+
+
+def is_billing_error(exc) -> bool:
+    """A 402 `billing_error` from Anthropic: no credit (the Python package has no class for it)."""
+    return getattr(exc, "status_code", None) == 402 or getattr(exc, "type", None) == "billing_error"
+
+
+def package_too_old(sdk, request: dict) -> bool:
+    """True when this version of Anthropic's package cannot send `request` through
+    client.beta.messages.create: an older one has no `fallbacks`, say, and refuses the call
+    with a TypeError. False when it can, or when it cannot tell. Nothing is sent: the client
+    is only made to read the method's arguments, with a placeholder instead of a key."""
+    try:
+        client = sdk.Anthropic(api_key="placeholder-not-a-key", timeout=20.0, max_retries=0)
+        params = inspect.signature(client.beta.messages.create).parameters
+    except Exception:
+        return False
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return False
+    return not all(name in params for name in request)
 
 
 class NotSupported(OSError):
@@ -164,6 +192,8 @@ def check_key(key: str, sdk, model: str) -> tuple[str, str]:
     except sdk.RateLimitError:
         return "error", "Anthropic is busy (rate limited) - try again in a minute"
     except sdk.APIStatusError as exc:
+        if is_billing_error(exc):                    # trying again will not help until credit is added
+            return "error", NO_CREDIT
         return "error", f"Anthropic could not check the key (error {getattr(exc, 'status_code', '?')}) - try again"
     except Exception as exc:                         # the message is not shown: it might hold anything
         return "error", f"Could not check the key ({type(exc).__name__}) - try again"

@@ -9,9 +9,12 @@ Calls run on a background thread so the dashboard never waits on the network.
 
 Credentials, in this order: ANTHROPIC_API_KEY in this app's own environment (the
 package reads it itself); else the key saved for the Windows user (claude_key.py,
-read from the registry, so a key saved after this app started still counts); else
-whatever the package finds by itself, such as an `ant auth login` browser sign-in.
-A key added on the main page is checked, saved and used at once (save_key).
+read from the registry at start-up, so it is found even when the app is started from
+a window opened before the key was saved); else whatever the package finds by itself,
+such as an `ant auth login` browser sign-in. They are looked up at start-up and when a
+key is added or removed on the main page, not in between: a key saved by
+tools/setup_claude.py while the app runs is used after a restart. A key added on the
+main page is checked, saved and used at once (save_key).
 """
 from __future__ import annotations
 
@@ -293,13 +296,22 @@ class Strategist:
             if outcome != "ok":
                 return {"rejected": 400, "unreachable": 503, "not_installed": 409}.get(outcome, 502), message
             try:
+                before = self.store.read()
+            except OSError:
+                before = None
+            try:
                 self.store.save(key)
             except claude_key.NotSupported as exc:
                 return 501, str(exc)
             except (OSError, ValueError):
                 return 500, "Could not save the key (Windows refused) - try again"
+            # The copy of the old saved key this app inherited at start-up is replaced too: left
+            # in the environment, it would come back as soon as the new key is removed.
+            if before and (self.environ.get(ENV_NAME) or "").strip() == before:
+                self.environ.pop(ENV_NAME, None)
             self.apply_key(key)
-        return 200, "Key checked and saved. The Claude link is ready."
+        # Accepted, not "ready": the account may still have no credit (a 402 at the first call).
+        return 200, "Key accepted and saved"
 
     def remove_key(self) -> tuple[int, str]:
         """Delete the saved key and stop using it: (HTTP status, message)."""
@@ -418,7 +430,15 @@ class Strategist:
     def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic) -> None:
         try:
             payload = json.dumps({"trigger": trigger, "race": summary, "plans": plans}, sort_keys=True)
-            response = client.beta.messages.create(**request_params(payload, self.effort))
+            try:
+                response = client.beta.messages.create(**request_params(payload, self.effort))
+            except TypeError as exc:
+                # Raised before anything is sent. Either the package found no API key or sign-in,
+                # or it is too old for this request (no `fallbacks`, say). Both: stop trying
+                # until a key is added, or the package is updated and the app restarted.
+                no_credentials = "authentication" in str(exc).lower()
+                self._fail(gen, None if no_credentials else claude_key.TOO_OLD, stop=True)
+                return
             if response.stop_reason == "refusal":
                 # Declined even after the server-side fallback: show the calculated plan instead,
                 # and do not ask about the same plans again until something changes.
@@ -451,16 +471,12 @@ class Strategist:
         except anthropic.RateLimitError:
             self._fail(gen, "Claude rate limited, retrying later")
         except anthropic.APIStatusError as exc:
-            self._fail(gen, f"Claude error {exc.status_code}")
+            # No credit: asked again as usual, so it works once credit is added.
+            self._fail(gen, claude_key.NO_CREDIT if claude_key.is_billing_error(exc) else f"Claude error {exc.status_code}")
         except anthropic.APIConnectionError:
             self._fail(gen, "Claude unreachable (no internet?)")
         except anthropic.AnthropicError:
             # Raised before any request is sent when the package finds no credentials.
-            self._fail(gen, None, stop=True)
-        except TypeError as exc:
-            if "authentication" not in str(exc).lower():
-                raise
-            # The package found no API key or sign-in: stop trying until a key is added.
             self._fail(gen, None, stop=True)
         except Exception as exc:
             self._fail(gen, f"Claude answer unusable ({type(exc).__name__}: {exc})")   # scrubbed, then cut short
