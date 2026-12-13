@@ -4,9 +4,9 @@ The key is kept as the Windows user's own environment variable ANTHROPIC_API_KEY
 registry under HKEY_CURRENT_USER\\Environment), the same place as setting it by hand in
 Windows' "Edit environment variables for your account". Programs started afterwards see it.
 The app also reads it from there at start-up, so it finds the key even when it is started
-from a window opened before the key was saved. An app that is already running does not see
-a key saved by tools/setup_claude.py until it restarts (a key added on its main page is used
-at once).
+from a window opened before the key was saved. An app that is already running looks again
+every few seconds (strategist.Strategist.refresh), so a key saved by tools/setup_claude.py
+is picked up by itself; a key added on its main page is used at once.
 
 Nothing here ever prints, logs or returns the key itself. The store and the check take their
 Windows and Anthropic parts as arguments, so the tests use fakes and never touch the real

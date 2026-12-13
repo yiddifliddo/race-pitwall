@@ -10,8 +10,9 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
-- **Adding your Claude key is now easy** (running from source). Run
-  `python tools/setup_claude.py`: it installs Anthropic's package if it is
+- **Adding your Claude key is now easy** (running from source). Double-click
+  `Set up Claude link.bat` in the project folder (no typing, no paths; it runs
+  `python tools/setup_claude.py`): it installs Anthropic's package if it is
   missing or too old, asks for your API key (hidden), checks it with Anthropic
   (a free look-up, no tokens) and saves it as your Windows user's
   `ANTHROPIC_API_KEY`. `--check` says what is set up; `--remove` deletes the
@@ -33,9 +34,10 @@ While the version starts with 0, anything can still change between versions.
 - The Claude link finds the key saved for your Windows user at start-up, even
   when the app is started from a window opened before the key was saved. Order:
   a key in the app's own environment, then the saved key, then an
-  `ant auth login` sign-in. A running app sees a key saved by
-  `tools/setup_claude.py` only after a restart; a key added on the main page is
-  used at once.
+  `ant auth login` sign-in. **No restart needed:** a running app looks again
+  every 10 seconds, so a key saved, changed or removed by the set-up file, or
+  Claude's package installed, is picked up by itself; a key added on the main
+  page is used at once.
 - The start-up line says what to do, for example "Claude link: ready (saved
   key)" or "Claude link: no key - add one on the main page or run python
   tools/setup_claude.py".

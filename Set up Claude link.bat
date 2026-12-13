@@ -14,5 +14,4 @@ if not defined PY (
 )
 %PY% tools\setup_claude.py %*
 echo.
-if "%~1"=="" echo If the race engineer is already running, restart it so it uses the key.
 pause

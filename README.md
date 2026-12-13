@@ -306,20 +306,19 @@ It needs an API key from the Claude Console
 separate from claude.ai and has its own billing: add some credit before the key
 will work.
 
-**The easy way: the set-up script.** From the project folder, once:
-
-```powershell
-python tools/setup_claude.py
-```
+**The easy way: double-click `Set up Claude link.bat`** in the project folder.
+No typing and no paths: it finds Python by itself and runs
+`tools/setup_claude.py` (the same as `python tools/setup_claude.py` from the
+project folder).
 
 It installs Anthropic's package (`anthropic`) if it is missing, or updates it if
-it is too old. It says where to get a key, asks for it (what you type is hidden),
+it is too old. It says where to get a key, asks for it (what you paste is hidden),
 checks it with Anthropic (a free look-up that uses no tokens) and saves it for
-your Windows user. Then start the app, or restart it if it is running. Its
-start-up message says `Claude link: ready (saved key)`. The app finds the saved
-key even when it is started from a window opened before the key was saved.
-`python tools/setup_claude.py --check` only says what is set up, and `--remove`
-deletes the saved key.
+your Windows user. **Nothing to restart:** an app that is already running picks
+up the saved key (and a newly installed package) by itself within about 10
+seconds, and its main page then says "Ready (saved key)". An app started later
+finds the key too. `python tools/setup_claude.py --check` only says what is set
+up, and `--remove` deletes the saved key.
 
 **Or on the main page.** With the package installed, the **Claude link** panel
 on the main page (under the Voice panel) has an **Add key** button. Paste the

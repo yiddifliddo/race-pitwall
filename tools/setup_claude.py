@@ -164,9 +164,8 @@ def main(argv=None, *, run=subprocess.run, ask=getpass.getpass, store=None, impo
         out("Anthropic accepted the key, but Windows would not save it. Nothing was saved.")
         return 1
     out("Anthropic accepted the key, and it is saved for your Windows user.")
-    out("Start (or restart) the race engineer: its start-up message should say \"Claude link: ready (saved key)\".")
-    out("A race engineer that is already running does not see it until it restarts. Adding the key on its")
-    out("main page instead uses it at once.")
+    out("A race engineer that is already running picks it up by itself within about 10 seconds:")
+    out("its main page then says \"Claude link: Ready (saved key)\". Nothing to restart.")
     return 0
 
 

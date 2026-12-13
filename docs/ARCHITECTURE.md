@@ -475,9 +475,12 @@ Chooses which plan to recommend.
   same one); else the key saved for the Windows user, read from the registry by
   `claude_key.py` and passed as `api_key`; else the package's own search, which
   also finds an `ant auth login` sign-in (only known to work once a call has).
-  `credential` says which, never the key. They are looked up at start-up and on
-  a save or remove from the page only: a key saved by `tools/setup_claude.py`
-  while the app runs is used after a restart. `save_key()` checks a new key
+  `credential` says which, never the key. They are looked up at start-up, on
+  a save or remove from the page, and every `WATCH_S` (10 s) by a watcher
+  thread (`refresh()`): a key saved, changed or removed by
+  `tools/setup_claude.py` / `Set up Claude link.bat`, or the package installed,
+  while the app runs is picked up with no restart. A key in the app's own
+  environment still wins, so then only a newly installed package counts. `save_key()` checks a new key
   (`claude_key.check_key()`), saves it and rebuilds the client at once
   (`apply_key()`), clearing any "no key" or "stop trying" state. It also drops
   the app's inherited environment copy of the key it replaced, so removing the

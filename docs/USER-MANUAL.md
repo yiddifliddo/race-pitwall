@@ -950,17 +950,15 @@ and only when the plans or the race change.
 
 **2. Add it.** Either way works:
 
-- **The set-up script.** In PowerShell, in the project folder:
-
-  ```powershell
-  python tools/setup_claude.py
-  ```
-
-  It installs Anthropic's package if it is missing (or updates it if it is too
-  old), then asks for the key. What you paste does not show. It checks the key
-  with Anthropic (free, no tokens) and saves it. Then start the app, or restart
-  it if it is running: it should say `Claude link: ready (saved key)`. An app
-  that is already running does not see a key saved by the script.
+- **Double-click `Set up Claude link.bat`** in the project folder (the folder
+  with `run.py` in it). A black window opens. It installs Anthropic's package if
+  it is missing (or updates it if it is too old), then asks for the key. Paste
+  it and press Enter: what you paste does not show. It checks the key with
+  Anthropic (free, no tokens) and saves it. **You do not need to restart
+  anything:** a race engineer that is already running picks the key up by itself
+  within about 10 seconds, and the Claude link panel then says "Ready (saved
+  key)". (The same from PowerShell in the project folder:
+  `python tools/setup_claude.py`.)
 - **The main screen.** If the package is installed (the script does that, or
   `python -m pip install anthropic`), open the main screen **on the PC running
   the app** (`http://localhost:8765`). In the Claude link panel, press

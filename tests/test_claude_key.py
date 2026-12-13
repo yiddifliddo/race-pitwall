@@ -545,26 +545,25 @@ class RuntimeKeyTests(WithSdk):
         self.assertEqual((status, message), (200, "Key accepted and saved"))
         self.assertNotIn("ready", message.lower())
 
-    def test_a_key_saved_by_the_script_while_the_app_runs_is_used_after_a_restart(self):
-        # What the docs promise: credentials are looked up at start-up and on the page only.
+    def test_a_key_saved_by_the_script_while_the_app_runs_is_used_without_a_restart(self):
+        # Even after "no key" stopped the calls: the watcher's refresh() picks the saved key up.
         store, _, _ = fake_store()
         s = Strategist(store=store, environ={})
         self.sdk.reply = TypeError("Could not resolve authentication method")
         ask(s)
+        self.assertEqual((s.state, s.available), ("no_key", False))
         store.save(KEY)                                  # as tools/setup_claude.py does
         self.sdk.reply = answer()
-        s._last_call = 0.0
-        ask(s, "pit")
-        self.assertEqual((s.state, s.available), ("no_key", False))
-        restarted = Strategist(store=store, environ={})  # from a window opened before the save
-        self.assertEqual((restarted.state, restarted.credential), ("ready", CRED_SAVED))
+        self.assertTrue(s.refresh())
+        self.assertEqual((s.state, s.credential), ("ready", CRED_SAVED))
         self.assertEqual(self.sdk.clients[-1].api_key, KEY)
+        ask(s, "pit")
+        self.assertEqual(s.current(PLANS)["source"], "claude")
 
-    def test_the_docs_do_not_promise_a_running_app_sees_a_key_saved_elsewhere(self):
+    def test_the_docs_say_a_running_app_picks_up_a_saved_key_by_itself(self):
         for text in (strategist.__doc__, claude_key.__doc__):
-            self.assertNotIn("saved after this app started", text)
-            self.assertNotIn("when it was started before the key was saved", text)
-            self.assertIn("restart", text)
+            self.assertNotIn("used after a restart", text)
+            self.assertNotIn("until it restarts", text)
 
     def test_remove_key_leaves_a_different_key_in_the_environment(self):
         store, _, _ = fake_store(KEY)
@@ -1024,9 +1023,10 @@ class SetupScriptTests(unittest.TestCase):
         self.assertIn("No credit on the Claude Console account", self.text)
         self.assertEqual(self.reg.values, {})
 
-    def test_says_a_running_app_needs_a_restart(self):
+    def test_says_a_running_app_picks_it_up_by_itself(self):
         self.assertEqual(self.run_setup([]), 0)
-        self.assertIn("does not see it until it restarts", self.text)
+        self.assertIn("picks it up by itself", self.text)
+        self.assertNotIn("restart", self.text.replace("Nothing to restart", ""))
 
     def test_pip_failing_stops_before_asking(self):
         self.assertEqual(self.run_setup([], sdk=None, pip_code=1), 1)
@@ -1077,6 +1077,71 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(self.run_setup(["--remove"], store=BrokenStore()), 1)
         self.assertEqual(self.asked, [])
 
+
+
+# --- the running app picks up a key saved outside it (no restart) -------------------------------
+
+class AutoPickupTests(WithSdk):
+    def make(self, environ=None, saved=None):
+        store, _, _ = fake_store(saved)
+        return Strategist(store=store, environ={} if environ is None else environ), store
+
+    def test_a_key_saved_by_the_setup_script_is_used_without_a_restart(self):
+        s, store = self.make()
+        self.assertEqual(s.state, "no_key")
+        store.save(KEY)                                   # what setup_claude.py does
+        self.assertTrue(s.refresh())
+        self.assertEqual((s.state, s.credential), ("ready", CRED_SAVED))
+        self.assertEqual(self.sdk.clients[-1].api_key, KEY)
+        self.assertFalse(s.refresh())                     # nothing new: no reconnect every 10 s
+
+    def test_a_changed_saved_key_replaces_the_old_one(self):
+        s, store = self.make(saved=KEY)
+        store.save(OTHER)
+        self.assertTrue(s.refresh())
+        self.assertEqual(self.sdk.clients[-1].api_key, OTHER)
+        self.assertFalse(s.refresh())
+
+    def test_a_key_removed_outside_the_app_stops_being_used(self):
+        s, store = self.make(saved=KEY)
+        store.remove()
+        self.assertTrue(s.refresh())
+        self.assertEqual((s.state, s.credential), ("no_key", None))
+        self.assertFalse(s.refresh())
+
+    def test_a_key_in_the_apps_environment_still_wins(self):
+        s, store = self.make(environ={ENV_NAME: ENV_KEY})
+        store.save(KEY)
+        self.assertFalse(s.refresh())
+        self.assertEqual(s.credential, CRED_ENV)
+
+    def test_the_package_installed_while_the_app_runs_is_picked_up(self):
+        self.use_sdk(None)                                # not installed at start-up
+        s, store = self.make(saved=KEY)
+        self.assertEqual(s.state, "not_installed")
+        self.assertFalse(s.refresh())                     # still not there
+        self.use_sdk(self.sdk)                            # pip has installed it
+        with mock.patch.object(importlib.util, "find_spec", return_value=object()):
+            self.assertTrue(s.refresh())
+        self.assertEqual((s.state, s.credential), ("ready", CRED_SAVED))
+
+    def test_switched_off_never_looks(self):
+        store, _, _ = fake_store()
+        s = Strategist(enabled=False, store=store, environ={})
+        store.save(KEY)
+        self.assertFalse(s.refresh())
+        self.assertEqual(s.state, "off")
+
+    def test_the_real_app_watches_and_tests_do_not(self):
+        started = []
+        with mock.patch.object(strategist.threading, "Thread",
+                               side_effect=lambda **kw: started.append(kw.get("name")) or mock.Mock()):
+            Strategist(store=fake_store()[0], environ={})
+            self.assertNotIn("claude-key-watch", started)
+            with mock.patch.object(claude_key, "default_store", return_value=fake_store()[0]), \
+                    mock.patch.dict(strategist.os.environ, {}, clear=False):
+                Strategist()
+            self.assertIn("claude-key-watch", started)
 
 if __name__ == "__main__":
     unittest.main()

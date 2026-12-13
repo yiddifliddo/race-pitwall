@@ -11,10 +11,11 @@ Credentials, in this order: ANTHROPIC_API_KEY in this app's own environment (the
 package reads it itself); else the key saved for the Windows user (claude_key.py,
 read from the registry at start-up, so it is found even when the app is started from
 a window opened before the key was saved); else whatever the package finds by itself,
-such as an `ant auth login` browser sign-in. They are looked up at start-up and when a
-key is added or removed on the main page, not in between: a key saved by
-tools/setup_claude.py while the app runs is used after a restart. A key added on the
-main page is checked, saved and used at once (save_key).
+such as an `ant auth login` browser sign-in. They are looked up at start-up, when a
+key is added or removed on the main page (checked, saved and used at once: save_key),
+and every WATCH_S seconds while the app runs (refresh): a key saved, changed or removed
+by "Set up Claude link.bat" / tools/setup_claude.py, or Claude's package installed, is
+picked up by itself, with no restart.
 """
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ MODEL = "claude-opus-5-5"
 # pick-a-plan answer. max_tokens leaves room for the thinking as well as the answer.
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_TOKENS = 4000
+WATCH_S = 10.0       # how often the running app looks for a newly saved key or newly installed package
 # Server-side refusal fallback: a request a safety classifier declines is run again on the
 # model Anthropic recommends for it, inside the same call.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -229,6 +231,49 @@ class Strategist:
         self._installed: bool | None = None
         if enabled:
             self._connect()
+            # The real app (no test store or environment handed in) keeps an eye out for a key
+            # saved, changed or removed by "Set up Claude link.bat" / tools/setup_claude.py, and
+            # for Claude's package being installed, so it never needs a restart for either.
+            if store is None and environ is None:
+                threading.Thread(target=self._watch, daemon=True, name="claude-key-watch").start()
+
+    def _watch(self) -> None:
+        while True:
+            time.sleep(WATCH_S)
+            try:
+                self.refresh()
+            except Exception:                    # never let the watcher stop the app
+                pass
+
+    def refresh(self) -> bool:
+        """Pick up what changed outside the app since it started: Claude's package installed, or
+        the saved key added, changed or removed. True when it reconnected. A key in the app's own
+        environment wins, as at start-up, so then only a newly installed package counts."""
+        if not self.enabled or self._key_lock.locked():
+            return False
+        if self._anthropic is None:
+            importlib.invalidate_caches()        # pip may have installed it since the app started
+            try:
+                found = importlib.util.find_spec("anthropic") is not None
+            except ValueError:
+                found = sys.modules.get("anthropic") is not None
+            if found:
+                self._connect()
+                return True
+            return False
+        if (self.environ.get(ENV_NAME) or "").strip():
+            return False
+        try:
+            saved = self.store.read()
+        except Exception:
+            return False
+        if saved and saved != self._key:         # a key saved or changed outside the app
+            self._connect()
+            return True
+        if not saved and self.credential == CRED_SAVED:   # the saved key was removed outside the app
+            self._connect()
+            return True
+        return False
 
     # --- credentials -------------------------------------------------------------------------
 
