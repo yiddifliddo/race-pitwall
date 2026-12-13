@@ -1084,8 +1084,14 @@ class SetupScriptTests(unittest.TestCase):
         self.assertEqual(self.run_setup(["--remove"], store=store), 0)
         self.assertNotIn(ENV_NAME, reg.values)
         self.assertIn("removed", self.text)
+        # the running app drops a removed saved key by itself (Strategist.refresh every WATCH_S)
+        self.assertIn("stops using it by itself within about 10 seconds", self.text)
+        self.assertEqual(strategist.WATCH_S, 10.0)
+        self.assertNotIn("keeps using it", self.text)
+        self.assertNotIn("restart", self.text)
         self.assertEqual(self.run_setup(["--remove"], store=store), 0)
         self.assertIn("There was no saved key", self.text)
+        self.assertNotIn("stops using it", self.text)             # nothing was removed, so nothing to say
         self.assertEqual(self.run_setup(["--remove"], store=BrokenStore()), 1)
         self.assertEqual(self.asked, [])
 

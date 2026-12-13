@@ -1008,8 +1008,10 @@ laps. Nothing is sent without a key.
 **Removing it.** Press **Remove saved key** on the main screen. Or, from a
 command prompt in the download's folder, run
 `RaceEngineer.exe --setup-claude --remove` (from source:
-`python tools/setup_claude.py --remove`). `--check` instead of `--remove` says
-what is set up without changing anything.
+`python tools/setup_claude.py --remove`). A race engineer that is running
+stops using the removed key by itself within about 10 seconds, unless
+`ANTHROPIC_API_KEY` is set in its own window. `--check` instead of `--remove`
+says what is set up without changing anything.
 
 ## Options
 

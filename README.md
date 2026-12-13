@@ -347,7 +347,8 @@ your Windows user. **Nothing to restart:** an app that is already running picks
 up the saved key (and a newly installed package) by itself within about 10
 seconds, and its main page then says "Ready (saved key)". An app started later
 finds the key too. `python tools/setup_claude.py --check` only says what is set
-up, and `--remove` deletes the saved key.
+up, and `--remove` deletes the saved key. A running app stops using a removed
+key by itself within about 10 seconds.
 
 **Or on the main page.** With the package installed, the **Claude link** panel
 on the main page (under the Voice panel) has an **Add key** button. Paste the

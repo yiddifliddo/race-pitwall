@@ -160,7 +160,9 @@ def main(argv=None, *, frozen=None, prog=None, run=subprocess.run, ask=getpass.g
         out("The saved key is removed." if removed else "There was no saved key.")
         if environ.get(claude_key.ENV_NAME):
             out("This window still has ANTHROPIC_API_KEY until it is closed; new windows will not.")
-        out("A race engineer that is running keeps using it until you remove it on the main page or restart it.")
+        if removed:
+            out("A race engineer that is running stops using it by itself within about 10 seconds"
+                " (unless ANTHROPIC_API_KEY is set in its own window).")
         return 0
 
     sdk = _package(importer, run, out, frozen)

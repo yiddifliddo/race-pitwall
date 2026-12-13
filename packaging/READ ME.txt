@@ -82,7 +82,8 @@ THE CLAUDE LINK  (optional)
   When the link is on, a summary of the race (laps, fuel, tyres, gaps and the
   plans) is sent to Anthropic. Nothing is sent without a key.
   "Set up Claude link.bat" also takes --check (say what is set up) and
-  --remove (delete the saved key) from a command prompt.
+  --remove (delete the saved key) from a command prompt. A running race
+  engineer stops using a removed key by itself within about 10 seconds.
 
 PAGES
   /        full screen: map, fuel, tyres, plans, timing
