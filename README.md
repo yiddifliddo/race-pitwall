@@ -1,4 +1,4 @@
-# Race engineer for Le Mans Ultimate and iRacing
+# Race engineer for Le Mans Ultimate and iRacing, adapted from real world race modeling
 
 A second screen for the sim racing games Le Mans Ultimate (LMU) and iRacing. It
 runs on the PC that runs the game, reads the game's live data, and serves web
