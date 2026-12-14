@@ -102,6 +102,10 @@ and troubleshooting, in plain words. This README is the project overview.
   is locked ("Plans ready. Plan A, run long: 2 stops, box lap 13. ... Plan A
   recommended. Which plan? Shift A, B or C."), before each stop; when they are
   ready later than that, once. `--plan-calls off` stops it, `--keys off` the keys.
+- **Penalties:** a drive-through or stop-and-go is said at once ("Drive-through
+  penalty for speeding. Box this lap to serve it."), reminded each lap until it
+  is served, shown in red on the pit screen and kept in the lap log. Le Mans
+  Ultimate gives the kind and reason (not yet seen live); iRacing, the black flag.
 - **Pit windows:** the laps the next stop can be made on without adding a stop,
   from the earliest that keeps the same number of stops to the latest the fuel
   or energy allows. On both screens, and spoken when it opens: "Pit window
@@ -136,7 +140,7 @@ As of 13 December 2026 (version 0.5.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 867 automated tests pass (14 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 878 automated tests pass (14 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |

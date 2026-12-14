@@ -657,6 +657,11 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 
 | Call | When it is said |
 |---|---|
+| "Drive-through penalty for speeding. Box this lap to serve it." ("Stop-and-go penalty, 10 seconds for track limits.", "Black flag." in iRacing, or just "Penalty." when the game does not say which) | A penalty is given. Said first, before any other call. |
+| "Drive-through. Box this lap." | Each later lap while the penalty is still to serve. |
+| "Penalty served." ("Penalty cleared." if it went without a trip down the pit lane) | Once it is served. |
+| "Plans ready. Plan A, run long: 2 stops, box lap 33. ... Which plan? Shift A, B or C." | In a race, 20 laps before the earliest stop, and again 10 laps before it while no plan is locked. |
+| "Pit window open. Box between lap 25 and 33." | The pit window for the next stop opens. Once a stop. |
 | "Box in 3 laps." | The stop is three laps away. Once a stint. |
 | "Box next lap." | The stop is at the end of the next lap. Once a stint. |
 | "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." | On the lap you pit at the end of. Once a lap. |
@@ -908,6 +913,27 @@ tyres until they fail is not recommended if another avoids it. When the lap
 times call a change of tyres now, the stop this lap is renamed **Box for wets**
 (or slicks, or inters); it is the calculated pick, and with nothing locked the
 pit screen and the voice follow it.
+
+### Penalties
+
+When the game gives you a penalty, the engineer says so at once, with the kind
+and the reason when the game gives them: "Drive-through penalty for speeding.
+Box this lap to serve it." It reminds you each lap ("Drive-through. Box this
+lap.") until it is served, then says "Penalty served." The pit screen's big
+call turns red: **BOX: DRIVE-THROUGH**, with the reason and how many laps ago it
+came; the main page shows it at the top of the strategy. Every penalty is kept
+in the lap log (given on which lap, still to serve, served).
+
+- **Le Mans Ultimate:** the count comes from the game's shared memory. The kind
+  and reason come from the game's results lines, matched to your car by its
+  number in the game, never by name. Those lines have been seen in the game's
+  results file but not yet read live: if they do not come through, the call is
+  just "Penalty. Box this lap to serve it."
+- **iRacing:** a black flag shown to your car. iRacing's telemetry does not say
+  whether it is a drive-through or a stop-and-go, so the call is "Black flag.
+  Box this lap to serve it."
+- The engineer tells you to box this lap, as soon as possible. Check the race's
+  rules for how many laps you have to serve it.
 
 ### The pit window
 

@@ -190,6 +190,15 @@ function drawCall(s) {
   else if (failed.length) {                      // before any plan, and before there is one: the voice says the same
     cls = 'now'; head = 'BOX THIS LAP'; sub = 'The ' + failedText(failed) + '.'; take = '';
   }
+  // A penalty to serve (penalties.py): the voice says the same, and once a lap until it is served.
+  else if (s.penalty && s.penalty.outstanding > 0 && !p.in_pit) {
+    const pen = s.penalty;
+    cls = 'now'; take = '';
+    head = 'BOX: ' + ({'drive-through': 'DRIVE-THROUGH', 'stop-go': 'STOP-AND-GO', 'black flag': 'BLACK FLAG'}[pen.kind] || 'PENALTY');
+    sub = (pen.words || 'Penalty.') + ' Box this lap to serve it.' +
+      (pen.laps_since > 0 ? ' Given ' + plural(pen.laps_since, 'lap') + ' ago.' : '') +
+      (pen.outstanding > 1 ? ' ' + pen.outstanding + ' to serve.' : '');
+  }
   // In the pit lane with no stop planned (nothing to plan from yet, or a stop the plan did not ask for).
   else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; }
   else if (n.phase === 'box' && n.laps_until == null) { cls = 'now'; head = 'BOX NOW'; }   // locked or not

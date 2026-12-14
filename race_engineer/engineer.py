@@ -20,6 +20,7 @@ from .pitcalls import WHEEL_WORDS, next_stop
 from .plans import Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, pit_lane_car
+from .penalties import PenaltyTracker
 from .sectors import SectorBests
 from .strategist import Strategist
 from .strategist import pick as strategist_pick
@@ -67,6 +68,7 @@ class Engineer:
         self._best_sectors: dict[int, list[float]] = {}
         # The player's own valid sector times this session, and the latest best beaten (sectors.py).
         self.sectors = SectorBests()
+        self.penalties = PenaltyTracker()        # penalties given to the player, served or cleared
         # Per side: (car id, gap, closing rate) as the player last crossed the line.
         self._rival_line: dict[str, tuple[int, float | None, float | None]] = {}
         self._rivals: dict[str, dict | None] = {"ahead": None, "behind": None}
@@ -208,6 +210,8 @@ class Engineer:
         self._note_events(snap, player, order)
         if lap_done:
             self._log_lap(snap, player, me, lap_done)
+        # Penalties: after the lap row, so one given at the line belongs to the lap that begins there.
+        self.penalties.update(snap, player, player.laps + 1)
 
         race_laps = None
         if self._final is None and not snap.finished:
@@ -333,6 +337,9 @@ class Engineer:
             "incidents": self.detector.incidents[-12:],
             "incident_count": len(self.detector.incidents),
             "hot_spots": self.detector.hot_spots()[:3],
+            # Penalties (penalties.py): what is still to serve and every one this session; None when the
+            # game does not say (the simulator, unless told to give one).
+            "penalty": self.penalties.state(player.laps + 1),
             "plans": plans,
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),
@@ -1697,6 +1704,7 @@ class Engineer:
         # The conditions of the lap (time-weighted means; None without weather) and the kind of tyre
         # it was driven on, so later sessions can be matched by conditions (history.py).
         entry.update(self.weather.lap_conditions())
+        entry.update(self.penalties.lap_fields())
         cat = self._done_cat or compound_category(snap.tyre_compound)
         entry["compound_cat"] = None if cat == "unknown" else cat
         self.lap_log.append(entry)

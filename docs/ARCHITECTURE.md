@@ -652,6 +652,18 @@ reports the package and where the key comes from, never the key; `--remove`
 deletes the saved key. Every Windows and Anthropic part is an argument, so the
 tests use fakes.
 
+### penalties.py
+
+`PenaltyTracker` follows `extra["penalties"]` (the count still to serve) from
+the sources: Le Mans Ultimate's `mNumPenalties`, with the kind and reason from
+the scoring stream's `<Penalty ID=.. Penalty="Drive Thru" Reason="Speeding">`
+lines matched by car id (`lmu_source.parse_penalties`; the stream is now copied
+as well as the scoring block); iRacing's black flag in `CarIdxSessionFlags`
+(`iracing_source.black_flag`). A rise is a new penalty; a fall is served when
+the car was in the pit lane in the last 45 s, else cleared. `state()` feeds the
+pages and `PitCalls` (the call when it comes, a reminder each lap, "Penalty
+served."); `lap_fields()` goes into each lap row.
+
 ### The pit window (plans.py)
 
 `build_plans()` gives the run-long plan a `window`: `to` is its first stop, the

@@ -247,6 +247,32 @@ class _Layout(Structure):                    # SharedMemoryLayout / SharedMemory
                 ("telemetry", _TelemetryData)]
 
 
+_PENALTY_TAG = re.compile(r"<Penalty\b([^>]*)>")
+_ATTR = re.compile(r'(\w+)="([^"]*)"')
+PENALTY_KINDS = {"drive thru": "drive-through", "drive through": "drive-through", "stop/go": "stop-go",
+                 "stop go": "stop-go", "stop and go": "stop-go", "stop & go": "stop-go"}
+
+
+def parse_penalties(text: str, car_id: int) -> list[tuple]:
+    """The penalties given to car `car_id` in results lines, as the game writes them in its results
+    file: <Penalty Driver=".." ID="29" Penalty="Drive Thru" Time="0" Laps="0" Reason="Speeding" ...>.
+    Returns [(kind, reason, stop-and-go seconds or None), ...]; kind "drive-through", "stop-go" or
+    None (another kind). Lines saying a penalty was served have no Penalty attribute: left out.
+    Names are never kept: the car is matched by its id."""
+    out = []
+    for m in _PENALTY_TAG.finditer(text or ""):
+        attrs = dict(_ATTR.findall(m.group(1)))
+        if "Penalty" not in attrs or attrs.get("ID") != str(car_id):
+            continue
+        kind = PENALTY_KINDS.get(attrs["Penalty"].strip().lower())
+        try:
+            secs = float(attrs.get("Time") or 0) or None
+        except ValueError:
+            secs = None
+        out.append((kind, attrs.get("Reason", "").strip() or None, secs if kind == "stop-go" else None))
+    return out
+
+
 _OFF_SCORING = _Layout.scoring.offset
 _SCORING_BYTES = _ScoringData.scoringStream.offset          # scoring info + every vehicle
 _OFF_TELEMETRY = _Layout.telemetry.offset
@@ -327,6 +353,11 @@ def read_raw(map_name: str = MAP_NAME):
             raise SourceNotReady("Waiting for Le Mans Ultimate. The game has been closed.")
         raw = _stable(view + _OFF_SCORING, _SCORING_BYTES)
         scoring = _ScoringData.from_buffer_copy(raw + bytes(sizeof(_ScoringData) - len(raw)))
+        # The results lines the game added since its last scoring update (penalties among them).
+        size = scoring.scoringStreamSize
+        scoring.stream_text = ctypes.string_at(view + _OFF_SCORING + _ScoringData.scoringStream.offset,
+                                               min(int(size), 65536)).decode("latin-1", "replace") \
+            if 0 < size else ""
         info = scoring.scoringInfo
         telem = None
         compounds: dict[int, str] = {}
@@ -828,6 +859,7 @@ class LmuSource:
         self._sector_seen: list[float | None] = [None, None]
         self._energy_seen = False
         self._telemetry: dict | None = None      # last good values for the player's car
+        self._penalty: tuple | None = None       # (kind, reason, stop-and-go seconds) of the player's last one
         self._green_at: float | None = None
         if self._api:
             self._api.clear()
@@ -960,6 +992,12 @@ class LmuSource:
         flag = "finish" if finished else "yellow" if fcy else "green"
 
         tele = self._player_values(telem)
+        penalties = max(0, int(me.mNumPenalties))
+        for got in parse_penalties(getattr(scoring, "stream_text", ""), me.mID):
+            self._penalty = got
+        if penalties == 0:
+            self._penalty = None
+        pen_kind, pen_reason, pen_stop = self._penalty or (None, None, None)
         lap_limit = info.mMaxLaps if is_race and 0 < info.mMaxLaps < 100000 else None
         clock = self._clock_left(info)
         tyre_extra = {"game": "lmu"}
@@ -993,6 +1031,11 @@ class LmuSource:
                    # The game says the player's lap in progress will not count (track limits and the
                    # like): its sectors are not sector bests. NOT YET SEEN LIVE.
                    "lap_invalid": tele.get("lap_invalid", False),
+                   # Penalties still to serve (mNumPenalties), and the kind and reason of the latest
+                   # from the scoring stream's results lines, matched by the car's id (penalties.py).
+                   # The kind and reason: NOT YET SEEN LIVE (the results file has them).
+                   "penalties": penalties, "penalty_kind": pen_kind, "penalty_reason": pen_reason,
+                   "penalty_stop_s": pen_stop,
                    # For the race-length forecast: a lap limit if the race has one, the clock on
                    # its own (time_left_s folds the two together), and whether the player's own
                    # race is over (`finished` is also true once the leader has taken the flag).

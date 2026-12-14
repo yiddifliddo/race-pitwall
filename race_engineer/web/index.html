@@ -220,6 +220,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
     <section class="panel fit">
       <h2>Strategy <span class="chip" id="s-source">–</span><span class="small" id="s-note"></span></h2>
       <div class="headline" id="s-headline">–</div>
+      <div class="ratio-warn low" id="s-penalty"></div>
       <div class="xo" id="xo-line"></div>
       <div class="small" id="xo-why"></div>
       <div id="plans"></div>
@@ -445,6 +446,10 @@ function drawStrategy(s) {
   src.textContent = c.source === 'claude' ? 'Claude' : 'Calculated';
   $('s-note').textContent = c.thinking ? 'Claude is thinking…' : c.source === 'claude' ? (c.age_s != null ? Math.round(c.age_s) + ' s ago' : '') : (c.note || '');
   $('s-headline').textContent = c.headline || '–';
+  // A penalty to serve (penalties.py), above everything else in the strategy.
+  const pen = s.penalty;
+  $('s-penalty').textContent = pen && pen.outstanding > 0 ? (pen.words || 'Penalty.') + ' Box to serve it' +
+    (pen.laps_since > 0 ? ' (given ' + plural(pen.laps_since, 'lap') + ' ago)' : '') + '.' : '';
   $('s-watch').textContent = c.watch ? 'Switch if: ' + c.watch : '';
   const pt = s.pit_times;
   $('s-pit').textContent = !pt ? '' : (pt.source === 'game'

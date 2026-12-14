@@ -273,6 +273,7 @@ first). These are the same entries written to the log file. One entry:
 | `compound` | The game's name for the tyres the lap began on, or null |
 | `compound_cat` | The kind of tyre the lap began on: `dry`, `inter` or `wet` (null if not known) |
 | `pitted` | Any time in the pits on this lap |
+| `penalties_given`, `penalty_served`, `penalties_outstanding` | Penalties given on this lap, whether one was served on it, and how many were still to serve at the line (null when the game does not say) |
 | `rain`, `wetness` | Time-weighted mean rain and track wetness over the lap, 0 to 1 (null without weather) |
 | `wetness_min`, `wetness_max` | The driest and wettest track wetness seen on the lap |
 | `track_temp_c`, `air_temp_c` | Track and air temperature as the lap began, °C |
@@ -719,6 +720,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `incident_count` | int | All incidents this session |
 | `hot_spots` | list | Up to 3 stretches of track with two or more incidents, busiest first |
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
+| `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked |
 | `pit_times` | object | Pit timing the plans use, and where it came from |

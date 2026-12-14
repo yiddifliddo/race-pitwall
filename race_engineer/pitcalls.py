@@ -10,6 +10,7 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
+from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS
 
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
@@ -304,7 +305,7 @@ class PitCalls:
         if in_pit:
             self._pit_lap = lap
         if self._was_in_pit and not in_pit:  # back out: the countdown to the next stop starts again
-            self._said = {k for k in self._said if k[0] in ("tyres", "failed") + self.INFO}
+            self._said = {k for k in self._said if k[0] in ("tyres", "failed", "penalty", "penalty_done") + self.INFO}
         self._was_in_pit = in_pit
         if in_pit:
             self._pending.clear()
@@ -326,6 +327,21 @@ class PitCalls:
             self._box_kind = None
         said_kind, said_frac = (self._box_kind[1], self._box_kind[2]) if self._box_kind else (None, None)
         kinds: dict = {}                     # key -> the kind of tyre that call says (for the box call)
+        # Penalties (penalties.py), first of all: "Drive-through penalty for speeding. Box this lap to
+        # serve it." when one comes, "Drive-through. Box this lap." on each later lap until it is served,
+        # then "Penalty served." (or "Penalty cleared." when it went without a trip down the pit lane).
+        pen = state.get("penalty") or {}
+        for e in pen.get("events") or []:
+            if e["how"] is None and pen.get("outstanding"):
+                if e["lap"] >= lap or ("penalty", e["n"]) not in self._said:
+                    wanted[("penalty", e["n"])] = \
+                        f"{penalty_words(e['kind'], e['reason'], e.get('stop_s'))} Box this lap to serve it."
+                else:
+                    wanted[("penalty_lap", e["n"], lap)] = f"{short_words(e['kind'])} Box this lap."
+                break                        # one at a time: the oldest still to serve
+        for e in pen.get("events") or []:
+            if e["how"] is not None and ("penalty_done", e["n"]) not in self._said:
+                wanted[("penalty_done", e["n"])] = "Penalty served." if e["how"] == "served" else "Penalty cleared."
         box_lap = until is not None and until <= 0 and stop.get("phase") in ("run", "box")
         if stop.get("phase") == "box" and until is None:
             wanted[("now", lap)] = "Box now. " + (stop.get("warning") or "")

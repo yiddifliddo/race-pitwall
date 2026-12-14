@@ -21,6 +21,14 @@ While the version starts with 0, anything can still change between versions.
   20 laps before the earliest stop and, if none is locked, again 10 laps before
   it, before each stop: "Plans ready. Plan A, run long: 2 stops, box lap 33. ...
   Plan A recommended. Which plan? Shift A or B." `--plan-calls off` stops it.
+- **Penalties.** A penalty is said as soon as the game gives it, with the kind
+  and reason where it says them: "Drive-through penalty for speeding. Box this
+  lap to serve it." Then "Drive-through. Box this lap." each lap until it is
+  served, and "Penalty served." The pit screen shows **BOX: DRIVE-THROUGH** in
+  red, the main page shows it at the top of the strategy, and the lap log keeps
+  every one. Le Mans Ultimate: the count from shared memory, the kind and reason
+  from the game's results lines (matched by car id; not yet seen live). iRacing:
+  the black flag.
 - **Pit windows.** The laps the next stop can be made on without adding one:
   from the earliest lap where the rest of the race fits in the same number of
   stops, to the latest the fuel or energy allows. Shown on Plan A on the main

@@ -110,9 +110,20 @@ FLAG_YELLOW = 0x0008                         # local yellow
 FLAG_YELLOW_WAVING = 0x0100                  # local yellow, waved
 FLAG_CAUTION = 0x4000                        # full-course caution
 FLAG_CAUTION_WAVING = 0x8000                 # full-course caution being set up
+FLAG_BLACK = 0x00010000                      # black flag: a penalty to serve (CarIdxSessionFlags)
 PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
+
+def black_flag(v, player_id: int) -> dict:
+    """The player's penalty from the black flag in CarIdxSessionFlags, as penalties.py reads it."""
+    if not v.has("CarIdxSessionFlags") or player_id < 0:
+        return {"penalties": None}
+    flags = v.array("CarIdxSessionFlags", player_id + 1, 0)
+    black = bool(_int(flags[player_id], 0) & FLAG_BLACK)
+    return {"penalties": 1 if black else 0, "penalty_kind": "black flag" if black else None,
+            "penalty_reason": None, "penalty_stop_s": None}
+
 
 # Variables the reader cannot work without. Everything else is optional: a variable
 # a build does not publish reads as None and the value it feeds is left out.
@@ -1016,6 +1027,9 @@ class IracingSource:
                    "session": 10 if is_race else 9 if "warm" in kind else 5 if "qual" in kind
                    else 1 if "practice" in kind else 0,
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
+                   # A penalty to serve: the black flag in the player's CarIdxSessionFlags (the
+                   # telemetry does not say drive-through or stop-and-go). None when it is not published.
+                   **black_flag(v, player_id),
                    # Team races: the car is named by its team, so who is driving it now is given
                    # apart (the team's drivers are not in the telemetry: --drivers names them).
                    "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None,
