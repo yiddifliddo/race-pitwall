@@ -993,6 +993,13 @@ class LmuSource:
 
         tele = self._player_values(telem)
         penalties = max(0, int(me.mNumPenalties))
+        # For the traffic calls (traffic.py): the blue flag shown to the player (mFlag 6), and the game's
+        # estimate of each class's lap (the median of its cars' mEstimatedLapTime).
+        est: dict[str, list[float]] = {}
+        for v in vehicles:
+            if math.isfinite(v.mEstimatedLapTime) and v.mEstimatedLapTime > 0:
+                est.setdefault(class_name(_text(v.mVehicleClass)), []).append(v.mEstimatedLapTime)
+        class_est = {k: sorted(x)[len(x) // 2] for k, x in est.items()}
         for got in parse_penalties(getattr(scoring, "stream_text", ""), me.mID):
             self._penalty = got
         if penalties == 0:
@@ -1037,6 +1044,7 @@ class LmuSource:
                    "penalties": penalties, "penalty_kind": pen_kind, "penalty_reason": pen_reason,
                    # The player's last contact and body damage (pitlog.py: contact in the pit lane, a
                    # repair at the stop). NOT YET SEEN LIVE.
+                   "blue_flag": me.mFlag == 6, "class_est_lap_s": class_est,
                    "impact_s": tele.get("impact_s"), "impact_force": tele.get("impact_force"),
                    "damage": tele.get("damage"),
                    "penalty_stop_s": pen_stop,

@@ -382,6 +382,7 @@ object with any of these fields, together or alone:
 | `engine` | `"piper"` or `"windows"` | Which voice says the calls. `"piper"` only when the Piper voice is installed (it is in the state's `voice.engines`). |
 | `speaker` | `"p254"`, `"p226"`, `"p232"` or `"p228"` | The Piper voice's VCTK speaker (or the one the app is using now, if it was started with another `--voice-speaker`). |
 | `speed` | a number from `0.6` to `1.3` | How fast the voice speaks; rounded to 2 places. The page offers 0.75, 0.85 and 1.0. |
+| `traffic` | `true` or `false` | Switches the faster-cars-behind and blue flag calls (traffic.py). Saved in `settings.json` (`traffic_calls`, and the start window's tick) for the next start. The reply has `"traffic"`. |
 
 `engine`, `speaker` and `speed` take effect at once, and are saved in
 `settings.json` (next to the logs folder) for the next start: only the fields
@@ -729,6 +730,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `incident_count` | int | All incidents this session |
 | `hot_spots` | list | Up to 3 stretches of track with two or more incidents, busiest first |
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
+| `traffic` | object | Faster cars behind (traffic.py): `on` (the spoken calls), `active` (a faster class is in the session), `cls` (yours), `faster_classes`, `order_from` (`"game"`, `"laps"` or `"names"`), `cars` (up to 6 faster cars within 8 s behind: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing"}`, nearest first), `nearest` (the nearest closing one, or null), `blue_flag`, `blue_count`, `quiet` (why nothing is said now: `"pit"`, `"start"`, `"yellow"`, `"finished"`, or null) and `last_call`. |
 | `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |

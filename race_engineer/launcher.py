@@ -37,7 +37,7 @@ ENGINES = {"auto": "Piper if installed, else Windows", "piper": "Piper (British 
 
 DEFAULTS = {
     "source": "auto", "lan": True, "port": 8765,
-    "speak": True, "gap_calls": True, "sector_calls": True, "plan_calls": True,
+    "speak": True, "gap_calls": True, "sector_calls": True, "plan_calls": True, "traffic_calls": True,
     "claude": True, "web_api": True, "tyre_sets": 4,
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
     "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "",
@@ -151,6 +151,7 @@ def arguments(s: dict) -> list[str]:
             "--gap-calls", "on" if s["gap_calls"] else "off",
             "--sector-calls", "on" if s["sector_calls"] else "off",
             "--plan-calls", "on" if s["plan_calls"] else "off",
+            "--traffic-calls", "on" if s["traffic_calls"] else "off",
             "--tyre-sets", str(int(s["tyre_sets"]))]
     if not s["claude"]:
         args.append("--no-claude")
@@ -343,8 +344,9 @@ def main() -> None:
     tick(vf, 1, "Gaps to the cars ahead and behind, once a lap", v["gap_calls"])
     tick(vf, 2, "New best sectors", v["sector_calls"])
     tick(vf, 3, "Read the plans out when ready, and ask which one", v["plan_calls"])
-    row(vf, 4, "Voice", ttk.Combobox(vf, textvariable=v_engine, values=list(ENGINES.values()), state="readonly"))
-    row(vf, 5, "Speaker", ttk.Combobox(vf, textvariable=v_speaker, state="readonly",
+    tick(vf, 4, "Faster cars behind (5, 3, 1 seconds) and blue flags", v["traffic_calls"])
+    row(vf, 5, "Voice", ttk.Combobox(vf, textvariable=v_engine, values=list(ENGINES.values()), state="readonly"))
+    row(vf, 6, "Speaker", ttk.Combobox(vf, textvariable=v_speaker, state="readonly",
                                        values=[f"{k} {n}" for k, n in SPEAKERS.items()]))
     sp = ttk.Frame(vf)
     speed_label = ttk.Label(sp, width=5)
@@ -353,7 +355,7 @@ def main() -> None:
                                                                                          expand=True)
     speed_label.pack(side="left", padx=(6, 0))
     speed_label.config(text=f"{v_speed.get():.2f}")
-    row(vf, 6, "Speed", sp)
+    row(vf, 7, "Speed", sp)
 
     rf = frame("Race")
     row(rf, 0, "Tyre sets (0 = no limit)", ttk.Entry(rf, textvariable=v["tyre_sets"], width=6))

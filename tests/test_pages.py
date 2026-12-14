@@ -176,7 +176,7 @@ class PitPageOrderTests(unittest.TestCase):
         box = self.pit[self.pit.index('<div id="call">'):self.pit.index('<div class="gauges">')]
         self.assertLess(box.index("</div></div>"), box.index('<div id="alerts">'))
         self.assertLess(box.index('<div id="alerts">'), box.index('<div id="c-warn">'))
-        self.assertIn("$('alerts').style.display = warn || ucText ? 'flex' : 'none'", self.pit)
+        self.assertIn("$('alerts').style.display = warn || ucText || tfText ? 'flex' : 'none'", self.pit)
         self.assertIn("#c-head{font-size:clamp(44px,min(11.5vw,17vh),190px)", self.pit)
         self.assertRegex(self.pit, r"#call\{[^}]*overflow:hidden")
         start = self.pit.index("function fitCall")

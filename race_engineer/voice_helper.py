@@ -6,16 +6,26 @@
 It loads the voice once (sherpa-onnx 1.13.8 running the Piper VITS model on the CPU, 2 threads,
 with espeak-ng for the phonemes), keeps it loaded, and says lines through Windows' default sound
 device (winsound, from a temporary WAV file). It keeps its own queue with the same rules as the
-Windows voice (voice.Announcer): an urgent line cuts off an info line, never another urgent one;
-an info line more than 8 s old when its turn comes is dropped.
+Windows voice (voice.Announcer): urgent, traffic and info lines; an urgent line cuts off an info
+line, never another urgent one nor a traffic call; a traffic line cuts off an info line and goes
+ahead of the waiting ones; a line with a stale limit not started within it is dropped; an info
+line more than 8 s old when its turn comes is dropped.
 
 stdin, one JSON object a line:
     {"id": 7, "say": "Box this lap.", "speaker": "p254", "speed": 0.85, "urgent": true}
+        optional: "priority": 0-2 (2 urgent, 1 traffic, 0 info; else from "urgent"),
+        "stale_s": seconds (drop it if not started by then), "tag": "traffic" (a newer line with
+        the same tag drops this one while it waits)
+    {"cache": ["Hypercar, 3 seconds.", ...], "speaker": "p254", "speed": 0.85}
+                                make these lines now and keep them (nothing is played), so they
+                                start at once when said; made one at a time, between lines
     {"drop_info": true}         an urgent call is being said by the other voice: stop the info line
     {"quit": true}              (or close stdin)
 stdout, one JSON object a line:
     {"ready": true, "voice": ..., "load_s": ..., ...}       once the voice is loaded
     {"id": 7, "status": "queued" | "playing" | "done" | "interrupted" | "dropped" | "error", ...}
+        ("playing" says "cached": true when the line was made beforehand)
+    {"cached": 12}                                         lines made and kept so far
     {"error": "...", "fatal": true}                        the voice cannot be loaded (it then exits)
 
 RACE_ENGINEER_VOICE_DRYRUN=<folder>: nothing is played. Each line is written there as a WAV file
@@ -27,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import shutil
 import sys
 import tempfile
@@ -41,6 +52,8 @@ if __package__ in (None, ""):                     # run as a script: find the ra
 from race_engineer.voice import DRYRUN_ENV, SPEAKER_ID, VOICE_NAME, Announcer, Line  # noqa: E402
 
 THREADS = 2                                       # kept light: the game needs the CPU
+CACHE_MAX = 96                                    # lines kept made (the traffic calls need about 20)
+CACHE_TEXT_MAX = 200
 
 
 class Synth:
@@ -97,12 +110,36 @@ class SoundPlayer:
         self._until = 0.0
         self._files: list[str] = []
         self._n = 0
+        # Lines made beforehand (cache()): (text, speaker, speed) -> (path, seconds). The speech engine
+        # makes one line at a time, so the lock keeps a line being cached and one being said apart.
+        self._cache: dict = {}
+        self._synth_lock = threading.Lock()
+
+    def cache(self, text: str, speaker: str, speed: float) -> bool:
+        """Make a line now and keep it. False if it is kept already or there is no room."""
+        key = (text, speaker, round(float(speed), 3))
+        if key in self._cache or len(self._cache) >= CACHE_MAX:
+            return False
+        path = os.path.join(self.workdir, f"cache-{len(self._cache) + 1}.wav")
+        with self._synth_lock:
+            seconds = self.synth.to_wav(text, speaker, speed, path)
+        self._cache[key] = (path, seconds)
+        return True
+
+    @property
+    def cached(self) -> int:
+        return len(self._cache)
 
     def prepare(self, line: Line) -> dict:
+        kept = self._cache.get((line.text, line.speaker, round(float(line.speed), 3)))
+        if kept is not None:                      # made beforehand: starts at once, and is kept
+            return {"path": kept[0], "seconds": kept[1], "line": line, "keep": True,
+                    "info": {"synth_s": 0.0, "audio_s": round(kept[1], 2), "cached": True}}
         self._n += 1
         path = os.path.join(self.workdir, f"line-{self._n}.wav")
         t0 = time.perf_counter()
-        seconds = self.synth.to_wav(line.text, line.speaker, line.speed, path)
+        with self._synth_lock:
+            seconds = self.synth.to_wav(line.text, line.speaker, line.speed, path)
         return {"path": path, "seconds": seconds, "line": line,
                 "info": {"synth_s": round(time.perf_counter() - t0, 3), "audio_s": round(seconds, 2)}}
 
@@ -110,7 +147,8 @@ class SoundPlayer:
         s = self.sound
         s.PlaySound(handle["path"], s.SND_FILENAME | s.SND_ASYNC | s.SND_NODEFAULT)
         self._until = self.clock() + handle["seconds"] + 0.05
-        self._files.append(handle["path"])
+        if not handle.get("keep"):                # a kept line is never removed
+            self._files.append(handle["path"])
         while len(self._files) > 2:               # the one playing is never removed
             try:
                 os.remove(self._files.pop(0))
@@ -147,7 +185,7 @@ class DryRunSound:
             return
         self.n += 1
         line = self.current["line"] if self.current else None
-        kind = "urgent" if line is not None and line.urgent else "info"
+        kind = "info" if line is None else {2: "urgent", 1: "traffic"}.get(line.rank, "info")
         name = f"{self.n:04d}-{kind}-{line.id if line else 0}.wav"
         shutil.copyfile(path, os.path.join(self.folder, name))
         with open(os.path.join(self.folder, "lines.txt"), "a", encoding="utf-8") as f:
@@ -182,6 +220,23 @@ def serve(stdin, emit, player, *, clock=time.monotonic) -> int:
         emit({"id": line.id, "status": status, **info})
 
     announcer = Announcer(player, clock=clock, on_event=event)
+    # Lines to make beforehand, one at a time on a thread of their own, so reading stdin never waits.
+    todo: queue.Queue = queue.Queue()
+
+    def make_kept() -> None:
+        while True:
+            job = todo.get()
+            if job is None:
+                return
+            text, speaker, speed = job
+            try:
+                if player.cache(text, speaker, speed):
+                    emit({"cached": player.cached})
+            except Exception as exc:              # noqa: BLE001 - a line that cannot be made is made when said
+                emit({"cache_error": f"{type(exc).__name__}: {exc}"})
+
+    if hasattr(player, "cache"):
+        threading.Thread(target=make_kept, daemon=True, name="cache").start()
     try:
         for raw in stdin:
             raw = raw.strip()
@@ -200,16 +255,33 @@ def serve(stdin, emit, player, *, clock=time.monotonic) -> int:
             if req.get("drop_info"):
                 announcer.cut_info("an urgent call went to the other voice")
                 continue
-            ok = (isinstance(req.get("id"), int) and isinstance(req.get("say"), str) and req["say"].strip()
-                  and isinstance(req.get("speaker"), str) and SPEAKER_ID.match(req["speaker"])
-                  and isinstance(req.get("speed"), (int, float)) and 0.3 <= req["speed"] <= 3.0)
+            voice_ok = (isinstance(req.get("speaker"), str) and SPEAKER_ID.match(req["speaker"])
+                        and isinstance(req.get("speed"), (int, float)) and not isinstance(req["speed"], bool)
+                        and 0.3 <= req["speed"] <= 3.0)
+            if "cache" in req:
+                texts = req["cache"]
+                if not (voice_ok and isinstance(texts, list)
+                        and all(isinstance(t, str) and t.strip() and len(t) <= CACHE_TEXT_MAX for t in texts)):
+                    emit({"cache_error": "bad request"})
+                    continue
+                if hasattr(player, "cache"):
+                    for text in texts[:CACHE_MAX]:
+                        todo.put((text.strip(), req["speaker"], float(req["speed"])))
+                continue
+            ok = isinstance(req.get("id"), int) and isinstance(req.get("say"), str) and req["say"].strip() and voice_ok
             if not ok:
                 emit({"id": req.get("id"), "status": "error", "error": "bad request"})
                 continue
             emit({"id": req["id"], "status": "queued"})
-            announcer.add(Line(req["say"].strip(), bool(req.get("urgent")), clock(), req["id"],
-                               req["speaker"], float(req["speed"])))
+            prio, stale, tag = req.get("priority"), req.get("stale_s"), req.get("tag")
+            announcer.add(Line(
+                req["say"].strip(), bool(req.get("urgent")), clock(), req["id"], req["speaker"], float(req["speed"]),
+                priority=prio if prio in (0, 1, 2) and not isinstance(prio, bool) else None,
+                stale_s=float(stale) if isinstance(stale, (int, float)) and not isinstance(stale, bool)
+                and 0.1 <= stale <= 60.0 else None,
+                tag=tag if isinstance(tag, str) and 0 < len(tag) <= 32 else None))
     finally:
+        todo.put(None)
         # Let a line already being said finish (a box call said just before the app closed), briefly.
         end = time.monotonic() + 15.0
         while not announcer.idle() and time.monotonic() < end:

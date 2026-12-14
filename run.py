@@ -32,7 +32,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from race_engineer import __version__, claude_key, keys
+from race_engineer import __version__, claude_key, keys, traffic
 from race_engineer.server import App, serve
 from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
                                  saved_voice, speaker_ids)
@@ -117,6 +117,9 @@ def main() -> None:
     ap.add_argument("--plan-calls", choices=["on", "off"], default="on",
                     help="with the voice on, read the plans out once in a race when they are ready and none is "
                          "locked, and ask which one (default: on)")
+    ap.add_argument("--traffic-calls", choices=["on", "off"], default=None,
+                    help="with the voice on, say a faster class closing from behind (5, 3 and 1 seconds) and a "
+                         "blue flag (default: as last switched on the main page, else on)")
     ap.add_argument("--keys", choices=["on", "off"], default=None,
                     help="keys that lock a plan while driving, Shift+A, Shift+B and Shift+C unless changed in the "
                          "start window (settings.json); a Stream Deck's Hotkey buttons can send them. They only "
@@ -187,8 +190,17 @@ def main() -> None:
     app = App(make_source, log_dir=args.logs, tyre_sets=args.tyre_sets or None,
               use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules,
               gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on",
-              key_settings=key_choice(args), plan_calls=args.plan_calls == "on", **voice_choice(args, ap))
+              key_settings=key_choice(args), plan_calls=args.plan_calls == "on",
+              traffic_calls=traffic_choice(args), **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
+
+
+def traffic_choice(args) -> bool:
+    """The traffic calls: --traffic-calls, else as last switched on the main page, else on."""
+    if args.traffic_calls is not None:
+        return args.traffic_calls == "on"
+    saved = traffic.saved_traffic(settings_path())
+    return True if saved is None else saved
 
 
 def settings_path() -> Path:

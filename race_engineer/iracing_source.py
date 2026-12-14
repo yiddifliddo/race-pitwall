@@ -110,6 +110,7 @@ FLAG_YELLOW = 0x0008                         # local yellow
 FLAG_YELLOW_WAVING = 0x0100                  # local yellow, waved
 FLAG_CAUTION = 0x4000                        # full-course caution
 FLAG_CAUTION_WAVING = 0x8000                 # full-course caution being set up
+FLAG_BLUE = 0x0020                           # blue flag shown to the player (SessionFlags)
 FLAG_BLACK = 0x00010000                      # black flag: a penalty to serve (CarIdxSessionFlags)
 PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
 # irsdk_TrkLoc (CarIdxTrackSurface)
@@ -123,6 +124,21 @@ def black_flag(v, player_id: int) -> dict:
     black = bool(_int(flags[player_id], 0) & FLAG_BLACK)
     return {"penalties": 1 if black else 0, "penalty_kind": "black flag" if black else None,
             "penalty_reason": None, "penalty_stop_s": None}
+
+
+def class_speeds(drivers: list[dict]) -> dict:
+    """{"class_rel_speed": {class: CarClassRelSpeed}, "class_est_lap_s": {class: CarClassEstLapTime}}."""
+    rel, est = {}, {}
+    for d in drivers:
+        if d.get("CarIsPaceCar") in (1, "1") or d.get("IsSpectator") in (1, "1"):
+            continue
+        cls = class_name(str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""), d.get("CarClassID"))
+        r, e = _num(d.get("CarClassRelSpeed")), _num(d.get("CarClassEstLapTime"))
+        if r and r > 0:
+            rel.setdefault(cls, r)
+        if e and e > 0:
+            est.setdefault(cls, e)
+    return {"class_rel_speed": rel, "class_est_lap_s": est}
 
 
 # Variables the reader cannot work without. Everything else is optional: a variable
@@ -1030,6 +1046,9 @@ class IracingSource:
                    # A penalty to serve: the black flag in the player's CarIdxSessionFlags (the
                    # telemetry does not say drive-through or stop-and-go). None when it is not published.
                    **black_flag(v, player_id),
+                   # For the traffic calls (traffic.py): the blue flag, and each class's speed as
+                   # iRacing gives it (CarClassRelSpeed, CarClassEstLapTime), by the class names used here.
+                   "blue_flag": bool(flags & FLAG_BLUE), **class_speeds(drivers),
                    # Team races: the car is named by its team, so who is driving it now is given
                    # apart (the team's drivers are not in the telemetry: --drivers names them).
                    "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None,

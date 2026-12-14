@@ -9,11 +9,19 @@ Two voices, behind one Speaker:
     whenever the Piper helper is missing, still loading, stopped or fails a line, that line is
     said by the Windows voice, so a box call is never lost because of the helper.
 
-The order calls are said in (Announcer, the same rules for both voices):
-  - an urgent call (anything about the stop or the tyres) cuts off a gap or sector line being
-    said and drops the ones waiting;
-  - an urgent call never cuts off another urgent call: it waits its turn;
-  - a gap or sector line more than 8 seconds old when its turn comes is dropped.
+The order calls are said in (Announcer, the same rules for both voices). Three levels:
+urgent (2: anything about the stop or the tyres), traffic (1: a faster car behind, a blue flag,
+traffic.py) and info (0: gaps, sectors, the weather).
+  - an urgent call cuts off an info line being said and drops the info lines waiting;
+  - an urgent call never cuts off another urgent call, nor a traffic call: it waits its turn,
+    but goes ahead of every traffic and info line still waiting;
+  - a traffic call cuts off an info line being said (the waiting ones stay, behind it), goes
+    ahead of waiting info lines, and never cuts off an urgent call;
+  - a line may carry its own stale limit: a traffic call not started within it is dropped
+    rather than said late ("Hypercar, 1 second." a second late is wrong);
+  - a line may carry a tag: a new line with the same tag drops the one still waiting (the 1 s
+    call replaces a 3 s call that has not been said yet);
+  - an info line more than 8 seconds old when its turn comes is dropped.
 
 Numbers are worded for speech only when said (spoken()): "Fuel ratio 0.95." is said "Fuel ratio
 nought point nine five."; the screens and the API keep the text as it was.
@@ -120,6 +128,9 @@ def windows_rate(speed: float) -> int:
 
 # -- the order calls are said in ------------------------------------------------------------------
 
+URGENT, TRAFFIC, INFO = 2, 1, 0      # the three levels (see the module's notes)
+
+
 @dataclass
 class Line:
     text: str                          # as it is to be said (worded)
@@ -129,6 +140,15 @@ class Line:
     speaker: str | None = None
     speed: float | None = None
     extra: dict = field(default_factory=dict)
+    priority: int | None = None        # URGENT, TRAFFIC or INFO; None: from `urgent`
+    stale_s: float | None = None       # dropped if not started this long after `at` (None: the usual rule)
+    tag: str | None = None             # a new line with the same tag drops this one while it waits
+
+    @property
+    def rank(self) -> int:
+        if self.priority in (URGENT, TRAFFIC, INFO):
+            return self.priority
+        return URGENT if self.urgent else INFO
 
 
 class Announcer:
@@ -166,33 +186,52 @@ class Announcer:
 
     def add(self, line: Line) -> None:
         with self.lock:
-            if line.urgent:
+            rank = line.rank
+            if rank == URGENT:
                 self._cut_info("an urgent call came")
-            self.queue.append(line)
+            elif rank == TRAFFIC:
+                self._cut_info("a traffic call came", drop_waiting=False)
+            if line.tag is not None:             # the newer line about the same thing replaces a waiting one
+                keep = deque()
+                for old in self.queue:
+                    if old.tag == line.tag:
+                        self._event(old, "dropped", why="a newer call came")
+                    else:
+                        keep.append(old)
+                self.queue = keep
+            # Ahead of every waiting line of a lower level, behind those of its own level and above.
+            at = len(self.queue)
+            for i, old in enumerate(self.queue):
+                if old.rank < rank:
+                    at = i
+                    break
+            self.queue.insert(at, line)
         self._wake.set()
 
-    def cut_info(self, why: str = "an urgent call came") -> None:
-        """Stop an info line being said and drop the waiting ones (an urgent call went elsewhere)."""
+    def cut_info(self, why: str = "an urgent call came", drop_waiting: bool = True) -> None:
+        """Stop an info line being said and drop the waiting ones (an urgent call went elsewhere).
+        drop_waiting=False: only the one being said (a traffic call went elsewhere)."""
         with self.lock:
-            self._cut_info(why)
+            self._cut_info(why, drop_waiting)
 
-    def _cut_info(self, why: str) -> None:
+    def _cut_info(self, why: str, drop_waiting: bool = True) -> None:
         cur = self.current
-        if cur is not None and not cur.urgent:
+        if cur is not None and cur.rank == INFO:
             try:
                 self.player.stop()
             except Exception:                    # noqa: BLE001
                 pass
             self.current = None
             self._event(cur, "interrupted", why=why)
-        keep = deque()
-        for line in self.queue:
-            if line.urgent:
-                keep.append(line)
-            else:
-                self._event(line, "dropped", why=why)
-        self.queue = keep
-        if self._preparing is not None and not self._preparing.urgent:
+        if drop_waiting:
+            keep = deque()
+            for line in self.queue:
+                if line.rank > INFO:
+                    keep.append(line)
+                else:
+                    self._event(line, "dropped", why=why)
+            self.queue = keep
+        if self._preparing is not None and self._preparing.rank == INFO:
             self._superseded = True
 
     def pump(self) -> float | None:
@@ -215,7 +254,8 @@ class Announcer:
             line = None
             while self.queue:
                 cand = self.queue.popleft()
-                if not cand.urgent and self.clock() - cand.at > self.stale_s:
+                limit = cand.stale_s if cand.stale_s is not None else None if cand.rank == URGENT else self.stale_s
+                if limit is not None and self.clock() - cand.at > limit:
                     self._event(cand, "dropped", why="stale")
                     continue
                 line = cand
@@ -233,7 +273,7 @@ class Announcer:
         with self.lock:
             self._preparing = None
             if self._superseded:
-                self._event(line, "dropped", why="an urgent call came")
+                self._event(line, "dropped", why="a more urgent call came")
                 return 0.0
             try:
                 self.player.start(handle)
@@ -369,6 +409,16 @@ class WindowsPlayer:
                     if self._playing == done:
                         self._playing = None
 
+    def warm(self) -> None:
+        """Start the PowerShell process now, so the first traffic call is not kept waiting for it."""
+        with self._lock:
+            if not self.available:
+                return
+            try:
+                self._ensure()
+            except OSError:
+                self._proc = None
+
     def prepare(self, line: Line) -> Line:
         return line
 
@@ -475,6 +525,8 @@ class PiperVoice:
         self.state = "off" if command else "missing"   # missing, off, starting, ready, failed
         self.reason: str | None = None if command else (why_missing or "the Piper voice is not installed")
         self.info: dict = {}
+        self.generation = 0                            # one more each time a helper is started
+        self.cached = 0                                # phrases the helper says it has ready (cache())
         self._proc = None
         self._started_at: float | None = None
         self._pending: dict[int, dict] = {}            # id -> {"line", "sent", "acked"}
@@ -500,6 +552,8 @@ class PiperVoice:
                 self.state, self.reason = "failed", f"the voice helper did not start: {exc}"
                 return False
             self._proc, self.state = proc, "starting"
+            self.generation += 1
+            self.cached = 0
             self.reason = "the voice helper is loading"
             threading.Thread(target=self._read, args=(proc,), daemon=True, name="piper-out").start()
             if getattr(proc, "stderr", None) is not None:
@@ -562,6 +616,11 @@ class PiperVoice:
                 return False
             req = {"id": line.id, "say": line.text, "speaker": line.speaker, "speed": line.speed,
                    "urgent": line.urgent}
+            # The traffic level, its stale limit and its tag (voice_helper.py; an older helper
+            # ignores them and says the line as an info line).
+            for key in ("priority", "stale_s", "tag"):
+                if getattr(line, key) is not None:
+                    req[key] = getattr(line, key)
             try:
                 self._proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
                 self._proc.stdin.flush()
@@ -577,6 +636,20 @@ class PiperVoice:
             self._fail("the voice helper stopped", proc)
             return False
         return True
+
+    def cache(self, texts: list[str], speaker: str, speed: float) -> bool:
+        """Ask the helper to make these lines now and keep them, so they start at once when said
+        (the traffic calls). Nothing is played. False if it is not ready."""
+        with self._lock:
+            if self.state != "ready" or self._proc is None or not texts:
+                return False
+            try:
+                self._proc.stdin.write((json.dumps({"cache": list(texts), "speaker": speaker, "speed": speed})
+                                        + "\n").encode("utf-8"))
+                self._proc.stdin.flush()
+            except (OSError, ValueError):
+                return False
+            return True
 
     def drop_info(self) -> None:
         """An urgent call is being said by the other voice: the helper stops its gap or sector line."""
@@ -632,6 +705,9 @@ class PiperVoice:
             if msg.get("ready"):
                 self.state, self.reason, self.info = "ready", None, msg
                 return
+            if isinstance(msg.get("cached"), int):    # phrases made and kept (cache())
+                self.cached = msg["cached"]
+                return
             if msg.get("fatal"):
                 lost = "fatal"
             else:
@@ -685,6 +761,7 @@ class Speaker:
                                                                 clock=clock)
         self.piper.on_lost = self._lost
         self.engine = "windows"
+        self._cached: tuple | None = None        # (helper generation, speaker, speed, phrases) last sent
         self.set_engine(engine)
 
     @property
@@ -725,8 +802,29 @@ class Speaker:
         if self.engine == "piper":
             self.piper.start()
 
-    def say(self, text: str, urgent: bool = True, even_if_off: bool = False) -> bool:
-        """Queue one line to be said. Returns False if it was not sent."""
+    def precache(self, texts) -> None:
+        """Lines that will be wanted at a moment's notice (the traffic calls): Piper makes them now
+        and keeps them, so they start as soon as they are said; the Windows voice's process is
+        started now. Cheap to call every update: only a new set of lines, a new helper, or a new
+        voice or speed is sent again."""
+        if not self.on or not texts:
+            return
+        with self._lock:
+            if self.engine == "windows":
+                if self._cached != ("windows",) and hasattr(self.windows_player, "warm"):
+                    self._cached = ("windows",)
+                    self.windows_player.warm()
+                return
+            worded = tuple(dict.fromkeys(spoken(plain(t)) for t in texts if plain(t)))
+            key = (self.piper.generation, self.speaker, self.speed, worded)
+            if key != self._cached and self.piper.state == "ready" \
+                    and self.piper.cache(list(worded), self.speaker, self.speed):
+                self._cached = key
+
+    def say(self, text: str, urgent: bool = True, even_if_off: bool = False, *, priority: int | None = None,
+            stale_s: float | None = None, tag: str | None = None) -> bool:
+        """Queue one line to be said. Returns False if it was not sent. `priority` (TRAFFIC),
+        `stale_s` and `tag`: see the Announcer's rules at the top of this module."""
         text = plain(text)
         if not text:
             return False
@@ -735,7 +833,8 @@ class Speaker:
             return False
         with self._lock:
             self._next_id += 1
-            line = Line(spoken(text), urgent, self.clock(), self._next_id, self.speaker, self.speed)
+            line = Line(spoken(text), urgent, self.clock(), self._next_id, self.speaker, self.speed,
+                        priority=priority, stale_s=stale_s, tag=tag)
             if self.engine == "piper":
                 self.piper.check()
                 if self.piper.state != "ready":
@@ -749,8 +848,8 @@ class Speaker:
                     return True
                 if self.piper.send(line):
                     self.fallback = None
-                    if urgent and self._windows is not None:
-                        self._windows.cut_info()
+                    if line.rank > INFO and self._windows is not None:
+                        self._windows.cut_info(drop_waiting=line.rank == URGENT)
                     return True
                 self.fallback = self.piper.reason or "the voice helper is not ready"
             self._to_windows(line)

@@ -652,6 +652,19 @@ reports the package and where the key comes from, never the key; `--remove`
 deletes the saved key. Every Windows and Anthropic part is an argument, so the
 tests use fakes.
 
+### traffic.py
+
+`Traffic.update(snap, state, profile)` runs after the pit calls each update. It
+works out which classes are faster (`faster_classes`: iRacing's
+`CarClassRelSpeed`, this session's best laps, the games' estimated class laps,
+then class names), the road gap in seconds to each faster car behind (the
+player's lap profile at that car's lap time) and how fast it is closing, and
+makes the 5 / 3 / 1 s calls and "Blue flag." (LMU `mFlag` 6, iRacing
+`SessionFlags` 0x0020). Its calls are `TrafficCall`s, said at the voice's
+traffic level (voice.py: between urgent and info), each with a stale limit and a
+tag so a newer step replaces a waiting one. `phrases()` lets Piper make the
+calls beforehand (`Speaker.precache`).
+
 ### pitlog.py
 
 `PitStopTracker` runs from pit lane entry to exit: the time in the lane and

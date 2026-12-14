@@ -20,6 +20,7 @@ from .pitcalls import PitCalls
 from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
 from .team import Rules
+from .traffic import Traffic, save_traffic
 from .voice import Speaker
 
 WEB = Path(__file__).parent / "web"
@@ -53,7 +54,7 @@ class App:
                  voice_speaker: str = voice.DEFAULT_SPEAKER, voice_speed: float = voice.DEFAULT_SPEED,
                  piper_command: list[str] | None = None, piper_reason: str = "",
                  settings_path: Path | None = None, strategist: Strategist | None = None,
-                 key_settings: dict | None = None, plan_calls: bool = True):
+                 key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -65,6 +66,7 @@ class App:
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
+        self.traffic_calls = traffic_calls       # faster cars behind and blue flags (traffic.py, --traffic-calls)
         self.make_source = make_source
         self.log_dir = log_dir
         self.tyre_sets = tyre_sets
@@ -104,6 +106,7 @@ class App:
                                  team=self.team)
         self.calls = PitCalls(gap_calls=self.gap_calls, sector_calls=self.sector_calls,
                               plan_calls=self.plan_calls, choose_keys=self.choose_keys())
+        self.traffic = Traffic(calls_on=self.traffic_calls)
         self.speaker.last = None                 # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
         self._track_rev = None
@@ -143,6 +146,12 @@ class App:
                 state["server_time"] = time.time()
                 for words in self.calls.update(state):
                     self.speaker.say(words, urgent=getattr(words, "urgent", True))
+                # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
+                state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
+                for words in self.traffic.calls:
+                    self.speaker.say(words, urgent=False, priority=words.priority, stale_s=words.stale_s,
+                                     tag=words.tag)
+                self.speaker.precache(self.traffic.phrases())
                 state["voice"] = self.speaker.status()
                 state["claude"] = self.strategist.info()
                 with self.lock:
@@ -260,11 +269,13 @@ class App:
         nothing changes if one is wrong (400)."""
         if not isinstance(body, dict) or not body:
             return 400, {"error": "send on, test, engine, speaker or speed"}
-        unknown = set(body) - {"on", "test", "engine", "speaker", "speed"}
+        unknown = set(body) - {"on", "test", "engine", "speaker", "speed", "traffic"}
         if unknown:
             return 400, {"error": f"unknown field {sorted(unknown)[0]}"}
         if "on" in body and not isinstance(body["on"], bool):
             return 400, {"error": "on must be true or false"}
+        if "traffic" in body and not isinstance(body["traffic"], bool):
+            return 400, {"error": "traffic must be true or false"}
         if "test" in body and body["test"] is not True:
             return 400, {"error": "test must be true"}
         # A field that is sent must hold a value of the right kind: null, a list or an object is
@@ -290,6 +301,12 @@ class App:
             chosen["speed"] = round(float(speed), 2)
         if "on" in body:
             self.speaker.on = body["on"]
+        if "traffic" in body:                     # the traffic calls, kept for the next start
+            self.traffic_calls = self.traffic.calls_on = body["traffic"]
+            try:
+                save_traffic(self.settings_path, body["traffic"])
+            except OSError as exc:
+                print(f"Could not save the traffic calls choice in {self.settings_path}: {exc}")
         if chosen:
             self.speaker.configure(**chosen)
             try:
@@ -302,7 +319,7 @@ class App:
             self.speaker.warm()
         if body.get("test") is True:
             self.speaker.say("Race engineer voice check. Box this lap.", urgent=True, even_if_off=True)
-        return 200, {"ok": True, **self.speaker.status()}
+        return 200, {"ok": True, **self.speaker.status(), "traffic": self.traffic_calls}
 
     def key_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
         """POST /api/key {"action": "plan_a"}: the same as pressing that key. Only from this PC, and

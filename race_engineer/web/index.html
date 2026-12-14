@@ -190,6 +190,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
         <label class="small">Speed <select id="v-speed" aria-label="Speed"></select></label>
         <button class="b" id="v-test">Test voice</button>
       </div>
+      <label class="small"><input type="checkbox" id="v-traffic"> Faster cars behind (5, 3, 1 seconds) and blue flags</label>
       <div class="small" id="v-note"></div>
     </section>
     <section class="panel fit" id="claude-panel" style="flex:none;display:none">
@@ -759,6 +760,7 @@ $('v-voice').addEventListener('change', ev => {
 });
 $('v-speed').addEventListener('change', ev => postVoice({ speed: Number(ev.target.value) }));
 $('v-test').addEventListener('click', () => postVoice({ test: true }));
+$('v-traffic').addEventListener('change', ev => postVoice({ traffic: ev.target.checked }));
 
 // The optional Claude link: its status in plain words, and on the PC running the app (only there)
 // a box to add the API key. The server checks the key with Anthropic before it saves it, and never
@@ -818,6 +820,7 @@ async function tick() {
     const s = await (await fetch('/api/state')).json();
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     drawVoice(s.voice);
+    if (s.traffic && document.activeElement !== $('v-traffic') && Date.now() > voiceHold) $('v-traffic').checked = !!s.traffic.on;
     drawClaude(s.claude);
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';

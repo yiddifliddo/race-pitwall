@@ -21,6 +21,12 @@ While the version starts with 0, anything can still change between versions.
   20 laps before the earliest stop and, if none is locked, again 10 laps before
   it, before each stop: "Plans ready. Plan A, run long: 2 stops, box lap 33. ...
   Plan A recommended. Which plan? Shift A or B." `--plan-calls off` stops it.
+- **Traffic calls.** In multi-class races: "Hypercar behind, 5 seconds.",
+  "Hypercar, 3 seconds.", "Hypercar, 1 second." ("Two Hypercars", "Hypercar and
+  LMP2" when together), and "Blue flag." Said ahead of the gaps and sectors,
+  never over a pit call, and dropped rather than said late. The pit screen shows
+  the nearest car closing and the blue flag. A tick on the main page's Voice
+  panel and in the start window, and `--traffic-calls on/off`.
 - **Pit-stop log.** Every stop is timed and kept with the race: time in the pit
   lane and stood still, what the plan expected, fuel, energy and tyres, driver
   change, penalty served, and in Le Mans Ultimate contact in the pit lane and

@@ -746,6 +746,37 @@ Which sector times count, for your best and for the call:
   still be called (see [iRacing notes](#iracing-notes)).
 - Your bests start again with each new session.
 
+### Faster cars behind, and blue flags
+
+In a race with more than one class, the engineer tells you when a faster class
+is catching you from behind:
+
+| Call | When |
+|---|---|
+| "Hypercar behind, 5 seconds." | A car of a faster class is 5 seconds behind you on the road and closing. |
+| "Hypercar, 3 seconds." | 3 seconds behind. |
+| "Hypercar, 1 second." | 1 second behind. |
+| "Two Hypercars, 3 seconds." / "Hypercar and LMP2, 3 seconds." | Cars within 1.5 seconds of each other are called together. |
+| "Blue flag." | The game shows you a blue flag. Once each time it comes out. |
+
+- Each step is said once per car's approach, a moment early so the words are
+  out in time. A call that cannot start in time is dropped, never said late.
+  A car first seen close gets only the steps it has yet to reach, and a car
+  that is not gaining on you is not called.
+- Which classes are faster: the game's own class speed (iRacing), else this
+  session's lap times, else the game's estimate of each class's lap, else the
+  usual order (Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). Your own class,
+  and slower ones, are never called.
+- Nothing is said in the pit lane, before the start, under a full-course yellow
+  or after your finish.
+- These calls go ahead of the gaps and sector times and cut them off, but never
+  cut off a pit call.
+- The pit screen shows the nearest car closing ("Hypercar #7 3.1 s behind") and
+  **BLUE FLAG** in a blue box under the big call, whether or not the calls are
+  spoken.
+- Switch them with the tick on the main page's Voice panel, the start window's
+  "Faster cars behind" tick, or `--traffic-calls on/off`. The choice is kept.
+
 ### An example stop
 
 Plan A locked, a stop at the end of lap 13, in a race with three classes:
@@ -771,8 +802,9 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 
 - On by default with a live game; off in the demo race.
 - `--voice on` or `--voice off` when you start the app (see [Options](#options)).
-- `--gap-calls off` stops the gap call, and `--sector-calls off` the fastest
-  sector call; the pit calls stay. Both are on by default, and say nothing while
+- `--gap-calls off` stops the gap call, `--sector-calls off` the fastest
+  sector call, and `--traffic-calls off` the faster-cars-behind and blue flag
+  calls; the pit calls stay. Both are on by default, and say nothing while
   the voice is off.
 - In the demo race at its normal 20 times speed a lap lasts a few seconds, so
   with `--voice on` the gap and sector calls fall behind the screen. Use
