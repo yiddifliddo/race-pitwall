@@ -12,6 +12,7 @@ import re
 import statistics
 from pathlib import Path
 
+from . import pitlog
 from .weather import band, compound_category
 
 _SAFE = re.compile(r"^[a-z0-9][a-z0-9\-]*$")
@@ -228,4 +229,4 @@ def session(log_dir: str | Path, slug: str, file: str) -> dict | None:
     if not path.is_file():
         return None
     header, laps = _read(path)
-    return {"header": header, "laps": laps, "stats": _session_stats(laps)}
+    return {"header": header, "laps": laps, "stats": _session_stats(laps), "stops": pitlog.session_stops(laps)}

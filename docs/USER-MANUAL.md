@@ -624,6 +624,17 @@ session, the demo race included.
   energy a lap, wear per tyre, tyre sets, and **Conditions**: "Dry", "Wet", or
   "Mixed (5 wet)" with the number of wet laps). Tap one to see it.
 - A chart of tread left per tyre, lap by lap, with pit stops as dashed lines.
+- **Pit stops:** each stop with the time it lost (the in-lap and out-lap against
+  an ordinary lap of that session), the time in the pit lane and stood still,
+  what the plan expected, the fuel and energy that went in, which tyres were
+  changed, and **why it took that long**: "penalty served", "contact in the pit
+  lane", "damage repaired", "driver change", "stood 12 s longer than the pit
+  menu's estimate", "lost 15 s more than planned", or "lost 27 s more than stop
+  2, which did as much or more". Stops from races before the log was kept are
+  worked out from the laps: what went in from the fuel, energy and tread either
+  side; a stop where nothing went in is marked "a drive-through?"; a slow pit box
+  shows as "the out-lap's first sector (the pit box) took 27 s longer than at
+  the other stops".
 - Lap by lap: lap time, place, fuel and energy used, tread and wear per tyre,
   the set, **Rain %** and **Wet %** (the lap's average), **Track °C** (as the lap
   began), **Tyre** (the compound the lap began on, with "(wets)" or "(inters)"
@@ -913,6 +924,17 @@ tyres until they fail is not recommended if another avoids it. When the lap
 times call a change of tyres now, the stop this lap is renamed **Box for wets**
 (or slicks, or inters); it is the calculated pick, and with nothing locked the
 pit screen and the voice follow it.
+
+### The pit-stop log
+
+Each stop you make is timed and kept: the time in the pit lane and stood still,
+the fuel and energy added, the tyres changed, a driver change, a penalty
+served, and in Le Mans Ultimate contact in the pit lane and damage repaired
+(from the game's last-impact time and body damage; not yet seen live). The
+main page shows the last stop under the strategy headline, for example "Last
+stop, lap 30: 58.2 s in the pit lane, 36.0 s stood still (planned 71 s for the
+whole stop), 47.9 L, energy +96%, tyres all four." The review page lists every
+stop of a race and why a slow one was slow.
 
 ### Penalties
 

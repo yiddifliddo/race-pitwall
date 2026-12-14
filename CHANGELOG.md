@@ -21,6 +21,13 @@ While the version starts with 0, anything can still change between versions.
   20 laps before the earliest stop and, if none is locked, again 10 laps before
   it, before each stop: "Plans ready. Plan A, run long: 2 stops, box lap 33. ...
   Plan A recommended. Which plan? Shift A or B." `--plan-calls off` stops it.
+- **Pit-stop log.** Every stop is timed and kept with the race: time in the pit
+  lane and stood still, what the plan expected, fuel, energy and tyres, driver
+  change, penalty served, and in Le Mans Ultimate contact in the pit lane and
+  damage repaired (not yet seen live). The main page shows the last stop; the
+  review page lists every stop and why a slow one was slow ("lost 27 s more than
+  stop 2, which did as much or more"). Races logged before this are read back
+  from their laps, a drive-through included.
 - **Penalties.** A penalty is said as soon as the game gives it, with the kind
   and reason where it says them: "Drive-through penalty for speeding. Box this
   lap to serve it." Then "Drive-through. Box this lap." each lap until it is

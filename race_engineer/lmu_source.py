@@ -1035,6 +1035,10 @@ class LmuSource:
                    # from the scoring stream's results lines, matched by the car's id (penalties.py).
                    # The kind and reason: NOT YET SEEN LIVE (the results file has them).
                    "penalties": penalties, "penalty_kind": pen_kind, "penalty_reason": pen_reason,
+                   # The player's last contact and body damage (pitlog.py: contact in the pit lane, a
+                   # repair at the stop). NOT YET SEEN LIVE.
+                   "impact_s": tele.get("impact_s"), "impact_force": tele.get("impact_force"),
+                   "damage": tele.get("damage"),
                    "penalty_stop_s": pen_stop,
                    # For the race-length forecast: a lap limit if the race has one, the clock on
                    # its own (time_left_s folds the two together), and whether the player's own
@@ -1079,7 +1083,11 @@ class LmuSource:
                 "capacity_l": t.mFuelCapacity if t.mFuelCapacity > 0 else max(prev_cap, t.mFuel),
                 "energy_pct": energy, "tread": tread,
                 "compound": (front if front == rear or not rear else f"{front} / {rear}") or None,
-                "lap_invalid": bool(t.mLapInvalidated)}
+                "lap_invalid": bool(t.mLapInvalidated),
+                # The last contact (session time and how hard) and the body damage, for the pit-stop log.
+                "impact_s": float(t.mLastImpactET) if math.isfinite(t.mLastImpactET) and t.mLastImpactET > 0 else None,
+                "impact_force": float(t.mLastImpactMagnitude) if math.isfinite(t.mLastImpactMagnitude) else None,
+                "damage": sum(int(d) for d in t.mDentSeverity)}
         if self._telemetry is None:
             raise SourceNotReady("Session found. Waiting for telemetry from your car: "
                                  "it starts when you are in the car.")

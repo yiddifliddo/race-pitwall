@@ -273,6 +273,7 @@ first). These are the same entries written to the log file. One entry:
 | `compound` | The game's name for the tyres the lap began on, or null |
 | `compound_cat` | The kind of tyre the lap began on: `dry`, `inter` or `wet` (null if not known) |
 | `pitted` | Any time in the pits on this lap |
+| `stops` | Only on the lap row after a stop: the stops finished since the last row, as in `pit_log` |
 | `penalties_given`, `penalty_served`, `penalties_outstanding` | Penalties given on this lap, whether one was served on it, and how many were still to serve at the line (null when the game does not say) |
 | `rain`, `wetness` | Time-weighted mean rain and track wetness over the lap, 0 to 1 (null without weather) |
 | `wetness_min`, `wetness_max` | The driest and wettest track wetness seen on the lap |
@@ -316,11 +317,19 @@ session header's (null in older logs).
 ### GET /api/history/session
 
 `/api/history/session?track=<slug>&file=<file>`, with `slug` and `file` from
-`/api/history`. Answers `{"header": {...}, "laps": [...], "stats": {...}}`:
+`/api/history`. Answers `{"header": {...}, "laps": [...], "stats": {...}, "stops": [...]}`:
 `header` is the log file's first line
 (`{"type": "session", "track", "cls", "started", "track_length_m", "game",
 "weather"}`; older logs lack the last two), `laps` the
-lap entries as in `/api/laps`, and `stats` as one session in `/api/history`.
+lap entries as in `/api/laps`, `stats` as one session in `/api/history`, and
+`stops` the pit stops (pitlog.py), oldest first: `{"n", "lap", "laps" (the
+pitted laps: in-lap, out-lap), "loss_s" (those laps against the session's
+median clean lap), "in_lap_s", "out_lap_s", "out_lap_s1", "inferred", "why"
+(a list of reasons), "fuel_added_l", "energy_added_pct", "tyres"
+(["FL", ...]), "penalty_served"}`, plus from a recorded stop `"lane_s",
+"still_s", "compound_before", "compound_after", "driver_change", "contact"
+({"at_s", "force"} or null), "repaired", "expected_s", "plan", "menu_still_s"`.
+`inferred`: worked out from the laps (a log from before stops were recorded).
 
 `404 {"error": "not found"}` if the file does not exist or the names do not match
 the expected patterns (a slug of lower-case letters, digits and dashes; a file
@@ -720,6 +729,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `incident_count` | int | All incidents this session |
 | `hot_spots` | list | Up to 3 stretches of track with two or more incidents, busiest first |
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
+| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked |

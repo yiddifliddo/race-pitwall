@@ -221,6 +221,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
       <h2>Strategy <span class="chip" id="s-source">–</span><span class="small" id="s-note"></span></h2>
       <div class="headline" id="s-headline">–</div>
       <div class="ratio-warn low" id="s-penalty"></div>
+      <div class="small" id="s-laststop"></div>
       <div class="xo" id="xo-line"></div>
       <div class="small" id="xo-why"></div>
       <div id="plans"></div>
@@ -446,6 +447,13 @@ function drawStrategy(s) {
   src.textContent = c.source === 'claude' ? 'Claude' : 'Calculated';
   $('s-note').textContent = c.thinking ? 'Claude is thinking…' : c.source === 'claude' ? (c.age_s != null ? Math.round(c.age_s) + ' s ago' : '') : (c.note || '');
   $('s-headline').textContent = c.headline || '–';
+  // The last pit stop (pitlog.py): what it took against what was expected.
+  const ls = ((s.pit_log || {}).stops || []).slice(-1)[0];
+  $('s-laststop').textContent = ls ? `Last stop, lap ${ls.lap}: ${ls.lane_s.toFixed(1)} s in the pit lane, ${ls.still_s.toFixed(1)} s stood still` +
+    (ls.expected_s != null ? ` (planned ${ls.expected_s} s for the whole stop)` : '') +
+    (ls.fuel_added_l ? `, ${ls.fuel_added_l.toFixed(1)} L` : '') + (ls.energy_added_pct ? `, energy +${ls.energy_added_pct.toFixed(0)}%` : '') +
+    (ls.tyres.length ? `, tyres ${ls.tyres.length === 4 ? 'all four' : ls.tyres.join(' ')}` : '') +
+    ((ls.why || []).length ? '. ' + ls.why.join('; ') : '') + '.' : '';
   // A penalty to serve (penalties.py), above everything else in the strategy.
   const pen = s.penalty;
   $('s-penalty').textContent = pen && pen.outstanding > 0 ? (pen.words || 'Penalty.') + ' Box to serve it' +

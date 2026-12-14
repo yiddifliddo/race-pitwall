@@ -652,6 +652,20 @@ reports the package and where the key comes from, never the key; `--remove`
 deletes the saved key. Every Windows and Anthropic part is an argument, so the
 tests use fakes.
 
+### pitlog.py
+
+`PitStopTracker` runs from pit lane entry to exit: the time in the lane and
+stood still (under 3 km/h), fuel, energy and tread before and after (a tyre whose
+tread rose 10 points was changed), the driver's name either side, penalties
+served meanwhile, and Le Mans Ultimate's `mLastImpactET` / `mDentSeverity`
+(contact in the lane, damage repaired). The expected stop is the next stop as
+shown before the car reached the lane. A car first seen in the pits (the garage)
+is not a stop. Finished stops go into the next lap row (`stops`).
+`session_stops(laps)` reads a saved session back: the pitted laps in pairs, time
+lost against the median clean lap, a recorded stop if there is one, otherwise
+what went in from the laps either side; reasons compare a stop with one that
+did as much or more, and the out-lap's first sector with the other stops'.
+
 ### penalties.py
 
 `PenaltyTracker` follows `extra["penalties"]` (the count still to serve) from

@@ -62,6 +62,11 @@ tr.wet td{background:rgba(59,158,255,.10)}
     </div>
     <div class="wrap"><svg id="chart" viewBox="0 0 900 280" role="img" aria-label="Tread remaining per wheel for each lap; the table below has the same data"></svg><div id="tip"></div></div>
   </section>
+  <section class="panel" id="stops-panel" style="display:none">
+    <h2>Pit stops</h2>
+    <div class="scroll"><table><thead><tr><th>Stop</th><th>Lap</th><th>Time lost</th><th>In the lane</th><th>Stood still</th><th>Expected</th><th>Fuel</th><th>Energy</th><th class="l">Tyres</th><th class="l">Why it took that long</th></tr></thead><tbody id="stops"></tbody></table></div>
+    <div class="small" id="stops-note"></div>
+  </section>
   <section class="panel" id="laps-panel" style="display:none">
     <h2>Lap by lap</h2>
     <div class="scroll"><table><thead><tr><th>Lap</th><th>Lap time</th><th>Pos</th><th>Fuel used</th><th>Energy used</th><th>FL %</th><th>FR %</th><th>RL %</th><th>RR %</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Set</th><th>Rain %</th><th>Wet %</th><th>Track °C</th><th class="l">Tyre</th><th class="l">Note</th></tr></thead><tbody id="laps"></tbody></table></div>
@@ -121,6 +126,27 @@ async function showSession(file) {
   }));
   drawChart(s.laps.filter(l => l.tread_pct));
   for (const id of ['chart-panel', 'laps-panel']) $(id).style.display = '';
+  // The pit stops (pitlog.py): from the stops recorded live, or worked out from the laps of an older log.
+  const stops = s.stops || [];
+  $('stops').replaceChildren(...stops.map(p => {
+    const tr = el('tr', (p.why || []).length ? 'pit' : '');
+    const tyres = p.tyres == null ? '–' : p.tyres.length === 4 ? 'all four' : p.tyres.length ? p.tyres.join(' ') : 'none';
+    const extra = [p.driver_change ? 'driver change' : '', p.penalty_served ? 'penalty served' : '',
+                   p.contact ? 'contact' : '', p.repaired ? 'repaired' : ''].filter(Boolean);
+    tr.append(el('td', '', p.n), el('td', '', p.laps ? p.laps.join('–') : p.lap),
+      el('td', '', p.loss_s == null ? '–' : num(p.loss_s, 1) + ' s'),
+      el('td', '', p.lane_s == null ? '–' : num(p.lane_s, 1) + ' s'),
+      el('td', '', p.still_s == null ? '–' : num(p.still_s, 1) + ' s'),
+      el('td', '', p.expected_s == null ? '–' : p.expected_s + ' s' + (p.plan ? ' (' + p.plan + ')' : '')),
+      el('td', '', p.fuel_added_l == null ? '–' : num(p.fuel_added_l, 1) + ' L'),
+      el('td', '', p.energy_added_pct == null ? '–' : '+' + num(p.energy_added_pct, 1) + '%'),
+      el('td', 'l', [tyres].concat(extra).join(', ')),
+      el('td', 'l', (p.why || []).join('; ') || (p.inferred ? '' : 'ordinary')));
+    tr.lastChild.style.cssText = 'white-space:normal;min-width:18em';    // the reasons can be long: wrap them
+    return tr;
+  }));
+  $('stops-note').textContent = stops.some(p => p.inferred) ? 'Stops from an older log are worked out from the laps: what went in comes from the fuel, energy and tread either side; the time lost is the in-lap and out-lap against an ordinary lap.' : '';
+  $('stops-panel').style.display = stops.length ? '' : 'none';
 }
 
 function drawChart(laps) {

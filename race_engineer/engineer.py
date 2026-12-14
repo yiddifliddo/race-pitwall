@@ -21,6 +21,7 @@ from .plans import Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, pit_lane_car
 from .penalties import PenaltyTracker
+from .pitlog import PitStopTracker
 from .sectors import SectorBests
 from .strategist import Strategist
 from .strategist import pick as strategist_pick
@@ -69,6 +70,8 @@ class Engineer:
         # The player's own valid sector times this session, and the latest best beaten (sectors.py).
         self.sectors = SectorBests()
         self.penalties = PenaltyTracker()        # penalties given to the player, served or cleared
+        self.pitstops = PitStopTracker()         # every stop the player makes (pitlog.py)
+        self._stop_expect: dict | None = None
         # Per side: (car id, gap, closing rate) as the player last crossed the line.
         self._rival_line: dict[str, tuple[int, float | None, float | None]] = {}
         self._rivals: dict[str, dict | None] = {"ahead": None, "behind": None}
@@ -359,6 +362,18 @@ class Engineer:
         state["claude_status"] = self.strategist.status
         state["next_stop"] = next_stop(state)
         state["player"].update(self._fuel_ratio(snap, ratio_mode, state["next_stop"]["take"], over))
+        # The pit-stop log (pitlog.py): what the stop was expected to be is the next stop as shown
+        # before the car reached the pit lane.
+        if not player.in_pit:
+            ns = state["next_stop"]
+            take = ns.get("take") or {}
+            self._stop_expect = {"est_stop_s": take.get("est_stop_s"), "plan": ns.get("plan_name"),
+                                 "add_l": take.get("add_l"), "energy_to_pct": take.get("energy_to_pct"),
+                                 "new_tyres": take.get("new_tyres")}
+        if self._final is None:
+            served = sum(1 for e in self.penalties.events if e["how"] == "served")
+            self.pitstops.update(snap, player, player.laps + 1, self._stop_expect, served)
+        state["pit_log"] = self.pitstops.state()
         state["team"] = self._team_state(snap, player, state, crew is not None)
         # Offered as plans the driver can lock, never as the recommendation: they are not in `plans`.
         state["undercut"] = None if over else self._undercut(snap, player, order, ref_lap, plans, race, state)
@@ -1705,6 +1720,9 @@ class Engineer:
         # it was driven on, so later sessions can be matched by conditions (history.py).
         entry.update(self.weather.lap_conditions())
         entry.update(self.penalties.lap_fields())
+        stops = self.pitstops.take_for_log()
+        if stops:
+            entry["stops"] = stops
         cat = self._done_cat or compound_category(snap.tyre_compound)
         entry["compound_cat"] = None if cat == "unknown" else cat
         self.lap_log.append(entry)

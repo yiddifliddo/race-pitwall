@@ -142,6 +142,7 @@ race_engineer/
   launcher.py                  the start window (tkinter): settings, Start/Stop/Restart, runs run.py as a process
   sectors.py                   the player's best sector times this session, and when one is beaten
   penalties.py                 penalties given to the player: kind, reason, served or cleared, the words
+  pitlog.py                    the pit-stop log: each stop live, and stops read back from a saved session
   pitcalls.py                  next stop, spoken pit calls (and the gap, sector and plans calls), urgent or not
   keys.py                      the plan keys (Shift+A/B/C, Stream Deck Hotkey buttons): watched, never taken
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
@@ -184,7 +185,7 @@ Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
 goes to a WAV file. Never add a test that plays sound.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (878 on 14 December 2026, about 5 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (889 on 14 December 2026, about 5 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
