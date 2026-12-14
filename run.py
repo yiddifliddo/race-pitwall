@@ -32,7 +32,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from race_engineer import __version__, claude_key
+from race_engineer import __version__, claude_key, keys
 from race_engineer.server import App, serve
 from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
                                  saved_voice, speaker_ids)
@@ -114,6 +114,14 @@ def main() -> None:
     ap.add_argument("--sector-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say your new best sector times in the session (default: on; "
                          "falls behind the screen in the sped-up simulator, as above)")
+    ap.add_argument("--plan-calls", choices=["on", "off"], default="on",
+                    help="with the voice on, read the plans out once in a race when they are ready and none is "
+                         "locked, and ask which one (default: on)")
+    ap.add_argument("--keys", choices=["on", "off"], default=None,
+                    help="keys that lock a plan while driving, Shift+A, Shift+B and Shift+C unless changed in the "
+                         "start window (settings.json); a Stream Deck's Hotkey buttons can send them. They only "
+                         "count while the game is the window in front, and still reach the game "
+                         "(default: as saved, else on)")
     team = ap.add_argument_group(
         "team races", "Driver swaps on the pit stops. The games do not give the race's driver rules, so set them "
         "here. Le Mans Ultimate names the team from its pit menu; otherwise use --drivers. With one driver "
@@ -178,13 +186,23 @@ def main() -> None:
     print(f"Race engineer {__version__} ({SOURCES[args.source]})")
     app = App(make_source, log_dir=args.logs, tyre_sets=args.tyre_sets or None,
               use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules,
-              gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on", **voice_choice(args, ap))
+              gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on",
+              key_settings=key_choice(args), plan_calls=args.plan_calls == "on", **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 
 
 def settings_path() -> Path:
     """settings.json, next to the logs folder: the voice chosen on the main page is kept there."""
     return HOME / "settings.json"
+
+
+def key_choice(args) -> dict:
+    """The plan keys: as saved in settings.json (the start window), --keys on/off winning."""
+    from race_engineer.voice import load_settings
+    chosen = keys.load(load_settings(settings_path()))
+    if args.keys:
+        chosen["on"] = args.keys == "on"
+    return chosen
 
 
 def voice_choice(args, ap) -> dict:

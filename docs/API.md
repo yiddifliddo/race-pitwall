@@ -47,6 +47,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | [`/api/history`](#get-apihistory) | Every logged track and session | `/review` |
 | GET | [`/api/history/session`](#get-apihistorysession) | One logged session, lap by lap | `/review` |
 | POST | [`/api/select`](#post-apiselect) | Lock or unlock a plan | `/`, `/pit` |
+| POST | [`/api/key`](#post-apikey) | Do what a plan key does (Stream Deck, scripts) | none |
 | POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed | `/pit` (on/off, test), `/` (voice, speed, test) |
 | POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/` |
 
@@ -126,7 +127,8 @@ main page shows the first one with `/pit` added.
 ### GET /api/health
 
 ```json
-{"ok": true, "error": null, "waiting": null, "claude": "Claude link switched off"}
+{"ok": true, "error": null, "waiting": null, "claude": "Claude link switched off",
+ "keys": {"on": true, "problem": null, "game_only": true, "keys": {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}}}
 ```
 
 | Key | Meaning |
@@ -135,6 +137,7 @@ main page shows the first one with `/pit` added.
 | `error` | That error as `"Type: message"`, else null |
 | `waiting` | The waiting message while the source has nothing to show, else null |
 | `claude` | The Claude link status (same text as `claude_status` in the state) |
+| `keys` | The plan keys: `on` (watching the keyboard), `problem` (why not, else null), `game_only`, and `keys`, each action's key. The start window shows it. |
 
 ### GET /api/claude
 
@@ -342,6 +345,20 @@ Things to know:
   is locked.
 - A body that is empty or longer than 200 bytes is read as `{}`, which is the
   same as `{"id": null}`: it unlocks.
+
+### POST /api/key
+
+The same as pressing a plan key: `{"action": "plan_b"}`. Actions: `plan_a`,
+`plan_b`, `plan_c`, `undercut`, `cover`, `unlock`, `plans` (read them out),
+`repeat` (the last call again), `voice` (on or off). The voice answers as it
+does for a key.
+
+| Request | Answer |
+|---|---|
+| `{"action": "plan_b"}` | `200 {"ok": true, "done": true, "said": "Plan B locked. Box lap 30."}` (`done` is false when nothing changed: "No Plan B right now.") |
+| From another PC | `403` |
+| With an `Origin` header that is not this app's own page | `403` (another web site cannot press keys) |
+| No body, more than 200 bytes, not JSON, or an unknown action | `400` |
 
 ### POST /api/voice
 
@@ -702,6 +719,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `incident_count` | int | All incidents this session |
 | `hot_spots` | list | Up to 3 stretches of track with two or more incidents, busiest first |
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
+| `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked |
 | `pit_times` | object | Pit timing the plans use, and where it came from |
 | `call` | object | The recommendation and a verdict per plan |
@@ -963,6 +981,7 @@ now"), or the race is over.
 | `id` | string | | `"A"`, `"B"`, `"C"` |
 | `key` | string | | Kind of plan: `"long"`, `"now"`, `"save"`, `"tyres"` |
 | `name` | string | | "Run long", "Run to the finish", "Pit now", "Save to cut a stop", "Stop for tyres", "Fresh tyres early" |
+| `window` | object | | Plan A (`"long"`) only: the pit window, as `pit_window` |
 | `idea` | string | | One line saying what the plan is. The main page shows the reason from `call` instead, and falls back to this when `call` has no reason for the plan. |
 | `stops` | list | | The stops, in order (below); empty = no stop |
 | `stop_count` | int | | Number of stops |

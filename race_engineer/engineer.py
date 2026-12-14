@@ -334,6 +334,8 @@ class Engineer:
             "incident_count": len(self.detector.incidents),
             "hot_spots": self.detector.hot_spots()[:3],
             "plans": plans,
+            # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
+            "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),
             "guide": guide,
             "pit_times": pit["shown"],
             # The weather now and its trend (None when the source gives none), the compounds, and the

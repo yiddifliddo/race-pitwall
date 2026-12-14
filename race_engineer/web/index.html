@@ -480,6 +480,11 @@ function drawStrategy(s) {
       bits.push('about ' + first.est_stop_s + ' s');
       bits.push(outText(first.rejoin, multi));
       d.append(el('div', 'stops', bits.filter(Boolean).join(' · ')));
+      // The pit window for the next stop, on the run-long plan: the earliest lap that keeps this many stops.
+      const pw = p.window, lap = s.player.lap;
+      if (pw && pw.from < pw.to && pw.to >= lap)
+        d.append(el('div', 'stops', pw.from <= lap ? 'Pit window open: box by lap ' + pw.to
+          : 'Pit window: lap ' + pw.from + '–' + pw.to + ' (earlier needs another stop)'));
       const rest = p.stops.slice(1).map(x => 'L' + x.lap + (x.compound_change ? ' (' + (CAT_WORD[x.compound] || 'tyres') + ')'
         : x.new_tyres ? ' (tyres)' : ''));
       const tail = [rest.length ? 'Then ' + rest.join(', ') : 'Then to the finish', plural(p.stop_count, 'stop') + ' in all'];

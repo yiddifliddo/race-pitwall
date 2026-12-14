@@ -469,6 +469,27 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             _NO_BETTER.add(tried)
         return best
 
+    def pit_window(base: dict) -> dict | None:
+        """The pit window for the next stop: from the earliest lap a stop keeps the fewest stops (one
+        earlier needs another stop to the finish) to the latest the car allows (Run long's stop).
+        {"from": lap, "to": lap, "stops": n}; None with no stop. (Run long never stops for the tyres
+        alone; the check is for safety.)"""
+        if not base["stops"] or base.get("for_tyres"):
+            return None
+        latest = base["stops"][0]["lap"]
+        n = base["stop_count"]
+        lo, hi = 1, latest - current_lap + 1          # crossings before the first stop
+        if hi <= 1:
+            return {"from": latest, "to": latest, "stops": n}
+        while lo < hi:                                # fewer stops the later the first one: search
+            mid = (lo + hi) // 2
+            p = walk_race("window", "", "", first_stop_after=mid)
+            if p is not None and p["stop_count"] <= n:
+                hi = mid
+            else:
+                lo = mid + 1
+        return {"from": current_lap + lo - 1, "to": latest, "stops": n}
+
     def stop_for_tyres(base: dict) -> dict | None:
         """The plan that keeps every set above the wear limit, when running long does not and
         there is a set to fit. Four tyres at a time: no single-side changes here."""
@@ -503,6 +524,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     base = simulate("long", "Run long", "Stay out as long as the car allows, then full stints.")
     if base is None:
         return []
+    base["window"] = pit_window(base)
     if base["stop_count"] == 0:
         base.update(name="Run to the finish", idea="No stop needed on current numbers.")
         plans = [base]

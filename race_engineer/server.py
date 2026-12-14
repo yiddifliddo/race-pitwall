@@ -13,10 +13,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import history, netinfo, voice
+from . import history, keys, netinfo, voice
 from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import PitCalls
+from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
 from .team import Rules
 from .voice import Speaker
@@ -51,15 +52,19 @@ class App:
                  sector_calls: bool = True, voice_engine: str = "windows",
                  voice_speaker: str = voice.DEFAULT_SPEAKER, voice_speed: float = voice.DEFAULT_SPEED,
                  piper_command: list[str] | None = None, piper_reason: str = "",
-                 settings_path: Path | None = None, strategist: Strategist | None = None):
+                 settings_path: Path | None = None, strategist: Strategist | None = None,
+                 key_settings: dict | None = None, plan_calls: bool = True):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
+        # Keys that pick the plan (Shift+A/B/C, a Stream Deck's Hotkey buttons): keys.py. None = off.
+        self.key_settings = key_settings
         self.speaker = Speaker(on=voice, engine=voice_engine, speaker=voice_speaker, speed=voice_speed,
                                piper_command=piper_command, piper_reason=piper_reason)
         self.settings_path = settings_path
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
+        self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
         self.make_source = make_source
         self.log_dir = log_dir
         self.tyre_sets = tyre_sets
@@ -76,6 +81,7 @@ class App:
         self._last_printed: str | None = None     # the last error written to the console
         self.waiting: str | None = None
         self.lan, self.port, self.addresses = False, None, []   # filled in by serve()
+        self.keys: keys.KeyWatcher | None = None
         self._start_session()
 
     def _start_session(self) -> None:
@@ -96,7 +102,8 @@ class App:
         """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed."""
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team)
-        self.calls = PitCalls(gap_calls=self.gap_calls, sector_calls=self.sector_calls)
+        self.calls = PitCalls(gap_calls=self.gap_calls, sector_calls=self.sector_calls,
+                              plan_calls=self.plan_calls, choose_keys=self.choose_keys())
         self.speaker.last = None                 # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
         self._track_rev = None
@@ -174,6 +181,78 @@ class App:
         if self.speaker.on:
             self.speaker.warm()                  # load the Piper voice now, before the first call
         threading.Thread(target=self.run_forever, daemon=True).start()
+        ks = self.key_settings
+        if ks and ks.get("on"):
+            self.keys = keys.KeyWatcher(ks["bind"], self.key_action, game_only=ks.get("game_only", True))
+            self.keys.start()
+
+    def choose_keys(self) -> dict:
+        """{"A": "Shift+A", ...}: the keys that lock each plan, for the spoken question. Empty when off."""
+        ks = self.key_settings
+        if not ks or not ks.get("on") or sys.platform != "win32":
+            return {}
+        return {pid: ks["bind"][a] for a, pid in keys.PLAN_IDS.items() if ks["bind"].get(a)}
+
+    def keys_status(self) -> dict:
+        if self.keys is None:
+            return {"on": False, "problem": None if not self.key_settings or not self.key_settings.get("on")
+                    else "not started", "keys": {}}
+        return self.keys.status()
+
+    def key_action(self, action: str) -> tuple[bool, str]:
+        """A key (or POST /api/key) asked for `action` (keys.ACTIONS). Does it and says so, briefly:
+        "Plan B locked. Box lap 32." Returns (done, the words said)."""
+        eng = self.engineer
+        if action == "repeat":
+            last = self.speaker.last
+            words = last or "Nothing said yet."
+            self.speaker.say(words, urgent=True)
+            return bool(last), words
+        if action == "voice":
+            self.speaker.on = not self.speaker.on
+            words = "Voice on." if self.speaker.on else "Voice off."
+            if self.speaker.on:
+                self.speaker.warm()
+            self.speaker.say(words, urgent=True, even_if_off=True)
+            return True, words
+        if action == "plans":
+            st = eng._last_state or {}
+            plans = st.get("plans") or []
+            if self.waiting or not plans:
+                words = "No plans yet."
+            else:
+                lap = (st.get("player") or {}).get("lap", 0)
+                words = pitcalls_plans_words(plans, st.get("call"), lap, self.choose_keys())
+                if st.get("guide"):
+                    pid = next((p["id"] for p in plans if p.get("key") == st["guide"].get("key")), None)
+                    words = words.replace("Plans ready. ", f"Plan {pid} is locked. " if pid else "A plan is locked. ", 1)
+            self.speaker.say(words, urgent=True)
+            return bool(plans), words
+        if action == "unlock":
+            locked = eng._locked is not None
+            eng.select_plan(None)
+            words = "Plan unlocked." if locked else "No plan locked."
+            self.speaker.say(words, urgent=True)
+            return locked, words
+        plan_id = keys.PLAN_IDS.get(action)
+        if plan_id is None:
+            return False, "unknown action"
+        name = {"U": "Undercut", "D": "Cover"}.get(plan_id, f"Plan {plan_id}")
+        on_offer = list(eng._shown_plans) + list(eng._shown_offers)
+        chosen = next((p for p in on_offer if p.get("id") == plan_id), None)
+        if self.waiting or not on_offer:
+            words, done = "No plans yet.", False
+        elif chosen is None:
+            words, done = f"No {name} right now.", False
+        else:
+            stops = chosen.get("stops") or []
+            stop = f"Box lap {stops[0]['lap']}." if stops and stops[0].get("lap") else "No stop."
+            already = eng._locked is not None and eng._locked.get("key") == chosen.get("key")
+            if not already:
+                eng.select_plan(plan_id)
+            words, done = (f"{name} is locked already. {stop}" if already else f"{name} locked. {stop}"), True
+        self.speaker.say(words, urgent=True)
+        return done, words
 
     def set_voice(self, body: dict) -> tuple[int, dict]:
         """POST /api/voice: {"on": bool}, {"test": true}, {"engine": "piper"|"windows",
@@ -224,6 +303,30 @@ class App:
         if body.get("test") is True:
             self.speaker.say("Race engineer voice check. Box this lap.", urgent=True, even_if_off=True)
         return 200, {"ok": True, **self.speaker.status()}
+
+    def key_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
+        """POST /api/key {"action": "plan_a"}: the same as pressing that key. Only from this PC, and
+        not from another web site's page (an Origin header must be this app's own), at most 200 bytes."""
+        if not is_loopback(client_ip):
+            return 403, {"ok": False, "error": "keys only from the PC running the app"}
+        origin = headers.get("Origin")
+        if origin is not None and origin not in allowed_origins(port):
+            return 403, {"ok": False, "error": "not from another web site"}
+        try:
+            length = int(headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= 200:
+            return 400, {"ok": False, "error": 'send {"action": "plan_a"}'}
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        action = body.get("action") if isinstance(body, dict) else None
+        if action not in keys.ACTIONS:
+            return 400, {"ok": False, "error": "action must be one of " + ", ".join(keys.ACTIONS)}
+        done, words = self.key_action(action)
+        return 200, {"ok": True, "done": done, "said": words}
 
     def claude_info(self, client_ip) -> dict:
         """GET /api/claude: the Claude link's status, and whether this client may add a key. Never the key."""
@@ -313,7 +416,7 @@ def make_handler(app: App):
                                    "urls": [f"http://{a}:{port}" for a in app.addresses]})
             if path == "/api/health":
                 return self._json({"ok": app.error is None, "error": app.error, "waiting": app.waiting,
-                                   "claude": app.strategist.status})
+                                   "claude": app.strategist.status, "keys": app.keys_status()})
             if path == "/api/claude":                   # the Claude link's status (never the key)
                 return self._json(app.claude_info(self.client_address[0]))
             self._json({"error": "not found"}, 404)
@@ -323,6 +426,10 @@ def make_handler(app: App):
             if path == "/api/claude":                   # add or remove the key: App.claude_post has the rules
                 status, reply = app.claude_post(self.client_address[0], self.headers, self.rfile.read,
                                                 self.server.server_address[1])
+                return self._json(reply, status)
+            if path == "/api/key":                      # a Stream Deck or a script: App.key_post has the rules
+                status, reply = app.key_post(self.client_address[0], self.headers, self.rfile.read,
+                                             self.server.server_address[1])
                 return self._json(reply, status)
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)
@@ -355,6 +462,16 @@ class _Server(ThreadingHTTPServer):
         super().server_bind()
 
 
+def keys_line(status: dict, settings: dict | None) -> str:
+    """The start-up line about the plan keys: "Keys: Plan A Shift+A, ... (only while the game is in front)"."""
+    if not settings or not settings.get("on"):
+        return "Keys: off"
+    if not status.get("on"):
+        return f"Keys: not working ({status.get('problem') or 'unknown'})"
+    shown = ", ".join(f"{keys.ACTIONS[a]} {status['keys'][a]}" for a in keys.ACTIONS if a in status["keys"])
+    return f"Keys: {shown}" + (" (only while the game is in front)" if status.get("game_only") else "")
+
+
 def serve(app: App, host: str, port: int) -> None:
     try:
         httpd = _Server((host, port), make_handler(app))
@@ -377,6 +494,7 @@ def serve(app: App, host: str, port: int) -> None:
     else:
         print(f"Voice: Windows voice, speed {sp.speed:g}"
               + (f" (Piper voice: {sp.piper.reason})" if sp.piper.state == "missing" else ""))
+    print(keys_line(app.keys_status(), app.key_settings))
     if app.waiting:
         print(app.waiting)
     try:

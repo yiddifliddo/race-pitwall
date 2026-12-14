@@ -10,6 +10,22 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **Keys to lock a plan while driving**: Shift+A, Shift+B and Shift+C lock Plan
+  A, B or C, and the voice answers ("Plan B locked. Box lap 32."). A Stream
+  Deck's Hotkey button can send them. The keys are watched, not taken (they still
+  reach the game) and only count while Le Mans Ultimate or iRacing is the window
+  in front. Keys can be set in the start window for the undercut, the cover,
+  unlock, reading the plans out, repeating the last call and voice on or off.
+  `POST /api/key` does the same from this PC. `--keys off` switches them off.
+- **The plans read out, with the question.** In a race the voice reads the plans
+  20 laps before the earliest stop and, if none is locked, again 10 laps before
+  it, before each stop: "Plans ready. Plan A, run long: 2 stops, box lap 33. ...
+  Plan A recommended. Which plan? Shift A or B." `--plan-calls off` stops it.
+- **Pit windows.** The laps the next stop can be made on without adding one:
+  from the earliest lap where the rest of the race fits in the same number of
+  stops, to the latest the fuel or energy allows. Shown on Plan A on the main
+  page and under the call on the pit screen, said in the plans read-out, and
+  spoken when it opens ("Pit window open. Box between lap 25 and 33.").
 - **A start window** (from source): double-click `Start race engineer.bat` (or
   `Race Engineer.pyw`). It has every setting in plain words: the game, other
   PCs and tablets, the port, the voice and its calls (the same choice as the

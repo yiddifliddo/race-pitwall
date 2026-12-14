@@ -154,6 +154,73 @@ def sector_words(sector: int, time_s: float) -> str:
     return f"Fastest sector {sector}, {t:.2f}."
 
 
+def key_words(combos: list[str]) -> str:
+    """The keys as said aloud: ["Shift+A", "Shift+B", "Shift+C"] -> "Shift A, B or C"."""
+    if not combos:
+        return ""
+    heads = {c.rsplit("+", 1)[0] if "+" in c else "" for c in combos}
+    if len(heads) == 1 and next(iter(heads)):
+        head = next(iter(heads)).replace("+", " ")
+        tails = [c.rsplit("+", 1)[1] for c in combos]
+        return f"{head} " + (tails[0] if len(tails) == 1 else ", ".join(tails[:-1]) + " or " + tails[-1])
+    said = [c.replace("+", " ") for c in combos]
+    return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " or " + said[-1]
+
+
+def plan_stage(plans: list[dict], lap: int, first: int = 20, again: int = 10) -> int | None:
+    """When to read the plans out: `first` when the earliest stop of the plans is that many laps away
+    or fewer, `again` when it is `again` or fewer (None: not yet). The earliest stop leaves out the
+    "Pit now" plan, which always stops this lap; with no stop in any plan, at once (`first`)."""
+    laps = [p["stops"][0]["lap"] for p in plans if p.get("key") != "now" and p.get("stops")
+            and p["stops"][0].get("lap") is not None]
+    if not laps:
+        laps = [p["stops"][0]["lap"] for p in plans if p.get("stops") and p["stops"][0].get("lap") is not None]
+    if not laps:
+        return first
+    to_go = min(laps) - lap
+    if to_go <= again:
+        return again
+    if to_go <= first:
+        return first
+    return None
+
+
+def window_words(window: dict | None, lap: int) -> str:
+    """"Pit window lap 25 to 33." (or "Pit window open, box by lap 33." once it is open); "" with none."""
+    if not window or window["to"] < lap:
+        return ""
+    if window["from"] <= lap:
+        return f"Pit window open, box by lap {window['to']}."
+    return f"Pit window lap {window['from']} to {window['to']}."
+
+
+def plans_words(plans: list[dict], call: dict | None, lap: int, choose_keys: dict | None = None,
+                window: dict | None = None) -> str:
+    """The plans read out once they are ready, and the question:
+    "Plans ready. Plan A, run long: 2 stops, box lap 13. Plan B, pit now: 3 stops, box this lap.
+    Plan A recommended. Which plan? Shift A or B." `choose_keys`: {"A": "Shift+A", ...}, the keys
+    that lock each plan (keys.py); without them it says to lock one on the pit screen."""
+    parts = ["Plans ready."]
+    for p in plans[:3]:
+        laps = [st["lap"] for st in p.get("stops") or [] if st.get("lap") is not None]
+        if not laps:
+            how = "no stop"
+        else:
+            first = "box this lap" if laps[0] <= lap else f"box lap {laps[0]}"
+            how = (f"{len(laps)} stops, " if len(laps) > 1 else "1 stop, ") + first
+        if (p.get("save_pct") or 0) > 0:
+            how += f", saving {p['save_pct']:g} percent"
+        parts.append(f"Plan {p['id']}, {str(p.get('name', '')).lower()}: {how}.")
+    if window and window["from"] < window["to"]:
+        parts.append(window_words(window, lap))
+    rec = (call or {}).get("recommended")
+    if rec and any(p["id"] == rec for p in plans) and len(plans) > 1:
+        parts.append(f"Plan {rec} recommended.")
+    combos = [choose_keys[p["id"]] for p in plans[:3] if choose_keys and choose_keys.get(p["id"])]
+    parts.append(f"Which plan? {key_words(combos)}." if combos else "Which plan? Lock one on the pit screen.")
+    return " ".join(parts)
+
+
 class Call(str):
     """One call to say: its words, and whether it is urgent. Urgent calls are the pit calls (the box
     countdown, box now, the fuel ratio, the tyre warning, a failed tyre, with any driver change);
@@ -196,16 +263,23 @@ class PitCalls:
     once a lap. With a locked plan that stops later, the lap times are news, not a second
     instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown).
     """
+    PLAN_READ_LAPS = 20          # the plans are read out this many laps before the earliest stop...
+    PLAN_AGAIN_LAPS = 10         # ... and again this many before it while none is locked
     REMIND_FRAC = 0.75           # how far round the in-lap the reminder comes
     GAP_WINDOW_S = 12.0          # the gap call is made this soon after the line, or not that lap
     SECTOR_FRESH_S = 10.0        # a new best sector older than this is no longer news
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
-    INFO = ("gap", "sector", "rain", "rain_stop", "drying")
+    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window")
     AT_ONCE = ("sector", "rain", "rain_stop", "drying")   # no settling: they do not flicker (or are held already)
 
-    def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True):
+    def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
+                 plan_calls: bool = False, choose_keys: dict | None = None):
         self.settle_s = settle_s
+        # The plans read out once in a race when they are ready and none is locked, with the question
+        # (plans_words); `choose_keys` names the keys that lock them ({"A": "Shift+A", ...}).
+        self.plan_calls = plan_calls
+        self.choose_keys = choose_keys
         self.gap_calls = gap_calls
         self.sector_calls = sector_calls
         self._said: set = set()
@@ -345,6 +419,29 @@ class PitCalls:
             wanted[("rain_stop", eps["rain_stop"])] = "Rain stopping."
         if wx.get("drying") and eps.get("drying"):
             wanted[("drying", eps["drying"])] = "Track drying."
+        if (self.plan_calls and state["session"].get("race") and state.get("plans") and not state.get("guide")
+                and state["player"].get("laps_done", lap - 1) >= 1 and not (state.get("call") or {}).get("thinking")):
+            # Only while none is locked, after one lap is done (the fuel use is measured): PLAN_READ_LAPS
+            # (20) laps before the earliest stop, and again PLAN_AGAIN_LAPS (10) before it if still none
+            # is locked; each stop of the race. Ready later than that: at once, said one time.
+            stage = plan_stage(state["plans"], lap, self.PLAN_READ_LAPS, self.PLAN_AGAIN_LAPS)
+            if stage is not None:
+                n = (me or {}).get("pit_stops", 0)
+                if stage == self.PLAN_AGAIN_LAPS and ("plans", n, self.PLAN_READ_LAPS) not in self._said:
+                    self._said.add(("plans", n, self.PLAN_READ_LAPS))     # ready late: once, not twice
+                wanted[("plans", n, stage)] = plans_words(state["plans"], state.get("call"), lap, self.choose_keys,
+                                                          state.get("pit_window"))
+        win = state.get("pit_window")
+        if (self.plan_calls and state["session"].get("race") and win and win["from"] < win["to"]
+                and win["from"] <= lap < win["to"] and state["player"].get("laps_done", lap - 1) >= 1):
+            # The window opens: once before each stop. Not when the stop the calls follow (the locked
+            # plan's, else the recommended one's) is outside it: a plan with fewer stops, saving fuel.
+            if stop.get("lap") is None or win["from"] <= stop["lap"] <= win["to"]:
+                wkey = ("window", (me or {}).get("pit_stops", 0))
+                wanted[wkey] = f"Pit window open. Box between lap {max(win['from'], lap)} and {win['to']}."
+                for k in wanted:                     # the plans read out now say the window: not twice
+                    if k[0] == "plans":
+                        together[k] = wkey
         if self.gap_calls and self._gap_lap(state, stop, failed, lap, now):
             words = gap_words(state.get("rivals"))
             if words:                        # must stay worth saying while it settles

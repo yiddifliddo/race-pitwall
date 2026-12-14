@@ -22,7 +22,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__
+from . import __version__, keys
 from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, load_settings, save_voice,
                     saved_voice)
 
@@ -37,7 +37,7 @@ ENGINES = {"auto": "Piper if installed, else Windows", "piper": "Piper (British 
 
 DEFAULTS = {
     "source": "auto", "lan": True, "port": 8765,
-    "speak": True, "gap_calls": True, "sector_calls": True,
+    "speak": True, "gap_calls": True, "sector_calls": True, "plan_calls": True,
     "claude": True, "web_api": True, "tyre_sets": 4,
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
     "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "",
@@ -78,6 +78,31 @@ def save(settings: dict, path: Path | None = None) -> None:
     tmp = path.with_suffix(".launcher.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def load_keys(path: Path | None = None) -> dict:
+    """The plan keys (keys.py) as saved: {"on": True, "game_only": True, "bind": {"plan_a": "Shift+A", ...}}."""
+    return keys.load(load_settings(path or SETTINGS))
+
+
+def save_keys(chosen: dict, path: Path | None = None) -> None:
+    """Write the plan keys under "keys"; every other entry in settings.json is kept."""
+    path = Path(path or SETTINGS)
+    data = load_settings(path)
+    data["keys"] = {"on": bool(chosen["on"]), "game_only": bool(chosen["game_only"]),
+                    "bind": {a: keys.normal(chosen["bind"].get(a, "")) for a in keys.ACTIONS}}
+    tmp = path.with_suffix(".launcher.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def keys_words(k: dict | None) -> str:
+    """The start window's line about the keys, from /api/health's "keys"."""
+    if not k:
+        return ""
+    if not k.get("on"):
+        return f"Keys not working: {k['problem']}" if k.get("problem") else "Keys off"
+    return "Keys working: " + ", ".join(f"{keys.ACTIONS[a]} {k['keys'][a]}" for a in keys.ACTIONS if a in k["keys"])
 
 
 def _number(text, kind=float):
@@ -125,6 +150,7 @@ def arguments(s: dict) -> list[str]:
             "--voice", "on" if s["speak"] else "off",
             "--gap-calls", "on" if s["gap_calls"] else "off",
             "--sector-calls", "on" if s["sector_calls"] else "off",
+            "--plan-calls", "on" if s["plan_calls"] else "off",
             "--tyre-sets", str(int(s["tyre_sets"]))]
     if not s["claude"]:
         args.append("--no-claude")
@@ -240,6 +266,7 @@ def main() -> None:
     from tkinter import ttk
 
     s = load()
+    ks = load_keys()
     voice = saved_voice(SETTINGS)  # read at call time, so the tests can point SETTINGS elsewhere
     engine = Engine()
 
@@ -272,6 +299,13 @@ def main() -> None:
             out[k] = v[k].get()
         out["source"] = next(code for code, label in GAMES.items() if label == v["source"].get())
         return out
+
+    k_on = tk.BooleanVar(value=ks["on"])
+    k_game = tk.BooleanVar(value=ks["game_only"])
+    k_bind = {a: tk.StringVar(value=ks["bind"].get(a, "")) for a in keys.ACTIONS}
+
+    def chosen_keys() -> dict:
+        return {"on": k_on.get(), "game_only": k_game.get(), "bind": {a: k_bind[a].get().strip() for a in keys.ACTIONS}}
 
     def chosen_voice() -> dict:
         return {"engine": next(code for code, label in ENGINES.items() if label == v_engine.get()),
@@ -308,8 +342,9 @@ def main() -> None:
     tick(vf, 0, "Speak the calls", v["speak"])
     tick(vf, 1, "Gaps to the cars ahead and behind, once a lap", v["gap_calls"])
     tick(vf, 2, "New best sectors", v["sector_calls"])
-    row(vf, 3, "Voice", ttk.Combobox(vf, textvariable=v_engine, values=list(ENGINES.values()), state="readonly"))
-    row(vf, 4, "Speaker", ttk.Combobox(vf, textvariable=v_speaker, state="readonly",
+    tick(vf, 3, "Read the plans out when ready, and ask which one", v["plan_calls"])
+    row(vf, 4, "Voice", ttk.Combobox(vf, textvariable=v_engine, values=list(ENGINES.values()), state="readonly"))
+    row(vf, 5, "Speaker", ttk.Combobox(vf, textvariable=v_speaker, state="readonly",
                                        values=[f"{k} {n}" for k, n in SPEAKERS.items()]))
     sp = ttk.Frame(vf)
     speed_label = ttk.Label(sp, width=5)
@@ -318,7 +353,7 @@ def main() -> None:
                                                                                          expand=True)
     speed_label.pack(side="left", padx=(6, 0))
     speed_label.config(text=f"{v_speed.get():.2f}")
-    row(vf, 5, "Speed", sp)
+    row(vf, 6, "Speed", sp)
 
     rf = frame("Race")
     row(rf, 0, "Tyre sets (0 = no limit)", ttk.Entry(rf, textvariable=v["tyre_sets"], width=6))
@@ -359,6 +394,21 @@ def main() -> None:
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))
         page_btns.append(b)
+    kf = ttk.LabelFrame(right, text="Keys and Stream Deck", padding=(10, 6), style="Head.TLabelframe")
+    kf.pack(fill="x", pady=(0, 8))
+    ttk.Checkbutton(kf, text="Keys lock a plan while driving (a Stream Deck Hotkey button can send them)",
+                    variable=k_on).grid(row=0, column=0, columnspan=4, sticky="w")
+    ttk.Checkbutton(kf, text="Only while Le Mans Ultimate or iRacing is the window in front",
+                    variable=k_game).grid(row=1, column=0, columnspan=4, sticky="w")
+    for i, (a, label) in enumerate(keys.ACTIONS.items()):
+        r, c = 2 + i % 5, (i // 5) * 2
+        ttk.Label(kf, text=label).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 16, 6), pady=1)
+        ttk.Entry(kf, textvariable=k_bind[a], width=14).grid(row=r, column=c + 1, sticky="w", pady=1)
+    ttk.Label(kf, text="Write keys like Shift+A, Ctrl+Alt+F5 or NumPad1; leave empty for none. "
+                       "The keys still reach the game.", foreground="#666").grid(row=7, column=0, columnspan=4,
+                                                                                    sticky="w", pady=(4, 0))
+    keys_state = ttk.Label(kf, text="")
+    keys_state.grid(row=8, column=0, columnspan=4, sticky="w")
     out = tk.Text(right, height=20, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
     out.pack(fill="both", expand=True)
 
@@ -373,10 +423,11 @@ def main() -> None:
 
     def save_all() -> list[str]:
         cur = current()
-        problems = check(cur)
+        problems = check(cur) + keys.problems(chosen_keys()["bind"])
         if not problems:
             save(cur)
             save_voice(SETTINGS, **chosen_voice())
+            save_keys(chosen_keys())
         return problems
 
     def start() -> None:
@@ -393,7 +444,7 @@ def main() -> None:
         show("> " + " ".join(f'"{a}"' if " " in a else a for a in cmd[1:]))
         engine.start(cmd)
         started_with.clear()
-        started_with.update(cur, voice=chosen_voice())
+        started_with.update(cur, voice=chosen_voice(), keys=chosen_keys())
         note.config(text="")
         refresh()
 
@@ -447,23 +498,24 @@ def main() -> None:
             h = last["health"]
             claude = f"   Claude link: {h['claude']}" if h and h.get("claude") else ""
             status.config(text=status_words(h) + claude)
+            keys_state.config(text=keys_words(h.get("keys")) if h else "")
             changed = started_with and ({k: started_with.get(k) for k in DEFAULTS if k != "autostart"} !=
                                         {k: v2 for k, v2 in current().items() if k != "autostart"}
-                                        or started_with.get("voice") != chosen_voice())
+                                        or started_with.get("voice") != chosen_voice()
+                                        or started_with.get("keys") != chosen_keys())
             if changed and not note.cget("text").startswith("Something"):
                 note.config(text="Settings changed: press Restart to use them.")
             elif not changed and note.cget("text").startswith("Settings changed"):
                 note.config(text="")
         else:
             status.config(text="Stopped")
+            keys_state.config(text="")
             if note.cget("text").startswith("Settings changed"):
                 note.config(text="")
         timers["refresh"] = root.after(300, refresh)
 
     def on_close() -> None:
-        problems = check(current())
-        if not problems:
-            save_all()
+        save_all()                               # saves only when every setting is fine
         engine.stop()
         for t in timers.values():
             root.after_cancel(t)

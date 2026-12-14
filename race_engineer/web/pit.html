@@ -168,6 +168,12 @@ function drawTop(s) {
   }
 }
 
+// The pit window for the next stop: "window lap 25–33", or "window open, box by lap 33" ('' with none).
+function winText(pw, lap) {
+  if (!pw || pw.to < lap || pw.from >= pw.to) return '';
+  return pw.from <= lap ? 'window open, box by lap ' + pw.to : 'window lap ' + pw.from + '–' + pw.to;
+}
+
 function drawCall(s) {
   const n = s.next_stop || {}, box = $('call'), p = s.player;
   const failed = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.failed || [] : [];
@@ -225,7 +231,9 @@ function drawCall(s) {
   // Not with "BOX NOW" (no stop lap, laps_until null): nothing comes "then" when the car cannot do another lap.
   if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length) {
     const then = (n.then || []).length ? 'then lap ' + n.then.join(', ') : 'then to the finish';
-    sub += (sub ? ' · ' : '') + then + (n.tyre_risk ? ' · tyres go past the wear limit' : '') +
+    // The window, only when the stop counted down to is in it (not a plan with fewer stops, saving fuel).
+    const win = n.lap >= (s.pit_window || {}).from && n.lap <= (s.pit_window || {}).to ? winText(s.pit_window, p.lap) : '';
+    sub += (sub ? ' · ' : '') + (win ? win + ' · ' : '') + then + (n.tyre_risk ? ' · tyres go past the wear limit' : '') +
       (saving ? ' · save fuel: ' + num(n.save.fuel_target, 2) + ' L a lap or less' : '') +
       // The change of tyres is at the stop already planned (the crossover's "next stop").
       (xo && xo.status === 'next_stop' && n.take && n.take.compound_change ? ' · ' + (xo.to_word || 'new tyres') + ' at this stop' : '') +

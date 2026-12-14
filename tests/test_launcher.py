@@ -89,7 +89,7 @@ class ArgumentTests(unittest.TestCase):
     def test_defaults(self):
         args = launcher.arguments(dict(launcher.DEFAULTS))
         self.assertEqual(args, ["--source", "auto", "--port", "8765", "--lan", "--voice", "on", "--gap-calls", "on",
-                                "--sector-calls", "on", "--tyre-sets", "4"])
+                                "--sector-calls", "on", "--plan-calls", "on", "--tyre-sets", "4"])
         app, serve = self.parse(args)
         self.assertEqual(serve.args[1:], ("0.0.0.0", 8765))
         self.assertTrue(app.kwargs["voice"])
@@ -169,6 +169,29 @@ class EngineTests(unittest.TestCase):
         launcher.Engine().stop()
 
 
+def all_widgets(w):
+    for c in w.winfo_children():
+        yield c
+        yield from all_widgets(c)
+
+
+class KeySettingsTests(TempSettings):
+    def test_keys_round_trip_and_keep_the_rest(self):
+        launcher.save(dict(launcher.DEFAULTS, source="lmu"))
+        launcher.save_keys({"on": True, "game_only": False, "bind": {"plan_a": "ctrl+1", "unlock": "Shift+U"}})
+        ks = launcher.load_keys()
+        self.assertFalse(ks["game_only"])
+        self.assertEqual(ks["bind"]["plan_a"], "Ctrl+1")
+        self.assertEqual(ks["bind"]["unlock"], "Shift+U")
+        self.assertEqual(ks["bind"]["plan_b"], "")                 # saved as none
+        self.assertEqual(launcher.load()["source"], "lmu")
+
+    def test_keys_words(self):
+        self.assertEqual(launcher.keys_words({"on": True, "keys": {"plan_a": "Shift+A"}}), "Keys working: Plan A Shift+A")
+        self.assertEqual(launcher.keys_words({"on": False, "problem": "no keys set"}), "Keys not working: no keys set")
+        self.assertEqual(launcher.keys_words(None), "")
+
+
 class WindowTests(TempSettings):
     def test_the_window_opens_and_closes(self):
         try:
@@ -182,11 +205,13 @@ class WindowTests(TempSettings):
             root.update()
             seen["title"] = root.title()
             seen["widgets"] = len(root.winfo_children())
+            seen["keys"] = [w.get() for w in all_widgets(root) if w.winfo_class() == "TEntry"]
             root.destroy()
 
         with mock.patch("tkinter.Tk.mainloop", mainloop):
             launcher.main()
         self.assertTrue(seen["title"].startswith("Race engineer"))
+        self.assertIn("Shift+A", seen["keys"])
         self.assertGreater(seen["widgets"], 1)
         self.assertFalse(self.path.exists())          # nothing saved just by opening it
 

@@ -90,6 +90,22 @@ and troubleshooting, in plain words. This README is the project overview.
   session, each new best sector time of yours ("Fastest sector 2, 31.42.").
   Never in front of a pit call. `--gap-calls off` and `--sector-calls off` stop
   them.
+- **Keys to lock a plan while driving, and the plans read out** (Windows):
+  Shift+A, Shift+B and Shift+C lock Plan A, B or C, and the voice answers
+  ("Plan B locked. Box lap 32."). A Stream Deck's **Hotkey** button can send
+  them. The keys are watched, not taken: they still reach the game, and they only
+  count while Le Mans Ultimate or iRacing is the window in front, so typing in
+  another program changes nothing. Keys can also be set for the undercut, the
+  cover, unlock, reading the plans out, repeating the last call, and voice on or
+  off (the start window, or `settings.json`). In a race the voice reads the plans
+  out 20 laps before the earliest stop, and again 10 laps before it while none
+  is locked ("Plans ready. Plan A, run long: 2 stops, box lap 13. ... Plan A
+  recommended. Which plan? Shift A, B or C."), before each stop; when they are
+  ready later than that, once. `--plan-calls off` stops it, `--keys off` the keys.
+- **Pit windows:** the laps the next stop can be made on without adding a stop,
+  from the earliest that keeps the same number of stops to the latest the fuel
+  or energy allows. On both screens, and spoken when it opens: "Pit window
+  open. Box between lap 25 and 33."
 - **Race length:** how many laps the race will run, from the clock or lap limit,
   the leader and your class's pace.
 - **Timing:** position, class position, live gaps to the cars just ahead and
@@ -120,7 +136,7 @@ As of 13 December 2026 (version 0.5.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 833 automated tests pass (13 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 867 automated tests pass (14 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -672,6 +688,8 @@ from source, and not in the download yet.
 | `--voice-speed SPEED` | the main page's last choice, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
 | `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
+| `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
+| `--keys {on,off}` | as saved, else `on` | The keys that lock a plan (Shift+A, Shift+B, Shift+C unless changed in the start window). Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
 | `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
 | `--min-drive-min MIN` | | Team races: the least each driver must drive in the race, in minutes. |

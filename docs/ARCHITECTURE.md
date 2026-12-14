@@ -139,7 +139,8 @@ In words:
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
-| `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `sector_words()` |
+| `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `sector_words()`, `plans_words()`, `plan_stage()` |
+| `keys.py` | The plan keys (Shift+A/B/C, Stream Deck): watched, never taken, only while the game is in front | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
@@ -650,6 +651,31 @@ built in (or, in a build without it, where to get the full zip). `--check`
 reports the package and where the key comes from, never the key; `--remove`
 deletes the saved key. Every Windows and Anthropic part is an argument, so the
 tests use fakes.
+
+### The pit window (plans.py)
+
+`build_plans()` gives the run-long plan a `window`: `to` is its first stop, the
+latest the car allows; `from` is found by a binary search over the lap of the
+first stop (`walk_race(first_stop_after=k)`), the smallest that still needs no
+more stops than running long (fewer stops the later the first, so the search
+holds). None with no stop. The engineer copies it
+to `state["pit_window"]`; `PitCalls` says it when it opens, once per stop, and in
+the plans read-out (`window_words()`).
+
+### keys.py
+
+The plan keys. `KeyWatcher` puts a low-level keyboard hook (`WH_KEYBOARD_LL`,
+ctypes) on its own thread with a message loop, and passes every key on
+(`CallNextHookEx`), so nothing is taken from the game or other programs, unlike
+`RegisterHotKey`. `key_down()` matches the key and the modifiers held to an
+action, counts a held key once, and with `game_only` checks that the window in
+front is the game (`foreground_program()`: `Le Mans Ultimate.exe`,
+`iRacingSim64DX11.exe`). The action runs on a worker thread, so the hook
+returns at once. `App.key_action()` (server.py) does it: lock a plan through
+`Engineer.select_plan()` and say so, unlock, read the plans out, repeat the last
+call, voice on or off. `POST /api/key` calls the same, from this PC only.
+Settings: `settings.json` `"keys"`, read by `run.py` (`key_choice`) and written
+by the start window.
 
 ### pitcalls.py
 

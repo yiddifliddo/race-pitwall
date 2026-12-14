@@ -909,6 +909,30 @@ times call a change of tyres now, the stop this lap is renamed **Box for wets**
 (or slicks, or inters); it is the calculated pick, and with nothing locked the
 pit screen and the voice follow it.
 
+### The pit window
+
+The **pit window** is the laps you can make your next stop on without adding a
+stop: from the earliest lap where the rest of the race still fits in the same
+number of stops (stop sooner and you need one more), to the latest lap the fuel
+or energy allows (Plan A's stop). For example, with a tank that lasts 9 laps and
+40 laps to go, the first window is lap 4 to 9.
+
+- The main page shows it on Plan A: "Pit window: lap 25–33 (earlier needs
+  another stop)", then "Pit window open: box by lap 33".
+- The pit screen adds it under the big call: "window lap 25–33", then "window
+  open, box by lap 33".
+- In a race the voice says when it opens: "Pit window open. Box between lap 25
+  and 33." It is in the plans read-out too. Once before each stop;
+  `--plan-calls off` stops both.
+- The pit screen and the "window open" call leave it out when the stop they
+  follow (the locked plan's, else the recommended one's) is outside it: a plan
+  that saves fuel to make one stop fewer stops later than the window.
+
+There is no window when no stop is needed. In a team race the latest lap also
+respects the longest stint a driver may do. It counts fuel and energy (and the
+stint limit) only; a full-course yellow can still make an
+earlier stop worth it.
+
 ### Locking a plan
 
 Tap a plan card on the main screen, or a "Lock" button on the pit screen. The
@@ -920,6 +944,53 @@ planned as full stints. With nothing locked, the screens and the voice follow
 the recommended plan, which can change.
 
 **Lock a plan in a race.** It keeps the countdown steady.
+
+### Locking a plan with keys or a Stream Deck
+
+While driving you can lock a plan without touching the screen:
+
+| Key | What it does | What you hear |
+|---|---|---|
+| **Shift+A** | Locks Plan A | "Plan A locked. Box lap 32." |
+| **Shift+B** | Locks Plan B | "Plan B locked. Box lap 30." |
+| **Shift+C** | Locks Plan C | "Plan C locked. Box lap 35." |
+
+If that plan is not on offer it says "No Plan C right now", and before the
+first plans "No plans yet". Pressing the key of the plan already locked says
+so and changes nothing.
+
+- **The keys still reach the game.** The app only watches them; it never takes
+  them. If the game uses Shift+A for something, both happen, so choose other
+  keys if that is a problem.
+- **They only count while Le Mans Ultimate or iRacing is the window in front.**
+  Typing a capital A in Discord or a browser does nothing. Untick **Only while
+  Le Mans Ultimate or iRacing is the window in front** in the start window to
+  let them count anywhere.
+- **More keys, if you want them:** the start window's **Keys and Stream Deck**
+  box has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
+  **Say the last call again** and **Voice on or off**. These have no key until
+  you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5` or `NumPad1`: Ctrl,
+  Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to NumPad9,
+  Space, Home, End, Insert, Delete, PageUp or PageDown. Press **Restart** after
+  changing them. While it runs, the window lists the keys that are working.
+- **From the command line:** the keys are kept in `settings.json`;
+  `--keys off` switches them off for one run.
+
+**A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a
+button and press the key in its **Hotkey** box, for example Shift+A. Label the
+button "Plan A". Do the same for B and C. The Stream Deck sends the key to the
+game window, and the race engineer hears it. Nothing else needs installing.
+
+**The plans read out.** In a race, with the voice on and no plan locked, the
+engineer reads the plans out **20 laps before the earliest stop**, and asks
+which one: "Plans ready. Plan A, run long: 2 stops, box lap 33. Plan B, pit
+now: 3 stops, box this lap. Plan A recommended. Which plan? Shift A or B." If
+you have still not locked one, it reads them again **10 laps before** that stop.
+It does this before each stop. In a short race, where the plans are ready less
+than 20 laps before the first stop, it reads them once, as soon as they are
+ready (after your first full lap). The "Pit now" plan is left out when finding
+the earliest stop, since it always stops this lap. It never speaks over a box
+call. `--plan-calls off` stops it; the start window has a tick box for it.
 
 ### The fuel ratio (Le Mans Ultimate)
 
@@ -1348,6 +1419,8 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--voice-speed SPEED` | the page's last choice, else `0.85` | How fast the voice speaks, from 0.6 to 1.3; 1 is the voice's own speed. | `--voice-speed 1` |
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
+| `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
+| `--keys {on,off}` | as saved, else `on` | The keys that lock a plan (Shift+A, B, C unless changed in the start window). | `--keys off` |
 | `--tyre-sets N` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count is used instead when it gives one. | `--tyre-sets 6` |
 | `--no-web-api` | | Le Mans Ultimate: never ask the game's web page. No tyre count, no game pit timing, no fuel ratio, no team from the pit menu. | `--no-web-api` |
 | `--drivers "A,B,C"` | | Team races: the drivers, the one starting first first. In the demo race, your car becomes a team car. | `--drivers "Test Driver,Test Driver 2"` |
