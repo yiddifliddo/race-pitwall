@@ -620,6 +620,21 @@ calculated as before. `not_included` ("Claude link not included in this build")
 is only for a packaged build made without the package (`strategist.FROZEN` and
 no `anthropic`). `--no-claude` switches the link off.
 
+### launcher.py
+
+The start window (`Start race engineer.bat` / `Race Engineer.pyw`), tkinter
+only. The pure parts are separate from the window, so the tests use them without
+a screen: `load()`/`save()` keep its settings in `settings.json` under
+`"launcher"` (the voice stays the `"voice"` entry the main page saves, through
+`voice.save_voice()`, so the two agree); `check()` gives plain-words problems;
+`arguments()` builds `run.py`'s options. `Engine` runs `run.py` as a process
+with no console window (`python.exe -u`, even when the window runs under
+`pythonw.exe`), reads what it prints on a thread, and stops it with
+`taskkill /T`, so the Piper voice helper it started stops too. The window
+checks `/api/health` every 2 seconds for its status line, refuses to start on a
+port already in use, and says "press Restart" when the settings differ from
+those it started with.
+
 ### claude_setup.py
 
 The Claude link's key set-up, one implementation for `tools/setup_claude.py`

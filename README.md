@@ -120,7 +120,7 @@ As of 13 December 2026 (version 0.5.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 817 automated tests pass (13 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 833 automated tests pass (13 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -303,7 +303,21 @@ python run.py
 ```
 
 That runs the simulated race at 20x speed, on this PC only. Open
-`http://localhost:8765`. Run it from the project folder: from source, `logs\`
+`http://localhost:8765`.
+
+**Or use the start window: double-click `Start race engineer.bat`** (or
+`Race Engineer.pyw`) in the project folder. It opens a window with every
+setting: the game (Le Mans Ultimate, iRacing, either, or the demo race), other
+PCs and tablets on or off, the port, the voice (on or off, the gap and sector
+calls, Piper or Windows, the speaker and speed), tyre sets, team drivers and
+stint rules, the demo race's speed, length and weather, and the Claude link (on
+or off, and a button to add the key). Press **Start**; buttons open the main
+screen, the pit screen and past laps. The window shows what the race engineer
+prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). Change a
+setting while it runs and the window says to press **Restart**. Closing the
+window stops the race engineer. The settings are kept for next time in
+`settings.json`, and can start it as soon as the window opens. (From source only
+for now; the download still starts straight away.) Run it from the project folder: from source, `logs\`
 and `tracks\` are relative to the folder you start it in.
 
 ```powershell

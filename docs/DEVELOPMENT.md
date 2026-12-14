@@ -139,6 +139,7 @@ race_engineer/
   strategist.py                picks a plan: calculated, or Claude if linked
   claude_key.py                the Claude key: kept in the Windows user's environment, checked before saving
   claude_setup.py              the key set-up: tools/setup_claude.py and RaceEngineer.exe --setup-claude
+  launcher.py                  the start window (tkinter): settings, Start/Stop/Restart, runs run.py as a process
   sectors.py                   the player's best sector times this session, and when one is beaten
   pitcalls.py                  next stop, spoken pit calls (and the gap and sector calls), urgent or not
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
@@ -162,10 +163,12 @@ packaging/                     build.ps1, pyi_run.py, claude_packages.py (the Cl
                                READ ME.txt for testers, demo .bat, Set up Claude link.bat (the download's),
                                THIRD-PARTY-NOTICES.txt and licences/ (credits and licence texts)
 Set up Claude link.bat         double-click set-up of the Claude link from source (runs tools/setup_claude.py)
+Start race engineer.bat        double-click: opens the start window (Race Engineer.pyw, with pythonw)
+Race Engineer.pyw              the start window's entry point (race_engineer/launcher.py)
 docs/                          these documents; USER-MANUAL.md is the one for drivers
 logs/                          your lap logs (created at the first completed lap, simulator included; not in git)
 .venv-voice/, voices/          the Piper voice's environment and files (made by tools/setup_voice.py; not in git)
-settings.json                  the voice chosen on the main page (not in git)
+settings.json                  the voice chosen on the main page and the start window's settings (not in git)
 build/, dist/                  build output (not in git)
 ```
 
@@ -179,7 +182,7 @@ Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
 goes to a WAV file. Never add a test that plays sound.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (817 on 13 December 2026, about 6 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (833 on 13 December 2026, about 5 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown

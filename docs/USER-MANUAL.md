@@ -152,8 +152,33 @@ code. It needs Python and nothing else.
    python run.py --source auto --lan
    ```
 
-From source, the app starts the demo race unless you give `--source`, and allows
-only this PC unless you give `--lan`. Run it from the project folder: its logs
+**The start window (easiest).** Instead of typing a command, double-click
+**`Start race engineer.bat`** in the project folder (or `Race Engineer.pyw`).
+A window opens with all the settings in plain words:
+
+- **Game:** Le Mans Ultimate or iRacing (whichever is running), one of them, or
+  the demo race; whether other PCs and tablets can connect (for the pit screen
+  on a tablet); the port; and whether to read Le Mans Ultimate's web API.
+- **Voice:** speak the calls or not, the gap calls, the best-sector calls, which
+  voice, the speaker and the speed. These are the same choices as the main
+  page's Voice panel, and the two always agree.
+- **Race:** tyre sets, and for team races the drivers, the longest stint, the
+  least each must drive and how to share the driving.
+- **Demo race:** its speed, length and weather.
+- **Claude link:** on or off, and **Add or change the key...**, which opens the
+  same set-up as `Set up Claude link.bat`.
+
+Press **Start**. The status line says what the race engineer is doing, for
+example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
+box below shows what it prints (including the address to type on a tablet). The
+**Main screen**, **Pit screen** and **Past laps** buttons open the pages. If
+you change a setting while it runs, the window says "Settings changed: press
+Restart to use them". Closing the window stops the race engineer. Your settings
+are kept for next time, and you can tick **Start the race engineer when this
+window opens**.
+
+From the command line instead, the app starts the demo race unless you give
+`--source`, and allows only this PC unless you give `--lan`. Run it from the project folder: its logs
 and maps are kept in the folder you start it from. Windows may ask whether to
 allow Python on private networks; allow it, as above.
 

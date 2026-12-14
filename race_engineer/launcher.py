@@ -1,0 +1,482 @@
+"""The race engineer's start window: choose the settings, then start, stop or restart the race
+engineer, all in one place. Double-click "Race Engineer.pyw" (or "Start race engineer.bat").
+
+The window runs `run.py` as a separate process with the chosen options, shows what it prints,
+and checks /api/health every 2 seconds for the status line. Closing the window stops it.
+
+Settings are kept in settings.json next to run.py, under "launcher". The voice (engine, speaker,
+speed) is the same "voice" entry the main page saves, so the window and the page always agree.
+Standard library only (tkinter); the pure parts (defaults, checks, the command line) are
+separate from the window so the tests can use them without a screen.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import socket
+import subprocess
+import sys
+import threading
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+from . import __version__
+from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, load_settings, save_voice,
+                    saved_voice)
+
+PACKAGED = getattr(sys, "frozen", False)
+ROOT = Path(sys.executable).parent if PACKAGED else Path(__file__).resolve().parents[1]
+SETTINGS = ROOT / "settings.json"
+KEY = "launcher"
+
+GAMES = {"auto": "Le Mans Ultimate or iRacing (whichever is running)", "lmu": "Le Mans Ultimate",
+         "iracing": "iRacing", "sim": "Demo race (simulator)"}
+ENGINES = {"auto": "Piper if installed, else Windows", "piper": "Piper (British voice)", "windows": "Windows voice"}
+
+DEFAULTS = {
+    "source": "auto", "lan": True, "port": 8765,
+    "speak": True, "gap_calls": True, "sector_calls": True,
+    "claude": True, "web_api": True, "tyre_sets": 4,
+    "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
+    "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "",
+    "autostart": False,
+}
+CREATE_NO_WINDOW = 0x08000000
+
+
+# -- settings ------------------------------------------------------------------------------------
+
+def load(path: Path | None = None) -> dict:
+    """The saved launcher settings on top of the defaults; anything of the wrong kind is ignored."""
+    saved = load_settings(path or SETTINGS).get(KEY)
+    out = dict(DEFAULTS)
+    if isinstance(saved, dict):
+        for k, default in DEFAULTS.items():
+            v = saved.get(k)
+            if v is None:
+                continue
+            if isinstance(default, bool):
+                if isinstance(v, bool):
+                    out[k] = v
+            elif isinstance(default, (int, float)):
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    out[k] = type(default)(v)
+            elif isinstance(v, (str, int, float)) and not isinstance(v, bool):
+                out[k] = str(v)
+    if out["source"] not in GAMES:
+        out["source"] = DEFAULTS["source"]
+    return out
+
+
+def save(settings: dict, path: Path | None = None) -> None:
+    """Write the launcher's settings; every other entry in settings.json (the voice) is kept."""
+    path = Path(path or SETTINGS)
+    data = load_settings(path)
+    data[KEY] = {k: settings[k] for k in DEFAULTS if k in settings}
+    tmp = path.with_suffix(".launcher.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _number(text, kind=float):
+    text = str(text).strip()
+    if text == "":
+        return None
+    return kind(text)
+
+
+def check(s: dict) -> list[str]:
+    """Plain-words problems with the settings; empty when they are fine to start with."""
+    problems = []
+    try:
+        port = int(s["port"])
+        if not 1024 <= port <= 65535:
+            problems.append("Port must be from 1024 to 65535.")
+    except (TypeError, ValueError):
+        problems.append("Port must be a whole number, such as 8765.")
+    try:
+        sets = int(s["tyre_sets"])
+        if sets < 0:
+            problems.append("Tyre sets must be 0 (no limit) or more.")
+    except (TypeError, ValueError):
+        problems.append("Tyre sets must be a whole number (0 = no limit).")
+    for key, label in (("max_stint_min", "Longest stint"), ("min_drive_min", "Least driving")):
+        try:
+            v = _number(s.get(key, ""))
+            if v is not None and v <= 0:
+                problems.append(f"{label} must be more than 0 minutes, or empty.")
+        except ValueError:
+            problems.append(f"{label} must be a number of minutes, or empty.")
+    if s["source"] == "sim":
+        for key, label, low in (("sim_speed", "Demo speed", 0.1), ("sim_minutes", "Demo race length", 1)):
+            try:
+                if float(s[key]) < low:
+                    problems.append(f"{label} must be at least {low:g}.")
+            except (TypeError, ValueError):
+                problems.append(f"{label} must be a number.")
+    return problems
+
+
+def arguments(s: dict) -> list[str]:
+    """The run.py command-line options for these settings (check() them first)."""
+    args = ["--source", s["source"], "--port", str(int(s["port"])), "--lan" if s["lan"] else "--no-lan",
+            "--voice", "on" if s["speak"] else "off",
+            "--gap-calls", "on" if s["gap_calls"] else "off",
+            "--sector-calls", "on" if s["sector_calls"] else "off",
+            "--tyre-sets", str(int(s["tyre_sets"]))]
+    if not s["claude"]:
+        args.append("--no-claude")
+    if not s["web_api"] and s["source"] in ("auto", "lmu"):
+        args.append("--no-web-api")
+    if s.get("drivers", "").strip():
+        args += ["--drivers", s["drivers"].strip()]
+    if s.get("share", "").strip():
+        args += ["--share", s["share"].strip()]
+    for key, opt in (("max_stint_min", "--max-stint-min"), ("min_drive_min", "--min-drive-min")):
+        v = _number(s.get(key, ""))
+        if v is not None:
+            args += [opt, f"{v:g}"]
+    if s["source"] == "sim":
+        args += ["--speed", f"{float(s['sim_speed']):g}", "--race-minutes", f"{float(s['sim_minutes']):g}"]
+        if s.get("sim_weather", "").strip():
+            args += ["--weather", s["sim_weather"].strip()]
+    return args
+
+
+def python_for_child() -> str:
+    """python.exe (with a console stream to read), even when this window runs under pythonw.exe."""
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
+        return str(exe.parent / "python.exe")
+    return str(exe)
+
+
+def command(s: dict) -> list[str]:
+    if PACKAGED:
+        return [sys.executable, *arguments(s)]
+    return [python_for_child(), "-u", str(ROOT / "run.py"), *arguments(s)]
+
+
+def port_busy(port: int) -> bool:
+    """Something already answers on this port on this PC (another race engineer, usually)."""
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def health(port: int) -> dict | None:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/api/health", timeout=1.5) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def status_words(h: dict | None) -> str:
+    """The status line for a running race engineer, from /api/health."""
+    if h is None:
+        return "Starting..."
+    if h.get("error"):
+        return f"Problem: {h['error']}"
+    if h.get("waiting"):
+        return str(h["waiting"])
+    return "Connected: reading the game"
+
+
+# -- the running race engineer -------------------------------------------------------------------
+
+class Engine:
+    """One run.py process: start, stop (with the voice helper it started), and its output lines."""
+
+    def __init__(self):
+        self.proc: subprocess.Popen | None = None
+        self.lines: queue.Queue[str] = queue.Queue()
+
+    @property
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self, cmd: list[str], cwd: Path = ROOT) -> None:
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        flags = CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        self.proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     encoding="utf-8", errors="replace", creationflags=flags)
+        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+
+    def _read(self, proc: subprocess.Popen) -> None:
+        try:
+            for line in proc.stdout:
+                self.lines.put(line.rstrip("\n"))
+        finally:
+            proc.stdout.close()
+        code = proc.wait()
+        self.lines.put(f"(The race engineer stopped, code {code}.)" if code else "(The race engineer stopped.)")
+
+    def stop(self, wait_s: float = 5.0) -> None:
+        """Stop it and everything it started (the Piper voice helper too)."""
+        proc, self.proc = self.proc, None
+        if proc is None or proc.poll() is not None:
+            return
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+                           creationflags=CREATE_NO_WINDOW)
+        else:
+            proc.terminate()
+        try:
+            proc.wait(wait_s)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+# -- the window ----------------------------------------------------------------------------------
+
+def main() -> None:
+    import tkinter as tk
+    from tkinter import ttk
+
+    s = load()
+    voice = saved_voice(SETTINGS)  # read at call time, so the tests can point SETTINGS elsewhere
+    engine = Engine()
+
+    root = tk.Tk()
+    root.title(f"Race engineer {__version__}")
+    root.minsize(980, 680)
+    style = ttk.Style(root)
+    if "vista" in style.theme_names():
+        style.theme_use("vista")
+    base = ("Segoe UI", 11)
+    root.option_add("*Font", base)
+    style.configure(".", font=base)
+    style.configure("Big.TButton", font=("Segoe UI", 14, "bold"), padding=(18, 10))
+    style.configure("Status.TLabel", font=("Segoe UI", 13, "bold"))
+    style.configure("Head.TLabelframe.Label", font=("Segoe UI", 11, "bold"))
+
+    v = {k: (tk.BooleanVar(value=val) if isinstance(val, bool)
+             else tk.StringVar(value=f"{val:g}" if isinstance(val, float) else str(val)))
+         for k, val in s.items()}
+    v["source"] = tk.StringVar(value=GAMES[s["source"]])
+    v_engine = tk.StringVar(value=ENGINES[voice.get("engine", "auto")])
+    v_speaker = tk.StringVar(value=f"{voice.get('speaker', DEFAULT_SPEAKER)} "
+                                   f"{SPEAKERS.get(voice.get('speaker', DEFAULT_SPEAKER), '')}".strip())
+    v_speed = tk.DoubleVar(value=voice.get("speed", DEFAULT_SPEED))
+    started_with: dict = {}
+
+    def current() -> dict:
+        out = {}
+        for k in DEFAULTS:
+            out[k] = v[k].get()
+        out["source"] = next(code for code, label in GAMES.items() if label == v["source"].get())
+        return out
+
+    def chosen_voice() -> dict:
+        return {"engine": next(code for code, label in ENGINES.items() if label == v_engine.get()),
+                "speaker": v_speaker.get().split()[0], "speed": round(float(v_speed.get()), 2)}
+
+    # layout: settings on the left, controls and output on the right
+    left = ttk.Frame(root, padding=10)
+    left.grid(row=0, column=0, sticky="nsw")
+    right = ttk.Frame(root, padding=10)
+    right.grid(row=0, column=1, sticky="nsew")
+    root.columnconfigure(1, weight=1)
+    root.rowconfigure(0, weight=1)
+
+    def frame(title):
+        f = ttk.LabelFrame(left, text=title, padding=(10, 6), style="Head.TLabelframe")
+        f.pack(fill="x", pady=(0, 8))
+        f.columnconfigure(1, weight=1)
+        return f
+
+    def row(f, r, label, widget):
+        ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", padx=(0, 8), pady=2)
+        widget.grid(row=r, column=1, sticky="ew", pady=2)
+
+    def tick(f, r, text, var, col=0):
+        ttk.Checkbutton(f, text=text, variable=var).grid(row=r, column=col, columnspan=2, sticky="w", pady=1)
+
+    g = frame("Game")
+    row(g, 0, "Game", ttk.Combobox(g, textvariable=v["source"], values=list(GAMES.values()), state="readonly", width=44))
+    tick(g, 1, "Other PCs and tablets can connect (pit screen on a tablet)", v["lan"])
+    row(g, 2, "Port", ttk.Entry(g, textvariable=v["port"], width=8))
+    tick(g, 3, "Le Mans Ultimate: read the game's web API (tyre counts, pit times)", v["web_api"])
+
+    vf = frame("Voice")
+    tick(vf, 0, "Speak the calls", v["speak"])
+    tick(vf, 1, "Gaps to the cars ahead and behind, once a lap", v["gap_calls"])
+    tick(vf, 2, "New best sectors", v["sector_calls"])
+    row(vf, 3, "Voice", ttk.Combobox(vf, textvariable=v_engine, values=list(ENGINES.values()), state="readonly"))
+    row(vf, 4, "Speaker", ttk.Combobox(vf, textvariable=v_speaker, state="readonly",
+                                       values=[f"{k} {n}" for k, n in SPEAKERS.items()]))
+    sp = ttk.Frame(vf)
+    speed_label = ttk.Label(sp, width=5)
+    ttk.Scale(sp, from_=SPEED_MIN, to=SPEED_MAX, variable=v_speed,
+              command=lambda _=None: speed_label.config(text=f"{v_speed.get():.2f}")).pack(side="left", fill="x",
+                                                                                         expand=True)
+    speed_label.pack(side="left", padx=(6, 0))
+    speed_label.config(text=f"{v_speed.get():.2f}")
+    row(vf, 5, "Speed", sp)
+
+    rf = frame("Race")
+    row(rf, 0, "Tyre sets (0 = no limit)", ttk.Entry(rf, textvariable=v["tyre_sets"], width=6))
+    row(rf, 1, "Team drivers (A,B,C)", ttk.Entry(rf, textvariable=v["drivers"]))
+    row(rf, 2, "Longest stint (min)", ttk.Entry(rf, textvariable=v["max_stint_min"], width=6))
+    row(rf, 3, "Least driving each (min)", ttk.Entry(rf, textvariable=v["min_drive_min"], width=6))
+    row(rf, 4, "Driving share (2,1,1)", ttk.Entry(rf, textvariable=v["share"], width=12))
+
+    df = frame("Demo race (simulator only)")
+    row(df, 0, "Speed (x real time)", ttk.Entry(df, textvariable=v["sim_speed"], width=6))
+    row(df, 1, "Length (min)", ttk.Entry(df, textvariable=v["sim_minutes"], width=6))
+    row(df, 2, "Weather", ttk.Entry(df, textvariable=v["sim_weather"]))
+    ttk.Label(df, text='e.g. rain-at:10,dry-at:30', foreground="#666").grid(row=3, column=1, sticky="w")
+
+    cf = frame("Claude link")
+    tick(cf, 0, "Ask Claude to pick between the plans (needs a key)", v["claude"])
+    claude_btn = ttk.Button(cf, text="Add or change the key...")
+    claude_btn.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+    ttk.Checkbutton(left, text="Start the race engineer when this window opens",
+                    variable=v["autostart"]).pack(anchor="w")
+
+    # right: status, buttons, pages, output
+    status = ttk.Label(right, text="Stopped", style="Status.TLabel")
+    status.pack(anchor="w")
+    note = ttk.Label(right, text="", foreground="#b35c00")
+    note.pack(anchor="w", pady=(2, 6))
+    buttons = ttk.Frame(right)
+    buttons.pack(anchor="w", pady=(0, 8))
+    start_btn = ttk.Button(buttons, text="Start", style="Big.TButton")
+    start_btn.pack(side="left")
+    restart_btn = ttk.Button(buttons, text="Restart", style="Big.TButton")
+    restart_btn.pack(side="left", padx=8)
+    pages = ttk.Frame(right)
+    pages.pack(anchor="w", pady=(0, 8))
+    page_btns = []
+    for text, path in (("Main screen", "/"), ("Pit screen", "/pit"), ("Past laps", "/review")):
+        b = ttk.Button(pages, text=text,
+                       command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
+        b.pack(side="left", padx=(0, 6))
+        page_btns.append(b)
+    out = tk.Text(right, height=20, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
+    out.pack(fill="both", expand=True)
+
+    def show(line: str) -> None:
+        out.config(state="normal")
+        out.insert("end", line + "\n")
+        lines = int(out.index("end-1c").split(".")[0])
+        if lines > 2000:
+            out.delete("1.0", f"{lines - 2000}.0")
+        out.see("end")
+        out.config(state="disabled")
+
+    def save_all() -> list[str]:
+        cur = current()
+        problems = check(cur)
+        if not problems:
+            save(cur)
+            save_voice(SETTINGS, **chosen_voice())
+        return problems
+
+    def start() -> None:
+        problems = save_all()
+        if problems:
+            note.config(text=" ".join(problems))
+            return
+        cur = current()
+        if port_busy(cur["port"]):
+            note.config(text=f"Something on this PC already uses port {cur['port']}: probably a race engineer "
+                             "started another way. Close that one first, or choose another port.")
+            return
+        cmd = command(cur)
+        show("> " + " ".join(f'"{a}"' if " " in a else a for a in cmd[1:]))
+        engine.start(cmd)
+        started_with.clear()
+        started_with.update(cur, voice=chosen_voice())
+        note.config(text="")
+        refresh()
+
+    def stop() -> None:
+        engine.stop()
+        started_with.clear()
+        refresh()
+
+    def restart() -> None:
+        engine.stop()
+        start()
+
+    def toggle() -> None:
+        stop() if engine.running else start()
+
+    def add_key() -> None:
+        bat = ROOT / "Set up Claude link.bat"
+        if bat.exists() and sys.platform == "win32":
+            os.startfile(str(bat))
+        else:
+            note.config(text=f"Run {'RaceEngineer.exe --setup-claude' if PACKAGED else 'python run.py --setup-claude'} "
+                             "in a terminal. A running race engineer picks the key up by itself.")
+
+    start_btn.config(command=toggle)
+    restart_btn.config(command=restart)
+    claude_btn.config(command=add_key)
+
+    last = {"health": None}
+    timers: dict = {}
+
+    def poll_health() -> None:
+        if engine.running and started_with:
+            port = started_with["port"]
+            threading.Thread(target=lambda: last.__setitem__("health", health(port)), daemon=True).start()
+        else:
+            last["health"] = None
+        timers["health"] = root.after(2000, poll_health)
+
+    def refresh() -> None:
+        while True:
+            try:
+                show(engine.lines.get_nowait())
+            except queue.Empty:
+                break
+        running = engine.running
+        start_btn.config(text="Stop" if running else "Start")
+        restart_btn.state(["!disabled"] if running else ["disabled"])
+        for b in page_btns:
+            b.state(["!disabled"] if running else ["disabled"])
+        if running:
+            h = last["health"]
+            claude = f"   Claude link: {h['claude']}" if h and h.get("claude") else ""
+            status.config(text=status_words(h) + claude)
+            changed = started_with and ({k: started_with.get(k) for k in DEFAULTS if k != "autostart"} !=
+                                        {k: v2 for k, v2 in current().items() if k != "autostart"}
+                                        or started_with.get("voice") != chosen_voice())
+            if changed and not note.cget("text").startswith("Something"):
+                note.config(text="Settings changed: press Restart to use them.")
+            elif not changed and note.cget("text").startswith("Settings changed"):
+                note.config(text="")
+        else:
+            status.config(text="Stopped")
+            if note.cget("text").startswith("Settings changed"):
+                note.config(text="")
+        timers["refresh"] = root.after(300, refresh)
+
+    def on_close() -> None:
+        problems = check(current())
+        if not problems:
+            save_all()
+        engine.stop()
+        for t in timers.values():
+            root.after_cancel(t)
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
+    show(f"Race engineer {__version__}. Choose the settings, then press Start. Closing this window stops it.")
+    refresh()
+    poll_health()
+    if s["autostart"]:
+        root.after(300, start)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

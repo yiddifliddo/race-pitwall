@@ -10,6 +10,15 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **A start window** (from source): double-click `Start race engineer.bat` (or
+  `Race Engineer.pyw`). It has every setting in plain words: the game, other
+  PCs and tablets, the port, the voice and its calls (the same choice as the
+  main page), tyre sets, team drivers and stint rules, the demo race, and the
+  Claude link with a button to add the key. **Start**, **Stop** and **Restart**
+  run the race engineer without a console window; the window shows its status
+  and what it prints, and opens the main screen, pit screen and past laps.
+  Settings are kept for next time, and it can start as soon as it opens.
+  Closing it stops the race engineer.
 - **Weather.** The app now reads the weather in Le Mans Ultimate, iRacing and
   the simulator: rain, track wetness (with its driest and wettest parts where
   the game gives them), track and air temperature, wind (in mph), cloud and
