@@ -267,8 +267,8 @@ class PitCalls:
     PLAN_READ_LAPS = 20          # the plans are read out this many laps before the earliest stop...
     PLAN_AGAIN_LAPS = 10         # ... and again this many before it while none is locked
     REMIND_FRAC = 0.75           # how far round the in-lap the reminder comes
-    GAP_WINDOW_S = 12.0          # the gap call is made this soon after the line, or not that lap
-    SECTOR_FRESH_S = 10.0        # a new best sector older than this is no longer news
+    GAP_WINDOW_S = 45.0          # the gap call is made this soon after the line, or not that lap (it may wait for a straight: radio.py)
+    SECTOR_FRESH_S = 40.0        # a new best sector older than this is no longer news (it may wait for a straight)
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
     INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window")
@@ -464,13 +464,14 @@ class PitCalls:
                 wanted[("gap", lap)] = words
 
         self._pending = {k: self._pending.get(k, now) for k in wanted}
-        out, waiting = [], False
+        out, waiting, info_out = [], False, False
         for key, words in wanted.items():
             if key in self._said:
                 continue
             info = key[0] in self.INFO
-            if info and waiting:
-                continue                     # a pit call is settling: it goes first
+            if info and (waiting or info_out):
+                continue                     # a pit call is settling: it goes first; or one info
+                                             # call is going this update: the rest wait their turn
             if info and (state.get("radio") or {}).get("busy"):
                 continue                     # a car is close: the driver is busy (radio.py); said when clear
             if key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s:
@@ -482,6 +483,7 @@ class PitCalls:
                     if key[0] == "box" and cross_on:
                         self._said.add(("cross_box", to, ep))   # the full crossover call: once an episode
                 out.append(Call(words.strip(), urgent=not info))
+                info_out = info_out or info
             elif not info:
                 waiting = True
         return out

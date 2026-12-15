@@ -674,9 +674,13 @@ $('g-unlock').addEventListener('click', () => selectPlan(null));
 $('g-switch').addEventListener('click', () => { if (altId) selectPlan(altId); });
 
 function drawRadio(s) {
-  // The radio (radio.py): the last lap call, the stint pace, cars out, and a car close (calls held).
+  // The radio (radio.py): the last lap call, the stint pace, cars out, and why calls wait (a car
+  // close, a pack, waiting for a straight).
   const r = s.radio || {}, bits = [];
-  if (r.busy) bits.push('Car close: calls held' + (r.held ? ` (${r.held} waiting)` : ''));
+  if (r.held) {
+    const why = (r.close || []).length ? 'car close' : r.pack ? 'in a pack' : r.straights && !r.straight ? 'for a straight' : 'spacing';
+    bits.push(`${r.held} call${r.held === 1 ? '' : 's'} waiting (${why})`);
+  }
   if (r.last_lap && r.last_lap.words) bits.push(r.last_lap.words);
   if (r.pace && r.pace.words) bits.push(r.pace.words);
   if ((r.out || []).length) bits.push('Out: ' + r.out.map(o => `#${o.number} ${o.cls}`).join(', '));

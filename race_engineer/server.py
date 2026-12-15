@@ -160,7 +160,10 @@ class App:
                 self.radio.note_laps(snap)
                 state["radio"] = self.radio.update(snap, state, self.engineer.lap_log)
                 for words in self.calls.update(state):
-                    self.speaker.say(words, urgent=getattr(words, "urgent", True))
+                    urgent = getattr(words, "urgent", True)
+                    self.speaker.say(words, urgent=urgent)
+                    if not urgent:                     # one info call at a time: the radio's wait for it
+                        self.radio.spoke(words)
                 for words in self.radio.calls:
                     self.speaker.say(words, urgent=False, priority=words.priority, stale_s=words.stale_s,
                                      tag=words.tag)

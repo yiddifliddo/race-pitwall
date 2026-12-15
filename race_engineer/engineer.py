@@ -1722,6 +1722,8 @@ class Engineer:
         entry.update(self.penalties.lap_fields())
         # The tyre temperatures as the lap ended (FL FR RL RR, C), where the game gives them (radio.py).
         entry["tyre_temps_c"] = snap.extra.get("tyre_temps_c")
+        # ... and the game's optimal temperature for each (Le Mans Ultimate), so a log shows the window.
+        entry["tyre_optimal_c"] = snap.extra.get("tyre_optimal_c")
         stops = self.pitstops.take_for_log()
         if stops:
             entry["stops"] = stops

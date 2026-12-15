@@ -674,25 +674,55 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
 
 - Close quarters first: the road gap to each car near the player, in metres from
   the lap fractions and the track length. A car within `CLOSE_S` (0.6 s at the
-  player's speed) makes the radio busy, and 2 s after; while busy the radio's
-  information calls are held (`_held`, each with how long it may wait) and
-  `PitCalls` skips its information keys (`state["radio"]["busy"]`). A car that
-  was alongside (under 10 m) and has moved to the other side and beyond 16 m is
-  a pass: "Clear." (traffic level), not for the player's own pass of a slower
-  class. A car of the class followed within 1.5 s for 15 s and then passed opens
-  an overtake: when the place improves within 5 s, "Clear. Nice move, that's P5."
+  player's speed) makes the radio busy, and 2 s after; so do `PACK_CARS` (2)
+  cars within `PACK_S` (1.5 s). A car that was alongside (under 10 m) and has
+  moved to the other side and beyond 16 m is a pass: "Clear." (traffic level),
+  not for the player's own pass of a slower class, and nothing on a race's first
+  two laps or with another car still within 1.5 s. A car of the class followed
+  within 1.5 s for 15 s and then passed, in a race, opens an overtake: when the
+  place improves on the place as the move began within 5 s, "Clear. Nice move,
+  that's P5." -- at most every 30 s and not the same place twice within 2
+  minutes (else "Clear.").
+- When to talk: the information calls wait in `_held` (words, made, how long they
+  may wait, tag) and go one at a time in `HELD_ORDER`, each `SPACING_S` (6 s)
+  after the last one ended (`speech_s`: 2.6 words a second; `spoke()` is also
+  called by `App` for `PitCalls`' info lines). `Straights` learns the long
+  straights from the player's own laps: the lap in 200 pieces, each with the car's
+  last x, y and its speed; a piece is straight when the heading turns less than
+  6 degrees over 120 m around it at 60% of the top speed or more (without
+  positions: 90% of the top speed); runs of 350 m or more, learnt again at each
+  line. Once known, a call starts only with `min(its length, 6 s, 60% of the
+  longest straight)` of straight left (a track whose straights all take under
+  6 s still gets its calls). Not with a car close; not in a pack, except a tyre call (kept 300 s)
+  that has waited 90 s. `state["radio"]["busy"]` is true while any of this holds
+  the info calls back, and `PitCalls` skips its information keys on it (its gap
+  call may wait up to 45 s after the line, a new best sector 40 s) and says at
+  most one information call an update.
 - Tyres: the game's tyre temperatures (`extra["tyre_temps_c"]`: LMU the mean of
   `mTemperature`, the surface; iRacing the carcass `LFtempCL/CM/CR`...; the
   simulator's warm-up) against a window (`mOptimalTemp` plus or minus 12 C, else
-  by the kind of tyre). Cold out of the pits, then "in the window"; a report
-  every 12 laps and on the `tyres` key (`report()`).
+  by the kind of tyre). Cold out of the pits, then "in the window" with the
+  tread and temperatures (or the report after 2 laps still cold); a report
+  every 12 laps and on the `tyres` key (`report()`). At the line (`_wear`): the
+  worst tread below each 10% step from 80%, and a lap that took 3% or more from
+  one tyre, twice the median of the four and twice that tyre's own median over
+  its last 6 laps (from 3 laps), between two laps back to back and neither
+  through the pits. A step counts as said only when its call is said
+  (`_wear_pending`), so one dropped unsaid is made again at the next line; the
+  12-lap report stays due (`_report_due`) until it is said. A call made again
+  like this keeps its age (`_hold(..., again=True)`), so its patience in a pack
+  still runs out. New tyres (some or all) start the steps again from the worst
+  tyre's tread now; they, and the pit exit, drop the waiting wear call and
+  report about the old set.
 - Temperatures: the track and air when first seen and when last said; the track
   moving more than 5 C is said. The `temps` key reports them against the start.
 - Retirements, in a race: `CarSnap.out` (LMU `mFinishStatus` 2 or 3, iRacing
   `ResultsPositions` `ReasonOutId`), or a car missing 15 s after the first
   minute. Own class said, others listed.
-- Over the line (each new lap log entry): the lap call (with the lap against the
-  one before and "best lap" from the clean laps before it), the 12-lap tyre report
+- Over the line (each new lap log entry): the lap call, one of `LAP_VARIANTS`
+  in turn ("delta": against the lap before; "gaps"; "average"; one with nothing
+  to add gives way to the next; "best lap" from the clean laps before it with
+  any), the 12-lap tyre report
   and every 5 laps of a stint the pace call (`pace_words`: medians over up to 6
   clean laps, mine against the class car ahead's, and the sector whose spread is
   over 0.2 s and 0.8%).

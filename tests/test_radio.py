@@ -1,5 +1,6 @@
 """The engineer's radio (race_engineer/radio.py): over the line, tyres, temperatures, retirements,
 stint pace, and quiet while a car is close, "Clear." and the overtake."""
+import math
 import sys
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from race_engineer import iracing_source, lmu_source  # noqa: E402
 from race_engineer.model import CarSnap, Snapshot  # noqa: E402
 from race_engineer.pitcalls import PitCalls  # noqa: E402
-from race_engineer.radio import (Radio, lap_time_words, lap_words, out_words, pace_words, temp_change_words,  # noqa: E402
+from race_engineer.radio import (Radio, Straights, lap_time_words, lap_words, out_words, pace_words, temp_change_words,  # noqa: E402
                                  temp_report_words, tyre_report_words, tyre_state)
 from race_engineer.voice import INFO, TRAFFIC, spoken  # noqa: E402
 
@@ -106,7 +107,7 @@ class LapCallTests(unittest.TestCase):
             r.update(snap(t, [me(t - 100), car(2, 0.5)]), state(t), log)
             if r.calls:
                 break
-        self.assertEqual(said(r), ["Lap 1:49.3, best lap, 7 tenths quicker. Last five average 1:49.9."])
+        self.assertEqual(said(r), ["Lap 1:49.3, best lap, 7 tenths quicker than last lap."])
         self.assertEqual(r.calls[0].priority, INFO)
 
     def test_not_on_the_laps_before_a_stop(self):
@@ -137,17 +138,23 @@ class TyreTests(unittest.TestCase):
             r.update(snap(101 + i * 30, [car(1, 0.95 + i * 0.01)], temps=temps, optimal=[85] * 4), state(101 + i * 30), [])
             heard += [(str(c), c.priority) for c in r.calls]
         self.assertEqual(heard, [("Tyres are cold. Rear left 38 degrees. Take care.", TRAFFIC),
-                                 ("Tyres are in the window.", INFO)])
+                                 ("Tyres are in the window. Tread: fronts 90 and 90, rears 90 and 90 percent. "
+                                  "Temperatures: fronts 74 and 75, rears 73 and 74.", INFO)])
 
     def test_report_every_twelve_laps_and_on_the_key(self):
         r = Radio()
         log = []
         r.update(snap(100, [car(1, 0.1)], temps=[88] * 4, optimal=[85] * 4), state(100), log)
         log.append({"lap": 12, "lap_time_s": 110.0, "clean": True, "pitted": False})
-        r.update(snap(101, [car(1, 0.11)], temps=[88] * 4, optimal=[85] * 4), state(101), log)
-        self.assertEqual(said(r)[1], "Tyre report. Tread: fronts 90 and 90, rears 90 and 90 percent. "
-                                     "Temperatures: fronts 88 and 88, rears 88 and 88. All in the window.")
-        self.assertEqual(r.report("tyres"), said(r)[1])
+        heard = []
+        for t in range(101, 130):                     # the lap call first, then (spaced) the report
+            r.update(snap(t, [car(1, 0.11 + (t - 101) * 0.01)], temps=[88] * 4, optimal=[85] * 4), state(t), log)
+            heard += said(r)
+        self.assertEqual(len(heard), 2, heard)
+        self.assertTrue(heard[0].startswith("Lap "))
+        self.assertEqual(heard[1], "Tyre report. Tread: fronts 90 and 90, rears 90 and 90 percent. "
+                                   "Temperatures: fronts 88 and 88, rears 88 and 88. All in the window.")
+        self.assertEqual(r.report("tyres"), heard[1])
 
 
 class TempTests(unittest.TestCase):
@@ -212,7 +219,9 @@ class ReviewFixTests(unittest.TestCase):
         for i, temps in enumerate([[100, 101, 60, 62], [100, 101, 80, 80], [95, 96, 80, 80]]):
             r.update(snap(101 + i * 30, [car(1, 0.95 + i * 0.01)], temps=temps, optimal=[85] * 4), state(101 + i * 30), [])
             heard.append([str(c) for c in r.calls])
-        self.assertEqual(heard, [["Tyres are cold. Rear left 60 degrees. Take care."], [], ["Tyres are in the window."]])
+        self.assertEqual(heard, [["Tyres are cold. Rear left 60 degrees. Take care."], [],
+                                 ["Tyres are in the window. Tread: fronts 90 and 90, rears 90 and 90 percent. "
+                                  "Temperatures: fronts 95 and 96, rears 80 and 80."]])
 
     def test_one_entry_a_lap_when_the_lap_time_changes_after_the_line(self):
         r = Radio()
@@ -271,6 +280,18 @@ class CloseTests(unittest.TestCase):
     def test_passing_a_slower_class_says_nothing(self):
         self.assertEqual(self.run_pass(20, 3, other_cls="GT4"), [])
 
+    def test_pit_calls_one_info_call_an_update(self):
+        pc = PitCalls(sector_calls=True)
+        st = state(100)
+        st.update(player=dict(st["player"], lap=6), cars=[{"id": 1, "frac": 0.3, "pit_stops": 0}],
+                  fastest_sector={"lap": 6, "sector": 2, "time_s": 31.4, "at_s": 99.0}, radio={"busy": False},
+                  weather={"raining": True, "episodes": {"rain": 1}})
+        first = [str(c) for c in pc.update(st)]
+        st["session"] = dict(st["session"], elapsed_s=101)
+        second = [str(c) for c in pc.update(st)]
+        self.assertEqual((len(first), len(second)), (1, 1))
+        self.assertEqual(sorted(first + second), ["Fastest sector 2, 31.40.", "Rain starting."])
+
     def test_pit_calls_info_waits_while_busy(self):
         pc = PitCalls(sector_calls=True)
         st = state(100)
@@ -280,6 +301,298 @@ class CloseTests(unittest.TestCase):
         st["radio"] = {"busy": False}
         st["session"] = dict(st["session"], elapsed_s=101)
         self.assertEqual([str(c) for c in pc.update(st)], ["Fastest sector 2, 31.40."])
+
+
+class FeedbackTests(unittest.TestCase):
+    """After the first race with the radio: one overtake was called twice, everything came at
+    once, nothing in a pack, the straights for the info, three shorter lap calls, the tyres."""
+
+    def test_three_lap_calls_in_turn(self):
+        rivals = {"ahead": {"gap_s": 2.43, "laps_apart": 0, "closing_s_per_lap": 0.31}, "behind": None}
+        e = {"lap_time_s": 109.34, "clean": True}
+        recent = [110.0, 109.8, 110.2, 109.6, 109.34]
+        self.assertEqual(lap_words(e, recent, rivals, True, True, 109.75, 109.0, variant="delta"),
+                         "Lap 1:49.3, 4 tenths quicker than last lap.")
+        self.assertEqual(lap_words(e, recent, rivals, True, True, 109.37, 109.0, variant="delta"),
+                         "Lap 1:49.3, the same as last lap.")
+        self.assertEqual(lap_words(e, recent, rivals, True, True, 109.75, 109.5, variant="gaps"),
+                         "Lap 1:49.3, best lap. Gap ahead 2.4 seconds, gained 3 tenths.")
+        self.assertEqual(lap_words(e, recent, rivals, True, True, 109.75, 109.0, variant="average"),
+                         "Lap 1:49.3. Last five average 1:49.8.")
+        # In turn over the line, one at a time.
+        r, heard = Radio(), []
+        log = [{"lap": n, "lap_time_s": 110.0 - n * 0.1, "clean": True, "pitted": False} for n in range(1, 5)]
+        t = 100.0
+        r.update(snap(t, [car(1, 0.1)]), state(t, rivals=rivals), log)
+        for lap in range(5, 8):
+            log.append({"lap": lap, "lap_time_s": 110.0 - lap * 0.1, "clean": True, "pitted": False})
+            for _ in range(30):
+                t += 1
+                r.update(snap(t, [car(1, 0.1 + (t % 100) / 200)]), state(t, rivals=rivals), log)
+                heard += said(r)
+        self.assertEqual(heard, ["Lap 1:49.5, best lap, 1 tenth quicker than last lap.",
+                                 "Lap 1:49.4, best lap. Gap ahead 2.4 seconds, gained 3 tenths.",
+                                 "Lap 1:49.3, best lap. Last five average 1:49.5."])
+
+    def test_one_call_at_a_time(self):
+        r = Radio()
+        r.update(snap(100, [car(1, 0.1)]), state(100), [])
+        for words, tag in (("Car #7 is out.", None), ("Track temperature down 6 degrees, now 24.", "temps"),
+                           ("Tyre report. Tread: fronts 90 and 90, rears 90 and 90 percent.", "tyre_report")):
+            r._hold(words, 100, 300, tag)
+        when = []
+        for t in range(101, 160):
+            r.update(snap(t, [car(1, 0.1 + (t - 100) / 100)]), state(t), [])
+            when += [(t, str(c)) for c in r.calls]
+        self.assertEqual([w for _, w in when], ["Tyre report. Tread: fronts 90 and 90, rears 90 and 90 percent.",
+                                                "Car #7 is out.", "Track temperature down 6 degrees, now 24."])
+        gaps = [b[0] - a[0] for a, b in zip(when, when[1:])]
+        self.assertTrue(all(g >= 7 for g in gaps), when)      # its length and 6 s more
+
+    def test_quiet_in_a_pack(self):
+        r = Radio()
+        pack = lambda t: [car(1, 0.3), car(2, 0.3 + 60 / LENGTH), car(3, 0.3 - 50 / LENGTH)]   # noqa: E731
+        r.update(snap(100, pack(100)), state(100), [])
+        r._hold("Car #7 is out.", 100, 180, None)
+        r._hold("Front left tread down to 79 percent.", 100, 300, "wear")
+        heard = []
+        for t in range(101, 220):
+            r.update(snap(t, pack(t)), state(t), [])
+            heard += [(t, str(c)) for c in r.calls]
+            self.assertTrue(r.state["pack"] and r.state["busy"])
+        # The tyre call goes after waiting 90 s; the retirement waits on (kept 180 s).
+        self.assertEqual(heard, [(190, "Front left tread down to 79 percent.")])
+
+    def test_on_a_long_straight(self):
+        s = Straights()
+        # A rounded rectangle: two 1,000 m straights and two 300 m bends (laps of 2,600 m roughly).
+        pts = []
+        for i in range(s.n):
+            f = i / s.n
+            d = f * 2600 * (1 + 0.0)
+            if d < 1000:
+                pts.append((d, 0.0))
+            elif d < 1300:
+                a = math.pi * (d - 1000) / 300
+                pts.append((1000 + 95 * math.sin(a), 95 - 95 * math.cos(a)))
+            elif d < 2300:
+                pts.append((1000 - (d - 1300), 190.0))
+            else:
+                a = math.pi * (d - 2300) / 300
+                pts.append((-95 * math.sin(a), 95 + 95 * math.cos(a)))
+        for lap in range(2):
+            for i in range(s.n):
+                speed = 250.0 if (pts[i][1] in (0.0, 190.0)) else 120.0
+                s.note(i / s.n + 0.001, pts[i][0], pts[i][1], speed, 2600.0)
+        s.note(0.0005, 0.0, 0.0, 250.0, 2600.0)
+        self.assertTrue(s.useful())
+        self.assertEqual(len(s.runs), 2)
+        self.assertGreater(s.room_s(0.05, 250.0), 6.0)        # near the start of one: room to talk
+        self.assertIsNone(s.room_s(0.45, 120.0))              # in a bend
+        self.assertLess(s.room_s(0.37, 250.0), 2.0)           # nearly at its end
+        # Without positions (iRacing before its map is recorded): the fast parts.
+        s2 = Straights()
+        for lap in range(2):
+            for i in range(s2.n):
+                s2.note(i / s2.n + 0.001, 0.0, 0.0, 250.0 if pts[i][1] in (0.0, 190.0) else 120.0, 2600.0)
+        s2.note(0.0005, 0.0, 0.0, 250.0, 2600.0)
+        self.assertEqual(len(s2.runs), 2)
+
+    def test_tyre_wear(self):
+        # The tread from the race that asked for it (Le Mans Ultimate, Watkins Glen, a GT3): laps 1 to
+        # 12, and 22. A slide on lap 6 took 10 from the rear left, another on lap 12 6.
+        laps = {1: [98.81, 96.24, 95.59, 95.16], 2: [98.07, 95.59, 95.15, 94.74], 3: [97.39, 95.01, 94.67, 94.25],
+                4: [96.77, 94.51, 94.26, 93.83], 5: [92.29, 92.65, 87.85, 91.15], 6: [88.8, 90.99, 78.06, 85.13],
+                7: [87.97, 90.19, 77.55, 84.65], 8: [87.21, 89.56, 77.06, 84.18], 9: [86.6, 89.0, 76.61, 83.71],
+                10: [85.71, 88.21, 76.09, 83.21], 11: [84.91, 87.53, 75.59, 82.7], 12: [82.68, 86.18, 69.83, 79.18],
+                22: [72.47, 76.83, 64.25, 73.58]}
+        r, heard = Radio(), {}
+        for lap, tread in laps.items():
+            r._wear(tread, lap * 100, lap)
+            heard[lap] = [h[0] for h in r._held if h[3] == "wear"]
+            r._held = []
+            r._wear_said |= r._wear_pending                  # as when the call is said
+        self.assertEqual({k: v for k, v in heard.items() if v}, {
+            6: ["Rear left tread 78 percent, lost 10 that lap. Front left 89, front right 91, rear right 85."],
+            12: ["Rear left tread 70 percent, lost 6 that lap. Front left 83, front right 86, rear right 79."]})
+        # (64 on lap 22: no new step after 70; the tyre report says it every 12 laps.)
+        r._wear([100, 100, 100, 100], 0)                       # new tyres: the steps start again
+        r._wear([79, 85, 84, 86], 0)
+        self.assertEqual(r._held[-1][0], "Front left tread down to 79 percent. Front right 85, rear left 84, rear right 86.")
+
+    def test_steady_uneven_wear_is_not_a_slide(self):
+        r, tread, heard = Radio(), [100.0, 100.0, 100.0, 100.0], []
+        for lap in range(1, 9):
+            tread = [tread[0] - 3.2, tread[1] - 1.2, tread[2] - 1.4, tread[3] - 1.0]
+            r._wear(tread, lap * 100, lap)
+            heard += [h[0] for h in r._held if h[3] == "wear"]
+            r._held = []
+            r._wear_said |= r._wear_pending
+        self.assertEqual(heard, ["Front left tread down to 78 percent. Front right 92, rear left 90, rear right 93."])
+
+    def test_the_new_sets_window_call_stays_over_the_line(self):
+        r = Radio()
+        r._wear([60, 62, 58, 59], 0, 11, pitted=True, say=False)            # the in-lap, old tread
+        r._hold("Tyres are in the window. Tread: fronts 99 and 99, rears 99 and 99 percent.", 100, 300, "tyres")
+        r._wear([99, 99, 99, 99], 150, 12, pitted=True, say=False)          # the out-lap: new tread
+        self.assertEqual([h[3] for h in r._held], ["tyres"])
+
+    def test_fronts_only_do_not_start_the_rears_again(self):
+        r = Radio()
+        r._wear([70, 72, 58, 60], 0, 20)
+        r._wear_said |= r._wear_pending
+        r._held = []
+        r._wear([99, 99, 56.5, 58.5], 0, 23)
+        self.assertEqual([h for h in r._held if h[3] == "wear"], [])
+
+    def test_a_tyre_call_made_again_still_goes_in_a_pack(self):
+        # 75 s laps in a pack all the while: the wear call goes once it has waited 90 s, though it
+        # is made again (fresh figures) at each line.
+        r, heard, log, t = Radio(), [], [], 100.0
+        pack = lambda f: [car(1, f), car(2, f + 60 / LENGTH), car(3, f - 50 / LENGTH)]   # noqa: E731
+        r.update(snap(t, pack(0.1)), state(t), log)
+        for lap in range(1, 5):
+            log.append({"lap": lap, "lap_time_s": 75.0, "clean": True, "pitted": False,
+                        "tread_pct": [79 - lap, 85, 86, 87]})
+            for _ in range(75):
+                t += 1
+                r.update(snap(t, pack((t % 75) / 75)), state(t), log)
+                heard += [(t, str(c)) for c in r.calls if c.tag == "wear"]
+        self.assertEqual(len(heard), 1, heard)
+        self.assertLessEqual(heard[0][0], 176 + 91)
+
+    def test_a_wear_call_dropped_unsaid_is_made_again(self):
+        r = Radio()
+        r._wear([75, 82, 69.5, 79], 0, 10)
+        self.assertEqual(r._held[-1][0], "Rear left tread down to 70 percent. Front left 75, front right 82, rear right 79.")
+        r._held = []                                           # dropped: a long yellow, a close fight
+        r._wear([74, 81, 68.6, 78], 400, 11)
+        self.assertEqual(r._held[-1][0], "Rear left tread down to 69 percent. Front left 74, front right 81, rear right 78.")
+
+    def test_no_loss_call_across_a_stop(self):
+        r = Radio()
+        r._wear([95, 97, 97.5, 98], 0, 10)
+        r._wear([93.5, 96.4, 97.0, 97.6], 0, 11)
+        r._wear([92, 95.8, 96.5, 97.2], 0, 12, pitted=True, say=False)     # the in-lap
+        r._wear([90.5, 95.2, 96, 96.8], 0, 13, pitted=True, say=False)     # the out-lap
+        r._wear([89, 94.6, 95.5, 96.4], 0, 14)
+        self.assertEqual([h for h in r._held if h[3] == "wear"], [])
+
+    def test_the_report_moves_past_an_in_lap(self):
+        r, log, heard = Radio(), [], []
+        r.update(snap(100, [car(1, 0.1)], temps=[88] * 4, optimal=[85] * 4), state(100), log)
+        t = 101
+        for lap, pitted in ((11, False), (12, True), (13, True), (14, False)):
+            log.append({"lap": lap, "lap_time_s": 110.0, "clean": not pitted, "pitted": pitted})
+            for _ in range(40):
+                r.update(snap(t, [car(1, (t % 100) / 100)], temps=[88] * 4, optimal=[85] * 4), state(t), log)
+                heard += said(r)
+                t += 1
+        self.assertEqual(len([h for h in heard if h.startswith("Tyre report.")]), 1, heard)
+
+    def test_old_tyre_calls_go_at_the_pit_exit(self):
+        r = Radio()
+        r.update(snap(100, [car(1, 0.1)]), state(100), [])
+        r._hold("Tyre report. Tread: fronts 52 and 50, rears 58 and 55 percent.", 100, 300, "tyre_report")
+        r._hold("Rear left tread down to 58 percent.", 100, 300, "wear")
+        r._busy_until = 1e9                                    # a close fight up to the stop
+        r.update(snap(101, [car(1, 0.98, in_pit=True)]), state(101), [])
+        r._busy_until = -1
+        heard = []
+        for t in range(160, 200):
+            r.update(snap(t, [car(1, 0.02 + (t - 160) / 200)]), state(t), [])
+            heard += said(r)
+        self.assertEqual(heard, [])
+
+    def test_short_straights_still_give_a_moment(self):
+        # An oval: two 460 m straights at 290 km/h (under 6 s each) and two half circles.
+        straight_m, length = 460.0, 2550.0
+        radius = (length - 2 * straight_m) / (2 * math.pi)
+        arc = math.pi * radius
+
+        def at(d):
+            d %= length
+            if d < straight_m:
+                return d, 0.0, True
+            d -= straight_m
+            if d < arc:
+                a = d / radius
+                return straight_m + radius * math.sin(a), radius - radius * math.cos(a), False
+            d -= arc
+            if d < straight_m:
+                return straight_m - d, 2 * radius, True
+            a = (d - straight_m) / radius
+            return -radius * math.sin(a), radius + radius * math.cos(a), False
+
+        s = Straights()
+        for lap in range(3):
+            for i in range(s.n):
+                x, y, flat = at((i + 0.5) / s.n * length)
+                s.note((i + 0.5) / s.n, x, y, 290.0 if flat else 200.0, length)
+        s.note(0.001, 0.0, 0.0, 290.0, length)
+        self.assertTrue(s.useful())
+        self.assertLess(s.longest_s, 6.0)
+        r = Radio()
+        r._straights = s
+        r.update(snap(100, [car(1, 0.01)]), state(100), [])
+        r._hold("Rear left tread down to 65 percent. Front left 82, front right 85, rear right 78.", 100, 300, "wear")
+        r.update(snap(101, [car(1, 0.02, speed=290.0)]), state(101), [])
+        self.assertEqual(said(r), ["Rear left tread down to 65 percent. Front left 82, front right 85, rear right 78."])
+
+    def test_cold_tyres_that_stay_cold_get_the_report(self):
+        r, heard, log = Radio(), [], []
+        r.update(snap(100, [car(1, 0.9, in_pit=True)], temps=[35] * 4, optimal=[85] * 4), state(100), log)
+        t = 101
+        for lap in range(1, 4):
+            for _ in range(20):
+                r.update(snap(t, [car(1, (t % 100) / 100, laps=lap - 1)], temps=[60, 62, 55, 56], optimal=[85] * 4),
+                         state(t), log)
+                heard += said(r)
+                t += 1
+            log.append({"lap": lap, "lap_time_s": 110.0, "clean": True, "pitted": False})
+        self.assertEqual(heard[0], "Tyres are cold. Rear left 55 degrees. Take care.")
+        report = [h for h in heard if h.startswith("Tyre report.")]
+        self.assertEqual(report, ["Tyre report. Tread: fronts 90 and 90, rears 90 and 90 percent. Temperatures: "
+                                  "fronts 60 and 62, rears 55 and 56. Front left cold, 60. Front right cold, 62. "
+                                  "Rear left cold, 55. Rear right cold, 56."])
+
+
+class OvertakeFeedbackTests(unittest.TestCase):
+    def follow_and_pass(self, r, t, place_from, place_to, laps=5, others=()):
+        """Follow car 2 for 20 s, then pass it; returns (t, what was said)."""
+        heard, offset = [], 25.0 / LENGTH
+        for _ in range(200):
+            r.update(snap(t, [car(1, 0.5, place=place_from, laps=laps), car(2, 0.5 + offset, place=place_from - 1),
+                              *others]), state(t, place=place_from), [])
+            heard += said(r)
+            t += 0.1
+        for k in range(60):
+            gap = offset - k / LENGTH
+            place = place_from if gap > -12 / LENGTH else place_to
+            r.update(snap(t, [car(1, 0.5, place=place, laps=laps), car(2, 0.5 + gap, place=place + 1), *others]),
+                     state(t, place=place), [])
+            heard += said(r)
+            t += 0.1
+        for _ in range(80):
+            r.update(snap(t, [car(1, 0.5, place=place_to, laps=laps), car(2, 0.5 - 60 / LENGTH), *others]),
+                     state(t, place=place_to), [])
+            heard += said(r)
+            t += 0.1
+        return t, heard
+
+    def test_not_on_the_opening_laps(self):
+        self.assertEqual(self.follow_and_pass(Radio(), 100.0, 4, 3, laps=1)[1], [])
+        self.assertEqual(self.follow_and_pass(Radio(), 100.0, 4, 3, laps=2)[1], ["Clear. Nice move, that's P3."])
+
+    def test_the_same_place_once(self):
+        r = Radio()
+        t, first = self.follow_and_pass(r, 100.0, 4, 3)
+        t, again = self.follow_and_pass(r, t + 60, 4, 3)        # lost it, and took it back
+        self.assertEqual((first, again), (["Clear. Nice move, that's P3."], ["Clear."]))
+
+    def test_nothing_with_another_car_near(self):
+        other = car(5, 0.5 - 30 / LENGTH, place=9)            # one more right behind, all the while
+        self.assertEqual(self.follow_and_pass(Radio(), 100.0, 4, 3, others=(other,))[1], [])
 
 
 class GameTests(unittest.TestCase):

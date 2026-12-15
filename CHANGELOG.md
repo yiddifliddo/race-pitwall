@@ -12,16 +12,20 @@ While the version starts with 0, anything can still change between versions.
 
 - **The engineer's radio** (spoken with the voice on; each part has a tick in
   the start window and a `--…-calls on/off` option):
-  - Over the line, every lap: "Lap 1:49.3, 4 tenths quicker. Last five average
-    1:49.8. Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost
-    2 tenths." Your lap against the one before ("2 tenths slower", "the same")
-    and "best lap" when it is your best this session. It
+  - Over the line, every lap, one of three short calls in turn: "Lap 1:49.3, 4
+    tenths quicker than last lap.", "Lap 1:49.3. Gap ahead 2.4 seconds, gained 3
+    tenths. Gap behind 1.8 seconds, lost 2 tenths." and "Lap 1:49.3. Last five
+    average 1:49.8.", with "best lap" when it is your best this session. It
     takes the place of the gap call, with the same words and rules for the gaps;
     with it off, the gap call comes back on its own. Lap times are said "one
     forty-nine point three".
   - Tyres: "Tyres are cold. Rear left 38 degrees. Take care." leaving the pits on
-    cold tyres, then "Tyres are in the window.", and every 12 laps a report of
-    each corner's tread and temperature, hot or cold ones named. The window is
+    cold tyres, then "Tyres are in the window." with each corner's tread and
+    temperature (or, still cold after two laps, the tyre report), and every 12
+    laps a report of each corner's tread and temperature, hot or cold ones
+    named. Tyre wear: the worst tyre each time it goes below 80, 70, 60 ...
+    percent, and a lap that took much more from one tyre than the others ("Rear
+    left tread 78 percent, lost 10 that lap."). The window is
     the game's optimal temperature for the tyre (Le Mans Ultimate) plus or minus
     12 C, else a usual window for slicks, inters or wets. Shown on the main page
     and as COLD TYRES on the pit screen's tyre gauge.
@@ -34,12 +38,16 @@ While the version starts with 0, anything can still change between versions.
     quicker over the stint and in which sector, and a sector that is
     inconsistent ("Sector 2 is inconsistent, 6 tenths between laps. Best 31.2,
     average 31.6.").
-  - Quiet when close: while a car is within about 0.6 s on the road the
-    information calls (the radio's, the sectors, the weather, the plans) wait
-    until it is clear; pit and traffic calls still go. "Clear." after a pass with
-    a car of your class or a faster car getting by, and "Clear. Nice move,
-    that's P5." after passing a car of your class you had been following for the
-    place.
+  - When it talks: the information calls (the radio's, the sectors, the
+    weather, the plans) come one at a time with a pause between them, on a long
+    straight (learnt from your own laps), never with a car within about 0.6 s
+    and not in a pack (two cars within 1.5 s); pit and traffic calls still go at
+    once. "Clear." after a pass with a car of your class or a faster car getting
+    by, and "Clear. Nice move, that's P5." after passing a car of your class you
+    had been following for the place: not on a race's first two laps, not with
+    another car still near, at most every 30 seconds and never the same place
+    twice in two minutes (it was said twice for one pass when the place
+    flickered, in the first race with it).
   - Keys: "Tyre report" and "Track and air temperatures" can be set in the start
     window for a Stream Deck button, and are `tyres` and `temps` in `POST
     /api/key`.

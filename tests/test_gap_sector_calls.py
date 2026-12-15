@@ -137,7 +137,7 @@ class GapCallTests(unittest.TestCase):
         calls = PitCalls()
         calls.update(race_state(0.0, lap=4))
         calls.update(race_state(100.0, lap=5, rivals={"ahead": None, "behind": None}))
-        self.assertEqual(self.lap(calls, 5, 113.0, seconds=5.0), [])              # past the window
+        self.assertEqual(self.lap(calls, 5, 146.0, seconds=5.0), [])              # past the window
 
     def test_not_on_a_lap_with_a_stop_due(self):
         for kw in ({"until": 1}, {"until": 0, "phase": "box"}, {"phase": "box", "until": None},
@@ -187,7 +187,7 @@ class SectorCallTests(unittest.TestCase):
 
     def test_old_news_is_not_said(self):
         calls = PitCalls()
-        self.assertEqual(calls.update(race_state(111.0, lap=5, sector=self.NEW)), [])
+        self.assertEqual(calls.update(race_state(141.0, lap=5, sector=self.NEW)), [])   # 40 s on
 
     def test_after_a_pit_call_that_is_settling(self):
         calls, said = PitCalls(), []
