@@ -414,8 +414,9 @@ class FeedbackTests(unittest.TestCase):
             r._wear_said |= r._wear_pending                  # as when the call is said
         self.assertEqual({k: v for k, v in heard.items() if v}, {
             6: ["Rear left tread 78 percent, lost 10 that lap. Front left 89, front right 91, rear right 85."],
-            12: ["Rear left tread 70 percent, lost 6 that lap. Front left 83, front right 86, rear right 79."]})
-        # (64 on lap 22: no new step after 70; the tyre report says it every 12 laps.)
+            12: ["Rear left tread 69 percent, lost 6 that lap. Rear right down to 79. Front left 83, front right 86."],
+            22: ["Front left tread down to 72 percent. Front right down to 77. Rear left 64, rear right 74."]})
+        # (69.83 under 70 is "69"; on lap 22 the rear left's 64 is no new step: the fronts are.)
         r._wear([100, 100, 100, 100], 0)                       # new tyres: the steps start again
         r._wear([79, 85, 84, 86], 0)
         self.assertEqual(r._held[-1][0], "Front left tread down to 79 percent. Front right 85, rear left 84, rear right 86.")
@@ -439,11 +440,30 @@ class FeedbackTests(unittest.TestCase):
 
     def test_fronts_only_do_not_start_the_rears_again(self):
         r = Radio()
-        r._wear([70, 72, 58, 60], 0, 20)
+        r._wear([70, 72, 58, 61], 0, 20)
         r._wear_said |= r._wear_pending
         r._held = []
-        r._wear([99, 99, 56.5, 58.5], 0, 23)
+        r._wear([99, 99, 56.5, 60.5], 0, 23)
         self.assertEqual([h for h in r._held if h[3] == "wear"], [])
+        r._wear([98.5, 98.6, 55.8, 59.6], 0, 24)              # the rear right under 60: its own step
+        self.assertEqual([h[0] for h in r._held if h[3] == "wear"],
+                         ["Rear right tread down to 59 percent. Front left 98, front right 99, rear left 56."])
+        r._held, r._wear_said = [], r._wear_said | r._wear_pending
+        r._wear([79.5, 98.2, 55.2, 59.1], 0, 25)              # the new front left: from 80 again
+        self.assertEqual(r._held[-1][0], "Front left tread down to 79 percent. Front right 98, rear left 55, rear right 59.")
+
+    def test_each_tyre_gets_its_own_steps(self):
+        # The worst tyre long past 70: another going under 80, then 70, is still said.
+        r, heard = Radio(), []
+        for lap, tread in enumerate([[85, 86, 65, 84], [81, 85, 64, 83], [79.5, 84.6, 63.5, 82.5],
+                                     [74, 84, 63, 82], [69.9, 83.7, 62.6, 81.8]], start=1):
+            r._wear(tread, lap * 100, lap)
+            heard += [h[0] for h in r._held if h[3] == "wear"]
+            r._held, r._wear_said = [], r._wear_said | r._wear_pending
+        self.assertEqual(heard, [
+            "Rear left tread down to 65 percent. Front left 85, front right 86, rear right 84.",
+            "Front left tread down to 79 percent. Front right 85, rear left 64, rear right 82.",
+            "Front left tread down to 69 percent. Front right 84, rear left 63, rear right 82."])
 
     def test_a_tyre_call_made_again_still_goes_in_a_pack(self):
         # 75 s laps in a pack all the while: the wear call goes once it has waited 90 s, though it
@@ -464,10 +484,10 @@ class FeedbackTests(unittest.TestCase):
     def test_a_wear_call_dropped_unsaid_is_made_again(self):
         r = Radio()
         r._wear([75, 82, 69.5, 79], 0, 10)
-        self.assertEqual(r._held[-1][0], "Rear left tread down to 70 percent. Front left 75, front right 82, rear right 79.")
+        self.assertEqual(r._held[-1][0], "Rear left tread down to 69 percent. Front left down to 75. Rear right down to 79. Front right 82.")
         r._held = []                                           # dropped: a long yellow, a close fight
         r._wear([74, 81, 68.6, 78], 400, 11)
-        self.assertEqual(r._held[-1][0], "Rear left tread down to 69 percent. Front left 74, front right 81, rear right 78.")
+        self.assertEqual(r._held[-1][0], "Rear left tread down to 69 percent. Front left down to 74. Rear right down to 78. Front right 81.")
 
     def test_no_loss_call_across_a_stop(self):
         r = Radio()

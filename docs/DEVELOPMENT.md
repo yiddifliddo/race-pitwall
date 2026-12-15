@@ -187,7 +187,7 @@ Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
 goes to a WAV file. Never add a test that plays sound.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (945 on 15 December 2026, about 5 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (963 on 15 December 2026, about 5 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown

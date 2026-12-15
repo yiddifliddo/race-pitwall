@@ -68,6 +68,7 @@ from __future__ import annotations
 import math
 import statistics
 
+from .plans import TYRE_CHANGE_PCT
 from .voice import INFO, TRAFFIC
 from .weather import compound_category
 
@@ -104,8 +105,11 @@ GAP_MIN_S = 1.0             # as the old gap call: a gap of 1.0 s or less is lef
 # Tyres.
 REPORT_EVERY = 12           # laps between tyre reports
 COLD_REPORT_LAPS = 2        # still not in the window after this many laps of the stint: the report anyway
-WEAR_STEP = 10              # the worst tyre's tread said each time it goes below a multiple of this...
+WEAR_STEP = 10              # each tyre's tread said each time it goes below a multiple of this...
 WEAR_FROM = 80              # ... from this percent down
+# The steps each tyre's tread is said at (TYRE_CHANGE_PCT, 45: the plans change tyres below it, and
+# the call says so).
+WEAR_STEPS = tuple(sorted(set(range(WEAR_FROM, 0, -WEAR_STEP)) | {int(TYRE_CHANGE_PCT)}, reverse=True))
 LOSS_PCT = 3.0              # one tyre losing this much tread in a lap...
 LOSS_TIMES = 2.0            # ... and this many times the usual (the median of the four, and the
                             # median of what that tyre lost on its recent laps): said
@@ -235,14 +239,70 @@ def lap_words(entry: dict, recent: list[float], rivals: dict | None, race: bool,
     return " ".join(p for p in parts if p)
 
 
-def wear_words(tread: list, worst: int, lost: float | None = None) -> str:
+def tread_figure(t: float) -> int:
+    """A tread said aloud: whole percent, but never rounded up to a step it is under (69.8: 69)."""
+    v = round(t)
+    return v - 1 if v in WEAR_STEPS and t < v else v
+
+
+def wear_words(tread: list, worst: int | list, lost: float | None = None, advice: str | None = None) -> str:
     """ "Rear left tread down to 69 percent. Front left 82, front right 85, rear right 78." or, after
     a lap that took much more from one tyre than the others (a lock-up, a slide), "Rear left tread
-    78 percent, lost 10 that lap. ..." """
-    head = (f"{WHEELS[worst].capitalize()} tread {tread[worst]:.0f} percent, lost {lost:.0f} that lap."
-            if lost is not None else f"{WHEELS[worst].capitalize()} tread down to {tread[worst]:.0f} percent.")
-    others = ", ".join(f"{WHEELS[i]} {tread[i]:.0f}" for i in range(4) if i != worst)
-    return f"{head} {others[0].upper()}{others[1:]}."
+    78 percent, lost 10 that lap. ..."
+
+    `worst` is the tyre named first, or the tyres that went below a step, most worn first (the one
+    with `lost` first). Another follows as "Rear right down to 79."; the tyres not named close the
+    call, and `advice` (a tyre below TYRE_CHANGE_PCT: what the plan does about it) ends it."""
+    named = list(worst) if isinstance(worst, (list, tuple)) else [worst]
+    first = WHEELS[named[0]].capitalize()
+    parts = [f"{first} tread {tread_figure(tread[named[0]])} percent, lost {lost:.0f} that lap." if lost is not None
+             else f"{first} tread down to {tread_figure(tread[named[0]])} percent."]
+    parts += [f"{WHEELS[i].capitalize()} down to {tread_figure(tread[i])}." for i in named[1:]]
+    others = ", ".join(f"{WHEELS[i]} {tread_figure(tread[i])}" for i in range(4) if i not in named)
+    if others:
+        parts.append(f"{others[0].upper()}{others[1:]}.")
+    if advice:
+        parts.append(advice)
+    return " ".join(parts)
+
+
+def change_words(state: dict | None, wheel: int | None = None, tread: list | None = None) -> str:
+    """What the plan does about a tyre (`wheel`, at `tread`) below TYRE_CHANGE_PCT: "New tyres at the
+    stop on lap 31.", "The stop on lap 31 keeps these tyres.", "No stop planned: they should last to
+    the finish, at about 31 percent." ... Only what the plan knows: with no wear rate yet (the stop's
+    new_tyres None) it says to plan them."""
+    state = state or {}
+    ns = state.get("next_stop") or {}
+    tyres = state.get("tyres") or {}
+    take = ns.get("take")
+    if take and take.get("lap") is not None:
+        lap = take["lap"]
+        if take.get("new_tyres") is True:
+            return f"New tyres at the stop on lap {lap}."
+        if take.get("new_tyres") is None:
+            return f"Plan new tyres for the stop on lap {lap}."
+        if tyres.get("sets_left") == 0:
+            return f"No new set left for the stop on lap {lap}."
+        return f"The stop on lap {lap} keeps these tyres."
+    if ns.get("phase") == "done":
+        if ns.get("tyre_risk"):
+            return "They will not last to the finish: plan a stop for tyres."
+        if ns.get("tyre_risk") is None:
+            return "No stop planned."
+        # Where that tyre ends: its own wear a lap over the laps left.
+        rates = tyres.get("wear_per_lap") or []
+        laps = (state.get("player") or {}).get("laps_to_finish")
+        end = None
+        if wheel is not None and tread and wheel < len(rates) and rates[wheel] and laps is not None:
+            end = tread[wheel] - rates[wheel] * laps
+        return ("No stop planned: they should last to the finish" +
+                (f", at about {max(0, round(end))} percent." if end is not None else "."))
+    return "Change them at the next stop."
+
+
+def _steps_under(tread: list) -> set:
+    """(tyre, step) for each step (WEAR_STEPS: 80, 70, 60, 50, 45, 40 ...) each tyre is under."""
+    return {(i, s) for i, t in enumerate(tread) for s in WEAR_STEPS if t < s}
 
 
 def window_for(i: int, optimal: list | None, cat: str | None) -> tuple[float, float]:
@@ -271,7 +331,8 @@ def tyre_detail_words(tread: list | None, temps: list | None) -> str:
     and 86." (either part alone when the game gives only that; "" with neither)."""
     parts = []
     if tread:
-        parts.append(f"Tread: fronts {_pair(tread[0], tread[1])}, rears {_pair(tread[2], tread[3], ' percent')}.")
+        t = [tread_figure(x) for x in tread]
+        parts.append(f"Tread: fronts {_pair(t[0], t[1])}, rears {_pair(t[2], t[3], ' percent')}.")
     if temps:
         parts.append(f"Temperatures: fronts {_pair(temps[0], temps[1])}, rears {_pair(temps[2], temps[3])}.")
     return " ".join(parts)
@@ -520,8 +581,9 @@ class Radio:
         self._early = False                    # a race's opening laps: no pass calls
         self._race = False
         self._pack = 0                         # cars within PACK_S on the road
-        self._wear_said: set = set()           # the tread steps said on this set of tyres...
+        self._wear_said: set = set()           # the (tyre, step) said on these tyres...
         self._wear_pending: set = set()        # ... and the ones in the wear call waiting to be said
+        self._report_steps: set = set()        # ... or in the tyre report waiting (it says them)
         self._tread_before: tuple | None = None   # (lap, through the pits, tread) at the last line
         self._report_due = False               # the tyre report is due (said: no longer)
         self._drops: list = []                 # each tyre's tread lost a lap, laps back to back
@@ -589,6 +651,7 @@ class Radio:
             self._cold_watch, self._said_window = True, False
             if self._was_in_pit:                 # out of the pits: the calls about the old stint go
                 self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report", "tyres")]
+                self._report_steps = set()
                 self._report_due = False         # (the window call says the tyres; the next report in 12)
         self._was_in_pit = in_pit
         states = tyre_state(temps, optimal, cat)
@@ -659,6 +722,8 @@ class Radio:
                     self._wear_pending = set()
                 elif tag == "tyre_report":
                     self._report_due = False
+                    self._wear_said |= self._report_steps
+                    self._report_steps = set()
                 if tag == "temps" and self._temps_pending:
                     self._temps_said, self._temps_pending = self._temps_pending, None
                 break
@@ -842,10 +907,12 @@ class Radio:
             # cold), so the wear and the temperatures are heard after the cold call.
             self._cold_watch, self._said_cold, self._report_due = False, False, True
         if say and self._report_due:
-            words = tyre_report_words(tread, temps, optimal, cat)
+            # The lap's tread (as the wear steps read it), so a step that goes with the report is
+            # the figure it says.
+            words = tyre_report_words(entry.get("tread_pct") or tread, temps, optimal, cat)
             if words:
                 self._hold(words, now, TYRE_KEEP_S, "tyre_report", again=True)     # fresh figures
-        self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say)
+        self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say, state)
         # Stint pace: every PACE_EVERY laps of the stint, from PACE_MIN_LAPS clean ones.
         mine = [e for e in stint if e.get("clean") and not e.get("pitted") and e.get("lap_time_s")]
         if self.pace_calls and race and len(mine) >= PACE_MIN_LAPS and stint_laps % PACE_EVERY == 0 and not quiet:
@@ -857,10 +924,11 @@ class Radio:
                 self._hold(words, now, 120.0, "pace")
 
     def _wear(self, tread: list | None, now: float, lap: int | None = None, pitted: bool = False,
-              say: bool = True) -> None:
-        """At the line (every lap, `say` False when nothing may be said about it): the worst tyre's
-        tread each time it goes below 80, 70, 60 ... percent, and a lap that took much more from one
-        tyre than from the others (said with where it is now). A step counts as said only once its
+              say: bool = True, state: dict | None = None) -> None:
+        """At the line (every lap, `say` False when nothing may be said about it): each tyre's tread
+        each time it goes below 80, 70, 60 ... percent (two that go below at the same line, one
+        call), and a lap that took much more from one tyre than from the others (said with where
+        it is now). A step counts as said only once its
         call has been said (Radio.update): one dropped unsaid is made again at the next line. The
         loss is judged only between two laps back to back, neither through the pits."""
         if not tread or len(tread) != 4 or any(t is None for t in tread):
@@ -868,12 +936,11 @@ class Radio:
         before, self._tread_before = self._tread_before, (lap, pitted, list(tread))
         prev = before[2] if before else None
         if prev and any(t > b + 5.0 for t, b in zip(tread, prev)):
-            self._new_tyres(tread)
+            self._new_tyres(tread, [t > b + 5.0 for t, b in zip(tread, prev)])
             prev = None
         if not say:
             return
-        worst = min(range(4), key=lambda i: tread[i])
-        lost = None
+        lost, k = None, None
         if prev and not before[1] and not pitted and (lap is None or before[0] is None or before[0] == lap - 1):
             drops = [b - t for t, b in zip(tread, prev)]
             k = max(range(4), key=lambda i: drops[i])
@@ -882,19 +949,31 @@ class Radio:
             # always wears one tyre faster is not losing it): from LOSS_LAPS laps back to back.
             if len(own) >= LOSS_LAPS and drops[k] >= LOSS_PCT and drops[k] >= LOSS_TIMES * statistics.median(drops) \
                     and drops[k] >= LOSS_TIMES * statistics.median(own):
-                worst, lost = k, drops[k]
+                lost = drops[k]
             self._drops = (self._drops + [drops])[-LOSS_HISTORY:]
-        steps = {s for s in range(WEAR_FROM, 0, -WEAR_STEP) if min(tread) < s} - self._wear_said
-        if steps or lost is not None:
-            self._wear_pending = steps
-            self._hold(wear_words(tread, worst, lost), now, TYRE_KEEP_S, "wear", again=True)
+        steps = _steps_under(tread) - self._wear_said
+        change = any(st == TYRE_CHANGE_PCT for _, st in steps)
+        report = any(h[3] == "tyre_report" for h in self._held)
+        if steps and lost is None and not change and report:
+            # The tyre report at this line says every tread: the steps go with it (said when it is).
+            self._report_steps, self._wear_pending = steps, set()
+            self._held = [h for h in self._held if h[3] != "wear"]
+        elif steps or lost is not None:
+            self._wear_pending, self._report_steps = steps, set()
+            named = sorted({j for j, _ in steps}, key=lambda i: tread[i])
+            if lost is not None:          # the slide first
+                named = [k] + [i for i in named if i != k]
+            low = min((j for j, st in steps if st == TYRE_CHANGE_PCT), key=lambda j: tread[j], default=None)
+            self._hold(wear_words(tread, named, lost, change_words(state, low, tread) if change else None),
+                       now, TYRE_KEEP_S, "wear", again=True)
 
-    def _new_tyres(self, tread: list) -> None:
-        """New tyres (all, or some): the steps start again from where the worst tyre now is (a tyre
-        not changed has had its steps said), and a wear call or report waiting about the old set is
-        not news any more. (The new set's own window call stays.)"""
-        self._wear_said = {s for s in range(WEAR_FROM, 0, -WEAR_STEP) if min(tread) < s}
-        self._wear_pending, self._drops = set(), []
+    def _new_tyres(self, tread: list, changed: list) -> None:
+        """New tyres (all, or some): the steps of each tyre changed start again from where it now is
+        (a tyre not changed keeps what was said of it), and a wear call or report waiting about the
+        old set is not news any more. (The new set's own window call stays.)"""
+        self._wear_said = {(i, s) for i, s in self._wear_said if not changed[i]} \
+            | {(i, s) for i, s in _steps_under(tread) if changed[i]}
+        self._wear_pending, self._report_steps, self._drops = set(), set(), []
         self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report")]
 
     @staticmethod

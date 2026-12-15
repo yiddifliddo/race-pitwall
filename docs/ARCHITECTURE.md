@@ -473,6 +473,20 @@ answers. Once the leader has the flag the count is a fact and is held.
 `build_plans()` walks the rest of the race for up to three plans and returns them
 labelled A, B, C, each with its stops (lap, fuel to add, energy target, new tyres
 or not, estimated time lost) and a rough time cost used only to rank them.
+A stop takes new tyres when the worst tyre would go past the wear limit before
+the next stop, and when, kept, the wheel that goes below `TYRE_CHANGE_PCT` (45%)
+first (`TyreTracker.worst(45)`, passed as `tyre_change_tread`/`_rate`) would go
+below it before the next stop (the laps the fill reaches) or the finish, with
+`CHANGE_MIN_LAPS` (5) or more laps to it and a set to spare: `sets - 1` still
+covers the changes the wear limit needs for the rest of the race. Looking ahead,
+not at the tread at the stop: else a stop made just before 45% would dodge the
+change and rank cheaper. No stop is added for 45% alone. A stop wanting a set
+when none is left keeps any earlier `tyre_risk`. The next stop is placed as the
+walk will place it (`RESERVE_LAPS`, a driver's longest stint), and after a change
+the 45% wheel wears at the faster of the two rates. The rule is a preference
+only: where sets are counted and a plan with it runs a set past the wear limit
+that the same plan without it (`_walk(..., worn_rule=False)`) does not, the one
+without it is kept (`walk_race`).
 Plan A is always "Run long" (or "Run to the finish" when no stop is needed). The
 others, when they differ from A, are "Pit now" and one of "Stop for tyres", "Save
 to cut a stop" or "Fresh tyres early". When no stop is needed, only "Stop for
@@ -704,15 +718,20 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   by the kind of tyre). Cold out of the pits, then "in the window" with the
   tread and temperatures (or the report after 2 laps still cold); a report
   every 12 laps and on the `tyres` key (`report()`). At the line (`_wear`): the
-  worst tread below each 10% step from 80%, and a lap that took 3% or more from
+  tread of each tyre below each step of `WEAR_STEPS` (80, 70, 60, 50, 45, 40 ...;
+  below 45 the call ends with `change_words()`, what the next stop does about
+  it) (`_wear_said` holds (tyre, step); a step at a line where the 12-lap
+  report is held goes with the report, `_report_steps`, unless it is the 45
+  one or a slide; the tyres that went under a step at one line make one call, most worn
+  first, a figure under a step never rounded up to it), and a lap that took 3% or more from
   one tyre, twice the median of the four and twice that tyre's own median over
   its last 6 laps (from 3 laps), between two laps back to back and neither
   through the pits. A step counts as said only when its call is said
   (`_wear_pending`), so one dropped unsaid is made again at the next line; the
   12-lap report stays due (`_report_due`) until it is said. A call made again
   like this keeps its age (`_hold(..., again=True)`), so its patience in a pack
-  still runs out. New tyres (some or all) start the steps again from the worst
-  tyre's tread now; they, and the pit exit, drop the waiting wear call and
+  still runs out. New tyres (some or all) start the steps of each tyre changed
+  again from its tread now (the others keep theirs); they, and the pit exit, drop the waiting wear call and
   report about the old set.
 - Temperatures: the track and air when first seen and when last said; the track
   moving more than 5 C is said. The `temps` key reports them against the start.

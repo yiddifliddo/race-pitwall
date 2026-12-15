@@ -23,8 +23,12 @@ While the version starts with 0, anything can still change between versions.
     cold tyres, then "Tyres are in the window." with each corner's tread and
     temperature (or, still cold after two laps, the tyre report), and every 12
     laps a report of each corner's tread and temperature, hot or cold ones
-    named. Tyre wear: the worst tyre each time it goes below 80, 70, 60 ...
-    percent, and a lap that took much more from one tyre than the others ("Rear
+    named. Tyre wear: each tyre each time it goes below 80, 70, 60 ...
+    percent ("Rear left tread down to 69 percent. Front left 82, ..."; two at
+    the same line in one call, a step at a 12-lap report line said by the
+    report, and 69.8 is "69", never "70"), below 45 percent with what the plan
+    does about it ("New tyres at the stop on lap 20.", or with no stop left "No
+    stop planned: they should last to the finish, at about 31 percent."), and a lap that took much more from one tyre than the others ("Rear
     left tread 78 percent, lost 10 that lap."). The window is
     the game's optimal temperature for the tyre (Le Mans Ultimate) plus or minus
     12 C, else a usual window for slicks, inters or wets. Shown on the main page
@@ -227,6 +231,12 @@ While the version starts with 0, anything can still change between versions.
   [docs/API.md](docs/API.md).
 
 ### Changed
+
+- **Worn tyres are changed at a stop.** Any stop in a plan takes new tyres when,
+  kept, any tyre would go below 45% before the next stop or the finish, with
+  five laps or more to it and a set to spare: one not needed later to keep the
+  race above the 25% wear limit (before, only below that limit). No stop is
+  added for this alone: with none left the radio says where the tread should end.
 
 - **Earlier sessions are matched by conditions.** A wet lap is never used as
   the dry reference lap. Until the current session has laps of its own, fuel,

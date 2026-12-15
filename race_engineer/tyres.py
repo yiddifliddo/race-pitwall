@@ -149,15 +149,16 @@ class TyreTracker:
             return 0
         return self.sets_left if cat == "dry" else None
 
-    def worst(self) -> tuple[int, float, float] | None:
-        """(wheel index, tread, wear per lap) of the wheel that reaches the threshold first."""
+    def worst(self, pct: float | None = None) -> tuple[int, float, float] | None:
+        """(wheel index, tread, wear per lap) of the wheel that reaches the threshold (or `pct`) first."""
         if self.tread is None:
             return None
+        level = self.threshold if pct is None else pct
         best = None
         for i, (tread, rate) in enumerate(zip(self.tread, self.per_lap)):
             if not rate or rate <= 0:
                 continue
-            laps = (tread - self.threshold) / rate
+            laps = (tread - level) / rate
             if best is None or laps < best[3]:
                 best = (i, tread, rate, laps)
         return None if best is None else best[:3]

@@ -31,6 +31,13 @@ RATIO_MAX = 1.20
 MIN_DRIVE_SPARE_LAPS = 3.0
 _NO_BETTER: set = set()      # team plans for which even spacing was tried and did no better
 
+# Worn tyres: a stop takes new ones when, kept, they would go below this tread before the next
+# stop or the finish (the wear limit is lower: a set below it is finished), with at least
+# CHANGE_MIN_LAPS laps after the stop (a splash near the end keeps them). Looking ahead, not at the
+# tread at the stop: else a stop made just before 45 would dodge the change and look cheaper.
+TYRE_CHANGE_PCT = 45.0
+CHANGE_MIN_LAPS = 5.0
+
 # A timed race and a change of tyre kind (see laps_after_change): the clock is taken to run out this
 # far round the last lap of the forecast, for the laps that fit after the change on the new kind.
 CHANGE_CLOCK_AT = 0.75
@@ -104,6 +111,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 yellow: bool = False, margin_laps: float = 0.5,
                 tyre_tread: float | None = None, tyre_rate: float | None = None,
                 tyre_threshold: float = 25.0, tyre_sets_left: int | None = None,
+                tyre_change_pct: float | None = TYRE_CHANGE_PCT,
+                tyre_change_tread: float | None = None, tyre_change_rate: float | None = None,
                 assume: Assumptions | None = None, fuel_ratio_lap: float | None = None,
                 fuel_ratio_max: float | None = None, crew: teammod.Crew | None = None,
                 change: dict | None = None, _follow: dict | None = None) -> list[dict]:
@@ -113,8 +122,13 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     "on lap N" means pitting at the end of lap N.
 
     Tyres: `tyre_tread` / `tyre_rate` are the tread left and wear per lap of the
-    wheel that will wear out first. A stop takes new tyres only when the
-    current set would drop below `tyre_threshold` before the following stop.
+    wheel that will wear out first. A stop takes new tyres when the current
+    set would drop below `tyre_threshold` before the following stop, and when
+    it would drop below `tyre_change_pct` (45) before the next stop (or the
+    finish), with CHANGE_MIN_LAPS (5) or more laps to it and a set to spare: one
+    not needed later to keep the race above the wear limit (None: only the
+    first). That test follows `tyre_change_tread` / `tyre_change_rate`, the wheel
+    that goes below 45 first (default: the wheel above).
     When a set would be run past the wear limit on the run-long plan (whether
     or not that plan stops for fuel) and a new set is there to be fitted, a
     plan that stops for tyres is offered as well: each set is changed at the
@@ -177,9 +191,24 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     tyres_known = tyre_tread is not None and bool(tyre_rate)
     team_on = crew is not None and len(crew.names) >= 2 and bool(crew.lap_s)
 
-    def walk_race(key: str, name: str, idea: str, *, first_stop_after: int | None = None,
-                  save: float = 0.0, fresh_tyres_first: bool = False, for_tyres: bool = False,
-                  even_s: tuple[float | None, float | None] | None = None) -> dict | None:
+    def walk_race(*args, **kw) -> dict | None:
+        """_walk(), with the worn-tyre rule (tyre_change_pct) as a preference only: where sets are
+        counted and the walk with it runs a set past the wear limit (or lower) that the walk without
+        it does not, the one without it (the rule spent a set a later stint needed)."""
+        plan = _walk(*args, **kw)
+        worn = plan is not None and plan.pop("_worn", False)
+        if plan is None or not worn or tyre_sets_left is None or not plan["tyre_risk"]:
+            return plan
+        alt = _walk(*args, **kw, worn_rule=False)
+        if alt is not None:
+            alt.pop("_worn", None)
+            if not alt["tyre_risk"] or alt["min_tread_pct"] > plan["min_tread_pct"]:
+                return alt
+        return plan
+
+    def _walk(key: str, name: str, idea: str, *, first_stop_after: int | None = None,
+              save: float = 0.0, fresh_tyres_first: bool = False, for_tyres: bool = False,
+              even_s: tuple[float | None, float | None] | None = None, worn_rule: bool = True) -> dict | None:
         """Walk the race: pit after `first_stop_after` line crossings (or as late as
         possible), then run each following stint as long as the car allows. With
         `for_tyres` the tyres can end a stint too: a set that will not last to the
@@ -198,7 +227,11 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         stint_lap_s = crew.lap_s if team_on else None
         lap_s_after = stint_lap_s
         low = tyre_tread                              # the least tread any set is run down to
+        # The wheel that goes below tyre_change_pct first (it may not be the one that reaches the limit first).
+        t45 = tyre_change_tread if tyre_change_tread is not None and tyre_change_rate else tyre_tread
+        r45 = tyre_change_rate if tyre_change_tread is not None and tyre_change_rate else tyre_rate
         tyre_risk = False
+        used_worn = False                             # a stop took tyres for the worn rule alone
         remaining = laps_to_finish
         lap = current_lap
         seg = rest                                    # distance to the next line crossing
@@ -314,17 +347,39 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             new_tyres = None
             if tyres_known:
                 tread -= run * rate
+                t45 -= run * r45
                 low = min(low, tread)
                 if tread < tyre_threshold:
                     tyre_risk = True                  # worn past the limit before this stop
                 next_run = min(remaining, stint)
-                new_tyres = (tread - next_run * rate < tyre_threshold
-                             or (first and (fresh_tyres_first or ch is not None))   # a change of kind: new tyres
-                             or (set_ends is not None and crossings >= set_ends))
+                # Worn: kept, the tyres would go below tyre_change_pct before the next stop (the laps
+                # this fill reaches) or the finish. Only with a set to spare: one not needed later to
+                # keep the race above the wear limit, else the change now is the one that runs a set
+                # past it later.
+                to_next = reach_on(fuel + add, energy_to)
+                if to_next >= 1.0 + RESERVE_LAPS:     # the next stop as the walk will place it
+                    to_next = float(math.floor(to_next - 1.0 - RESERVE_LAPS + 1e-9) + 1)
+                lap_s_next = lap_s_after if compound_change else stint_lap_s
+                if team_on and crew.max_stint_s:      # a driver's longest stint ends it sooner
+                    to_next = min(to_next, (crew.max_stint_s - cost) / lap_s_next)
+                if team_on and even_s and even_s[1]:
+                    to_next = min(to_next, (even_s[1] - cost) / lap_s_next)
+                to_next = min(remaining, to_next)
+                spare = sets is None or sets - 1 >= max(0, math.ceil(
+                    (remaining * rate - (100.0 - tyre_threshold)) / (100.0 - tyre_threshold) - 1e-9))
+                worn = (worn_rule and tyre_change_pct is not None and to_next >= CHANGE_MIN_LAPS and spare
+                        and t45 - to_next * r45 < tyre_change_pct)
+                others = (tread - next_run * rate < tyre_threshold
+                          or (first and (fresh_tyres_first or ch is not None))      # a change of kind: new tyres
+                          or (set_ends is not None and crossings >= set_ends))
+                new_tyres = others or worn
                 if new_tyres and sets is not None and sets <= 0:
-                    new_tyres, tyre_risk = False, tread - next_run * rate < tyre_threshold
+                    new_tyres = False
+                    tyre_risk = tyre_risk or tread - next_run * rate < tyre_threshold
                 if new_tyres:
-                    tread = 100.0
+                    used_worn = used_worn or not others
+                    tread = t45 = 100.0
+                    r45 = max(r45, rate)              # on a new set the fastest-wearing wheel goes first
                     cost += a.tyre_change_s
                     if sets is not None:
                         sets -= 1
@@ -337,7 +392,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 changed = True
                 stint_lap_s = lap_s_after             # the stints from here are on the new kind
                 if ch.get("tyre_rate"):               # wear per condition: the new kind's rate from here on
-                    rate = ch["tyre_rate"]
+                    rate = r45 = ch["tyre_rate"]
             disc = a.yellow_pit_discount if first and yellow and crossings == 1 else 1.0
             cost *= disc
             stops.append({
@@ -417,6 +472,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         }
         if change and change.get("to"):
             out["change_blocked"] = blocked           # no new set of that kind left: not changed
+        if used_worn:
+            out["_worn"] = True                       # (walk_race: dropped before it is returned)
         return out
 
     def short_s(plan: dict) -> float:

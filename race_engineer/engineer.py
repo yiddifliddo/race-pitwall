@@ -17,7 +17,7 @@ from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady
 from .pitcalls import WHEEL_WORDS, next_stop
-from .plans import Assumptions, build_plans, follow_plan, stint_ratio
+from .plans import TYRE_CHANGE_PCT, Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, pit_lane_car
 from .penalties import PenaltyTracker
@@ -262,6 +262,7 @@ class Engineer:
         self._seed_tyres(snap, player)
         self._tyre_names()
         worst = self.tyres.worst()
+        worn = self.tyres.worst(TYRE_CHANGE_PCT)     # the wheel that goes below 45 first (plans.py)
         # A car with virtual energy whose pit menu has no fuel item (Le Mans Ultimate's GT3 and
         # the like): a stop fills the tank to energy target x fuel ratio. Only the game's web API
         # says so (no fuel item, a fuel ratio item); without it the car is planned as before.
@@ -276,6 +277,7 @@ class Engineer:
             yellow=fcy,                          # only the whole field slowed makes a stop cheap, not a local yellow
             tyre_tread=worst[1] if worst else None, tyre_rate=worst[2] if worst else None,
             tyre_threshold=self.tyres.threshold, tyre_sets_left=self.tyres.sets_left,
+            tyre_change_tread=worn[1] if worn else None, tyre_change_rate=worn[2] if worn else None,
             assume=pit["assume"],
             fuel_ratio_lap=self._thirstiest_ratio() if ratio_mode else None,
             fuel_ratio_max=snap.extra.get("fuel_ratio_max") if ratio_mode else None,
