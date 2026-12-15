@@ -22,6 +22,8 @@ CLASSES = {
     "LMP2": (111.0, 3.1, 75.0, None),
     "LMGT3": (121.0, 2.6, 100.0, 6.1),
 }
+TYRE_OPTIMAL_C, TYRE_COLD_C, TYRE_WARM_S = 85.0, 35.0, 45.0
+TYRE_OFFSETS_C = (4.0, 6.0, -1.0, 1.0)       # FL FR RL RR against the optimum, once warm
 GRID = [("Hypercar", 7), ("LMP2", 5), ("LMGT3", 8)]
 NAMES = ["Marchetti", "Lindqvist", "Okafor", "Hartmann", "Devereux", "Nakagawa", "Brandt", "Soler",
          "Whitlock", "Petrov", "Azevedo", "Kowalski", "Fontaine", "Reyes", "Halvorsen", "Mbeki",
@@ -378,6 +380,20 @@ class Simulator:
         return bool(car.is_player and self.team and self.follow_swaps and take and take.get("swap_to"))
 
     # -- stepping ---------------------------------------------------------
+    def _tyre_temps(self, p) -> list[float]:
+        """The player's tyre temperatures: cold on new tyres (and at the start), warming to the
+        optimum (with a little each side: the fronts run hotter) over about a lap, cooling in the pits."""
+        last = getattr(self, "_tt", None)
+        if last is None or sum(p.tread) > self._tt_tread + 20.0:
+            last = self._tt = [TYRE_COLD_C] * 4                # new tyres, or the start
+            self._tt_t = self.t
+        dt = max(0.0, self.t - self._tt_t)
+        self._tt_t, self._tt_tread = self.t, sum(p.tread)
+        k = 1.0 - math.exp(-dt / TYRE_WARM_S)
+        aim = [TYRE_COLD_C + 5.0] * 4 if p.in_pit else [TYRE_OPTIMAL_C + o for o in TYRE_OFFSETS_C]
+        self._tt = [t + (a - t) * k for t, a in zip(last, aim)]
+        return [round(t, 1) for t in self._tt]
+
     def poll(self) -> Snapshot:
         now = time.monotonic()
         self.step((now - self._wall) * self.speed)
@@ -579,7 +595,9 @@ class Simulator:
         flag = "finish" if self.finished else ("yellow" if any(yellow) else "green")
         p = self.player
         extra = {"sector_ends": list(SECTOR_ENDS[:2]), "game": "sim",
-                 "compounds_available": [DRY_COMPOUND, WET_COMPOUND]}
+                 "compounds_available": [DRY_COMPOUND, WET_COMPOUND],
+                 # The player's tyre temperatures (radio.py), as Le Mans Ultimate gives them.
+                 "tyre_temps_c": self._tyre_temps(p), "tyre_optimal_c": [TYRE_OPTIMAL_C] * 4}
         weather = None
         if self._weather is not None:            # the same keys as the Le Mans Ultimate reader gives
             weather = self.weather()

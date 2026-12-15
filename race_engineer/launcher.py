@@ -38,11 +38,23 @@ ENGINES = {"auto": "Piper if installed, else Windows", "piper": "Piper (British 
 DEFAULTS = {
     "source": "auto", "lan": True, "port": 8765,
     "speak": True, "gap_calls": True, "sector_calls": True, "plan_calls": True, "traffic_calls": True,
+    # The radio's calls (radio.py), each with its run.py option (RADIO_OPTIONS).
+    "lap_calls": True, "tyre_calls": True, "temp_calls": True, "out_calls": True, "pace_calls": True,
+    "close_calls": True,
     "claude": True, "web_api": True, "tyre_sets": 4,
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
     "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "",
     "autostart": False,
 }
+# The radio's ticks: settings key, run.py option, what the tick says.
+RADIO_OPTIONS = (
+    ("lap_calls", "--lap-calls", "Over the line: lap time, last-5 average, gaps gained or lost"),
+    ("tyre_calls", "--tyre-calls", "Tyres: cold after a stop, in the window, report every 12 laps"),
+    ("temp_calls", "--temp-calls", "Track temperature up or down more than 5 C, with the air"),
+    ("out_calls", "--out-calls", "A car of your class out of the race"),
+    ("pace_calls", "--pace-calls", "Stint pace to the car ahead, inconsistent sectors"),
+    ("close_calls", "--close-calls", "Quiet while a car is close; clear and overtake calls"),
+)
 CREATE_NO_WINDOW = 0x08000000
 
 
@@ -152,6 +164,7 @@ def arguments(s: dict) -> list[str]:
             "--sector-calls", "on" if s["sector_calls"] else "off",
             "--plan-calls", "on" if s["plan_calls"] else "off",
             "--traffic-calls", "on" if s["traffic_calls"] else "off",
+            *[x for key, opt, _text in RADIO_OPTIONS for x in (opt, "on" if s[key] else "off")],
             "--tyre-sets", str(int(s["tyre_sets"]))]
     if not s["claude"]:
         args.append("--no-claude")
@@ -396,6 +409,11 @@ def main() -> None:
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))
         page_btns.append(b)
+    ef = ttk.LabelFrame(right, text="Engineer calls (spoken when the voice is on)", padding=(10, 6),
+                        style="Head.TLabelframe")
+    ef.pack(fill="x", pady=(0, 8))
+    for i, (key, _opt, text) in enumerate(RADIO_OPTIONS):
+        ttk.Checkbutton(ef, text=text, variable=v[key]).grid(row=i, column=0, sticky="w", pady=1)
     kf = ttk.LabelFrame(right, text="Keys and Stream Deck", padding=(10, 6), style="Head.TLabelframe")
     kf.pack(fill="x", pady=(0, 8))
     ttk.Checkbutton(kf, text="Keys lock a plan while driving (a Stream Deck Hotkey button can send them)",
@@ -403,14 +421,15 @@ def main() -> None:
     ttk.Checkbutton(kf, text="Only while Le Mans Ultimate or iRacing is the window in front",
                     variable=k_game).grid(row=1, column=0, columnspan=4, sticky="w")
     for i, (a, label) in enumerate(keys.ACTIONS.items()):
-        r, c = 2 + i % 5, (i // 5) * 2
+        per = (len(keys.ACTIONS) + 1) // 2                 # two columns
+        r, c = 2 + i % per, (i // per) * 2
         ttk.Label(kf, text=label).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 16, 6), pady=1)
         ttk.Entry(kf, textvariable=k_bind[a], width=14).grid(row=r, column=c + 1, sticky="w", pady=1)
     ttk.Label(kf, text="Write keys like Shift+A, Ctrl+Alt+F5 or NumPad1; leave empty for none. "
-                       "The keys still reach the game.", foreground="#666").grid(row=7, column=0, columnspan=4,
+                       "The keys still reach the game.", foreground="#666").grid(row=8, column=0, columnspan=4,
                                                                                     sticky="w", pady=(4, 0))
     keys_state = ttk.Label(kf, text="")
-    keys_state.grid(row=8, column=0, columnspan=4, sticky="w")
+    keys_state.grid(row=9, column=0, columnspan=4, sticky="w")
     out = tk.Text(right, height=20, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
     out.pack(fill="both", expand=True)
 

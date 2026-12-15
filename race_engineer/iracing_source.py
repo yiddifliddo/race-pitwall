@@ -126,6 +126,28 @@ def black_flag(v, player_id: int) -> dict:
             "penalty_reason": None, "penalty_stop_s": None}
 
 
+def tyre_temps(v) -> list[float] | None:
+    """Each tyre's carcass temperature in C (the mean of LFtempCL, CM, CR...), FL FR RL RR."""
+    out = []
+    for w in WHEELS:
+        pts = [v.get(f"{w}tempC{s}") for s in "LMR"]
+        pts = [float(x) for x in pts if isinstance(x, (int, float)) and math.isfinite(x)]
+        if not pts:
+            return None
+        out.append(round(sum(pts) / len(pts), 1))
+    return out if any(x > 0 for x in out) else None
+
+
+def out_reasons(session: dict) -> dict[int, str]:
+    """Cars out of the race (the session's ResultsPositions: ReasonOutId not 0), car index -> reason."""
+    out = {}
+    for r in _list(session.get("ResultsPositions")):
+        if isinstance(r, dict) and _int(r.get("ReasonOutId"), 0) not in (0, None):
+            reason = str(r.get("ReasonOutStr") or "").strip()
+            out[_int(r.get("CarIdx"), -1)] = reason if reason and reason.lower() != "running" else "dnf"
+    return out
+
+
 def class_speeds(drivers: list[dict]) -> dict:
     """{"class_rel_speed": {class: CarClassRelSpeed}, "class_est_lap_s": {class: CarClassEstLapTime}}."""
     rel, est = {}, {}
@@ -892,6 +914,7 @@ class IracingSource:
         session_num = _int(v.get("SessionNum"), 0)
         session = next((s for s in _list(_dict(info.get("SessionInfo")).get("Sessions"))
                         if isinstance(s, dict) and _int(s.get("SessionNum")) == session_num), {})
+        outs = out_reasons(session)
         key = (_int(weekend.get("SessionID"), 0), _int(weekend.get("SubSessionID"), 0), session_num,
                _int(v.get("SessionUniqueID"), 0), track, str(me.get("CarPath") or me.get("CarID") or ""),
                player_id)
@@ -997,7 +1020,7 @@ class IracingSource:
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
                 last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start,
-                compound=compound, compound_from=compound_from))
+                compound=compound, compound_from=compound_from, out=outs.get(idx)))
 
         player = self._cars[player_id]
         self._map(v, player, mine[3])
@@ -1046,6 +1069,9 @@ class IracingSource:
                    # A penalty to serve: the black flag in the player's CarIdxSessionFlags (the
                    # telemetry does not say drive-through or stop-and-go). None when it is not published.
                    **black_flag(v, player_id),
+                   # Tyre temperatures (radio.py), FL FR RL RR in C: the carcass (LFtempCL/CM/CR), the
+                   # only tyre temperature iRacing gives on track. NOT YET SEEN LIVE.
+                   "tyre_temps_c": tyre_temps(v), "tyre_carcass_c": None, "tyre_optimal_c": None,
                    # For the traffic calls (traffic.py): the blue flag, and each class's speed as
                    # iRacing gives it (CarClassRelSpeed, CarClassEstLapTime), by the class names used here.
                    "blue_flag": bool(flags & FLAG_BLUE), **class_speeds(drivers),
@@ -1334,6 +1360,8 @@ USED_VARS = REQUIRED_VARS + (
 # The weather and every car's tyre compound: each optional, listed on a line of their own.
 WEATHER_VARS = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", "TrackTempCrew", "TrackTemp",
                 "AirTemp", "WindVel", "CarIdxTireCompound", "PitSvTireCompound", "PitSvFlags")
+# The tyre temperatures (radio.py): optional too, with a line of their own.
+TYRE_TEMP_VARS = tuple(f"{w}tempC{s}" for w in WHEELS for s in "LMR")
 
 
 def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
@@ -1362,6 +1390,7 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
             print(f"  used and missing: {[n for n in USED_VARS if not v.has(n)]}")
             print(f"  Lat/Lon live: {v.has('Lat') and v.has('Lon')}")
             print(f"  weather and compound vars missing: {[n for n in WEATHER_VARS if not v.has(n)]}")
+            print(f"  tyre temperature vars missing: {[n for n in TYRE_TEMP_VARS if not v.has(n)]}")
         weekend = _dict(info.get("WeekendInfo"))
         me = next(c for c in snap.cars if c.id == snap.player_id)
         classes = sorted({str(d.get("CarClassShortName") or "") + "|" + str(d.get("CarClassID") or "")

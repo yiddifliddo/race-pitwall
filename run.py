@@ -120,6 +120,16 @@ def main() -> None:
     ap.add_argument("--traffic-calls", choices=["on", "off"], default=None,
                     help="with the voice on, say a faster class closing from behind (5, 3 and 1 seconds) and a "
                          "blue flag (default: as last switched on the main page, else on)")
+    for opt, what in (("--lap-calls", "over the line, the lap time, the average of the last five laps and the gaps "
+                                      "ahead and behind with what was gained or lost (it carries the gap call)"),
+                      ("--tyre-calls", "cold tyres after a stop, when they reach the window, and a tyre report "
+                                       "every 12 laps"),
+                      ("--temp-calls", "the track temperature up or down more than 5 C, with the air"),
+                      ("--out-calls", "a car of your class out of the race"),
+                      ("--pace-calls", "every 5 laps of a stint, the pace to the car ahead and inconsistent sectors"),
+                      ("--close-calls", "hold the information calls while a car is close; 'Clear.' after a pass, "
+                                        "and 'Nice move, that's P5.' after an overtake")):
+        ap.add_argument(opt, choices=["on", "off"], default="on", help=f"with the voice on, {what} (default: on)")
     ap.add_argument("--keys", choices=["on", "off"], default=None,
                     help="keys that lock a plan while driving, Shift+A, Shift+B and Shift+C unless changed in the "
                          "start window (settings.json); a Stream Deck's Hotkey buttons can send them. They only "
@@ -191,7 +201,9 @@ def main() -> None:
               use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules,
               gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on",
               key_settings=key_choice(args), plan_calls=args.plan_calls == "on",
-              traffic_calls=traffic_choice(args), **voice_choice(args, ap))
+              traffic_calls=traffic_choice(args),
+              radio_calls={k: getattr(args, f"{k}_calls") == "on" for k in ("lap", "tyre", "temp", "out", "pace", "close")},
+              **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 
 

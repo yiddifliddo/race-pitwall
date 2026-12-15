@@ -1720,6 +1720,8 @@ class Engineer:
         # it was driven on, so later sessions can be matched by conditions (history.py).
         entry.update(self.weather.lap_conditions())
         entry.update(self.penalties.lap_fields())
+        # The tyre temperatures as the lap ended (FL FR RL RR, C), where the game gives them (radio.py).
+        entry["tyre_temps_c"] = snap.extra.get("tyre_temps_c")
         stops = self.pitstops.take_for_log()
         if stops:
             entry["stops"] = stops

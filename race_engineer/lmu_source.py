@@ -247,6 +247,29 @@ class _Layout(Structure):                    # SharedMemoryLayout / SharedMemory
                 ("telemetry", _TelemetryData)]
 
 
+def _celsius(k: float) -> float | None:
+    """A temperature the game gives in kelvin, in C (None when it is not a sensible tyre temperature)."""
+    if not math.isfinite(k):
+        return None
+    c = k - 273.15 if k > 150.0 else k          # guarded in case a build sends C
+    return round(c, 1) if -30.0 < c < 250.0 else None
+
+
+def tyre_temps(wheels) -> dict:
+    """{"tyre_temps_c", "tyre_carcass_c", "tyre_optimal_c"}: lists FL FR RL RR, or None when not given."""
+    surface, carcass, optimal = [], [], []
+    for w in wheels:
+        pts = [_celsius(x) for x in w.mTemperature]
+        pts = [x for x in pts if x is not None]
+        surface.append(round(sum(pts) / len(pts), 1) if pts else None)
+        carcass.append(_celsius(w.mTireCarcassTemperature))
+        opt = _celsius(float(w.mOptimalTemp))
+        optimal.append(opt if opt is not None and 30.0 <= opt <= 160.0 else None)
+    keep = lambda xs: xs if all(x is not None for x in xs) and any(x > 0 for x in xs) else None  # noqa: E731
+    return {"tyre_temps_c": keep(surface), "tyre_carcass_c": keep(carcass),
+            "tyre_optimal_c": optimal if all(x is not None for x in optimal) else None}
+
+
 _PENALTY_TAG = re.compile(r"<Penalty\b([^>]*)>")
 _ATTR = re.compile(r'(\w+)="([^"]*)"')
 PENALTY_KINDS = {"drive thru": "drive-through", "drive through": "drive-through", "stop/go": "stop-go",
@@ -973,6 +996,7 @@ class LmuSource:
                 id=v.mID, number=car_number(_text(v.mVehicleName), numbers.get(v.mID) or v.mID),
                 driver=_text(v.mDriverName),
                 cls=cls, place=v.mPlace, laps=laps, lap_frac=frac, x=x, y=y, speed_kph=speed,
+                out={2: "dnf", 3: "dq"}.get(int(v.mFinishStatus)),
                 in_pit=in_pit, last_lap_s=last, best_lap_s=_positive(v.mBestLapTime),
                 last_sectors=sectors, cur_sectors=cur, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start,
                 # The car's compound from its telemetry slot, when the game fills it (None: inferred).
@@ -1046,6 +1070,8 @@ class LmuSource:
                    # repair at the stop). NOT YET SEEN LIVE.
                    "blue_flag": me.mFlag == 6, "class_est_lap_s": class_est,
                    "impact_s": tele.get("impact_s"), "impact_force": tele.get("impact_force"),
+                   "tyre_temps_c": tele.get("tyre_temps_c"), "tyre_carcass_c": tele.get("tyre_carcass_c"),
+                   "tyre_optimal_c": tele.get("tyre_optimal_c"),
                    "damage": tele.get("damage"),
                    "penalty_stop_s": pen_stop,
                    # For the race-length forecast: a lap limit if the race has one, the clock on
@@ -1095,7 +1121,10 @@ class LmuSource:
                 # The last contact (session time and how hard) and the body damage, for the pit-stop log.
                 "impact_s": float(t.mLastImpactET) if math.isfinite(t.mLastImpactET) and t.mLastImpactET > 0 else None,
                 "impact_force": float(t.mLastImpactMagnitude) if math.isfinite(t.mLastImpactMagnitude) else None,
-                "damage": sum(int(d) for d in t.mDentSeverity)}
+                "damage": sum(int(d) for d in t.mDentSeverity),
+                # Tyre temperatures (radio.py), FL FR RL RR in C: the surface (the mean of its three
+                # points), the carcass, and the game's optimal temperature for the tyre. NOT YET SEEN LIVE.
+                **tyre_temps(t.mWheel)}
         if self._telemetry is None:
             raise SourceNotReady("Session found. Waiting for telemetry from your car: "
                                  "it starts when you are in the car.")

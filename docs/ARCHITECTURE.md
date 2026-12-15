@@ -665,6 +665,41 @@ traffic level (voice.py: between urgent and info), each with a stale limit and a
 tag so a newer step replaces a waiting one. `phrases()` lets Piper make the
 calls beforehand (`Speaker.precache`).
 
+### radio.py
+
+`Radio.update(snap, state, lap_log)` runs every update before the pit calls
+(`note_laps(snap)` first, which keeps every car's recent clean laps and sectors
+from their `last_lap_s` and `last_sectors`). It gives `state["radio"]` and its
+calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
+
+- Close quarters first: the road gap to each car near the player, in metres from
+  the lap fractions and the track length. A car within `CLOSE_S` (0.6 s at the
+  player's speed) makes the radio busy, and 2 s after; while busy the radio's
+  information calls are held (`_held`, each with how long it may wait) and
+  `PitCalls` skips its information keys (`state["radio"]["busy"]`). A car that
+  was alongside (under 10 m) and has moved to the other side and beyond 16 m is
+  a pass: "Clear." (traffic level), not for the player's own pass of a slower
+  class. A car of the class followed within 1.5 s for 15 s and then passed opens
+  an overtake: when the place improves within 5 s, "Clear. Nice move, that's P5."
+- Tyres: the game's tyre temperatures (`extra["tyre_temps_c"]`: LMU the mean of
+  `mTemperature`, the surface; iRacing the carcass `LFtempCL/CM/CR`...; the
+  simulator's warm-up) against a window (`mOptimalTemp` plus or minus 12 C, else
+  by the kind of tyre). Cold out of the pits, then "in the window"; a report
+  every 12 laps and on the `tyres` key (`report()`).
+- Temperatures: the track and air when first seen and when last said; the track
+  moving more than 5 C is said. The `temps` key reports them against the start.
+- Retirements, in a race: `CarSnap.out` (LMU `mFinishStatus` 2 or 3, iRacing
+  `ResultsPositions` `ReasonOutId`), or a car missing 15 s after the first
+  minute. Own class said, others listed.
+- Over the line (each new lap log entry): the lap call (with the lap against the
+  one before and "best lap" from the clean laps before it), the 12-lap tyre report
+  and every 5 laps of a stint the pace call (`pace_words`: medians over up to 6
+  clean laps, mine against the class car ahead's, and the sector whose spread is
+  over 0.2 s and 0.8%).
+
+`App` passes `radio_calls` (`--lap-calls`... `--close-calls`); with the lap call
+on, `PitCalls` gets `gap_calls=False`, as the lap call carries the gaps.
+
 ### pitlog.py
 
 `PitStopTracker` runs from pit lane entry to exit: the time in the lane and

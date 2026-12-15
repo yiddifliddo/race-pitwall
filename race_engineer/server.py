@@ -17,6 +17,7 @@ from . import history, keys, netinfo, voice
 from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import PitCalls
+from .radio import Radio
 from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
 from .team import Rules
@@ -40,6 +41,9 @@ def is_loopback(address) -> bool:
     return ip.is_loopback
 
 
+RADIO_CALLS = ("lap", "tyre", "temp", "out", "pace", "close")
+
+
 def allowed_origins(port: int) -> set[str]:
     return {f"http://localhost:{port}", f"http://127.0.0.1:{port}", f"http://[::1]:{port}"}
 
@@ -54,7 +58,8 @@ class App:
                  voice_speaker: str = voice.DEFAULT_SPEAKER, voice_speed: float = voice.DEFAULT_SPEED,
                  piper_command: list[str] | None = None, piper_reason: str = "",
                  settings_path: Path | None = None, strategist: Strategist | None = None,
-                 key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True):
+                 key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True,
+                 radio_calls: dict | None = None):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -67,6 +72,9 @@ class App:
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
         self.traffic_calls = traffic_calls       # faster cars behind and blue flags (traffic.py, --traffic-calls)
+        # The radio's calls (radio.py): {"lap", "tyre", "temp", "out", "pace", "close"} on or off (all on
+        # when not given). The lap call carries the gaps, so with it on PitCalls makes no gap call of its own.
+        self.radio_calls = {k: True for k in RADIO_CALLS} | dict(radio_calls or {})
         self.make_source = make_source
         self.log_dir = log_dir
         self.tyre_sets = tyre_sets
@@ -104,7 +112,10 @@ class App:
         """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed."""
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team)
-        self.calls = PitCalls(gap_calls=self.gap_calls, sector_calls=self.sector_calls,
+        r = self.radio_calls
+        self.radio = Radio(lap_calls=r["lap"], gap_calls=self.gap_calls, tyre_calls=r["tyre"], temp_calls=r["temp"],
+                           out_calls=r["out"], pace_calls=r["pace"], close_calls=r["close"])
+        self.calls = PitCalls(gap_calls=self.gap_calls and not r["lap"], sector_calls=self.sector_calls,
                               plan_calls=self.plan_calls, choose_keys=self.choose_keys())
         self.traffic = Traffic(calls_on=self.traffic_calls)
         self.speaker.last = None                 # "Last call:" was the last session's; voice on/off stays
@@ -144,8 +155,15 @@ class App:
                     self.source.advise(state.get("next_stop"), crossover=state.get("crossover"))
                 state["session"]["track_rev"] = self._track_rev
                 state["server_time"] = time.time()
+                # The radio first: it says whether a car is close (state["radio"]["busy"]), and while one
+                # is, the info calls wait (the radio's and the pit calls' own).
+                self.radio.note_laps(snap)
+                state["radio"] = self.radio.update(snap, state, self.engineer.lap_log)
                 for words in self.calls.update(state):
                     self.speaker.say(words, urgent=getattr(words, "urgent", True))
+                for words in self.radio.calls:
+                    self.speaker.say(words, urgent=False, priority=words.priority, stale_s=words.stale_s,
+                                     tag=words.tag)
                 # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
                 state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
                 for words in self.traffic.calls:
@@ -237,6 +255,10 @@ class App:
                     words = words.replace("Plans ready. ", f"Plan {pid} is locked. " if pid else "A plan is locked. ", 1)
             self.speaker.say(words, urgent=True)
             return bool(plans), words
+        if action in ("tyres", "temps"):         # the tyre report, the track and air temperatures (radio.py)
+            words = self.radio.report(action) if not self.waiting else "No data yet."
+            self.speaker.say(words, urgent=True)
+            return not self.waiting, words
         if action == "unlock":
             locked = eng._locked is not None
             eng.select_plan(None)

@@ -390,7 +390,9 @@ class SessionChangeTests(unittest.TestCase):
             def track_outline(self):
                 return sim.track_outline()
 
-        app = App(Source, log_dir=None, use_claude=False, hz=1000.0)
+        # The radio's calls off: its "Tyres are cold." on the new session's first update would be the last call.
+        app = App(Source, log_dir=None, use_claude=False, hz=1000.0,
+                  radio_calls={k: False for k in ("lap", "tyre", "temp", "out", "pace", "close")})
         app.speaker = QuietSpeaker(on=True)
         with self.assertRaises(_EndLoop):
             app.run_forever()

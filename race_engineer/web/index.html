@@ -171,6 +171,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
       <div class="wheels" id="wheels"></div>
       <div class="small" id="t-line1"></div>
       <div class="small" id="t-line2"></div>
+      <div class="small" id="t-temps"></div>
     </section>
     <section class="panel fit" id="weather-panel" style="flex:none;display:none">
       <h2>Weather <span class="chip" id="w-chip">–</span><span class="small" id="w-src"></span></h2>
@@ -236,6 +237,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
     <section class="panel grow" id="timing-panel" style="overflow:hidden">
       <h2>Timing <span class="small"><span class="best">purple</span> class best sector · <span class="pb">green</span> personal best</span></h2>
       <div class="small" id="rivals" style="margin-bottom:4px"></div>
+      <div class="small" id="radio-line" style="margin-bottom:4px"></div>
       <table><thead><tr><th>P</th><th class="l">Class</th><th>#</th><th class="l">Driver</th><th>Gap</th><th>Last lap</th><th>S1</th><th>S2</th><th>S3</th><th>Pit</th><th title="Tyres: S slicks, I intermediates, W wets; grey italics = worked out, not reported">Tyre</th></tr></thead>
       <tbody id="timing"></tbody></table>
     </section>
@@ -437,6 +439,12 @@ function drawTyres(s) {
     : (t.failed || []).length ? `${t.failed.join(' and ')} ${t.failed.length === 1 ? 'has' : 'have'} no tread left: punctured or destroyed. Pit for tyres.`
     : t.laps_left == null ? `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
     : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% limit in ${num(t.laps_left, 0)} laps`;
+  // Tyre temperatures against the window (radio.py), and the track and air.
+  const rt = (s.radio || {}).tyres, tp = (s.radio || {}).temps, ST = { cold: ' cold', hot: ' hot', ok: '' };
+  $('t-temps').textContent = [rt ? 'Temps ' + t.wheels.map((w, i) => w + ' ' + num(rt.temps_c[i], 0) + '°' + ST[rt.states[i]]).join(' · ') +
+      ` (window ${num(rt.window_c[0][0], 0)}–${num(rt.window_c[0][1], 0)}°C${rt.optimal_from === 'game' ? ', from the game' : ''})` : '',
+    tp ? `Track ${num(tp.track_c, 0)}°C (start ${num(tp.track_start_c, 0)})` + (tp.air_c != null ? ` · air ${num(tp.air_c, 0)}°C (start ${num(tp.air_start_c, 0)})` : '') : '']
+    .filter(Boolean).join(' · ');
   $('t-line2').textContent = t.new_tyres_left != null
     ? `New tyres left: ${t.new_tyres_left} (${plural(t.sets_left, 'full set')}) · from the game`
     : t.sets_left == null ? `Sets used: ${t.sets_used}` : `Sets left: ${t.sets_left} of ${t.allocation}`;
@@ -665,7 +673,17 @@ $('plans').addEventListener('click', ev => {
 $('g-unlock').addEventListener('click', () => selectPlan(null));
 $('g-switch').addEventListener('click', () => { if (altId) selectPlan(altId); });
 
+function drawRadio(s) {
+  // The radio (radio.py): the last lap call, the stint pace, cars out, and a car close (calls held).
+  const r = s.radio || {}, bits = [];
+  if (r.busy) bits.push('Car close: calls held' + (r.held ? ` (${r.held} waiting)` : ''));
+  if (r.last_lap && r.last_lap.words) bits.push(r.last_lap.words);
+  if (r.pace && r.pace.words) bits.push(r.pace.words);
+  if ((r.out || []).length) bits.push('Out: ' + r.out.map(o => `#${o.number} ${o.cls}`).join(', '));
+  $('radio-line').textContent = bits.join(' · ');
+}
 function drawTiming(s) {
+  drawRadio(s);
   // Who is ahead and behind is sent afresh every update. The closing rate is only sent once the
   // same car has been there for two crossings of the line, so it never belongs to an earlier car.
   const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : num(r[k].gap_s) + ' s'}` +

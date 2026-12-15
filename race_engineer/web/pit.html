@@ -309,6 +309,11 @@ function gauge(id, value, unit, sub, level) {
   v.replaceChildren(document.createTextNode(value), el('small', '', unit));
   $(id + '-s').textContent = sub;
 }
+// Cold or hot tyres (radio.py): 'COLD · ' at the front of the tyre gauge's line while any tyre is.
+function coldText(s) {
+  const st = ((s.radio || {}).tyres || {}).states || [];
+  return st.includes('cold') ? 'COLD TYRES · ' : st.includes('hot') ? 'HOT TYRES · ' : '';
+}
 const level = laps => laps == null ? '' : laps < 2 ? 'crit' : laps < 4 ? 'warn' : 'good';
 
 function drawGauges(s) {
@@ -326,7 +331,7 @@ function drawGauges(s) {
     return gauge('g-tyres', num(worst, 0), '% worst', failedText(t.failed) + ': pit now', 'crit');
   const sets = t.new_tyres_left != null ? plural(t.new_tyres_left, 'new tyre') + ' left'
     : t.sets_left != null ? plural(t.sets_left, 'set') + ' left' : '';
-  gauge('g-tyres', num(worst, 0), '% worst', (t.laps_left == null ? 'wear rate: measuring'
+  gauge('g-tyres', num(worst, 0), '% worst', coldText(s) + (t.laps_left == null ? 'wear rate: measuring'
     : (WHEEL[t.worst_wheel] || t.worst_wheel) + ' at the limit in ' + num(t.laps_left, 0) + ' laps') + (sets ? ' · ' + sets : ''),
     t.laps_left == null ? '' : level(t.laps_left));
 }

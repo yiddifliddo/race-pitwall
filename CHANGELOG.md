@@ -10,6 +10,40 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **The engineer's radio** (spoken with the voice on; each part has a tick in
+  the start window and a `--…-calls on/off` option):
+  - Over the line, every lap: "Lap 1:49.3, 4 tenths quicker. Last five average
+    1:49.8. Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost
+    2 tenths." Your lap against the one before ("2 tenths slower", "the same")
+    and "best lap" when it is your best this session. It
+    takes the place of the gap call, with the same words and rules for the gaps;
+    with it off, the gap call comes back on its own. Lap times are said "one
+    forty-nine point three".
+  - Tyres: "Tyres are cold. Rear left 38 degrees. Take care." leaving the pits on
+    cold tyres, then "Tyres are in the window.", and every 12 laps a report of
+    each corner's tread and temperature, hot or cold ones named. The window is
+    the game's optimal temperature for the tyre (Le Mans Ultimate) plus or minus
+    12 C, else a usual window for slicks, inters or wets. Shown on the main page
+    and as COLD TYRES on the pit screen's tyre gauge.
+  - Track temperature: "Track temperature down 6 degrees, now 24. Air 18, down
+    3." when the track moves more than 5 C.
+  - Retirements: "Car #7 is out, from P3 in class." for a car of your class in a
+    race (the game says so, or the car has left); other classes are listed on
+    the main page.
+  - Stint pace, every 5 laps of a stint: how far the car ahead in your class is
+    quicker over the stint and in which sector, and a sector that is
+    inconsistent ("Sector 2 is inconsistent, 6 tenths between laps. Best 31.2,
+    average 31.6.").
+  - Quiet when close: while a car is within about 0.6 s on the road the
+    information calls (the radio's, the sectors, the weather, the plans) wait
+    until it is clear; pit and traffic calls still go. "Clear." after a pass with
+    a car of your class or a faster car getting by, and "Clear. Nice move,
+    that's P5." after passing a car of your class you had been following for the
+    place.
+  - Keys: "Tyre report" and "Track and air temperatures" can be set in the start
+    window for a Stream Deck button, and are `tyres` and `temps` in `POST
+    /api/key`.
+
 - **Keys to lock a plan while driving**: Shift+A, Shift+B and Shift+C lock Plan
   A, B or C, and the voice answers ("Plan B locked. Box lap 32."). A Stream
   Deck's Hotkey button can send them. The keys are watched, not taken (they still

@@ -441,7 +441,10 @@ class EngineerTests(unittest.TestCase):
 
         app = App(Source, log_dir=None, use_claude=False, gap_calls=False, sector_calls=False)
         self.assertEqual((app.calls.gap_calls, app.calls.sector_calls), (False, False))
+        # With the radio's lap call on (the default) the gaps are said in it, not in a gap call of the pit calls.
         app = App(Source, log_dir=None, use_claude=False)
+        self.assertEqual((app.calls.gap_calls, app.calls.sector_calls, app.radio.gap_calls), (False, True, True))
+        app = App(Source, log_dir=None, use_claude=False, radio_calls={"lap": False})
         self.assertEqual((app.calls.gap_calls, app.calls.sector_calls), (True, True))
 
     def test_rivals_say_how_many_laps_apart(self):

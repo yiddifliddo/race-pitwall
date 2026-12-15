@@ -471,6 +471,8 @@ class PitCalls:
             info = key[0] in self.INFO
             if info and waiting:
                 continue                     # a pit call is settling: it goes first
+            if info and (state.get("radio") or {}).get("busy"):
+                continue                     # a car is close: the driver is busy (radio.py); said when clear
             if key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s:
                 self._said.add(key)
                 if key in together:          # said as one call: the other is not said again

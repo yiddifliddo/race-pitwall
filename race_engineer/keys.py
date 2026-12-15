@@ -22,6 +22,7 @@ ACTIONS = {
     "plan_a": "Plan A", "plan_b": "Plan B", "plan_c": "Plan C",
     "undercut": "Undercut", "cover": "Cover", "unlock": "Unlock the plan",
     "plans": "Read the plans out", "repeat": "Say the last call again", "voice": "Voice on or off",
+    "tyres": "Tyre report", "temps": "Track and air temperatures",
 }
 PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover": "D"}
 DEFAULT_BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}

@@ -43,6 +43,9 @@ class CarSnap:
     # Where `compound` came from: "game", or "mapped" (iRacing: a car of another model, its compound
     # index read through the player's own car's tyre list, which may not match).
     compound_from: str | None = None
+    # Out of the race: "dnf", "dq" or the game's reason (iRacing's ReasonOutStr, e.g. "Disconnected");
+    # None while running (or not known).
+    out: str | None = None
 
 
 @dataclass

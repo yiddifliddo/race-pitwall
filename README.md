@@ -96,14 +96,21 @@ and troubleshooting, in plain words. This README is the project overview.
   them. The keys are watched, not taken: they still reach the game, and they only
   count while Le Mans Ultimate or iRacing is the window in front, so typing in
   another program changes nothing. Keys can also be set for the undercut, the
-  cover, unlock, reading the plans out, repeating the last call, and voice on or
-  off (the start window, or `settings.json`). In a race the voice reads the plans
+  cover, unlock, reading the plans out, repeating the last call, voice on or
+  off, the tyre report and the temperatures (the start window, or `settings.json`). In a race the voice reads the plans
   out 20 laps before the earliest stop, and again 10 laps before it while none
   is locked ("Plans ready. Plan A, run long: 2 stops, box lap 13. ... Plan A
   recommended. Which plan? Shift A, B or C."), before each stop; when they are
   ready later than that, once. `--plan-calls off` stops it, `--keys off` the keys.
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
   seconds ("Hypercar, 3 seconds."), and the blue flag, shown on the pit screen too.
+- **The engineer's radio:** over the line, the lap time and what you gained or
+  lost on your lap before (and "best lap"), the last five laps' average and the gaps ahead and behind with what you gained or lost; cold tyres
+  after a stop, "in the window", and a tyre report every 12 laps (or on a key);
+  the track temperature moving more than 5 C, with the air; a car of your class
+  out of the race; every 5 laps of a stint, the pace to the car ahead and an
+  inconsistent sector. While a car is close it keeps quiet, then says "Clear.",
+  or "Clear. Nice move, that's P5." after an overtake.
 - **Pit-stop log:** every stop timed (in the pit lane, stood still, against the
   plan), with what went in, contact in the pit lane, repairs, and why a slow stop
   was slow. Old races are read back too.
@@ -145,7 +152,7 @@ As of 13 December 2026 (version 0.5.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 902 automated tests pass (14 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 926 automated tests pass (15 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |

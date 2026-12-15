@@ -104,7 +104,19 @@ def spoken(text: str) -> str:
         "Energy to 85 percent." / "85%" -> "Energy to eighty-five percent."
         "#93" / "car #93"               -> "car ninety-three"
         "Gap behind 8.0 seconds."       -> "Gap behind eight seconds."
+        "Lap 1:49.3." / "1:05.2"        -> "Lap one forty-nine point three." / "one oh five point two"
+        "2:00.4"                        -> "two oh oh point four"
     Only for saying: the screens and the API keep the text as it was."""
+    # A lap time, minutes:seconds: "1:49.3" is said "one forty-nine point three", "1:05.2" "one oh five...".
+    # "2:00.4" "two oh oh point four". Not a clock time with seconds ("1:59:53"): that is left as it is.
+    def _lap(m):
+        tens, units, frac = m.group(2), m.group(3), m.group(4) or ""
+        if tens == "0" and units == "0":
+            return f"{m.group(1)} oh oh" + (f" point {frac[1:]}" if frac else "")
+        if tens == "0":
+            return f"{m.group(1)} oh {units}{frac}"
+        return f"{m.group(1)} {tens}{units}{frac}"
+    text = re.sub(r"(?<![:\d])(\d+):(\d)(\d)(\.\d+)?(?![:\d])", _lap, text)
     text = re.sub(r"(?i)\b(car)\s*#\s*(?=\d)", r"\1 ", text)                   # "car #93": "car" once
     text = re.sub(r"#\s*(?=\d)", "car ", text)
     text = re.sub(r"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])", " ", text)      # P14 -> P 14

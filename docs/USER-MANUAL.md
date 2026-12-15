@@ -162,6 +162,9 @@ A window opens with all the settings in plain words:
 - **Voice:** speak the calls or not, the gap calls, the best-sector calls, which
   voice, the speaker and the speed. These are the same choices as the main
   page's Voice panel, and the two always agree.
+- **Engineer calls:** a tick for each part of the engineer's radio (see [The
+  engineer's radio](#the-engineers-radio)): over the line, tyres, track
+  temperature, cars out, stint pace, and quiet while a car is close.
 - **Race:** tyre sets, and for team races the drivers, the longest stint, the
   least each must drive and how to share the driving.
 - **Demo race:** its speed, length and weather.
@@ -687,7 +690,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
 | "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit (not when this lap's stop takes new tyres, nor when the race ends first). Once a set. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
-| "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Races only, a few seconds after you cross the line, from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
+| "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line, from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as soon as the sector is done: sectors 1 and 2 during the lap, sector 3 at the line. Once for each new best. |
 | "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
 | "Rain stopping." | The rain has stayed off for 45 seconds. Once each time. |
@@ -726,6 +729,9 @@ Rules:
   held each one before it calls it). A weather change while you are in the pits
   is said once you are out.
 - The gap call must be due within 12 seconds of the line, or that lap has none.
+- **Quiet when close.** While a car is within about 0.6 seconds of you on the
+  road, the gap, sector, weather and plans calls wait, and are said once it is
+  clear (or dropped if too old). Pit calls and traffic calls are not held.
 - A new best sector is said at once (no 2.5 second wait), but not if it is
   more than 10 seconds old by the time it could be said.
 - The sector times are said to a hundredth. A best that would sound the same as
@@ -777,21 +783,60 @@ is catching you from behind:
 - Switch them with the tick on the main page's Voice panel, the start window's
   "Faster cars behind" tick, or `--traffic-calls on/off`. The choice is kept.
 
+### The engineer's radio
+
+With the voice on, the engineer also talks to you about the lap, the tyres, the
+track and the cars around you:
+
+| Call | When |
+|---|---|
+| "Lap 1:49.3, 4 tenths quicker. Last five average 1:49.8. Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | Each time you cross the line (said "Lap one forty-nine point three"). Against your lap before: "4 tenths quicker", "2 tenths slower" or "the same" (both laps clean); "best lap" first when it beats every clean lap before it this session ("Lap 1:48.9, best lap, 4 tenths quicker."). The average of your last five clean laps ("Last three average" from three laps). In a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. Not on the lap before a stop, at "Box this lap", "Box now" or a failed tyre, nor at the end of a lap through the pits. |
+| "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre is below its window. The coldest tyre is named. Said ahead of the other information calls. |
+| "Tyres are in the window." | All four have reached their window, after "Tyres are cold". |
+| "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the window." | Every 12 laps, and on the **Tyre report** key. A tyre out of its window is named instead: "Front right hot, 104." |
+| "Track temperature down 6 degrees, now 24. Air 18, down 3." | The track has warmed or cooled by more than 5 degrees since it was last said (or the session began). |
+| "Car #7 is out, from P3 in class." ("Car #7 disqualified.") | Races only: a car of your class has retired (the game says so, or it has left the session). Cars of other classes are listed on the main page, not said, and so are cars already out when the app starts. |
+| "Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2, 3 tenths." | Races only, every 5 laps of a stint, from 4 clean laps: the car one place ahead in your class over the same laps. "You are 3 tenths a lap quicker than car #7 ahead this stint." when you are quicker. Only a difference of 2 tenths or more. |
+| "Sector 2 is inconsistent, 6 tenths between laps. Best 31.2, average 31.6." | With the pace call: the sector whose times spread the most over your last 6 clean laps, when the spread is worth saying. That is the sector to work on. |
+| "Clear." | A car you were alongside is now clear: after a pass with a car of your class, either way, or a faster class getting by. Not when you pass a slower class (a Hypercar in the GT3s would hear it all the time). |
+| "Clear. Nice move, that's P5." | You followed a car of your class (within 1.5 seconds) for a while and passed it, and the place is yours. Your class place in a race with more than one class ("P5 in class"). Lapping a car is only "Clear.". |
+| "Track 24 degrees. Air 18. Since the start: track down 6, air unchanged." | On the **Track and air temperatures** key. |
+
+- **Quiet when close.** While a car is within about 0.6 seconds of you on the
+  road, ahead or behind, these calls (and the gap, sector, weather and plans
+  calls) wait, so you can drive. They are said once it is clear, or dropped if
+  they would be too old. Pit calls, traffic calls, "Tyres are cold" and "Clear."
+  are not held.
+- **The tyre window** is the game's best temperature for the tyre (Le Mans
+  Ultimate gives it) plus or minus 12 degrees. Without it: 75 to 100 for
+  slicks, 50 to 80 for inters, 40 to 70 for wets. Le Mans Ultimate gives the
+  surface temperature, iRacing the carcass (iRacing has no surface reading).
+- Nothing is said in the pit lane (except the cold tyres, at its exit), under a
+  full-course yellow, or after the finish.
+- The main page shows each tyre's temperature (cold or hot), the track and air
+  against the start, the last lap call, the stint pace, the cars out, and "Car
+  close: calls held" while it is waiting. The pit screen adds **COLD TYRES** (or
+  **HOT TYRES**) to the tyre gauge.
+- Switch each part with its tick in the start window's **Engineer calls** box,
+  or `--lap-calls`, `--tyre-calls`, `--temp-calls`, `--out-calls`,
+  `--pace-calls` and `--close-calls` `on` or `off`. All are on by default. With
+  `--lap-calls off` the gap call comes back on its own.
+
 ### An example stop
 
 Plan A locked, a stop at the end of lap 13, in a race with three classes:
 
 | Where you are | What you hear |
 |---|---|
-| Start of lap 10 | "Box in 3 laps." then "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." |
-| Start of lap 11 | "Gap ahead 2.1 seconds." (the car behind is within 1 second, so only the car ahead) |
+| Start of lap 10 | "Box in 3 laps." then "Lap 1:49.3, 2 tenths quicker. Last five average 1:49.8. Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, no change." |
+| Start of lap 11 | "Lap 1:49.5, 2 tenths slower. Last five average 1:49.7. Gap ahead 2.1 seconds, gained 3 tenths." (the car behind is within 1 second, so only the car ahead) |
 | Lap 11, at the end of sector 2 | "Fastest sector 2, 34.66." (if it beats your best sector 2 so far) |
-| Start of lap 12 | "Box next lap." (no gaps on this lap) |
-| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." (no gaps) |
+| Start of lap 12 | "Box next lap." (no lap call on this lap) |
+| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." (no lap call) |
 | Three-quarters round lap 13 | "Box, box. Box this lap." |
 | In the pits | Nothing |
-| The out-lap (lap 14) | No gaps. The countdown starts again for the next stop. |
-| Start of lap 15 | The gaps again, if more than 1 second. |
+| The out-lap (lap 14) | "Tyres are cold. Front left 52 degrees. Take care." as you leave, then "Tyres are in the window." No lap call at the line. The countdown starts again for the next stop. |
+| Start of lap 15 | The lap call again. |
 
 A Le Mans Ultimate GT3 with its fuel ratio set too low would also hear "Fuel
 ratio too low. Set 0.95." from lap 10, and on lap 13 "Box this lap. Energy to 85
@@ -802,9 +847,10 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 
 - On by default with a live game; off in the demo race.
 - `--voice on` or `--voice off` when you start the app (see [Options](#options)).
-- `--gap-calls off` stops the gap call, `--sector-calls off` the fastest
-  sector call, and `--traffic-calls off` the faster-cars-behind and blue flag
-  calls; the pit calls stay. Both are on by default, and say nothing while
+- `--gap-calls off` stops the gap call (and the gaps in the over-the-line
+  call), `--sector-calls off` the fastest sector call, and `--traffic-calls off`
+  the faster-cars-behind and blue flag calls; the pit calls stay. The engineer's
+  radio has its own options (see [The engineer's radio](#the-engineers-radio)). Both are on by default, and say nothing while
   the voice is off.
 - In the demo race at its normal 20 times speed a lap lasts a few seconds, so
   with `--voice on` the gap and sector calls fall behind the screen. Use
@@ -887,6 +933,8 @@ screens, and "Last call:" on the pit screen, keep the figures.
 | "Fuel ratio 0.95." | "Fuel ratio nought point nine five." |
 | "Rejoin P14." | "Rejoin P fourteen." |
 | "Gap ahead 2.4 seconds." | "Gap ahead two point four seconds." |
+| "Lap 1:49.3." | "Lap one forty-nine point three." |
+| "Lap 1:05.2." | "Lap one oh five point two." |
 | "Fastest sector 2, 31.42." | "Fastest sector two, thirty-one point four two." |
 | "Fastest sector 3, 1 minute 2.35." | "Fastest sector three, one minute two point three five." |
 | "#93" | "car ninety-three" |
@@ -1048,7 +1096,8 @@ so and changes nothing.
   let them count anywhere.
 - **More keys, if you want them:** the start window's **Keys and Stream Deck**
   box has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
-  **Say the last call again** and **Voice on or off**. These have no key until
+  **Say the last call again**, **Voice on or off**, **Tyre report** and **Track
+  and air temperatures**. These have no key until
   you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5` or `NumPad1`: Ctrl,
   Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to NumPad9,
   Space, Home, End, Insert, Delete, PageUp or PageDown. Press **Restart** after
