@@ -12,6 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS
+from .keys import spoken
 
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
@@ -162,9 +163,9 @@ def key_words(combos: list[str]) -> str:
     heads = {c.rsplit("+", 1)[0] if "+" in c else "" for c in combos}
     if len(heads) == 1 and next(iter(heads)):
         head = next(iter(heads)).replace("+", " ")
-        tails = [c.rsplit("+", 1)[1] for c in combos]
+        tails = [spoken(c.rsplit("+", 1)[1]) for c in combos]
         return f"{head} " + (tails[0] if len(tails) == 1 else ", ".join(tails[:-1]) + " or " + tails[-1])
-    said = [c.replace("+", " ") for c in combos]
+    said = [" ".join(spoken(k) for k in c.split("+")) for c in combos]
     return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " or " + said[-1]
 
 

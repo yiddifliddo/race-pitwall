@@ -23,12 +23,54 @@ class ComboTests(unittest.TestCase):
     def test_parse_and_format(self):
         self.assertEqual(keys.parse_combo("Shift+A"), (frozenset({"Shift"}), 0x41))
         self.assertEqual(keys.normal(" ctrl + alt + f5 "), "Ctrl+Alt+F5")
-        self.assertEqual(keys.normal("win+shift+numpad1"), "Shift+Win+NumPad1")
+        self.assertEqual(keys.normal("win+ctrl+numpad1"), "Ctrl+Win+NumPad1")
+        self.assertEqual(keys.normal("\tShift+A\n"), "Shift+A")          # any spacing
         self.assertEqual(keys.normal("b"), "B")
         self.assertEqual(keys.normal(""), "")
 
+    def test_punctuation_arrows_and_number_pad(self):
+        self.assertEqual(keys.parse_combo("-"), (frozenset(), 0xBD))
+        self.assertEqual(keys.normal("shift+-"), "Shift+-")
+        self.assertEqual(keys.normal("Alt+."), "Alt+.")
+        self.assertEqual(keys.normal("ctrl+["), "Ctrl+[")
+        self.assertEqual(keys.normal("Minus"), "-")
+        self.assertEqual(keys.parse_combo("Ctrl++"), (frozenset({"Ctrl"}), 0xBB))   # the + key is the = key
+        self.assertEqual(keys.parse_combo("Ctrl+Plus"), (frozenset({"Ctrl"}), 0xBB))
+        self.assertEqual(keys.normal("numpad+"), "NumPadPlus")
+        self.assertEqual(keys.normal("Shift+NumPad-"), "Shift+NumPad-")
+        self.assertEqual(keys.normal("numpad*"), "NumPad*")
+        self.assertEqual(keys.normal("ctrl+up"), "Ctrl+Up")
+        self.assertEqual(keys.normal("Right"), "Right")
+        self.assertEqual(keys.normal("pause"), "Pause")
+        for text in ("-", "Shift+-", "Ctrl++", "NumPad+", "Alt+Left"):
+            self.assertEqual(keys.normal(keys.normal(text)), keys.normal(text))     # the written form reads back
+
+    def test_every_key_name_reads_back(self):
+        for vk in sorted(set(keys._NAME_OF_VK) | keys._PUNCT_VKS):
+            for mods in (frozenset(), frozenset({"Ctrl", "Alt"})):
+                if vk == keys.VK["Pause"] and "Ctrl" in mods:
+                    continue
+                with self.subTest(vk=hex(vk), mods=mods):
+                    self.assertEqual(keys.parse_combo(keys.format_combo(mods, vk)), (mods, vk))
+        self.assertNotIn("+", [keys.key_name(v) for v in keys._PUNCT_VKS])   # "+" joins keys, never one
+
+    def test_keys_said_aloud(self):
+        from race_engineer.pitcalls import key_words
+        self.assertEqual(key_words(["Shift+-", "Shift+[", "Shift+]"]), "Shift minus, left bracket or right bracket")
+        self.assertEqual(key_words(["Ctrl+Plus", "NumPad-"]), "Ctrl plus or number pad minus")
+        self.assertEqual(key_words(["Shift+A", "Shift+B", "Shift+C"]), "Shift A, B or C")
+
+    def test_a_shifted_character_is_shift_and_its_key(self):
+        self.assertEqual(keys.parse_combo("{"), (frozenset({"Shift"}), 0xDB))
+        self.assertEqual(keys.normal("{"), "Shift+[")
+        self.assertEqual(keys.normal("ctrl+}"), "Ctrl+Shift+]")
+        self.assertEqual(keys.normal("_"), "Shift+-")
+        self.assertEqual(keys.problems({"plan_a": "{", "plan_b": "Shift+["})[0],
+                         "Shift+[ is set for both Plan A and Plan B.")
+
     def test_bad_combos_say_why(self):
-        for bad in ("Shift+", "Hyper+A", "Shift+Tab", "+A"):
+        for bad in ("Shift+", "Hyper+A", "Shift+Tab", "+A", "Shift+\t", "\x1b", "\b", "\U0001F600", "++",
+                    "Shift+NumPad1", "Shift+NumPad.", "Ctrl+Pause", "Key65", "Key300"):
             with self.assertRaises(ValueError):
                 keys.parse_combo(bad)
 

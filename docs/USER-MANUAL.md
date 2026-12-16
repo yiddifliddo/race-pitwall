@@ -1120,9 +1120,23 @@ so and changes nothing.
   box has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
   **Say the last call again**, **Voice on or off**, **Tyre report** and **Track
   and air temperatures**. These have no key until
-  you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5` or `NumPad1`: Ctrl,
-  Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to NumPad9,
-  Space, Home, End, Insert, Delete, PageUp or PageDown. Press **Restart** after
+  you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
+  Ctrl, Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to
+  NumPad9, Space, Home, End, Insert, Delete, PageUp, PageDown, the arrows
+  (`Up`, `Down`, `Left`, `Right`), Pause, ScrollLock, the number pad's
+  `NumPad*`, `NumPad-`, `NumPadPlus`, `NumPad/` and `NumPad.`, or a
+  punctuation key: `-`, `=`, `,`, `.`, `/`, `;`, `[`, `]`, `{`, `}` and the
+  others on your keyboard. A character typed with Shift is Shift and its key:
+  `{` becomes `Shift+[` (the same as pressing Shift and `[`), so `{` and
+  `Shift+[` cannot be set for two different things. The `=` key, where `+` is,
+  can be written `Plus` (`Ctrl+Plus` or `Ctrl++`). The punctuation follows
+  your keyboard layout: on a layout where `[` needs AltGr it cannot be used,
+  and a key whose character is a letter there (the German `ü`) is written with
+  a word such as `LeftBracket`. Two kinds of key cannot be used, because
+  Windows changes them before anything sees them: Shift with a number-pad
+  figure or the number pad's dot (it becomes Home, End, Delete and so on), and
+  Ctrl with Pause (it becomes Break). When the plans are read out, the keys
+  are said in words: "Shift minus, left bracket or right bracket". Press **Restart** after
   changing them. While it runs, the window lists the keys that are working.
 - **From the command line:** the keys are kept in `settings.json`;
   `--keys off` switches them off for one run.

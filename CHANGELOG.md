@@ -230,6 +230,15 @@ While the version starts with 0, anything can still change between versions.
   and `wear_by_condition`, and the plans' and stops' tyre-change fields. See
   [docs/API.md](docs/API.md).
 
+- **More keys for the plan keys and Stream Deck buttons:** the punctuation keys
+  (`-`, `=`, `,`, `.`, `/`, `;`, `[`, `]` and the others your keyboard types
+  without Shift), the arrows (`Up`, `Down`, `Left`, `Right`), `Pause`,
+  `ScrollLock` and the number pad's `NumPad*`, `NumPad-`, `NumPadPlus`,
+  `NumPad/` and `NumPad.`. The `=` key, where `+` is, can be written `Plus` or
+  `Ctrl++`. A character typed with Shift counts as Shift and its key: `{` is
+  `Shift+[`, `}` is `Shift+]`. The characters follow the keyboard layout in
+  use, and the plans read out say them in words ("Shift minus").
+
 ### Changed
 
 - **Worn tyres are changed at a stop.** Any stop in a plan takes new tyres when,
@@ -252,6 +261,13 @@ While the version starts with 0, anything can still change between versions.
   ones').
 - Dry races give the same plans and calls as before (checked against 0.4.0 on
   five simulated races).
+
+### Fixed
+
+- **Plan keys that could never work are refused with a reason:** Shift with a
+  number-pad figure (Windows turns it into Home, End and so on) and Ctrl with
+  Pause (it becomes Break). Tabs and other spacing in a key are now ignored,
+  as spaces were.
 
 ## [0.5.0] - 2026-12-13
 

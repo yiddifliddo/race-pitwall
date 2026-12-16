@@ -140,7 +140,7 @@ In words:
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
 | `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `sector_words()`, `plans_words()`, `plan_stage()` |
-| `keys.py` | The plan keys (Shift+A/B/C, Stream Deck): watched, never taken, only while the game is in front | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
+| `keys.py` | The plan keys (Shift+A/B/C, Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |

@@ -425,7 +425,7 @@ def main() -> None:
         r, c = 2 + i % per, (i // per) * 2
         ttk.Label(kf, text=label).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 16, 6), pady=1)
         ttk.Entry(kf, textvariable=k_bind[a], width=14).grid(row=r, column=c + 1, sticky="w", pady=1)
-    ttk.Label(kf, text="Write keys like Shift+A, Ctrl+Alt+F5 or NumPad1; leave empty for none. "
+    ttk.Label(kf, text="Keys like Shift+A, Ctrl+Alt+F5, NumPad1, Up, - or {; empty for none. "
                        "The keys still reach the game.", foreground="#666").grid(row=8, column=0, columnspan=4,
                                                                                     sticky="w", pady=(4, 0))
     keys_state = ttk.Label(kf, text="")

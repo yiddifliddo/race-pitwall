@@ -13,6 +13,7 @@ Settings are kept in settings.json under "keys": {"on": true, "game_only": true,
 from __future__ import annotations
 
 import queue
+import re
 import sys
 import threading
 from typing import Callable
@@ -32,7 +33,7 @@ GAME_PROGRAMS = {"le mans ultimate.exe", "iracingsim64dx11.exe", "iracingsim64.e
 
 MODS = ("Ctrl", "Alt", "Shift", "Win")
 _MOD_NAMES = {"ctrl": "Ctrl", "control": "Ctrl", "alt": "Alt", "shift": "Shift", "win": "Win", "windows": "Win"}
-# Windows virtual-key codes for the keys that can be used: letters, digits, F1-F24, the number pad.
+# Windows virtual-key codes for the named keys: letters, digits, F1-F24, the number pad, arrows and the rest.
 VK: dict[str, int] = {}
 for _c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
     VK[_c] = ord(_c)
@@ -41,15 +42,79 @@ for _n in range(1, 25):
 for _n in range(10):
     VK[f"NumPad{_n}"] = 0x60 + _n
 VK.update({"Space": 0x20, "Home": 0x24, "End": 0x23, "Insert": 0x2D, "Delete": 0x2E,
-           "PageUp": 0x21, "PageDown": 0x22})
-_VK_NAMES = {k.lower(): k for k in VK}
+           "PageUp": 0x21, "PageDown": 0x22, "Up": 0x26, "Down": 0x28, "Left": 0x25, "Right": 0x27,
+           "Pause": 0x13, "ScrollLock": 0x91, "NumPad*": 0x6A, "NumPadPlus": 0x6B, "NumPad-": 0x6D,
+           "NumPad.": 0x6E, "NumPad/": 0x6F})
 _NAME_OF_VK = {v: k for k, v in VK.items()}
+# The punctuation keys. Their codes depend on the keyboard layout, so on Windows a character is looked
+# up on the layout in use (VkKeyScanW); these are the US and UK codes, used elsewhere and as a fallback.
+PUNCT = {"-": 0xBD, "=": 0xBB, ",": 0xBC, ".": 0xBE, "/": 0xBF, ";": 0xBA, "[": 0xDB, "]": 0xDD,
+         "'": 0xDE, "`": 0xC0, "\\": 0xDC}
+# The characters typed with Shift on those keys (US and UK); "{" is written Shift+[.
+SHIFTED = {"{": "[", "}": "]", "_": "-", "<": ",", ">": ".", "?": "/", ":": ";", '"': "'", "~": "`",
+           "|": "\\"}
+# Every punctuation ("OEM") key code a layout can use.
+_PUNCT_VKS = set(range(0xBA, 0xC1)) | set(range(0xDB, 0xE0)) | {0xE2}
+# A punctuation key whose character cannot be written back on this layout is written with a word
+# ("LeftBracket" where that key types a letter), or Key<code> ("Key222") when there is no word.
+_PUNCT_WORD = {0xBD: "Minus", 0xBB: "Plus", 0xBC: "Comma", 0xBE: "Period", 0xBF: "Slash",
+               0xBA: "Semicolon", 0xDB: "LeftBracket", 0xDD: "RightBracket"}
+# Words for keys that are awkward to write ("+" joins the keys, so the = and + key is "Plus").
+_WORDS = {"minus": 0xBD, "equals": 0xBB, "plus": 0xBB, "comma": 0xBC, "period": 0xBE, "dot": 0xBE,
+          "fullstop": 0xBE, "slash": 0xBF, "semicolon": 0xBA, "leftbracket": 0xDB, "rightbracket": 0xDD,
+          "uparrow": 0x26, "downarrow": 0x28, "leftarrow": 0x25, "rightarrow": 0x27,
+          "numpadminus": 0x6D, "numpadmultiply": 0x6A, "numpaddivide": 0x6F, "numpaddecimal": 0x6E}
+_WORDS.update({f"key{v}": v for v in _PUNCT_VKS})
+_VK_NAMES = {k.lower(): v for k, v in VK.items()} | _WORDS
+# Keys Windows changes before the race engineer sees them: Shift with a number-pad figure or its dot
+# comes in as Home, End, Delete and so on; Ctrl with Pause comes in as Break.
+_NO_SHIFT = {VK[f"NumPad{n}"] for n in range(10)} | {VK["NumPad."]}
+USABLE = "A-Z, 0-9, F1-F24, NumPad0-9, arrows, - = , . / ; [ ] { } and more"
+# How the keys are said aloud when the plans are read out.
+_SPOKEN = {"-": "minus", "=": "equals", "Plus": "plus", ",": "comma", ".": "dot", "/": "slash",
+           ";": "semicolon", "[": "left bracket", "]": "right bracket", "'": "quote", "#": "hash",
+           "`": "backtick", "\\": "backslash", "NumPad*": "number pad star", "NumPad-": "number pad minus",
+           "NumPadPlus": "number pad plus", "NumPad/": "number pad slash", "NumPad.": "number pad dot",
+           "Minus": "minus", "Comma": "comma", "Period": "dot", "Slash": "slash", "Semicolon": "semicolon",
+           "LeftBracket": "left bracket", "RightBracket": "right bracket", "ScrollLock": "scroll lock",
+           "PageUp": "page up", "PageDown": "page down"}
+
+
+def _layout_vk(ch: str) -> tuple[int, bool] | None:
+    """The code of the punctuation key that types `ch` on this PC's keyboard layout, and whether Shift
+    is needed for it; None if it needs Ctrl or AltGr, or the layout has no such key."""
+    if sys.platform != "win32":
+        if ch in PUNCT:
+            return PUNCT[ch], False
+        return (PUNCT[SHIFTED[ch]], True) if ch in SHIFTED else None
+    import ctypes
+    r = ctypes.windll.user32.VkKeyScanW(ord(ch))
+    if r == -1 or r & 0xFF00 not in (0, 0x100) or r & 0xFF not in _PUNCT_VKS:
+        return None
+    return r & 0xFF, bool(r & 0x100)
+
+
+def _layout_char(vk: int) -> str | None:
+    """The character a punctuation key types without Shift on this PC's layout, when that character
+    reads back as the same key ("[" on a US keyboard; nothing for the German ü key)."""
+    if sys.platform == "win32":
+        import ctypes
+        c = ctypes.windll.user32.MapVirtualKeyW(vk, 2) & 0x7FFF    # MAPVK_VK_TO_CHAR
+        ch = chr(c) if 32 < c < 127 and not chr(c).isalnum() else None
+    else:
+        ch = next((k for k, v in PUNCT.items() if v == vk), None)
+    if ch is None or ch == "+" or _layout_vk(ch) != (vk, False):
+        return None
+    return ch
 
 
 def parse_combo(text: str) -> tuple[frozenset[str], int]:
     """"Shift+A" -> ({"Shift"}, 0x41). Raises ValueError with plain words when it is not a key."""
-    parts = [p.strip() for p in str(text).replace(" ", "").split("+")]
-    if not text or not all(parts):
+    s = re.sub(r"(?i)numpad\+", "NumPadPlus", re.sub(r"\s+", "", str(text)))
+    if s.endswith("+") and (len(s) == 1 or s[-2] == "+"):     # "Ctrl++": the last + is the key
+        s = s[:-1] + "Plus"
+    parts = s.split("+")
+    if not s or not all(parts):
         raise ValueError(f'"{text}" is not a key: write it like Shift+A or Ctrl+Alt+F5')
     *mods, key = parts
     out = set()
@@ -58,14 +123,37 @@ def parse_combo(text: str) -> tuple[frozenset[str], int]:
         if name is None:
             raise ValueError(f'"{m}" in "{text}" is not Ctrl, Alt, Shift or Win')
         out.add(name)
-    name = _VK_NAMES.get(key.lower())
-    if name is None:
-        raise ValueError(f'"{key}" in "{text}" is not a key that can be used (A-Z, 0-9, F1-F24, NumPad0-9, ...)')
-    return frozenset(out), VK[name]
+    vk = _VK_NAMES.get(key.lower())
+    if vk is None and len(key) == 1 and key.isprintable() and not key.isalnum() and ord(key) < 0x10000:
+        found = _layout_vk(key)            # a character typed with Shift ("{") is Shift and its key ("[")
+        if found:
+            vk = found[0]
+            if found[1]:
+                out.add("Shift")
+    if vk is None:
+        raise ValueError(f'"{key}" in "{text}" is not a key that can be used ({USABLE})')
+    if "Shift" in out and vk in _NO_SHIFT:
+        raise ValueError(f'"{text}" cannot be used: Windows turns Shift with a number-pad key into another key')
+    if "Ctrl" in out and vk == VK["Pause"]:
+        raise ValueError(f'"{text}" cannot be used: Windows turns Ctrl+Pause into Break')
+    return frozenset(out), vk
+
+
+def key_name(vk: int) -> str:
+    """The name a key is written with ("A", "F5", "-"); it always reads back as the same key."""
+    name = _NAME_OF_VK.get(vk)
+    if name is None and vk in _PUNCT_VKS:
+        name = _layout_char(vk) or _PUNCT_WORD.get(vk) or f"Key{vk}"
+    return name or f"Key{vk}"
+
+
+def spoken(name: str) -> str:
+    """A key's name as said aloud ("-" -> "minus")."""
+    return _SPOKEN.get(name, name)
 
 
 def format_combo(mods, vk: int) -> str:
-    return "+".join([m for m in MODS if m in mods] + [_NAME_OF_VK[vk]])
+    return "+".join([m for m in MODS if m in mods] + [key_name(vk)])
 
 
 def normal(text: str) -> str:
