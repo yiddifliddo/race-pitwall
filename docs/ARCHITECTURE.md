@@ -71,9 +71,11 @@ In words:
    (with its tyre compound where the game names it), the player's fuel, energy
    and tyres, and the weather.
 2. The **Engineer** turns snapshots into everything the screens show: burn rates,
-   tyre wear (per condition), race length, gaps, rivals, incidents, the weather
+   tyre wear (per condition), race length, gaps, rivals, incidents, your own
+   spins and the damage, the weather
    and its trend, every car's kind of tyre, the lap-time crossover, Plan A/B/C
-   (with any change of tyre kind), the locked-plan countdown and the next stop.
+   (with any change of tyre kind, and any damage repair), the locked-plan
+   countdown and the next stop.
 3. **PitCalls** decides which pit calls are worth saying out loud (and, after
    them, the once-a-lap gaps, new best sectors and weather changes), marking
    each one urgent (a pit call, the tyre calls included) or not (a gap, sector
@@ -126,7 +128,8 @@ In words:
 | `track.py` | The simulator's made-up circuit | `Track` |
 | `engineer.py` | Turning snapshots into the state | `Engineer` |
 | `fuel.py` | Per-lap usage and the fuel-to-finish sums | `UsageTracker`, `plan()` |
-| `tyres.py` | Tyre wear (per condition), laps left on the set, sets used | `TyreTracker` |
+| `tyres.py` | Tyre wear (per condition), laps left on the set, sets used, the wear re-measured after a hit | `TyreTracker` |
+| `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
@@ -183,7 +186,9 @@ outside 0.6 to 1.3 stops with an error. `--gap-calls on|off` and
 player's car a team car. `--weather` (parsed by `simulator.parse_weather()`; a
 bad part stops with a message naming it) and `--follow-calls` /
 `--no-follow-calls` (on with `--weather`) are for the simulator only and stop
-with an error for a live game. Only the simulator starts a new race after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
+with an error for a live game. So does `--demo-spin LAP[,LAP]` (parsed by
+`simulator.parse_spins()`, passed as `player_spins`): a bad value, or the option
+with a live game, stops at start-up with exit code 2. Only the simulator starts a new race after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
 only in its own branch, so one game's code is never loaded for another.
 
 ### model.py
@@ -207,9 +212,19 @@ agree. On top of the raw data it:
   what the pit menu is set to (fuel ratio, energy target, whether there is a fuel
   item, the DRIVER item's team and chosen driver, the tyres: No Change, New
   Medium, New Wet or mixed), the car's compounds and which are offered as new
-  sets (tyre management), the pit estimate's driver swap time, and car numbers.
+  sets (tyre management), the pit estimate's driver swap time, the damage
+  repair's seconds from the same estimate (`parse_menu_repair()`, its `damage`
+  part, as `extra["pit_repair_s"]`, 0 included, left out when the estimate has
+  no such part) and whether the pit menu's DAMAGE item is set to repair
+  (`parse_pit_repair()`, as `extra["repair_set"]`: True, False for "Do Not
+  Repair", None until read), and car numbers. Neither repair value has been
+  seen live with damage on the car yet.
   Each path is fetched at most once a round, and every value read from that path
   comes from the same answer;
+- passes on the damage from telemetry: `extra["damage"]` (the sum of
+  `mDentSeverity`, 0 to 16; read by `hits.py`, the Engineer and `pitlog.py`),
+  and `impact_s` and `impact_force` (`mLastImpactET`, `mLastImpactMagnitude`;
+  read by `pitlog.py`);
 - reads the weather from scoring (`mRaining`, the minimum, average and maximum
   path wetness, `mTrackTemp`, `mAmbientTemp`, `mDarkCloud`, the size of `mWind`)
   into `Snapshot.weather`, and each car's compound names from its telemetry slot
@@ -249,6 +264,12 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   (`CarIdxTireCompound` through `DriverTires`: `game` for cars of the player's
   model, `mapped` for other models in the player's class) and the pit menu's
   tyres (`PitSvTireCompound` with `PitSvFlags`);
+- adds `repair_values()` to every snapshot's `extra` (for `hits.py`):
+  `tread_live` False always (the tread is measured only in the pit stall, so a
+  spin is never read as tread lost on track), `pit_repair_s` from
+  `PitRepairLeft` and `pit_opt_repair_s` from `PitOptRepairLeft` (whenever the
+  build publishes them, 0 included), and `incident_points` from
+  `PlayerCarMyIncidentCount`. All optional (`REPAIR_VARS`), none seen live;
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 
@@ -310,6 +331,23 @@ and wets each lose lap time with the wetness and cross near 29%; every car runs
 own random wetness. `follow_calls=True` (on with `--weather`) makes the player
 box when `advise(..., crossover=)` says box, and make the recommended stop
 while a change is called. Without `weather` the race is unchanged.
+`player_spins=[12]` (or `[(12, 0.3)]` for where on the lap; `parse_spins("12,30")`
+reads the `--demo-spin` text; off by default) makes the player's car spin on
+those laps: it crawls at `SPIN_SPEED` (3 m/s, about 7 mph, well under the
+25 km/h, about 15 mph, a stop is read from) for `SPIN_S`
+(5 s), loses an uneven lump of tread at once (`SPIN_LUMP_PCT`: 8, 2, 5 and 1%
+off FL, FR, RL, RR), takes `SPIN_DAMAGE` (3) damage points, and its front left
+wears `HIT_WEAR` (1.2) times as fast until new tyres. The next stop repairs it
+and stands `REPAIR_S_PER_DENT` (5 s) a point longer. With `player_spins` given
+(even `[]`) the snapshot carries `damage`, `repair_set` True and `pit_repair_s`
+(0 with no damage), and `impact_s` and `impact_force` after a spin; with None
+nothing changes. However fast the playback, the first snapshot after a spin
+shows the crawl, so it is read as a spin, not contact. The spin draws nothing
+at random, and from the first spin an unseen copy of the player's car that did
+not spin keeps drawing from the race's random stream in the player's place,
+while the player draws from its own: with nothing locked every other car runs
+exactly as without the spin. A spin due while the car is in the pit lane is
+dropped.
 `Track` is the made-up circuit: outline,
 speed profile and the three slowest corners where incidents cluster.
 
@@ -332,6 +370,38 @@ Its parts:
   Until the session has its own, burn and wear come from earlier sessions in
   the same conditions (`_history_seed`, `history.seed`, looked up once per
   condition; `player.burn_from`, `tyres.wear_from`).
+- **Your own hits and the damage** (`hits.HitTracker`, `_damage_state`,
+  `_fresh_rate`, `_hit_closed`): the hit tracker is fed every update before the
+  tyres, with the wear rates in use, and a lap a hit was open on is passed to
+  the tyre tracker as not counting (a lump that began just before the line
+  takes the lap before out too, `forget_last_lap()`). When a hit opens, each
+  shown plan's stop laps go on its record (`stops_before`). `state["incident"]`
+  is `HitTracker.state()`, the latest hit while it still describes the car.
+  `state["damage"]` is `_damage_state(snap)`: None when there is no damage
+  level (or it is 0), no repair time above 0 and no optional repair above 0 (a
+  clean car, whatever the game sends); else `{level, repair_s, repair_from,
+  repair_set, optional_s}`. The repair is 0 when the pit menu is set not to
+  repair; else the game's own figure whenever it gives one, 0 included
+  (`repair_from` `"game"`); else, with no figure from the game,
+  `REPAIR_S_PER_DENT` (5 s) a damage point (`"estimate"`: the app's guess, not
+  a measurement); else 0. It goes to `build_plans(repair_s=)`. `_fresh_rate()`
+  gives `build_plans(tyre_fresh_rate=)`: None unless the hit took tread
+  (`tyres.hit_marked`); then the fastest wheel of `tyres.pre_hit_rates()`, the
+  wear before the hit, or of the raised rates now when the car stays damaged on
+  the new set (a damage level above 0 and the pit menu set not to repair).
+  When a hit closes (`_hit_closed`): `tyres.mark_hit()` if it took
+  `MARK_HIT_PCT` (`hits.HIT_PCT`, 2%) or more off a wheel; the lap-log row of
+  its lap gets `incident` (`{n, kind, lost_pct, damage_before,
+  damage_after}`; a row already written is written again,
+  `_rewrite_log_lap`); and Claude is asked to re-check the plans
+  (`strategist.request(_hit_reason(rec), n)`, the hit in plain words such as
+  "incident 1: spin on lap 12; tread lost FL 8.0 RL 5.1; damage 0 -> 3; repair
+  15 s (estimate)") only if the hit changed what the plans rest on: 2% or more
+  off a wheel, the damage rose, a repair of 1 s or more now stands, or it was a
+  spin or contact. Not for a few incident points and nothing else, not with
+  fewer than two plans shown, and not once the session is over. When the
+  session first becomes over, `strategist.drop_pending()` is called once
+  (`_dropped_recheck`), so a re-check still waiting is never sent.
 - **The weather and the tyres** (`weather.WeatherTracker`,
   `compounds.CompoundBook`): the weather now, its trend and episodes, every
   car's kind of tyre (state `weather`, `compounds`, each car's `compound`). Each
@@ -406,12 +476,15 @@ Its parts:
   in `state["team"]`; it is null with one driver, and then nothing else changes.
 - **Lap logging**: one JSON line per completed lap in `logs/<track-slug>/`,
   with the lap's conditions (mean rain and wetness, the driest and wettest,
-  temperatures, the kind of tyre); the file's header line gives the game and
+  temperatures, the kind of tyre) and, on the lap a hit began, the hit
+  (`incident`); the file's header line gives the game and
   whether it gave weather.
 - `summary(state)`: the compact race picture sent to Claude, with the weather,
-  every class car's kind of tyre, the crossover and earlier sessions in short.
+  every class car's kind of tyre, the crossover and earlier sessions in short,
+  and the player's latest hit and the damage (`incident`, `damage`).
   Rain starting or stopping, the track drying, a class rival changing tyres and
-  a new crossover call are triggers to ask again.
+  a new crossover call are triggers to ask again; a hit that changed the plans
+  asks at once (above).
 
 ### fuel.py
 
@@ -434,6 +507,87 @@ condition (`"dry-dry"`, `"wet-wet"`, ...); `rates_for(key)` gives this
 session's rate in that condition, else earlier sessions' (`seed()`), else this
 session's on the same tyres on the other track state. `sets_left_for(cat)`
 gives the new sets of one kind.
+
+After a hit (`hits.py`) the lap it was open on never counts (the Engineer
+passes `counts=False`), and a tyre that was flat-spotted or damaged may wear
+faster than before. So once the Engineer calls `mark_hit()` (a hit that took 2%
+or more off a wheel), the counted laps are also kept per wheel and condition in
+`after_hit`, and `rates()` re-measures from them: with `MIN_LAPS` (2) of them,
+their rate alone; with one, the higher of the rate before and that lap (never
+more hopeful than before on one lap); with none, the rate before.
+`pre_hit_rates()` gives the ordinary rates as they were when the hit was marked
+(`_plain_for()`: the counted laps without an earlier hit's re-measuring), which
+a new set is planned at. `rate_since_hit()` is 0 or 1 (the fewest laps since the
+hit of any wheel) while the re-measured rate is provisional, and None once every
+wheel has `MIN_LAPS` laps since the hit, or with no hit on this set. A second
+hit starts the re-measuring again. `forget_last_lap()` takes the lap last
+completed back out of the windows it went into (a lump that began just before
+the line, `HitTracker.spans_line`). A new set clears all of it. The state adds
+`rate_since_hit` and `uneven_pct` (the most worn wheel against the least).
+
+### hits.py
+
+`HitTracker` watches the player's own car for a spin, contact or a lump of
+tread off the tyres, and for what that does to the race: the tread it took and
+the damage it did. (`incidents.py` watches the other cars.) The Engineer calls
+`update()` every update, before the tyre tracker, with the wear rates in use.
+
+- **Opening.** It keeps the last `WINDOW_S` (15 s) of readings (time, distance
+  run, tread, damage level, incident points). A wheel's excess is the tread it
+  lost since the oldest of them, less what ordinary wear would have taken over
+  the distance run: its wear rate, or `DEFAULT_RATE` (3% a lap) without one. A
+  hit opens when any wheel's excess is `HIT_PCT` (2%) or more **and** at least
+  `QUICK_SHARE` (60%) of it came in the last `QUICK_S` (5 s): the quick-loss
+  rule. A lump comes at once; a tyre that just wears faster than its rate says
+  (wets on a drying track, a tyre with no rate yet, a lumped tyre now wearing
+  faster) loses it evenly over the window and opens nothing. A lock-up that
+  flat-spots a tyre by a percent or so is ordinary racing. A hit also opens when
+  the damage level goes up, and on iRacing when the incident points go up by
+  `POINTS_HIT` (2) or more within `POINTS_SPAN_S` (3 s), counted from the points
+  at the latest reading 3 s or more ago (two separate 1x off-tracks are not a
+  hit), or by one point within `STOP_POINT_S` (5 s) with the car stopped on
+  track now. Nothing opens in the pit lane, before the racing starts or under a
+  full-course yellow, or when the tread went up by more than `NEW_SET_PCT` (5)
+  on a wheel (new tyres); a stop starts the window again. The tread just before
+  the hit is the oldest reading less ordinary wear, so the start of the lump,
+  before the excess reached 2%, is still counted. If `LINE_PCT` (0.5%) or more
+  of it came before the line just crossed, `spans_line` is set.
+- **Settling.** An open hit closes once it has settled: over the last
+  `SETTLE_S` (8 s) the tread lost, all wheels together, grew by less than
+  `CHANGE_PCT` (0.3) plus `RATE_SLACK` (1.5) times the ordinary wear in that
+  time (the rates are estimates), and the damage and points did not change.
+  It is judged on that slope over 8 s, not on each small step, so a lump
+  followed by faster wear on the same tyre still closes. A spin across a gravel
+  trap is one hit, not three. Whatever it is doing, a hit is closed
+  `MAX_OPEN_S` (40 s) after it opened, or at the line once it has been open
+  `SETTLE_S`, with the figures as they stand: a hit never stays open for good.
+  `update()` returns the record once, on the update it closes. `lap_hit` says a
+  hit was open at some moment of the lap in progress (one closed at the line
+  leaves the new lap clean); `opened_now` says one opened on this update.
+- **The kind.** `"spin"` if the car was below `STOP_KPH` (25 km/h, about 15 mph)
+  on track while the hit was open or in the `STOP_BEFORE_S` (10 s) before it;
+  else `"contact"` if the damage rose, or on iRacing `POINTS_CONTACT` (4) or
+  more points came within 3 s; else `"tyres"`.
+- **The record**: `n`, `open`, `kind`, `lap` (the lap it began on, numbered as
+  `player.lap`), `at_s`, `ago_s`, `before_pct`, `after_pct` and `lost_pct` (per
+  wheel FL, FR, RL, RR, beyond ordinary wear; the last two set at the close),
+  `damage_before`, `damage_after`, `points`, `uneven_pct`, `stops_before` (filled
+  in by the Engineer) and `current`. On iRacing (`extra["tread_live"]` False)
+  the tread is not used, so `before_pct`, `after_pct` and `lost_pct` stay None
+  and no tyre loss is claimed: a hit opens only from incident points (2 or more
+  within 3 s, or 1 with the car stopped); the speed decides a spin, and the repair
+  time only decides when it stops being current.
+- **When it stops being current.** `state()` gives the latest record while the
+  car is on the same tyres and, if the hit did damage, until it is repaired;
+  then None. Repaired: for a hit that raised the damage level, the level going
+  down. Otherwise, for a hit that closed with a repair to make
+  (`extra["pit_repair_s"]` above 0 at the close, or the last figure the game
+  gave if the key was missing then), the repair time reading 0: on Le Mans
+  Ultimate only once the pit menu has been read as set to repair (`repair_set`
+  True; its estimate reads 0 too when set not to), on iRacing at once. On
+  iRacing it also clears once the car has been in the pit since the close and
+  the repair time is 0 or not given. A reading on track with the key missing
+  does not clear it. New tyres end it whatever the damage.
 
 ### weather.py, compounds.py and crossover.py
 
@@ -507,7 +661,15 @@ not hidden under the refuelling (`Assumptions.driver_swap_s`, 20 s, and
 `change=` (the crossover says change tyre kind) the first stop fits new tyres
 of that kind, later wear uses that kind's rate, the laps still run on the old
 kind cost the gain a lap (`compound_cost_s`), and a box call always offers a
-stop this lap.
+stop this lap. With `repair_s=` (the Engineer's `state["damage"]["repair_s"]`)
+the damage repair is added to the **first** stop only: its time stopped, so
+its `est_stop_s` and the plan's time cost, and that stop says `repair_s` (whole
+seconds); later stops are as usual, and 0 (the default) changes nothing and
+adds no key. With `tyre_fresh_rate=` (after a hit that took tread) a new set
+fitted in the plan wears at that rate, replacing the old set's worst-wheel rate
+rather than taking the higher of the two, so a lumped wheel's raised rate does
+not decide how long a new set lasts. None (the default) changes nothing.
+`follow_plan()` passes both on.
 
 ### team.py
 
@@ -570,6 +732,35 @@ Chooses which plan to recommend.
   calculated plans and explain why; it never changes the numbers. Its answer is
   shown only while the plans' stop laps are unchanged, else the calculated pick
   is shown.
+- **The re-check after a hit** (`request(reason, incident)`, called by the
+  Engineer's `_hit_closed`): one pending slot, `(reason, incident n)`. It is
+  never overwritten by the lap triggers and never lost while a call runs; a
+  newer request replaces one not yet sent (keeping its incident number if the
+  newer one has none). It is ignored with no Claude link, so the pages never
+  show "re-checking" with nothing to send it. `maybe_ask` sends it ahead of
+  the ordinary triggers as soon as no call is running and `URGENT_GAP_S` (5 s;
+  `min(URGENT_GAP_S, min_interval_s)`) after the last call started, even with
+  the plans unchanged or refused before, with the reason as the trigger; the
+  ordinary trigger of that moment counts as answered too. Ordinary triggers keep
+  the 20 s rule. With fewer than two plans it is dropped. If the plans moved
+  while a re-check ran, its answer is stale on arrival, so it is queued again
+  for the same incident, at most once per incident (`_requeued`; attached to an
+  ordinary request already waiting, or covered by a newer incident's). A
+  re-check that fails is not retried as urgent. `drop_pending()` forgets one
+  not yet sent (the session is over); one already running finishes but is not
+  sent again. `new_session()`, called by `App._new_engineer`, forgets the last
+  session's re-check (waiting or running), its answer and plan signature, the
+  last trigger and `checked_incident`, and bumps the generation number, so an
+  answer still on its way is dropped: incident numbers never mix between
+  sessions. Claude's answer carries `trigger` and `incident` (the n it
+  re-checked, or None); every call, the calculated one too, carries
+  `rechecking` (the incident whose re-check waits or runs, else None) and
+  `checked_incident` (the highest incident Claude has answered this session,
+  kept when that answer goes stale or a later one replaces it). The system
+  prompt has a paragraph on `race.incident` and `race.damage` (see
+  [STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)) and asks for
+  stop headlines worded "Box ...", never "Pit ..."; the answer schema is
+  unchanged.
 - **The request** (`request_params()`) suits `claude-opus-5-5`: no `thinking`
   field (thinking is always on there; disabling it or giving a budget is
   refused), no sampling settings, no `tool_choice`, no prefilled answer.
@@ -642,7 +833,10 @@ only. The pure parts are separate from the window, so the tests use them without
 a screen: `load()`/`save()` keep its settings in `settings.json` under
 `"launcher"` (the voice stays the `"voice"` entry the main page saves, through
 `voice.save_voice()`, so the two agree); `check()` gives plain-words problems;
-`arguments()` builds `run.py`'s options. `Engine` runs `run.py` as a process
+`arguments()` builds `run.py`'s options (the Demo race box's "Spin on lap",
+`sim_spin`, becomes `--demo-spin` for the demo race only; `check()` tests it
+with `simulator.parse_spins()`, imported only when the field is filled).
+`Engine` runs `run.py` as a process
 with no console window (`python.exe -u`, even when the window runs under
 `pythonw.exe`), reads what it prints on a thread, and stops it with
 `taskkill /T`, so the Piper voice helper it started stops too. The window
@@ -733,6 +927,31 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   still runs out. New tyres (some or all) start the steps of each tyre changed
   again from its tread now (the others keep theirs); they, and the pit exit, drop the waiting wear call and
   report about the old set.
+- Your own hits (`_incident`, `incident_words()`): once `state["incident"]`
+  closes with a new `n`, one call tagged `"incident"` is held, first in
+  `HELD_ORDER` (-1), for up to `TYRE_KEEP_S` (300 s), and goes on a straight
+  like the other info calls. Its words are made again every update until said,
+  so the figures and Claude's part stay fresh: "Spin." / "Contact." / "Tyres
+  took a hit.", each tyre that lost `INCIDENT_NAME_PCT` (1%) or more, biggest
+  loss first, with its tread now ("Front left lost 8 percent, now 61. Rear left
+  lost 5, now 64."), the others' tread ("Front right 69, rear right 70."), what
+  the plan does if a tyre has just gone under 45% (`change_words()`), the repair
+  (`repair_words()`: "Repair adds 24 seconds.", "about" when `repair_from` is
+  the estimate, nothing under 1 s), then, with plans, "Plans re-estimated" plus
+  ", Claude is checking them." only while `call.rechecking` is this n, or ",
+  Claude has re-checked them." once `call.incident` is n with `source`
+  `"claude"` or `call.checked_incident` is n or more. On iRacing (`lost_pct`
+  None): "Incident. Tyre wear is measured at the stop." ("Spin." or "Contact."
+  for those kinds) with the repair. Not held with the tyre calls off, after the
+  finish, or for a hit more than 300 s old; dropped unsaid at the pit exit or
+  with new tyres. Said (`_incident_said`), the wear steps it covers count as
+  said, and the laps a hit was open on (`_hit_laps`, or a lap-log row with
+  `incident`) get no "lost N that lap" and stay out of the loss history. While
+  a hit is open, the held wear call and tyre report wait; while the incident
+  call waits (`_incident_pending`), held `"wear"`, `"tyre_report"` and `"lap"`
+  calls wait behind it (the lap time itself, `"lap_time"`, is still said at the
+  line). `state["radio"]` gives `incident_pending` (PitCalls waits on it) and
+  `incident_said`.
 - Temperatures: the track and air when first seen and when last said; the track
   moving more than 5 C is said. The `temps` key reports them against the start.
 - Retirements, in a race: `CarSnap.out` (LMU `mFinishStatus` 2 or 3, iRacing
@@ -830,12 +1049,25 @@ by the start window.
   lap 13.", a short "Box for slicks." when the tyres change after "Box this
   lap." was said, and a reminder that names the tyres ("Box, box. New slicks.";
   never in the same moment as the box call). `take_words()` says "New wets."
-  for a stop that changes the kind.
+  for a stop that changes the kind. After a hit, Claude's re-check answer
+  gives one more information call (key `("recheck", n)`, in `INFO`):
+  `recheck_words()`, "Plans re-checked after the spin. Plan B recommended." (or
+  the contact, the hit, the incident; with a locked plan "Locked plan still
+  recommended." or "Claude now suggests plan B."). It gives the plan's letter,
+  never Claude's headline, which is free text and could say "pit". The words
+  are made and latched (`_recheck_latch`) the first time Claude's answer for the
+  incident shows (`call.source` `"claude"` and the newest of `call.incident`
+  and `call.checked_incident` is n; not while `call.rechecking` is n or a later
+  one), so the answer going stale a moment later does not lose the call. It is
+  said once, only after the radio's own incident call
+  (`state["radio"]["incident_pending"]` is no longer n), and let go unsaid
+  after 300 s, with new tyres, or at the pit exit (`_recheck_let_go`: an answer
+  that came during the stop is not said after it).
 - `Call`: a `str` with an `urgent` flag, so every existing string comparison
   still works. Urgent: every pit call (the box countdown, "Box, box", box now,
   the fuel ratio warning, the tyre warning, a failed tyre, the crossover's tyre
   calls, with any driver change). Not urgent ("info"): the gap, fastest-sector
-  and weather calls. `Speaker` is
+  and weather calls, and the re-check call. `Speaker` is
   still importable from here (it lives in `voice.py`).
 
 ### voice.py
@@ -925,7 +1157,8 @@ this Piper 1.5 voice was trained with; sherpa-onnx 1.13.8 sends them as two.
 `IncidentDetector` logs a car that stays below 25 km/h (about 16 mph) for 3 s,
 not in the pits, as an incident at the place it first slowed, and closes it when
 the car is back above 60 km/h (about 37 mph) or goes into the pits. The code
-works in km/h because the sources do. The player's own car is never an incident.
+works in km/h because the sources do. The player's own car is never an incident
+(its spins and hits are `hits.py`'s).
 Nothing is logged in the first 20 s of a session, after the flag, while the
 source says there is no racing, or while more than half the cars on track (and
 at least three) are below 60 km/h at once (a start, a full-course yellow,
@@ -972,6 +1205,9 @@ and runs the polling loop. `App.set_voice()` checks and applies a
 JSON, with no `Origin` or the app's own, at most 4 KB, with a key of the right
 shape, and the key never goes into an answer or the console; the strategist does
 the checking and saving. The state carries the same Claude status as `claude`.
+`App._new_engineer()` calls `strategist.new_session()` (if the strategist has
+one) before it makes the new Engineer, so the Claude link forgets the last
+session's re-check, answer and incident numbers.
 `make_handler()` builds the request handler (the
 endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
@@ -1003,15 +1239,30 @@ Three static pages, each with its own small script and no build step:
   kind of tyre, the car's compounds and pit menu), the kind of tyre in the
   Tyres header, the crossover line and its sum in the Strategy panel, and the
   Tyre column (S, I, W; worked-out kinds in grey italics) in the timing table.
+  After your own hit (`state["incident"]`, `state["damage"]`): the wheels that
+  lost 1% or more get a red edge and "−8% in the spin"; an amber line
+  (`#t-incident`) above the set line says what it took, how uneven the set is
+  (from 5% apart), and the repair ("about" for the app's estimate), "still
+  measuring" while it is open, and on iRacing that tyre wear is measured at the
+  stop; the Tyres heading says "re-measuring since the hit" while
+  `tyres.rate_since_hit` is not null; a line under the Strategy headline
+  (`#s-incident`) says Claude is re-checking, has re-checked, or that the plans
+  were re-estimated; a plan's first stop shows "repair +25 s".
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
   "BOX FOR WETS" with the evidence, what to take ("NEW WETS") and "Out P14" for
   the stop, shrunk to fit the box), one short weather chip in the top bar, a
   warning row (every warning, "Pit menu: set New Wet", and the undercut offer or
   risk), laps left on fuel, energy and tyres, big lock buttons (U and D too
-  while offered), and the voice switch and "Test voice" button.
+  while offered), and the voice switch and "Test voice" button. After your own
+  hit the alerts row has an amber line (`#c-inc`, "SPIN: FL −8 · RL −5 · repair
+  +25 s · plans re-checked") while it is fresh (open, under 90 s old, being
+  re-checked, or a repair of 1 s or more still to come), and the tyre gauge
+  shows all four corners (FL FR / RL RR, the hit ones in red) only after a hit
+  that took 1% or more off a wheel.
 - `review.html` (`/review`): logged laps per track and session, with a tread
   chart, each session's conditions, and per lap the rain, wetness, track
-  temperature and tyre (wet laps tinted).
+  temperature and tyre (wet laps tinted); the Note column names a lap's hit
+  ("spin −8% FL, −5% RL, damage +3", the damage only when it rose).
 
 The main and pit pages poll `/api/state` every 250 ms and draw only when the
 answer has a `session` key. Speeds arrive in km/h and are shown in mph.
@@ -1056,6 +1307,8 @@ settings) are made:
   (new source too) is started.
 
 The Strategist and the Speaker live for the whole run. At a session change the
+Strategist forgets the last session's re-check, its answer and the incident it
+checked (`new_session()`; an answer still on its way is dropped), and the
 Speaker's last line ("Last call:" on the pit screen) is cleared, and its on/off
 setting, the voice chosen and the Piper helper are kept. After a session change the track answer is rebuilt on the next
 update.

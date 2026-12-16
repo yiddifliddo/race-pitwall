@@ -53,7 +53,13 @@ How fields are interpreted (see IracingSource._snapshot):
   measurement, and the app never gets a wear rate from it: the Engineer's tyre
   tracker only learns a rate from laps that are not in the pits and use some tread,
   and with iRacing no such lap exists. Tyre warnings and tyre-limited plans therefore
-  do not appear with iRacing; the tread and the count of sets used still do.
+  do not appear with iRacing; the tread and the count of sets used still do. The snapshot
+  says so (extra "tread_live" False), so a spin is never read as tread lost on track.
+- Incidents and damage (hits.py): PlayerCarMyIncidentCount, the player's incident points
+  so far (extra "incident_points"), PitRepairLeft, the required repair still to do in the
+  pits in seconds (extra "pit_repair_s"), and PitOptRepairLeft, the optional repair
+  ("pit_opt_repair_s"). Each optional: left out only when the build does not publish it; a
+  published repair time is sent as read, 0 included (0 = nothing left to repair). NOT YET SEEN LIVE.
 - Weather (Snapshot.weather): TrackWetness (iRacing's 7 words, mapped to 0..1), Precipitation
   (normalised: 0..1 or 0..100 is not yet known), WeatherDeclaredWet, Skies, TrackTempCrew (else
   TrackTemp), AirTemp and WindVel. Every car's compound from CarIdxTireCompound, named through the
@@ -124,6 +130,22 @@ def black_flag(v, player_id: int) -> dict:
     black = bool(_int(flags[player_id], 0) & FLAG_BLACK)
     return {"penalties": 1 if black else 0, "penalty_kind": "black flag" if black else None,
             "penalty_reason": None, "penalty_stop_s": None}
+
+
+def repair_values(v) -> dict:
+    """The player's incident points and the repair still to do in the pits (see the notes at the top):
+    {"tread_live": False, "pit_repair_s": ..., "pit_opt_repair_s": ..., "incident_points": ...}. A
+    variable the build does not publish is left out; a published repair time is sent whenever it is
+    read, 0 included (0 = nothing left to repair, so a done repair clears the old figure)."""
+    out: dict = {"tread_live": False}        # iRacing measures tread in the pit stall only
+    for name, key in (("PitRepairLeft", "pit_repair_s"), ("PitOptRepairLeft", "pit_opt_repair_s")):
+        x = _num(v.get(name))                # None when the build does not publish it
+        if x is not None and 0 <= x < 36000:
+            out[key] = round(x, 1)
+    points = _int(v.get("PlayerCarMyIncidentCount"))
+    if points is not None and points >= 0:
+        out["incident_points"] = points
+    return out
 
 
 def tyre_temps(v) -> list[float] | None:
@@ -1078,7 +1100,9 @@ class IracingSource:
                    # Team races: the car is named by its team, so who is driving it now is given
                    # apart (the team's drivers are not in the telemetry: --drivers names them).
                    "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None,
-                   **tyre_extra},
+                   # Incidents and damage (hits.py): the incident points, the repair left to do in the pits,
+                   # and that the tread is not measured on track (see the notes at the top).
+                   **repair_values(v), **tyre_extra},
             weather=self._weather(v))
 
     @staticmethod
@@ -1362,6 +1386,8 @@ WEATHER_VARS = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", 
                 "AirTemp", "WindVel", "CarIdxTireCompound", "PitSvTireCompound", "PitSvFlags")
 # The tyre temperatures (radio.py): optional too, with a line of their own.
 TYRE_TEMP_VARS = tuple(f"{w}tempC{s}" for w in WHEELS for s in "LMR")
+# Incident points and the repair left (hits.py): optional, with a line of their own.
+REPAIR_VARS = ("PlayerCarMyIncidentCount", "PitRepairLeft", "PitOptRepairLeft")
 
 
 def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
@@ -1391,6 +1417,7 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
             print(f"  Lat/Lon live: {v.has('Lat') and v.has('Lon')}")
             print(f"  weather and compound vars missing: {[n for n in WEATHER_VARS if not v.has(n)]}")
             print(f"  tyre temperature vars missing: {[n for n in TYRE_TEMP_VARS if not v.has(n)]}")
+            print(f"  incident and repair vars missing: {[n for n in REPAIR_VARS if not v.has(n)]}")
         weekend = _dict(info.get("WeekendInfo"))
         me = next(c for c in snap.cars if c.id == snap.player_id)
         classes = sorted({str(d.get("CarClassShortName") or "") + "|" + str(d.get("CarClassID") or "")
@@ -1431,6 +1458,9 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
               f"{None if idx is None else list(idx[:12])}  PitSvTireCompound {v.get('PitSvTireCompound')}  "
               f"PitSvFlags {v.get('PitSvFlags')}  -> "
               f"{[(c.number, c.compound, c.compound_from) for c in snap.cars[:8]]}")
+        print(f"  incidents: PlayerCarMyIncidentCount {v.get('PlayerCarMyIncidentCount')}  PitRepairLeft "
+              f"{v.get('PitRepairLeft')}  PitOptRepairLeft {v.get('PitOptRepairLeft')}  -> "
+              f"{ {k: snap.extra.get(k) for k in ('incident_points', 'pit_repair_s', 'pit_opt_repair_s')} }")
         if polls != 0:
             time.sleep(1.0)
 

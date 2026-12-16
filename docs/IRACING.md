@@ -203,6 +203,10 @@ GT3), then "Class" and iRacing's class number.
 | `extra["new_tyres_left"]` | `LFTiresAvailable` ... `RRTiresAvailable`: 4 x the fewest left on any corner | 255 means unlimited (None). Without the per-corner values, 4 x `TireSetsAvailable`. Without either, the app counts sets against `--tyre-sets`. |
 | `extra["compounds_available"]` | `DriverTires` in the session text | Whether the car has wets: no box call for wets without them. |
 | `extra["pit_menu_tyres"]` | `PitSvTireCompound`, named through `DriverTires` | Only when `PitSvFlags` ticks a tyre change (the four tyre bits); otherwise None, and the app knows new tyres are not set ("Pit menu: set New Wet" if the crossover calls for them). |
+| `extra["tread_live"]` | Always False | Tells the app the tread is measured only in the pit stall (see [Tyre wear only in the pits](#tyre-wear-only-in-the-pits)), so a hit on track never claims tyre loss. |
+| `extra["incident_points"]` | `PlayerCarMyIncidentCount` | Your incident points so far, 0 or more. Used to see your own spin or contact (see [Your own spin or contact](#your-own-spin-or-contact)). Left out when the build does not publish it. **Not seen live.** |
+| `extra["pit_repair_s"]` | `PitRepairLeft` (seconds) | The required repair still to do in the pits. Sent whenever it is published, 0 included (0 = nothing left to repair, so a finished repair clears the old figure). Added to the first stop of every plan. A value that is not a number, below 0 or 36,000 s or more is left out. **Not seen live.** |
+| `extra["pit_opt_repair_s"]` | `PitOptRepairLeft` (seconds) | The optional repair, read the same way. Passed on in the state (`damage.optional_s`) but not shown on the pages and not added to the plans. **Not seen live.** |
 
 ### Weather
 
@@ -242,9 +246,38 @@ What that means on screen and in the calls:
   tyres." / "New tyres.");
 - a failed tyre shows only once a measurement in the pits gives under 2%, so a
   tyre destroyed on track is not seen until then;
-- sets used are still counted from the jump in tread when new tyres are fitted.
+- sets used are still counted from the jump in tread when new tyres are fitted;
+- a spin or crash that takes a lump of tread off a tyre is not seen as tyre
+  loss (see [Your own spin or contact](#your-own-spin-or-contact)).
 
 Not built: an estimate of wear per stint from the tread before and after a stop.
+
+### Your own spin or contact
+
+With Le Mans Ultimate the app sees a hit from the tread a tyre loses at once,
+and from the damage level. iRacing gives neither on track, so here a hit is seen
+only from your incident points. The speed decides whether it was a spin, and
+the repair time goes on the plans and decides when the hit is over (see
+[STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)):
+
+- **Incident points** (`PlayerCarMyIncidentCount`): 2 or more within about 3
+  seconds start a hit (two separate 1x off-tracks do not); 4 or more within 3
+  seconds make it contact.
+- **Speed**: 1 point with the car stopped on track (below 25 km/h, about 15
+  mph) within 5 seconds of it is a spin, and a hit with the car stopped during
+  it, or just before, is called a spin.
+- **The repair time** (`PitRepairLeft`): it goes on the first stop of every
+  plan. For a hit that left a repair to make, the hit stops showing once it
+  reads 0, or once the car has been in the pit since and no repair time is
+  left. A hit with no repair to make shows until new tyres are fitted (the pit
+  screen's alert goes 90 seconds after the hit began).
+
+No tyre loss is claimed: the main screen says "Incident on lap 12: tyre wear is
+measured at the stop", and the radio "Incident. Tyre wear is measured at the
+stop." ("Spin." or "Contact." for those kinds), with the repair time if there
+is one. There is no damage level, so the 5 seconds a damage point estimate is
+never used here. **These rules are tested only on made-up readings**, and none
+of the three variables has been seen live.
 
 ### No virtual energy
 
@@ -411,9 +444,12 @@ Le Mans Ultimate: see
 | Other cars' positions on the map | Placed on your recorded lap by their lap fraction. |
 | The team's drivers | The telemetry does not list them, so for driver swaps start the app with `--drivers "Test Driver,Test Driver 2"` (and the race's `--max-stint-min`, `--min-drive-min`). Who is driving is the player car's `UserName`, sent as `driver_name` with `team_racing`; it is taken to be the driver in the car now (not checked). A driver swap time is not given: the app's 20 s is used. See [STRATEGY.md](STRATEGY.md#driver-swaps-team-races). |
 
-Damage is not read. The weather and every car's tyres are (see
-[Weather](#weather)), but iRacing has no forecast and no driest or wettest part
-of the track.
+There is no damage level. Your incident points and the repair time left
+(`PitRepairLeft`, `PitOptRepairLeft`) are read, when the build publishes them,
+for your own spins and contact (see
+[Your own spin or contact](#your-own-spin-or-contact)); none has been seen live.
+The weather and every car's tyres are read too (see [Weather](#weather)), but
+iRacing has no forecast and no driest or wettest part of the track.
 
 ## What has been checked
 
@@ -426,7 +462,8 @@ Snapshot field, the "none" values, flags, the finish, the pace car and
 spectators, replays, session changes, lap times arriving late, your own sector
 times, the map (from dead reckoning and from Lat/Lon, saved and reloaded), the
 weather variables (and a build with none), every car's compound through your
-car's tyre list, and the raw printout.
+car's tyre list, and the raw printout. `tests/test_spin_sources.py` adds the
+incident points and repair times, with the variables absent and present.
 
 One test runs a whole 60-minute simulated race through the stand-in as iRacing
 would present it: car 0 is the pace car, laps start at -1 on the grid, the last
@@ -503,6 +540,11 @@ python -m race_engineer.iracing_source
       pit screen.
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
+- [ ] A spin and some contact: `PlayerCarMyIncidentCount` going up by the
+      points iRacing shows (and how quickly), `PitRepairLeft` and
+      `PitOptRepairLeft` after damage, counting down in the stall and reading 0
+      after the repair. The app's hit, its kind and the repair on the plans'
+      first stop against what happened.
 - [ ] The gap call: once a lap from lap 2, a few seconds after the line, with
       the gaps the Timing panel shows; none on the lap before a stop, the in-lap
       or the out-lap.
@@ -573,7 +615,11 @@ It shows:
   `TrackTemp`, `AirTemp`, `WindVel`, and the weather the app makes of them;
 - the tyres: `DriverTires`, `CarIdxTireCompound` for the first cars,
   `PitSvTireCompound` and `PitSvFlags`, and each car's compound and where it
-  comes from.
+  comes from;
+- once: the incident and repair variables the sim does not publish;
+- the incidents: raw `PlayerCarMyIncidentCount`, `PitRepairLeft` and
+  `PitOptRepairLeft`, and the incident points and repair times the app makes of
+  them.
 
 While there is no data it prints the waiting message instead, once each time it
 changes.

@@ -23,6 +23,17 @@ mean wetness). The rate used is the current condition's, by the same rule; until
 this session has one, earlier sessions' figure for it (`seed`, from the lap logs),
 then this session's rate for the same tyres on the other track state. With one
 condition all session (every dry race) the rates are exactly as they always were.
+
+After a hit (hits.py: a spin or a crash that took a lump of tread, often more off one corner), the
+lap it happened on never counts (the Engineer passes counts=False for it), and the wear may not be
+what it was before: a flat-spotted or damaged tyre can wear faster. So from `mark_hit()` on, the
+counted laps are also kept in an "after hit" list per wheel and condition, and the rate is
+re-measured from them: with MIN_LAPS of them it is theirs alone; with one, the higher of the rate
+before and that lap (never more hopeful than before on one lap); with none, the rate before. A new
+set ends it. The rates as they were when the hit was marked are kept (`pre_hit_rates`): a new set
+wears as the car did before the hit, unless the car is still damaged (the Engineer decides).
+`rate_since_hit()` says how many laps the re-measuring rests on while it is still provisional (0 or
+1), and None once every wheel's rate rests on MIN_LAPS laps since the hit (or there was no hit).
 """
 from __future__ import annotations
 
@@ -57,6 +68,11 @@ class TyreTracker:
         self.new_by_compound: dict[str, int] | None = None
         self.compound_names: dict[str, str | None] = {}
         self.new_offered: list[str] | None = None   # the compounds the game offers new tyres of (LMU)
+        # After a hit (mark_hit): the counted laps since, per condition key, for each wheel.
+        self.hit_marked = False
+        self.after_hit: dict[str | None, list[deque]] = {}
+        self._pre_hit: list[float | None] | None = None   # the rates in use when the hit was marked
+        self._last_added: list[deque] = []     # the windows the last lap went into (forget_last_lap)
 
     def update(self, laps: int, lap_frac: float, tread: list[float] | None, in_pit: bool,
                counts: bool = True, condition: str | None = None) -> None:
@@ -68,6 +84,9 @@ class TyreTracker:
         if self.tread is not None and any(new > old + 5.0 for new, old in zip(tread, self.tread)):
             self.sets_used += 1
             self.set_laps = 0
+            self.hit_marked = False             # a new set: whatever the hit did to the old one is gone
+            self.after_hit.clear()
+            self._pre_hit = None
         crossed = self._lap is not None and laps != self._lap
         if crossed:
             self.set_laps += 1
@@ -75,9 +94,16 @@ class TyreTracker:
         for tr, value in zip(self.trackers, tread):
             tr.update(laps, lap_frac, value, in_pit, counts)
         if crossed:
+            self._last_added = []
             for i, tr in enumerate(self.trackers):
                 if tr.last_lap_counted and tr.last_lap_used is not None:
-                    self._window(self.condition)[i].append(tr.last_lap_used)
+                    window = self._window(self.condition)[i]
+                    window.append(tr.last_lap_used)
+                    self._last_added.append(window)
+                    if self.hit_marked:
+                        after = self._after(self.condition)[i]
+                        after.append(tr.last_lap_used)
+                        self._last_added.append(after)
         self.condition = condition
         self.last_lap_wear = [tr.last_lap_used for tr in self.trackers]
         self.tread = list(tread)
@@ -86,6 +112,46 @@ class TyreTracker:
         if key not in self.samples:
             self.samples[key] = [deque(maxlen=WINDOW) for _ in WHEELS]
         return self.samples[key]
+
+    def _after(self, key: str | None) -> list[deque]:
+        if key not in self.after_hit:
+            self.after_hit[key] = [deque(maxlen=WINDOW) for _ in WHEELS]
+        return self.after_hit[key]
+
+    def mark_hit(self) -> None:
+        """A hit took a lump of tread: from now on the rate is re-measured from the laps after it
+        (see the module notes). A second hit starts the re-measuring again; the rates before it are
+        the ordinary ones (what the counted laps say, without the re-measuring of an earlier hit)."""
+        self._pre_hit = self._plain_for(self.condition)
+        self.hit_marked = True
+        self.after_hit.clear()
+
+    def pre_hit_rates(self) -> list[float | None] | None:
+        """The wear per lap per wheel as it was when the hit was marked (None: no hit on this set).
+        With no rate then, the ordinary rates now (the counted laps, re-measuring left out)."""
+        if not self.hit_marked:
+            return None
+        if self._pre_hit is not None and any(r is not None for r in self._pre_hit):
+            return list(self._pre_hit)
+        return self._plain_for(self.condition)
+
+    def _plain_for(self, key: str | None) -> list[float | None]:
+        """rates_for's rates for `key` without the re-measuring after a hit."""
+        window = self.samples.get(key)
+        own = [None] * 4 if window is None else [_rate_of(w) for w in window]
+        if any(r is not None for r in own):
+            return own
+        if key in self.seeds:
+            return list(self.seeds[key])
+        return own
+
+    def forget_last_lap(self) -> None:
+        """Take the lap last completed back out of the wear rates: a hit that began just before the
+        line put part of its lump in it (hits.py spans_line)."""
+        for window in self._last_added:
+            if window:
+                window.pop()
+        self._last_added = []
 
     def seed(self, key: str, wear_per_lap: list[float | None] | None) -> None:
         """Earlier sessions' wear per lap for this condition (history.seed), used until this
@@ -96,7 +162,29 @@ class TyreTracker:
     def rates(self, key: str | None) -> list[float | None]:
         """This session's wear per lap for one condition, per wheel (None: not enough laps)."""
         window = self.samples.get(key)
-        return [None] * 4 if window is None else [_rate_of(w) for w in window]
+        rates = [None] * 4 if window is None else [_rate_of(w) for w in window]
+        after = self.after_hit.get(key) if self.hit_marked else None
+        if after is None:
+            return rates
+        out: list[float | None] = []
+        for rate, laps in zip(rates, after):
+            if len(laps) >= MIN_LAPS:
+                out.append(_rate_of(laps))          # re-measured since the hit
+            elif len(laps) == 1:
+                out.append(None if rate is None else max(rate, laps[0]))
+            else:
+                out.append(rate)
+        return out
+
+    def rate_since_hit(self) -> int | None:
+        """While the rate after a hit is still provisional, how many laps since the hit it rests on
+        (0 until the first, then 1: the fewest of any wheel); None once every wheel's rate rests on
+        MIN_LAPS laps or more since the hit, and when there has been no hit on this set."""
+        if not self.hit_marked:
+            return None
+        after = self.after_hit.get(self.condition)
+        laps = 0 if after is None else min(len(w) for w in after)
+        return None if laps >= MIN_LAPS else laps
 
     def _current(self) -> tuple[list[float | None], str | None]:
         return self.rates_for(self.condition)
@@ -189,6 +277,11 @@ class TyreTracker:
             "wear_key": self.condition, "wear_from": self.wear_from,
             "wear_by_condition": {str(k): [None if r is None else round(r, 2) for r in self.rates(k)]
                                   for k in self.samples},
+            # After a hit (hits.py): the laps since it the rate is being re-measured from while that is
+            # still provisional (0 or 1; None: no hit on this set, or re-measured on MIN_LAPS laps), and
+            # how uneven the set is now (the most worn wheel against the least).
+            "rate_since_hit": self.rate_since_hit(),
+            "uneven_pct": round(max(self.tread) - min(self.tread), 1),
         }
 
 

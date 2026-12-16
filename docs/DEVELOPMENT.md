@@ -87,6 +87,7 @@ python run.py --speed 1 --race-minutes 20     # a short race in real time
 python run.py --voice on                      # hear the pit calls in the simulator
 python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"     # rain from minute 10 to 30
 python run.py --weather "start-wet:0.5,dry-at:20" --no-follow-calls  # starts wet; your car ignores tyre calls
+python run.py --demo-spin 12                  # your car spins on lap 12: tread lost, damage, a longer next stop (and a Claude re-check with the link on)
 python run.py --voice on --speed 1 --voice-engine windows --voice-speed 1   # Windows' voice, its own speed
 python run.py --lan                           # reachable from a tablet, e.g. http://192.168.1.50:8765
 python run.py --source lmu --lan              # the live game
@@ -127,6 +128,7 @@ race_engineer/
   simulator.py, track.py       simulated race on a made-up circuit
   engineer.py                  turns snapshots into the state the screens show
   fuel.py, tyres.py            per-lap usage, fuel-to-finish sums, tyre wear (per condition) and sets
+  hits.py                      your own spin, contact or lump of tread off the tyres, and the damage it did
   weather.py                   the weather reading, rain starting and stopping, the trend, drying
   compounds.py                 every car's kind of tyre (slicks, inters, wets), the car's compounds, the pit menu's tyres
   crossover.py                 the lap-time crossover: when to box for wets, inters or slicks
@@ -184,10 +186,17 @@ game, never use port 8765 (servers in tests bind a free port on 127.0.0.1) and
 never make a sound: the speaker is left off, or replaced with a quiet stand-in
 or a fake player where a test needs it to speak, and the tests that run the real
 Piper helper or Windows voice set `RACE_ENGINEER_VOICE_DRYRUN`, so every line
-goes to a WAV file. Never add a test that plays sound.
+goes to a WAV file. Never add a test that plays sound. Nor one that shows a
+window: `test_launcher.py`'s window test builds the start window withdrawn,
+before it is first drawn, so it never appears (a window that appears even for a
+moment takes the focus from the game; a test run once froze a race this way).
+
+**Never run the tests while Le Mans Ultimate or iRacing is running.** A full
+run loads the PC for minutes and can take the focus from the game; it has
+frozen a live race. Run them with the game closed.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (970 on 15 December 2026, about 5 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (1119 on 16 December 2026, about 6 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -220,6 +229,11 @@ python tests\test_racelength.py                                     # a file on 
 | `test_crossover.py` | `Crossover` on its own: which sectors and laps are dropped (pits, yellows, spins, warm-up, outliers either side), the like-for-like comparison (each car's pace taken out, the time span matched, sized by current lap times), the decision (margins, holds, hysteresis, next stop or box, both ways, no wets on a dry track), thin evidence (earlier sessions, dry pace, slicks on a drying track), slicks at a planned stop when class rivals are already on them, and fixes from review. |
 | `test_crossover_strategy.py` | The crossover in the plans and calls: a change of tyre kind in `build_plans` (new tyres of that kind, wear after it, the cost of laps on the wrong tyres, a box call offering a stop now, no sets left, the laps after the change at the new kind's pace and burn, capped by a lap limit, team stints after it timed at the new pace), wear by condition in the plans, the spoken tyre calls (box for wets, next stop, pit menu, locked-plan news, "Box for slicks.", reminders not stacked), the strategist's pick and no-hurry rule, whole simulated races, a locked plan that stops later, slicks fitted at the planned stop with rivals already on them (no extra stop), the stop for slicks sized for the laps on slicks (no splash on the last lap, a far-off lap limit with the clock changes nothing), "Box for slicks" never on a plan costed slower, and the pages. |
 | `test_simulator_weather.py` | `parse_weather` (good forms, a bad part named) and the lap-time model crossing near 29%, the simulator's rain (the same race without it, the track wetting and the field changing tyres on different laps both ways, a dry line, `compound_stops`, the player fitting the take's compound, `follow_calls`), the Engineer with weather (rain all race, no weather, earlier sessions in these conditions seeding the burn), and the `--weather` / `--follow-calls` options (bad or misplaced ones refused at start-up). |
+| `test_hits.py` | Your own hits (`hits.py`), the wear after one (`tyres.py`), the repair in the plans (`plans.py`) and the Engineer's part. Detection: a lump over two seconds opens a hit, ordinary wear and a 1.5% lock-up do not, a wheel with no rate allows for ordinary wear, nothing in the pit lane, with new tyres or before the racing. Fast wear (the quick-loss rule): a lump then faster wear on that tyre still closes and the next lap is clean, a tyre with no rate wearing 4.2% a lap opens nothing, wets on a drying track never open one, a real 5% lump opens and closes with the right loss, a hit still growing closes at `MAX_OPEN_S`, one open at the line closes there. Settling, two hits as two records, new tyres ending one, `lap_hit` at the line. The kind: a stop on track (or just before) is a spin, damage rising is contact, damage alone opens one. Repaired: the damage level going down, the repair time reading 0 (on Le Mans Ultimate only with the menu read as repairing), a missing repair time on track not clearing it but one in the pit doing so on iRacing, the figure seen before the close kept, a hit with no repair at the close staying until new tyres. iRacing's points: two off-tracks apart are no hit, two points within 3 s open one, four points apart are not contact and four together are, one point with the car stopped is a spin. The rate after a hit (one lap the higher, two laps their own, a new set ending it, `forget_last_lap`); the repair on the first stop only and a new set at `tyre_fresh_rate` (also through `follow_plan`); `_fresh_rate` (no hit, no tread lost, undamaged at the rate before, still damaged at the raised rate); the hit lap never setting the rate; the lap-log `incident` field (damage before and after, a hit near the line on its own lap); `_damage_state`'s rules; which hits ask Claude to re-check (not points alone or a 1.5% flat spot; not with one plan or after the finish); `drop_pending` called once when the session is over. |
+| `test_strategist_incident.py` | The Claude link after a hit (`Strategist.request`), with a fake `anthropic` module and obvious fake keys: the 5 s gap; sent within 5 s with the plans unchanged; never lost while a call runs or replaced by a lap trigger; dropped with fewer than two plans, by `drop_pending` (a running one finishes but is not sent again) and by `new_session` (an answer still on its way is dropped); `checked_incident` sticky; sent again once if the plans move while it runs (attached to an ordinary request waiting; not when they did not move); sent after a refusal of the same plans; a newer request replacing one not yet sent; a failed re-check not shown as running; ignored without a link; ordinary answers saying their trigger and no incident; the 20 s rule unchanged. The system prompt's paragraph on the incident, damage, repair and uneven wear, no new required answer fields, "Box" never "Pit" in stop headlines. A new Engineer starting a new Claude session (and a strategist without `new_session` still working). |
+| `test_radio_incident.py` | The radio's incident call and the "Plans re-checked" call. The words: a spin with an estimated repair and Claude, each kind, the repair and Claude parts, iRacing ("tyre wear is measured at the stop"), the incident first in `HELD_ORDER`. The radio: said once when it settles; Claude's part (checking only while this incident is re-checked, re-checked once answered or kept by `checked_incident`); before a waiting lap call; no repeated wear step or "lost N that lap"; the line crossed while open; dropped at the pit exit and with new tyres; old news and tyre calls off; shorter calls not jumping ahead of a waiting incident; the lap time not held. The pit call: the plan letter, never the headline; a locked plan; not before Claude answers or before the radio's call; waiting while the radio is busy; latched when the answer shows and said after it goes stale (also from `checked_incident`); not while asked again; let go after a while, with new tyres and at the pit exit. |
+| `test_pages_incident.py` | Your own hit on the three pages, read from the page text as `test_pages.py` does: every incident, damage, tyre and call field the scripts read is one the Engineer sends; the review page's note reads only the lap log's `incident` fields; no `innerHTML`; the kind words; the main page's hit wheels, incident line (above the set line, "still measuring" while open, iRacing's words), Strategy line (re-checking only for the incident on show, nothing after the finish) and plan-card repair; the pit screen's alerts row (every warning still shown, the incident line's words, clearing when stale) and the four-corner tyre gauge only after a hit that took tread; wheel order as `tyres.WHEELS`; and an Engineer state with `incident`, `damage`, `rate_since_hit` and `uneven_pct` (null `incident` in a clean race). |
+| `test_spin_sources.py` | Hits as the sources give them. Le Mans Ultimate: the pit estimate's `damage` part and the pit menu's DAMAGE item (the captured GT3 menu), both from paths already fetched; the repair time and the menu setting reaching the snapshot, nothing to repair and "Do Not Repair", a finished repair reading 0. iRacing: `repair_values()` on its own and through the stand-in with the variables absent and present (`tread_live` False). `parse_spins` (good forms, bad ones named). The simulator's spin: no option changes nothing, the crawl, the lump, damage and repair keys, the front left wearing faster until new tyres, the next stop repairing it and standing longer, a spin due in the pit lane dropped; at high playback speed the first snapshot shows the crawl, the hit tracker reads it as a spin, and the snapshots do not change the race. `--demo-spin` accepted or refused (exit code 2) and the start window's "Spin on lap" field (check, arguments, saved). |
 | `test_race_replay.py` | The first real race replayed through the Engineer and checked against the game's own results (see below). |
 
 ### Driving the simulator in a test
@@ -243,7 +257,9 @@ sim = Simulator(race_minutes=30, seed=1)      # speed does not matter when stepp
 # locked plan, or of the recommended plan given by sim.advise(state["next_stop"]) with nothing
 # locked; follow_swaps=False keeps the same driver in),
 # weather=parse_weather("rain-at:10,dry-at:30") (rain; also "rain-at:10:0.9" and "start-wet:0.5"),
-# follow_calls=True (box when sim.advise(state["next_stop"], crossover=state["crossover"]) says).
+# follow_calls=True (box when sim.advise(state["next_stop"], crossover=state["crossover"]) says),
+# player_spins=[12] or [(12, 0.3)] (your car spins on lap 12: tread lost, damage, a longer next
+# stop; parse_spins("12,30") reads the --demo-spin text; [] turns the damage keys on with no spin).
 eng = Engineer(log_dir=None)                  # log_dir=None: write no lap logs
 calls = PitCalls()                            # gap_calls=False, sector_calls=False: pit calls only
 for _ in range(1200):                         # 10 simulated minutes in 0.5 s steps
@@ -475,6 +491,13 @@ All optional. Leave a key out if the game does not give it.
 | `pit_menu_tyres` | str or None | The compound set in the pit menu for the next stop ("No Change", "Medium", "Wet"); None for no change. The key being there means the menu is known: "Pit menu: set New Wet" when it differs from the call | from the web API | yes (`PitSvTireCompound`, None when `PitSvFlags` ticks no tyre) | no |
 | `pit_menu_tyres_mixed` | bool | The pit menu has different tyres on different wheels (no warning then) | from the web API | no | no |
 | `pit_menu_tyre_options` | list | The TIRES item's settings. Not read by the Engineer | from the web API | no | no |
+| `damage` | int | The car's damage level, 0 to 16: a rise opens a hit, a fall means repaired (`hits.py`), `state["damage"]["level"]`, the 5 s a point repair estimate; the pit log's repair | yes (the sum of `mDentSeverity`; not seen live with damage) | no | with `player_spins` |
+| `impact_s`, `impact_force` | float | The last impact's session time and size: the pit log's contact in the lane | yes (`mLastImpactET`, `mLastImpactMagnitude`) | no | with `player_spins`, after a spin |
+| `pit_repair_s` | float | Seconds the repair adds to the next stop, **0 included** (0 = nothing to repair, so a finished repair clears the old figure); absent = not known. Used whenever present, before the 5 s a point estimate | from the web API (the pit estimate's `damage` part, whenever it gives one; not seen live with damage) | yes (`PitRepairLeft`, whenever the build publishes it; not seen live) | yes (5 s a damage point, 0 with none), with `player_spins` |
+| `pit_opt_repair_s` | float | iRacing's optional repair, 0 included: makes `state["damage"]` non-null when above 0 (`optional_s`); not added to the plans | no | yes (`PitOptRepairLeft`; not seen live) | no |
+| `repair_set` | bool or None | The pit menu's DAMAGE item: True = repair, False = "Do Not Repair" (the repair counts as 0; after a hit that took 2% or more of tread, with a damage level above 0, a new set is planned at the raised wear), None = not read | from the web API (always sent, None until read) | no | True, with `player_spins` |
+| `incident_points` | int | The player's incident points so far: 2 or more within 3 s open a hit (4 or more: contact), 1 with the car stopped on track a spin | no | yes (`PlayerCarMyIncidentCount`; not seen live) | no |
+| `tread_live` | bool | False: the tread is measured only in the pit stall, so `hits.py` claims no tyre loss on track. Absent = measured on track | absent | always False | absent |
 
 `LmuSource` also sends `game_phase`, `raining`, `track_temp_c`, `ambient_temp_c`
 and `wetness` in `extra` (the same figures now go in `Snapshot.weather`), and
@@ -557,7 +580,8 @@ race, a standing start, finishing behind the leader or a lap down, a full-course
 yellow (Le Mans Ultimate has no safety car), other classes, gaps in a multi-class race, a real pit stop
 (refuel and tyre detection, stop-time estimate, the 32 s pit-lane figure, the
 spoken calls), the new-tyre count going down when a set is fitted, a car without
-virtual energy.
+virtual energy, damage on the car (the pit estimate's repair time and the pit
+menu's DAMAGE item with damage to repair, and the hit that caused it).
 
 Then save the race as a fixture and add a replay test (see
 [Checking behaviour against a real race](#checking-behaviour-against-a-real-race)).

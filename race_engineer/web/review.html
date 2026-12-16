@@ -83,6 +83,16 @@ const COLORS = ['var(--fl)', 'var(--fr)', 'var(--rl)', 'var(--rr)'], NAMES = ['F
 let data = [], cur = null, curFile = null;
 const CONDITIONS = { dry: 'Dry', wet: 'Wet', mixed: 'Mixed' };
 const TYRE_KIND = { dry: 'slicks', inter: 'inters', wet: 'wets' };
+// The player's own incident on a lap (the lap log's "incident"): "spin −8% FL, −5% RL, damage +2".
+// Damage only when the incident added some: damage_after above damage_before (none before: 0).
+const HIT_NOTE = { spin: 'spin', contact: 'contact', tyres: 'tyre hit' };
+function hitNote(h) {
+  if (!h) return '';
+  const lost = (h.lost_pct || []).map((v, i) => [v, i]).filter(x => x[0] != null && x[0] >= 1).sort((a, b) => b[0] - a[0]);
+  const added = h.damage_after != null ? h.damage_after - (h.damage_before || 0) : 0;
+  return [(HIT_NOTE[h.kind] || 'incident') + (lost.length ? ' ' + lost.map(([v, i]) => '−' + num(v, 0) + '% ' + NAMES[i]).join(', ') : ''),
+          added > 0 ? 'damage +' + num(added, 0) : ''].filter(Boolean).join(', ');
+}
 
 function tile(k, v) { const d = el('div', 'tile'); d.append(el('div', 'k', k), el('div', 'v', v)); return d; }
 
@@ -121,7 +131,7 @@ async function showSession(file) {
       ...[0, 1, 2, 3].map(i => el('td', '', num(t[i], 1))), ...[0, 1, 2, 3].map(i => el('td', '', num(w[i], 2))),
       el('td', '', l.tyre_set ?? ''), el('td', '', pct(l.rain)), el('td', '', pct(l.wetness)), el('td', '', num(l.track_temp_c, 0)),
       el('td', 'l', [l.compound || '', TYRE_KIND[l.compound_cat] && l.compound_cat !== 'dry' ? `(${TYRE_KIND[l.compound_cat]})` : ''].filter(Boolean).join(' ')),
-      el('td', 'l', [l.pitted ? 'pit stop' : '', l.flag === 'yellow' ? 'yellow' : ''].filter(Boolean).join(', ')));
+      el('td', 'l', [hitNote(l.incident), l.pitted ? 'pit stop' : '', l.flag === 'yellow' ? 'yellow' : ''].filter(Boolean).join(', ')));
     return tr;
   }));
   drawChart(s.laps.filter(l => l.tread_pct));

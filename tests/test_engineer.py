@@ -1259,8 +1259,11 @@ class PitsAndTyresWordingTests(unittest.TestCase):
         self.assertIsNone(one["tyres"]["laps_left"])
         self.assertFalse(any(p["tyre_risk"] for p in one["plans"]))
         s.lap(wear=(0.6,) * 4)
+        # The 6% flat spot is a hit (hits.py): that lap never counts, so one ordinary lap is not a rate yet.
+        self.assertEqual(s.line()["tyres"]["wear_per_lap"], [None] * 4)
+        s.lap(wear=(0.6,) * 4)
         two = s.line()
-        self.assertEqual(two["tyres"]["wear_per_lap"], [0.6] * 4)       # of two laps, the easier one
+        self.assertEqual(two["tyres"]["wear_per_lap"], [0.6] * 4)       # two ordinary laps are
         self.assertEqual(s.said, [])
 
     def test_a_failed_tyre_is_the_headline_whatever_the_plan(self):

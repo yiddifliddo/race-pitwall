@@ -232,6 +232,7 @@ are as in the state. `race`:
 | `yellow_sectors` | Numbers of the sectors under local yellow, e.g. `[2]` |
 | `player` | A subset of `player`: lap, place, class_place, cls, in_pit, fuel and energy figures, burn_provisional, avg_lap_s, laps left, limiting, laps_to_finish, fuel_to_finish_l, margin_laps, status, pit_in_laps |
 | `tyres` | As `tyres` in the state |
+| `incident`, `damage` | As in the state: your latest hit while it is current, and the damage and its repair time (each null when there is none) |
 | `driver_locked_plan` | `{name, phase, stop_lap, laps_until, warning}` from the guide, or null |
 | `class_rivals` | As `rivals` |
 | `open_incidents` | `[{sector, car, seconds}]` for incidents still in progress |
@@ -280,6 +281,7 @@ first). These are the same entries written to the log file. One entry:
 | `rain`, `wetness` | Time-weighted mean rain and track wetness over the lap, 0 to 1 (null without weather) |
 | `wetness_min`, `wetness_max` | The driest and wettest track wetness seen on the lap |
 | `track_temp_c`, `air_temp_c` | Track and air temperature as the lap began, °C |
+| `incident` | Only on the lap a hit of your own began (a spin, contact or tyre hit; see [incident](#incident-and-damage)): `{"n", "kind", "lost_pct", "damage_before", "damage_after"}`. A row already written when the hit settled is written again with it. The review page's Note column shows it ("spin −8% FL, −5% RL, damage +3"). |
 
 Each log file (`logs/<track>/*.jsonl`) starts with a header line before the
 entries; besides the track, class and session it gives `game` (`lmu`,
@@ -437,6 +439,10 @@ every car's `compound` keys, `player.burn_from`, the tyres' `wear_key`,
 ([weather](#weather), [compounds](#compounds), [crossover](#crossover),
 [cars](#cars), [tyres](#tyres), [plans](#plans)). Without `--weather` the
 simulator gives no weather, so `weather` is null and `crossover` says `"none"`.
+It predates your own hits too: the state's `incident` and `damage` (null in a
+clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
+`rechecking` and `checked_incident` (both null here)
+([incident and damage](#incident-and-damage), [tyres](#tyres), [call](#call)).
 
 ```json
 {
@@ -732,9 +738,11 @@ the last call of the race.) A car that retired with the race still running shows
 | `incidents` | list | The latest 12 incidents (cars stopped on track) |
 | `incident_count` | int | All incidents this session |
 | `hot_spots` | list | Up to 3 stretches of track with two or more incidents, busiest first |
+| `incident` | object or null | Your own latest hit (a spin, contact or lump of tread off the tyres) while it still describes the car ([incident and damage](#incident-and-damage)); null otherwise |
+| `damage` | object or null | The car's damage and what repairing it adds to the next stop ([incident and damage](#incident-and-damage)); null when there is none |
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
 | `traffic` | object | Faster cars behind (traffic.py): `on` (the spoken calls), `active` (a faster class is in the session), `cls` (yours), `faster_classes`, `order_from` (`"game"`, `"laps"` or `"names"`), `cars` (up to 6 faster cars within 8 s behind: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing"}`, nearest first), `nearest` (the nearest closing one, or null), `blue_flag`, `blue_count`, `quiet` (why nothing is said now: `"pit"`, `"start"`, `"yellow"`, `"finished"`, or null) and `last_call`. |
-| `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c`, `states` ("cold", "ok", "hot" each), `window_c` (`[low, high]` each) and `optimal_from` (`"game"` or `"usual"`)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`) and `last_lap` (the last lap call: `{"lap", "words"}`). |
+| `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c`, `states` ("cold", "ok", "hot" each), `window_c` (`[low, high]` each) and `optimal_from` (`"game"` or `"usual"`)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`), `last_lap` (the last lap call: `{"lap", "words"}`), `incident_pending` (the `incident.n` whose radio call is waiting to be said, else null; the "Plans re-checked" call waits while it is that incident) and `incident_said` (the last incident n said, or dropped unsaid, else null). |
 | `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
@@ -848,6 +856,8 @@ false and the rest are null:
 | `sets_left` | int | | New sets left: the game's count divided by 4 if it gives one, else the allocation minus sets used | Null = unlimited or unknown: "Sets used: N" |
 | `new_tyres_left` | int | tyres | Unused single tyres: from Le Mans Ultimate's web API, or from iRacing when the series limits tyres | Null without it: falls back to `sets_left` |
 | `allocation` | int | sets | `--tyre-sets` | Null = unlimited (`--tyre-sets 0`) |
+| `rate_since_hit` | int or null | laps | After a hit that took 2% or more off a wheel: the wear rate is being measured again from the laps after it, and this is how many laps that rests on so far (0 or 1, the fewest of any wheel). The rate is provisional meanwhile: with one lap since, each wheel's rate is the higher of the rate before and that lap. | Null with no such hit on this set, and once every wheel has 2 laps since the hit (the rate is then theirs alone). Main page Tyres heading: "re-measuring since the hit" while not null |
+| `uneven_pct` | number | % | The most worn wheel's tread against the least worn's, now. Claude is told the most worn corner decides how long the set lasts. | Not drawn (the main page's incident line uses `incident.uneven_pct`) |
 
 When `tyres` itself is null the pages show "No tyre data".
 
@@ -987,6 +997,66 @@ in the pits.
 `hot_spots`: `{count, frac, x, y, sector}`: a 5% stretch of the lap with two or
 more incidents, averaged.
 
+### incident and damage
+
+Your own car's hits (`hits.py`; see
+[STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)): a spin, contact
+or a lump of tread off the tyres. These are not in `incidents`, which lists the
+other cars only.
+
+`incident` is the latest hit while it still describes the car, the one still
+settling included; null with none. It stays while the car is on the same tyres
+and, if the hit did damage, until the damage is repaired. New tyres end it.
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `n` | int | | Hit number this session (1 = the first) |
+| `open` | bool | | Still settling: the tread is still going, or the damage or points still changing. It closes once nothing has changed for 8 s beyond ordinary wear, 40 s after it opened at the latest, or at the line once it has been open 8 s. |
+| `kind` | string | | `"spin"` (the car stopped on track, below 25 km/h, about 15 mph, during it or in the 10 s before), `"contact"` (the damage rose; on iRacing, also 4 or more incident points within 3 s), or `"tyres"` (a lump of tread alone, or a few incident points) |
+| `lap` | int | | The lap it began on, numbered as `player.lap` |
+| `at_s`, `ago_s` | number | s | Session time it opened, and how long ago that was |
+| `before_pct` | list of 4 or null | % | Tread per wheel (FL, FR, RL, RR) just before it. Null on iRacing, which measures tread only in the pit stall |
+| `after_pct` | list of 4 or null | % | Tread per wheel when it settled. Null while open, and on iRacing |
+| `lost_pct` | list of 4 or null | % | Tread each wheel lost in it, beyond ordinary wear. Null while open, and on iRacing: no tyre loss is claimed there |
+| `damage_before`, `damage_after` | int or null | points | The damage level (0 to 16) before and after; null when the game gives none (iRacing) |
+| `points` | int or null | | iRacing: the incident points it brought; null elsewhere |
+| `uneven_pct` | number or null | % | The most worn wheel against the least, now (null on iRacing). The main page shows "uneven 61–70%" from 5 |
+| `stops_before` | object | | Each plan's stop laps when it opened, by plan key: `{"long": [31], "now": [12, 40]}`. Claude uses it to say what changed. |
+| `current` | bool | | Always true here (a record no longer current is not sent) |
+
+`damage` is the car's damage now, or null when there is none: no damage level
+(or level 0), no repair time above 0 and no optional repair above 0. A clean
+iRacing car that sends a repair time of 0 shows no damage.
+
+| Key | Type | Unit | Meaning |
+|---|---|---|---|
+| `level` | int or null | points | The damage level, 0 to 16 (Le Mans Ultimate's dent severity added up; the simulator with a spin); null when the game gives none (iRacing) |
+| `repair_s` | number | s | What repairing it adds to the next stop. 0 when the pit menu is set not to repair. Else the game's own figure whenever it gives one, 0 included; else, with no figure from the game, 5 s a damage point (the app's guess); else 0. Added to the first stop of every plan (its `repair_s`). |
+| `repair_from` | string or null | | `"game"` (the game's figure, 0 included) or `"estimate"` (5 s a point); null when the pit menu is set not to repair, or there is neither a figure nor a damage level. The pages and the voice say "about" for the estimate. |
+| `repair_set` | bool or null | | Le Mans Ultimate's pit menu DAMAGE item: true (set to repair), false ("Do Not Repair"), null (not read, or another game) |
+| `optional_s` | number or null | s | iRacing's optional repair (`PitOptRepairLeft`). Not shown on the pages and not added to the plans; above 0 it makes `damage` non-null |
+
+Where the figures come from (the snapshot's `extra`, from the game readers; all
+optional, left out when not known; the full list is in
+[DEVELOPMENT.md](DEVELOPMENT.md#snapshotextra-keys-the-app-reads)):
+
+| `extra` key | Le Mans Ultimate | iRacing | Simulator |
+|---|---|---|---|
+| `damage` | the sum of `mDentSeverity`, 0 to 16 | no | with `player_spins` (`--demo-spin`) |
+| `impact_s`, `impact_force` | `mLastImpactET`, `mLastImpactMagnitude` | no | after a spin |
+| `pit_repair_s` | the pit estimate's `damage` part, whenever it gives one, **0 included** (0 = nothing to repair, so a finished repair clears the old figure) | `PitRepairLeft`, whenever the build publishes it, 0 included | 5 s a damage point, 0 with none |
+| `pit_opt_repair_s` | no | `PitOptRepairLeft`, 0 included | no |
+| `repair_set` | the pit menu's DAMAGE item (null until read) | no | true |
+| `incident_points` | no | `PlayerCarMyIncidentCount`, points so far | no |
+| `tread_live` | absent (tread measured on track) | always false: tread is measured only in the pit stall | absent |
+
+**Not yet seen live.** Le Mans Ultimate's repair figure and DAMAGE item have
+not been seen with damage on the car (the DAMAGE item's settings come from a
+GT3 pit menu captured on 11 December 2026); iRacing's
+`PitRepairLeft`, `PitOptRepairLeft` and `PlayerCarMyIncidentCount`, and the
+rules on incident points, are tested only on made-up readings. The 5 s a point
+estimate is the app's guess for when the game gives no figure.
+
 ### plans
 
 Up to three plans, labelled A, B, C. Plan A is always "Run long" (or "Run to the
@@ -1037,6 +1107,7 @@ Each stop:
 | `swap_extra_s` | number or null | s | Team races: what the swap adds to this stop (0 when hidden under the refuelling; already in `est_stop_s`). Null when not a swap. |
 | `compound`, `compound_name` | string or null | | With a change of tyre kind: the kind and the game's name fitted from this stop on; null before it, or with no change |
 | `compound_change` | bool | | This is the stop that changes the kind (new tyres of it). The plan card says "new tyres (wets)", the pit screen "NEW WETS", the voice "New wets." |
+| `repair_s` | int | s | Only on a plan's first stop, and only while there is damage to repair (`damage.repair_s` above 0): the seconds the repair adds, whole. Already in `est_stop_s` and the plan's `est_time_cost_s`. Absent otherwise. The plan card shows "repair +25 s" before "about N s". |
 
 `rejoin` (see [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)): a car
 in the pit lane now is counted with its stop, a car due in before then (from its
@@ -1139,6 +1210,20 @@ Claude"), `recommended` (plan id or null), `headline`, `plans`
 An answer from Claude also has `age_s` (seconds since it arrived) and `_at` (an
 internal timestamp; ignore it). It is only shown while the plans' stop laps are
 unchanged.
+
+After your own hit the Engineer may ask Claude to re-check the plans at once
+(see [STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)). These keys
+say how that is going:
+
+| Key | Type | On | Meaning |
+|---|---|---|---|
+| `rechecking` | int or null | every call | The `incident.n` whose re-check is waiting to be sent or running now; null otherwise, and always null with no Claude link. The main page says "After the spin: Claude is re-checking the plans…" while it is the incident on show. |
+| `checked_incident` | int or null | every call | The highest incident n Claude has answered this session. It stays when that answer goes stale, or a later ordinary answer replaces it, even on the calculated fallback. Null until Claude has re-checked an incident; a new session starts it again. A re-check answer that arrives after the plans moved, and is sent again, counts only once its second answer comes. |
+| `trigger` | string or null | Claude's answers only | The plain-words reason it answered (null when the plans changed with no event): "player completed lap 12", or for a re-check "incident 1: spin on lap 12; tread lost FL 8.0 RL 5.1; damage 0 -> 3; repair 15 s (estimate)" |
+| `incident` | int or null | Claude's answers only | The incident n it re-checked; null for an ordinary call |
+
+The calculated call has no `trigger` or `incident` key: treat a missing key as
+null.
 
 With no plans yet the headline is "No plans yet: need one clean lap." It is
 replaced in these cases: "Finished: 22 laps." or "Stopped: N laps." once the

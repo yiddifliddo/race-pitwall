@@ -13,6 +13,7 @@ from . import fuel as fuelmod
 from . import history
 from .compounds import CompoundBook
 from .crossover import Crossover
+from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady
@@ -31,6 +32,12 @@ from . import team as teammod
 from . import undercut as uc
 
 WAITING_FOR_CAR = "Waiting for your car's data"
+# Damage the game gives a level for but no repair time (Le Mans Ultimate's dent severity, 0 to 16):
+# the repair is reckoned at this many seconds a point, until the game's own pit estimate says.
+REPAIR_S_PER_DENT = 5.0
+# A hit that took this much tread off a wheel or more (beyond its wear) marks the tyres: the wear rate
+# is measured again from the laps after it (tyres.mark_hit), and the plans are re-checked.
+MARK_HIT_PCT = HIT_PCT
 # What the plans expected on a kind of tyre a change was planned to is used after the change, until
 # the new kind has a clean lap of its own, if the change was planned this recently (the stop, the
 # out-lap and the first lap on the new tyres fit well inside it).
@@ -53,6 +60,11 @@ class Engineer:
         # stint needs, for cars whose pit menu fills the tank to energy x ratio.
         self.ratio_laps: deque[float] = deque(maxlen=5)
         self.detector = IncidentDetector()
+        # The player's own hits: a spin or a crash that took tread or did damage (hits.py).
+        self.hits = HitTracker()
+        self._damage: dict | None = None         # the damage and its repair time, as last read
+        self._hit_log: dict[int, dict] = {}      # lap -> the "incident" field for its lap-log row
+        self._dropped_recheck = False            # the session is over: a waiting re-check was dropped
         self.strategist = strategist or Strategist(enabled=False)
         self.profile = LapProfile()              # how the player's lap time is spread round the lap
         self.race_length = RaceLength()          # laps in the player's race, held steady
@@ -179,8 +191,23 @@ class Engineer:
             if lap_done and self.fuel.last_lap_counted and self.energy.last_lap_counted:
                 self.ratio_laps.append(self.fuel.last_lap_used / self.energy.last_lap_used)
             self.tyres.new_tyres_left = snap.extra.get("new_tyres_left")
-            self.tyres.update(player.laps, player.lap_frac, snap.tyre_tread_pct, player.in_pit, counts,
-                              condition=self._wear_key())
+            # The player's own hits, before the tyres: a lap with a hit in it never sets the wear rate.
+            self._damage = self._damage_state(snap)
+            closed = self.hits.update(snap, player, laps=player.laps, lap_frac=player.lap_frac,
+                                      in_pit=player.in_pit, racing=racing, rates=self.tyres.per_lap,
+                                      lap_s=self.lap_times[-1] if self.lap_times else None,
+                                      now_s=snap.elapsed_s)
+            if self.hits.opened_now and self.hits.incident is not None:
+                # The plans as they stood before it, so the re-check can say what changed.
+                self.hits.incident["stops_before"] = {
+                    p.get("key") or p.get("id"): [st["lap"] for st in p.get("stops") or []]
+                    for p in self._shown_plans}
+            self.tyres.update(player.laps, player.lap_frac, snap.tyre_tread_pct, player.in_pit,
+                              counts and not self.hits.lap_hit, condition=self._wear_key())
+            if self.hits.opened_now and self.hits.spans_line:
+                self.tyres.forget_last_lap()     # part of the lump went into the lap before the line
+            if closed is not None:
+                self._hit_closed(snap, closed)
             self._time_lap(snap, player, lap_done)
             self.sectors.update(
                 now=snap.elapsed_s, laps=player.laps, frac=player.lap_frac, in_pit=player.in_pit,
@@ -270,6 +297,8 @@ class Engineer:
                       and snap.extra.get("fuel_ratio_set") is not None)
         self._note_team(snap, player, over)
         crew = None if over else self.team.crew(ref_lap, self._swap_hold)
+        incident = self.hits.state()
+        fresh_rate = self._fresh_rate()
         race = dict(
             current_lap=player.laps + 1, lap_frac=player.lap_frac, laps_to_finish=plan["laps_to_finish"],
             fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
@@ -282,6 +311,10 @@ class Engineer:
             fuel_ratio_lap=self._thirstiest_ratio() if ratio_mode else None,
             fuel_ratio_max=snap.extra.get("fuel_ratio_max") if ratio_mode else None,
             crew=crew,                           # team races: driver swaps on the stops (None: one driver)
+            # Damage: the repair the next stop has to make (0: none), and after a hit the wear of the
+            # fastest-wearing wheel for a new set (None: as usual).
+            repair_s=(self._damage or {}).get("repair_s") or 0.0,
+            tyre_fresh_rate=fresh_rate,
         )
         plans = build_plans(**race) if not over else []
         # The lap-time crossover: weighed against the plans as they stand, and when it says change
@@ -336,6 +369,10 @@ class Engineer:
             # The latest sector best beaten this session, for the spoken call: {sector, time_s, lap, at_s}.
             "fastest_sector": None if self.sectors.last_new is None else dict(self.sectors.last_new),
             "tyres": self.tyres.state(),
+            # The player's latest hit while it still describes the car (hits.py), and the damage and
+            # its repair time (None when the game says nothing about damage).
+            "incident": incident,
+            "damage": self._damage,
             "tyre_compound": snap.tyre_compound,
             "rivals": self._rivals,
             "cars": rows,
@@ -356,6 +393,12 @@ class Engineer:
             "compounds": self.compounds.state(),
             "crossover": xo,
         }
+        if over and not self._dropped_recheck:
+            # Nothing left to re-check: a re-check still waiting to be sent must not go out later.
+            self._dropped_recheck = True
+            drop = getattr(self.strategist, "drop_pending", None)
+            if drop is not None:
+                drop()
         if not over:
             self._note_weather_events(player, xo)
             self._hist_summary = self._history_summary(snap, player, state)
@@ -1698,6 +1741,112 @@ class Engineer:
                     who = "player" if c.id == player.id else f"class rival #{c.number}"
                     self._trigger = f"{who} pitted (stop {c.pit_stops})"
 
+    @staticmethod
+    def _damage_state(snap: Snapshot) -> dict | None:
+        """The car's damage and what repairing it adds to the next stop, or None when there is no
+        damage: no damage level (or level 0), no repair time above 0 and no optional repair above 0
+        (a clean car, whatever the game sends). The repair time is 0 when the pit menu is set not to
+        repair; else the game's own figure whenever it gives one, 0 included ("game": 0 is nothing
+        to repair); else, with no figure from the game, REPAIR_S_PER_DENT a point of damage
+        ("estimate"); else 0."""
+        x = snap.extra
+        level = _num(x.get("damage"))
+        given = _num(x.get("pit_repair_s"))
+        optional = _num(x.get("pit_opt_repair_s"))
+        if (level or 0) <= 0 and (given or 0) <= 0 and (optional or 0) <= 0:
+            return None
+        repair_set = x.get("repair_set")
+        repair_set = repair_set if isinstance(repair_set, bool) else None
+        if repair_set is False:
+            repair, source = 0.0, None
+        elif given is not None:
+            repair, source = max(0.0, float(given)), "game"
+        elif level is not None and level > 0:
+            repair, source = REPAIR_S_PER_DENT * level, "estimate"
+        else:
+            repair, source = 0.0, None
+        return {"level": None if level is None else int(level), "repair_s": round(repair, 1),
+                "repair_from": source, "repair_set": repair_set, "optional_s": optional}
+
+    def _fresh_rate(self) -> float | None:
+        """After a hit that took tread (tyres.hit_marked): the wear per lap a new set is planned at,
+        the fastest-wearing wheel's. A new set wears as the car did before the hit (the rates when
+        it was marked), unless the car stays damaged on it (a damage level above 0 and the pit menu
+        set not to repair, so the stop that fits it does not repair the car): then as the car wears
+        now, the raised rate after the hit. None (the plans as usual) with no such hit on this set, or no rate."""
+        if not self.tyres.hit_marked:
+            return None
+        dmg = self._damage or {}
+        damaged = (dmg.get("level") or 0) > 0 and dmg.get("repair_set") is False
+        rates = self.tyres.per_lap if damaged else self.tyres.pre_hit_rates()
+        known = [r for r in rates or [] if r]
+        return max(known) if known else None
+
+    def _hit_closed(self, snap: Snapshot, rec: dict) -> None:
+        """A hit has settled: re-measure the wear from here (if it took tread), note it on its lap,
+        and ask Claude to re-check the plans if the hit changed what they rest on: tread taken
+        (MARK_HIT_PCT or more off a wheel), damage, a repair of a second or more to make, or a spin
+        or contact. Not for a few incident points and nothing else, not with fewer than two plans to
+        choose from, and not once the session is over."""
+        lost = rec.get("lost_pct")
+        took_tread = lost is not None and max(lost) >= MARK_HIT_PCT
+        if took_tread:
+            self.tyres.mark_hit()
+        field = {"n": rec["n"], "kind": rec["kind"], "lost_pct": lost,
+                 "damage_before": rec.get("damage_before"), "damage_after": rec.get("damage_after")}
+        logged = next((e for e in reversed(self.lap_log) if e.get("lap") == rec["lap"]), None)
+        if logged is None:
+            self._hit_log[rec["lap"]] = field    # the lap is still being driven: on its row when it ends
+        else:
+            logged["incident"] = field
+            self._rewrite_log_lap(logged)
+        after = rec.get("damage_after")
+        damaged = after is not None and after > (rec.get("damage_before") or 0)
+        repair = ((self._damage or {}).get("repair_s") or 0) >= 1
+        changed = took_tread or damaged or repair or rec.get("kind") in ("spin", "contact")
+        over = snap.finished or self._final is not None
+        ask = getattr(self.strategist, "request", None)
+        if ask is not None and changed and not over and len(self._shown_plans) >= 2:
+            ask(self._hit_reason(rec), rec["n"])
+
+    def _hit_reason(self, rec: dict) -> str:
+        """The hit in plain words, for Claude: "incident 1: spin on lap 12; tread lost FL 8.0 RL 5.1;
+        damage 0 -> 3; repair 24 s"."""
+        parts = [f"incident {rec['n']}: {rec['kind']} on lap {rec['lap']}"]
+        lost = rec.get("lost_pct")
+        if lost is not None:
+            worst = sorted(((v, w) for w, v in zip(("FL", "FR", "RL", "RR"), lost) if v >= 1.0), reverse=True)
+            parts.append("tread lost " + " ".join(f"{w} {v:.1f}" for v, w in worst) if worst
+                         else "no tread lost to speak of")
+        else:
+            parts.append("tread not measured on track")
+        if rec.get("points"):
+            parts.append(f"{rec['points']} incident points")
+        before, after = rec.get("damage_before"), rec.get("damage_after")
+        if after is not None and after != before:
+            parts.append(f"damage {before if before is not None else '?'} -> {after}")
+        dmg = self._damage or {}
+        if (dmg.get("repair_s") or 0) >= 1:
+            parts.append(f"repair {round(dmg['repair_s'])} s" + (" (estimate)" if dmg.get("repair_from") == "estimate" else ""))
+        elif dmg.get("repair_set") is False and (dmg.get("level") or 0) > 0:
+            parts.append("pit menu set not to repair")
+        return "; ".join(parts)
+
+    def _rewrite_log_lap(self, entry: dict) -> None:
+        """The lap's row was written before its hit settled: write it again with the hit on it."""
+        if not self._log_file or not self._log_file.exists():
+            return
+        try:
+            lines = self._log_file.read_text(encoding="utf-8").splitlines()
+            for i in range(len(lines) - 1, 0, -1):
+                row = json.loads(lines[i])
+                if row.get("lap") == entry["lap"] and "type" not in row:
+                    lines[i] = json.dumps(entry)
+                    self._log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    return
+        except (OSError, ValueError):
+            return
+
     def _log_lap(self, snap: Snapshot, player: CarSnap, me: dict, lap_done: dict) -> None:
         """Record the lap just completed (`lap_done` comes from _mark_lap)."""
         sectors = player.last_sectors
@@ -1729,6 +1878,9 @@ class Engineer:
         stops = self.pitstops.take_for_log()
         if stops:
             entry["stops"] = stops
+        hit = self._hit_log.pop(player.laps, None)
+        if hit:
+            entry["incident"] = hit
         cat = self._done_cat or compound_category(snap.tyre_compound)
         entry["compound_cat"] = None if cat == "unknown" else cat
         self.lap_log.append(entry)
@@ -1803,6 +1955,9 @@ class Engineer:
             "yellow_sectors": [i + 1 for i, y in enumerate(state["session"]["yellow_sectors"]) if y],
             "player": {k: p.get(k) for k in keep},
             "tyres": state["tyres"],
+            # The player's latest hit and the damage (hits.py; see strategist.SYSTEM).
+            "incident": state.get("incident"),
+            "damage": state.get("damage"),
             "driver_locked_plan": None if not state.get("guide") else {
                 k: state["guide"][k] for k in ("name", "phase", "stop_lap", "laps_until", "warning")},
             "class_rivals": state["rivals"],
@@ -1841,3 +1996,8 @@ def _slug(name: str) -> str:
 
 def _r(v: float | None, nd: int) -> float | None:
     return None if v is None else round(v, nd)
+
+
+def _num(v) -> float | None:
+    """A number from a source's extra, or None (bools and text are not numbers)."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None

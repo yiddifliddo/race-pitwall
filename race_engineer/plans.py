@@ -115,7 +115,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 tyre_change_tread: float | None = None, tyre_change_rate: float | None = None,
                 assume: Assumptions | None = None, fuel_ratio_lap: float | None = None,
                 fuel_ratio_max: float | None = None, crew: teammod.Crew | None = None,
-                change: dict | None = None, _follow: dict | None = None) -> list[dict]:
+                change: dict | None = None, repair_s: float = 0.0, tyre_fresh_rate: float | None = None,
+                _follow: dict | None = None) -> list[dict]:
     """Return up to three plans, each a list of stops with the lap to pit at.
 
     `current_lap` is the lap the player is on (completed laps + 1). A stop
@@ -177,6 +178,17 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     car is on the old kind, and nothing before it changes. In a team race the stints after the change
     are timed at the new kind's lap time (the lap time now over "laps_factor"), so the drivers' times
     still add up to the time the race has left.
+
+    Damage (`repair_s`, seconds; the Engineer's state["damage"], after a hit: hits.py): the repair is
+    made at the next stop, so it is added to the FIRST stop's time stopped (its `est_stop_s`, and the
+    plan's time cost), and that stop says `repair_s` (whole seconds). Later stops are as usual; a plan
+    with no stop has no repair. 0 (the default) changes nothing and adds no key.
+
+    After a hit that took tread (`tyre_fresh_rate`: the wear per lap a new set is planned at, the
+    fastest-wearing wheel's; the Engineer gives the rate from before the hit, or the raised rate
+    after it while the car is still damaged): a new set fitted in the plan wears at this rate, not
+    at the rate of the worn wheel the old set is planned on (that wheel may be the one the hit
+    lumped, wearing faster than a new tyre will). None (the default) changes nothing.
     """
     a = assume or Assumptions()
     ch = change if change and change.get("to") else None
@@ -380,6 +392,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                     used_worn = used_worn or not others
                     tread = t45 = 100.0
                     r45 = max(r45, rate)              # on a new set the fastest-wearing wheel goes first
+                    if tyre_fresh_rate:               # after a hit: the new set wears at this rate
+                        rate = r45 = tyre_fresh_rate
                     cost += a.tyre_change_s
                     if sets is not None:
                         sets -= 1
@@ -393,6 +407,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 stint_lap_s = lap_s_after             # the stints from here are on the new kind
                 if ch.get("tyre_rate"):               # wear per condition: the new kind's rate from here on
                     rate = r45 = ch["tyre_rate"]
+            repair = repair_s if first and repair_s and repair_s > 0 else 0.0
+            cost += repair                            # damage repaired at the next stop: time stopped
             disc = a.yellow_pit_discount if first and yellow and crossings == 1 else 1.0
             cost *= disc
             stops.append({
@@ -408,6 +424,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 "compound": ch["to"] if changed else None, "compound_name": ch.get("name") if changed else None,
                 "compound_change": compound_change,
             })
+            if repair > 0:
+                stops[-1]["repair_s"] = round(repair)
             runs.append(run)
             costs.append(cost)
             fills.append(fill_s)

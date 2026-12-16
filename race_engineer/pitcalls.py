@@ -13,6 +13,7 @@ from .voice import Speaker  # noqa: F401 - where the app and the tests have alwa
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS
 from .keys import spoken
+from .radio import TYRE_KEEP_S, incident_noun
 
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
@@ -196,6 +197,25 @@ def window_words(window: dict | None, lap: int) -> str:
     return f"Pit window lap {window['from']} to {window['to']}."
 
 
+def recheck_words(state: dict, n: int) -> str:
+    """Claude has answered the re-check asked for after incident `n`: "Plans re-checked after the
+    spin. Plan B recommended." -- the plan's letter, never Claude's headline (free text, which may
+    say "pit" where a spoken stop call says "box"). With a locked plan: "... Locked plan still
+    recommended." or "... Claude now suggests plan B."."""
+    inc = state.get("incident")
+    noun = incident_noun(inc) if isinstance(inc, dict) and inc.get("n") == n else "the incident"
+    head = f"Plans re-checked after {noun}."
+    call = state.get("call") or {}
+    rec = call.get("recommended")
+    guide = state.get("guide")
+    if guide:
+        locked = next((p for p in state.get("plans") or [] if p.get("key") == guide.get("key")), None)
+        if rec is None or (locked is not None and locked.get("id") == rec):
+            return f"{head} Locked plan still recommended."
+        return f"{head} Claude now suggests plan {rec}."
+    return f"{head} Plan {rec} recommended." if rec else head
+
+
 def plans_words(plans: list[dict], call: dict | None, lap: int, choose_keys: dict | None = None,
                 window: dict | None = None) -> str:
     """The plans read out once they are ready, and the question:
@@ -266,6 +286,17 @@ class PitCalls:
     A driver who stays out hears the full crossover call once, then only "Box, box. Box for wets."
     once a lap. With a locked plan that stops later, the lap times are news, not a second
     instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown).
+
+    After an incident (hits.py) the engineer asks Claude to re-check the plans; its answer is said
+    once, not urgent: "Plans re-checked after the spin. Plan B recommended." (see recheck_words),
+    after the radio's own call about the incident (state["radio"]["incident_pending"]: it waits
+    while that is still to be said). The words are made (latched) on the first update that shows
+    Claude's answer for the incident -- the call's "incident" is its n with source "claude", or
+    "checked_incident" is n or more while the source is Claude -- and said from the latch, so the
+    answer going stale a moment later (the plans move every lap) does not lose the call. Not while
+    the incident (or a later one) is still being re-checked ("rechecking"). The latch is dropped
+    unsaid after TYRE_KEEP_S, with new tyres, or at the pit exit (an answer that came during the
+    stop is not said after it).
     """
     PLAN_READ_LAPS = 20          # the plans are read out this many laps before the earliest stop...
     PLAN_AGAIN_LAPS = 10         # ... and again this many before it while none is locked
@@ -274,7 +305,7 @@ class PitCalls:
     SECTOR_FRESH_S = 8.0         # a new best sector is said as the sector ends (or just after a pit call), or not at all
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
-    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window")
+    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck")
     AT_ONCE = ("sector", "rain", "rain_stop", "drying")   # no settling: they do not flicker (or are held already)
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
@@ -293,6 +324,35 @@ class PitCalls:
         self._line_at: float | None = None   # session time it was seen to begin (None: not seen)
         self._pit_lap: int | None = None     # the last lap on which the car was in the pit lane
         self._box_kind: tuple | None = None  # (lap, kind of tyre or None, lap fraction) of the last box call
+        self._recheck: dict | None = None    # Claude's re-check answer latched: {"n", "words", "at", "sets"}
+        self._recheck_seen = 0               # the last incident latched, or let go (not latched again)
+
+    def _recheck_latch(self, state: dict, now: float) -> None:
+        """Latch the re-check call for Claude's answer to an incident, the first time it shows."""
+        call = state.get("call") or {}
+        if call.get("source") != "claude":
+            return
+        ns = [x for x in (call.get("incident"), call.get("checked_incident"))
+              if isinstance(x, int) and not isinstance(x, bool)]
+        if not ns:
+            return
+        n = max(ns)
+        busy = call.get("rechecking")
+        if n <= self._recheck_seen or (isinstance(busy, int) and busy >= n):
+            return                           # said or let go already; or asked again and still running
+        self._recheck_seen = n
+        self._recheck = {"n": n, "words": recheck_words(state, n), "at": now,
+                         "sets": (state.get("tyres") or {}).get("sets_used")}
+
+    def _recheck_let_go(self, state: dict) -> None:
+        """The pit exit: the latch goes unsaid, and an answer (or a re-check still running) for an
+        incident before the stop is not said after it."""
+        self._recheck = None
+        call = state.get("call") or {}
+        inc = state.get("incident") if isinstance(state.get("incident"), dict) else {}
+        for x in (call.get("incident"), call.get("checked_incident"), call.get("rechecking"), inc.get("n")):
+            if isinstance(x, int) and not isinstance(x, bool):
+                self._recheck_seen = max(self._recheck_seen, x)
 
     def update(self, state: dict) -> list[Call]:
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
@@ -309,10 +369,17 @@ class PitCalls:
             self._pit_lap = lap
         if self._was_in_pit and not in_pit:  # back out: the countdown to the next stop starts again
             self._said = {k for k in self._said if k[0] in ("tyres", "failed", "penalty", "penalty_done") + self.INFO}
+            self._recheck_let_go(state)
         self._was_in_pit = in_pit
+        if self._recheck is not None:
+            sets = (state.get("tyres") or {}).get("sets_used")
+            if (now - self._recheck["at"] > TYRE_KEEP_S
+                    or (sets is not None and self._recheck["sets"] is not None and sets != self._recheck["sets"])):
+                self._recheck = None         # too old, or new tyres: let go unsaid
         if in_pit:
             self._pending.clear()
             return []
+        self._recheck_latch(state, now)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
         frac = me["frac"] if me else 0.0
@@ -450,6 +517,10 @@ class PitCalls:
                     self._said.add(("plans", n, self.PLAN_READ_LAPS))     # ready late: once, not twice
                 wanted[("plans", n, stage)] = plans_words(state["plans"], state.get("call"), lap, self.choose_keys,
                                                           state.get("pit_window"))
+        # Claude's re-check after an incident: once, from the latch, after the radio has said the incident.
+        rc = self._recheck
+        if rc is not None and (state.get("radio") or {}).get("incident_pending") != rc["n"]:
+            wanted[("recheck", rc["n"])] = rc["words"]
         win = state.get("pit_window")
         if (self.plan_calls and state["session"].get("race") and win and win["from"] < win["to"]
                 and win["from"] <= lap < win["to"] and state["player"].get("laps_done", lap - 1) >= 1):
@@ -494,6 +565,8 @@ class PitCalls:
                 info_out = info_out or info
             elif not info:
                 waiting = True
+        if self._recheck is not None and ("recheck", self._recheck["n"]) in self._said:
+            self._recheck = None             # said
         return out
 
     def _gap_lap(self, state: dict, stop: dict, failed: list, lap: int, now: float) -> bool:

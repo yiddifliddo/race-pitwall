@@ -524,6 +524,18 @@ def parse_menu_stop(data) -> float | None:
     return float(total) if isinstance(total, (int, float)) and 0 <= total < 3600 else None
 
 
+def parse_menu_repair(data) -> float | None:
+    """/rest/strategy/pitstop-estimate -> seconds the damage repair adds to the stop as the pit menu is
+    set now (its `damage` part). 0 when there is nothing to repair (or the menu says not to), so a
+    finished repair replaces the old figure; None when the estimate has no such part. NOT YET SEEN
+    LIVE with damage on the car: the snapshot gives it (extra "pit_repair_s") whenever it is not
+    None, 0 included."""
+    value = data.get("damage") if isinstance(data, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value) if 0 <= value < 3600 else None
+
+
 def _setting_text(item: dict) -> str | None:
     """The text of a pit-menu item's current setting. `currentSetting` is an index into its
     settings; the value is read from that setting's text, never worked out from the index."""
@@ -597,6 +609,20 @@ def parse_pit_drivers(data) -> dict | None:
                 return None
             chosen = _setting_text(item)
             return {"drivers": names, "next": chosen.strip() if chosen and chosen.strip() else None}
+    return None
+
+
+def parse_pit_repair(data) -> bool | None:
+    """/rest/garage/PitMenu/receivePitMenu -> whether the next stop repairs the damage, from the
+    'DAMAGE:' item (settings 'Do Not Repair', 'Repair Body' on the GT3 as captured on 11 December
+    2026): False when the setting says not to, True when it says repair, None when there is no such
+    item or its setting says neither. Read only: the app never sets the menu."""
+    for item in _menu_items(data) or []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip().upper() == "DAMAGE:":
+            low = (_setting_text(item) or "").lower()
+            if re.search(r"\bnot\b", low):
+                return False
+            return True if "repair" in low else None
     return None
 
 
@@ -729,11 +755,14 @@ class _WebApi(threading.Thread):
         # The driver swap time, from the same answer (one GET serves both): kept for the session,
         # since the estimate only shows it while a swap is set in the menu.
         ("menu_swap", "/rest/strategy/pitstop-estimate", parse_menu_swap, 1, None),
+        # What the damage repair adds to the stop, from the same answer (extra "pit_repair_s").
+        ("menu_repair_s", "/rest/strategy/pitstop-estimate", parse_menu_repair, 1, 20.0),
         # What the pit menu is set to (the driver changes it): read every cycle, GET only.
         # Kept a minute, so one slow answer does not switch the fuel-ratio plans off and on.
         ("pit_menu", "/rest/garage/PitMenu/receivePitMenu", parse_pit_menu, 1, 60.0),
         ("pit_drivers", "/rest/garage/PitMenu/receivePitMenu", parse_pit_drivers, 1, 60.0),   # the team
         ("pit_tyres", "/rest/garage/PitMenu/receivePitMenu", parse_pit_tyres, 1, 60.0),       # tyres for the stop
+        ("pit_repair", "/rest/garage/PitMenu/receivePitMenu", parse_pit_repair, 1, 60.0),     # repair or not
         ("numbers", "/rest/watch/standings", parse_standings, 6, None),
         # The two garage screens are asked for rarely: they are the game's own menu pages,
         # they are large, and what is wanted from them only changes at a pit stop.
@@ -1039,6 +1068,15 @@ class LmuSource:
         if tyres_menu is not None:               # absent until the pit menu has been read
             tyre_extra.update(pit_menu_tyres=tyres_menu["tyres"], pit_menu_tyre_options=tyres_menu["options"],
                               pit_menu_tyres_mixed=tyres_menu["mixed"])
+        # The damage repair (hits.py, the Engineer's state["damage"]): the seconds the game's pit estimate
+        # says it adds to the next stop whenever the estimate gave a figure, 0 included (0 = nothing to
+        # repair, so a finished repair clears the old figure; absent = not known), and whether the pit
+        # menu's DAMAGE item is set to repair (None until read, or with no such item).
+        # NOT YET SEEN LIVE with damage on the car.
+        repair_s = api.get("menu_repair_s")
+        if repair_s is not None:
+            tyre_extra["pit_repair_s"] = repair_s
+        tyre_extra["repair_set"] = api.get("pit_repair")
         return Snapshot(
             elapsed_s=et, time_left_s=self._time_left(info, vehicles), flag=flag,
             yellow_sectors=[True, True, True] if fcy and not finished else local,
@@ -1220,6 +1258,9 @@ def _report() -> None:
         print(f"  team: drivers {snap.extra['team_drivers']}  driving {snap.extra['driver_name']}  menu DRIVER "
               f"{snap.extra['pit_menu_driver']}  swap {snap.extra['driver_swap_s']} s "
               f"(alongside fuel: {snap.extra['swap_alongside']})")
+        print(f"  damage: dents {snap.extra['damage']} (raw {list(telem.mDentSeverity) if telem is not None else None})  "
+              f"last impact at {snap.extra['impact_s']} s, size {snap.extra['impact_force']}  repair adds "
+              f"{snap.extra.get('pit_repair_s', 'nothing')} s  menu DAMAGE set to repair {snap.extra['repair_set']}")
         w = snap.weather
         print(f"  weather (raw): mRaining {info.mRaining:.3f}  wetness min/avg/max {info.mMinPathWetness:.3f} / "
               f"{info.mAvgPathWetness:.3f} / {info.mMaxPathWetness:.3f}  track {info.mTrackTemp:.1f} C  air "

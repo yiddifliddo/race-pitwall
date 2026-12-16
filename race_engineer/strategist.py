@@ -72,6 +72,20 @@ says the same in words. A change of tyre kind is already part of the
 plans (a stop with compound_change, and compound_cost_s for the laps run on the wrong tyres): do not add, remove or
 re-time one, only choose between the plans. Word it as "Box for wets" or "Box for slicks".
 
+After the driver's own spin, crash or lock-up the snapshot gives `race.incident`: its kind (spin, contact or tyres),
+the lap, the tread each corner lost (`lost_pct`, front left, front right, rear left, rear right; null on a game that only
+measures tread at the stop), the damage before and after, and `stops_before`, each plan's stop laps before it. The
+request's trigger then starts with "incident". `race.damage` is the car's damage now: `level` (0 to 16), `repair_s`
+(the seconds a repair adds to the next stop; 0 when `repair_set` is false, the pit menu set not to repair). The tread
+lost is already in `tyres.tread_pct`, and so in each plan's `min_tread_pct` and `tyre_risk`. That lump is NOT a wear
+rate: it is kept out of the rate, and `tyres.rate_since_hit` says the rate is being measured again from the laps after
+the hit, so it is provisional. Uneven wear (`tyres.uneven_pct`, most worn corner against least worn) means the most
+worn corner decides how long the set lasts. The damage repair seconds are already in the first stop's `est_stop_s`
+(its `repair_s`): do not add them again. Weigh an earlier tyre stop, repairing now or carrying the damage, and track
+position. When the incident changes the call, the headline says what changed.
+
+When the call is a stop, the headline says "Box", as in "Box for tyres now", never "Pit ...".
+
 Recommend exactly one plan by its id. Write for someone reading at 155 mph: the headline is an instruction
 of at most ten words, each plan's reason is one short sentence, and `watch` names the one event that would
 make you switch plans. Estimated time costs are rough, so treat differences of a few seconds as a tie and let
@@ -103,6 +117,7 @@ SCHEMA = {
 }
 
 
+URGENT_GAP_S = 5.0     # an incident's re-check (request) waits only this long after the last call started
 TIE_S = 10.0           # estimates closer than this are a tie (the locked-plan guide uses the same 10 s)
 TYRE_GONE_PCT = 5.0    # a plan that runs a set down to this is running it until it fails
 
@@ -254,6 +269,16 @@ class Strategist:
         self._last_trigger = None
         self._result: dict | None = None
         self._result_plans_sig = None
+        # An urgent re-check (request, after an incident): (reason, incident n) waiting to be sent,
+        # and the incident n of the call running now. Neither is touched by the lap triggers.
+        self._pending: tuple[str, int | None] | None = None
+        self._running_incident: int | None = None
+        # The highest incident n Claude has answered this session (sticky), the incidents already
+        # sent again once because the plans moved while their re-check ran, and the plans'
+        # signature maybe_ask last saw (to tell whether they moved while a call ran).
+        self._checked_incident: int | None = None
+        self._requeued: set[int] = set()
+        self._seen_sig = None
         self._installed: bool | None = None
         if enabled:
             self._connect()
@@ -458,31 +483,110 @@ class Strategist:
 
     # --- the calls ---------------------------------------------------------------------------
 
+    def _rechecking(self) -> int | None:
+        """The incident whose re-check is waiting to be sent or running now, else None. Call with
+        the lock held. Never while there is no Claude link to send it."""
+        if not self.available:
+            return None
+        if self._pending is not None and self._pending[1] is not None:
+            return self._pending[1]
+        return self._running_incident if self._busy else None
+
+    def drop_pending(self) -> None:
+        """Forget a re-check not yet sent (the session is over, or too few plans). One already
+        running finishes, but is not sent again if the plans moved while it ran."""
+        with self._lock:
+            self._pending = None
+            if self._busy and self._running_incident is not None:
+                self._requeued.add(self._running_incident)
+
+    def new_session(self) -> None:
+        """A new session (server._new_engineer): forget the last session's re-check (waiting or
+        running), its answer, the last trigger and the incident it checked. An answer still on its
+        way is dropped when it arrives (new generation): its incident numbers were the old session's."""
+        with self._lock:
+            self._gen += 1
+            self._pending = self._running_incident = None
+            self._result = self._result_plans_sig = self._last_trigger = None
+            self._checked_incident = self._seen_sig = None
+            self._requeued = set()
+
     def current(self, plans: list[dict]) -> dict:
-        """Latest call. Falls back to the calculated ranking if Claude's answer is stale."""
+        """Latest call. Falls back to the calculated ranking if Claude's answer is stale.
+
+        Claude's answer carries `trigger` (what it answered) and `incident` (the incident number it
+        re-checked, or None); every call carries `rechecking`: the incident whose re-check is
+        waiting or running, else None; and `checked_incident`: the highest incident Claude has
+        answered this session, kept when that answer goes stale or a later one replaces it, else None."""
         sig = _signature(plans)
         with self._lock:
             res = self._result
+            rechecking = self._rechecking()
+            checked = self._checked_incident
             if res and self._result_plans_sig == sig:
-                return dict(res, age_s=round(time.monotonic() - res["_at"], 0), thinking=self._busy)
+                return dict(res, age_s=round(time.monotonic() - res["_at"], 0), thinking=self._busy,
+                            rechecking=rechecking, checked_incident=checked)
         waiting = self.available and self.state in ("ready", "no_key")
         out = fallback_call(plans, "Waiting for Claude" if waiting else self.status)
         out["thinking"] = self._busy
+        out["rechecking"] = rechecking
+        out["checked_incident"] = checked
         return out
 
+    def request(self, reason: str, incident: int | None = None) -> None:
+        """Ask Claude again at once (after an incident), with `reason` as the trigger. It waits until
+        it is actually sent: never overwritten by the lap triggers, never lost while a call runs, and
+        sent even when the plans are unchanged (maybe_ask). A newer request replaces one not yet sent
+        (its summary is the newer one anyway). Ignored when there is no Claude link to send it."""
+        if not self.enabled or not self.available:
+            return
+        with self._lock:
+            if incident is None and self._pending is not None:
+                incident = self._pending[1]
+            self._pending = (str(reason), incident)
+
     def maybe_ask(self, summary: dict, plans: list[dict], trigger: str | None) -> None:
-        """Start a background request if something changed and we are not rate-limited."""
-        if not self.available or self._busy or len(plans) < 2:
+        """Start a background request if something changed and we are not rate-limited.
+
+        A request() waiting to be sent goes first, as soon as no call is running and URGENT_GAP_S
+        after the last call started, whatever the plans. With fewer than two plans to choose from it
+        is dropped: there is nothing to re-check, and it must not turn up later (or in the next session)."""
+        if not self.available:
+            return
+        if len(plans) < 2:
+            self.drop_pending()
             return
         sig = _signature(plans)
+        with self._lock:
+            self._seen_sig = sig                 # what the plans are now, even while a call runs
+        if self._busy:
+            return
         now = time.monotonic()
+        with self._lock:
+            pending = self._pending
+            if pending is not None:
+                if now - self._last_call < min(URGENT_GAP_S, self.min_interval_s):
+                    return                       # kept: sent a few seconds from now
+                self._pending = None
+        if pending is not None:
+            reason, incident = pending
+            # The trigger of the moment is answered by this call too, so it does not ask again for it.
+            self._start(summary, plans, sig, now, trigger, reason, incident)
+            return
         changed = sig != self._result_plans_sig or trigger != self._last_trigger
         if not changed or now - self._last_call < self.min_interval_s:
             return
+        self._start(summary, plans, sig, now, trigger, trigger, None)
+
+    def _start(self, summary: dict, plans: list[dict], sig, now: float, seen: str | None,
+               trigger: str | None, incident: int | None) -> None:
+        """One call on a background thread. `seen` is the lap trigger counted as asked about;
+        `trigger` the one sent (and kept in the answer)."""
         self._busy = True
         self._last_call = now
-        self._last_trigger = trigger
-        args = (summary, plans, sig, trigger, self._gen, self._client, self._anthropic)
+        self._last_trigger = seen
+        self._running_incident = incident
+        args = (summary, plans, sig, trigger, self._gen, self._client, self._anthropic, incident)
         threading.Thread(target=self._ask, args=args, daemon=True).start()
 
     def _fail(self, gen: int, message: str | None, stop: bool = False) -> None:
@@ -498,7 +602,8 @@ class Strategist:
             else:
                 self.state, self.last_error = "failed", claude_key.scrub(message, self._key)[:120]
 
-    def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic) -> None:
+    def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic,
+             incident: int | None = None) -> None:
         try:
             payload = json.dumps({"trigger": trigger, "race": summary, "plans": plans}, sort_keys=True)
             try:
@@ -529,12 +634,24 @@ class Strategist:
             if data["recommended"] not in ids:
                 raise ValueError("recommended a plan that does not exist")
             data["plans"] = [p for p in data["plans"] if p["id"] in ids]
-            data.update(source="claude", note="", _at=time.monotonic())
+            data.update(source="claude", note="", trigger=trigger, incident=incident, _at=time.monotonic())
             with self._lock:
                 if gen != self._gen:
                     return
                 self._result, self._result_plans_sig = data, sig
                 self.state, self.last_error = "ready", None
+                if incident is not None:
+                    moved = self._seen_sig is not None and self._seen_sig != sig
+                    if moved and incident not in self._requeued:
+                        # The plans moved while it ran, so this answer is stale on arrival: the
+                        # re-check goes again (once per incident) rather than as an ordinary call.
+                        self._requeued.add(incident)
+                        if self._pending is None:
+                            self._pending = (trigger, incident)
+                        elif self._pending[1] is None:
+                            self._pending = (self._pending[0], incident)
+                    else:
+                        self._checked_incident = max(self._checked_incident or 0, incident)
                 if self.credential is None:      # the package found a sign-in by itself
                     self.credential = CRED_SIGNIN
         except anthropic.AuthenticationError:
@@ -552,6 +669,7 @@ class Strategist:
         except Exception as exc:
             self._fail(gen, f"Claude answer unusable ({type(exc).__name__}: {exc})")   # scrubbed, then cut short
         finally:
+            self._running_incident = None
             self._busy = False
 
 

@@ -28,6 +28,21 @@ and Radio.calls, said at the voice's info level unless noted:
       left tread down to 69 percent. Front left 82, front right 85, rear right 78."), and a lap that
       took much more from one tyre than from the others, a lock-up or a slide ("Rear left tread 78
       percent, lost 10 that lap. ..."). New tyres start the steps again.
+  Incidents ("incident"): a spin, a crash or a lock-up that took tread off the tyres or damaged the
+      car (state["incident"], hits.py), once it has settled: "Spin. Front left lost 8 percent, now
+      61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds.
+      Plans re-estimated, Claude is checking them." ("Contact." when the damage rose, "Tyres took a
+      hit." for a lump of tread alone; the tyres that lost 1 percent or more by how much they lost,
+      the others close it; the repair when the game, or the damage, says it adds a second or more,
+      "about" when it is the app's estimate; "Claude is checking them" only while Claude's re-check
+      of this incident waits or runs, "Claude has re-checked them" once it has answered it, else
+      just "Plans re-estimated.").
+      On iRacing, which measures the tread only in the pit stall: "Incident. Tyre wear is measured
+      at the stop." (or "Spin. ..."), with the repair. It goes before every other call that waits,
+      once per incident, and is dropped at the pit exit or with new tyres. Said, it counts for the
+      wear steps it covers, and the lap of the incident is not judged for "lost N that lap" (the
+      call already said it); while an incident is still settling, or its call waits to be said, the
+      wear call, the tyre report and the rest of the lap call wait for it (the lap time is not held).
   Temperatures ("temps"): when the track has warmed or cooled by more than 5 C since it was last
       said (or the session began): "Track temperature down 6 degrees, now 24. Air 18, down 3." On the
       temperature key: "Track 24 degrees, air 18. Since the start: track down 6, air down 3."
@@ -140,8 +155,12 @@ OUT_AFTER_S = 60.0          # race time before a car leaving the session counts 
 GONE_S = 15.0               # a car missing this long has left
 INFO_STALE_S = 25.0         # radio info lines may wait this long in the voice's queue
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, None: 4, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, None: 4, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
+# Incidents (hits.py).
+INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
+INCIDENT_HEAD = {"spin": "Spin.", "contact": "Contact.", "tyres": "Tyres took a hit."}
+INCIDENT_NOUN = {"spin": "the spin", "contact": "the contact", "tyres": "the hit"}
 
 
 class RadioCall(str):
@@ -325,6 +344,67 @@ def change_words(state: dict | None, wheel: int | None = None, tread: list | Non
         return ("No stop planned: they should last to the finish" +
                 (f", at about {max(0, round(end))} percent." if end is not None else "."))
     return "Change them at the next stop."
+
+
+def _whole(x: float) -> int:
+    """Rounded to a whole number, halves up (8.5: 9)."""
+    return int(math.floor(x + 0.5))
+
+
+def incident_noun(inc: dict | None) -> str:
+    """ "the spin", "the contact", "the hit"; "the incident" when the kind is not known, or on
+    iRacing a hit seen only from its incident points (no tread measured)."""
+    kind = (inc or {}).get("kind")
+    if (inc or {}).get("lost_pct") is None and kind not in ("spin", "contact"):
+        return "the incident"
+    return INCIDENT_NOUN.get(kind, "the incident")
+
+
+def repair_words(damage: dict | None) -> str:
+    """ "Repair adds 24 seconds." (the game's figure) or "Repair adds about 25 seconds." (the app's
+    estimate from the damage); "" when the repair adds under a second (none, or set not to repair)."""
+    secs = (damage or {}).get("repair_s") or 0.0
+    if secs < 1.0:
+        return ""
+    n = _whole(secs)
+    about = "about " if damage.get("repair_from") == "estimate" else ""
+    return f"Repair adds {about}{n} second{'' if n == 1 else 's'}."
+
+
+def incident_words(inc: dict, tread: list | None = None, damage: dict | None = None, plans: bool = False,
+                   claude: str | None = None, advice: str | None = None) -> str:
+    """The incident call (see the module notes). `tread`: each tyre's tread now (else the tread
+    when the incident settled); `damage`: state["damage"]; `plans`: there are plans to re-estimate;
+    `claude`: "checking" (the Claude link is asking about them), "checked" (it has answered) or
+    None (no Claude link); `advice`: what the plan does about a tyre now below TYRE_CHANGE_PCT."""
+    lost = inc.get("lost_pct")
+    kind = inc.get("kind")
+    if lost is None:
+        # iRacing: the tread is measured only in the pit stall, so no loss is claimed.
+        parts = [INCIDENT_HEAD["spin"] if kind == "spin" else INCIDENT_HEAD["contact"] if kind == "contact"
+                 else "Incident.", "Tyre wear is measured at the stop."]
+    else:
+        parts = [INCIDENT_HEAD.get(kind, "Incident.")]
+        now = tread if tread and len(tread) == 4 and all(t is not None for t in tread) else inc.get("after_pct")
+        if now and (len(now) != 4 or any(t is None for t in now)):
+            now = None
+        hit = sorted((i for i in range(4) if lost[i] is not None and lost[i] >= INCIDENT_NAME_PCT),
+                     key=lambda i: -lost[i])
+        if hit:
+            for j, i in enumerate(hit):
+                figure = f", now {tread_figure(now[i])}" if now else ""
+                parts.append(f"{WHEELS[i].capitalize()} lost {_whole(lost[i])}{' percent' if j == 0 else ''}{figure}.")
+            if now:
+                others = ", ".join(f"{WHEELS[i]} {tread_figure(now[i])}" for i in range(4) if i not in hit)
+                if others:
+                    parts.append(f"{others[0].upper()}{others[1:]}.")
+        if advice:
+            parts.append(advice)
+    parts.append(repair_words(damage))
+    if plans:
+        parts.append({"checking": "Plans re-estimated, Claude is checking them.",
+                      "checked": "Plans re-estimated, Claude has re-checked them."}.get(claude, "Plans re-estimated."))
+    return " ".join(p for p in parts if p)
 
 
 def _steps_under(tread: list) -> set:
@@ -615,6 +695,10 @@ class Radio:
         self._tread_before: tuple | None = None   # (lap, through the pits, tread) at the last line
         self._report_due = False               # the tyre report is due (said: no longer)
         self._drops: list = []                 # each tyre's tread lost a lap, laps back to back
+        self._hit_laps: set = set()            # laps a hit was open on: no "lost N that lap" for them
+        self._incident_done = 0                # the last incident (n) said, or dropped unsaid
+        self._incident_pending: int | None = None   # the incident whose call waits to be said...
+        self._incident_steps: set = set()      # ... and the wear steps it says
         self.last_report: dict = {}
         self.state: dict = {"busy": False}
 
@@ -678,7 +762,7 @@ class Radio:
             self._stint_start_lap = me.laps + 1
             self._cold_watch, self._said_window = True, False
             if self._was_in_pit:                 # out of the pits: the calls about the old stint go
-                self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report", "tyres")]
+                self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report", "tyres", "incident")]
                 self._report_steps = set()
                 self._report_due = False         # (the window call says the tyres; the next report in 12)
         self._was_in_pit = in_pit
@@ -697,6 +781,15 @@ class Radio:
         if in_pit:
             self._said_cold = False
 
+        # An incident (hits.py) still open: its laps are not judged for a slide at the line.
+        inc = state.get("incident") if isinstance(state.get("incident"), dict) else None
+        if inc is not None:
+            if inc.get("open"):
+                self._hit_laps.add(me.laps + 1)
+            if inc.get("lap") is not None:
+                self._hit_laps.add(inc["lap"])
+        self._hit_laps = {k for k in self._hit_laps if k >= me.laps - 2}
+
         # Over the line.
         if len(lap_log) < self._log_len:
             self._log_len = 0
@@ -704,6 +797,9 @@ class Radio:
         self._log_len = len(lap_log)
         for entry in new:
             self._crossed(entry, lap_log, state, race, now, temps, tread, optimal, cat, quiet)
+
+        # The incident, once it has settled.
+        self._incident(inc, state, tread, now, over)
 
         # Temperatures.
         if track is not None:
@@ -746,6 +842,10 @@ class Radio:
                 if (pack and not (keep >= TYRE_KEEP_S and now - made >= PACK_PATIENCE_S)) \
                         or not on_straight(speech_s(words), tag):
                     continue
+                if tag in ("wear", "tyre_report") and inc is not None and inc.get("open"):
+                    continue                     # the incident's own call says it, once it settles
+                if tag in ("wear", "tyre_report", "lap") and self._incident_pending is not None:
+                    continue                     # the incident's call waits (no room for it yet): it goes first
                 self._held.remove(h)
                 self.calls.append(RadioCall(words, INFO, INFO_STALE_S, tag))
                 self.spoke(words, now)
@@ -758,6 +858,8 @@ class Radio:
                     self._report_steps = set()
                 if tag == "temps" and self._temps_pending:
                     self._temps_said, self._temps_pending = self._temps_pending, None
+                if tag == "incident":
+                    self._incident_said()
                 break
         busy = close_now or pack or now < self._quiet_until or not on_straight(STRAIGHT_ROOM_S)
 
@@ -775,6 +877,8 @@ class Radio:
             "out": list(self._out),
             "pace": self._pace,
             "last_lap": self._last_lap,
+            "incident_pending": self._incident_pending,   # PitCalls' re-check call waits for it
+            "incident_said": self._incident_done or None,
         }
         return self.state
 
@@ -798,6 +902,57 @@ class Radio:
             self._held = [h for h in self._held if tag is None or h[3] != tag] + [(words, made, keep, tag)]
 
     # -- the parts --------------------------------------------------------------------------------
+    def _incident(self, inc: dict | None, state: dict, tread, now: float, over: bool) -> None:
+        """The incident call (see the module notes): held once the incident has settled, made again
+        each update with fresh figures (and Claude's part as it goes), until it is said; dropped
+        (and not made again) when the pit exit or new tyres take it, or it waits too long."""
+        if self._incident_pending is not None and not any(h[3] == "incident" for h in self._held):
+            self._incident_done = max(self._incident_done, self._incident_pending)    # dropped unsaid
+            self._incident_pending, self._incident_steps = None, set()
+        if inc is None or inc.get("open") or not isinstance(inc.get("n"), int) or inc["n"] <= self._incident_done:
+            return
+        n = inc["n"]
+        if not self.tyre_calls or over or (inc.get("ago_s") or 0.0) > TYRE_KEEP_S:
+            self._incident_done = max(self._incident_done, n)       # off, too late, or old news
+            self._incident_pending = None
+            self._held = [h for h in self._held if h[3] != "incident"]
+            return
+        live = inc.get("lost_pct") is not None
+        figures = tread if live and tread and len(tread) == 4 and all(t is not None for t in tread) \
+            else (inc.get("after_pct") if live else None)
+        steps, advice = set(), None
+        if figures and len(figures) == 4 and all(t is not None for t in figures):
+            steps = _steps_under(figures)
+            change = [j for j, st in steps - self._wear_said if st == TYRE_CHANGE_PCT]
+            if change:
+                low = min(change, key=lambda j: figures[j])
+                advice = change_words(state, low, figures)
+        # Claude's part, from the call (strategist.current): "checking" only while this incident's
+        # re-check waits or runs; "checked" once Claude has answered it; else nothing about Claude.
+        call = state.get("call") or {}
+        checked = call.get("checked_incident")
+        if call.get("rechecking") == n:
+            claude = "checking"
+        elif ((call.get("incident") == n and call.get("source") == "claude")
+              or (isinstance(checked, int) and checked >= n)):
+            claude = "checked"
+        else:
+            claude = None
+        words = incident_words(inc, figures, state.get("damage"), bool(state.get("plans")), claude, advice)
+        self._hold(words, now, TYRE_KEEP_S, "incident", again=self._incident_pending == n)
+        self._incident_pending, self._incident_steps = n, steps
+
+    def _incident_said(self) -> None:
+        """The incident call was said: the wear steps it covers count as said, and a wear call
+        waiting with nothing more to say goes."""
+        self._incident_done = max(self._incident_done, self._incident_pending or 0)
+        self._wear_said |= self._incident_steps
+        if self._wear_pending:
+            self._wear_pending -= self._incident_steps
+            if not self._wear_pending:
+                self._held = [h for h in self._held if h[3] != "wear"]
+        self._incident_pending, self._incident_steps = None, set()
+
     def _close(self, snap, me, now: float, dt: float, place, multi: bool, quiet: bool) -> dict:
         """Cars close on the road; "Clear." after a pass; the overtake call."""
         length = snap.track_length_m if snap.track_length_m and snap.track_length_m > 0 else None
@@ -948,7 +1103,8 @@ class Radio:
             words = tyre_report_words(entry.get("tread_pct") or tread, temps, optimal, cat)
             if words:
                 self._hold(words, now, TYRE_KEEP_S, "tyre_report", again=True)     # fresh figures
-        self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say, state)
+        self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say, state,
+                   hit=entry.get("lap") in self._hit_laps or bool(entry.get("incident")))
         # Stint pace: every PACE_EVERY laps of the stint, from PACE_MIN_LAPS clean ones.
         mine = [e for e in stint if e.get("clean") and not e.get("pitted") and e.get("lap_time_s")]
         if self.pace_calls and race and len(mine) >= PACE_MIN_LAPS and stint_laps % PACE_EVERY == 0 and not quiet:
@@ -960,13 +1116,15 @@ class Radio:
                 self._hold(words, now, 120.0, "pace")
 
     def _wear(self, tread: list | None, now: float, lap: int | None = None, pitted: bool = False,
-              say: bool = True, state: dict | None = None) -> None:
+              say: bool = True, state: dict | None = None, hit: bool = False) -> None:
         """At the line (every lap, `say` False when nothing may be said about it): each tyre's tread
         each time it goes below 80, 70, 60 ... percent (two that go below at the same line, one
         call), and a lap that took much more from one tyre than from the others (said with where
         it is now). A step counts as said only once its
         call has been said (Radio.update): one dropped unsaid is made again at the next line. The
-        loss is judged only between two laps back to back, neither through the pits."""
+        loss is judged only between two laps back to back, neither through the pits, and not on a
+        lap with an incident (`hit`: its own call says what it took, and the lump stays out of the
+        tyre's usual loss)."""
         if not tread or len(tread) != 4 or any(t is None for t in tread):
             return
         before, self._tread_before = self._tread_before, (lap, pitted, list(tread))
@@ -977,7 +1135,8 @@ class Radio:
         if not say:
             return
         lost, k = None, None
-        if prev and not before[1] and not pitted and (lap is None or before[0] is None or before[0] == lap - 1):
+        if prev and not before[1] and not pitted and not hit \
+                and (lap is None or before[0] is None or before[0] == lap - 1):
             drops = [b - t for t, b in zip(tread, prev)]
             k = max(range(4), key=lambda i: drops[i])
             own = [d[k] for d in self._drops]
@@ -1005,12 +1164,12 @@ class Radio:
 
     def _new_tyres(self, tread: list, changed: list) -> None:
         """New tyres (all, or some): the steps of each tyre changed start again from where it now is
-        (a tyre not changed keeps what was said of it), and a wear call or report waiting about the
-        old set is not news any more. (The new set's own window call stays.)"""
+        (a tyre not changed keeps what was said of it), and a wear call, report or incident call
+        waiting about the old set is not news any more. (The new set's own window call stays.)"""
         self._wear_said = {(i, s) for i, s in self._wear_said if not changed[i]} \
             | {(i, s) for i, s in _steps_under(tread) if changed[i]}
         self._wear_pending, self._report_steps, self._drops = set(), set(), []
-        self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report")]
+        self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report", "incident")]
 
     @staticmethod
     def _stop_near(state: dict) -> bool:

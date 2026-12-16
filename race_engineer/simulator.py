@@ -46,6 +46,18 @@ DRY_RATE = 0.04 / 60.0     # with no rain the track dries this much a second (0.
 SECTOR_WET = (0.9, 1.1, 1.0)   # the sectors are not equally wet, so sector times differ
 WIND_MS = 3.0
 
+# The player's own spin (off unless the Simulator is given `player_spins`). A model to exercise the
+# app's incident handling, not a claim about either game: the numbers are reasoned guesses.
+SPIN_AT = 0.5              # where on the lap the car spins, when only the lap is given
+SPIN_S = 5.0               # the car crawls for this long ...
+SPIN_SPEED = 3.0           # ... at this speed, m/s (about 11 km/h: well under the 25 km/h a stop is read from)
+SPIN_LUMP_PCT = (8.0, 2.0, 5.0, 1.0)   # tread lost in the spin, FL FR RL RR (uneven: the front left flat-spotted)
+SPIN_DAMAGE = 3            # dent points added (Le Mans Ultimate's damage, 0..16)
+SPIN_IMPACT = 4000.0       # the impact's size, as Le Mans Ultimate's mLastImpactMagnitude gives it
+HIT_WEAR = 1.2             # the hit corner (front left) wears this much faster until new tyres
+REPAIR_S_PER_DENT = 5.0    # each dent point adds this much to the next stop, which repairs it all
+MAX_DAMAGE = 16
+
 
 def slick_loss(w: float) -> float:
     """Share of lap time lost on slicks at this wetness (0 when dry)."""
@@ -59,6 +71,43 @@ def wet_loss(w: float) -> float:
 
 def lap_loss(cat: str, w: float) -> float:
     return wet_loss(w) if cat == "wet" else slick_loss(w)
+
+
+def parse_spins(spec) -> list[tuple[int, float]]:
+    """'12' -> [(12, 0.5)]; '12,30' -> [(12, 0.5), (30, 0.5)]; '12:0.3' -> [(12, 0.3)].
+
+    LAP is the lap the player's car spins on (1 = the first lap), FRAC how far round it (0.05 to
+    0.95, default SPIN_AT). Also takes a list of laps or (lap, frac) pairs, as the Simulator's
+    `player_spins` does. Sorted by lap. A bad part raises ValueError naming it."""
+    if spec is None:
+        raise ValueError("no spin given: use lap numbers such as 12 or 12,30")
+    parts = [p.strip() for p in str(spec).split(",")] if isinstance(spec, str) else list(spec)
+    out: list[tuple[int, float]] = []
+    for part in parts:
+        try:
+            if isinstance(part, str):
+                bits = [b.strip() for b in part.split(":")]
+                if len(bits) not in (1, 2) or not bits[0].isdigit():
+                    raise ValueError
+                lap, frac = int(bits[0]), float(bits[1]) if len(bits) == 2 else SPIN_AT
+            elif isinstance(part, (tuple, list)) and len(part) == 2:
+                lap, frac = part
+                if isinstance(lap, bool) or float(lap) != int(lap):
+                    raise ValueError
+                lap, frac = int(lap), float(frac)
+            elif isinstance(part, (int, float)) and not isinstance(part, bool) and float(part) == int(part):
+                lap, frac = int(part), SPIN_AT
+            else:
+                raise ValueError
+            if lap < 1 or not (math.isfinite(frac) and 0.05 <= frac <= 0.95):
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValueError(f"bad spin {part!r}: use lap numbers from 1, such as 12 or 12,30 "
+                             "(or LAP:0.05-0.95 for where on the lap)") from None
+        out.append((lap, frac))
+    if not out:
+        raise ValueError("no spin given: use lap numbers such as 12 or 12,30")
+    return sorted(out)
 
 
 def parse_weather(spec: str) -> list[tuple[float, str, float]]:
@@ -136,6 +185,25 @@ class _Car:
         self.compound = DRY_COMPOUND           # the tyres on the car (rain: see Simulator weather)
         self.next_compound: str | None = None  # what this car will fit at its stop, when it has decided
         self.to_wet_w = self.to_dry_w = None   # wetness at which this car goes to wets / back to slicks
+        self.spin_until = -1.0                 # the player's spin (Simulator player_spins): crawling until then
+        # Set by the spin, cleared once a snapshot has shown the crawl: at a high playback speed a
+        # poll can step past the whole SPIN_S, so the next snapshot shows the crawl speed instead of
+        # the car's speed by then. Only what the snapshot says: the race itself is not changed.
+        self.spin_unseen = False
+        self.damage = 0                        # dent points, 0..16, repaired at the next stop
+        self.impact_at: float | None = None    # the last impact: session time and size
+        self.impact_force: float | None = None
+        self.base_wear: list[float] | None = None   # the wear before a hit made the front left wear faster
+
+    def clone(self) -> "_Car":
+        """A copy that shares nothing that changes (see Simulator player_spins: the car as it would
+        have gone on without the spin)."""
+        c = object.__new__(_Car)
+        c.__dict__.update(self.__dict__)
+        c.tread, c.wear, c.cur_sectors = list(self.tread), list(self.wear), list(self.cur_sectors)
+        c.pit_take = dict(self.pit_take) if self.pit_take else self.pit_take
+        c.base_wear = list(self.base_wear) if self.base_wear else self.base_wear
+        return c
 
     @property
     def cat(self) -> str:
@@ -197,7 +265,20 @@ class Simulator:
     a compound at the end of that lap, as rival_stops does. The player fits a stop's
     take["compound_name"] when the take has one, and keeps its tyres' compound otherwise.
     `follow_calls` (for scenarios and tests): with nothing locked, the simulated driver pits this
-    lap when the screen's crossover says "box" (see advise())."""
+    lap when the screen's crossover says "box" (see advise()).
+
+    `player_spins` (off by default): the player's car spins on these laps (a list of laps, or of
+    (lap, frac) for where on the lap; parse_spins reads "12,30"). At that point it crawls below
+    25 km/h for SPIN_S, loses an uneven lump of tread (SPIN_LUMP_PCT: front left most), takes
+    SPIN_DAMAGE dent points (extra "damage", as Le Mans Ultimate gives it, with "impact_s" and
+    "impact_force"), and the front left wears HIT_WEAR times as fast until new tyres. The next
+    stop repairs the damage and stands REPAIR_S_PER_DENT a dent point longer; the snapshot always
+    gives "pit_repair_s" (as the game's pit estimate would: 0 with nothing to repair) and
+    "repair_set" True. However fast the playback, the first snapshot after a spin shows the car
+    at the crawl (a poll can step past all of SPIN_S), so the spin is never read as contact. No
+    random draws: and from the first spin on, a copy of the player's car that did not spin goes
+    on drawing from the race's random stream as the player would have, while the player draws
+    from its own, so with nothing locked every other car runs exactly as without the spin."""
 
     def __init__(self, race_minutes: float = 120.0, speed: float = 1.0, seed: int | None = None,
                  fuel_ratio: float | None = None, follow_ratio: bool = True,
@@ -206,8 +287,13 @@ class Simulator:
                  fuel_s_per_l: float = 0.0, tyre_wear: float = 1.0,
                  team: list[str] | tuple[str, ...] | None = None, follow_swaps: bool = True,
                  weather: str | None = None, compound_stops: dict[int, dict[int, str]] | None = None,
-                 follow_calls: bool = False):
+                 follow_calls: bool = False, player_spins=None):
         events = parse_weather(weather) if weather else None    # checked first: a bad spec starts nothing
+        # The player's spins (see the class notes), checked first too. [] = the damage model on, no spin.
+        self._spins = parse_spins(player_spins) if player_spins else ([] if player_spins is not None else None)
+        self._ghost: _Car | None = None          # the player's car as it would have gone on without the spin
+        self._player_rnd: random.Random | None = None    # the player's own draws, from the first spin on
+        self._spin_seed = seed
         self.rnd = random.Random(seed)
         self.team = list(team) if team else None
         self.follow_swaps = follow_swaps
@@ -433,12 +519,40 @@ class Simulator:
             self._weather_step(h)
         for car in self.cars:
             self._move(car, h)
+            if car is self.player and self._ghost is not None:
+                self._move_ghost(h)              # its draws, in the player's place in the order
         self.t += h
         if self.t >= self.duration:
             self.finished = True
 
+    def _move_ghost(self, h: float) -> None:
+        """Move the copy of the player's car that did not spin (player_spins). It changes nothing
+        the player's own car or the screen uses: the pit menu values it may set are put back."""
+        kept = (self.fuel_ratio, self.energy_target)
+        self._move(self._ghost, h)
+        self.fuel_ratio, self.energy_target = kept
+
+    def _spin(self, car: _Car, at: float, before: _Car | None) -> None:
+        """The player's car spins at `at` on this lap (player_spins): see the class notes."""
+        t = self.t
+        if self._ghost is None and before is not None:
+            self._ghost = before                   # from now on it draws from the race's stream ...
+            own = random.Random(f"player spin {self._spin_seed}") if self._spin_seed is not None else random.Random()
+            self._player_rnd = own                 # ... and the player from its own
+        car.frac = at
+        car.speed = 0.0
+        car.spin_until = t + SPIN_S
+        car.spin_unseen = True                     # the next snapshot shows the crawl, however fast the playback
+        car.tread = [max(0.0, tr - lump) for tr, lump in zip(car.tread, SPIN_LUMP_PCT)]
+        car.damage = min(MAX_DAMAGE, car.damage + SPIN_DAMAGE)
+        car.impact_at, car.impact_force = t, SPIN_IMPACT
+        if car.base_wear is None:
+            car.base_wear = list(car.wear)
+        car.wear[0] = car.base_wear[0] * HIT_WEAR
+
     def _move(self, car: _Car, h: float) -> None:
         t = self.t
+        before = (car.clone() if self._spins and self._ghost is None and car is self.player else None)
         if car.stopped_until > t:
             car.speed = 0.0
             return
@@ -474,10 +588,14 @@ class Simulator:
             elif take["new_tyres"] if take and take.get("new_tyres") is not None else worn:
                 car.tread = [100.0] * 4
                 car.tyre_age = 0.0
+            if car.base_wear is not None and car.tread == [100.0] * 4:
+                car.wear, car.base_wear = car.base_wear, None    # new tyres: the hit corner is gone
+            car.damage = 0                       # the stop repaired it (player_spins)
             car.wants_pit = False
         orders = self.orders if car.is_player else None
         if car.is_player and orders is None and ((self.team and self.follow_swaps) or self._xo_follow):
             orders = self.advice                  # a team car (or a change of tyres called), nothing locked: as the screen says
+        rnd = self._player_rnd if self._player_rnd is not None and car is self.player else self.rnd
         k = 1.0                                  # share of normal burn while saving to a target
         if orders and orders.get("fuel_target"):
             k = min(1.0, orders["fuel_target"] / car.burn)
@@ -490,8 +608,19 @@ class Simulator:
         v = self.track.speed_factor(car.frac) * self.track.t0 / lap_s
         if car.in_pit:
             v = min(v, PIT_SPEED)
+        if car.spin_until > t:
+            v = min(v, SPIN_SPEED)               # getting going again after the spin
         d = v * h / self.track.length
         new = car.frac + d
+
+        if self._spins and car is self.player:
+            while self._spins and self._spins[0][0] < car.laps + 1:
+                self._spins.pop(0)               # its lap went by (in the pit lane, or before the start)
+            if self._spins and self._spins[0][0] == car.laps + 1 and car.frac < self._spins[0][1] <= new:
+                at = self._spins.pop(0)[1]
+                if not car.in_pit:
+                    self._spin(car, at, before)
+                    return
 
         if car.incident_at is not None and car.frac < car.incident_at <= new:
             car.frac = car.incident_at
@@ -555,12 +684,14 @@ class Simulator:
             car.lap_start = car.sector_start = cross
             car.sector_idx = 0
             car.cur_sectors = []
-            car.lap_target = car.pace * self.rnd.uniform(0.992, 1.012)
+            car.lap_target = car.pace * rnd.uniform(0.992, 1.012)
             if car.in_pit:
                 if self._weather is not None and not car.is_player and car.next_compound is None:
                     car.next_compound = self._rival_choice(car)   # in for fuel: the tyres for now's conditions
-                stay = self.rnd.uniform(28.0, 42.0)      # drawn either way: the race is the same race
+                stay = rnd.uniform(28.0, 42.0)           # drawn either way: the race is the same race
                 car.stopped_until = cross + (self._stop_time(car) if self.exact_pits else stay)
+                if car.damage:                           # the repair, on top (player_spins)
+                    car.stopped_until += REPAIR_S_PER_DENT * car.damage
                 car.pit_release = True
                 car.pit_stops += 1
                 if self._swapping(car, car.pit_take):
@@ -584,9 +715,12 @@ class Simulator:
             if stopped:
                 yellow[min(2, int(c.frac * 3))] = True
             x, y = self.track.xy(c.frac)
+            speed = c.speed
+            if c.spin_unseen:                    # a spin no snapshot has shown yet: show the crawl once
+                speed, c.spin_unseen = min(speed, SPIN_SPEED), False
             cars.append(CarSnap(
                 id=c.id, number=c.number, driver=c.driver, cls=c.cls, place=place[c.id],
-                laps=max(0, c.laps), lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
+                laps=max(0, c.laps), lap_frac=c.frac, x=x, y=y, speed_kph=speed * 3.6,
                 in_pit=c.in_pit, last_lap_s=c.last_lap, best_lap_s=c.best_lap,
                 last_sectors=c.last_sectors, pit_stops=c.pit_stops, lap_start_s=c.lap_start,
                 # Sectors 1 and 2 as each is done (none on the grid, before the first lap begins).
@@ -610,6 +744,11 @@ class Simulator:
                          energy_target_set_pct=self.energy_target, pit_menu_fuel_item=False)
         if self.team:                            # the pit menu's DRIVER item, as the game's web API lists it
             extra.update(team_drivers=list(self.team), driver_name=p.driver)
+        if self._spins is not None:              # the damage, as Le Mans Ultimate gives it (player_spins)
+            # What the repair adds to the next stop, as the game's estimate gives it: 0 with no damage.
+            extra.update(damage=p.damage, repair_set=True, pit_repair_s=REPAIR_S_PER_DENT * p.damage)
+            if p.impact_at is not None:
+                extra.update(impact_s=round(p.impact_at, 2), impact_force=p.impact_force)
         return Snapshot(
             elapsed_s=self.t, time_left_s=max(0.0, self.duration - self.t), flag=flag,
             yellow_sectors=yellow, cars=cars, player_id=p.id, fuel_l=p.fuel,

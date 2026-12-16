@@ -43,7 +43,7 @@ DEFAULTS = {
     "close_calls": True,
     "claude": True, "web_api": True, "tyre_sets": 4,
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
-    "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "",
+    "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "", "sim_spin": "",
     "autostart": False,
 }
 # The radio's ticks: settings key, run.py option, what the tick says.
@@ -153,6 +153,12 @@ def check(s: dict) -> list[str]:
                     problems.append(f"{label} must be at least {low:g}.")
             except (TypeError, ValueError):
                 problems.append(f"{label} must be a number.")
+        if str(s.get("sim_spin", "")).strip():
+            from .simulator import parse_spins     # only here: the window does not load the simulator otherwise
+            try:
+                parse_spins(str(s["sim_spin"]).strip())
+            except ValueError:
+                problems.append("Spin on lap must be lap numbers from 1, such as 12 or 12,30, or empty.")
     return problems
 
 
@@ -182,6 +188,8 @@ def arguments(s: dict) -> list[str]:
         args += ["--speed", f"{float(s['sim_speed']):g}", "--race-minutes", f"{float(s['sim_minutes']):g}"]
         if s.get("sim_weather", "").strip():
             args += ["--weather", s["sim_weather"].strip()]
+        if str(s.get("sim_spin", "")).strip():
+            args += ["--demo-spin", str(s["sim_spin"]).strip()]
     return args
 
 
@@ -382,6 +390,9 @@ def main() -> None:
     row(df, 1, "Length (min)", ttk.Entry(df, textvariable=v["sim_minutes"], width=6))
     row(df, 2, "Weather", ttk.Entry(df, textvariable=v["sim_weather"]))
     ttk.Label(df, text='e.g. rain-at:10,dry-at:30', foreground="#666").grid(row=3, column=1, sticky="w")
+    row(df, 4, "Spin on lap", ttk.Entry(df, textvariable=v["sim_spin"], width=10))
+    ttk.Label(df, text="e.g. 12 or 12,30: your car spins, losing tread and taking damage",
+              foreground="#666").grid(row=5, column=1, sticky="w")
 
     cf = frame("Claude link")
     tick(cf, 0, "Ask Claude to pick between the plans (needs a key)", v["claude"])

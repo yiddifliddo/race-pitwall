@@ -71,6 +71,17 @@ class Snapshot:
     # "new_tyres_by_compound" ({"Medium": 8, ...} single tyres, when the game counts them per
     # compound), "pit_menu_tyres" (the compound set in the pit menu for the next stop; None for
     # "No Change"; the key is absent when not known) and "game" ("lmu", "iracing", "sim").
+    # For the player's own incidents and damage (hits.py; each optional, absent = not known):
+    # "damage" (dent points 0..16, Le Mans Ultimate and the simulator with player_spins),
+    # "impact_s" and "impact_force" (the last impact: session time and size), "pit_repair_s"
+    # (seconds the game says the repair adds to the next stop, 0 included = nothing to repair;
+    # absent = not known: Le Mans Ultimate's pit estimate whenever it gave a figure, iRacing's
+    # PitRepairLeft whenever the build publishes it, the simulator with player_spins),
+    # "pit_opt_repair_s" (iRacing's optional repair, PitOptRepairLeft, likewise 0 included),
+    # "repair_set" (Le Mans Ultimate's pit menu DAMAGE item: True =
+    # repair, False = "Do Not Repair", None = not read), "incident_points" (iRacing's
+    # PlayerCarMyIncidentCount, so far in the session) and "tread_live" (False from iRacing,
+    # which measures tread only in the pit stall; absent = measured on track).
     extra: dict = field(default_factory=dict)
     # The weather and the track's wetness (weather.py). None when the source gives none.
     weather: Weather | None = None

@@ -53,6 +53,24 @@ and troubleshooting, in plain words. This README is the project overview.
   more than the extra stop costs, and "Box for slicks" on a drying track. No
   forecast: it reacts to what is happening. Simulated only so far. New since
   0.5.0, running from source; not in the download yet.
+- **Spins, contact and damage:** after your own spin, contact or a lock-up
+  that takes a lump of tread, the app measures what each tyre lost and
+  re-measures the wear rate from the laps after it (the lump never counts as
+  wear). The damage repair goes onto the next stop in every plan: the game's
+  figure, or the app's guess of 5 s per damage point when the game gives none
+  (nothing when the pit menu is set not to repair). When the hit changes the
+  plans, Claude is asked to re-check them at once. iRacing measures tread only
+  in the pit stall, so there a hit is seen only from your incident points (your
+  speed tells a spin), its repair time goes on the stop, and no tyre loss is
+  claimed. Simulated only so far (`--demo-spin 12`); new since 0.5.0, running
+  from source; not in the download yet.
+- **The hit on the radio and the screens:** one call once it has settled
+  ("Spin. Front left lost 8 percent, now 61. ... Repair adds about 25 seconds.
+  Plans re-estimated, Claude is checking them."; "about" when the repair time
+  is the app's guess: the demo race gives the game's own figure, "Repair adds
+  15 seconds."), then "Plans re-checked after the spin. Plan B recommended."
+  when Claude answers. Both screens show the
+  tyres it hit and the repair time; the review page notes it on its lap.
 - **Pit plans:** up to three plans (A, B, C) worked out from your real numbers,
   each with its stop laps, fuel to add, energy target, tyres and an estimated
   time cost. One is marked as recommended.
@@ -158,10 +176,11 @@ As of 13 December 2026 (version 0.5.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 970 automated tests pass (15 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1119 automated tests pass (16 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
+| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the demo race's spin (`--demo-spin`) and stand-ins for both games. Le Mans Ultimate's damage and repair figures have not been seen live with damage; 5 s per damage point is the app's guess when the game gives no repair time. iRacing cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
@@ -348,7 +367,7 @@ That runs the simulated race at 20x speed, on this PC only. Open
 setting: the game (Le Mans Ultimate, iRacing, either, or the demo race), other
 PCs and tablets on or off, the port, the voice (on or off, the gap and sector
 calls, Piper or Windows, the speaker and speed), tyre sets, team drivers and
-stint rules, the demo race's speed, length and weather, and the Claude link (on
+stint rules, the demo race's speed, length, weather and the laps to spin on, and the Claude link (on
 or off, and a button to add the key). Press **Start**; buttons open the main
 screen, the pit screen and past laps. The window shows what the race engineer
 prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). Change a
@@ -462,8 +481,11 @@ Each call costs money on the Console account. The app asks only when there are
 at least two plans to choose between, at most once every 20 seconds, and only
 when the plans or the race situation change: you complete a lap, the flag
 changes, a car in your class pits or changes tyres, the rain starts or stops,
-the track starts drying, or the crossover makes a new call. Use `--no-claude` to
-switch the link off.
+the track starts drying, or the crossover makes a new call. After a spin,
+contact or tyre hit that changes the plans it asks at once: as soon as Claude
+is free and 5 seconds have passed since the last question, instead of 20. If
+the plans move while Claude checks, it asks once more. Never after the finish.
+Use `--no-claude` to switch the link off.
 
 ## Using it
 
@@ -625,11 +647,12 @@ are in the pits, and never after the flag.
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
 | The rain has started or stopped (after holding for 20 s or 45 s), or the track has been drying for a minute with no rain: once each time | "Rain starting.", "Rain stopping.", "Track drying." |
+| After a spin, contact or tyre hit, once Claude has answered its re-check of the plans (after the radio's own call about the hit, if that is still to be said; dropped unsaid after 5 minutes, with new tyres or at the pit exit) | "Plans re-checked after the spin. Plan B recommended." ("after the contact", "after the hit", or "after the incident" on iRacing when it was neither a spin nor contact; with a locked plan, "Locked plan still recommended." or "Claude now suggests plan B."). Claude's own headline is never read aloud. |
 
-The gap, sector and weather calls always come after any pit call due at the same moment.
-Every pit call (the tyre calls included) is urgent: it cuts off a gap, sector or
-weather line being said and drops the ones waiting, but never cuts off another
-pit call. A gap, sector or weather line more than 8 s old when its turn comes is
+The gap, sector, weather and "Plans re-checked" calls always come after any pit call due at the same moment.
+Every other pit call (the tyre calls included) is urgent: it cuts off a gap, sector,
+weather or re-check line being said and drops the ones waiting, but never cuts off another
+pit call. A gap, sector, weather or re-check line more than 8 s old when its turn comes is
 dropped. Sectors driven partly in the pit lane, under a full-course yellow, before the
 racing starts, or on a lap Le Mans Ultimate marks invalid do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
@@ -686,8 +709,8 @@ Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
 From `python run.py --help` (version 0.5.0, plus the changes since). The
 packaged `RaceEngineer.exe` takes the same options, except `--weather`,
-`--follow-calls` and `--no-follow-calls`: they are new since 0.5.0, running
-from source, and not in the download yet.
+`--follow-calls`, `--no-follow-calls` and `--demo-spin`: they are new since
+0.5.0, running from source, and not in the download yet.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -697,6 +720,7 @@ from source, and not in the download yet.
 | `--weather "rain-at:20,dry-at:45"` | no rain | Simulator only: rain, times in race minutes. `rain-at:MIN` (or `rain-at:MIN:0-1` for the intensity, default 0.6), `dry-at:MIN`, `start-wet:0-1` (start on a wet track, every car on wets), in time order. A bad part stops the app with a message naming it; refused with a live game. |
 | `--follow-calls` | on with `--weather`, else off | Simulator only: the simulated driver boxes when the screen calls a change of tyres, and makes the recommended stop while a change is called. |
 | `--no-follow-calls` | | Simulator only: the simulated driver ignores tyre-change calls. |
+| `--demo-spin LAP[,LAP]` | no spin | Simulator only: your car spins on these laps, about halfway round (`LAP:0.05-0.95` for where on the lap). It crawls for about 5 s, loses an uneven lump of tread, takes 3 points of damage, and the next stop stands 5 s longer for each damage point. A bad value stops the app with a message; refused with a live game. |
 | `--tyre-sets TYRE_SETS` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count of new tyres is used instead when there is one: from Le Mans Ultimate's web API, or from iRacing when the series limits tyres. |
 | `--port PORT` | `8765` | Port for the web pages. |
 | `--lan` | off from source, on packaged | Allow other devices on the network to connect. |
@@ -743,7 +767,9 @@ from source, and not in the download yet.
   number and sector), and your last six logged laps. Running from source (new
   since 0.5.0, not in the download yet) it also sends the weather, the kind of
   tyre each car in your class is on (car numbers only), the crossover's
-  evidence, and a short summary of your earlier sessions at the track. Nothing
+  evidence, a short summary of your earlier sessions at the track, after a
+  spin, contact or tyre hit what it took off your tyres, and the car's damage
+  and repair time while it is damaged. Nothing
   is sent without a key. The packaged build includes the link since 0.5.0.
   `--no-claude` switches it off.
 - **The Claude key** is kept as your Windows user's `ANTHROPIC_API_KEY`
@@ -859,7 +885,10 @@ and not yet decided:
 - **Settle the freeze question** (see [Known issues](#known-issues)).
 - **Rain in a real race:** check the weather, the tyre kinds and the crossover
   against the live games, and tune the thresholds from the lap logs.
-- **More from the game's web API:** damage is not used yet. Le Mans Ultimate's
+- **Damage in a real race:** check Le Mans Ultimate's damage and repair figures,
+  and iRacing's incident points and repair times, against a real spin or
+  contact.
+- **More from the game's web API:** Le Mans Ultimate's
   weather forecast is left out on purpose: its points have no times and give
   only a chance of rain.
 - **Code signing** for the packaged build, so Windows stops warning about it. See

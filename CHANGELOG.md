@@ -10,6 +10,89 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **Spins, contact and damage on your own car** (`hits.py`; simulated only, not
+  yet seen in either game):
+  - The app sees your own spin, contact or a lock-up that takes a lump of
+    tread: a tyre losing 2 percent or more beyond its wear, most of it within
+    about 5 seconds, or the damage level going up (on iRacing, incident points:
+    see below). The car stopped on track (below about 15 mph) while the hit is
+    open, or in the 10 seconds before it, makes it a spin. A tyre that only
+    wears faster than its rate (wets on a drying track) opens nothing, and a
+    flat spot of a percent or so is ordinary racing. Once the hit has settled
+    (about 8 seconds with nothing new, 40 seconds at most) it records what each tyre lost, the kind (spin,
+    contact or tyre hit) and the damage before and after. Not in the pit lane,
+    before the start or under a full-course yellow.
+  - Tyre wear is re-estimated: the lap of a hit never counts as wear. After a
+    hit that took 2 percent or more off a tyre, the rate is re-measured from the
+    laps after it (two laps; one lap can only make it worse, never better), and
+    new tyres in the plans wear at the rate from before the hit, unless the car
+    is damaged and the pit menu is set not to repair it.
+  - The damage repair goes on the next stop: its time is added to the first
+    stop of every plan and to the plan's cost. It is the game's own figure
+    where it gives one, else the app's guess of 5 s per damage point; nothing
+    when the pit menu is set not to repair.
+  - Claude re-checks the plans at once: as soon as Claude is free and 5
+    seconds have passed since the last question, rather than the usual 20,
+    even when the plans did not change. Only for a hit that changes what the
+    plans use: 2 percent or more off a tyre, more damage, a repair of a second
+    or more, or a spin or contact. Not with fewer than two plans, nor after the finish. If the plans move while Claude
+    checks, it is asked once more. Claude's race summary includes the incident
+    and the damage, and Claude is told the lump is not a wear rate and the
+    repair is already in the stop time. Claude is also asked to word stop
+    headlines with "Box", never "Pit".
+  - The radio, once the hit has settled, on a straight like the other held
+    calls, and ahead of the lap's detail, the wear call and the tyre report,
+    which wait for it (the lap time at the line and the best-sector call still
+    come at once): "Spin. Front left lost 8 percent, now 61. Rear left lost
+    5, now 64. Front right 69, rear right 70. Repair adds about 25
+    seconds. Plans re-estimated, Claude is checking them." ("about" when the
+    repair is the app's guess). The wear steps it covers are not said again,
+    and that lap gets no "lost N that lap". When Claude answers: "Plans
+    re-checked after the spin. Plan B recommended." (with a locked plan,
+    "Locked plan still recommended." or "Claude now suggests plan B."). Claude's
+    headline is never read aloud. Both are dropped unsaid at the pit exit,
+    with new tyres or after 5 minutes, and neither comes after the finish. The
+    incident call follows the tyre calls' tick; the re-check call has no tick
+    of its own (it is said whenever the voice is on and Claude answers).
+  - Main screen: each tyre the hit took 1 percent or more off gets a red edge
+    and "−8% in the spin"; an amber line reads "Spin on lap 12: lost FL 8%, RL
+    5% · uneven 61–70% · repair adds about 25 s at the next stop"; the Tyres
+    heading says "re-measuring since the hit" until the wear rate rests on two
+    laps after it; under the strategy headline, "After the spin: Claude is
+    re-checking the plans…", then "Re-checked after the spin". A plan's first
+    stop shows "repair +25 s".
+  - Pit screen: an amber line in the alerts row, "SPIN: FL −8 · RL −5 ·
+    uneven · repair +25 s · plans re-checked", gone 90 seconds after the hit
+    began unless Claude is still re-checking or a repair is still to come.
+    After a hit that took tread, the tyre gauge shows all four corners. Review page: the incident in
+    the Note column ("spin −8% FL, damage +2").
+  - Le Mans Ultimate: the damage repair time from the game's pit estimate, and
+    whether the pit menu's DAMAGE item is set to repair, both from pages
+    already read (no extra requests). Not yet seen live with damage.
+  - iRacing: incident points (`PlayerCarMyIncidentCount`) and the repair times
+    (`PitRepairLeft`, `PitOptRepairLeft`). iRacing measures tread only in the
+    pit stall, so there a hit is opened only by incident points (the car's
+    speed says whether it was a spin), the repair time goes on the next stop,
+    and no tyre loss is claimed ("Incident. Tyre wear is measured at the
+    stop."). 2 points or more within about 3 seconds open a hit (two separate
+    1x off-tracks do not), 4 or more is contact, and 1 point with the car
+    stopped on track is a spin. These rules are tested only on made-up
+    readings.
+  - Demo race: `--demo-spin 12` (or `12,30`, and `12:0.3` for where on the
+    lap), and "Spin on lap" in the start window's Demo race box. The car crawls
+    for about 5 seconds, loses an uneven lump of tread (front left 8%, rear
+    left 5%, front right 2%, rear right 1%), takes 3 points of damage and wears
+    its front left 20% faster until new tyres; the next stop stands 5 s longer
+    for each damage point. The demo gives that repair as the game's own
+    figure, so it reads "Repair adds 15 seconds." (no "about"), and the front
+    right's 2 percent is named too. With nothing locked, the other cars run
+    exactly as without the spin. Refused with a live game.
+  - For developers: `/api/state` has new `incident` and `damage` objects,
+    `tyres.rate_since_hit` and `tyres.uneven_pct`, the call's `rechecking`,
+    `checked_incident`, `trigger` and `incident`, a first stop's `repair_s`,
+    and `radio.incident_pending` and `incident_said`; the lap log has an
+    `incident` field. See [docs/API.md](docs/API.md).
+
 - **The engineer's radio** (spoken with the voice on; each part has a tick in
   the start window and a `--…-calls on/off` option):
   - Over the line, every lap, one of three short calls in turn: "Lap 1:49.3, 4
@@ -277,6 +360,9 @@ While the version starts with 0, anything can still change between versions.
   number-pad figure (Windows turns it into Home, End and so on) and Ctrl with
   Pause (it becomes Break). Tabs and other spacing in a key are now ignored,
   as spaces were.
+- **The start window's test no longer shows a window.** It opened the start
+  window for a moment, which can take the focus from a game that is running.
+  Now the window is hidden before it is first drawn.
 
 ## [0.5.0] - 2026-12-13
 

@@ -138,10 +138,17 @@ GT3 has been seen live.
 | Virtual energy | A fraction from 0 to 1, shown as a percentage | Shown only once a value above zero has been seen in the session, so a car without virtual energy shows no energy figure. If a build ever reports a percentage instead, the app copes. |
 | Tyre wear | Wear per wheel: front left, front right, rear left, rear right | 1.0 means new; shown as tread left in %. A tyre with under 2% tread left (a puncture or a destroyed tyre) is shown as failed, and the voice says, for example, "The front left tyre has failed. Box this lap." |
 | Tyre compound | Front and rear compound names | Shown as one name, or "front / rear" when they differ. The kind (slicks, inters, wets) is worked out from the name ("Wet" is wets; Soft, Medium and Hard are slicks). |
+| Damage | `mDentSeverity` (added up over the car's eight parts, 0 to 16), `mLastImpactET` and `mLastImpactMagnitude` | A rise in the damage level starts a hit of your own (a spin, contact or tyre hit), and a fall means the damage was repaired. With no repair time from the web API, the repair is guessed at 5 seconds a damage point. The last impact marks contact in the pit lane in the pit log. **Not seen live with damage on the car yet.** |
 
 Rates per lap (fuel, energy, wear) are worked out by the app from these
 figures, lap by lap. The rules for which laps count are in
 [STRATEGY.md](STRATEGY.md).
+
+Because Le Mans Ultimate measures every tyre's tread on track, the app can see
+a spin or a crash take a lump of tread off the tyres, and how much off each
+corner. That lump is kept out of the wear rate, and the wear is measured again
+from the laps after it (see
+[STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)).
 
 ### Pit state and car numbers
 
@@ -236,16 +243,17 @@ for them:
 
 | Endpoint | How often | Kept for | Used for |
 |---|---|---|---|
-| `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds, and its driver swap time (see [Team races](#team-races)). |
-| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), the DRIVER item (see [Team races](#team-races)), and the tyres for the next stop (the `TIRES:` item, else the four per-wheel items: "No Change", "New Medium", "New Wet", or mixed). Read only; the app never changes the menu. |
+| `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds, its driver swap time (see [Team races](#team-races)), and what the damage repair adds to it (its `damage` part; see [Damage and the repair](#damage-and-the-repair)). |
+| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), the DRIVER item (see [Team races](#team-races)), the tyres for the next stop (the `TIRES:` item, else the four per-wheel items: "No Change", "New Medium", "New Wet", or mixed), and whether the `DAMAGE:` item is set to repair. Read only; the app never changes the menu. |
 | `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
 | `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation (the app divides by four to get sets left), the car's compounds (`optimalCompoundConditions`: `Medium` and `Wet` for the GT3) and which are offered as new sets (`tireInvGarageOptions`). The game counts new tyres only in all, not per compound. |
 | `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
 
 Each endpoint is asked once a round, even when the app takes several things from
-its answer (the pit menu gives the fuel ratio, the DRIVER item and the tyres; the
-estimate gives the stop time and the swap time; tyre management gives the new
-tyres and the compounds), so they all come from the same answer.
+its answer (the pit menu gives the fuel ratio, the DRIVER item, the tyres and the
+DAMAGE item; the estimate gives the stop time, the swap time and the repair
+time; tyre management gives the new tyres and the compounds), so they all come
+from the same answer.
 
 The tyres are used for the crossover calls: a change to wets is called only if
 the car has them and new sets of them are offered (a used-up allocation of
@@ -283,6 +291,39 @@ What the app does with it is in [STRATEGY.md](STRATEGY.md#the-fuel-ratio). Witho
 the web API (or `--no-web-api`) the app does not know the menu, and plans such a
 car in litres.
 
+### Damage and the repair
+
+After a spin or a crash the next stop may have to repair the car. Two things
+are read for it, both from answers the app already asks for every round (no
+extra requests):
+
+- **The repair time**: the `damage` part of the stop estimate, in seconds, as
+  the pit menu is set now. It is passed on whenever the estimate gives it, 0
+  included: 0 means nothing to repair (or the menu says not to), so once a stop
+  has fixed the damage the old figure clears. If the estimate has no `damage`
+  part, the repair time counts as unknown. A figure below 0, of 3600 s or
+  more, or one that is not a number, is ignored.
+- **Whether the menu repairs**: the pit menu's `DAMAGE:` item. In the GT3 pit
+  menu captured on 11 December 2026 its settings are "Do Not Repair" and
+  "Repair Body". A setting with the word "not" in it reads as not repairing;
+  one with "repair" as repairing; anything else, or no such item, as not known.
+
+What the app does with them: the repair time goes on the first stop of every
+plan (see [STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)). With
+the menu set to "Do Not Repair" the repair counts as 0. If a hit took 2% or
+more off a tyre and the car has a damage level, a new set is then planned at
+the higher wear measured since the hit, as the car stays damaged.
+With a damage level but no repair time from the game, the app guesses 5
+seconds a damage point and says "about". A repair time of 0 is taken as "the
+damage is fixed" only once the menu has been read as set to repair, because the
+estimate also reads 0 when the menu is set not to repair.
+
+**Not seen live with damage on the car yet.** The `damage` part of the estimate
+has not been seen live with damage on the car, and the DAMAGE item's settings
+come from a GT3 pit menu captured on 11 December 2026. Whether the
+repair time matches what a real stop takes, and how the damage level moves in a
+crash, are unchecked.
+
 ### Team races
 
 The pit menu has a `DRIVER:` item whose settings are the team's drivers (one
@@ -313,6 +354,8 @@ carries on without it:
   default, 0 for unlimited);
 - the fuel ratio is not known, so stops are given in litres;
 - pit times fall back to the app's assumed figures;
+- the damage repair is guessed at 5 seconds a damage point, and whether the pit
+  menu repairs is not known;
 - car numbers come from the entry name, or the slot ID.
 
 `--no-web-api` switches the web API off completely: shared memory only.
@@ -322,8 +365,8 @@ answers above were learned by reading what the game sent. A game update could
 change them without warning. The app checks each answer and ignores one it does
 not understand.
 
-Not used from the web API: damage (not yet), and the weather forecast (on
-purpose: its points have no times and give only a chance of rain).
+Not used from the web API: the weather forecast (on purpose: its points have no
+times and give only a chance of rain).
 
 ## What has been checked in the real game
 
@@ -390,7 +433,11 @@ These are still assumptions:
 - rain: how `mRaining` and the path wetness move, how fast the track dries, the
   unit of `mWind`, whether other cars' compound names are filled in (offline and
   online), the pit menu's tyres with wets set, and every weather and crossover
-  call built on them.
+  call built on them;
+- damage: how the damage level (`mDentSeverity`) moves in a spin or a crash, the
+  stop estimate's `damage` part and the pit menu's DAMAGE item with damage on
+  the car, and whether the repair time matches a real stop. Until then the
+  5 seconds a damage point the app uses without a game figure is a guess.
 
 ## Diagnostic printout
 
@@ -423,6 +470,9 @@ It shows:
   in the pit menu;
 - the team: the drivers in the DRIVER item, who is driving, the driver chosen in
   the menu, and the swap time from the stop estimate;
+- the damage: the damage level and the raw `mDentSeverity` values, the last
+  impact's time and size, what the repair adds to the stop (from the estimate),
+  and whether the DAMAGE item is set to repair;
 - the raw weather: `mRaining`, the driest, average and wettest path wetness,
   track and air temperature, dark cloud, cloud coverage, and the wind vector
   with its size ("m/s?": the unit is not confirmed);

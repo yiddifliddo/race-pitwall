@@ -58,6 +58,12 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;ga
 .wheel .v{font-size:22px;font-weight:600}
 .wheel .s{color:var(--text2);font-size:11px;grid-column:1/-1}
 .wheel .bar{grid-column:1/-1}
+/* A wheel that lost tread in an incident (a spin, contact or lock-up): a red edge. */
+.wheel{border:1px solid transparent}
+.wheel.hit{border-color:var(--crit)}
+#t-incident{color:var(--warn);font-weight:600}
+#t-incident:empty,#s-incident:empty{display:none}
+#s-incident{color:var(--purple);margin-bottom:2px}
 .small{color:var(--text2);font-size:12px}
 .headline{font-size:19px;font-weight:600;margin:2px 0 8px}
 .plan{background:var(--panel2);border:1px solid transparent;border-radius:8px;padding:7px 9px;margin-bottom:6px}
@@ -169,6 +175,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
     <section class="panel grow fit">
       <h2>Tyres <span class="small" id="t-compound"></span></h2>
       <div class="wheels" id="wheels"></div>
+      <div class="small" id="t-incident"></div>
       <div class="small" id="t-line1"></div>
       <div class="small" id="t-line2"></div>
       <div class="small" id="t-temps"></div>
@@ -222,6 +229,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
     <section class="panel fit">
       <h2>Strategy <span class="chip" id="s-source">–</span><span class="small" id="s-note"></span></h2>
       <div class="headline" id="s-headline">–</div>
+      <div class="small" id="s-incident"></div>
       <div class="ratio-warn low" id="s-penalty"></div>
       <div class="small" id="s-laststop"></div>
       <div class="xo" id="xo-line"></div>
@@ -420,15 +428,51 @@ function drawWeather(s) {
     (cp.pit_menu ? ' · pit menu set to ' + cp.pit_menu + (cp.pit_menu_mixed ? ' (mixed)' : '') : '') : '';
 }
 
+// The player's own incident (hits.py): a spin, contact, or a lock-up that took tread off.
+// [the line's word, the word after "in" / "after"]. iRacing measures no tread live: "Incident".
+const HIT_KIND = { spin: ['Spin', 'the spin'], contact: ['Contact', 'the contact'], tyres: ['Tyre hit', 'the hit'] };
+const hitWords = inc => HIT_KIND[inc && inc.kind] || ['Incident', 'the incident'];
+const HIT_WHEELS = ['FL', 'FR', 'RL', 'RR'];
+const UNEVEN_PCT = 5;                           // tread this far apart, front to back or side to side, is "uneven"
+// The wheels that lost 1% or more, the biggest loss first: [[8.0, 0], [5.1, 2]].
+const hitWheels = lost => (lost || []).map((v, i) => [v, i]).filter(x => x[0] != null && x[0] >= 1).sort((a, b) => b[0] - a[0]);
+// The line under the wheels: what the incident cost and what the repair adds to the next stop.
+// "Spin on lap 12: lost FL 8%, RL 5% · uneven 61–70% · repair adds about 25 s at the next stop"
+// The tread is not measured on track (iRacing, or no reading before the hit) when the record has
+// no before_pct; lost_pct is null on every open hit (still settling), LMU included.
+function incidentText(s) {
+  const inc = s.incident, dmg = s.damage, t = s.tyres, parts = [];
+  let lead = '';
+  if (inc && inc.before_pct == null) lead = `Incident on lap ${inc.lap}: tyre wear is measured at the stop`;
+  else if (inc) {
+    const hits = hitWheels(inc.lost_pct);
+    lead = `${hitWords(inc)[0]} on lap ${inc.lap}` + (hits.length ? ': lost ' + hits.map(([v, i]) => HIT_WHEELS[i] + ' ' + num(v, 0) + '%').join(', ')
+      : inc.open || !inc.lost_pct ? '' : ': no tread lost');
+    if (inc.uneven_pct != null && inc.uneven_pct >= UNEVEN_PCT && t)
+      parts.push(`uneven ${num(Math.min(...t.tread_pct), 0)}–${num(Math.max(...t.tread_pct), 0)}%`);
+    if (inc.open) parts.push('still measuring');
+  }
+  if (dmg && dmg.repair_s >= 1)
+    parts.push('repair adds ' + (dmg.repair_from === 'estimate' ? 'about ' : '') + num(dmg.repair_s, 0) + ' s at the next stop');
+  else if (dmg && dmg.repair_set === false && dmg.level > 0) parts.push('the pit menu is set not to repair the damage');
+  if (!lead && parts.length) lead = 'Damage';
+  return [lead, ...parts].filter(Boolean).join(' · ');
+}
+
 function drawTyres(s) {
   const t = s.tyres, box = $('wheels'), cp = (s.compounds || {}).player || {};
+  // After an incident the wear rate is measured again from the laps since (tyres.py rate_since_hit).
   $('t-compound').textContent = [s.tyre_compound || '', cp.cat && cp.cat !== 'unknown' && s.weather ? CAT_NAME[cp.cat] : '',
-                                 t && WEAR_FROM[t.wear_from] ? WEAR_FROM[t.wear_from] : ''].filter(Boolean).join(' · ');
+                                 t && t.rate_since_hit != null ? 're-measuring since the hit'
+                                 : t && WEAR_FROM[t.wear_from] ? WEAR_FROM[t.wear_from] : ''].filter(Boolean).join(' · ');
+  $('t-incident').textContent = incidentText(s);
   if (!t) { box.replaceChildren(el('div', 'small', 'No tyre data')); return; }
+  const inc = s.incident, lost = inc && inc.lost_pct ? inc.lost_pct : [], kind = hitWords(inc)[1];
   box.replaceChildren(...t.wheels.map((w, i) => {
-    const d = el('div', 'wheel'), v = t.tread_pct[i];
+    const v = t.tread_pct[i], hit = lost[i] != null && lost[i] >= 1, d = el('div', 'wheel' + (hit ? ' hit' : ''));
     d.append(el('span', 'w', w), el('span', 'v', num(v, 0) + '%'));
-    d.append(el('span', 's', t.wear_per_lap[i] == null ? 'wear rate: measuring' : num(t.wear_per_lap[i], 2) + '% per lap'));
+    d.append(el('span', 's', (t.wear_per_lap[i] == null ? 'wear rate: measuring' : num(t.wear_per_lap[i], 2) + '% per lap') +
+      (hit ? ' · −' + num(lost[i], 0) + '% in ' + kind : '')));
     const bar = el('div', 'bar'), fill = el('i');
     fill.style.width = Math.max(0, Math.min(100, v)) + '%';
     fill.style.background = v < t.threshold_pct + 10 ? 'var(--crit)' : v < 50 ? 'var(--warn)' : 'var(--text2)';
@@ -456,6 +500,7 @@ function drawStrategy(s) {
   src.textContent = c.source === 'claude' ? 'Claude' : 'Calculated';
   $('s-note').textContent = c.thinking ? 'Claude is thinking…' : c.source === 'claude' ? (c.age_s != null ? Math.round(c.age_s) + ' s ago' : '') : (c.note || '');
   $('s-headline').textContent = c.headline || '–';
+  $('s-incident').textContent = recheckText(s);
   // The last pit stop (pitlog.py): what it took against what was expected.
   const ls = ((s.pit_log || {}).stops || []).slice(-1)[0];
   $('s-laststop').textContent = ls ? `Last stop, lap ${ls.lap}: ${ls.lane_s.toFixed(1)} s in the pit lane, ${ls.still_s.toFixed(1)} s stood still` +
@@ -499,6 +544,7 @@ function drawStrategy(s) {
       bits.push(first.fuel_ratio != null ? 'ratio ' + num(first.fuel_ratio, 2) : '+' + num(first.add_l, 0) + ' L');
       bits.push(first.new_tyres ? 'new tyres' + (first.compound_change ? ' (' + (CAT_WORD[first.compound] || 'other tyres') + ')' : '')
         : first.new_tyres === false ? 'keep tyres' : '');
+      if (first.repair_s) bits.push('repair +' + first.repair_s + ' s');   // already in the time below
       bits.push('about ' + first.est_stop_s + ' s');
       bits.push(outText(first.rejoin, multi));
       d.append(el('div', 'stops', bits.filter(Boolean).join(' · ')));
@@ -526,6 +572,21 @@ function drawStrategy(s) {
   }));
   drawUndercut(uc);
   drawCrossover(s.crossover);
+}
+
+// After an incident, Claude is asked to re-check the plans at once (strategist.py request):
+// "After the spin: Claude is re-checking the plans…", then "Re-checked after the spin, 12 s ago".
+// Only for the incident on show (rechecking is its n), and nothing once the race is over.
+// checked_incident is the highest incident Claude has answered this session: it stays when that
+// answer goes stale or a later one replaces it, so "re-checked" does not turn into "re-estimated".
+function recheckText(s) {
+  const c = s.call || {}, inc = s.incident;
+  if (!inc || (s.player || {}).finished || (s.session || {}).finished) return '';
+  const kind = hitWords(inc)[1];
+  if (c.rechecking === inc.n) return `After ${kind}: Claude is re-checking the plans…`;
+  if (c.checked_incident != null && c.checked_incident >= inc.n)
+    return `Re-checked after ${kind}` + (c.source === 'claude' && c.age_s != null ? ', ' + Math.round(c.age_s) + ' s ago' : '');
+  return inc.open ? '' : `After ${kind}: plans re-estimated from the tyres and damage now`;
 }
 
 // The lap-time crossover between kinds of tyre: what it says, the evidence ("Wets 4.2 s a lap

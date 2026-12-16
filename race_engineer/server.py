@@ -109,7 +109,11 @@ class App:
             self._publish_track(snap)
 
     def _new_engineer(self) -> None:
-        """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed."""
+        """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed.
+        The Claude link is kept, but forgets the last session's re-check, answer and incident numbers."""
+        new_session = getattr(self.strategist, "new_session", None)
+        if new_session is not None:
+            new_session()
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team)
         r = self.radio_calls

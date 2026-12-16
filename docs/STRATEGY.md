@@ -12,7 +12,8 @@ The rules live in these files, all under `race_engineer/`:
 |---|---|
 | `engineer.py` | which laps count, the reference lap time, gaps and rivals, the locked-plan guide, what happens after the flag |
 | `fuel.py` | fuel and energy per lap, laps left, the "Pit within N laps" advice |
-| `tyres.py` | tyre wear per lap (kept per condition), laps to the wear limit, failed tyres, sets left |
+| `tyres.py` | tyre wear per lap (kept per condition), laps to the wear limit, failed tyres, sets left, the wear measured again after a hit |
+| `hits.py` | your own spin, contact or lump of tread off the tyres, and when it stops describing the car |
 | `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
 | `compounds.py` | which kind of tyre (slicks, inters, wets) every car is on, and the car's compound list and pit menu |
 | `crossover.py` | when the lap times say box for wets, inters or slicks |
@@ -67,7 +68,10 @@ own pick is shown instead until a new answer arrives. Claude is asked at most
 once every 20 seconds, only when the plans' stop laps change or something
 happens (a lap completed, a flag change, a car in your class pitting or changing
 tyres, the rain starting or stopping, the track drying, a new crossover call),
-and only when there are at least two plans to choose from. Claude is told there
+and only when there are at least two plans to choose from. After your own spin,
+contact or tyre hit that changes the plans, Claude is asked at once instead
+(see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)).
+Claude is told there
 is no forecast and that a change of tyres is already in the plans; with a box
 call for other tyres, the "Box for wets" plan is the calculated pick (see
 [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)).
@@ -180,6 +184,9 @@ Tread is shown as percent remaining (100 = new). The game reports it per wheel.
   left of that kind count (`sets_left_for`): a used-up allocation of slicks does
   not block wets, and in Le Mans Ultimate the game's list of compounds offered
   as new sets decides.
+- **After a hit** (a spin or a crash that took a lump of tread), the lap it
+  happened on never counts, and the rate is measured again from the laps after
+  it (see [The wear rate after a hit](#the-wear-rate-after-a-hit)).
 
 ### Wear per condition
 
@@ -400,11 +407,12 @@ other. It is made of:
 | Refuelling | litres added at 2.2 L a second | Only if fuel goes in. |
 | Virtual energy fill | percentage points added at 2.5% a second | If the car has virtual energy. |
 | Four new tyres | 18 s | Only if the stop takes tyres. |
+| Damage repair | the game's figure, else 5 s a damage point | Only on the next stop, while the car has damage to repair (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)). |
 
 Fuel and energy go in side by side, so the time stopped for them is the longer
 of the two: (hose time plus refuelling time) or energy fill time. A tyre change
 is added on top, because the game's pit data marks fuel and energy as done at
-the same time and tyres as not.
+the same time and tyres as not. A damage repair is added on top as well.
 Over a whole race, the game's own pit-menu estimate matched the fuel-and-energy
 part of this sum to about 0.1 s. That is a comparison with the game's estimate,
 not with a stop timed by hand.
@@ -1238,6 +1246,7 @@ the pit calls (the weather calls have no switch).
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | races only: 2.5 s after you cross the line, the gaps to the cars one place ahead and behind in your class (the Timing panel's), each side only if more than 1.0 s after rounding to a tenth (1.04 is not said, 1.05 is said as 1.1), not a lap or more, and that car not in the pit lane; nothing if neither side qualifies. Not on lap 1, not on the in-lap or out-lap, not on a lap with a stop due (box next lap, box this lap, box now, a failed tyre). `--gap-calls off` stops it | once per lap |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 | "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |
+| "Plans re-checked after the spin. Plan B recommended." ("Locked plan still recommended." or "Claude now suggests plan B." with a locked plan) | Claude has answered the re-check asked for after your own spin, contact or tyre hit (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)) | once per hit, after the radio's own call about it; dropped at the pit exit, with new tyres or after 5 minutes |
 
 What to take is said as "Energy to N percent." (if the car has energy), then
 "Fuel, N litres." or "No fuel.", then "New tyres." or "Keep these tyres." (once
@@ -1295,8 +1304,8 @@ Rules:
   later times show it up. Bests start again with each session.
 - **Urgent calls first, when spoken too.** Every pit call (the box calls, box
   now, a failed tyre, the tyre warning, the fuel ratio warning, the crossover's
-  tyre calls, with any driver change) is urgent; the gap, fastest-sector and
-  weather calls are not. An urgent call cuts off a gap, sector or weather line
+  tyre calls, with any driver change) is urgent; the gap, fastest-sector,
+  weather and re-check calls are not. An urgent call cuts off a gap, sector or weather line
   being said and drops the ones waiting; it never cuts off another urgent call
   (it waits its turn). A gap, sector or weather line more than 8 seconds old
   when its turn comes is dropped. So a call that cannot be
@@ -1510,13 +1519,203 @@ and 30%. Track temperature is 30 − 8w °C, air 20 − 2 × rain, wind 3 m/s. W
 `--follow-calls` (on with `--weather`) your car boxes when the crossover calls
 and makes the recommended stop while a change is called.
 
+## Your own spin, contact or tyre hit
+
+A spin, a crash or a lock-up can take a lump of tread off the tyres, often more
+off one corner than the others, and do damage that the next stop has to repair.
+The app watches your own car for this (`hits.py`), keeps the lump out of the
+wear rate, puts the repair into the plans, and asks Claude to look at the plans
+again. (Other cars stopped on track are [Incidents](#incidents), a separate
+thing.)
+
+### How a hit is seen
+
+- **Le Mans Ultimate** measures every tyre's tread on track and gives a damage
+  level (0 to 16). A hit starts when a tyre loses 2% or more beyond its normal
+  wear and most of that (60% or more) came within about 5 seconds, or when the
+  damage level goes up. A lump comes at once. A tyre that simply wears faster
+  than its rate (wets on a drying track, a tyre with no rate yet) loses it
+  evenly, and starts nothing. A lock-up that flat-spots a tyre by a percent or
+  so is ordinary racing and starts nothing either.
+- **iRacing** measures the tread only in the pit stall, so it cannot see tyre
+  loss on track. There a hit is seen only from incident points: 2 or more
+  points within about 3 seconds (two separate 1x off-tracks are not a hit), or
+  1 point with the car stopped on track within 5 seconds of it. The speed
+  decides whether it was a spin. The repair time does not start a hit, but it
+  goes on the plans and decides when the hit is over. No tyre loss is claimed. These rules are tested only on
+  made-up readings.
+- Nothing is seen in the pit lane, before the racing starts or under a
+  full-course yellow.
+- **Settling.** A hit is followed until it has settled: for 8 seconds the tread
+  lost has grown no faster than normal wear could explain (with a margin, as
+  the rates are estimates), and the damage and points have not changed. A spin
+  across a gravel trap is one hit, not three. It is always closed 40 seconds
+  after it began, or at the line once it has gone on 8 seconds, with the figures
+  as they stand.
+- **The kind.** A **spin** if the car stopped on track (below 25 km/h, about 15
+  mph) during it or in the 10 seconds before; **contact** if the damage went up
+  (on iRacing, 4 or more points within 3 seconds); otherwise a **tyre hit**.
+- It stays on the main screen while the car is on the same tyres and, if it
+  did damage, until the damage is repaired: the damage level goes down, or,
+  for a hit that left a repair to make, the game's repair time reads 0 (on Le
+  Mans Ultimate only once the pit menu has been read as set to repair, since
+  the estimate also reads 0 when it is set not to). On iRacing a hit that left
+  a repair to make also clears once the car has been in the pit since and no
+  repair time is left; one with no repair to make shows until new tyres. A
+  newer hit takes its place. The pit screen's alert goes 90 seconds after the
+  hit began, unless Claude is still re-checking it or a repair of 1 second or
+  more is still to come.
+
+### The wear rate after a hit
+
+- The lap the hit happened on never counts as a wear sample, and nor does the
+  lap before when part of the lump came before the line. The lump is already in
+  the tread figures; it is not a wear rate.
+- After a hit that took 2% or more off a tyre, the wear is measured again from
+  the laps after it, since a flat-spotted or damaged tyre can wear faster. With
+  one lap since the hit, each tyre's rate is the higher of the rate before and
+  that lap (never more hopeful than before on one lap); from two laps on, those
+  laps alone. Until every tyre has two laps since, the main screen's Tyres
+  heading says "re-measuring since the hit" (`tyres.rate_since_hit`).
+- New tyres end it.
+
+### What it changes in the plans
+
+- **The tread.** The lump is already in the tread, so it is in every plan's
+  lowest tread, tyre risk and choice of new tyres. The plans follow the worst
+  tyre, so an uneven set lasts as long as its most worn corner.
+- **The repair goes on the first stop.** What repairing the damage adds is put
+  on the first stop of every plan: on its time stopped (the "about N s" on the
+  card) and so on the plan's time cost. The card shows "repair +25 s". Later
+  stops are as usual, and a plan with no stop has no repair. The repair time is
+  the game's own figure whenever it gives one. With only a damage level and no
+  figure, the app guesses 5 seconds a damage point, and the screens and voice
+  say "about". With the pit menu set not to repair (Le Mans Ultimate's DAMAGE
+  item "Do Not Repair"), it is 0.
+- **A new set after a hit** is planned at the wear from before the hit (the
+  fastest-wearing tyre's then), not at the raised rate of the tyre the hit
+  lumped: that tyre is coming off. Only when the car will stay damaged on the
+  new set (a damage level, and the pit menu set not to repair) is the new set
+  planned at the higher rate measured since the hit. A bump that took no tread
+  changes nothing here.
+
+In formulas (`Engineer._damage_state()`, `Engineer._fresh_rate()`,
+`build_plans(repair_s=, tyre_fresh_rate=)`):
+
+```text
+repair     = 0                              pit menu set not to repair
+           = the game's figure              whenever it gives one (0 included)
+           = 5 s x damage level             no figure from the game, level above 0 (a guess)
+first stop = usual time stopped + repair    (all of it x 0.45 when made this lap under a full-course yellow, as usual)
+new set    = fastest tyre's wear per lap before the hit
+           = fastest tyre's wear per lap now   damage level above 0 and the menu set not to repair
+```
+
+Assumptions: the 5 seconds a damage point is the app's guess, used only when
+the game gives no repair time; the repair is made at the next stop, whatever
+else that stop does.
+
+### Claude re-checks the plans
+
+When a hit settles and it changed what the plans rest on (2% or more off a
+tyre, the damage went up, a repair of 1 second or more now stands, or it was a
+spin or contact), the app asks Claude to re-check the plans at once: as soon
+as Claude is free and at least 5 seconds have passed since the last question
+began (instead of the usual 20), even if the plans' stop laps did not change.
+It waits while Claude is still answering an earlier question. It is not asked for a few incident points and nothing
+else, with fewer than two plans to choose from, or once the race is over (a
+re-check still waiting then is dropped). If the plans change while Claude is
+re-checking, it is asked once more, so the answer fits the plans on screen. It
+is never asked more than twice for one hit. If the re-check fails, the usual
+20-second rule takes over. Without the Claude link nothing is asked and nothing
+says "re-checking"; the calculated plans still update.
+
+The request's trigger says what happened, for example "incident 1: spin on lap
+12; tread lost FL 8.0 RL 5.1; damage 0 -> 3; repair 15 s (estimate)". The race
+summary carries the hit (`race.incident`) and the damage (`race.damage`), and
+Claude's instructions have a paragraph on them. In short, it tells Claude:
+
+- what the hit record holds: its kind, the lap, the tread each corner lost
+  (null on a game that measures tread only at the stop), the damage before and
+  after, and each plan's stop laps before it (`stops_before`);
+- what the damage holds: the level (0 to 16) and the repair seconds, which are
+  0 when the pit menu is set not to repair;
+- that the tread lost is already in the tread figures, and so in each plan's
+  lowest tread and tyre risk; that the lump is **not** a wear rate, and that
+  `tyres.rate_since_hit` means the rate is being measured again;
+- that with uneven wear (`tyres.uneven_pct`) the most worn corner decides how
+  long the set lasts;
+- that the repair seconds are already in the first stop's time (its
+  `repair_s`), so it must not add them again;
+- to weigh an earlier tyre stop, repairing now or carrying the damage, and
+  track position, and when the hit changes the call, to say in the headline
+  what changed.
+
+The instructions also ask for stop headlines worded "Box ...", never "Pit
+...". Claude still only chooses between the calculated plans; the answer's
+shape is unchanged.
+
+### What you hear
+
+- **The radio**, once the hit has settled, before any other waiting radio call
+  and on a long straight like them: "Spin. Front left lost 8 percent, now 61.
+  Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25
+  seconds. Plans re-estimated, Claude is checking them." ("Contact." or "Tyres
+  took a hit." for the other kinds; the tyres that lost 1% or more come first,
+  biggest loss first; the repair only when it adds a second or more, "about"
+  for the app's guess; "Claude is checking them" only while Claude is
+  re-checking this hit, "Claude has re-checked them" once it has answered, else
+  just "Plans re-estimated."). On iRacing: "Incident. Tyre wear is measured at
+  the stop." ("Spin." or "Contact." for those kinds), with the repair. If a tyre has just gone
+  under 45%, what the plan does about it is added. It is dropped unsaid at the
+  pit exit, with new tyres or once the hit is 5 minutes old, and not said with
+  the tyre calls off or after the finish. The tyre wear steps it covers are not said again, that lap gets no
+  "lost N that lap" call, and the wear call, the tyre report and the rest of
+  the lap call wait behind it (the lap time is still said at the line).
+- **After Claude's re-check**, once, after the radio's call: "Plans re-checked
+  after the spin. Plan B recommended." With a locked plan: "Plans re-checked
+  after the spin. Locked plan still recommended." or "... Claude now suggests
+  plan B." Claude's headline is never read aloud, so it can never say "pit"
+  where a spoken stop call says "box". The words are fixed when the answer first
+  appears, so the answer going out of date a moment later (the plans move every
+  lap) does not lose the call. It is dropped unsaid after 5 minutes, with new
+  tyres, or at the pit exit; an answer that came during a stop is not said after
+  it.
+
+### In the simulator
+
+`--demo-spin 12` (or "Spin on lap" in the start window's Demo race box; `12,30`
+for two, `12:0.3` for where on the lap) makes your car spin about halfway round
+lap 12: it crawls at about 7 mph for about 5 seconds, loses 8% of
+tread off the front left, 5% off the rear left, 2% off the front right and 1%
+off the rear right, and takes 3 points of damage. The front left then wears 20%
+faster until new tyres, and the next stop repairs the damage and stands 5
+seconds longer for each point (15 s for one spin). With no plan locked, every
+other car runs exactly as it would have without the spin. It is a model to exercise the app, not a claim
+about either game.
+
+### Limits
+
+- Le Mans Ultimate's repair time (the pit estimate's damage part) and its pit
+  menu DAMAGE item are read, but have **not yet been seen live with damage** on
+  the car.
+- The 5 seconds a damage point is the app's guess, used only when the game
+  gives no repair time.
+- iRacing cannot see tyre loss on track. Its incident points, `PitRepairLeft`
+  and `PitOptRepairLeft` have not been seen live, and the incident-point rules
+  are tested only on made-up readings.
+- Every threshold (2% in about 5 seconds, 8 seconds to settle, 40 seconds at
+  most) is a reasoned guess, checked only against the simulator's spin and
+  made-up readings, not real crashes.
+
 ## Incidents
 
 The game does not report where cars crash, so the app infers it. A car is
 logged as an incident at the spot where it first slowed, if it:
 
 - is not your own car (your own spin is not news to you, and in the first race
-  it was wrongly listed);
+  it was wrongly listed; what it does to your tyres and the plans is handled
+  apart: see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit));
 - is not in the pit lane or garage;
 - stays below 16 mph (25 km/h in the code) for 3 seconds.
 
@@ -1597,6 +1796,12 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
   reasoned guess. The simulator's crossover is built in, so the app finding it
   there proves the sums, not the real tyres. With no forecast, a shower about to
   stop can still bring a box call.
+- Your own spin, contact or tyre hit: checked only with the simulator's spin
+  and made-up readings. Le Mans Ultimate's repair time and pit menu DAMAGE item
+  have not been seen with damage on the car; the 5 seconds a damage point is
+  the app's guess when the game gives no figure; iRacing cannot see tyre loss
+  on track, and its incident-point rules are tested only on made-up readings
+  (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)).
 
 **Race length in long multi-class simulated races still swings.** Two two-hour
 runs of the built-in simulator (seeds 1 and 2, the engineer updated every 0.5 s

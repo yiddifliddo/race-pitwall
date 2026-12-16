@@ -16,6 +16,7 @@
                                      a simulated 6-hour team race with driver swaps
     python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"
                                      a simulated race with rain from minute 10 to minute 30
+    python run.py --demo-spin 12     a simulated race in which your car spins on lap 12
     python tools/setup_claude.py     set up the optional Claude link (or add the key on the main page)
     python run.py --setup-claude     the same (with --check or --remove too)
 
@@ -70,6 +71,9 @@ def main() -> None:
     ap.add_argument("--weather", default=None, metavar='"rain-at:20,dry-at:45"',
                     help="simulator only: simulated rain, times in race minutes (rain-at:MIN[:0-1 intensity], "
                          "dry-at:MIN, start-wet:0-1)")
+    ap.add_argument("--demo-spin", default=None, metavar="LAP[,LAP]",
+                    help="simulator only: your car spins on these laps (LAP:0.05-0.95 for where on the lap), "
+                         "losing tread unevenly and taking damage that the next stop repairs")
     follow = ap.add_mutually_exclusive_group()
     follow.add_argument("--follow-calls", dest="follow_calls", action="store_true", default=None,
                         help="simulator only: the simulated driver boxes when the screen calls a change of "
@@ -166,20 +170,28 @@ def main() -> None:
 
     if args.source != "sim" and (args.weather or args.follow_calls is not None):
         ap.error("--weather and --follow-calls are for the simulator only (--source sim); a live game has its own weather")
+    if args.source != "sim" and args.demo_spin:
+        ap.error("--demo-spin is for the simulator only (--source sim)")
     # Each game's reader is imported in its own branch, so one game's code is never loaded for another.
     if args.source == "sim":
-        from race_engineer.simulator import Simulator, parse_weather
+        from race_engineer.simulator import Simulator, parse_spins, parse_weather
         if args.weather:
             try:
                 parse_weather(args.weather)
             except ValueError as exc:
                 ap.error(f"--weather: {exc}")
+        spins = None
+        if args.demo_spin:
+            try:
+                spins = parse_spins(args.demo_spin)
+            except ValueError as exc:
+                ap.error(f"--demo-spin: {exc}")
         follow_calls = bool(args.weather) if args.follow_calls is None else args.follow_calls
 
         def make_source():
             return Simulator(race_minutes=args.race_minutes, speed=args.speed,
                              team=drivers if len(drivers) >= 2 else None,
-                             weather=args.weather or None, follow_calls=follow_calls)
+                             weather=args.weather or None, follow_calls=follow_calls, player_spins=spins)
     elif args.source == "lmu":
         from race_engineer.lmu_source import LmuSource
 
