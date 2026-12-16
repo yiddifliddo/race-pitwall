@@ -8,8 +8,100 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
 ### Added
 
+- **The engineer's radio** (spoken with the voice on; each part has a tick in
+  the start window and a `--…-calls on/off` option):
+  - Over the line, every lap, one of three short calls in turn: "Lap 1:49.3, 4
+    tenths quicker than last lap.", "Lap 1:49.3. Gap ahead 2.4 seconds, gained 3
+    tenths. Gap behind 1.8 seconds, lost 2 tenths." and "Lap 1:49.3. Last five
+    average 1:49.8.", with "best lap" when it is your best this session. It
+    takes the place of the gap call, with the same words and rules for the gaps;
+    with it off, the gap call comes back on its own. Lap times are said "one
+    forty-nine point three".
+  - Tyres: "Tyres are cold. Rear left 38 degrees. Take care." leaving the pits on
+    cold tyres, then "Tyres are in the window." with each corner's tread and
+    temperature (or, still cold after two laps, the tyre report), and every 12
+    laps a report of each corner's tread and temperature, hot or cold ones
+    named. Tyre wear: each tyre each time it goes below 80, 70, 60 ...
+    percent ("Rear left tread down to 69 percent. Front left 82, ..."; two at
+    the same line in one call, a step at a 12-lap report line said by the
+    report, and 69.8 is "69", never "70"), below 45 percent with what the plan
+    does about it ("New tyres at the stop on lap 20.", or with no stop left "No
+    stop planned: they should last to the finish, at about 31 percent."), and a lap that took much more from one tyre than the others ("Rear
+    left tread 78 percent, lost 10 that lap."). The window is
+    the game's optimal temperature for the tyre (Le Mans Ultimate) plus or minus
+    12 C, else a usual window for slicks, inters or wets. Shown on the main page
+    and as COLD TYRES on the pit screen's tyre gauge.
+  - Track temperature: "Track temperature down 6 degrees, now 24. Air 18, down
+    3." when the track moves more than 5 C.
+  - Retirements: "Car #7 is out, from P3 in class." for a car of your class in a
+    race (the game says so, or the car has left); other classes are listed on
+    the main page.
+  - Stint pace, every 5 laps of a stint: how far the car ahead in your class is
+    quicker over the stint and in which sector, and a sector that is
+    inconsistent ("Sector 2 is inconsistent, 6 tenths between laps. Best 31.2,
+    average 31.6.").
+  - When it talks: the information calls (the radio's, the sectors, the
+    weather, the plans) come one at a time with a pause between them, on a long
+    straight (learnt from your own laps); never with a car within about 0.6 s
+    and not in a pack (two cars within 1.5 s); pit and traffic calls still go at
+    once. "Clear." after a pass with a car of your class or a faster car getting
+    by, and "Clear. Nice move, that's P5." after passing a car of your class you
+    had been following for the place: not on a race's first two laps, not with
+    another car still near, at most every 30 seconds and never the same place
+    twice in two minutes (it was said twice for one pass when the place
+    flickered, in the first race with it).
+  - Keys: "Tyre report" and "Track and air temperatures" can be set in the start
+    window for a Stream Deck button, and are `tyres` and `temps` in `POST
+    /api/key`.
+- **Traffic calls.** In multi-class races: "Hypercar behind, 5 seconds.",
+  "Hypercar, 3 seconds.", "Hypercar, 1 second." ("Two Hypercars", "Hypercar and
+  LMP2" when together), and "Blue flag." Said ahead of the gaps and sectors,
+  never over a pit call, and dropped rather than said late. The pit screen shows
+  the nearest car closing and the blue flag. A tick on the main page's Voice
+  panel and in the start window, and `--traffic-calls on/off`.
+- **Penalties.** A penalty is said as soon as the game gives it, with the kind
+  and reason where it says them: "Drive-through penalty for speeding. Box this
+  lap to serve it." Then "Drive-through. Box this lap." each lap until it is
+  served, and "Penalty served." The pit screen shows **BOX: DRIVE-THROUGH** in
+  red, the main page shows it at the top of the strategy, and the lap log keeps
+  every one. Le Mans Ultimate: the count from shared memory, the kind and reason
+  from the game's results lines (matched by car id; not yet seen live). iRacing:
+  the black flag.
+- **Pit-stop log.** Every stop is timed and kept with the race: time in the pit
+  lane and stood still, what the plan expected, fuel, energy and tyres, driver
+  change, penalty served, and in Le Mans Ultimate contact in the pit lane and
+  damage repaired (not yet seen live). The main page shows the last stop; the
+  review page lists every stop and why a slow one was slow ("lost 27 s more than
+  stop 2, which did as much or more"). Races logged before this are read back
+  from their laps, a drive-through included.
+- **Keys to lock a plan while driving**: Shift+A, Shift+B and Shift+C lock Plan
+  A, B or C, and the voice answers ("Plan B locked. Box lap 32."). A Stream
+  Deck's Hotkey button can send them. The keys are watched, not taken (they still
+  reach the game) and only count while Le Mans Ultimate or iRacing is the window
+  in front. Keys can be set in the start window for the undercut, the cover,
+  unlock, reading the plans out, repeating the last call and voice on or off.
+  `POST /api/key` does the same from this PC. `--keys off` switches them off.
+- **More keys for the plan keys and Stream Deck buttons:** the punctuation keys
+  (`-`, `=`, `,`, `.`, `/`, `;`, `[`, `]` and the others your keyboard types
+  without Shift), the arrows (`Up`, `Down`, `Left`, `Right`), `Pause`,
+  `ScrollLock` and the number pad's `NumPad*`, `NumPad-`, `NumPadPlus`,
+  `NumPad/` and `NumPad.`. The `=` key, where `+` is, can be written `Plus` or
+  `Ctrl++`. A character typed with Shift counts as Shift and its key: `{` is
+  `Shift+[`, `}` is `Shift+]`. The characters follow the keyboard layout in
+  use, and the plans read out say them in words ("Shift minus").
+- **The plans read out, with the question.** In a race the voice reads the plans
+  20 laps before the earliest stop and, if none is locked, again 10 laps before
+  it, before each stop: "Plans ready. Plan A, run long: 2 stops, box lap 33. ...
+  Plan A recommended. Which plan? Shift A or B." `--plan-calls off` stops it.
+- **Pit windows.** The laps the next stop can be made on without adding one:
+  from the earliest lap where the rest of the race fits in the same number of
+  stops, to the latest the fuel or energy allows. Shown on Plan A on the main
+  page and under the call on the pit screen, said in the plans read-out, and
+  spoken when it opens ("Pit window open. Box between lap 25 and 33.").
 - **Spins, contact and damage on your own car** (`hits.py`; simulated only, not
   yet seen in either game):
   - The app sees your own spin, contact or a lock-up that takes a lump of
@@ -92,90 +184,6 @@ While the version starts with 0, anything can still change between versions.
     `checked_incident`, `trigger` and `incident`, a first stop's `repair_s`,
     and `radio.incident_pending` and `incident_said`; the lap log has an
     `incident` field. See [docs/API.md](docs/API.md).
-
-- **The engineer's radio** (spoken with the voice on; each part has a tick in
-  the start window and a `--…-calls on/off` option):
-  - Over the line, every lap, one of three short calls in turn: "Lap 1:49.3, 4
-    tenths quicker than last lap.", "Lap 1:49.3. Gap ahead 2.4 seconds, gained 3
-    tenths. Gap behind 1.8 seconds, lost 2 tenths." and "Lap 1:49.3. Last five
-    average 1:49.8.", with "best lap" when it is your best this session. It
-    takes the place of the gap call, with the same words and rules for the gaps;
-    with it off, the gap call comes back on its own. Lap times are said "one
-    forty-nine point three".
-  - Tyres: "Tyres are cold. Rear left 38 degrees. Take care." leaving the pits on
-    cold tyres, then "Tyres are in the window." with each corner's tread and
-    temperature (or, still cold after two laps, the tyre report), and every 12
-    laps a report of each corner's tread and temperature, hot or cold ones
-    named. Tyre wear: each tyre each time it goes below 80, 70, 60 ...
-    percent ("Rear left tread down to 69 percent. Front left 82, ..."; two at
-    the same line in one call, a step at a 12-lap report line said by the
-    report, and 69.8 is "69", never "70"), below 45 percent with what the plan
-    does about it ("New tyres at the stop on lap 20.", or with no stop left "No
-    stop planned: they should last to the finish, at about 31 percent."), and a lap that took much more from one tyre than the others ("Rear
-    left tread 78 percent, lost 10 that lap."). The window is
-    the game's optimal temperature for the tyre (Le Mans Ultimate) plus or minus
-    12 C, else a usual window for slicks, inters or wets. Shown on the main page
-    and as COLD TYRES on the pit screen's tyre gauge.
-  - Track temperature: "Track temperature down 6 degrees, now 24. Air 18, down
-    3." when the track moves more than 5 C.
-  - Retirements: "Car #7 is out, from P3 in class." for a car of your class in a
-    race (the game says so, or the car has left); other classes are listed on
-    the main page.
-  - Stint pace, every 5 laps of a stint: how far the car ahead in your class is
-    quicker over the stint and in which sector, and a sector that is
-    inconsistent ("Sector 2 is inconsistent, 6 tenths between laps. Best 31.2,
-    average 31.6.").
-  - When it talks: the information calls (the radio's, the sectors, the
-    weather, the plans) come one at a time with a pause between them, on a long
-    straight (learnt from your own laps); never with a car within about 0.6 s
-    and not in a pack (two cars within 1.5 s); pit and traffic calls still go at
-    once. "Clear." after a pass with a car of your class or a faster car getting
-    by, and "Clear. Nice move, that's P5." after passing a car of your class you
-    had been following for the place: not on a race's first two laps, not with
-    another car still near, at most every 30 seconds and never the same place
-    twice in two minutes (it was said twice for one pass when the place
-    flickered, in the first race with it).
-  - Keys: "Tyre report" and "Track and air temperatures" can be set in the start
-    window for a Stream Deck button, and are `tyres` and `temps` in `POST
-    /api/key`.
-
-- **Keys to lock a plan while driving**: Shift+A, Shift+B and Shift+C lock Plan
-  A, B or C, and the voice answers ("Plan B locked. Box lap 32."). A Stream
-  Deck's Hotkey button can send them. The keys are watched, not taken (they still
-  reach the game) and only count while Le Mans Ultimate or iRacing is the window
-  in front. Keys can be set in the start window for the undercut, the cover,
-  unlock, reading the plans out, repeating the last call and voice on or off.
-  `POST /api/key` does the same from this PC. `--keys off` switches them off.
-- **The plans read out, with the question.** In a race the voice reads the plans
-  20 laps before the earliest stop and, if none is locked, again 10 laps before
-  it, before each stop: "Plans ready. Plan A, run long: 2 stops, box lap 33. ...
-  Plan A recommended. Which plan? Shift A or B." `--plan-calls off` stops it.
-- **Traffic calls.** In multi-class races: "Hypercar behind, 5 seconds.",
-  "Hypercar, 3 seconds.", "Hypercar, 1 second." ("Two Hypercars", "Hypercar and
-  LMP2" when together), and "Blue flag." Said ahead of the gaps and sectors,
-  never over a pit call, and dropped rather than said late. The pit screen shows
-  the nearest car closing and the blue flag. A tick on the main page's Voice
-  panel and in the start window, and `--traffic-calls on/off`.
-- **Pit-stop log.** Every stop is timed and kept with the race: time in the pit
-  lane and stood still, what the plan expected, fuel, energy and tyres, driver
-  change, penalty served, and in Le Mans Ultimate contact in the pit lane and
-  damage repaired (not yet seen live). The main page shows the last stop; the
-  review page lists every stop and why a slow one was slow ("lost 27 s more than
-  stop 2, which did as much or more"). Races logged before this are read back
-  from their laps, a drive-through included.
-- **Penalties.** A penalty is said as soon as the game gives it, with the kind
-  and reason where it says them: "Drive-through penalty for speeding. Box this
-  lap to serve it." Then "Drive-through. Box this lap." each lap until it is
-  served, and "Penalty served." The pit screen shows **BOX: DRIVE-THROUGH** in
-  red, the main page shows it at the top of the strategy, and the lap log keeps
-  every one. Le Mans Ultimate: the count from shared memory, the kind and reason
-  from the game's results lines (matched by car id; not yet seen live). iRacing:
-  the black flag.
-- **Pit windows.** The laps the next stop can be made on without adding one:
-  from the earliest lap where the rest of the race fits in the same number of
-  stops, to the latest the fuel or energy allows. Shown on Plan A on the main
-  page and under the call on the pit screen, said in the plans read-out, and
-  spoken when it opens ("Pit window open. Box between lap 25 and 33.").
 - **A start window** (from source): double-click `Start race engineer.bat` (or
   `Race Engineer.pyw`). It has every setting in plain words: the game, other
   PCs and tablets, the port, the voice and its calls (the same choice as the
@@ -258,7 +266,7 @@ While the version starts with 0, anything can still change between versions.
   same moment as the box call, nor after a box call that came late in the lap.
   If you stay out, the full call is said once, then "Box, box. Box for wets."
   once a lap.
-- **Main screen:** a weather chip in the header, and a Weather panel beside
+- **Weather on the main screen:** a weather chip in the header, and a Weather panel beside
   Tyres with rain, track wetness and trend, temperatures and wind in mph, a
   ten-minute wetness sparkline, how many cars in your class are on each kind of
   tyre, and the compounds your car has (with what the pit menu is set to). The
@@ -267,16 +275,16 @@ While the version starts with 0, anything can still change between versions.
   crossover line (Watching, Wets at the next stop, BOX FOR WETS) with the
   evidence ("Wets 4.2 s a lap quicker (car #7, 2 laps)") and the sum behind it,
   and "new tyres (wets)" in the plans.
-- **Pit screen:** one short weather chip in the top bar ("Dry", "Light rain ·
+- **Weather on the pit screen:** one short weather chip in the top bar ("Dry", "Light rain ·
   track 40% ↑", "Drying 25%"; the percentage is always the track's wetness),
   amber while it rains or the track is wet, hidden when the game gives no
   weather. A box call for other tyres shows "BOX FOR WETS" with the evidence in
   the big call area, the stop details say "NEW WETS", and the warning row says
   "Pit menu: set New Wet" when the game's pit menu is not set to them.
-- **Le Mans Ultimate:** the pit menu's tyre setting (No Change, New Medium, New
+- **Le Mans Ultimate, tyres:** the pit menu's tyre setting (No Change, New Medium, New
   Wet, mixed) and the car's compound list are read from the game's web API
   (GET only, read only).
-- **iRacing:** the weather (`TrackWetness`, `Precipitation`,
+- **iRacing, weather and tyres:** the weather (`TrackWetness`, `Precipitation`,
   `WeatherDeclaredWet`, `Skies`, `TrackTempCrew`, `AirTemp`, `WindVel`), every
   car's compound (`CarIdxTireCompound` through `DriverTires`) and the pit
   menu's tyres (`PitSvTireCompound`, only when `PitSvFlags` ticks a tyre
@@ -299,7 +307,7 @@ While the version starts with 0, anything can still change between versions.
   sessions. Claude is told there is no forecast and that tyre changes are
   already in the plans. Rain starting or stopping, the track drying, a class
   rival changing tyres or a new crossover call asks Claude again.
-- **Simulator:** `--weather "rain-at:20,dry-at:45"` (also `rain-at:MIN:0-1`
+- **Rain in the demo race:** `--weather "rain-at:20,dry-at:45"` (also `rain-at:MIN:0-1`
   for the intensity, and `start-wet:0-1`) for a race with rain. The track wets
   over minutes and dries slowly, slicks and wets have a lap-time crossover, and
   the other cars change to wets and back on different laps. `--follow-calls` /
@@ -313,15 +321,6 @@ While the version starts with 0, anything can still change between versions.
   and `wear_by_condition`, and the plans' and stops' tyre-change fields. See
   [docs/API.md](docs/API.md).
 
-- **More keys for the plan keys and Stream Deck buttons:** the punctuation keys
-  (`-`, `=`, `,`, `.`, `/`, `;`, `[`, `]` and the others your keyboard types
-  without Shift), the arrows (`Up`, `Down`, `Left`, `Right`), `Pause`,
-  `ScrollLock` and the number pad's `NumPad*`, `NumPad-`, `NumPadPlus`,
-  `NumPad/` and `NumPad.`. The `=` key, where `+` is, can be written `Plus` or
-  `Ctrl++`. A character typed with Shift counts as Shift and its key: `{` is
-  `Shift+[`, `}` is `Shift+]`. The characters follow the keyboard layout in
-  use, and the plans read out say them in words ("Shift minus").
-
 ### Changed
 
 - **Worn tyres are changed at a stop.** Any stop in a plan takes new tyres when,
@@ -329,7 +328,6 @@ While the version starts with 0, anything can still change between versions.
   five laps or more to it and a set to spare: one not needed later to keep the
   race above the 25% wear limit (before, only below that limit). No stop is
   added for this alone: with none left the radio says where the tread should end.
-
 - **Earlier sessions are matched by conditions.** A wet lap is never used as
   the dry reference lap. Until the current session has laps of its own, fuel,
   energy and tyre wear come from earlier sessions at the same track and class,
@@ -864,7 +862,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.2.0...v0.3.0

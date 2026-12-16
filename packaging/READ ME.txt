@@ -2,21 +2,45 @@ RACE ENGINEER FOR LE MANS ULTIMATE AND IRACING  -  test build
 =============================================================
 
 A second screen for Le Mans Ultimate or iRacing: fuel (and energy) per lap,
-tyres, pit plans, a big pit screen for driving, and spoken "Box this lap" calls
-through this PC's speakers. It only READS the game's data; it changes nothing
-in the game.
+tyres, weather, pit plans, a big pit screen for driving, and an engineer on the
+radio through this PC's speakers: "Box this lap", lap times, tyres, traffic.
+It only READS the game's data; it changes nothing in the game.
 
 It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.5.0)
-  - The Claude link now works in this download. It is optional: with your own
-    Claude API key, Claude reads the race and picks one of the calculated plans,
-    with a short reason for each. Without a key, nothing changes.
-  - Add the key by double-clicking "Set up Claude link.bat" in this folder, or
-    on the main page (Claude link panel, Add key) on this PC. No Python or
-    anything else to install. See THE CLAUDE LINK below.
+NEW IN THIS VERSION (0.6.0)
+  - The engineer's radio. With the voice on, the engineer talks between the
+    pit calls: your lap time at the line every lap (the gaps or your average
+    follow on a straight), cold tyres and the tyre window, a tyre report every
+    12 laps, the track temperature, cars of your class retiring, and your pace
+    against the car ahead. One call at a time, on the straights, and quiet
+    with a car close or in a pack. New best sectors are said as they end.
+  - Tyre wear for each corner: each tyre is called as it goes below 80, 70,
+    60 percent and so on. A tyre that would go below 45 percent before the
+    next stop or the finish is changed at that stop, and the radio says so.
+  - Traffic calls in multi-class races: "Hypercar behind, 5 seconds.", then
+    3 and 1 second, and "Blue flag."
+  - Penalties: said as soon as the game gives one ("Drive-through penalty
+    for speeding. Box this lap to serve it."), reminded each lap until it is
+    served, and shown in red on the pit screen.
+  - Pit-stop log: every stop is timed. The main page shows the last one; the
+    review page lists them all and says why a slow one was slow.
+  - Keys to lock a plan while driving: Shift+A, Shift+B and Shift+C (a Stream
+    Deck Hotkey button can send them). Before a stop the engineer reads the
+    plans out and asks which one. Pit windows show the laps the next stop can
+    be made on.
+  - Weather: rain, track wetness, temperatures and wind (in mph), which tyres
+    every car is on, and "Box for wets" or "Box for slicks" when the lap
+    times say so. There is no forecast: it reacts to what is happening.
+  - After a spin, contact or damage: the app shows what each tyre lost,
+    measures the wear again from the laps after it, adds the repair to the
+    next stop, and has Claude re-check the plans at once (with the Claude
+    link).
+  - Try them in the demo race from a command prompt in this folder:
+      RaceEngineer.exe --source sim --demo-spin 12     (a spin on lap 12)
+      RaceEngineer.exe --source sim --weather "rain-at:20,dry-at:45"   (rain)
 
 THE USER MANUAL
   Everything about the screens, the spoken calls and the plans, in plain words:
@@ -76,11 +100,14 @@ THE CLAUDE LINK  (optional)
      within about 10 seconds. The panel then says "Ready (saved key)".
   Cost: each answer from Claude uses a little of your Console credit. The app
   asks at most once every 20 seconds, and only when the race changes (a lap, a
-  flag, a car in your class pits). Start with --no-claude to switch it off.
+  flag, a car in your class pits, the rain); after a spin or contact that
+  changes the plans it asks again within about 5 seconds. Start with
+  --no-claude to switch it off.
   Privacy: the key is saved for your Windows user only (as ANTHROPIC_API_KEY,
   like setting it by hand). It is never shown, logged or written to a file.
-  When the link is on, a summary of the race (laps, fuel, tyres, gaps and the
-  plans) is sent to Anthropic. Nothing is sent without a key.
+  When the link is on, a summary of the race (laps, fuel, tyres, gaps, the
+  weather, any spin or damage, and the plans) is sent to Anthropic. Nothing
+  is sent without a key.
   "Set up Claude link.bat" also takes --check (say what is set up) and
   --remove (delete the saved key) from a command prompt. A running race
   engineer stops using a removed key by itself within about 10 seconds.
@@ -88,7 +115,7 @@ THE CLAUDE LINK  (optional)
 PAGES
   /        full screen: map, fuel, tyres, plans, timing
   /pit     big pit screen for driving: tap a plan to lock it in
-  /review  past laps and tyre wear
+  /review  past laps, tyre wear and every pit stop
 
 OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --source lmu      Le Mans Ultimate only
@@ -101,6 +128,11 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --voice-speed 1.0        voice speed, 0.6 to 1.3 (default 0.85)
   --gap-calls off   no spoken gaps to the cars ahead and behind
   --sector-calls off  no spoken fastest sectors
+  --lap-calls off   no lap time calls at the line
+  --tyre-calls off  no cold-tyre calls or tyre reports
+  --traffic-calls off  no traffic or blue flag calls
+  --plan-calls off  the plans are not read out before a stop
+  --keys off        no plan keys (Shift+A, Shift+B, Shift+C)
   --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
                     or game pit timing)
   --port 8767       use another port if 8765 is taken
@@ -110,6 +142,9 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --no-claude       never call Claude: calculated plans only
   --setup-claude    add the Claude key (what "Set up Claude link.bat" runs)
   --version         show the version
+  --source sim --demo-spin 12   demo race: your car spins on lap 12
+  --source sim --weather "rain-at:20,dry-at:45"   demo race: rain from
+                    minute 20 to minute 45
   The user manual lists every option.
 
 WHAT TO SEND BACK
@@ -133,5 +168,13 @@ KNOWN LIMITS
   The spoken gaps and fastest sectors have not been tried in either game yet,
   only in the simulator. iRacing gives no "lap invalid" signal, so a sector driven
   off track can still be called as your fastest.
+  The weather, rain tyres and the "Box for wets" calls have only been tried
+  in the simulator: rain has not been driven in either game yet.
+  Spins, contact and damage have only been tried in the demo race. Le Mans
+  Ultimate's damage and repair figures have not been seen live yet. iRacing
+  sees a hit only from your incident points, and tyre loss only at the stop.
+  Le Mans Ultimate's penalty kind and reason have not been seen live yet.
+  The plan keys other than Shift+A, Shift+B and Shift+C are set in the start
+  window, which comes with the source only for now.
   The Piper voice is new: tell us if a word sounds wrong, or if the Windows
   voice keeps taking over (copy the note from the Voice panel).

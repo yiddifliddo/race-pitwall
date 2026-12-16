@@ -44,7 +44,7 @@ It shows:
   drying, temperatures and wind; which tyres every car is on; and when to box
   for wets or back to slicks, from the lap times (see
   [Weather, tyres and the crossover](#weather-tyres-and-the-crossover); new
-  since 0.5.0, running from source only, not in the download yet);
+  in 0.6.0);
 - up to three pit plans (A, B, C), one marked as recommended, and a countdown
   to the stop once you lock one;
 - for Le Mans Ultimate cars with a fuel ratio (the GT3): the fuel ratio to set;
@@ -54,7 +54,7 @@ It shows:
 - after a spin, contact or a sudden loss of tread: what it took off each tyre,
   what the repair adds to the next stop, and the plans worked out again (see
   [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit); new
-  since 0.5.0, running from source only);
+  in 0.6.0);
 - timing and gaps, a track map with stopped cars marked, and a page of past
   laps.
 
@@ -120,10 +120,12 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.5.0, the latest: the optional Claude link
-works in the download, with `Set up Claude link.bat` to add your key. The
-weather, every car's tyres and the "Box for wets" calls are new since 0.5.0:
-they run from source and are not in the download yet. 0.4.0
+**Which version has what.** Use 0.6.0, the latest. It adds the engineer's
+radio, tyre wear for each corner, traffic calls, penalties, a pit-stop log,
+keys to lock a plan while driving, the weather and every car's tyres with the
+"Box for wets" calls, and a re-check of the plans after a spin or contact.
+0.5.0 made the optional Claude link work in the download, with
+`Set up Claude link.bat` to add your key. 0.4.0
 added the British Piper voice and the spoken gaps and fastest sectors. 0.3.0
 brought iRacing support
 (beta), the fuel ratio, where you come out, the undercut and driver swaps. The
@@ -229,7 +231,7 @@ when it restarts.
    each map again from your first clean lap. To keep the voice you picked on
    the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.5.0 (...)`. SmartScreen and the firewall may ask
+   example `Race engineer 0.6.0 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
    Claude key you added before is kept: it is saved for your Windows user, not
    in the app's folder.
@@ -269,7 +271,7 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.5.0 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.6.0 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   From another PC:  http://192.168.1.50:8765
@@ -1108,7 +1110,7 @@ pit screen and the voice follow it.
 
 ### After a spin, contact or tyre hit
 
-**New since 0.5.0: running from source only, not in the download yet.**
+**New in 0.6.0.**
 
 A spin or a crash can take a lump of tread off one tyre more than the others,
 and can damage the car. The app watches your own car for this. It shows what
@@ -1290,7 +1292,7 @@ so and changes nothing.
   Le Mans Ultimate or iRacing is the window in front** in the start window to
   let them count anywhere.
 - **More keys, if you want them:** the start window's **Keys and Stream Deck**
-  box has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
+  box (from source only for now: the download has no start window yet) has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
   **Say the last call again**, **Voice on or off**, **Tyre report** and **Track
   and air temperatures**. These have no key until
   you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
@@ -1479,10 +1481,8 @@ app. Everything here works in the demo race (`--weather`) and against stand-ins
 for both games; the thresholds are careful guesses, to be tuned once real rain
 has been logged. Please send your logs from a wet race.
 
-**New since 0.5.0: running from source only, not in the download yet.** The
-0.5.0 download has none of this section (no Weather panel, no Tyre column, no
-weather or tyre calls); it comes in the next release. To try it now, run the
-app from source (see [Running from source instead](#running-from-source-instead)).
+**New in 0.6.0.** The 0.5.0 download and older have none of this section (no
+Weather panel, no Tyre column, no weather or tyre calls).
 
 **There is no forecast.** Neither game gives one the app can use (Le Mans
 Ultimate's has no times on it, and iRacing publishes none). So the app reacts to
@@ -1724,7 +1724,7 @@ a chat, an issue or a file.
 **What is sent.** With a key, the app sends a short summary of the race to
 Anthropic when it asks: time left, flags, your position, fuel, energy and
 tyres, the plans, the class rivals just ahead and behind, and your last six
-laps. Running from source, it also includes the weather, the kind of tyre each
+laps. Since 0.6.0 it also includes the weather, the kind of tyre each
 car in your class is on (by car number), the lap-time crossover's evidence,
 short summaries of your earlier sessions at the track, after a spin, contact
 or tyre hit what it took (the tread lost from each tyre, the damage, and each
@@ -1774,9 +1774,9 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--tracks FOLDER` | `tracks` | Where track maps are kept, in the same place. | `--tracks D:\racemaps` |
 | `--speed N` | `20` | Demo race only: how many times real speed. | `--source sim --speed 1` |
 | `--race-minutes N` | `120` | Demo race only: race length in minutes. | `--source sim --race-minutes 360` |
-| `--weather "..."` | no rain | Demo race only, from source (new since 0.5.0, not in the download yet): rain, times in race minutes. `rain-at:MIN` (`rain-at:MIN:0-1` for how hard, 0.6 if left out), `dry-at:MIN`, `start-wet:0-1`, in time order, separated by commas. See [Trying it in the demo race](#trying-it-in-the-demo-race). | `--weather "rain-at:20,dry-at:45"` |
-| `--demo-spin LAP[,LAP]` | no spin | Demo race only, from source (not in the download yet): your car spins on these laps, about halfway round (`LAP:0.05-0.95` for where on the lap). It crawls at about 7 mph for about 5 seconds, loses an uneven lump of tread and takes 3 points of damage; the next stop repairs it and stands 5 seconds longer for each point (15 seconds for one spin). The start window's **Spin on lap** does the same. Refused with a live game. See [The demo race](#the-demo-race-no-game-needed). | `--demo-spin 12` |
-| `--follow-calls`, `--no-follow-calls` | on with `--weather` | Demo race only, from source (not in the download yet): whether your simulated car boxes when the screen calls a change of tyres. | `--no-follow-calls` |
+| `--weather "..."` | no rain | Demo race only (new in 0.6.0): rain, times in race minutes. `rain-at:MIN` (`rain-at:MIN:0-1` for how hard, 0.6 if left out), `dry-at:MIN`, `start-wet:0-1`, in time order, separated by commas. See [Trying it in the demo race](#trying-it-in-the-demo-race). | `--weather "rain-at:20,dry-at:45"` |
+| `--demo-spin LAP[,LAP]` | no spin | Demo race only (new in 0.6.0): your car spins on these laps, about halfway round (`LAP:0.05-0.95` for where on the lap). It crawls at about 7 mph for about 5 seconds, loses an uneven lump of tread and takes 3 points of damage; the next stop repairs it and stands 5 seconds longer for each point (15 seconds for one spin). From source, the start window's **Spin on lap** does the same. Refused with a live game. See [The demo race](#the-demo-race-no-game-needed). | `--demo-spin 12` |
+| `--follow-calls`, `--no-follow-calls` | on with `--weather` | Demo race only (new in 0.6.0): whether your simulated car boxes when the screen calls a change of tyres. | `--no-follow-calls` |
 | `--no-claude` | | Never use the optional Claude link. To set it up instead, see [Adding your Claude key](#adding-your-claude-key). | `--no-claude` |
 | `--setup-claude` | | Add the Claude link's key, then stop (what `Set up Claude link.bat` runs). With `--check`: say what is set up. With `--remove`: delete the saved key. | `--setup-claude --check` |
 | `--version` | | Show the version and stop. | `--version` |
@@ -1973,9 +1973,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   internet, and nothing pops up over the game.
 - **settings.json** keeps only the voice and speed picked on the main screen.
 - **The optional Claude link** (in the download and from source) sends a race
-  summary to Anthropic once you have added a key; nothing without one. Running
-  from source, the summary also has the weather and your class's tyres by car
-  number (new since 0.5.0, not in the download yet). See
+  summary to Anthropic once you have added a key; nothing without one. Since
+  0.6.0 the summary also has the weather and your class's tyres by car
+  number. See
   [Adding your Claude key](#adding-your-claude-key). Its key is saved for your
   Windows user only, never shown, and can only be added or removed on the PC
   running the app: on the app's own page, or with `Set up Claude link.bat`.
@@ -2083,5 +2083,5 @@ are in the project's `packaging` folder.
 
 The voice program's source is all free to download. `THIRD-PARTY-NOTICES.txt`
 says where: the project's code at the tag matching your `version.txt` (for
-example `v0.5.0`) on the project's GitHub page, and sherpa-onnx and espeak-ng
+example `v0.6.0`) on the project's GitHub page, and sherpa-onnx and espeak-ng
 at the exact versions used.

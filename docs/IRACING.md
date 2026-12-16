@@ -52,8 +52,8 @@ double-click it, so it finds iRacing on its own.
 Start the app before or after the sim. Until there is data, the screen says
 what it is waiting for (see [Waiting messages](#waiting-messages)). The first
 line of the start-up window names the source, for example
-`Race engineer 0.5.0 (live iRacing)`, or with `auto`
-`Race engineer 0.5.0 (live Le Mans Ultimate or iRacing, whichever is running)`.
+`Race engineer 0.6.0 (live iRacing)`, or with `auto`
+`Race engineer 0.6.0 (live Le Mans Ultimate or iRacing, whichever is running)`.
 
 iRacing needs no setting switched on: the SDK documents its shared memory as
 published whenever the sim is running. (Not yet seen here.)

@@ -51,8 +51,8 @@ and troubleshooting, in plain words. This README is the project overview.
   kind of tyre every car is on (slicks, inters, wets); and the lap-time
   crossover: "Box for wets" when your class's lap times on wets beat slicks by
   more than the extra stop costs, and "Box for slicks" on a drying track. No
-  forecast: it reacts to what is happening. Simulated only so far. New since
-  0.5.0, running from source; not in the download yet.
+  forecast: it reacts to what is happening. Simulated only so far. New in
+  0.6.0.
 - **Spins, contact and damage:** after your own spin, contact or a lock-up
   that takes a lump of tread, the app measures what each tyre lost and
   re-measures the wear rate from the laps after it (the lump never counts as
@@ -62,8 +62,8 @@ and troubleshooting, in plain words. This README is the project overview.
   plans, Claude is asked to re-check them at once. iRacing measures tread only
   in the pit stall, so there a hit is seen only from your incident points (your
   speed tells a spin), its repair time goes on the stop, and no tyre loss is
-  claimed. Simulated only so far (`--demo-spin 12`); new since 0.5.0, running
-  from source; not in the download yet.
+  claimed. Simulated only so far (`--demo-spin 12`); new in
+  0.6.0.
 - **The hit on the radio and the screens:** one call once it has settled
   ("Spin. Front left lost 8 percent, now 61. ... Repair adds about 25 seconds.
   Plans re-estimated, Claude is checking them."; "about" when the repair time
@@ -171,16 +171,16 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 13 December 2026 (version 0.5.0, plus any changes listed under
+As of 16 December 2026 (version 0.6.0, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1119 automated tests pass (16 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1121 automated tests pass (16 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
-| Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
-| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Simulated only, never seen live.** New since 0.5.0, running from source; not in the download yet. Checked against the demo race's spin (`--demo-spin`) and stand-ins for both games. Le Mans Ultimate's damage and repair figures have not been seen live with damage; 5 s per damage point is the app's guess when the game gives no repair time. iRacing cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
+| Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
+| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Simulated only, never seen live.** New in 0.6.0. Checked against the demo race's spin (`--demo-spin`) and stand-ins for both games. Le Mans Ultimate's damage and repair figures have not been seen live with damage; 5 s per damage point is the app's guess when the game gives no repair time. iRacing cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
@@ -262,11 +262,14 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.5.0, the latest: the optional Claude link now works in the download
-(see [below](#the-claude-link-in-the-download)). 0.4.0 added the British Piper
-voice and the spoken gaps and fastest sectors. The weather, every car's tyres
-and the "Box for wets" calls are new since 0.5.0: they run from source and are
-not in the download yet. The older 0.2.0 zip follows Le Mans Ultimate only,
+Use 0.6.0, the latest. It adds the engineer's radio (lap times, tyres,
+temperatures, retirements), tyre wear for each corner, traffic calls,
+penalties, a pit-stop log, keys to lock a plan while driving, the weather and
+every car's tyres with the "Box for wets" calls, and a re-check of the plans
+after a spin or contact (the [CHANGELOG](CHANGELOG.md) has the list). 0.5.0
+made the optional Claude link work in the download (see
+[below](#the-claude-link-in-the-download)). 0.4.0 added the British Piper
+voice and the spoken gaps and fastest sectors. The older 0.2.0 zip follows Le Mans Ultimate only,
 without iRacing, the fuel ratio, where you come out, the undercut or driver
 swaps. The [user manual](docs/USER-MANUAL.md#install) has these steps in more
 detail. To move from an older version, see
@@ -292,7 +295,7 @@ detail. To move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.5.0 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.6.0 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -707,10 +710,8 @@ Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
 ## Options
 
-From `python run.py --help` (version 0.5.0, plus the changes since). The
-packaged `RaceEngineer.exe` takes the same options, except `--weather`,
-`--follow-calls`, `--no-follow-calls` and `--demo-spin`: they are new since
-0.5.0, running from source, and not in the download yet.
+From `python run.py --help` (version 0.6.0). The packaged `RaceEngineer.exe`
+takes the same options.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -764,8 +765,7 @@ packaged `RaceEngineer.exe` takes the same options, except `--weather`,
   20 seconds: time left, flags and yellow sectors, your position, fuel, energy
   and tyres, your locked plan, the calculated plans, the class rivals just ahead
   and behind (car number, driver name, gap and pit stops), stopped cars (car
-  number and sector), and your last six logged laps. Running from source (new
-  since 0.5.0, not in the download yet) it also sends the weather, the kind of
+  number and sector), and your last six logged laps. Since 0.6.0 it also sends the weather, the kind of
   tyre each car in your class is on (car numbers only), the crossover's
   evidence, a short summary of your earlier sessions at the track, after a
   spin, contact or tyre hit what it took off your tyres, and the car's damage
@@ -809,8 +809,8 @@ packaged `RaceEngineer.exe` takes the same options, except `--weather`,
   not foreseen until it is in the pit lane.
 - The Claude link has never been run with a real key against the real API. The
   packaged app has reached Anthropic and been refused a test key, as expected.
-- **Weather, tyre kinds and the crossover are simulated only** (new since
-  0.5.0, running from source; not in the download yet). Rain has not
+- **Weather, tyre kinds and the crossover are simulated only** (new in
+  0.6.0). Rain has not
   been driven in either game. Not yet seen: how Le Mans Ultimate's rain and
   path wetness move, the unit of its wind figure, whether it names other cars'
   tyres (offline or online), iRacing's `TrackWetness` in rain and whether its
@@ -878,8 +878,8 @@ and not yet decided:
   each stop. Not built; to be decided.
 - **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
   four. Offered, not yet decided. Today every plan changes four tyres at a time.
-- **Things not yet seen live with Le Mans Ultimate:** a real pit stop, a full-course yellow or safety
-  car, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
+- **Things not yet seen live with Le Mans Ultimate:** a real pit stop, a full-course yellow (the game
+  has no safety car), a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).
 - **Settle the freeze question** (see [Known issues](#known-issues)).
@@ -926,7 +926,7 @@ both.
   version 3 or later. So the voice helper program, `voice\RaceEngineerVoice.exe`,
   is distributed under the GPL 3 as a whole. Its source is all online, and the
   notices say where: this repository at the release's tag (for example
-  `v0.5.0`), sherpa-onnx at `v1.13.8`, and the exact espeak-ng commit and data
+  `v0.6.0`), sherpa-onnx at `v1.13.8`, and the exact espeak-ng commit and data
   it uses. It is a **separate program**: `RaceEngineer.exe` (MIT) only starts it
   and sends it the words through a pipe.
 - **The Claude link's packages**, inside `RaceEngineer.exe` since 0.5.0:

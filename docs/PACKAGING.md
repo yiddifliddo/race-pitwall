@@ -106,7 +106,7 @@ The output is:
 | Path | What it is |
 |---|---|
 | `dist\RaceEngineer\` | The unzipped app, ready to try on this PC. |
-| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 100 MB with the voice (103,992,424 bytes for 0.5.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
+| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 100 MB with the voice (104,308,358 bytes for 0.6.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
 | `build\` | PyInstaller's working files and spec files, and `voice-check\`, the dry-run WAV from the voice program's check. |
 
 The zip is named after the version only, so building again without a new
@@ -170,8 +170,8 @@ The zip is named after the version only, so building again without a new
    and the Claude link's packages are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
    Python that built it as `licences\python-LICENSE.txt`, and the track maps
    from `tracks\*.json` (so a known track has a map from the first lap).
-8. Writes `version.txt`, for example `Race engineer 0.5.0, built 2026-12-13
-   22:23`.
+8. Writes `version.txt`, for example `Race engineer 0.6.0, built 2026-12-16
+   18:48`.
 9. Zips `dist\RaceEngineer\` into `dist\RaceEngineer-<version>.zip`, replacing
    any old zip of the same version, and prints its size.
 
@@ -214,6 +214,7 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | Claude link | Optional (`python tools/setup_claude.py` or `python run.py --setup-claude`, which install the package with pip if needed, or the main page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the main page's Add key box. With no key, calculated plans only |
 | Start-up hint with no key | "run python tools/setup_claude.py" | "double-click "Set up Claude link.bat"" |
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
+| Start window | `Start race engineer.bat` or `Race Engineer.pyw` (settings, Start, Stop, Restart) | None: it starts straight away; options go in a shortcut |
 | Version | `--version` | `--version` and `version.txt` |
 
 ## Bumping the version
@@ -259,7 +260,7 @@ For the voice, before a release that carries it:
   voice program itself, with the diphthong fix, and approved them; it has not
   yet been used in a race.
 - Tag the exact commit the zip was built from, as `v` and the version (for
-  example `v0.5.0`). The GPL section of `THIRD-PARTY-NOTICES.txt` gives the
+  example `v0.6.0`). The GPL section of `THIRD-PARTY-NOTICES.txt` gives the
   voice program's source as directions, not an offer: the project's code at the
   tag matching `version.txt` (and the release page's source archive), and
   sherpa-onnx, espeak-ng and its data at their exact versions. Without the tag,
@@ -283,26 +284,26 @@ On the GitHub website:
 
 1. Commit and push the version bump and the changelog.
 2. Go to the repository's **Releases** page and choose **Draft a new release**.
-3. Create a new tag, for example `v0.5.0`, on the commit you built from.
-4. Title it, for example "Race engineer 0.5.0 (test build)".
+3. Create a new tag, for example `v0.6.0`, on the commit you built from.
+4. Title it, for example "Race engineer 0.6.0 (test build)".
 5. Paste that version's section from [CHANGELOG.md](../CHANGELOG.md) as the
    release notes. Add one line saying testers need no Python, and no API key
    unless they want the optional Claude link.
-6. Upload `dist\RaceEngineer-0.5.0.zip` as an asset.
+6. Upload `dist\RaceEngineer-0.6.0.zip` as an asset.
 7. Tick **Set as a pre-release** while it is a test build, then publish.
 
 If you use the GitHub CLI (`gh`), the same thing is (with the notes saved to a
 file first):
 
 ```powershell
-gh release create v0.5.0 dist\RaceEngineer-0.5.0.zip --title "Race engineer 0.5.0 (test build)" --notes-file notes.md --prerelease
+gh release create v0.6.0 dist\RaceEngineer-0.6.0.zip --title "Race engineer 0.6.0 (test build)" --notes-file notes.md --prerelease
 ```
 
 It helps to publish the zip's SHA-256 checksum in the release notes, so testers
 can check they got the right file:
 
 ```powershell
-Get-FileHash dist\RaceEngineer-0.5.0.zip -Algorithm SHA256
+Get-FileHash dist\RaceEngineer-0.6.0.zip -Algorithm SHA256
 ```
 
 ## What testers will see

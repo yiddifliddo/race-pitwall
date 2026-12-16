@@ -28,6 +28,21 @@ class PackagingTests(unittest.TestCase):
         for cls in ("Hypercar", "LMP2", "LMP3", "GTE"):
             self.assertIn(cls, limits)
 
+    def test_the_read_me_and_changelog_name_this_version(self):
+        init = (ROOT / "race_engineer" / "__init__.py").read_text(encoding="utf-8")
+        version = re.search(r'__version__ = "(.+)"', init).group(1)
+        text = (PACKAGING / "READ ME.txt").read_text(encoding="utf-8")
+        self.assertIn(f"NEW IN THIS VERSION ({version})", text)
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertRegex(changelog, rf"\n## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\n")
+        self.assertIn(f"[{version}]: https://github.com/yiddifliddo/race-pitwall/compare/", changelog)
+        self.assertIn(f"compare/v{version}...HEAD", changelog)
+
+    def test_the_build_packs_every_module_and_the_web_pages(self):
+        build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+        self.assertIn("--collect-submodules race_engineer", build)
+        self.assertIn(r'--add-data "$root\race_engineer\web;race_engineer\web"', build)
+
 
 class ClaudeLinkPackagingTests(unittest.TestCase):
     """The Claude link goes into RaceEngineer.exe: Anthropic's package and what it imports, each

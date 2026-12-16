@@ -151,7 +151,7 @@ From source, without the package:
  "text": "Claude's package not installed: run python tools/setup_claude.py", "can_set_key": true}
 ```
 
-The packaged app (0.5.0), with the package built in and no key yet:
+The packaged app (0.5.0 and later), with the package built in and no key yet:
 
 ```json
 {"installed": true, "sdk_version": "2.20.0", "credential": null, "status": "no_key",
@@ -161,9 +161,9 @@ The packaged app (0.5.0), with the package built in and no key yet:
 | Key | Meaning |
 |---|---|
 | `installed` | Anthropic's `anthropic` package is installed (always true in the packaged app since 0.5.0: it is built in) |
-| `sdk_version` | Its version (`"2.20.0"` in the 0.5.0 download), or null |
+| `sdk_version` | Its version (`"2.20.0"` in the download since 0.5.0), or null |
 | `credential` | Where the credentials come from: `"key in this app's environment"` (`ANTHROPIC_API_KEY` was set when the app started, and is not the saved key), `"saved key"` (the key saved for the Windows user), `"Claude sign-in"` (an `ant auth login` sign-in the package found, known once a call has worked), or null |
-| `status` | `"off"` (`--no-claude`), `"not_included"` (a packaged app built without the package; the 0.5.0 download has it), `"not_installed"` (from source), `"no_key"`, `"ready"` or `"failed"` |
+| `status` | `"off"` (`--no-claude`), `"not_included"` (a packaged app built without the package; the download has it since 0.5.0), `"not_installed"` (from source), `"no_key"`, `"ready"` or `"failed"` |
 | `model` | The model asked, `"claude-opus-5-5"` |
 | `last_error` | Why the last call failed (with `"failed"`), else null, for example `"Claude unreachable (no internet?)"`, `"Claude declined to answer; showing the calculated plan"`, `"No credit on the Claude Console account - add some at platform.claude.com"` (a 402) or `"Claude's package is too old: run python -m pip install -U anthropic"` |
 | `text` | The plain words the main page shows: "No key yet", "Ready (saved key)", "Last call failed: ..." and so on. With `"off"` ("Off (--no-claude)") and `"not_included"` the page hides its panel. |

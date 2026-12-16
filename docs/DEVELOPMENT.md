@@ -196,7 +196,7 @@ run loads the PC for minutes and can take the focus from the game; it has
 frozen a live race. Run them with the game closed.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (1119 on 16 December 2026, about 6 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (1121 on 16 December 2026, about 6 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
