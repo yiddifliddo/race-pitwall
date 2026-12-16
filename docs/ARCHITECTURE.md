@@ -708,7 +708,7 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   line. Once known, a call starts only with `min(its length, 6 s, 60% of the
   longest straight)` of straight left (a track whose straights all take under
   6 s still gets its calls). Not with a car close; not in a pack, except a tyre call (kept 300 s)
-  that has waited 90 s. `state["radio"]["busy"]` is true while any of this holds
+  that has waited 90 s. The lap time itself (tag `"lap_time"`) is never held: `_crossed` says it at the line, and holds only the detail (`lap_detail`, tag `"lap"`), which goes on a straight or with no car within `CLEAR_ROAD_S` (3 s). `state["radio"]["traffic"]` is a car within `TRAFFIC_S` (1.5 s): `PitCalls` says a new best sector as it ends, regardless of straights, and skips it in traffic. `state["radio"]["busy"]` is true while any of this holds
   the info calls back, and `PitCalls` skips its information keys on it (its gap
   call may wait up to 45 s after the line, a new best sector 40 s) and says at
   most one information call an update.

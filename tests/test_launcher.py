@@ -202,6 +202,9 @@ class WindowTests(TempSettings):
         seen = {}
 
         def mainloop(root):
+            # Never shown: a window that appears, even for a moment, takes the focus from the game
+            # (a test run once froze a race this way). Withdrawn before it is first drawn.
+            root.withdraw()
             root.update()
             seen["title"] = root.title()
             seen["widgets"] = len(root.winfo_children())

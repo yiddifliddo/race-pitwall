@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from race_engineer import iracing_source, lmu_source  # noqa: E402
 from race_engineer.model import CarSnap, Snapshot  # noqa: E402
 from race_engineer.pitcalls import PitCalls  # noqa: E402
-from race_engineer.radio import (Radio, Straights, lap_time_words, lap_words, out_words, pace_words, temp_change_words,  # noqa: E402
+from race_engineer.radio import (Radio, Straights, lap_detail, lap_time_words, lap_words, out_words, pace_words, temp_change_words,  # noqa: E402
                                  temp_report_words, tyre_report_words, tyre_state)
 from race_engineer.voice import INFO, TRAFFIC, spoken  # noqa: E402
 
@@ -98,17 +98,18 @@ class LapCallTests(unittest.TestCase):
         me = lambda t: car(1, 0.02 + t * 0.0003)                                     # noqa: E731
         r.update(snap(100, [me(0), car(2, 0.5)]), state(100), log)
         log.append({"lap": 5, "lap_time_s": 109.34, "clean": True, "pitted": False})
-        # A car right behind: held.
+        # A car right behind: the lap time is said at the line all the same; the rest is held.
         r.update(snap(101, [me(1), car(2, 0.02 + 0.0003 - 0.001)]), state(101), log)
-        self.assertEqual(said(r), [])
-        self.assertTrue(r.state["busy"])
-        # Gone: said, at the info level.
-        for t in range(102, 106):
-            r.update(snap(t, [me(t - 100), car(2, 0.5)]), state(t), log)
-            if r.calls:
-                break
-        self.assertEqual(said(r), ["Lap 1:49.3, best lap, 7 tenths quicker than last lap."])
+        self.assertEqual(said(r), ["Lap 1:49.3, best lap."])
         self.assertEqual(r.calls[0].priority, INFO)
+        self.assertTrue(r.state["busy"])
+        # Gone: the rest, after the usual pause, at the info level.
+        heard = []
+        for t in range(102, 130):
+            r.update(snap(t, [me(t - 100), car(2, 0.5)]), state(t), log)
+            heard += [(t, str(c), c.priority) for c in r.calls]
+        self.assertEqual([(w, p) for _, w, p in heard], [("7 tenths quicker than last lap.", INFO)])
+        self.assertGreaterEqual(heard[0][0], 101 + 6)
 
     def test_not_on_the_laps_before_a_stop(self):
         for stop in ({"phase": "run", "laps_until": 1}, {"phase": "box", "laps_until": 0}):
@@ -296,11 +297,42 @@ class CloseTests(unittest.TestCase):
         pc = PitCalls(sector_calls=True)
         st = state(100)
         st.update(player=dict(st["player"], lap=6), cars=[{"id": 1, "frac": 0.3, "pit_stops": 0}],
-                  fastest_sector={"lap": 6, "sector": 2, "time_s": 31.4, "at_s": 99.0}, radio={"busy": True})
+                  weather={"raining": True, "episodes": {"rain": 1}}, radio={"busy": True})
         self.assertEqual(pc.update(st), [])
         st["radio"] = {"busy": False}
         st["session"] = dict(st["session"], elapsed_s=101)
+        self.assertEqual([str(c) for c in pc.update(st)], ["Rain starting."])
+
+    def test_a_best_sector_goes_as_the_sector_ends_or_not_at_all(self):
+        best = {"lap": 6, "sector": 2, "time_s": 31.4, "at_s": 99.0}
+        # Off a straight (busy), no traffic: said at once.
+        pc, st = PitCalls(sector_calls=True), state(100)
+        st.update(player=dict(st["player"], lap=6), cars=[{"id": 1, "frac": 0.3, "pit_stops": 0}],
+                  fastest_sector=best, radio={"busy": True, "traffic": False})
         self.assertEqual([str(c) for c in pc.update(st)], ["Fastest sector 2, 31.40."])
+        # Traffic as it ends: skipped, and not said once the road is clear.
+        pc, st = PitCalls(sector_calls=True), state(100)
+        st.update(player=dict(st["player"], lap=6), cars=[{"id": 1, "frac": 0.3, "pit_stops": 0}],
+                  fastest_sector=best, radio={"busy": True, "traffic": True})
+        self.assertEqual(pc.update(st), [])
+        st["radio"] = {"busy": False, "traffic": False}
+        st["session"] = dict(st["session"], elapsed_s=101)
+        self.assertEqual(pc.update(st), [])
+        # Too old (the voice was away): not said.
+        pc, st = PitCalls(sector_calls=True), state(120)
+        st.update(player=dict(st["player"], lap=6), cars=[{"id": 1, "frac": 0.3, "pit_stops": 0}],
+                  fastest_sector=best, radio={"busy": False, "traffic": False})
+        self.assertEqual(pc.update(st), [])
+
+    def test_traffic_is_a_car_within_one_and_a_half_seconds(self):
+        r = Radio()
+        r.update(snap(100, [car(1, 0.3)]), state(100), [])
+        self.assertFalse(r.state["traffic"])
+        v = 200 / 3.6
+        r.update(snap(101, [car(1, 0.3), car(2, 0.3 - 1.2 * v / LENGTH)]), state(101), [])
+        self.assertTrue(r.state["traffic"])
+        r.update(snap(102, [car(1, 0.3), car(2, 0.3 - 2.5 * v / LENGTH)]), state(102), [])
+        self.assertFalse(r.state["traffic"])
 
 
 class FeedbackTests(unittest.TestCase):
@@ -330,9 +362,16 @@ class FeedbackTests(unittest.TestCase):
                 t += 1
                 r.update(snap(t, [car(1, 0.1 + (t % 100) / 200)]), state(t, rivals=rivals), log)
                 heard += said(r)
-        self.assertEqual(heard, ["Lap 1:49.5, best lap, 1 tenth quicker than last lap.",
-                                 "Lap 1:49.4, best lap. Gap ahead 2.4 seconds, gained 3 tenths.",
-                                 "Lap 1:49.3, best lap. Last five average 1:49.5."])
+        self.assertEqual(heard, ["Lap 1:49.5, best lap.", "1 tenth quicker than last lap.",
+                                 "Lap 1:49.4, best lap.", "Gap ahead 2.4 seconds, gained 3 tenths.",
+                                 "Lap 1:49.3, best lap.", "Last five average 1:49.5."])
+        # The rest of the call on its own.
+        self.assertEqual(lap_detail(e, recent, rivals, True, True, 109.75, "delta"), "4 tenths quicker than last lap.")
+        self.assertEqual(lap_detail(e, recent, rivals, True, True, 109.37, "delta"), "The same as last lap.")
+        self.assertEqual(lap_detail(e, recent, rivals, True, True, 109.1, "delta"), "2 tenths slower than last lap.")
+        self.assertEqual(lap_detail(e, recent, rivals, True, True, None, "delta"), "")
+        self.assertEqual(lap_detail(e, recent, rivals, False, True, None, "gaps"), "")      # not a race
+        self.assertEqual(lap_detail(e, recent[:2], rivals, True, True, None, "average"), "")
 
     def test_one_call_at_a_time(self):
         r = Radio()
@@ -523,6 +562,44 @@ class FeedbackTests(unittest.TestCase):
             r.update(snap(t, [car(1, 0.02 + (t - 160) / 200)]), state(t), [])
             heard += said(r)
         self.assertEqual(heard, [])
+
+    def test_the_rest_of_the_lap_call_needs_a_straight_or_a_clear_road(self):
+        # The rounded rectangle of test_on_a_long_straight: the line at 0.45 of the lap, in a bend.
+        s = Straights()
+        pts = []
+        for i in range(s.n):
+            d = i / s.n * 2600
+            if d < 1000:
+                pts.append((d, 0.0))
+            elif d < 1300:
+                a = math.pi * (d - 1000) / 300
+                pts.append((1000 + 95 * math.sin(a), 95 - 95 * math.cos(a)))
+            elif d < 2300:
+                pts.append((1000 - (d - 1300), 190.0))
+            else:
+                a = math.pi * (d - 2300) / 300
+                pts.append((-95 * math.sin(a), 95 + 95 * math.cos(a)))
+        for lap in range(2):
+            for i in range(s.n):
+                s.note(i / s.n + 0.001, pts[i][0], pts[i][1], 250.0 if pts[i][1] in (0.0, 190.0) else 120.0, 2600.0)
+        s.note(0.0005, 0.0, 0.0, 250.0, 2600.0)
+        self.assertIsNone(s.room_s(0.45, 120.0))
+        log = [{"lap": n, "lap_time_s": 110.0, "clean": True, "pitted": False} for n in range(1, 5)]
+        for behind_s, first_at in ((None, "bend"), (2.0, "straight")):
+            r = Radio()
+            r._straights = s
+            pos = lambda t: 0.45 + (t - 100) * 0.003                                 # noqa: E731
+            cars = lambda t: [car(1, pos(t), speed=120.0)] + (                        # noqa: E731
+                [] if behind_s is None else [car(2, pos(t) - behind_s * 120 / 3.6 / LENGTH, speed=120.0)])
+            r.update(snap(100, cars(100)), state(100), list(log))
+            full = log + [{"lap": 5, "lap_time_s": 109.34, "clean": True, "pitted": False}]
+            heard = []
+            for t in range(101, 150):
+                r.update(snap(t, cars(t)), state(t), full)
+                heard += [(t, w) for w in said(r)]
+            self.assertEqual([w for _, w in heard], ["Lap 1:49.3, best lap.", "7 tenths quicker than last lap."])
+            at = s.room_s(pos(heard[1][0]), 120.0)
+            self.assertEqual("straight" if at is not None else "bend", first_at, (behind_s, heard))
 
     def test_short_straights_still_give_a_moment(self):
         # An oval: two 460 m straights at 290 km/h (under 6 s each) and two half circles.

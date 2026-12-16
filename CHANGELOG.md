@@ -44,7 +44,7 @@ While the version starts with 0, anything can still change between versions.
     average 31.6.").
   - When it talks: the information calls (the radio's, the sectors, the
     weather, the plans) come one at a time with a pause between them, on a long
-    straight (learnt from your own laps), never with a car within about 0.6 s
+    straight (learnt from your own laps); never with a car within about 0.6 s
     and not in a pack (two cars within 1.5 s); pit and traffic calls still go at
     once. "Clear." after a pass with a car of your class or a faster car getting
     by, and "Clear. Nice move, that's P5." after passing a car of your class you
@@ -264,6 +264,15 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- **The lap time is said at the line again, every time.** It had been made to
+  wait for a long straight like the other calls; on a track where the line is
+  close to a bend it came late, or not at all when the next straight was busy.
+  Now "Lap 1:49.3." (", best lap") goes at the line whatever the traffic, and
+  its detail (against last lap, the gaps or the average) follows on a long
+  straight or when no car is within 3 seconds.
+- **A new best sector is said as the sector ends,** straight or not, and is
+  skipped when a car is within 1.5 seconds (before, it waited up to 40 seconds
+  for a straight).
 - **Plan keys that could never work are refused with a reason:** Shift with a
   number-pad figure (Windows turns it into Home, End and so on) and Ctrl with
   Pause (it becomes Break). Tabs and other spacing in a key are now ignored,

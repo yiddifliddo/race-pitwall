@@ -246,7 +246,9 @@ class PitCalls:
     queued behind them. `gap_calls`: once a lap in a race, a few seconds after the line,
     the gaps to the cars one place ahead and behind in the class (see gap_words), not on a
     lap with a stop due or just made. `sector_calls`: a new best sector time for the player
-    this session, as soon as the sector is done (state["fastest_sector"], from sectors.py).
+    this session, as soon as the sector is done (state["fastest_sector"], from sectors.py): it
+    does not wait for a straight, and is skipped (not held) when there is traffic, a car within
+    radio.TRAFFIC_S on the road (state["radio"]["traffic"]).
 
     The weather (state["weather"], weather.py): "Rain starting.", "Rain stopping." and "Track
     drying.", once each time it happens (the episode counts), not urgent, said at once (the weather
@@ -269,7 +271,7 @@ class PitCalls:
     PLAN_AGAIN_LAPS = 10         # ... and again this many before it while none is locked
     REMIND_FRAC = 0.75           # how far round the in-lap the reminder comes
     GAP_WINDOW_S = 45.0          # the gap call is made this soon after the line, or not that lap (it may wait for a straight: radio.py)
-    SECTOR_FRESH_S = 40.0        # a new best sector older than this is no longer news (it may wait for a straight)
+    SECTOR_FRESH_S = 8.0         # a new best sector is said as the sector ends (or just after a pit call), or not at all
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
     INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window")
@@ -473,7 +475,12 @@ class PitCalls:
             if info and (waiting or info_out):
                 continue                     # a pit call is settling: it goes first; or one info
                                              # call is going this update: the rest wait their turn
-            if info and (state.get("radio") or {}).get("busy"):
+            radio = state.get("radio") or {}
+            if key[0] == "sector":
+                if radio.get("traffic"):     # traffic as the sector ends: skipped, not held
+                    self._said.add(key)
+                    continue
+            elif info and radio.get("busy"):
                 continue                     # a car is close: the driver is busy (radio.py); said when clear
             if key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s:
                 self._said.add(key)

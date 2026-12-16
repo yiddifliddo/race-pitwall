@@ -4,7 +4,8 @@ closing (traffic.py).
 Radio.update(snap, state, lap_log) runs every update, before the pit calls, and gives state["radio"]
 and Radio.calls, said at the voice's info level unless noted:
 
-  Over the line ("lap"): one of three short calls, in turn: "Lap 1:49.3, 4 tenths quicker than last
+  Over the line ("lap_time" then "lap": the lap time at once, the rest later, see below): one of
+      three short calls, in turn: "Lap 1:49.3, 4 tenths quicker than last
       lap." (against the lap before, when both were clean; "the same as last lap"), "Lap 1:49.3. Gap
       ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." (in a race: the
       cars one place ahead and behind in the class; a side is left out as the old gap call left it
@@ -42,11 +43,15 @@ When the calls above are said: they wait (Radio._held) and go one at a time, eac
 the last one ended (the pit calls' info lines count: the server says so with Radio.spoke()), in the
 order of HELD_ORDER, and
   - on a long straight (Straights: learnt from the player's own laps; until they are known, or on a
-    track with none, anywhere), with room on it to say the call;
+    track with none, anywhere), with room on it to say the call -- or, for the rest of the lap call
+    (below), anywhere with no car within CLEAR_ROAD_S;
   - never while a car is within CLOSE_S on the road ("close"), and not in a pack (PACK_CARS cars
     within PACK_S) -- except a tyre call that has waited PACK_PATIENCE_S, which then goes on a
     straight anyway.
-A call too old for its news is dropped (the lap call after LAP_HOLD_S). state["radio"]["busy"] says
+The lap time itself is never held: it is said at the line ("Lap 1:49.3." or "Lap 1:49.3, best lap.",
+tag "lap_time"), whatever the road and the track, and the rest of the lap call ("4 tenths quicker
+than last lap.", the gaps or the average: tag "lap") waits as above.
+A call too old for its news is dropped (the rest of the lap call after LAP_HOLD_S). state["radio"]["busy"] says
 whether the info calls must wait now, and PitCalls holds its own info calls (gaps, sectors, weather,
 plans) on it too. Pit calls and traffic calls are never held.
 
@@ -99,7 +104,10 @@ STRAIGHT_ROOM_S = 6.0       # a call starts with this long of straight left (or 
 STRAIGHT_FIT = 0.6          # ... or, on a track of short straights, this share of the longest one
 PACK_PATIENCE_S = 90.0      # a tyre call kept waiting this long goes on a straight even in a pack
 # Over the line.
-LAP_HOLD_S = 60.0           # the lap call waits this long for a straight and a clear road, then is dropped
+LAP_HOLD_S = 45.0           # the rest of the lap call waits this long for its moment, then is dropped
+LAP_TIME_STALE_S = 15.0     # the lap time itself, said at the line, is dropped if the voice is this late
+CLEAR_ROAD_S = 3.0          # no car within this many seconds on the road: the rest of the lap call goes anywhere
+TRAFFIC_S = 1.5             # a car this near on the road: traffic, and a new best sector is not said
 AVG_LAPS = 5
 GAP_MIN_S = 1.0             # as the old gap call: a gap of 1.0 s or less is left out
 # Tyres.
@@ -237,6 +245,25 @@ def lap_words(entry: dict, recent: list[float], rivals: dict | None, race: bool,
     if variant in (None, "gaps") and race and gaps:
         parts += [gap_part((rivals or {}).get("ahead"), "ahead"), gap_part((rivals or {}).get("behind"), "behind")]
     return " ".join(p for p in parts if p)
+
+
+def lap_detail(entry: dict, recent: list[float], rivals: dict | None, race: bool, gaps: bool,
+               prev_s: float | None, variant: str) -> str:
+    """The rest of the lap call, said after the lap time when there is a moment: "4 tenths quicker
+    than last lap." ("The same as last lap."), the gaps, or "Last five average 1:49.8."; "" when the
+    variant has nothing to add."""
+    if variant == "delta":
+        own = own_delta_words(entry["lap_time_s"], prev_s, None) if entry.get("clean") else ""
+        if not own:
+            return ""
+        own = own[2:]
+        return own[0].upper() + own[1:] + (" as last lap." if own == "the same" else " than last lap.")
+    if variant == "average":
+        return average_words(recent)
+    if variant == "gaps" and race and gaps:
+        return " ".join(p for p in (gap_part((rivals or {}).get("ahead"), "ahead"),
+                                    gap_part((rivals or {}).get("behind"), "behind")) if p)
+    return ""
 
 
 def tread_figure(t: float) -> int:
@@ -581,6 +608,7 @@ class Radio:
         self._early = False                    # a race's opening laps: no pass calls
         self._race = False
         self._pack = 0                         # cars within PACK_S on the road
+        self._nearest_s = None                 # seconds to the nearest car on the road (None: none)
         self._wear_said: set = set()           # the (tyre, step) said on these tyres...
         self._wear_pending: set = set()        # ... and the ones in the wear call waiting to be said
         self._report_steps: set = set()        # ... or in the tyre report waiting (it says them)
@@ -701,7 +729,11 @@ class Radio:
         straights = self._straights.useful()
         room = self._straights.room_s(me.lap_frac, me.speed_kph) if straights and not in_pit else None
 
-        def on_straight(need_s: float) -> bool:
+        clear_road = self._nearest_s is None or self._nearest_s >= CLEAR_ROAD_S
+
+        def on_straight(need_s: float, tag: str | None = None) -> bool:
+            if tag == "lap" and clear_road:    # the rest of the lap call: a straight, or a clear road
+                return True
             # The room a call needs: its own length, at most STRAIGHT_ROOM_S, and never more than
             # most of the longest straight (a track whose straights all take under 6 s).
             need = min(need_s, STRAIGHT_ROOM_S, STRAIGHT_FIT * self._straights.longest_s)
@@ -712,7 +744,7 @@ class Radio:
             for h in sorted(self._held, key=lambda h: HELD_ORDER.get(h[3], len(HELD_ORDER))):
                 words, made, keep, tag = h
                 if (pack and not (keep >= TYRE_KEEP_S and now - made >= PACK_PATIENCE_S)) \
-                        or not on_straight(speech_s(words)):
+                        or not on_straight(speech_s(words), tag):
                     continue
                 self._held.remove(h)
                 self.calls.append(RadioCall(words, INFO, INFO_STALE_S, tag))
@@ -730,7 +762,8 @@ class Radio:
         busy = close_now or pack or now < self._quiet_until or not on_straight(STRAIGHT_ROOM_S)
 
         self.state = {
-            "busy": busy, "close": close["cars"], "held": len(self._held), "pack": pack,
+            "busy": busy, "close": close["cars"],
+            "traffic": self.close_calls and self._nearest_s is not None and self._nearest_s < TRAFFIC_S, "held": len(self._held), "pack": pack,
             "straight": room is not None, "straights": len(self._straights.runs) if self._straights.known else None,
             "tyres": None if not temps else {"temps_c": temps, "states": states,
                                              "window_c": [list(window_for(i, optimal, cat)) for i in range(4)],
@@ -769,7 +802,7 @@ class Radio:
         """Cars close on the road; "Clear." after a pass; the overtake call."""
         length = snap.track_length_m if snap.track_length_m and snap.track_length_m > 0 else None
         v = max(me.speed_kph / 3.6, 15.0) if math.isfinite(me.speed_kph) else 15.0
-        cars, seen, passes, pack = [], set(), [], 0
+        cars, seen, passes, pack, nearest = [], set(), [], 0, None
         if length and not me.in_pit and math.isfinite(me.lap_frac):
             for c in snap.cars:
                 if c.id == me.id or c.in_pit or c.out or not math.isfinite(c.lap_frac):
@@ -777,6 +810,7 @@ class Radio:
                 d = ((c.lap_frac - me.lap_frac + 0.5) % 1.0 - 0.5) * length     # + ahead, - behind (metres)
                 if abs(d) / v < PACK_S:
                     pack += 1
+                nearest = abs(d) / v if nearest is None else min(nearest, abs(d) / v)
                 if abs(d) / v > max(CLOSE_S, FOLLOW_S) + 1.0 and c.id not in self._near:
                     continue
                 rec = self._near.setdefault(c.id, _Near())
@@ -809,7 +843,7 @@ class Radio:
                 rec.last_d = d
                 if abs(d) / v > max(CLOSE_S, FOLLOW_S) + 1.0 and not rec.alongside and rec.follow_last is None:
                     seen.discard(c.id)
-        self._pack = pack
+        self._pack, self._nearest_s = pack, nearest
         for gone in set(self._near) - seen:
             del self._near[gone]
         for c, rec, side in passes:                      # with every car's distance known
@@ -878,23 +912,25 @@ class Radio:
                       and before.get("lap_time_s") and before.get("lap") == entry.get("lap", 0) - 1 else None)
             earlier = [e["lap_time_s"] for e in lap_log[:i] if e.get("clean") and not e.get("pitted") and e.get("lap_time_s")]
             best_before = min(earlier) if len(earlier) >= 2 else None
-            # One of three short calls, in turn; one with nothing to add (no gaps yet, say) gives
-            # way to the next.
-            words = ""
+            # The lap time at once, at the line ("Lap 1:49.3, best lap."): never held back.
             bare = lap_words(entry, [], None, False, False, None, best_before, variant="average")
+            self.calls.append(RadioCall(bare, INFO, LAP_TIME_STALE_S, "lap_time"))
+            self.spoke(bare, now)
+            # Then one of three details, in turn, when there is a moment; one with nothing to add (no
+            # gaps yet, say) gives way to the next.
+            detail = ""
             for k in range(len(LAP_VARIANTS)):
                 variant = LAP_VARIANTS[(self._lap_variant + k) % len(LAP_VARIANTS)]
                 if variant == "gaps" and not self.gap_calls:
                     continue
-                words = lap_words(entry, recent, state.get("rivals"), race, self.gap_calls, prev_s, best_before,
-                                  variant=variant)
-                if words != bare:                       # more than the lap time (and "best lap")
+                detail = lap_detail(entry, recent, state.get("rivals"), race, self.gap_calls, prev_s, variant)
+                if detail:
                     self._lap_variant = (self._lap_variant + k + 1) % len(LAP_VARIANTS)
                     break
             else:
                 self._lap_variant = (self._lap_variant + 1) % len(LAP_VARIANTS)
-            self._last_lap = {"lap": entry["lap"], "words": words}
-            self._hold(words, now, LAP_HOLD_S, "lap")
+            self._last_lap = {"lap": entry["lap"], "words": f"{bare} {detail}".strip()}
+            self._hold(detail, now, LAP_HOLD_S, "lap")
         laps_done = entry.get("lap", 0)
         stint_laps = laps_done - self._stint_start_lap + 1
         if laps_done and laps_done % REPORT_EVERY == 0:

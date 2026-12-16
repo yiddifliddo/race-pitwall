@@ -691,7 +691,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit (not when this lap's stop takes new tyres, nor when the race ends first). Once a set. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
-| "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as soon as the sector is done (sectors 1 and 2 during the lap, sector 3 at the line), or on the next long straight when the radio is waiting for one: not after 40 seconds. Once for each new best. |
+| "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
 | "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
 | "Rain stopping." | The rain has stayed off for 45 seconds. Once each time. |
 | "Track drying." | The track has been drying for a minute with no rain. Once each time. |
@@ -790,9 +790,10 @@ track and the cars around you:
 
 | Call | When |
 |---|---|
-| "Lap 1:49.3, 4 tenths quicker than last lap." | Each time you cross the line (said "Lap one forty-nine point three"), one of the three lap calls in turn. Against your lap before: "4 tenths quicker", "2 tenths slower" or "the same as last lap" (both laps clean). |
-| "Lap 1:49.3. Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | The next lap: in a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. |
-| "Lap 1:49.3. Last five average 1:49.8." | The lap after: the average of your last five clean laps ("Last three average" from three laps). |
+| "Lap 1:49.3." ("Lap 1:49.3, best lap.") | Each time you cross the line (said "Lap one forty-nine point three"), at once, whatever the traffic and wherever the line is: the lap time is never held back. Then one of three details in turn, below. |
+| "4 tenths quicker than last lap." | A few seconds later, when you are on a long straight or no car is within 3 seconds of you: the lap against your lap before, "4 tenths quicker", "2 tenths slower" or "The same as last lap." (both laps clean). Dropped if no such moment comes within 45 seconds. |
+| "Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | The next lap's detail, at the same kind of moment: in a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. |
+| "Last five average 1:49.8." | The lap after's detail: the average of your last five clean laps ("Last three average" from three laps). |
 | "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre is below its window. The coldest tyre is named. Said ahead of the other information calls. |
 | "Tyres are in the window. Tread: fronts 98 and 97, rears 96 and 96 percent. Temperatures: fronts 84 and 86, rears 80 and 81." | All four have reached their window, after "Tyres are cold". If they are still not all in it after two laps, the tyre report instead (it names the cold ones). |
 | "Rear left tread down to 69 percent. Front left 82, front right 85, rear right 78." | At the line, each time any tyre goes below 80, 70, 60 percent and so on: every corner has its own steps, so a second tyre going under 70 is said even when another is already under 60. Two at the same line make one call ("Rear left tread down to 69 percent. Rear right down to 79. Front left 83, front right 86."). A tyre just under a step is never rounded up to it: 69.8 is "69". If it could not be said in time (a long fight, a yellow), it comes again at the next line. New tyres start again from 80 (only the ones changed), and calls about the old set are dropped at the pit exit. On a 12-lap report line the report says the tread instead, and no second call is made. |
@@ -813,9 +814,13 @@ track and the cars around you:
   next one. No lap call on the lap before a stop, at "Box this lap", "Box now"
   or a failed tyre, nor at the end of a lap through the pits.
 - **When it talks.** These calls (and the gap, sector, weather and plans
-  calls) are said one at a time, with a pause of about 6 seconds after each,
-  and on a long straight: the app learns where the straights are from your own
-  laps (on your first lap, before it knows, anywhere). On a track whose
+  calls) are said one at a time, with a pause of about 6 seconds after each.
+  The lap time is the exception: it is said as you cross the line, every time.
+  Its detail goes on a long straight or when no car is within 3 seconds of
+  you, and a new best sector as the sector ends unless a car is within 1.5
+  seconds (then it is skipped). The others wait for a long straight: the app
+  learns where the straights are from your own laps (on your first lap, before
+  it knows, anywhere). On a track whose
   straights are all short, a call starts on one with most of it still ahead. They wait while a car is
   within about 0.6 seconds of you on the road, and in a pack (two or more cars
   within 1.5 seconds), so you can drive; a tyre call that has waited 90 seconds
@@ -847,8 +852,8 @@ Plan A locked, a stop at the end of lap 13, in a race with three classes:
 
 | Where you are | What you hear |
 |---|---|
-| Start of lap 10 | "Box in 3 laps." then, on the next long straight, "Lap 1:49.3, 2 tenths quicker than last lap." |
-| Start of lap 11 | On the straight: "Lap 1:49.5. Gap ahead 2.1 seconds, gained 3 tenths." (the car behind is within 1 second, so only the car ahead) |
+| Start of lap 10 | "Box in 3 laps." "Lap 1:49.3." then, on the straight, "2 tenths quicker than last lap." |
+| Start of lap 11 | "Lap 1:49.5." then, on the straight, "Gap ahead 2.1 seconds, gained 3 tenths." (the car behind is within 1 second, so only the car ahead) |
 | Lap 11, at the end of sector 2 | "Fastest sector 2, 34.66." (if it beats your best sector 2 so far) |
 | Start of lap 12 | "Box next lap." (no lap call on this lap) |
 | Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." (no lap call) |
