@@ -151,6 +151,7 @@ race_engineer/
   keys.py                      the keys while driving (the suggested set, Stream Deck Hotkey buttons): watched, never taken
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
   voice_helper.py              the Piper voice helper, run as its own process (the only user of sherpa_onnx)
+  ducking.py                   the game quieter while a call is said (its volume in the Windows mixer), put back after
   radiolog.py                  the radio log: each spoken call, what it was made from and when it was said
   incidents.py                 cars stopped on track
   history.py                   reads lap logs back, matched by conditions
@@ -168,6 +169,7 @@ tools/
                                (from source; the work is in race_engineer/claude_setup.py)
   voice_convert.py             converts the Piper voice for sherpa-onnx (run inside .venv-voice)
   radio_log.py                 reads a radio log (-radio.jsonl): one line per call, late calls, a summary
+  game_volume_check.py         lists every program's sound session and volume, read only (checks the mixer)
 packaging/                     build.ps1, pyi_run.py, claude_packages.py (the Claude link's pinned packages),
                                READ ME.txt for testers, demo .bat, Set up Claude link.bat (the download's),
                                THIRD-PARTY-NOTICES.txt and licences/ (credits and licence texts)
@@ -180,6 +182,7 @@ logs/                          your lap logs (created at the first completed lap
                                with no lap done has only that); not in git
 .venv-voice/, voices/          the Piper voice's environment and files (made by tools/setup_voice.py; not in git)
 settings.json                  the voice chosen on the main page and the start window's settings (not in git)
+game-volume.json               the game's volume before a call lowered it, there only part way through a call (not in git)
 build/, dist/                  build output (not in git)
 ```
 
@@ -197,14 +200,19 @@ moment takes the focus from the game; a test run once froze a race this way).
 Nor one that writes into the project's own `logs` folder: a test that starts
 `run.py` gives it `--logs` with a temporary folder (the radio log starts at the
 first call, so even a few seconds of the demo race write one), and
-`test_launcher.py` checks the folder gained no file.
+`test_launcher.py` checks the folder gained no file. Nor one that changes a
+volume on the PC: the game's volume during calls (`ducking.py`) is tested with a
+fake mixer only, and with `RACE_ENGINEER_VOICE_DRYRUN` set the app never makes
+the real one (`test_ducking.py` fails if the variable is missing, and the test
+that starts `run.py` passes `--duck-game off` as well) (`python tools/game_volume_check.py` reads the real sessions, read
+only, when the mixer itself needs checking).
 
 **Never run the tests while Le Mans Ultimate or iRacing is running.** A full
 run loads the PC for minutes and can take the focus from the game; it has
 frozen a live race. Run them with the game closed.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (1296 on 17 December 2026, about 15 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (1358 on 17 December 2026, about 15 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -226,6 +234,7 @@ python tests\test_racelength.py                                     # a file on 
 | `test_packaging.py` | The packaged build packs the Claude link into `RaceEngineer.exe` (all of `anthropic`, without its aiohttp transport, pydantic's mypy plugins or setuptools; every pinned package's metadata; the pins checked before PyInstaller and the packing after, both stopping the build; the pin check catching a missing or different version), credits every pinned package at its version with its own licence text word for word (compared with the installed copy where there is one) and no leftover licence files, and leaves the speech engine out of `RaceEngineer.exe` and the Claude link out of the voice program; it builds the voice program separately (with the voice venv's own sherpa-onnx, checked to be 1.13.8) and checks it in dry-run; the notices credit every part with its version and its copyright lines word for word (cppjieba, not in sherpa-onnx 1.13.8, is gone), ship ONNX Runtime's own ThirdPartyNotices.txt for the 1.28.2 in `onnxruntime.dll`, give directions to the GPL source (the release tag, sherpa-onnx v1.13.8, the espeak-ng commit and the data's SHA-256) with no written offer, and go into every build, with every file in `licences\`; `.gitignore` has the voice folders and `settings.json`; the set-up downloads only from Hugging Face and the sherpa-onnx GitHub, with exact versions and every download hash-checked; no personal paths in shipped files; the tester's READ ME names every class not yet seen and explains the voice. |
 | `test_pages.py` | The pages' words for each state are there and tried in the right order ("BOX NOW" locked or not, "Data stopped", the finish), every `player` field the page scripts read is one the Engineer sends (the main page's "Your best sectors" included; the pit page has no sector or gap line), and the layout rules: the pit screen's call box shrinks to fit, every warning is shown, the plan buttons are not rebuilt when only their words change, and the main page's panels never overlap. Every weather field the pages read is sent; the main page's Weather panel and chip; the pit screen has one short weather line. |
 | `test_voice.py` | The voice. The British wording of every kind of line PitCalls makes (made by the real functions) and the examples; trailing noughts; "car" not said twice. Every pit call marked urgent and the gap and sector calls not, over a whole simulated race too, and the app passing that on. The queue rules (`Announcer`) with a fake player and a fake clock. Falling back to the Windows voice with a fake helper: missing, fails to start, still loading, not ready in 10 s, a crash with an urgent line unsaid, a failed line, a slow or stuck helper, a broken pipe, restarts once a minute. One voice at a time, in order. The options and `settings.json` (a command-line option wins; only what the page picked is saved). `POST /api/voice` (every bad body gets 400). The main page's Voice panel and the pit page unchanged. No module of the app imports anything outside the standard library (besides `anthropic`, and `sherpa_onnx` in the helper), and none imports the helper. With the voice set up (skipped otherwise): the real helper over pipes in dry-run (ready with sherpa-onnx 1.13.8, cut-in, an unknown speaker, a bad request, quit, every call rendered at a sensible speed and not silent), the Speaker with the real helper, and the diphthong step of the conversion against Piper's own rule. On Windows: the Windows voice in dry-run. |
+| `test_ducking.py` | The game quieter during calls, with a fake mixer and a fake clock (never the real mixer, never a real volume): down in 150 ms, the 0.6 s hold, up over 0.5 s to exactly the volume before; every game session on every device; small steps; nothing with no game; the sessions looked for again at each call; a line whose end never comes; calls close together never pumping it; a call during the ramp up; voice off; the driver's own change kept (and the next lowering starting from it); the state file (written before, removed after, no folder names), put back at the next start, or part way down the ramp, and not when the game closed, the process is another, the process id differs or the driver changed the volume; a broken file; closing mid-call; an error turning it off once and quietly; a session whose device went; the game's session going while lowered (put back before it is let go; its replacement on the same device at the lowered volume brought back up to the driver's, at the next call or as the call ends; not carried to another device or game, nor over the driver's change; a gone session that cannot be reached); the voice's events never waiting; the real thread with a fake mixer; the program's name from its session identifier when Windows will not open the process, said once; closing the console window putting it back (and the handler registered only with a ducker outside a dry run); the settings (0 to 60, settings.json, the start window, numbers saved as text such as "35.0", run.py's options winning, the packaged app's settings.json); no real mixer in a dry run (failing, not skipping, without RACE_ENGINEER_VOICE_DRYRUN); the app passing the voice's events, voice off and stopping on, and writing the radio log's "duck" lines. |
 | `test_pitcalls.py` | `next_stop`, each spoken call once and at the right time, the speaker (with a quiet stand-in), the pit page's server side, an error in the loop (or on the first read) marking the served state, a new session clearing the last call, every stop of a simulated race called before it happens. |
 | `test_gap_sector_calls.py` | The gap and fastest sector calls: the words and rounding (1.0 and 1.04 not said, 1.05 said as 1.1; "1 minute", "2 minutes"; only characters the speaker allows), each rule that holds the gap call back (lap 1, pit laps, a stop due, "Box now", a failed tyre, the 12 s window, a gap that flickers), a sector call said at once and once only, held behind a settling pit call and said after it; `SectorBests` (the first time not said, pit and caution and pre-green sectors, Le Mans Ultimate's invalid lap, bad readings, waiting for a late sector 3, a best by under a hundredth kept but not said, a stale sector 1); bests starting again with a new session; `--gap-calls` and `--sector-calls` reaching `PitCalls` (with `App` and `serve` faked, so nothing starts); simulated races where the pit calls are the same with and without the new calls, and a practice session with sector calls and no gap calls. |
 | `test_racelength.py` | Race length: the leader decides, the answer is held steady, one lap of doubt not two, clock and lap limit, which of them ends the race. |

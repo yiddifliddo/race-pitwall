@@ -52,6 +52,12 @@ NEW IN THIS VERSION (0.6.0)
     measures the wear again from the laps after it, adds the repair to the
     next stop, and has Claude re-check the plans at once (with the Claude
     link).
+  - The game a little quieter while the engineer speaks: Le Mans Ultimate or
+    iRacing goes 30% quieter as a call starts and back to your own volume
+    just after it ends (in the Windows volume mixer, the game only: Discord,
+    music and the engineer are not touched). Change the volume yourself
+    during a call and yours is kept. Switch it off with --duck-game off, or
+    set how much with --duck-percent 0 to 60.
   - Try them in the demo race from a command prompt in this folder:
       RaceEngineer.exe --source sim --demo-spin 12     (a spin on lap 12)
       RaceEngineer.exe --source sim --weather "rain-at:20,dry-at:45"   (rain)
@@ -93,6 +99,11 @@ THE VOICE
   voice says the calls instead and the panel says why. A box call is never
   lost. The Voice panel shows as soon as the app starts, even while it is
   waiting for a game.
+  While a call is said, the game itself is 30% quieter; it starts coming back
+  to your own volume 0.6 s after the call, over half a second. To keep it off for good, put
+  {"launcher": {"duck_game": false}} in settings.json next to RaceEngineer.exe
+  ("duck_percent": 20 sets how much). Closing this window part way through a
+  call puts the game's volume back first; after a crash, the next start does.
   Figures are said in words, the British way: "Fuel ratio nought point nine
   five.", "Rejoin P fourteen." The screens keep the figures.
   Credits and licences for the voice and everything else inside the program:
@@ -146,6 +157,8 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --tyre-calls off  no cold-tyre calls or tyre reports
   --traffic-calls off  no traffic or blue flag calls
   --plan-calls off  the plans are not read out before a stop
+  --duck-game off   leave the game's volume alone during calls
+  --duck-percent 20 the game 20% quieter during calls (0 to 60, default 30)
   --keys off        no keys while driving (Shift+[ for Plan A and the rest)
   --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
                     or game pit timing)
@@ -211,5 +224,10 @@ KNOWN LIMITS
   "increase driving view", so give Plan A another key there; [ alone is the
   field of view and - alone is brake bias. Check iRacing's Options > Controls,
   as your own bindings can differ.
+  The game quieter during calls is new and has not been tried with a game
+  running yet: tell us if the game stays quiet after a call (set it back in
+  the Windows volume mixer) or does not get quieter. If Discord lowers other
+  apps while someone talks, a change it makes to the game during a call is
+  kept as if it were yours.
   The Piper voice is new: tell us if a word sounds wrong, or if the Windows
   voice keeps taking over (copy the note from the Voice panel).

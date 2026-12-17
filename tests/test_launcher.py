@@ -95,7 +95,8 @@ class ArgumentTests(unittest.TestCase):
     def test_defaults(self):
         args = launcher.arguments(dict(launcher.DEFAULTS))
         self.assertEqual(args, ["--source", "auto", "--port", "8765", "--lan", "--voice", "on", "--gap-calls", "on",
-                                "--sector-calls", "on", "--plan-calls", "on", "--traffic-calls", "on", "--lap-calls", "on", "--tyre-calls", "on", "--temp-calls", "on", "--out-calls", "on", "--pace-calls", "on", "--close-calls", "on", "--tyre-sets", "4"])
+                                "--sector-calls", "on", "--plan-calls", "on", "--traffic-calls", "on",
+                                "--duck-game", "on", "--duck-percent", "30", "--lap-calls", "on", "--tyre-calls", "on", "--temp-calls", "on", "--out-calls", "on", "--pace-calls", "on", "--close-calls", "on", "--tyre-sets", "4"])
         app, serve = self.parse(args)
         self.assertEqual(serve.args[1:], ("0.0.0.0", 8765))
         self.assertTrue(app.kwargs["voice"])
@@ -144,13 +145,16 @@ class EngineTests(unittest.TestCase):
 
     def test_start_reads_output_and_stop_ends_it(self):
         self.assertFalse(launcher.port_busy(PORT), f"port {PORT} is in use")
-        s = dict(launcher.DEFAULTS, source="sim", lan=False, port=PORT, speak=False, claude=False)
+        # The game's volume left alone (--duck-game off): never the real mixer, even in a run
+        # without RACE_ENGINEER_VOICE_DRYRUN.
+        s = dict(launcher.DEFAULTS, source="sim", lan=False, port=PORT, speak=False, claude=False,
+                 duck_game=False)
         # Its logs (the radio log starts at the first call) go to a temporary folder, never the real
         # logs folder.
         logs = tempfile.TemporaryDirectory()
         self.addCleanup(logs.cleanup)
         before = real_logs()
-        eng = launcher.Engine()
+        eng = launcher.Engine(state_path=Path(logs.name) / "game-volume.json")
         eng.start(launcher.command(s) + ["--logs", logs.name])
         self.addCleanup(eng.stop)
         h, lines, deadline = None, [], time.monotonic() + 30

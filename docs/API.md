@@ -292,7 +292,8 @@ session) and `race` (whether it was a race). Logs written before these fields ex
 dry laps on slicks. The radio log beside each lap log (`<stamp>-radio.jsonl`,
 every spoken call, and each pit stop's own moments as `"event": "pit"` lines: the
 game's estimate, the rejoin predicted at each point and the place at the pit
-exit; see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap log: no
+exit, and the game's volume lowered and put back during calls as `"event":
+"duck"` lines; see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap log: no
 endpoint reads or serves it.
 
 ### GET /api/history

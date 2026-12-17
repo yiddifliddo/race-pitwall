@@ -158,6 +158,7 @@ In words:
 | `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
+| `ducking.py` | The game quieter while a call is said (its own volume in the Windows volume mixer), and put back; Core Audio through ctypes | `Ducker`, `CoreAudioMixer`, `make()`, `saved()`, `check_percent()`, `restore_leftover()`, `restore_after_stop()`, `is_game()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
@@ -1304,6 +1305,93 @@ Standard library only. Everything about saying a call:
 - `RACE_ENGINEER_VOICE_DRYRUN=<folder>`: nothing is played; each voice writes
   every line to that folder as a WAV file instead (the Windows voice as
   `windows-<id>.wav`).
+
+### ducking.py
+
+Standard library only (ctypes for COM). While the voice says a line, the running
+game's own volume in the Windows volume mixer is lowered (by `percent`, 30 by
+default: the volume times 0.70) and put back after.
+
+- **Hooked to the voice's events.** `App._voice_event` (server.py), which hears
+  every line's events from both voices (`Speaker.on_event`), hands each to
+  `Ducker.voice_event(line.id, status)`: "playing" starts a line, "done",
+  "interrupted", "dropped", "error" and "fallback" end it. That call only puts
+  the event on a queue (never blocks, never raises), so the voice is never held
+  up. A line whose end is never heard counts as ended after 180 s (a safety
+  net: both voices always report a line's end).
+- **Its own thread** ("game-volume"): the mixer is made there (COM started with
+  `CoInitializeEx`, multithreaded apartment), used only there and closed there.
+  At each line's start, and again just before the ramp up, the sessions are
+  listed afresh (the game may have restarted, or re-opened its sound). A held
+  session no longer listed (expired, or gone with the game) is set back to its
+  volume before if it is still the one set here, then released. A new session
+  of the same game on the same device whose volume is the one the gone session
+  was lowered to (Windows remembers each program's volume and gives it to the
+  new session) takes over the gone session's volume before, so it comes back
+  up to the driver's level; any other new session is taken with its volume as
+  it is at a call's start, and left alone before the ramp up. Down over `DOWN_S` (0.15 s), up over `UP_S` (0.5 s) after a
+  hold of `HOLD_S` (0.6 s) once no line is being said; a line starting during
+  the hold or the ramp up turns it back down from where it is (the ramp's
+  length in proportion), so calls close together never pump it. Steps of
+  25 ms. At the end each session is set to exactly the volume it had.
+- **The driver's own change wins.** Before each step the session's volume is
+  read; if it is no longer the one set here (more than 0.004 away), the driver
+  has moved it: the session is let go and never set again in that lowering
+  (noted "kept"). Every change is made with the app's own event-context GUID,
+  but the change is told by reading back, not by `IAudioSessionEvents`: another
+  program that changes the game's volume during a call (Discord's option to
+  lower other apps) counts as the driver, and the game is left where it put it.
+- **The state file** (`game-volume.json`, next to `settings.json`,
+  git-ignored): written before lowering, with each session's key (a hash of
+  the device and session identifiers, so no folder names), process id, process
+  name, volume before and volume lowered; rewritten when a session goes, and
+  removed once all are back. At start-up (`restore_leftover()`, in the thread
+  before anything else) and when the start window stops the app
+  (`restore_after_stop()`, launcher.py's `Engine.stop()`), each session in it is
+  put back only if that game process is still running (the same key and
+  process id, and `running(pid)` still names the game) and its volume is the
+  lowered one or part way along the ramp; the file is removed either way.
+- **Closing the console window.** Windows ends the process on `CTRL_CLOSE_EVENT`
+  (and on log off and shut down) without a `KeyboardInterrupt`, so `serve()`'s
+  `finally` never runs. `serve()` therefore registers
+  `watch_console_close(ducker.close)` (`SetConsoleCtrlHandler` through ctypes;
+  only with a ducker and not in a dry run), which puts the game back before
+  Windows ends the app; Ctrl+C is left to Python.
+- **Errors.** A session whose device went (`AUDCLNT_E_DEVICE_INVALIDATED`,
+  `SessionGone`) is dropped. Any other error from Windows: whatever can be put
+  back is, and lowering is off for the rest of the run (noted "off", printed
+  once); the voice is not affected.
+- **Notes** (`note(what, **fields)`, from the thread): "down", "up" (with
+  `held_s`), "kept", "restored", "off". The app writes them to the radio log as
+  lines with no call (`"event": "duck"`, radiolog.py) and prints "off" and
+  "restored".
+- **The mixer interface:** `sessions()` (the game's sessions, each with `key`,
+  `pid`, `process`, `device` (optional: the same device or not), `get()`,
+  `set(v)`, `release()`), `running(pid)` and
+  `close()`. `CoreAudioMixer` is the real one: `IMMDeviceEnumerator`
+  (`CLSID_MMDeviceEnumerator`) -> `EnumAudioEndpoints(eRender,
+  DEVICE_STATE_ACTIVE)` -> `IMMDevice::Activate(IAudioSessionManager2)` ->
+  `GetSessionEnumerator` -> `IAudioSessionControl2` (`GetProcessId`,
+  `GetState`, `GetSessionInstanceIdentifier`) -> `QueryInterface
+  ISimpleAudioVolume` (`GetMasterVolume`, `SetMasterVolume`). The vtable slots
+  follow the method order of the Windows SDK's `mmdeviceapi.h`,
+  `audiopolicy.h` and `audioclient.h`, written beside them in the code. Every
+  COM pointer is released. The process name comes from
+  `QueryFullProcessImageNameW`; when Windows will not open the process (access
+  denied, as anti-cheat can do), from the session's own identifier
+  (`GetSessionIdentifier`, slot 12: `...|<program path>%b{...}`,
+  `name_from_identifier()`), said once on the console for a game, and
+  `running(pid)` gives that name for a pid it was refused; only `Le Mans Ultimate.exe`,
+  `iRacingSim64DX11.exe` and `iRacingSim64.exe` count (`is_game()`), and
+  expired sessions are skipped. `all_sessions()` reads every session, for
+  `tools/game_volume_check.py` only.
+- **The setting:** `saved(settings)` reads settings.json's `"launcher"`
+  (`"duck_game"`, `"duck_percent"`; on and 30 by default); run.py's
+  `--duck-game` and `--duck-percent` win over it and pass `ducking_setting` to
+  `App`. `make()` gives no ducker when it is off or 0, off Windows, or with
+  `RACE_ENGINEER_VOICE_DRYRUN` set: the real mixer is never made in a dry run
+  or in the tests, which use a fake mixer and `thread=False` with `pump()` and
+  a fake clock.
 
 ### voice_helper.py
 

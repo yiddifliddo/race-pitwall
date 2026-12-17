@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import os
 import socket
 import sys
 import threading
@@ -13,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import history, keys, netinfo, voice
+from . import ducking, history, keys, netinfo, voice
 from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
@@ -71,7 +72,8 @@ class App:
                  piper_command: list[str] | None = None, piper_reason: str = "",
                  settings_path: Path | None = None, strategist: Strategist | None = None,
                  key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True,
-                 radio_calls: dict | None = None, tracks_dir: str | Path | None = None):
+                 radio_calls: dict | None = None, tracks_dir: str | Path | None = None,
+                 ducking_setting: dict | None = None, ducker=None):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -86,6 +88,12 @@ class App:
         # the line (a line left over from the last session is not written into the new one).
         self.radio_log = RadioLog()
         self.speaker.on_event = self._voice_event
+        # The game a little quieter while a call is said (ducking.py): {"on", "percent"} from
+        # run.py (None: off). Its state file sits next to settings.json. `ducker` is for tests.
+        self.ducking_setting = ducking_setting
+        state = Path(settings_path).with_name(ducking.STATE_NAME) if settings_path is not None else None
+        self.ducker = ducker if ducker is not None else ducking.make(ducking_setting, state_path=state,
+                                                                     note=self._duck_note)
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
@@ -253,7 +261,10 @@ class App:
     def _voice_event(self, line, status: str, info: dict) -> None:
         """A voice's report on a line: to the radio log (_voice_event), and to the pit calls, which
         count a rejoin as heard only once the voice starts it (PitCalls.voice_event). Called with the
-        voice's lock held: nothing here calls back into the voice."""
+        voice's lock held: nothing here calls back into the voice. The ducker only queues it."""
+        ducker = getattr(self, "ducker", None)
+        if ducker is not None:
+            ducker.voice_event(getattr(line, "id", None), status)
         _voice_event(line, status, info)
         calls = getattr(self, "calls", None)
         if calls is not None:
@@ -310,11 +321,26 @@ class App:
             except ValueError:
                 pass
 
+    def _duck_note(self, what: str, **fields) -> None:
+        """The ducker's news (its own thread): to the radio log, as a line with no call
+        ("event": "duck"), and to the console when it matters to the driver."""
+        self.radio_log.event("duck", None, what=what, **fields)
+        if what == "off":
+            print(f"Game volume during calls: off for this run (Windows said no: {fields.get('why')})")
+        elif what == "restored":
+            print("Game volume: put back to where it was (the last run stopped part way through a call)")
+
     def close(self) -> None:
-        """The app stops: the radio log gets its "end" line."""
+        """The app stops: the game's volume goes back at once, and the radio log gets its "end" line."""
+        ducker = getattr(self, "ducker", None)
+        if ducker is not None:
+            ducker.close()
         self.radio_log.close()
 
     def start(self) -> None:
+        ducker = getattr(self, "ducker", None)
+        if ducker is not None:
+            ducker.start()                  # its own thread: puts back a volume left lowered last time
         if self.speaker.on:
             self.speaker.warm()                  # load the Piper voice now, before the first call
         threading.Thread(target=self.run_forever, daemon=True).start()
@@ -351,6 +377,8 @@ class App:
             words = "Voice on." if self.speaker.on else "Voice off."
             if self.speaker.on:
                 self.speaker.warm()
+            elif getattr(self, "ducker", None) is not None:
+                self.ducker.release()            # the game back up now ("Voice off." lowers it once more)
             self._say(words, src="key", urgent=True, even_if_off=True)
             return True, words
         if action == "plans":
@@ -481,6 +509,8 @@ class App:
             chosen["speed"] = round(float(speed), 2)
         if "on" in body:
             self.speaker.on = body["on"]
+            if not body["on"] and getattr(self, "ducker", None) is not None:
+                self.ducker.release()            # voice off: the game back up now
         if "traffic" in body:                     # the traffic calls, kept for the next start
             self.traffic_calls = self.traffic.calls_on = body["traffic"]
             try:
@@ -710,8 +740,13 @@ def serve(app: App, host: str, port: int) -> None:
         print(f"Voice: Windows voice, speed {sp.speed:g}"
               + (f" (Piper voice: {sp.piper.reason})" if sp.piper.state == "missing" else ""))
     print(keys_line(app.keys_status(), app.key_settings))
+    print(ducking.words(getattr(app, "ducking_setting", None), dry_run=bool(os.environ.get(voice.DRYRUN_ENV))))
     if app.waiting:
         print(app.waiting)
+    # Closing the console window (the usual way to stop the packaged app) never reaches the
+    # finally below: Windows ends the process. Put a lowered game back up first.
+    if getattr(app, "ducker", None) is not None and not os.environ.get(voice.DRYRUN_ENV):
+        app.console_watch = ducking.watch_console_close(app.ducker.close)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

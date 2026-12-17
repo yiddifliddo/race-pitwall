@@ -104,6 +104,15 @@ and troubleshooting, in plain words. This README is the project overview.
   speed 0.85 by default. The main page picks one of four speakers or the
   Windows voice, and the speed. Windows' own voice takes over any call the
   Piper voice cannot say, so a box call is never lost.
+- **The game quieter while the engineer speaks** (Windows): as a call starts,
+  Le Mans Ultimate or iRacing goes 30% quieter in the Windows volume mixer
+  (the game's own volume only, on every output device; Discord, music and the
+  engineer are not touched), and back to exactly your own volume: it starts
+  coming back 0.6 s after the last call ends, over half a second. Calls close
+  together keep it down, so it never pumps. Change the game's volume yourself during a call and yours is kept. Off,
+  or 0 to 60%, in the start window or with `--duck-game` and `--duck-percent`.
+  If the app stops part way through a call, the next start puts the volume
+  back. New after 0.6.0.
 - **Spoken gaps and fastest sectors** (both games and the simulator): in a race,
   once a lap, the gaps to the cars just ahead and behind in your class when more
   than 1 second ("Gap ahead 2.4 seconds. Gap behind 1.8 seconds."); in any
@@ -712,6 +721,29 @@ The calls are on by default with the live game and off in the simulator.
 switch and a "Test voice" button, which says "Race engineer voice check. Box
 this lap." even when the voice is off.
 
+While a call is being said, the game itself is a little quieter: its own
+volume in the Windows volume mixer goes down 30% in about 0.15 s as the call
+starts and back up over 0.5 s, 0.6 s after the last call ends (so calls close
+together keep it down). Only Le Mans Ultimate.exe, iRacingSim64DX11.exe or
+iRacingSim64.exe, on every active output device; nothing else, and never the
+device's own volume. It goes back to exactly the volume you had; if you change
+the game's volume during a call, yours is kept (the app reads the volume back,
+so another program that changes the game's volume during a call, such as
+Discord's option to lower other apps while someone talks, counts as you). If the
+game drops its sound while lowered (it restarts, or re-opens its sound on a
+load or a device change), the old one is put back and the new one comes back
+up to your volume with the rest. Closing the console window part way through a
+call puts the volume back before the app ends. The start window has the switch
+and the amount (0 to 60%); `--duck-game off` and `--duck-percent 20` do the
+same, and the packaged app reads them from `settings.json` (`"launcher":
+{"duck_game": false, "duck_percent": 20}`). Before lowering it the app writes
+the game's volume to `game-volume.json` next to `settings.json`, and removes it
+once the volume is back; if the app stopped part way through a call, the next
+start (or the start window, when it stops the app) puts the volume back, if the
+game is still running and its volume is still the lowered one. The radio log
+notes each time it goes down and up. If Windows refuses, it is switched off for
+the rest of the run, said once in the console, and the voice carries on.
+
 ### The voice
 
 The calls are said by Piper's British voice en_GB-vctk-medium, made on the PC's
@@ -781,6 +813,8 @@ takes the same options.
 | `--voice-speed SPEED` | the main page's last choice, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
 | `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
+| `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
+| `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. |
 | `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
 | `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving: the suggested keys (Plan A, B and C on Shift+[, Shift+- and Shift+B, the gaps on Shift+G and the rest; see the user manual) unless changed in the start window. Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
@@ -839,8 +873,15 @@ takes the same options.
   downloads are made by `tools/setup_voice.py`, from source, when you run it
   (and `tools/setup_claude.py` installs Anthropic's package with pip, if you
   run that from source; the download has it built in and never runs pip).
-- **`settings.json`** holds only the voice chosen on the main page. It is in
+- **The game's volume.** While a call is said the app lowers the game's own
+  volume in the Windows volume mixer and puts it back (see
+  [Spoken pit calls](#spoken-pit-calls)). That is the only thing it changes on
+  the PC, and it never touches the game itself, other programs or the device's
+  volume. `game-volume.json`, there only part way through a call, holds the
+  game's process number and name and its volume, nothing else, and is in
   `.gitignore`.
+- **`settings.json`** holds only the voice chosen on the main page and the
+  start window's settings and keys. It is in `.gitignore`.
 
 ## Known issues
 
@@ -868,6 +909,14 @@ takes the same options.
   and holds) is a reasoned guess, to be tuned from the per-lap condition logs.
   There is no forecast: the calls react to the lap times and the track as they
   are, so a shower that is about to stop can still bring a box call.
+- **The game quieter during calls has not been tried with a game running yet.**
+  Reading the Windows volume mixer has been checked on the sim PC (every
+  program's sound session listed, nothing changed); lowering and putting back
+  have been tried only with a stand-in mixer in the tests. Please say if the
+  game stays quiet, does not get quieter, or something else changes. If
+  Discord (or another program) is set to lower other apps while someone talks,
+  the two can interact: a change it makes to the game during a call counts as
+  yours, so the app leaves the game where Discord put it.
 - The spoken gap and fastest sector calls have been tried only in the simulator
   and against stand-ins for the games. See
   [docs/STRATEGY.md](docs/STRATEGY.md#the-spoken-calls).

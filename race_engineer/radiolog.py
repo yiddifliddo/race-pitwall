@@ -41,6 +41,17 @@ engineer.py), with "what":
         rejoin    where the car was predicted to come out, at each point ("at": one lap, half a lap,
                   pit entry, stopped, leaving; "place", "class_place", "t_s", "plan", "locked" ...)
         exit      where it came out ("place", "class_place"), with "still_s" and "lane_s"
+Lines with no call and "event": "duck" record the game's volume during calls (ducking.py), with
+"what":
+        down      the game lowered as a call began ("percent", "sessions": how many of the game's
+                  sound sessions)
+        up        back to the driver's volume ("held_s": how long it was lowered; "why": "app
+                  stopping" when the app stopped)
+        kept      the driver changed the game's volume during a call: theirs is kept ("process",
+                  "volume")
+        restored  put back at start-up after the last run stopped part way through a call ("sessions")
+        off       Windows refused: lowering the game is off for the rest of the run ("why": the kind
+                  of error only)
 
 Cheap by design: one short line appended at a time to a file kept open, flushed as it goes (no
 fsync); any error writing it is ignored, so a full disk never stops a call. Standard library only.

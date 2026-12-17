@@ -17,6 +17,10 @@ voices/
 settings.json
 settings.tmp
 
+# The game's volume before a call lowered it (ducking.py), there only part way through a call
+game-volume.json
+game-volume.tmp-duck
+
 # Editors and OS
 .vscode/
 .idea/

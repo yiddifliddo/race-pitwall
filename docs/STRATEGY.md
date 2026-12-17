@@ -1769,6 +1769,14 @@ stopped, leaving the box; with the plan and whether it was locked) and `"exit"`
 (the place the car came out in). `tools/radio_log.py` lists them under "Pit
 stops", so the place said can be checked against the place it came out in.
 
+The game's volume during calls (`ducking.py`) is written as `"event": "duck"`
+lines with no call number: `"what": "down"` (the game lowered as a call began,
+with `percent` and `sessions`), `"up"` (back to the driver's volume, with
+`held_s`, and `why` "app stopping" when the app stopped), `"kept"` (the driver
+changed the game's volume during a call; theirs is kept), `"restored"` (put back
+at start-up after a run stopped part way through a call) and `"off"` (Windows
+refused: off for the rest of the run).
+
 ## Weather, tyres and the crossover
 
 Rain changes three things: the lap times (slicks get slow on a wet track, wets

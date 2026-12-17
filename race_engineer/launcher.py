@@ -22,7 +22,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__, keys
+from . import __version__, ducking, keys
 from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, load_settings, save_voice,
                     saved_voice)
 
@@ -45,6 +45,8 @@ DEFAULTS = {
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
     "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "", "sim_spin": "",
     "autostart": False,
+    # The game quieter while the engineer speaks (ducking.py): on, and by how much (0 to 60%).
+    "duck_game": True, "duck_percent": ducking.DEFAULT_PERCENT,
 }
 # The radio's ticks: settings key, run.py option, what the tick says.
 RADIO_OPTIONS = (
@@ -73,7 +75,15 @@ def load(path: Path | None = None) -> dict:
                 if isinstance(v, bool):
                     out[k] = v
             elif isinstance(default, (int, float)):
+                if isinstance(v, str):           # the window keeps its boxes as text ("8765", "35.0")
+                    try:
+                        v = float(v.strip())
+                    except ValueError:
+                        continue
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    if v != v or v in (float("inf"), float("-inf")) \
+                            or (isinstance(default, int) and not float(v).is_integer()):
+                        continue                 # not a number, or a whole number was wanted ("12.5")
                     out[k] = type(default)(v)
             elif isinstance(v, (str, int, float)) and not isinstance(v, bool):
                 out[k] = str(v)
@@ -161,6 +171,10 @@ def check(s: dict) -> list[str]:
                 problems.append(f"{label} must be more than 0 minutes, or empty.")
         except ValueError:
             problems.append(f"{label} must be a number of minutes, or empty.")
+    try:
+        ducking.check_percent(s.get("duck_percent", ducking.DEFAULT_PERCENT))
+    except ValueError as exc:
+        problems.append(f"Game quieter during calls {exc}.")
     if s["source"] == "sim":
         for key, label, low in (("sim_speed", "Demo speed", 0.1), ("sim_minutes", "Demo race length", 1)):
             try:
@@ -185,6 +199,8 @@ def arguments(s: dict) -> list[str]:
             "--sector-calls", "on" if s["sector_calls"] else "off",
             "--plan-calls", "on" if s["plan_calls"] else "off",
             "--traffic-calls", "on" if s["traffic_calls"] else "off",
+            "--duck-game", "on" if s["duck_game"] else "off",
+            "--duck-percent", str(ducking.check_percent(s["duck_percent"])),
             *[x for key, opt, _text in RADIO_OPTIONS for x in (opt, "on" if s[key] else "off")],
             "--tyre-sets", str(int(s["tyre_sets"]))]
     if not s["claude"]:
@@ -253,11 +269,13 @@ def status_words(h: dict | None) -> str:
 # -- the running race engineer -------------------------------------------------------------------
 
 class Engine:
-    """One run.py process: start, stop (with the voice helper it started), and its output lines."""
+    """One run.py process: start, stop (with the voice helper it started), and its output lines.
+    `state_path`: where the race engineer notes a game volume it has lowered (ducking.py)."""
 
-    def __init__(self):
+    def __init__(self, state_path: Path | None = None):
         self.proc: subprocess.Popen | None = None
         self.lines: queue.Queue[str] = queue.Queue()
+        self.state_path = state_path if state_path is not None else ROOT / ducking.STATE_NAME
 
     @property
     def running(self) -> bool:
@@ -294,6 +312,10 @@ class Engine:
             proc.wait(wait_s)
         except subprocess.TimeoutExpired:
             proc.kill()
+        # Ended at once, perhaps part way through a call with the game lowered: put it back now,
+        # as the next start would (only when it left its note; never in a dry run).
+        if ducking.restore_after_stop(self.state_path):
+            self.lines.put("(The game's volume was put back.)")
 
 
 # -- the window ----------------------------------------------------------------------------------
@@ -381,6 +403,13 @@ def main() -> None:
     tick(vf, 2, "New best sectors", v["sector_calls"])
     tick(vf, 3, "Read the plans out when ready, and ask which one", v["plan_calls"])
     tick(vf, 4, "Faster cars behind (5, 3, 1 seconds) and blue flags", v["traffic_calls"])
+    # One row, as the window is already about as tall as a 1080-pixel screen.
+    duck = ttk.Frame(vf)
+    duck.grid(row=8, column=0, columnspan=2, sticky="w", pady=1)
+    ttk.Checkbutton(duck, text="Game quieter while the engineer speaks, by", variable=v["duck_game"]).pack(side="left")
+    ttk.Spinbox(duck, from_=0, to=ducking.MAX_PERCENT, increment=5, width=4,
+                textvariable=v["duck_percent"]).pack(side="left", padx=(4, 2))
+    ttk.Label(duck, text="% (0 to 60)").pack(side="left")
     row(vf, 5, "Voice", ttk.Combobox(vf, textvariable=v_engine, values=list(ENGINES.values()), state="readonly"))
     row(vf, 6, "Speaker", ttk.Combobox(vf, textvariable=v_speaker, state="readonly",
                                        values=[f"{k} {n}" for k, n in SPEAKERS.items()]))

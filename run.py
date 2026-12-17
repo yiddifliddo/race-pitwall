@@ -10,6 +10,8 @@
     python run.py --voice on         speak the pit calls in the simulator too
     python run.py --voice-engine windows --voice-speed 1
                                      Windows' own voice instead of Piper, at its normal speed
+    python run.py --duck-percent 40  the game 40% quieter while the engineer speaks
+                                     (--duck-game off: the game's volume left alone)
     python run.py --gap-calls off --sector-calls off
                                      only the pit calls: no gaps, no fastest sectors
     python run.py --race-minutes 360 --drivers "Test Driver,Test Driver 2,Test Driver 3" --max-stint-min 120
@@ -33,7 +35,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from race_engineer import __version__, claude_key, keys, traffic
+from race_engineer import __version__, claude_key, ducking, keys, traffic
 from race_engineer.server import App, serve
 from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
                                  saved_voice, speaker_ids)
@@ -112,6 +114,14 @@ def main() -> None:
     ap.add_argument("--voice-speed", type=float, default=None, metavar="SPEED",
                     help=f"how fast the voice speaks, {SPEED_MIN} to {SPEED_MAX}; 1 is the voice's normal speed "
                          f"(default: the page's last choice, else {DEFAULT_SPEED})")
+    ap.add_argument("--duck-game", choices=["on", "off"], default=None,
+                    help="while the engineer speaks, lower the running game's own volume (Le Mans Ultimate or "
+                         "iRacing, in the Windows volume mixer) and put it back after; Discord, music and the "
+                         "engineer's voice are not touched (default: as saved in the start window, else on)")
+    ap.add_argument("--duck-percent", default=None, metavar="0-60",
+                    help=f"how much quieter the game is during a call, in percent of its own volume, 0 to "
+                         f"{ducking.MAX_PERCENT} (default: as saved in the start window, else "
+                         f"{ducking.DEFAULT_PERCENT})")
     ap.add_argument("--gap-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say once a lap in a race the gaps to the cars one place ahead and "
                          "behind in your class, when more than 1 second (default: on; in the simulator above "
@@ -217,7 +227,7 @@ def main() -> None:
               key_settings=key_choice(args), plan_calls=args.plan_calls == "on",
               traffic_calls=traffic_choice(args),
               radio_calls={k: getattr(args, f"{k}_calls") == "on" for k in ("lap", "tyre", "temp", "out", "pace", "close")},
-              tracks_dir=args.tracks, **voice_choice(args, ap))
+              tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 
 
@@ -227,6 +237,21 @@ def traffic_choice(args) -> bool:
         return args.traffic_calls == "on"
     saved = traffic.saved_traffic(settings_path())
     return True if saved is None else saved
+
+
+def ducking_choice(args, ap) -> dict:
+    """The game quieter during calls: --duck-game and --duck-percent, else as saved in settings.json
+    (the start window's "duck_game" and "duck_percent"), else on, 30%."""
+    from race_engineer.voice import load_settings
+    chosen = ducking.saved(load_settings(settings_path()))
+    if args.duck_game:
+        chosen["on"] = args.duck_game == "on"
+    if args.duck_percent is not None:
+        try:
+            chosen["percent"] = ducking.check_percent(args.duck_percent)
+        except ValueError as exc:
+            ap.error(f"--duck-percent {exc}")
+    return chosen
 
 
 def settings_path() -> Path:

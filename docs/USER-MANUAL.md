@@ -89,6 +89,10 @@ is a beta**: it has not been checked in the real sim yet (see
   (the optional Claude link aside, and only once you have added a key).
 - It never changes your pit menu. When the app wants a setting changed (a fuel
   ratio, the next driver), it tells you, and you set it in the game.
+- The one thing it changes on your PC is the game's own volume in the Windows
+  volume mixer, a little, while the engineer speaks, and it puts it back (see
+  [The game quieter during calls](#the-game-quieter-during-calls)). You can
+  switch that off.
 
 ## Install
 
@@ -167,7 +171,9 @@ A window opens with all the settings in plain words:
   on a tablet); the port; and whether to read Le Mans Ultimate's web API.
 - **Voice:** speak the calls or not, the gap calls, the best-sector calls, which
   voice, the speaker and the speed. These are the same choices as the main
-  page's Voice panel, and the two always agree.
+  page's Voice panel, and the two always agree. Under them, **Game quieter
+  while the engineer speaks, by 30%** (0 to 60; see [The game quieter during
+  calls](#the-game-quieter-during-calls)).
 - **Engineer calls:** a tick for each part of the engineer's radio (see [The
   engineer's radio](#the-engineers-radio)): over the line, tyres, track
   temperature, cars out, stint pace, and quiet while a car is close.
@@ -994,6 +1000,45 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
   The main screen's Voice panel shows whether it is on.
 - **Test voice** on the pit screen, or on the main screen's Voice panel, checks
   your sound.
+
+### The game quieter during calls
+
+So you hear the engineer over the engine, the game goes a little quieter while
+a call is being said, and comes back after:
+
+- **How much:** 30% quieter by default (the game's volume times 0.7). From 0
+  (left alone) to 60%.
+- **When:** it goes down in about 0.15 s as a call starts, and comes back up
+  over half a second, 0.6 s after the call ends. When calls follow each other
+  it stays down until the last one ends, so it never pumps up and down.
+- **Only the game:** Le Mans Ultimate or iRacing, as it shows in the Windows
+  volume mixer (right-click the speaker icon, **Volume mixer**), on every
+  output device, so on a headset too. Discord, music, the engineer's own voice
+  and your speakers' or headset's volume are never touched.
+- **Your volume comes back exactly.** If you change the game's volume yourself
+  during a call, the app keeps yours and does not put its own back over it.
+  It tells by reading the volume back, so another program that changes the
+  game's volume during a call counts as you too: if Discord is set to lower
+  other apps while someone talks, the game is left where Discord put it.
+- **If the game restarts, or re-opens its sound while it is lowered** (on a
+  load, or when you change output device), the app puts the old sound back and
+  brings the new one up to your volume with the rest.
+- **If the app closes part way through a call**, the game is put back to your
+  volume. Closing its console window, logging off or shutting down Windows
+  puts it back before the app ends; the start window puts it back as it stops
+  the app. After a crash the next start puts it back, as long as the game is
+  still running and its volume is still the lowered one. For that the app
+  keeps a small file, `game-volume.json`, next to `settings.json` while the
+  game is lowered (only the game's process number, name and volume).
+- **To switch it off,** untick **Game quieter while the engineer speaks** in
+  the start window, or set the amount beside it to 0, then **Restart**. From a
+  command prompt: `--duck-game off`, or `--duck-percent 20` for less. The
+  downloaded app has no start window: add `"launcher": {"duck_game": false}`
+  (or `"duck_percent": 20`) to `settings.json` next to `RaceEngineer.exe`.
+- The console says at the start what it will do ("Game volume during calls:
+  30% quieter"). If Windows refuses the change, it is switched off until the
+  next start, said once in the console, and the voice carries on as normal.
+  The radio log notes each time the game went down and came back up.
 
 ### The radio log
 
@@ -2058,6 +2103,8 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
+| `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, the game's own volume goes down a little and comes back after (see [The game quieter during calls](#the-game-quieter-during-calls)). | `--duck-game off` |
+| `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. | `--duck-percent 20` |
 | `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving (the suggested keys, Shift+[, Shift+- and Shift+B for Plan A, B and C, unless changed in the start window). | `--keys off` |
 | `--tyre-sets N` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count is used instead when it gives one. | `--tyre-sets 6` |
 | `--no-web-api` | | Le Mans Ultimate: never ask the game's web page. No tyre count, no game pit timing, no fuel ratio, no team from the pit menu. | `--no-web-api` |
@@ -2204,6 +2251,23 @@ that port in the address (`http://localhost:8767`).
 - The Voice panel on the main screen says which voice is in use, and why when it
   is not the one picked.
 
+### The game's volume
+
+- **The game stayed quiet after a call**: open the
+  Windows volume mixer and set Le Mans Ultimate or iRacing back where you like
+  it. Closing the app's window, stopping it from the start window or with
+  Ctrl+C all put it back first, so this should only happen after a crash or if
+  the app was ended from Task Manager (the next start puts it back if the game
+  is still running). It can also happen if Discord, or another program that
+  lowers other apps, changed the game's volume during a call: the app then
+  leaves it where that program put it. Please say so when you report it.
+- **The game does not get quieter**: the start window's **Game quieter while
+  the engineer speaks** is unticked, or the amount is 0; or the console said
+  "Game volume during calls: off for this run". The game must have played a
+  sound before it shows in the mixer.
+- **Too much or too little**: change the amount in the start window (0 to 60),
+  or `--duck-percent`.
+
 ### Weather and tyres
 
 - **No Weather panel and no weather chip**: the game is not giving weather (the
@@ -2285,6 +2349,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   untested in a game.
 - **iRacing has not been checked in the real sim** (see
   [iRacing notes](#iracing-notes)).
+- **The game quieter during calls is new and not yet tried with a game
+  running.** If the game stays quiet after a call, set it back in the Windows
+  volume mixer and please say so (see [The game's volume](#the-games-volume)).
 - **Simulated only so far**: where you come out, the undercut and cover, and
   driver swaps. The fuel ratio's menu reading has been seen in the game, but not
   a stop made with the ratio the app asks for.

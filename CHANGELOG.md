@@ -10,6 +10,35 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **The game quieter while the engineer speaks.** As a call starts, Le Mans
+  Ultimate or iRacing (`Le Mans Ultimate.exe`, `iRacingSim64DX11.exe`,
+  `iRacingSim64.exe`) goes 30% quieter in the Windows volume mixer, on every
+  active output device, in about 0.15 s, and comes back up over 0.5 s, 0.6 s
+  after the last call ends, so calls close together keep it down and it never
+  pumps. Only the game's own volume: Discord, music, the engineer's voice and
+  the device's volume are never touched. It goes back to exactly the volume
+  the driver had; a change the driver makes during a call is kept, not
+  overwritten. The start window has **Game quieter while the engineer speaks,
+  by 30%** (0 to 60), kept in `settings.json` ("launcher": "duck_game",
+  "duck_percent"), which the packaged app reads too; `run.py --duck-game
+  on|off` and `--duck-percent 0-60` win over it. On by default. Before
+  lowering it the app writes the game's volume to `game-volume.json` next to
+  `settings.json` (git-ignored) and removes it once the volume is back; after
+  a crash, or when the start window stops the app part way through a call,
+  the start window or the next start puts it back, but only if that game
+  process is still running and its volume is still the lowered one. Closing
+  the console window (or logging off, or shutting down) puts it back before the
+  app ends. If the game drops its sound session while lowered (it restarts, or
+  re-opens its sound), the old session is put back and the new one comes back
+  up to the driver's volume. A game Windows will not open (anti-cheat) is
+  recognised from its sound session's own name. It runs in
+  its own thread and never holds up the voice; if Windows refuses, it is off
+  for the rest of the run, said once. The radio log notes each time it goes
+  down and up ("event": "duck"). `race_engineer/ducking.py` (Windows' Core
+  Audio through ctypes, standard library only), and
+  `tools/game_volume_check.py`, which lists every program's sound session and
+  volume without changing any.
+
 - docs/AUTO-UPDATE-PLAN.md: the plan for updates in 0.7.0. The app checks only
   while no game is running, the release is signed, settings, logs and the Claude
   key are kept, and a failed update goes back by itself.
@@ -102,6 +131,8 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- The start window forgot a port, tyre sets or demo speed typed into it: they
+  were saved as text and not read back. They are now.
 - **Where you come out, when the other cars' stops are not sure (a
   Barcelona-shaped race, and a 40-minute race before anyone had stopped).** In
   a simulated race shaped as Barcelona (31 cars of one class, a 32-lap tank,
