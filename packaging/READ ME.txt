@@ -18,8 +18,9 @@ NEW IN THIS VERSION (0.6.0)
     against the car ahead. One call at a time, on the straights, and quiet
     with a car close or in a pack. New best sectors are said as they end.
   - Tyre wear for each corner: each tyre is called as it goes below 80, 70,
-    60 percent and so on. A tyre that would go below 45 percent before the
-    next stop or the finish is changed at that stop, and the radio says so.
+    60 percent and so on. When any tyre would go below 45 percent before the
+    next stop or the finish, that stop takes four new tyres (with five laps
+    or more to go and a set to spare), and the radio says so.
   - Traffic calls in multi-class races: "Hypercar behind, 5 seconds.", then
     3 and 1 second, and "Blue flag."
   - Penalties: said as soon as the game gives one ("Drive-through penalty
@@ -175,6 +176,9 @@ KNOWN LIMITS
   sees a hit only from your incident points, and tyre loss only at the stop.
   Le Mans Ultimate's penalty kind and reason have not been seen live yet.
   The plan keys other than Shift+A, Shift+B and Shift+C are set in the start
-  window, which comes with the source only for now.
+  window, which comes with the source only for now. In the download they can
+  be added by hand to settings.json next to RaceEngineer.exe, for example
+  {"keys": {"bind": {"undercut": "Shift+U", "repeat": "F9"}}}. The actions
+  are undercut, cover, unlock, plans, repeat, voice, tyres and temps.
   The Piper voice is new: tell us if a word sounds wrong, or if the Windows
   voice keeps taking over (copy the note from the Voice panel).

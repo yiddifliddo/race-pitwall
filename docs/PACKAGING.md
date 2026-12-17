@@ -106,7 +106,7 @@ The output is:
 | Path | What it is |
 |---|---|
 | `dist\RaceEngineer\` | The unzipped app, ready to try on this PC. |
-| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 100 MB with the voice (104,308,358 bytes for 0.6.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
+| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 100 MB with the voice (104,310,854 bytes for 0.6.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
 | `build\` | PyInstaller's working files and spec files, and `voice-check\`, the dry-run WAV from the voice program's check. |
 
 The zip is named after the version only, so building again without a new

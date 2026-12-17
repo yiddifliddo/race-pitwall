@@ -1315,6 +1315,13 @@ so and changes nothing.
   changing them. While it runs, the window lists the keys that are working.
 - **From the command line:** the keys are kept in `settings.json`;
   `--keys off` switches them off for one run.
+- **In the download,** which has no start window yet, add them by hand to
+  `settings.json` next to `RaceEngineer.exe` (inside its outer braces if it is
+  already there), for example `{"keys": {"bind": {"undercut": "Shift+U",
+  "repeat": "F9"}}}`. The actions are `plan_a`, `plan_b`, `plan_c`,
+  `undercut`, `cover`, `unlock`, `plans`, `repeat`, `voice`, `tyres` and
+  `temps`. A key that is not right is left out. Start the app again after
+  changing them.
 
 **A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a
 button and press the key in its **Hotkey** box, for example Shift+A. Label the
@@ -1971,7 +1978,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   (`voice\RaceEngineerVoice.exe`) that the app starts and talks to directly, and
   Windows' own speech runs in a hidden window. Neither sends anything over the
   internet, and nothing pops up over the game.
-- **settings.json** keeps only the voice and speed picked on the main screen.
+- **settings.json** keeps only your settings: the voice and speed picked on the
+  main screen, the plan keys, and the start window's choices (from source). It
+  stays on this PC.
 - **The optional Claude link** (in the download and from source) sends a race
   summary to Anthropic once you have added a key; nothing without one. Since
   0.6.0 the summary also has the weather and your class's tyres by car
