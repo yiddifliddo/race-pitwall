@@ -205,9 +205,11 @@ class EngineerTests(unittest.TestCase):
         # is filled to energy x ratio.
         box = [w for _, w in self.said if w.startswith("Box this lap.")]
         self.assertTrue(box)
-        # (Then where the car comes out: the simulated race has three classes, so the class place.)
-        self.assertRegex(box[0], r"^Box this lap\. Energy to \d+ percent\. Fuel ratio 0\.\d\d\. (Keep these|New) tyres\."
-                                 r" Rejoin P\d+ in class\.$")
+        self.assertRegex(box[0], r"^Box this lap\. Energy to \d+ percent\. Fuel ratio 0\.\d\d\. (Keep these|New) tyres\.$")
+        # Then where the car comes out, a call of its own: the simulated race has three classes, so the class place.
+        # No car of the class has stopped yet: their tanks are only the latest they can stop, so it says so.
+        after = [w for _, w in self.said][[w for _, w in self.said].index(box[0]) + 1]
+        self.assertRegex(after, r"^Rejoin P\d+ in class( if the cars ahead stay out)?\.$")
         warn = [(lap, w) for lap, w in self.said if w.startswith("Fuel ratio too low")]
         self.assertEqual(len(warn), 1)
         three = next(lap for lap, w in self.said if w == "Box in 3 laps.")

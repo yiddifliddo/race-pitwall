@@ -536,6 +536,42 @@ def parse_menu_repair(data) -> float | None:
     return float(value) if 0 <= value < 3600 else None
 
 
+def parse_pit_estimate(data) -> dict | None:
+    """/rest/strategy/pitstop-estimate -> its parts as the game gives them: {"total", "fuel", "ve",
+    "tires", "damage", "driverSwap"}, each a number of seconds (a part it does not give is left
+    out). None without a total. The stop time stood still is worked out from it in stoptime.py
+    (game_stop): the total, and the repair it holds. Captured with no damage on the car:
+    {"fuel", "tires", "total", "ve"}; whether the total holds the repair when the menu is set to
+    repair is NOT YET SEEN LIVE, so both are handled (the repair is taken from the menu's DAMAGE
+    text, "Repair Body (30s)", when the estimate has no damage part)."""
+    if not isinstance(data, dict):
+        return None
+    out = {}
+    for key in ("total", "fuel", "ve", "tires", "damage", "driverSwap"):
+        v = data.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v < 3600:
+            out[key] = float(v)
+    return out if "total" in out else None
+
+
+def parse_menu_repair_text(data) -> dict | None:
+    """/rest/garage/PitMenu/receivePitMenu -> the seconds the DAMAGE item's setting says the repair
+    takes, from its text ("Repair Body (30s)" -> 30.0, as the game's pit menu showed it with damage
+    on the car on 16 December 2026; "Do Not Repair" -> 0.0): {"s": seconds, or None when the text
+    gives none}. None with no DAMAGE item. A dict, so a setting with no seconds in it replaces an
+    earlier figure (the web API keeps a value until a new one comes)."""
+    from .stoptime import menu_repair_text_s
+    for item in _menu_items(data) or []:
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip().upper() == "DAMAGE:":
+            text = _setting_text(item)
+            if text is None:
+                return None
+            if re.search(r"\bnot\b", text.lower()):
+                return {"s": 0.0}
+            return {"s": menu_repair_text_s(text)}
+    return None
+
+
 def _setting_text(item: dict) -> str | None:
     """The text of a pit-menu item's current setting. `currentSetting` is an index into its
     settings; the value is read from that setting's text, never worked out from the index."""
@@ -763,6 +799,11 @@ class _WebApi(threading.Thread):
         ("pit_drivers", "/rest/garage/PitMenu/receivePitMenu", parse_pit_drivers, 1, 60.0),   # the team
         ("pit_tyres", "/rest/garage/PitMenu/receivePitMenu", parse_pit_tyres, 1, 60.0),       # tyres for the stop
         ("pit_repair", "/rest/garage/PitMenu/receivePitMenu", parse_pit_repair, 1, 60.0),     # repair or not
+        # The seconds the menu's DAMAGE setting says ("Repair Body (30s)"), and the estimate's parts
+        # (the stop time stood still: stoptime.game_stop). Read every cycle; in the pit lane the
+        # pit menu and the estimate (only those: FAST_PATHS) are read once a second too.
+        ("menu_repair_text", "/rest/garage/PitMenu/receivePitMenu", parse_menu_repair_text, 1, 60.0),
+        ("menu_estimate", "/rest/strategy/pitstop-estimate", parse_pit_estimate, 1, 20.0),
         ("numbers", "/rest/watch/standings", parse_standings, 6, None),
         # The two garage screens are asked for rarely: they are the game's own menu pages,
         # they are large, and what is wanted from them only changes at a pit stop.
@@ -771,6 +812,10 @@ class _WebApi(threading.Thread):
         ("pit_times", "/rest/garage/UIScreen/RepairAndRefuel", parse_pit_times, 0, None),   # 0 = until it answers
     )
     CYCLE_S = 5.0
+    PIT_CYCLE_S = 1.0      # while the player is in the pit lane: a repair chosen in the box shows at once
+    # Read every PIT_CYCLE_S in the pit lane: the small answers the stop time comes from. Everything
+    # else keeps its own pace in CYCLE_S cycles of the clock (the garage screens are large).
+    FAST_PATHS = ("/rest/garage/PitMenu/receivePitMenu", "/rest/strategy/pitstop-estimate")
 
     def __init__(self, port: int, host: str = "127.0.0.1"):
         super().__init__(daemon=True, name="lmu-web-api")
@@ -780,6 +825,15 @@ class _WebApi(threading.Thread):
         self._wake = threading.Event()
         self._closed = False
         self._cycle = 0
+        self._fast = False                 # the player is in the pit lane: PIT_CYCLE_S
+        self._full_at: float | None = None # when the last full cycle ran (time.monotonic())
+
+    def set_fast(self, fast: bool) -> None:
+        """The player went into the pit lane (True) or came out: read once a second while in it, and
+        at once on the way in."""
+        if fast and not self._fast:
+            self._wake.set()
+        self._fast = bool(fast)
 
     def values(self) -> dict:
         now = time.monotonic()
@@ -791,17 +845,30 @@ class _WebApi(threading.Thread):
         with self._lock:
             self._data.clear()
         self._cycle = 0
+        self._full_at = None
         self._wake.set()
 
     def close(self) -> None:
         self._closed = True
         self._wake.set()
 
+    def due(self, now: float) -> tuple[bool, int]:
+        """(a full cycle now, its number): a full cycle every CYCLE_S of the clock, whatever the wait
+        between passes; between them (in the pit lane) only FAST_PATHS are read."""
+        full = self._full_at is None or now - self._full_at >= self.CYCLE_S - 0.05
+        if full:
+            self._full_at = now
+            cycle, self._cycle = self._cycle, self._cycle + 1
+            return True, cycle
+        return False, self._cycle
+
     def run(self) -> None:
         while not self._closed:
-            cycle, self._cycle = self._cycle, self._cycle + 1
+            full, cycle = self.due(time.monotonic())
             got: dict[str, object] = {}           # path -> its answer this cycle: one GET per path
             for key, path, parse, every, keep_s in self.FETCHES:
+                if not full and (path not in self.FAST_PATHS or every != 1):
+                    continue                      # a pit-lane pass: the stop's figures only
                 with self._lock:
                     have = key in self._data
                 if (cycle % every) if every else have:
@@ -822,7 +889,7 @@ class _WebApi(threading.Thread):
                 if value is not None and value != {}:
                     with self._lock:
                         self._data[key] = (None if keep_s is None else time.monotonic() + keep_s, value)
-            self._wake.wait(self.CYCLE_S)
+            self._wake.wait(self.PIT_CYCLE_S if self._fast else self.CYCLE_S)
             self._wake.clear()
 
 
@@ -878,13 +945,11 @@ class _Outline:
     def save(self) -> None:
         if not self._file or not self.complete:
             return
-        try:
-            self._file.parent.mkdir(parents=True, exist_ok=True)
-            self._file.write_text(json.dumps({
-                "name": self.name, "length_m": round(self.length, 1),
-                "sector_ends": self.sector_ends, "outline": self.rows()}), encoding="utf-8")
-        except OSError:
-            pass
+        # Merged into the file: the track's pit lane, measured from the player's stops, is kept in it
+        # too (stoptime.py).
+        from .stoptime import merge_write
+        merge_write(self._file, {"name": self.name, "length_m": round(self.length, 1),
+                                 "sector_ends": self.sector_ends, "outline": self.rows()})
 
 
 # -- the source ---------------------------------------------------------------
@@ -1077,6 +1142,15 @@ class LmuSource:
         if repair_s is not None:
             tyre_extra["pit_repair_s"] = repair_s
         tyre_extra["repair_set"] = api.get("pit_repair")
+        # The seconds in the DAMAGE setting's text ("Repair Body (30s)"; 0 for "Do Not Repair"), and the
+        # pit estimate's parts, for the time stood still (stoptime.py): read once a second in the pits.
+        text_s = (api.get("menu_repair_text") or {}).get("s")
+        if text_s is not None:
+            tyre_extra["pit_menu_repair_s"] = text_s
+        if api.get("menu_estimate"):
+            tyre_extra["pit_menu_estimate"] = dict(api["menu_estimate"])
+        if self._api is not None:
+            self._api.set_fast(bool(me.mInPits))
         return Snapshot(
             elapsed_s=et, time_left_s=self._time_left(info, vehicles), flag=flag,
             yellow_sectors=[True, True, True] if fcy and not finished else local,

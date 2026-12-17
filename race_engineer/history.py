@@ -222,6 +222,62 @@ def conditions_laps(log_dir: str | Path, slug: str, cls: str, cat: str, band: st
     return {"laps": out, "dry_ref_s": round(statistics.median(refs), 3) if refs else None}
 
 
+RACE_LENGTH_SHARE = 0.25    # an earlier race this much longer or shorter is another kind of race
+TANK_LAPS_SHARE = 0.15      # ... and so is one whose laps on a tank differ by this share (another fuel rate)
+
+
+def _other_race(header: dict, laps: list[dict], race_s: float | None, tank_laps: float | None) -> bool:
+    """An earlier race that is not this kind of race: its length (the session's length, as the
+    header has it) or its laps on a full tank (the player's car's, as its lap rows have them)
+    too far from now. A log without the figure is not ruled out by it."""
+    then = _num(header.get("race_s"))
+    if race_s and then and abs(then - race_s) > RACE_LENGTH_SHARE * race_s:
+        return True
+    tanks = [_num(l.get("tank_laps")) for l in laps if _num(l.get("tank_laps"))]
+    if tank_laps and tanks and abs(statistics.median(tanks) - tank_laps) > TANK_LAPS_SHARE * tank_laps:
+        return True
+    return False
+
+
+def class_stops(log_dir: str | Path, slug: str, cls: str, skip_file: str | None = None,
+                game: str | None = None, max_sessions: int = SEED_MAX_SESSIONS,
+                race_s: float | None = None, tank_laps: float | None = None) -> dict | None:
+    """When the cars of a class stopped in earlier races at this track: {"first": the laps of their
+    first stops (cars seen from the start), "lengths": their stint lengths, "stands": the seconds
+    they stood still, "sessions": how many races}, from the "field_stops" each lap row of a race
+    carries ({class: {"first": [laps], "lengths": [laps], "stands": [s]}}, the other cars' stops
+    made on that lap, never the player's own nor one made under a full-course yellow: engineer.py).
+    The newest `max_sessions` races with any; with `game`, a race logged in another game is left
+    out, and so is one of another length (`race_s`, the session's length in seconds) or another
+    fuel rate (`tank_laps`, the player's laps on a full tank: _other_race). None when none has any
+    (logs from before this was recorded have none). For the rival-stop model (undercut.rival_stop)
+    when the class's own stops this session do not say yet."""
+    first, lengths, stands, sessions = [], [], [], 0
+    for _name, header, laps in _sessions(log_dir, slug, skip_file):
+        if header.get("race") is False or (game and header.get("game") and header.get("game") != game):
+            continue
+        if _other_race(header, laps, race_s, tank_laps):
+            continue
+        f, n, s = [], [], []
+        for l in laps:
+            got = (l.get("field_stops") or {}).get(cls) if isinstance(l.get("field_stops"), dict) else None
+            if isinstance(got, dict):
+                f += [int(x) for x in got.get("first") or [] if isinstance(x, int) and x > 0]
+                n += [int(x) for x in got.get("lengths") or [] if isinstance(x, int) and x > 0]
+                s += [float(x) for x in got.get("stands") or [] if _num(x) is not None and 0 < x < 600]
+        if not f and not n:
+            continue
+        first += f
+        lengths += n
+        stands += s
+        sessions += 1
+        if sessions >= max_sessions:
+            break
+    if not sessions:
+        return None
+    return {"first": sorted(first), "lengths": sorted(lengths), "stands": sorted(stands), "sessions": sessions}
+
+
 def session(log_dir: str | Path, slug: str, file: str) -> dict | None:
     if not _SAFE.match(slug) or not _SAFE_FILE.match(file):
         return None

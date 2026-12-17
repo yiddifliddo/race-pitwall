@@ -112,7 +112,8 @@ In words:
    `Traffic.update` first; `free = Speaker.free()` (nothing being said,
    nothing waiting) and no traffic call this update.
    `Radio.update(snap, state, lap_log, voice_free=free)`, then
-   `PitCalls.update(state, voice_free=free and no radio info call this update)`
+   `PitCalls.update(state, voice_free=free and no radio info call this update,
+   speaker_free=free)` (the rejoin and "Out P_" calls wait for `speaker_free`)
    returns the lines to speak, as `Call` strings with an `urgent` flag and a
    stale limit. If one is urgent, `Radio.hold_back()` takes back a held call
    the radio handed over this update (it waits for the next free update). Each
@@ -146,19 +147,20 @@ In words:
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
-| `rejoin.py` | Where the car comes out after a stop | `Field`, `Rival`, `pit_lane_car()` |
-| `undercut.py` | Tyre fade, rivals' next stops, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `due_lap()`, `project_gap()`, `undercut_gain()` |
+| `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()` |
+| `stoptime.py` | What a stop costs: the game's estimate with the repair, the time to stand held through the stop, the repair a dent learnt per class, the pit lane measured per track and class | `game_stop()`, `game_repair_s()`, `StandClock`, `RepairRates`, `lane_loss()`, `LaneBook`, `merge_write()` |
+| `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
-| `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `sector_words()`, `plans_words()`, `plan_stage()` |
+| `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
 | `keys.py` | The plan keys (Shift+A/B/C, Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
-| `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()` |
+| `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()` |
 | `web/*.html` | The three pages (plain HTML and script, no build step) | `index.html`, `pit.html`, `review.html` |
@@ -394,8 +396,13 @@ Its parts:
   repair_set, optional_s}`. The repair is 0 when the pit menu is set not to
   repair; else the game's own figure whenever it gives one, 0 included
   (`repair_from` `"game"`); else, with no figure from the game,
-  `REPAIR_S_PER_DENT` (5 s) a damage point (`"estimate"`: the app's guess, not
-  a measurement); else 0. It goes to `build_plans(repair_s=)`. `_fresh_rate()`
+  `REPAIR_S_PER_DENT` (11 s) a damage point (`"estimate"`); else 0. Le Mans
+  Ultimate (`extra["game"] == "lmu"`) differs: the game's figure only above 0
+  (`stoptime.game_repair_s`: the estimate's damage part, else the pit menu's
+  DAMAGE text); with dents and the game saying 0 or nothing, or "Do Not Repair",
+  the dent level times the rate a dent (`stoptime.RepairRates`, per class,
+  learnt from repaired stops, else 11 s), with `per_dent_s`, `per_dent_from`
+  and `game_repair_s` added. It goes to `build_plans(repair_s=)`. `_fresh_rate()`
   gives `build_plans(tyre_fresh_rate=)`: None unless the hit took tread
   (`tyres.hit_marked`); then the fastest wheel of `tyres.pre_hit_rates()`, the
   wear before the hit, or of the raised rates now when the car stays damaged on
@@ -469,17 +476,52 @@ Its parts:
   `plans.follow_plan`; produces the countdown and the `orders`.
 - **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,
   each stop of every plan and of the locked plan gets `rejoin`, the place and
-  class place after that stop and the cars just ahead and behind. The Engineer
-  notes when and where each car went into the pit lane (`_note_pit_lane`), so a
-  car stopping now is counted with its stop.
+  class place after that stop and the cars just ahead and behind, and `t_s`. The
+  Engineer notes when and where each car went into the pit lane (`_note_pit_lane`,
+  which also records where the pit lane begins), so a car stopping now is
+  counted with its stop. In the pit lane the player's own stop under way, any
+  stop, is `state["pit_rejoin"]` (`rejoin.player_in_pit()`, counted at the line
+  of the stop's lap).
+- **What a stop costs** (`_pit_times`, `_game_take`, `_stand_now`,
+  `_measure_lane`, `_learn_repair`, with `stoptime.py`): the pit lane loss is the
+  game's, else measured from the player's stops at this track and class
+  (`LaneBook`, in the track file `tracks_dir\<track>.json` under `"pit_lane"`,
+  for Le Mans Ultimate and iRacing only), else 32 s. From a lap before the stop
+  the next stop stands for the game's estimate (without its own repair) plus the
+  repair (`state["damage"]`), and its `est_stop_s` and `rejoin` are worked out
+  again from that. In the pit lane the time to stand goes through a
+  `stoptime.StandClock` made at the pit entry (`_stand_in_pit`): a figure that
+  counts down as the crew works is not counted twice, and its base (without the
+  repair) goes to the stop record as `menu_base_s`, what `_learn_repair` learns
+  against. `_messy_now` marks a lap spoiled for `_measure_lane` (the car nearly
+  stopped on track, a yellow in its sector, the lap-invalid flag set mid-lap).
+  The rejoin at one lap and half a lap before the pit entry
+  (`pitcalls.rejoin_point`) is kept (`_note_predictions`) for the stop record,
+  and the stop's own moments go to `pit_events`, which the server writes to the
+  radio log as `"pit"` lines.
 - **Tyre fade and the undercut** (`_note_player_lap`, `_cold_lap`, `_undercut`,
   with `undercut.py`): the player's clean laps are kept per set with tyre age and
-  fuel on board; every car's stops and clean laps are kept in `uc.Stints`. After
-  the next stop is known, the undercut on the class car ahead and the risk from
-  the class car behind are worked out with `follow_plan` forced to the earlier
-  lap. They go in `state["undercut"]`, and their plans (U, D) can be locked with
-  `select_plan` but are never in `plans`, so the recommendation never sees them.
-  About 0.4 ms an update.
+  fuel on board; every car's stops (with the time stood: a drive-through is not
+  a stop, a short stand kept the tyres) and clean laps are kept in `uc.Stints`,
+  and a race's stops go to the lap log as `field_stops`. Each update builds one
+  rival-stop model per car (`_rival_models`: `uc.rival_stop` from its stints,
+  its class's stops this session, else `history.class_stops` read once per
+  class), used by the rejoin, the undercut and the cover alike. After the next
+  stop is known, the undercut on the class car ahead and the risk from every
+  class car behind within reach (`_risks`, predicted or seen boxing) are worked
+  out with `follow_plan(lap, True)` forced to the earlier lap; `_after_target`
+  places the player once the target has stopped with `_cycle`, the same sum as
+  the rejoin call's "after the stops" (`_cycle_terms`: the fresh-tyre and wear
+  terms from `_fade_ctx`, made once an update). A locked U or D is checked again
+  every update (`_recheck_locked`: keyed on the lock's own car and box lap; off
+  goes back to a plan at once through `_select` and says which). A reactive cover
+  waits until the car has stood in its box (`_stood_s`); a cover said and then no
+  longer holding is noted for the voice (`_note_withdrawn`). `/api/select` with
+  `target` and `box_lap` checks them against `shown_plan()` first.
+  None under a full-course yellow or with the pits closed. They go in
+  `state["undercut"]` (and Claude's summary), and their plans (U, D) can be
+  locked with `select_plan(plan_id, chosen)` but are never in `plans`, so the
+  recommendation never sees them. About 0.4 ms an update.
 - **The team** (`_note_team`, `_team_state`, with `team.py`): a `team.Tracker`
   follows who is in the car and each driver's time; its `Crew` goes to
   `build_plans` and `follow_plan`, which mark the swap stops. The swap for the
@@ -662,8 +704,9 @@ fuel and energy still in hand (`RESERVE_LAPS`); if Run long cannot do that,
 there are no plans and `next_stop` says "Box now". Pit timing comes from `Assumptions` (32 s pit-lane loss,
 8 s hose time, 2.2 L/s, 2.5 %/s energy, 18 s for four tyres), replaced by the
 game's own figures when the source provides them. Le Mans Ultimate gives no
-pit-lane figure, so the 32 s stays an assumption; iRacing gives no pit timing
-at all, so with iRacing every figure is assumed. `follow_plan()` re-works one
+pit-lane figure, so the 32 s stays until the player's own stops have measured
+it (`stoptime.LaneBook`); iRacing gives no pit timing at all, so with iRacing
+every other figure is assumed. `follow_plan()` re-works one
 committed plan from live numbers. For a Le Mans Ultimate car whose pit menu has
 no fuel item, each stop also gives the fuel ratio for its stint
 (`stint_ratio()`), and the tank is filled to energy target x ratio. In a team
@@ -707,20 +750,67 @@ moves them all on to the moment the player is back where it would have been at
 the stop's line without the stop, and counts the cars further on. A car in the
 pit lane now is counted with its own stop (`pit_lane_car()`: the pit lane loss
 plus 30 s standing, from when it went in, and any time it stood past that). A car
-due in before then (`undercut.next_stop_lap()`, from its stints) is taken to stop
-at the end of that lap (`Rival.stop_at_s`). The other cars are taken to stay out.
-About 0.5 ms an update for 60 cars and 55 stops. The rules are in
+due in before then (the rival-stop model, `undercut.next_stop_lap()`) is taken
+to stop at the end of that lap for the pit lane plus its own stand
+(`Rival.stop_at_s`, `Rival.stop_s`); still in that stop when the player comes out
+at the same line, it is behind. The other cars are taken to stay out (counted in
+`unknown` when the class's car has no stop known). `Field.rejoin()` also gives
+the range of the place (`lo`, `hi`): a car is counted sure only when it is ahead
+or behind at both ends of its stop range (`Rival.stop_lo_s`, `stop_hi_s`) and its
+stand -/+ `Rival.stand_se`. `Field.cycle()` gives the place once the cars counted
+ahead and due in before the player's next stop have stopped, each on new tyres
+from the end of its stop and slower than its pace on the way to it
+(`worn_by_car`): the "about P4 after the stops" estimate; `Field.with_stands()`
+gives the field at the ends of the ranges for its range. `place_phrase()` and
+`after_phrase()` word them for the calls and the offers ("Rejoin P6 to P9.",
+"if the cars ahead stay out", "P3 to P6 after the stops").
+`player_in_pit()` works out the player's own stop under way: the lane split at
+the box (the drive to the box measured, else this stop's own), standing for the
+game's live estimate with the repair, and any time stood past it. About 0.5 ms
+an update for 60 cars and 55 stops.
+
+### stoptime.py
+
+Plain sums and two small books, standard library only. `game_stop()` reads Le
+Mans Ultimate's pit estimate (`extra["pit_menu_estimate"]`, else the total
+`pit_menu_stop_s`) and says how much of its total is a repair, so the repair is
+never counted twice; `game_repair_s()` gives the game's repair above 0 (the
+estimate's damage part, else the pit menu's DAMAGE text, "Repair Body (30s)").
+`RepairRates` learns the seconds a dent point takes per class from stops that
+repaired the car ((still_s - the game's figure without the repair) / dents),
+this session's first, then the saved lap logs of the same game and class (the
+newest REPAIR_LOG_FILES by modification time, read once a class on a thread of
+its own, `preload()`, started as soon as the class is known: never in the update
+after a hit); 11 s until then. `StandClock` holds the time to stand through the
+stop under way: a rise is added, a fall no faster than the time stood is the
+work being done, a bigger one is the menu set to do less; the repair is the most
+seen. `lane_loss()` measures the pit lane from one stop's laps: in-lap and
+out-lap against ordinary laps either side, less the time stood still.
+`LaneBook` keeps it per class with the drive from the pit entry to the box and
+where the pit lane begins, loaded from and merged into the track file; the
+figure is the median of the stops that agree within LANE_AGREE_S (else the
+smallest, "measured once"), and once two agree a stop further off is not kept
+(`merge_write()`: the map and the pit lane share the file; the map readers in
+`lmu_source.py` and `iracing_source.py` merge too, through one lock and a
+temporary file of each writer's own). The rules are in
 [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop).
 
 ### undercut.py
 
 Plain sums, no state but `Stints`. `fit_fade()` fits a Theil-Sen line to clean
 laps against tyre age, with the fuel on board taken out, and gives its standard
-error; it needs 5 laps. `fuel_effect()` measures the lap time per litre when a
-stop added fuel without new tyres, else the 0.02 s default stands. `Stints`
-records each car's stop laps and its clean laps since its last stop; `due_lap()`
-gives its next stop from those, else from the player's stint. `project_gap()` and
-`undercut_gain()` are the two sides of the offer rule. The rules are in
+error; it needs 5 laps (8 to offer). `fuel_effect()` measures the lap time per
+litre when a stop added fuel without new tyres, else the 0.02 s default stands.
+`Stints` records each car's stop laps, the time each stood, whether it kept its
+tyres, and its clean laps since its last new set; `class_stops()` gathers a
+class's (stints between two stops only; the player's own stops and stops under
+a full-course yellow left out); `rival_stop()` gives the `RivalStop` model (due
+lap, the range seen, where it came from, the stand): its stints (an only stint
+much shorter than the player's tank is an early stop, no guide), else the
+class's, else earlier races (`check_history()` drops those later than a tank
+goes), else not known, never the player's plan. `project_gap()` and
+`undercut_gain()` are the two sides of the offer rule; `gain_se()` and `t90()`
+give the range shown. The rules are in
 [STRATEGY.md](STRATEGY.md#tyre-fade-and-the-undercut).
 
 ### strategist.py
@@ -1010,8 +1100,17 @@ tread rose 10 points was changed), the driver's name either side, penalties
 served meanwhile, and Le Mans Ultimate's `mLastImpactET` / `mDentSeverity`
 (contact in the lane, damage repaired). The expected stop is the next stop as
 shown before the car reached the lane. A car first seen in the pits (the garage)
-is not a stop. Finished stops go into the next lap row (`stops`).
-`session_stops(laps)` reads a saved session back: the pitted laps in pairs, time
+is not a stop. Finished stops go into the next lap row (`stops`). With `live=`
+(each update, from the Engineer) it also keeps what was predicted against what
+happened: the game's estimate at the pit entry and at each change in the pit
+lane (`estimates`), the damage before and after, the app's repair figure, the
+rejoin at each point (`predicted`: one lap and half a lap before the pit entry
+from the Engineer, then at the entry, stopped and leaving from
+`state["pit_rejoin"]`), the first and last moment standing in the box, and the
+place and class place at the pit exit (`out_place`, `out_class_place`). The
+same moments are handed out by `take_events()` for the radio log.
+`session_stops(laps)` reads a saved session back (with `predicted` and the exit
+place, for the review page's "Rejoin: said / came out" column): the pitted laps in pairs, time
 lost against the median clean lap, a recorded stop if there is one, otherwise
 what went in from the laps either side; reasons compare a stop with one that
 did as much or more, and the out-lap's first sector with the other stops'.
@@ -1049,7 +1148,11 @@ front is the game (`foreground_program()`: `Le Mans Ultimate.exe`,
 `iRacingSim64DX11.exe`). The action runs on a worker thread, so the hook
 returns at once. `App.key_action()` (server.py) does it: lock a plan through
 `Engineer.select_plan()` and say so, unlock, read the plans out, repeat the last
-call, voice on or off. `POST /api/key` calls the same, from this PC only.
+call, voice on or off, the tyre report and the temperatures, and the gaps
+(`gaps`: `pitcalls.gaps_now_words()` from the Engineer's latest `_rivals`, or
+"In the pits. Out P6." from `pit_rejoin` in the pit lane, or "No data yet."
+when no update had the car in the last `GAPS_FRESH_S`; said at `voice.TRAFFIC`
+with `LIVE_STALE_S`). `POST /api/key` calls the same, from this PC only.
 Settings: `settings.json` `"keys"`, read by `run.py` (`key_choice`) and written
 by the start window.
 
@@ -1073,12 +1176,20 @@ by the start window.
   busy), reworded, dropped (no longer wanted, in the pits, race over, session
   over: `forget()`). The
   calls use "box" wording: "Box in 3 laps.", "Box next lap.", "Box this lap." with
-  what to take and where the car comes out ("Rejoin P14.", or "Rejoin P5 in
-  class." with more than one class; "Driver change." straight after "Box this
-  lap." when the stop is a driver swap), "Box, box. Box this lap." three-quarters of the way round the
+  what to take ("Driver change." straight after "Box this lap." when the stop is
+  a driver swap), "Box, box. Box this lap." three-quarters of the way round the
   in-lap, "Box now." when the car cannot do another lap (with a plan locked or
   not), plus a failed-tyre
-  call and a tyre-wear warning. Nothing is said in the pits or after the finish.
+  call and a tyre-wear warning. Where the car comes out is a call of its own
+  ("Rejoin P14.", or "Rejoin P5 in class." with more than one class) at one lap
+  and half a lap before the pit entry (`rejoin_point`): urgent, but held while
+  a pit call settles or goes and until `speaker_free`, so it is worded with the
+  place of the moment it is said, and dropped past its point. In the pit lane
+  `_out_call` says "Out P14." when `state["pit_rejoin"]` has moved `OUT_MOVE`
+  places from the last rejoin heard: a rejoin or out call counts as heard when
+  the voice reports "playing" for it (`voice_event(cid, status)`, which the
+  server's `App._voice_event` passes on from `Speaker.on_event`). Nothing else
+  is said in the pits or after the finish.
   After the pit calls, and never ahead of one (they wait while a pit call is
   settling), two calls not about the stop: in a race, once a lap a few seconds
   after the line, the gaps to the class cars ahead and behind when over 1.0 s
@@ -1338,7 +1449,7 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Main thread | `serve()` | Runs the HTTP server (`ThreadingHTTPServer`). |
 | One thread per HTTP request | the server (daemon threads) | Copies the pre-encoded JSON under `App.lock`, reads history files, or takes a POST. |
 | Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
-| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate and the pit menu's settings (tyres included) every time, car numbers, new tyres and the car's compounds every sixth time (about 30 s), the pit timing until it has an answer. Keeps the latest values. Not started with `--no-web-api`. |
+| `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate (all its parts) and the pit menu's settings (tyres and the DAMAGE text included) every time, car numbers, new tyres and the car's compounds every sixth time (about 30 s), the pit timing until it has an answer. While the car is in the pit lane it also wakes every second for the pit menu and the estimate only (`FAST_PATHS`, so a repair chosen in the box shows at once); the full passes stay 5 s apart by the clock (`due()`), so the large garage screens are not read more often. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
 | Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or the first line said while it is not running (at most once a minute after a failure) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |
 | `piper-out`, `piper-err`, `piper-watch` | `PiperVoice.start()` (daemon) | Read the helper's answers and its error output; check its timeouts every 0.5 s. |

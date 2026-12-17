@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from . import history, keys, netinfo, voice
 from .engineer import Engineer
 from .model import SourceNotReady
-from .pitcalls import PitCalls
+from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
 from .radio import Radio
 from .radiolog import RadioLog
 from .pitcalls import plans_words as pitcalls_plans_words
@@ -29,6 +29,7 @@ WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
 NOT_HERE = "Add the key on the PC running the app"
+GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with the car older than this
 
 
 def is_loopback(address) -> bool:
@@ -67,7 +68,7 @@ class App:
                  piper_command: list[str] | None = None, piper_reason: str = "",
                  settings_path: Path | None = None, strategist: Strategist | None = None,
                  key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True,
-                 radio_calls: dict | None = None):
+                 radio_calls: dict | None = None, tracks_dir: str | Path | None = None):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -80,7 +81,7 @@ class App:
         # session next to the lap log. Each voice event goes to the log of the session that made
         # the line (a line left over from the last session is not written into the new one).
         self.radio_log = RadioLog()
-        self.speaker.on_event = _voice_event
+        self.speaker.on_event = self._voice_event
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
@@ -90,6 +91,8 @@ class App:
         self.radio_calls = {k: True for k in RADIO_CALLS} | dict(radio_calls or {})
         self.make_source = make_source
         self.log_dir = log_dir
+        # The track files (the live game's maps), where each track's pit lane is kept too (stoptime.py).
+        self.tracks_dir = tracks_dir
         self.tyre_sets = tyre_sets
         self.team = team                         # the race's driver rules (team races), from the command line
         self.restart = restart_after_finish
@@ -128,7 +131,7 @@ class App:
         if new_session is not None:
             new_session()
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
-                                 team=self.team)
+                                 team=self.team, tracks_dir=getattr(self, "tracks_dir", None))
         for part in (getattr(self, "radio", None), getattr(self, "calls", None)):
             forget = getattr(part, "forget", None)
             if forget is not None:               # the last session's calls still waiting: never said
@@ -190,6 +193,11 @@ class App:
                 state["session"]["track_rev"] = self._track_rev
                 state["server_time"] = time.time()
                 self._log_where(snap, state)
+                # The stop's own moments for the radio log: the game's estimate at the pit entry and at
+                # each change in the pit lane, the rejoin at each point, the place at the pit exit.
+                for ev in self.engineer.pit_events:
+                    self.radio_log.event("pit", None, **ev)
+                self.engineer.pit_events.clear()
                 # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
                 # Made first, so an info call does not go in the same update and wait behind one.
                 state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
@@ -201,7 +209,7 @@ class App:
                 self.radio.note_laps(snap)
                 state["radio"] = self.radio.update(snap, state, self.engineer.lap_log, voice_free=free)
                 radio_info = any(c.priority == INFO for c in self.radio.calls)
-                pit = self.calls.update(state, voice_free=free and not radio_info)
+                pit = self.calls.update(state, voice_free=free and not radio_info, speaker_free=free)
                 if any(getattr(w, "urgent", True) for w in pit):
                     # An urgent call goes now: a held radio call handed over this update waits for the
                     # next free moment instead (behind the urgent call it would be dropped as stale).
@@ -237,6 +245,18 @@ class App:
             except Exception as exc:          # keep serving the last good state, marked as stopped
                 self._show_error(exc)
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
+
+    def _voice_event(self, line, status: str, info: dict) -> None:
+        """A voice's report on a line: to the radio log (_voice_event), and to the pit calls, which
+        count a rejoin as heard only once the voice starts it (PitCalls.voice_event). Called with the
+        voice's lock held: nothing here calls back into the voice."""
+        _voice_event(line, status, info)
+        calls = getattr(self, "calls", None)
+        if calls is not None:
+            try:
+                calls.voice_event(getattr(line, "cid", None), status)
+            except Exception:                    # noqa: BLE001 - a report must never stop the voice
+                pass
 
     def _log_where(self, snap, state: dict) -> None:
         """The session is live: the radio log may be written (from its first call, next to the lap
@@ -346,6 +366,32 @@ class App:
             words = self.radio.report(action) if not self.waiting else "No data yet."
             self._say(words, src="key", urgent=True)
             return not self.waiting, words
+        if action == "gaps":                     # the gaps ahead and behind in the class, as they are now
+            st = eng._last_state or {}
+            seen = getattr(eng, "car_seen_at", None)
+            fresh = seen is not None and time.monotonic() - seen <= max(GAPS_FRESH_S, 3 * self.period)
+            figs = None
+            if self.waiting or not st or not fresh:
+                # No update with the car just now (between sessions, the car not in the data): the
+                # gaps are not known, and old ones are never said as if they were.
+                words = "No data yet."
+            elif (st.get("player") or {}).get("in_pit"):
+                # In the pit lane the race order means little: where the car comes out instead.
+                multi = len({c.get("cls") for c in st.get("cars") or []}) > 1
+                pr = st.get("pit_rejoin") or {}
+                out = out_place_words(pr, multi) if pr.get("place") is not None else ""
+                words = f"In the pits. {out}" if out else "In the pits. Gaps not known until the pit exit."
+                figs = {"pit_rejoin": {k: pr.get(k) for k in ("place", "class_place", "t_s", "phase")}}
+            else:
+                multi = len({c.get("cls") for c in st.get("cars") or []}) > 1
+                rivals = eng._rivals                 # worked out afresh on the latest update
+                words, figs = gaps_now_words(rivals, multi), {"gaps": gaps_figures(rivals), "lap": (st.get("player") or {}).get("lap")}
+            # Its own level, between the pit calls and the info calls (voice.TRAFFIC): it never waits
+            # behind a lap or tyre call and never holds up a box or rejoin call. LIVE_STALE_S: dropped
+            # rather than said with old figures if it has to wait (the radio log says so).
+            self._say(Call(words, urgent=False, stale_s=voice.LIVE_STALE_S, figures=figs, worded_at=time.time()),
+                      src="key", urgent=False, priority=voice.TRAFFIC, stale_s=voice.LIVE_STALE_S, tag="gaps")
+            return words != "No data yet.", words
         if action == "unlock":
             locked = eng._locked is not None
             eng.select_plan(None)
@@ -365,9 +411,14 @@ class App:
         else:
             stops = chosen.get("stops") or []
             stop = f"Box lap {stops[0]['lap']}." if stops and stops[0].get("lap") else "No stop."
-            already = eng._locked is not None and eng._locked.get("key") == chosen.get("key")
+            lk = eng._locked
+            already = lk is not None and lk.get("key") == chosen.get("key")
+            if already and chosen.get("key") in ("undercut", "cover"):
+                # The same kind of plan on another car or another lap is a new lock, not "already".
+                already = ((lk.get("target") or {}).get("id") == (chosen.get("target") or {}).get("id")
+                           and lk.get("stop_lap") == (stops[0].get("lap") if stops else None))
             if not already:
-                eng.select_plan(plan_id)
+                eng.select_plan(plan_id, chosen)      # the very plan said here, not one worked out after
             words, done = (f"{name} is locked already. {stop}" if already else f"{name} locked. {stop}"), True
         self._say(words, src="key", urgent=True)
         return done, words
@@ -570,7 +621,25 @@ def make_handler(app: App):
             plan_id = body.get("id") if isinstance(body, dict) else "?"
             if plan_id not in ("A", "B", "C", "U", "D", None):     # U, D: the undercut and the cover
                 return self._json({"error": "id must be A, B, C, U, D or null"}, 400)
-            app.engineer.select_plan(plan_id)
+            # The reply says what happened: a plan that is not on offer is not locked (409), and
+            # nothing changes; null unlocks. The undercut and the cover can name the car and the box
+            # lap the page showed ("target": car id, "box_lap"): when the offer has moved on to
+            # another car or lap since, nothing is locked (409) -- never a car the driver did not see.
+            chosen = None
+            if plan_id in ("U", "D") and isinstance(body, dict) and \
+                    (body.get("target") is not None or body.get("box_lap") is not None):
+                chosen = app.engineer.shown_plan(plan_id)
+                if chosen is not None:
+                    t_id = (chosen.get("target") or {}).get("id")
+                    lap = chosen["stops"][0]["lap"] if chosen.get("stops") else None
+                    if (body.get("target") is not None and body.get("target") != t_id) or \
+                            (body.get("box_lap") is not None and body.get("box_lap") != lap):
+                        number = (chosen.get("target") or {}).get("number")
+                        return self._json({"ok": False, "locked": None,
+                                           "error": f"plan {plan_id} has changed: now #{number}, box lap {lap}"}, 409)
+            got = app.engineer.select_plan(plan_id, chosen)
+            if plan_id is not None and got is None:
+                return self._json({"ok": False, "locked": None, "error": f"plan {plan_id} is not on offer"}, 409)
             self._json({"ok": True, "locked": plan_id})
 
     return Handler

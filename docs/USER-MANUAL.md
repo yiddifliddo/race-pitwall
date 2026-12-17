@@ -568,7 +568,14 @@ Shown only when there are two or more drivers (see
   ± 0.08 · fuel 0.020 s a lap per L (assumed) · cold tyres 1.5 s (assumed) · #93
   due lap 18, fade 0.38").
 - Where the pit timing comes from: "Pit timing from the game: fuel 2.2 L/s · four
-  tyres 18 s · pit lane 32 s (assumed)", or "Pit timing: assumed".
+  tyres 18 s · pit lane 30 s (measured from your stops)", or "Pit timing:
+  assumed". The pit lane says "measured from your stops" (two stops or more
+  that agree), "measured from one stop", "from the game", "from the other cars'
+  stops" (before a stop of your own here: what the lane cost three or more cars
+  of your class this session) or "assumed" (32 s, until then). With Le Mans
+  Ultimate it adds the time the next stop stands still, from the game's own
+  estimate with the repair: "stand still 48.2 s (the game's estimate, repair
+  30 s from the game)".
 
 ### Timing (right)
 
@@ -643,9 +650,11 @@ Below the call is a warning row, used only when needed:
   set 0.95", "Set DRIVER to Test Driver 2 in the pit menu.", "Pit menu: set New
   Wet" (the game's pit menu is not set to the tyres the app calls for);
 - amber: an undercut on offer ("Undercut #44: box lap 16, 2 laps before they're
-  due. Gain about 1.8 s. Out P6, ahead of #44 after their stop."), or the risk
-  of one ("Undercut risk: #12 could get ahead by boxing lap 17. Cover it: box
-  lap 17.");
+  due (lap 18, from their stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2
+  after the stops, ahead of #44."), or the risk of one ("Undercut
+  risk: #12 could get ahead by boxing lap 17 (from their stints). Cover it: box
+  lap 17." or "#12 has boxed. Cover: box this lap."). It stays while a U or D
+  is locked;
 - amber box: after a spin, contact or tyre hit, "SPIN: FL −8 · RL −5 · uneven ·
   repair +25 s · plans re-checked" ("CONTACT" or "TYRE HIT" for the others).
   While it settles it reads "SPIN: measuring". The last part is "measuring",
@@ -693,7 +702,10 @@ session, the demo race included.
 - A chart of tread left per tyre, lap by lap, with pit stops as dashed lines.
 - **Pit stops:** each stop with the time it lost (the in-lap and out-lap against
   an ordinary lap of that session), the time in the pit lane and stood still,
-  what the plan expected, the fuel and energy that went in, which tyres were
+  what the plan expected, **Rejoin: said / came out** (the place predicted one
+  lap and half a lap before the pit entry, at it, stopped and leaving, against
+  the place you came out in: "1 lap P7, ½ lap P7, entry P7, stopped P8,
+  leaving P8, out P8"), the fuel and energy that went in, which tyres were
   changed, and **why it took that long**: "penalty served", "contact in the pit
   lane", "damage repaired", "driver change", "stood 12 s longer than the pit
   menu's estimate", "lost 15 s more than planned", or "lost 27 s more than stop
@@ -745,8 +757,12 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Plans re-checked after the spin. Plan B recommended." ("after the contact" or "after the hit"; "after the incident" for an iRacing hit that was neither a spin nor contact, or when a newer hit has come since) | With the Claude link: Claude has answered its re-check after a spin, contact or tyre hit (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). Only the plan letter is said, never Claude's own words. With a locked plan: "Plans re-checked after the spin. Locked plan still recommended." or "Plans re-checked after the spin. Claude now suggests plan B." Once per incident, after the engineer's incident call when one is waiting (it is still said with `--tyre-calls off`), and not while Claude is re-checking that incident again (or a newer one). Not urgent: it waits like the plans read-out. Dropped unsaid after 5 minutes, with new tyres or at the pit exit: an answer that came during the stop is not said after it. |
 | "Box in 3 laps." | The stop is three laps away. Once a stint. |
 | "Box next lap." | The stop is at the end of the next lap. Once a stint. |
-| "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." | On the lap you pit at the end of. Once a lap. |
+| "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. New tyres." | On the lap you pit at the end of. Once a lap. |
 | "Driver change." | Team races: straight after "Box this lap." at a swap stop. |
+| "Rejoin P7." ("Rejoin P5 in class." with more than one class) | A call of its own, one lap before the pit entry (straight after "Box this lap." when the pit lane begins late in the lap, as at most tracks) and again half a lap before it. It waits until the voice is free, then is said at once with the place of that moment: a car that passed you in between changes it. If the voice stays busy past its point it is dropped, never said late. When the cars ahead that are due in would put you higher once they have stopped: "Rejoin P14, about P4 after the stops." (an estimate: their stops are the app's estimate; "P3 to P6 after the stops" when it could be two places or more either way). When cars stop about the same time as you: "Rejoin P6 to P9." ("Rejoin about P7." for one car either side). When cars of your class ahead have no stop known yet: "Rejoin P7 if the cars ahead stay out." |
+| "#12 has boxed. Cover: box this lap." | A class car behind has stood in its box for tyres and boxing now keeps you ahead (plan D). Once, as soon as the voice is free; dropped rather than said late; one a lap at most. "Cover on #12 off: it no longer keeps you ahead." once if the sums stop holding after it was said. |
+| "Undercut on #44 off: they've boxed. Now plan B, box lap 24." | A locked undercut or cover no longer holds. Said once, at once; the app has gone back to that plan already. |
+| "Out P14." ("Out P5 in class.") | In the pit lane, once you have stopped and again as you leave the box, when the place you come out in has moved 2 or more from the last "Rejoin" you heard (a long repair, a slow stop, cars coming in behind you). A "Rejoin" dropped unsaid does not count. Said when the voice is free. |
 | "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre) | Three-quarters of the way round that lap. Once a lap, and not when "Box this lap." itself was said that late in the lap. |
 | "Box for wets. Wets 4 seconds a lap quicker." then what to take ("New wets.") and where you come out | The lap times say wets are quicker by more than the extra stop costs, and no locked plan stops later. Said as one call with the box call. "Box for slicks." on a drying track, "Box for inters." for a car that has them. With thin evidence, "Your lap times only." or "Earlier sessions only." instead of the seconds, or "Tyres not confirmed." after them when the rivals' tyres were worked out. Once; if you stay out, "Box, box. Box for wets." once a lap after. |
 | "Wets at the next stop." | The change is worth making at the stop already planned, more than a lap away. Once. |
@@ -767,9 +783,9 @@ What to take is said in this order: "Energy to N percent." (if the car has
 energy), then "Fuel, N litres." or "No fuel." (or "Fuel ratio 0.95." for a
 fuel-ratio car, said "Fuel ratio nought point nine five."), then "New tyres."
 or "Keep these tyres." once the wear rate is known ("New wets." or "New
-slicks." when the stop changes the kind of tyre). Then "Rejoin P14." with one
-class in the race, or "Rejoin P5 in class." with more than one; it is left out
-while it is not known.
+slicks." when the stop changes the kind of tyre). Where you come out is not in
+the box call: "Rejoin P14." (or "Rejoin P5 in class." with more than one
+class) follows as a call of its own, and is left out while it is not known.
 
 Rules:
 
@@ -777,7 +793,7 @@ Rules:
   flickers for a moment says nothing.
 - Each call is said once. The countdown starts again for the next stint when you
   leave the pits.
-- Nothing is said in the pits, or once the chequered flag is out.
+- Nothing is said in the pits, except "Out P14.", or once the chequered flag is out.
 - "Box in 3 laps." needs exactly three laps: if the stop jumps from 4 laps away
   to 2, it is skipped.
 - A locked undercut (U) or cover (D) gets the same countdown as any plan, and
@@ -944,15 +960,16 @@ Plan A locked, a stop at the end of lap 13, in a race with three classes:
 | Start of lap 11 | "Lap 1:49.5." then, on the straight, "Gap ahead 2.1 seconds, gained 3 tenths." (the car behind is within 1 second, so only the car ahead) |
 | Lap 11, at the end of sector 2 | "Fastest sector 2, 34.66." (if it beats your best sector 2 so far) |
 | Start of lap 12 | "Box next lap." (no lap call on this lap) |
-| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres. Rejoin P7 in class." (no lap call) |
+| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres." then "Rejoin P7 in class." (no lap call) |
+| Half-way round lap 13 | "Rejoin P7 in class." again, with the place of that moment |
 | Three-quarters round lap 13 | "Box, box. Box this lap." |
-| In the pits | Nothing |
+| In the pits | Nothing, unless the place you come out in has moved 2 or more: "Out P9 in class." |
 | The out-lap (lap 14) | "Tyres are cold. Front left 52 degrees. Take care." as you leave, then "Tyres are in the window." with the tread and temperatures. No lap call at the line. The countdown starts again for the next stop. |
 | Start of lap 15 | The lap call again. |
 
 A Le Mans Ultimate GT3 with its fuel ratio set too low would also hear "Fuel
 ratio too low. Set 0.95." from lap 10, and on lap 13 "Box this lap. Energy to 85
-percent. Fuel ratio 0.95. Keep these tyres. Rejoin P14." In a team race, at a
+percent. Fuel ratio 0.95. Keep these tyres." then "Rejoin P14." In a team race, at a
 swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 
 ### Voice on and off
@@ -987,6 +1004,9 @@ and those figures, nothing else. Nothing is written while the app waits for a
 game: the log ends when the game closes, when the session changes and when the
 app stops. A session you leave before finishing a lap has a radio log but no
 lap log. With the voice off the calls are still written down, as not said.
+Each pit stop is written down too: the game's estimate of the stop at the pit
+entry and each time it changed in the pit lane, where you were predicted to
+come out at each point, and where you did come out.
 
 To see the calls of a race, from the project folder:
 
@@ -998,7 +1018,8 @@ One line per call: the lap, when it was made, when it was said, the data age
 (how old its figures were when the voice began it), how long it was held, what
 became of it, and the words. Without `--all` it lists only the calls said with
 figures more than 2 seconds old (`--late 5` for 5 seconds), and it always ends
-with how many were said and dropped and why. If a call sounded wrong or late,
+with how many were said and dropped and why, then the pit stops ("rejoin
+predicted at half a lap: P7 ... came out P8"). If a call sounded wrong or late,
 send the radio log with the lap log of that race when you report it, and say
 roughly when (the lap) it was.
 
@@ -1140,9 +1161,33 @@ Every stop keeps 0.15 of a lap of fuel and energy in hand, because the burn
 changes a little from lap to lap. Each stop fills only what the rest of the race
 needs plus a lap and a half spare, up to a full tank or battery.
 
-Each stop's time is an estimate: 32 s for the pit lane (assumed), plus the time
-standing for fuel and energy (whichever takes longer) and 18 s for four tyres.
-With Le Mans Ultimate the app uses the game's own refuelling and tyre times.
+Each stop's time is an estimate: the pit lane, plus the time standing for fuel
+and energy (whichever takes longer) and 18 s for four tyres. With Le Mans
+Ultimate the app uses the game's own refuelling and tyre times.
+
+- **The pit lane** is measured from your own stops at each track, in your
+  class: the in-lap and the out-lap against ordinary laps either side, less the
+  time stood still. It is kept with the track map (`tracks` folder), so the
+  next race there starts with it. Until then it is 32 s, "assumed". A stop is
+  not measured when its in-lap or out-lap had a full-course yellow, a hit, a
+  spin or an off, or a yellow where you were. Until two stops agree it says
+  "measured from one stop"; once two agree, a stop more than 4 s away from them
+  (traffic on the out-lap, say) is not kept.
+- **The time stood still at the next stop**, from a lap before it, is Le Mans
+  Ultimate's own estimate for the pit menu as you have set it, with the repair.
+  The game's total is refuel + tyres + repair; the repair comes from its
+  estimate, or from the pit menu's DAMAGE text ("Repair Body (30s)"). It is read
+  again all the time, in the pit lane and in the box too, so a repair or tyres
+  you choose in the box change the figures at once. From the pit entry the time
+  to stand is held: a figure that counts down while the crew works (iRacing's
+  repair still to do) is not taken as a shorter stop, and the repair stays
+  counted once the dents are gone.
+- **When the game says the repair is 0 but the car has dents**, the 0 is not
+  trusted (in the Barcelona race of 16 December 2026 it said 0 with 3 dents,
+  and the stop stood about 33 seconds longer). The app counts the dents: about
+  11 seconds each, or what your own repaired stops in that class have shown
+  (about 10.9 seconds each in that race). The screens say "about" for it.
+  iRacing's figures are used as they are.
 
 **The recommended plan** is the cheapest on estimate, with some sense added:
 plans within 10 s count as a tie and the one that stops latest wins; "Pit now"
@@ -1197,8 +1242,10 @@ said (see [The engineer's radio](#the-engineers-radio)).
   always.
 - **The repair** is added to the next stop's time in every plan ("repair +25
   s" on the card, already in "about N s"). Later stops are as usual. The repair
-  time is the game's own figure when it gives one. When the game gives a
-  damage level but no time, the app reckons 5 seconds a damage point, and says
+  time is the game's own figure when it gives one (with Le Mans Ultimate, only
+  above 0; the pit menu's "Repair Body (30s)" counts). When the game gives a
+  damage level but no time, or 0 with dents on the car, the app reckons about 11
+  seconds a damage point (or what your repaired stops have shown), and says
   "about". When the pit menu is set not to repair, nothing is added, and the
   Tyres panel says "the pit menu is set not to repair the damage".
 - **How long it shows.** The hit stays on screen while you are on the same
@@ -1240,8 +1287,9 @@ points and the car's speed (the repair time iRacing gives goes on the next stop)
   telemetry, the repair time from the game's pit-stop estimate, and whether the
   stop repairs from the pit menu's DAMAGE item. All three are tested on made-up
   readings only.
-- The 5 seconds a damage point is the app's guess, used only when the game
-  gives no repair time. That is why it says "about".
+- The 11 seconds a damage point is the app's figure until your repaired stops
+  show better, used only when the game gives no repair time above 0. That is
+  why it says "about".
 - iRacing cannot show tyre loss on track (see above). Its incident-point rules
   are tested only on made-up readings.
 - The demo race's spin (`--demo-spin`) is a model, not a real car.
@@ -1323,23 +1371,37 @@ While driving you can lock a plan without touching the screen:
 | **Shift+A** | Locks Plan A | "Plan A locked. Box lap 32." |
 | **Shift+B** | Locks Plan B | "Plan B locked. Box lap 30." |
 | **Shift+C** | Locks Plan C | "Plan C locked. Box lap 35." |
+| **Shift+G** | Gaps now: the gaps to the cars one place ahead and behind in your class, as they are at that moment, to a tenth even under a second | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." In the lead: "Leading. Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car 7, a lap ahead." With more than one class, the cars of your class ("Leading in class."). |
 
-If that plan is not on offer it says "No Plan C right now", and before the
-first plans "No plans yet". Pressing the key of the plan already locked says
-so and changes nothing.
+If the plan a plan key locks is not on offer it says "No Plan C right now",
+and before the first plans "No plans yet". Pressing the key of the plan already
+locked says so and changes nothing.
 
 - **The keys still reach the game.** The app only watches them; it never takes
   them. If the game uses Shift+A for something, both happen, so choose other
   keys if that is a problem.
+- **The gaps key (Shift+G)** is said at once, ahead of the lap, tyre and gap
+  calls, but never ahead of a box or rejoin call (it waits for one being said).
+  It is dropped rather than said with old figures, and with no fresh data from
+  the game it says "No data yet.". In the pit lane it says where you come out
+  instead ("In the pits. Out P6."), since the race order means little there.
+  It goes in the radio log with the figures it was worked out from. If you
+  already set Shift+G for something else, that stays, and the gaps key has no
+  key until you choose one. Like the plan keys it also reaches the game.
+  Whether either game's own default controls use Shift+G has not been checked:
+  look in your controls for anything on G, or on Shift by itself (in the Le
+  Mans Ultimate keyboard map on the sim PC nothing is on G, and the right Shift
+  turns the on-screen display page, so press the left Shift). Its Stream Deck
+  icon is `streamdeck/png/gaps.png`.
 - **They only count while Le Mans Ultimate or iRacing is the window in front.**
   Typing a capital A in Discord or a browser does nothing. Untick **Only while
   Le Mans Ultimate or iRacing is the window in front** in the start window to
   let them count anywhere.
 - **More keys, if you want them:** the start window's **Keys and Stream Deck**
   box (from source only for now: the download has no start window yet) has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
-  **Say the last call again**, **Voice on or off**, **Tyre report** and **Track
-  and air temperatures**. These have no key until
-  you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
+  **Say the last call again**, **Voice on or off**, **Tyre report**, **Track
+  and air temperatures** and **Gaps now** (Shift+G unless you change it). The
+  others have no key until you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
   Ctrl, Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to
   NumPad9, Space, Home, End, Insert, Delete, PageUp, PageDown, the arrows
   (`Up`, `Down`, `Left`, `Right`), Pause, ScrollLock, the number pad's
@@ -1363,8 +1425,8 @@ so and changes nothing.
   `settings.json` next to `RaceEngineer.exe` (inside its outer braces if it is
   already there), for example `{"keys": {"bind": {"undercut": "Shift+U",
   "repeat": "F9"}}}`. The actions are `plan_a`, `plan_b`, `plan_c`,
-  `undercut`, `cover`, `unlock`, `plans`, `repeat`, `voice`, `tyres` and
-  `temps`. A key that is not right is left out. Start the app again after
+  `undercut`, `cover`, `unlock`, `plans`, `repeat`, `voice`, `tyres`,
+  `temps` and `gaps`. A key that is not right is left out. Start the app again after
   changing them.
 
 **A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a
@@ -1440,12 +1502,47 @@ next to is behind you.
 stop.
 
 - A car in the pit lane now is counted with its stop.
-- A car due in before you come out (from the length of its stints so far, or
-  yours for a car in your class that has not stopped yet) is taken to stop at
-  the end of that lap.
-- Every other car is taken to stay out.
-- Other cars' stops are taken to cost the pit lane plus 30 s, and the pit lane
-  time itself (32 s) is an assumption.
+- A car due in before you come out (from its own stints, else its class's stops
+  this session, else earlier races here: see "When the other cars are due in"
+  below) is taken to stop at the end of that lap. A stop due after the finish
+  is no stop.
+- Every other car is taken to stay out, but a car of your class no further than
+  its tank goes: every car starts full, so with no stop known it is taken to
+  stop by the lap your own full tank would run out at the latest. That is only
+  the latest it can stop, so until a car's stops are seen (its own, its
+  class's, or earlier races here) it counts as not known. When a car of your
+  class counted ahead of you has no stop known (none seen yet, another class, a
+  car first seen mid-stint), or the class has seen an early stop this session
+  so any car could make one, the place is said that way: "Rejoin P7 if the cars
+  ahead stay out." The screens add "if the cars ahead stay out" too. Before
+  anyone has stopped, expect it on every call, and no "after the stops".
+- With no game estimate of the stop (iRacing) and no plan locked, the app
+  cannot see how much fuel the pit menu will put in: the range of the place
+  then runs from the plan's fill to a full tank ("Rejoin P12 to P21"). Lock the
+  plan and set the menu to what it says, and the place is the plan's.
+- A car whose stop lap is a spread of what was seen (its own stints, its
+  class's) is counted by how many of those laps leave it ahead of you, so the
+  place is the likeliest count, and the range shows the rest. Every car is
+  taken a little slower than its recent laps on its wearing tyres, and so are
+  you on the way in.
+- A car's stop lap is a range (a lap or two either way; three more each way when
+  it comes only from earlier races here), and its time stood is not always the
+  same (a fuel-only stop is short). When that could put cars either side of you,
+  you get a range: "Rejoin P6 to P9." ("Rejoin about P7." when it is one car).
+  The screens show "out P6-P9 est.".
+- Other cars' stops are taken to cost the pit lane plus their own time stood
+  (what they have stood before, else their class, else 30 s). The pit lane is
+  measured from your own stops at this track, else from what it cost the other
+  cars of your class this session (three or more), else 32 s (assumed).
+
+**In the pit lane** (any stop, a plan locked or not) the pit screen shows "Out
+P14" from the figures of each moment: the time since you came in, the pit lane
+still to come after your box, and the time still to stand (the game's estimate
+with the repair, held from the pit entry and raised at once by anything you add
+in the box). The engineer says "Rejoin P7." one lap and half a lap before the
+pit entry, each from the figures of that moment, and "Out P14." from the box if
+the place has moved 2 or more since the one you heard. The review page's pit
+stops list each prediction against where you came out.
 
 So far from the stop it is a rough guide; it firms up as the stop comes closer.
 It is shown and said, but it does not change which plan is recommended.
@@ -1457,32 +1554,108 @@ first, so your laps are quicker while they run on worn tyres, and you can come
 out ahead after their stop.
 
 The app measures **tyre fade**: how much slower your laps get for each lap on
-the same tyres, with the effect of burning fuel taken out. It needs 5 clean laps
-on the set ("Need 5 clean laps on this set (3 so far).") and shows a "±". It
-also counts the slow first lap on cold new tyres (1.5 s until a stop has
-measured it), and works out when the class cars around you are due in from
-their own stints.
+the same tyres, with the effect of burning fuel taken out. It shows the fade
+after 5 clean laps on the set, with a "±", and offers an undercut only after 8
+("Need 8 clean laps on this set (3 so far)."). It also counts the slow first
+lap on cold new tyres (1.5 s until a stop has measured it).
 
-When boxing 1 to 3 laps before the class car ahead is due would gain more than
-the gap at their stop plus 1 s, even at the careful end of both estimates, and
-the earlier stop still reaches the finish without an extra stop, it offers
+**When the other cars are due in.** For each class car near you, in this order:
+
+- its own stints (a car that has stopped): "from their stints";
+- the stops its class has made this session, once as many cars have made that
+  stop as are still out on it: "est. from the class's stops";
+- the stops its class made in earlier races at this track (from your lap
+  logs): "est. from earlier races here";
+- otherwise "not known". The app never takes your own plan as another car's.
+  With a car's stop not known, there is no undercut or cover on it.
+
+A drive-through, or a short stop that kept the tyres, does not count as new
+tyres for that car. A car that has run past the latest lap it could be due is
+shown as "past its stop lap: not known".
+
+**The gain.** The sum weighs your real stop (with any repair, driver swap or
+bigger fill) against the other car's pit lane and its own stop, the laps on
+new tyres against their worn ones, the fuel, and the cold out-lap. It is shown
+as a range, for example "Gain 10-20 s": an estimate is never shown as one
+exact figure. When boxing 1 to 3 laps before the class car ahead is due gains
+more than the gap at their stop plus 1 s **at the low end of the range**, the
+box lap is at most 3 laps away and still ahead of this lap's pit entry, and the
+earlier stop still reaches the finish without an extra stop, it offers
 **plan U**:
 
-"Undercut #44: box lap 16, 2 laps before they're due. Gain about 1.8 s. Out P6,
-ahead of #44 after their stop."
+"Undercut #44: box lap 16, 2 laps before they're due (lap 18, from their
+stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2 after the stops, ahead
+of #44."
 
-Otherwise the main screen says why not, for example "No undercut: tyres not
-changed." or "No undercut: #44 will be 6.2 s ahead at their stop on lap 18.
-Boxing 2 laps early gains about 3.1 s, give or take 0.8 s."
+"Out P6" is where you come out (a range such as "Out P6 to P9" when cars stop
+about the same time; "if the cars ahead stay out" when their stops are not
+known); "about P2 after the stops" is an estimate of your place once the cars
+ahead that are due in have stopped, worked out the same way as the
+"Rejoin P_" call's, with each car's new tyres against the worn ones its laps
+were on, and its tyres wearing to its own stop. When their stops or their time
+stood could change that by two places or more, it is a range: "P2 to P5 after
+the stops". "Ahead of #44" is said only when the same sums put you ahead of
+that car then, and only when that car's stop comes from its own stints or its
+class's stops this session: from earlier races here alone it is left out (that
+race may not have been run as this one).
 
-**Defending.** When the class car behind could get ahead of you by boxing
-before your stop, both screens show "Undercut risk: #12 could get ahead by
-boxing lap 17. Cover it: box lap 17." **Plan D** (the cover) boxes on that same
-lap.
+Earlier races are used only when they were this kind of race: about the same
+length (within a quarter) and the same laps on a tank (within 15%), and never
+when their first stops come later than your tank can go. Your own stops and
+stops under a full-course yellow are not counted as the class's.
+
+A box lap is offered only with at least 8 seconds still to go to its pit entry
+(time to read it and turn in). While you have an undercut or a cover locked, no
+other undercut is offered.
+
+Otherwise the main screen says why not, for example "No undercut: #44 will be
+6.2 s ahead at their stop on lap 18. Boxing 2 laps early gains 3-9 s.", "No
+undercut on #44: their next stop is not known yet.", "No undercut on #44 yet:
+gain 2-9 s on a 4.0 s gap, not sure enough." or "No undercut under the
+full-course yellow: every car's stop is cheap now." (iRacing: also while the
+pits are closed).
+
+**Defending.** The app looks at every class car behind you that is within a
+pit stop's reach. When one could get ahead of you by boxing before your stop,
+both screens show "Undercut risk: #12 could get ahead by boxing lap 17 (from
+their stints). Cover it: box lap 17." **Plan D** (the cover) boxes on that same
+lap. The gap is judged at their stop lap, with its uncertainty, and the cover
+is offered only when it holds at the low end of the sums.
+
+When one of them has stood in its box for tyres (a share of a tyre change: a
+drive-through, a stop-go or a splash of fuel is not one), the screens show
+"#12 has boxed. Cover: box this lap." ("next lap" when you are already past
+this lap's pit entry). The voice says it once, as soon as the voice is free
+(it is not held back with the other calls; it is dropped rather than said late,
+as "box this lap" said late is the wrong lap), and at most one cover call a
+lap: the car that matters most. Its gap is the gap as they went in, with each
+car's pace at the same moment. When the sums no longer hold once it has been
+said, the voice says once "Cover on #12 off: it no longer keeps you ahead."
 
 U and D are **only ever offers**: they are never the recommended plan, so with
 nothing locked they do not change the countdown or the voice. Lock one (its card
-or its button) to follow it. After its stop it becomes Run long.
+or its button) to follow it; the plan locked is the one you were shown. A tap
+sends the car and the box lap the page showed: when the offer has moved on to
+another car or lap since, nothing is locked.
+
+A locked U or D is **checked again all the time**, on its own car:
+
+- When its car has stood in its box first (a drive-through is not a stop), or a
+  locked undercut's gain (the middle of the range) stays short of the gap for 5
+  seconds, the lock is called off and **the app goes back to the plan at once**:
+  the recommended plan, or the cover now on offer on that same car. The screens
+  show and the voice says once, at once: "Undercut on #44 off: they've boxed.
+  Now plan B, box lap 24." The countdown then is the new plan's.
+- While its car is in the pit lane, or its next stop is not known for a moment,
+  the lock is kept.
+- A locked cover on a car seen boxing is kept to its box lap; a locked cover on
+  a car due in is called off when the risk has gone ("Cover on #12 off: no
+  undercut risk from them now. Now plan A, box lap 23.").
+- Under a full-course yellow: "Undercut on #44 off: full-course yellow, every
+  stop is cheap now. Now plan A, ..."
+
+On the lap you box for a locked undercut, the screens keep its line ("Undercut
+#44 locked: box this lap."). After its stop it becomes Run long.
 
 ### Driver swaps, and the options for race rules
 
@@ -2058,8 +2231,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   that is about to stop can still bring a box call, because the app cannot see
   ahead.
 - **Spins, contact and damage are simulated only.** Le Mans Ultimate's damage
-  level and repair time have not been seen live yet; the 5 seconds a damage
-  point is the app's guess when the game gives no repair time; iRacing cannot
+  level was seen live once (3 dents, with the repair estimate wrongly 0; the
+  pit menu's "Repair Body (30s)" is now read); about 11 seconds a damage point
+  is the app's figure when the game gives none; iRacing cannot
   show tyre loss on track, and its incident-point rules are tested only on
   made-up readings (see
   [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)).

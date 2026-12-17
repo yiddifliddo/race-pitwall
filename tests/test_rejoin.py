@@ -25,7 +25,13 @@ from race_engineer.rejoin import PARKED_S, RIVAL_SERVICE_S, Field, Rival, pit_la
 from race_engineer.simulator import PIT_ENTRY, Simulator
 
 WEB = Path(__file__).resolve().parents[1] / "race_engineer" / "web"
-REJOIN_KEYS = {"place", "class_place", "ahead", "behind", "class_ahead", "class_behind"}
+# With the range of the place (lo, hi; class_lo, class_hi: cars stopping about the same time) and
+# `unknown`, the class's cars counted ahead with no stop known yet (their stops would put them behind).
+REJOIN_KEYS = {"place", "class_place", "ahead", "behind", "class_ahead", "class_behind", "t_s",
+               "lo", "hi", "class_lo", "class_hi", "unknown"}
+# A plan's stop also carries `cycle`: the place once the cars ahead that are due in have stopped
+# (None unless that is better than the place it comes out in). Field.rejoin itself does not.
+STOP_REJOIN_KEYS = REJOIN_KEYS | {"cycle"}
 
 
 def car(car_id, place, laps, frac, *, cls="LMGT3", in_pit=False, speed=200.0, best=None):
@@ -82,7 +88,8 @@ class HandWorkedTests(unittest.TestCase):
         self.assertEqual(r["ahead"], {"id": 4, "number": "44", "cls": "LMGT3", "gap_s": 21.1})
         self.assertEqual(r["behind"], {"id": 5, "number": "55", "cls": "LMGT3", "gap_s": 10.5})
         self.assertEqual((r["class_ahead"], r["class_behind"]), (r["ahead"], r["behind"]))
-        self.assertEqual(set(r), REJOIN_KEYS)
+        self.assertEqual(set(r), STOP_REJOIN_KEYS)
+        self.assertIsNone(r["cycle"])                   # nobody here is due to stop
 
     def test_later_stops_count_the_time_lost_at_the_earlier_ones(self):
         # Second stop at the end of lap 20 for 50 s: 9.5 laps x 100 s + 60 s + 50 s = 1060 s.
@@ -157,12 +164,18 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(Field([part], "LMGT3").rejoin(210.0, 12.0, 100.0)["ahead"]["gap_s"], 170.0)
 
     def test_a_car_past_its_due_lap_is_not_counted_as_stopping(self):
-        from race_engineer.undercut import CarStint, next_stop_lap
+        from race_engineer.undercut import CarStint, next_stop_lap, rival_stop
+        def due(st, cls=None, hist=None):
+            return next_stop_lap(st, rival_stop(st, cls or {}, hist))
         st = CarStint(laps=20, in_pit=False, first_laps=0, stops=[10])       # one 10-lap stint seen
-        self.assertEqual(next_stop_lap(CarStint(laps=17, in_pit=False, first_laps=0, stops=[10]), None), 20)
-        self.assertIsNone(next_stop_lap(st, None))                           # lap 21 already: more in hand
-        self.assertIsNone(next_stop_lap(CarStint(laps=5, in_pit=False, first_laps=3), None))   # nothing to go on
-        self.assertEqual(next_stop_lap(CarStint(laps=5, in_pit=False, first_laps=0), 12), 12)  # the player's stints
+        self.assertEqual(due(CarStint(laps=17, in_pit=False, first_laps=0, stops=[10])), 20)
+        self.assertIsNone(due(st))                                           # lap 21 already: more in hand
+        self.assertIsNone(due(CarStint(laps=5, in_pit=False, first_laps=3)))   # nothing to go on
+        # No stop of its own: never the player's plan. The class's first stops, else earlier races.
+        fresh = CarStint(laps=5, in_pit=False, first_laps=0)
+        self.assertIsNone(due(fresh))
+        self.assertEqual(due(fresh, {"first": [12, 13], "first_open": 2}), 13)
+        self.assertEqual(due(fresh, None, {"first": [11, 12, 12]}), 12)
 
     def test_alone(self):
         r = Field([], "LMGT3").rejoin(30.0, 5.0, 100.0)
@@ -241,7 +254,7 @@ class EngineerTests(unittest.TestCase):
         self.assertTrue(state["plans"])
         for p in state["plans"]:
             for s in p["stops"]:
-                self.assertEqual(set(s["rejoin"]), REJOIN_KEYS, (p["id"], s["lap"]))
+                self.assertEqual(set(s["rejoin"]), STOP_REJOIN_KEYS, (p["id"], s["lap"]))
                 self.assertGreaterEqual(s["rejoin"]["place"], s["rejoin"]["class_place"])
 
     def test_the_locked_plan_and_the_next_stop_too(self):
@@ -250,7 +263,7 @@ class EngineerTests(unittest.TestCase):
         self.assertTrue(g["stops"])
         self.assertIs(g["take"], g["stops"][0])
         for s in g["stops"]:
-            self.assertEqual(set(s["rejoin"]), REJOIN_KEYS)
+            self.assertEqual(set(s["rejoin"]), STOP_REJOIN_KEYS)
         self.assertEqual(state["next_stop"]["take"]["rejoin"], g["take"]["rejoin"])
         self.assertEqual([s["lap"] for s in g["stops"][1:]], g["then"])
 
@@ -283,17 +296,19 @@ class VoiceTests(unittest.TestCase):
                 out += calls.update(self.state(t0 + i * 0.5, frac, **kw))
         return out
 
-    def test_box_this_lap_says_where_the_car_comes_out_once(self):
-        self.assertEqual(self.said(), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres. Rejoin P14.",
-                                       "Box, box. Box this lap."])
+    def test_box_this_lap_then_where_the_car_comes_out_once(self):
+        # A call of its own, straight after the box call (the pit entry assumed late in the lap).
+        self.assertEqual(self.said(), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.",
+                                       "Rejoin P14.", "Box, box. Box this lap."])
 
     def test_the_class_place_with_more_than_one_class(self):
         said = self.said(classes=("LMGT3", "Hypercar"))
-        self.assertEqual(said[0], "Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres. Rejoin P5 in class.")
-        self.assertEqual(said[1], "Box, box. Box this lap.")
+        self.assertEqual(said[0], "Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.")
+        self.assertEqual(said[1:], ["Rejoin P5 in class.", "Box, box. Box this lap."])
 
     def test_nothing_said_about_it_when_it_is_not_known(self):
-        self.assertEqual(self.said(rejoin=False)[0], "Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.")
+        self.assertEqual(self.said(rejoin=False), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.",
+                                                   "Box, box. Box this lap."])
         self.assertEqual(rejoin_words({"rejoin": None}, False), "")
         self.assertEqual(rejoin_words(None, True), "")
 
@@ -306,14 +321,20 @@ class PageTests(unittest.TestCase):
 
     def test_the_pit_screen_shows_out_p14_big(self):
         self.assertIn('<div id="c-out"></div>', self.pit)
-        self.assertIn("'Out P' + r.place + (multiClass(s) ? ' (P' + r.class_place + ' in class)' : '')", self.pit)
+        self.assertIn("'Out ' + placeRange(r.place, r.lo, r.hi) +", self.pit)
+        self.assertIn("(multi ? ' (' + placeRange(r.class_place, r.class_lo, r.class_hi) + ' in class)' : '')", self.pit)
+        self.assertIn("(r.unknown ? ' if cars ahead stay out' : '')", self.pit)
+        # The place once the cars ahead that are due in have stopped, when better: an estimate.
+        self.assertIn("' after stops'", self.pit)
         self.assertIn("el('small', '', 'est.')", self.pit)
-        # For the stop being counted down to (locked or recommended), and for the stop under way
-        # only when it is the locked plan's (the recommended plan's first stop is the next one).
-        self.assertIn("out = n.source === 'locked' ? outText(n.take, s) : ''", self.pit)
+        # For the stop being counted down to (locked or recommended); in the pit lane, any stop, from
+        # the live in-pit figures (state.pit_rejoin), else the locked plan's stop under way.
+        self.assertIn("out = pitOut(s) || (n.source === 'locked' ? outText(n.take, s) : '')", self.pit)
+        self.assertIn("const r = s.pit_rejoin;", self.pit)
 
     def test_each_plan_on_the_main_page_shows_where_it_comes_out(self):
-        self.assertIn("'out P' + r.place + (multi ? ' (P' + r.class_place + ' in class)' : '') + ' est.'", self.main)
+        self.assertIn("'out ' + placeRange(r.place, r.lo, r.hi) +", self.main)
+        self.assertIn("(r.unknown ? ' if the cars ahead stay out' : '')", self.main)
         self.assertIn("bits.push(outText(first.rejoin, multi))", self.main)
         self.assertIn("'Comes out '", self.main)
 
@@ -423,9 +444,19 @@ class EndToEndTests(unittest.TestCase):
         # Run long locked on lap 3 of an hour's race: every car is on the same fuel, so the cars
         # ahead are all due in on about the same lap as the player. Taken to stay out, the place
         # said a lap before the stop was P7 in both races. With their stops counted, it is the
-        # place the car comes out in.
+        # place the car comes out in. No car has stopped yet, and the player's own plan is never
+        # taken for another car's (it was wrong at Barcelona): their stops come from an earlier
+        # race here, logged by the app itself (history.class_stops reads the lap log's field_stops).
+        import tempfile
         for seed, out in ((1, 3), (5, 5)):
-            sim, eng = Simulator(race_minutes=60, seed=seed, exact_pits=True), Engineer(log_dir=None)
+            logs = tempfile.TemporaryDirectory()
+            self.addCleanup(logs.cleanup)
+            sim, eng = Simulator(race_minutes=60, seed=seed, exact_pits=True), Engineer(log_dir=logs.name)
+            eng._log_stamp = "20260101-000000"            # the earlier race: its own file
+            while sim.player.laps < 20:
+                sim.step(1.0)
+                eng.update(sim.snapshot())
+            sim, eng = Simulator(race_minutes=60, seed=seed, exact_pits=True), Engineer(log_dir=logs.name)
             said = was_in = None
             while not sim.finished:
                 sim.step(0.5)
@@ -469,6 +500,234 @@ class EndToEndTests(unittest.TestCase):
                 driving_out = g["take"]["rejoin"]["place"]
             was_in = me.in_pit
         self.assertEqual(driving_out, me.place)
+
+
+class SpreadAndWearTests(unittest.TestCase):
+    """The place counted over a spread of stop laps, a car still in its stop at either end of the
+    range, and the other cars' worn tyres (Field.rejoin). The player comes out 60 s from now at the
+    line of lap 10, lapping in 100 s."""
+
+    def five_due(self, bound=False):
+        # Five cars 5 s short of that line: a stop there (70 s in all) puts each behind, no stop
+        # ahead. Each could stop on laps 10 to 13 (seen: its own stint and the class's spread).
+        return Field([Rival(i, str(i), "GT3", 9.95, 100.0, stop_at_s=5.0, stop_s=70.0, stop_lo_s=5.0,
+                            stop_hi_s=305.0, bound=bound) for i in range(1, 6)], "GT3")
+
+    def test_a_spread_of_stop_laps_counts_by_its_share(self):
+        # Each stops on lap 10 one time in four: 3.75 cars ahead in all. Taking all five to stop on
+        # lap 10 said P1 (at Barcelona: P16, and three ran on: P19).
+        r = self.five_due().rejoin(60.0, 10.0, 100.0)
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (5, 1, 6))
+
+    def test_a_bound_is_not_a_spread(self):
+        # A tank (or earlier races here) says when it must stop at the latest, not how its stops spread.
+        r = self.five_due(bound=True).rejoin(60.0, 10.0, 100.0)
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (1, 1, 6))
+
+    def test_a_car_still_in_its_stop_is_behind_at_both_ends(self):
+        # In its stop from 5 s to 75 s: when the player comes out at 60 s it is standing at the line,
+        # 15 s from coming out. Its stand a few seconds either way does not make it "about".
+        f = Field([Rival(1, "1", "GT3", 9.95, 100.0, stop_at_s=5.0, stop_s=70.0, stop_lo_s=5.0, stop_hi_s=5.0,
+                         stand_se=5.0)], "GT3")
+        r = f.rejoin(60.0, 10.0, 100.0)
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (1, 1, 1))
+
+    def test_a_car_on_worn_tyres_is_slower_than_its_pace(self):
+        # 0.5 s ahead at its pace; its pace laps were on a set a second a lap fresher.
+        f = Field([Rival(1, "1", "GT3", 10.005 - 1.0, 100.0)], "GT3")
+        self.assertEqual(f.rejoin(100.0, 10.0, 100.0)["place"], 2)
+        f.set_wear({1: 1.0}, {1: 0.0})
+        self.assertEqual(f.rejoin(100.0, 10.0, 100.0)["place"], 1)
+
+
+def barcelona_race(seed: int = 1, *, stints: tuple = (16, 19), start_pct: float | None = None, spread: float = 0.06,
+                   repair_s: float = 0.0, spin_lap: int | None = None, lane_s: float = 30.0, estimate: bool = True):
+    """A Barcelona-shaped race (the race of 16 December 2026, LMGT3, 31 cars): 100 minutes, one class
+    of 31 cars on 106 s laps, energy 3.05 % a lap (a tank of 32 laps), a pit lane that costs about
+    `lane_s` and is not sent (as Le Mans Ultimate), the game's estimate of the stop sent (as Le Mans
+    Ultimate's pit menu; `estimate` False: none, as iRacing), every other car stopping on `stints`
+    lap stints (16 to 19) and standing 30 to 45 s, their paces `spread` apart car to car, tyres that
+    fade 0.15 s a lap. Nothing locked: the player stops on lap 32. The race as it was run: the player
+    starts on `start_pct` % of a tank (48: it boxes first, on lap 15) and spins on `spin_lap`, the
+    dents taking `repair_s` to repair. Returns the first stop's record, the rejoin calls said and the
+    pit timing at the stop."""
+    import random
+    from dataclasses import replace
+    from unittest import mock
+    import race_engineer.simulator as S
+
+    class Barcelona(Simulator):
+        def _stop_time(self, car):
+            if not car.is_player:
+                return random.Random(f"stand {car.id} {car.pit_stops}").uniform(30.0, 45.0)
+            return super()._stop_time(car)
+
+        def snapshot(self):
+            s = super().snapshot()
+            extra = dict(s.extra)
+            extra.pop("pit_times", None)
+            return replace(s, extra=extra)
+
+    with mock.patch.dict(S.CLASSES, {"LMGT3": (106.0, 2.6, 100.0, 3.05)}), \
+            mock.patch.object(S, "REPAIR_S_PER_DENT", repair_s / S.SPIN_DAMAGE if repair_s else S.REPAIR_S_PER_DENT):
+        sim = Barcelona(race_minutes=100, seed=seed, exact_pits=True, grid=[("LMGT3", 31)], pit_lane_s=lane_s,
+                        tyre_fade_s=0.15, cold_tyre_s=1.5, fuel_s_per_l=0.02, rival_stops={}, game_estimate=estimate,
+                        player_spins=[spin_lap] if spin_lap else None)
+        rr = random.Random(f"ai {seed}")
+        for c in sim.cars:
+            if c is not sim.player:
+                a = rr.randint(*stints)
+                b = a + rr.randint(*stints)
+                sim.rival_stops[c.id] = {a, b, b + rr.randint(*stints)}
+        sim.player.pace = 105.6
+        for i, c in enumerate(sorted((c for c in sim.cars if c is not sim.player), key=lambda c: c.id)):
+            c.pace = 105.8 + spread * i + random.Random(f"pace {seed} {c.id}").uniform(-0.15, 0.15)
+        if start_pct is not None:
+            sim.player.energy = start_pct
+            sim.player.fuel = sim.player.tank * start_pct / 100.0
+        eng, calls, said, pit = Engineer(log_dir=None), PitCalls(), [], None
+        while not sim.finished:
+            sim.step(1.0)
+            st = eng.update(sim.snapshot())
+            sim.follow(eng.orders)
+            sim.advise(st.get("next_stop"), st.get("crossover"))
+            said += [str(c) for c in calls.update(st) if str(c).startswith("Rejoin")]
+            if st["player"]["in_pit"] and pit is None:
+                pit = dict(st["pit_times"])
+            if eng.pitstops.stops:
+                return eng.pitstops.stops[0], said, pit
+    raise AssertionError("no stop")
+
+
+def said_range(words: str) -> tuple[int, int]:
+    """The places a rejoin call says: "Rejoin P6 to P9" (6, 9), "Rejoin about P7" or "Rejoin P7" (7, 7)."""
+    m = re.match(r"Rejoin (?:about )?P(\d+)(?: to P(\d+))?", words)
+    return int(m.group(1)), int(m.group(2) or m.group(1))
+
+
+class BarcelonaTests(unittest.TestCase):
+    """The race the app said "Rejoin P4" in, shaped as it was: where the car comes out against what
+    was said one lap and half a lap before the pit entry, and at it. Before: P21 said (P15 with the
+    plan's stand) and the car came out P19: every other car taken to stay out (each one's 16-19 lap
+    stint dropped as an early stop), five cars that might stop on the player's lap all taken to, the
+    32 s lane assumed against 29 s, and every car's pace and the player's in-lap taken on fresher
+    tyres than they were on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stop, cls.said, cls.pit = barcelona_race(1)
+
+    def test_the_place_said_is_where_the_car_comes_out(self):
+        out = self.stop["out_place"]
+        self.assertEqual((self.stop["lap"], out), (32, 19))
+        got = {p["at"]: p for p in self.stop["predicted"]}
+        for at in ("one lap", "half a lap", "pit entry"):
+            self.assertLessEqual(abs(got[at]["place"] - out), 1, (at, self.stop["predicted"]))
+            self.assertLessEqual(abs(got[at]["class_place"] - self.stop["out_class_place"]), 1, at)
+
+    def test_the_words_cover_the_place(self):
+        self.assertEqual(len(self.said), 2, self.said)
+        for words in self.said:
+            lo, hi = said_range(words)
+            self.assertLessEqual(lo, self.stop["out_place"], words)
+            self.assertGreaterEqual(hi, self.stop["out_place"], words)
+            self.assertNotIn("if the cars ahead stay out", words)    # every car's stop is known by then
+
+    def test_the_lane_is_the_one_the_other_cars_lost(self):
+        # Not sent by the game, and no stop of the player's yet: the middle of what the class's other
+        # cars lost in it (the lane costs about 29 s at the in-lap's pace), not the 32 s assumed.
+        self.assertEqual(self.pit["pit_lane_loss_source"], "seen")
+        self.assertAlmostEqual(self.pit["pit_lane_loss_s"], 29.1, delta=0.6)
+
+
+STAY_OUT = "if the cars ahead stay out"
+
+
+class BarcelonaAsRunTests(unittest.TestCase):
+    """The race as it was run: the player started on half a tank (48 %), spun on lap 6 (a 30 s body
+    repair) and boxed FIRST, on lap 15, before any car of the class had stopped and with no earlier
+    race here; the field 0.35 s a lap apart. Nothing has stopped, so nothing says when the cars ahead
+    will: their tanks only say the latest they can (32 laps). Before (the tank taken as a forecast):
+    "Rejoin P18, about P1 after the stops." said flat, and with the field on 14 to 17 lap stints the
+    car came out P11; "about P2 after the stops" was the place at the end of the tanks (lap 35), heard
+    as after this round of stops and run in P7."""
+
+    SHAPE = dict(start_pct=48.0, spread=0.35, repair_s=30.0, spin_lap=6)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runs = {seed: barcelona_race(seed, **cls.SHAPE) for seed in (1, 2, 3)}
+        cls.short = barcelona_race(5, stints=(14, 17), **cls.SHAPE)
+        cls.lane35 = barcelona_race(1, lane_s=35.0, **cls.SHAPE)
+
+    def test_it_boxes_first_with_the_repair(self):
+        for seed, (stop, _said, pit) in self.runs.items():
+            self.assertEqual(stop["lap"], 15, seed)
+            self.assertAlmostEqual(stop["repair_s"], 30.0, delta=1.0)
+            self.assertEqual(pit["pit_lane_loss_source"], "assumed", seed)   # no car has stopped: none seen
+
+    def test_the_place_said_is_where_the_car_comes_out(self):
+        # The field on 16 to 19 lap stints: no car stops before lap 16, so the place with the cars ahead
+        # staying out is the place. One lap, half a lap and pit entry within one place (seed 1 within
+        # two: a car within half a second of the exit went the other way).
+        for seed, (stop, _said, _pit) in self.runs.items():
+            got = {p["at"]: p["place"] for p in stop["predicted"]}
+            for at in ("one lap", "half a lap", "pit entry"):
+                self.assertLessEqual(abs(got[at] - stop["out_place"]), 2 if seed == 1 else 1,
+                                     (seed, at, stop["out_place"], stop["predicted"]))
+
+    def test_the_words_say_the_cars_ahead_could_stop(self):
+        # Every call: the place, and that it holds if the cars ahead stay out. No "after the stops":
+        # when the cars ahead will stop is not known.
+        for seed, (stop, said, _pit) in self.runs.items():
+            self.assertEqual(len(said), 2, (seed, said))
+            for words in said:
+                self.assertIn(STAY_OUT, words, (seed, words))
+                self.assertNotIn("after the stops", words, (seed, words))
+                lo, hi = said_range(words)
+                self.assertLessEqual(stop["out_place"], hi + 1, (seed, words, stop["out_place"]))
+
+    def test_a_field_on_shorter_stints_comes_out_higher_and_the_words_say_it_can(self):
+        # 14 to 17 lap stints: cars ahead stopped on laps 14 and 15, before the player was out. The
+        # flat "Rejoin P18" was 7 places out; with the cars ahead taken to stay out it is the worst
+        # case, and the words say so.
+        stop, said, _pit = self.short
+        self.assertEqual(stop["lap"], 15)
+        self.assertLess(stop["out_place"], min(p["place"] for p in stop["predicted"] if p["at"] != "leaving"))
+        for words in said:
+            self.assertIn(STAY_OUT, words, words)
+            self.assertGreaterEqual(said_range(words)[1], stop["out_place"], words)
+
+    def test_a_lane_not_yet_seen_is_not_said_flat(self):
+        # A 35 s lane against the 32 s assumed, before any car's stop has shown it: the car comes out
+        # lower than the place said, and the words are never a flat place (the lane is not known yet).
+        stop, said, pit = self.lane35
+        self.assertEqual(pit["pit_lane_loss_source"], "assumed")
+        self.assertTrue(said)
+        for words in said:
+            lo, hi = said_range(words)
+            self.assertTrue(lo <= stop["out_place"] <= hi or STAY_OUT in words, (words, stop["out_place"]))
+
+
+class NoEstimateTests(unittest.TestCase):
+    """No game estimate of the stop (as iRacing) and no plan locked: the app stands the car as the plan
+    fills it (energy to 75 %, 46 litres: 47 s), but what goes in is what the pit menu is set to, which
+    the app cannot read: here a full fill, 64 s. Before: "Rejoin P12 to P14" and the car came out P19
+    (5 to 8 places lower in every seed); the range now reaches the place after a full fill."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stop, cls.said, cls.pit = barcelona_race(1, estimate=False)
+
+    def test_the_words_hold_the_place_after_a_full_fill(self):
+        self.assertEqual((self.stop["lap"], self.stop["out_place"]), (32, 19))
+        self.assertTrue(all(p["stand_from"] == "plan" for p in self.stop["predicted"] if p["at"] != "leaving"))
+        self.assertEqual(len(self.said), 2, self.said)
+        for words in self.said:
+            lo, hi = said_range(words)
+            self.assertLessEqual(lo, self.stop["out_place"], words)
+            self.assertGreaterEqual(hi, self.stop["out_place"], words)
+            self.assertLess(lo, 17, words)               # the plan's fill: P14 or so, if it is set
 
 
 class SpeedTests(unittest.TestCase):

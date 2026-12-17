@@ -94,7 +94,8 @@ def main() -> None:
                          "Windows user, then stop; with --check only say what is set up, with --remove delete "
                          "the saved key. A running race engineer picks the key up by itself")
     ap.add_argument("--logs", default=str(HOME / "logs"), help="folder for lap-by-lap race logs")
-    ap.add_argument("--tracks", default=str(HOME / "tracks"), help="folder for track maps recorded from the live game")
+    ap.add_argument("--tracks", default=str(HOME / "tracks"),
+                    help="folder for track maps recorded from the live game, and each track's pit lane as measured")
     ap.add_argument("--no-web-api", action="store_true",
                     help="Le Mans Ultimate: read shared memory only, never ask the game's web API "
                          "(no tyre count or pit timing)")
@@ -215,7 +216,7 @@ def main() -> None:
               key_settings=key_choice(args), plan_calls=args.plan_calls == "on",
               traffic_calls=traffic_choice(args),
               radio_calls={k: getattr(args, f"{k}_calls") == "on" for k in ("lap", "tyre", "temp", "out", "pace", "close")},
-              **voice_choice(args, ap))
+              tracks_dir=args.tracks, **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 
 

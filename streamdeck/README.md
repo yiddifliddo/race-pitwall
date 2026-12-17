@@ -14,10 +14,10 @@ Stream Deck app scales them down for smaller keys.
 | `png/voice.png`, `png/voice_off.png` | Voice on or off | Turns the voice on or off. Use both for a two-state key. |
 | `png/tyres.png` | Tyre report | Says the tyre report. |
 | `png/temps.png` | Track and air temperatures | Says the track and air temperatures. |
-| `png/gaps.png` | Gaps now (coming in the next version) | Says the live gaps ahead and behind. |
+| `png/gaps.png` | Gaps now (Shift+G) | Says the live gaps ahead and behind. |
 
-Plan A, B and C have their keys set already. Set the others in the start window first
-(Keys and Stream Deck).
+Plan A, B and C and Gaps now have their keys set already. Set the others in the start
+window first (Keys and Stream Deck).
 
 ## Setting up a key
 

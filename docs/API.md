@@ -277,6 +277,7 @@ first). These are the same entries written to the log file. One entry:
 | `tyre_temps_c` | Each tyre's temperature (C) FL, FR, RL, RR as the lap ended (radio.py), or null when the game does not give them |
 | `tyre_optimal_c` | The game's optimal temperature (C) for each tyre FL, FR, RL, RR (Le Mans Ultimate), or null |
 | `stops` | Only on the lap row after a stop: the stops finished since the last row, as in `pit_log` |
+| `field_stops` | Races only, on a lap when other cars finished stops: `{class: {"first": [laps of first stops], "lengths": [stint laps], "stands": [seconds stood]}}`. Read back by later races at the track for when a class's cars stop (`history.class_stops`) |
 | `penalties_given`, `penalty_served`, `penalties_outstanding` | Penalties given on this lap, whether one was served on it, and how many were still to serve at the line (null when the game does not say) |
 | `rain`, `wetness` | Time-weighted mean rain and track wetness over the lap, 0 to 1 (null without weather) |
 | `wetness_min`, `wetness_max` | The driest and wettest track wetness seen on the lap |
@@ -285,11 +286,13 @@ first). These are the same entries written to the log file. One entry:
 
 Each log file (`logs/<track>/*.jsonl`) starts with a header line before the
 entries; besides the track, class and session it gives `game` (`lmu`,
-`iracing` or `sim`) and `weather` (whether any weather was seen in the
-session). Logs written before these fields existed lack them and are read as
+`iracing` or `sim`), `weather` (whether any weather was seen in the
+session) and `race` (whether it was a race). Logs written before these fields existed lack them and are read as
 dry laps on slicks. The radio log beside each lap log (`<stamp>-radio.jsonl`,
-every spoken call; see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap
-log: no endpoint reads or serves it.
+every spoken call, and each pit stop's own moments as `"event": "pit"` lines: the
+game's estimate, the rejoin predicted at each point and the place at the pit
+exit; see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap log: no
+endpoint reads or serves it.
 
 ### GET /api/history
 
@@ -345,20 +348,24 @@ named like `20261211-222807.jsonl`). Nothing outside the logs folder can be read
 
 Lock a plan, or unlock. Body: `{"id": "A"}` (or `"B"`, `"C"`, or `"U"` for the
 undercut and `"D"` for the cover while `undercut.plans` offers them), or
-`{"id": null}` to unlock.
+`{"id": null}` to unlock. For U and D, `"target"` (the car id) and `"box_lap"`
+can be sent as well: the car and the box lap the page showed. When the offer
+has moved on to another car or lap since, nothing is locked (409). Both pages
+send them.
 
 | Request | Answer |
 |---|---|
 | `{"id": "A"}` | `200 {"ok": true, "locked": "A"}` |
+| `{"id": "U"}` with no undercut on offer (or any plan not on offer) | `409 {"ok": false, "locked": null, "error": "plan U is not on offer"}`: nothing changes |
+| `{"id": "U", "target": 4, "box_lap": 11}` when the undercut on offer is now on another car or lap | `409 {"ok": false, "locked": null, "error": "plan U has changed: now #93, box lap 11"}`: nothing changes |
 | `{"id": null}` | `200 {"ok": true, "locked": null}` |
 | `{"id": "Z"}`, or a body that is not a JSON object | `400 {"error": "id must be A, B, C, U, D or null"}` |
 
 Things to know:
 
-- The lock is taken by the next update, using the plan as it was last shown. The
-  answer only echoes the request: if no plan with that id was on screen, or there
-  is no burn rate yet, nothing is locked. Read `guide` in the state to see what
-  is locked.
+- The lock is taken by the next update, using the plan as it was last shown. A
+  plan that is not on offer is not locked, and the answer says so (409). Read
+  `guide` in the state to see what is locked.
 - A body that is empty or longer than 200 bytes is read as `{}`, which is the
   same as `{"id": null}`: it unlocks.
 
@@ -366,9 +373,18 @@ Things to know:
 
 The same as pressing a plan key: `{"action": "plan_b"}`. Actions: `plan_a`,
 `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`, `plans` (read them out),
-`repeat` (the last call again), `voice` (on or off), `tyres` (the tyre report)
-and `temps` (the track and air temperatures, and the change since the start).
-The voice answers as it does for a key.
+`repeat` (the last call again), `voice` (on or off), `tyres` (the tyre report),
+`temps` (the track and air temperatures, and the change since the start) and
+`gaps` (the gaps to the cars one place ahead and behind in your class, as they
+are at that moment: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds.";
+"Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a
+lap ahead." a lap or more apart; "in class" with more than one class; in the
+pit lane "In the pits. Out P6." (where the car comes out, `pit_rejoin`); "No
+data yet." with no update with the car in the last second, `done` false). The
+voice answers as it does for a key. The gaps answer has its own level
+(voice.TRAFFIC): ahead of the information calls, never ahead of a pit call. It
+is dropped rather than said more than 3 s late, and goes in the radio log with
+its figures.
 
 | Request | Answer |
 |---|---|
@@ -745,7 +761,8 @@ the last call of the race.) A car that retired with the race still running shows
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
 | `traffic` | object | Faster cars behind (traffic.py): `on` (the spoken calls), `active` (a faster class is in the session), `cls` (yours), `faster_classes`, `order_from` (`"game"`, `"laps"` or `"names"`), `cars` (up to 6 faster cars within 8 s behind: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing"}`, nearest first), `nearest` (the nearest closing one, or null), `blue_flag`, `blue_count`, `quiet` (why nothing is said now: `"pit"`, `"start"`, `"yellow"`, `"finished"`, or null) and `last_call`. |
 | `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c`, `states` ("cold", "ok", "hot" each), `window_c` (`[low, high]` each) and `optimal_from` (`"game"` or `"usual"`)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`), `last_lap` (the last lap call: `{"lap", "words"}`), `incident_pending` (the `incident.n` whose radio call is waiting to be said, else null; the "Plans re-checked" call waits while it is that incident) and `incident_said` (the last incident n said, or dropped unsaid, else null). |
-| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`. |
+| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
+| `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`). Null out of the pit lane. The pit screen shows "Out P14" from it. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked |
@@ -1033,8 +1050,10 @@ iRacing car that sends a repair time of 0 shows no damage.
 | Key | Type | Unit | Meaning |
 |---|---|---|---|
 | `level` | int or null | points | The damage level, 0 to 16 (Le Mans Ultimate's dent severity added up; the simulator with a spin); null when the game gives none (iRacing) |
-| `repair_s` | number | s | What repairing it adds to the next stop. 0 when the pit menu is set not to repair. Else the game's own figure whenever it gives one, 0 included; else, with no figure from the game, 5 s a damage point (the app's guess); else 0. Added to the first stop of every plan (its `repair_s`). |
-| `repair_from` | string or null | | `"game"` (the game's figure, 0 included) or `"estimate"` (5 s a point); null when the pit menu is set not to repair, or there is neither a figure nor a damage level. The pages and the voice say "about" for the estimate. |
+| `repair_s` | number | s | What repairing it adds to the next stop. Le Mans Ultimate: the game's figure when it is above 0 (the pit estimate's `damage` part, else the seconds in the pit menu's DAMAGE text, "Repair Body (30s)"); with dents on the car and the game saying 0 or nothing, or the menu set to "Do Not Repair", the 0 is not trusted (it read 0 with 3 dents and the stop stood 33 s longer): the dent level times the seconds a dent (`per_dent_s`). iRacing and the simulator: 0 when the pit menu is set not to repair; else the game's own figure whenever it gives one, 0 included; else, with no figure, 11 s a damage point; else 0. Added to the first stop of every plan (its `repair_s`). |
+| `repair_from` | string or null | | `"game"` (the game's figure) or `"estimate"` (the app's, from the dents); null when there is nothing to repair. The pages and the voice say "about" for the estimate. |
+| `per_dent_s`, `per_dent_from` | number, string | s | Le Mans Ultimate only: the seconds a dent point takes, `"learnt"` (from stops that repaired the car, in this class: (time stood - the game's figure without the repair) / dents; this session's stops, then the saved logs) or `"assumed"` (11 s) |
+| `game_repair_s` | number or null | s | Le Mans Ultimate only: the game's own repair figure when above 0, else null |
 | `repair_set` | bool or null | | Le Mans Ultimate's pit menu DAMAGE item: true (set to repair), false ("Do Not Repair"), null (not read, or another game) |
 | `optional_s` | number or null | s | iRacing's optional repair (`PitOptRepairLeft`). Not shown on the pages and not added to the plans; above 0 it makes `damage` non-null |
 
@@ -1047,6 +1066,9 @@ optional, left out when not known; the full list is in
 | `damage` | the sum of `mDentSeverity`, 0 to 16 | no | with `player_spins` (`--demo-spin`) |
 | `impact_s`, `impact_force` | `mLastImpactET`, `mLastImpactMagnitude` | no | after a spin |
 | `pit_repair_s` | the pit estimate's `damage` part, whenever it gives one, **0 included** (0 = nothing to repair, so a finished repair clears the old figure) | `PitRepairLeft`, whenever the build publishes it, 0 included | 5 s a damage point, 0 with none |
+| `pit_menu_repair_s` | the seconds in the pit menu's DAMAGE text ("Repair Body (30s)" = 30; "Do Not Repair" = 0) | no | no |
+| `pit_menu_estimate` | the pit estimate's parts: `{"total", "fuel", "ve", "tires", "damage", "driverSwap"}` (those it gives) | no | with `game_estimate` (the stop as the plan would make it) |
+| `pits_open` | no | `PitsOpen` (null when not published); false: no undercut or cover | no |
 | `pit_opt_repair_s` | no | `PitOptRepairLeft`, 0 included | no |
 | `repair_set` | the pit menu's DAMAGE item (null until read) | no | true |
 | `incident_points` | no | `PlayerCarMyIncidentCount`, points so far | no |
@@ -1056,8 +1078,12 @@ optional, left out when not known; the full list is in
 not been seen with damage on the car (the DAMAGE item's settings come from a
 GT3 pit menu captured on 11 December 2026); iRacing's
 `PitRepairLeft`, `PitOptRepairLeft` and `PlayerCarMyIncidentCount`, and the
-rules on incident points, are tested only on made-up readings. The 5 s a point
-estimate is the app's guess for when the game gives no figure.
+rules on incident points, are tested only on made-up readings. The menu's
+"Repair Body (30s)" text was seen live on 16 December 2026 (the estimate's
+`damage` part was not: whether the estimate's total holds the repair is not yet
+known, so both are handled, never counting it twice). The 11 s a point estimate
+is the app's figure for when the game gives none and no stop has taught it
+better.
 
 ### plans
 
@@ -1112,9 +1138,10 @@ Each stop:
 | `repair_s` | int | s | Only on a plan's first stop, and only while there is damage to repair (`damage.repair_s` above 0): the seconds the repair adds, whole. Already in `est_stop_s` and the plan's `est_time_cost_s`. Absent otherwise. The plan card shows "repair +25 s" before "about N s". |
 
 `rejoin` (see [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)): a car
-in the pit lane now is counted with its stop, a car due in before then (from its
-stints) is taken to stop at the end of that lap, and the others are taken to stay
-out, so it is an estimate and the pages mark it "est.".
+in the pit lane now is counted with its stop, a car due in before then (the
+rival-stop model: its stints, its class's stops, earlier races here; never your
+plan) is taken to stop at the end of that lap with its own stand, and the others
+are taken to stay out, so it is an estimate and the pages mark it "est.".
 
 | Key | Type | Unit | Meaning |
 |---|---|---|---|
@@ -1122,6 +1149,10 @@ out, so it is an estimate and the pages mark it "est.".
 | `class_place` | int | | Place in the player's class |
 | `ahead`, `behind` | object or null | | The cars one place up and one place down then (by race order, so a lapped car alongside on the road is behind): `{id, number, cls, gap_s}`. Null when there is none (leading, or last). |
 | `class_ahead`, `class_behind` | object or null | | The same within the player's class |
+| `t_s` | number | s | Seconds from now until the car comes out (to the line of the stop's lap) |
+| `lo`, `hi`, `class_lo`, `class_hi` | int | | The range of the place (overall and in class): a car is counted surely ahead or behind only if it is so however early or late in its range it stops and however long it stands (its stand -/+ its spread). Equal to `place` when every car is sure. Said "Rejoin P6 to P9." (two places or more), "Rejoin about P7." (one) |
+| `unknown` | int | | Cars of the class counted ahead whose next stop is not known (taken to stay out) and that a stop would put behind. Above 0: "Rejoin P7 if the cars ahead stay out." |
+| `cycle` | object or null | | On a plan's stop: the place once the cars counted ahead as the car comes out, and due in before its next stop, have stopped: `{place, class_place, lo, hi, class_lo, class_hi, unknown, class_unknown, t_s, cars (their numbers), estimate: true}`. Every car out of its stop laps quicker by its fade x the age of the tyres its pace was measured on, and slower each lap after; every car is slower than its pace on the way to its stop by its fade. `lo`, `hi`: over the stands -/+ their spread and the earliest and latest stop laps, and better by the cars ahead with no stop known. The same sum as the undercut's `after`. Null unless better than `place`. Said "Rejoin P14, about P4 after the stops." ("P3 to P6 after the stops" with a range of two places or more) |
 | `gap_s` (in each of those) | number | s | The time the car behind needs to reach where the car ahead is: at the player's pace for `ahead`, at that car's pace for `behind` |
 
 Example, from `Simulator(race_minutes=40, seed=3)` on lap 9, Run long's stop at
@@ -1171,9 +1202,13 @@ The locked plan, re-worked on every update; null when nothing is locked.
 | `energy_pct_per_s` | %/s | Virtual energy refill rate |
 | `tyre_change_s` | s | Four-tyre change, added on top of refuelling |
 | `stationary_s` | s | Fixed time for the fuel hose, only when fuel goes in |
-| `pit_lane_loss_s` | s | Time lost driving the pit lane (32 s) |
-| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself. Neither Le Mans Ultimate nor iRacing does, so it is `"assumed"`. |
+| `pit_lane_loss_s` | s | Time lost driving the pit lane: measured from your own stops at this track in this class, else 32 s |
+| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself (the simulator with `exact_pits`); `"measured"` from your stops here once two agree within 4 s (in-lap + out-lap - 2 ordinary laps - the time stood, kept in the track file, `tracks\<track>.json`, under `"pit_lane"`; a stop with a yellow, a hit, a spin or an off on its in-lap or out-lap is not used); `"measured once"` until two agree (the smallest kept); else `"assumed"` |
+| `to_box_s` | s | The drive from the pit entry to your box, measured from your stops; null until then (the lane is split at the box by this stop's own drive in) |
+| `entry_frac`, `entry_from` | | Where the pit lane begins, as a share of the lap (0 to 1): `"measured"` from your stops, `"game"` from other cars seen going in, or `"assumed"` (0.95) |
 | `menu_stop_s` | s | The game's estimate for the stop as its pit menu is set now; null without the web API |
+| `game_stop` | object or null | The game's estimate (Le Mans Ultimate): `{"total_s", "refuel_s", "tyres_s", "swap_s", "repair_in_total_s", "base_s"}` (`base_s`: the total without any repair it holds; a driver swap's part is not taken for the repair) |
+| `game_stand_s` | s | The time stood still that makes: `base_s` + `damage.repair_s`. From a lap before the stop the next stop's `est_stop_s` is the pit lane plus this (its `stand_from` `"game"`, the plan's own figure kept as `plan_stop_s`) |
 | `driver_swap_s` | s | Time for a driver swap (team races). 20 s assumed, or the game's own figure while its pit menu has a swap set |
 | `driver_swap_source` | | `"game"` or `"assumed"` |
 | `swap_with_fuel` | | true: the swap runs alongside the refuelling (only the part longer than the refuelling adds to the stop); false: on top |
@@ -1256,6 +1291,8 @@ the locked plan's if one is locked, else the recommended plan's.
 | `warning` | string or null | As in guide |
 | `save` | object or null | `{fuel_target, still_to_find_pct}` when the plan needs fuel saved |
 | `in_pit` | bool | The player is in the pits |
+| `entry_frac` | number or null | Where the pit lane begins (as `pit_times.entry_frac`) |
+| `to_entry_laps` | number or null | Laps to go to that stop's pit entry; null in the pits or when not known. The rejoin is said one lap and half a lap before it. |
 
 ### undercut
 
@@ -1267,8 +1304,9 @@ over. In the pits, with no next stop, or at "BOX NOW", only `fade` is filled
 |---|---|---|
 | `fade` | object | The player's tyre fade (below) |
 | `attack` | object or null | The undercut on the class car ahead (below) |
-| `defence` | object or null | The risk from the class car behind (below); null with no car behind or no fade yet |
-| `rivals` | list | `{side, id, number, in_pit, due_lap, due_from, stops, fade_s_per_lap, fade_se, fade_from}` for the class cars `"ahead"`, `"ahead2"` (the one ahead of that) and `"behind"`. `due_from`: `"its stints"`, `"your stints"` or null (not known). `fade_from`: `"laps"` (its own) or `"class"` (the class's middle one). |
+| `defence` | object or null | The risk from the class cars behind (below); null with no car behind or no fade yet |
+| `rivals` | list | `{side, id, number, in_pit, due_lap, due_from, due_lo, due_hi, overdue, stand_s, stand_from, stops, fade_s_per_lap, fade_se, fade_from}` for the class cars `"ahead"`, `"ahead2"` (the one ahead of that) and `"behind"` (each car behind within reach). `due_from`: `"its stints"`, `"class"` (this session's stops of its class), `"history"` (earlier races here) or null (not known). `due_lo`, `due_hi`: the range of laps seen. `overdue`: past even `due_hi` (when it will stop is not known). `stand_from`: `"its stops"`, `"class"`, `"history"` or `"assumed"` (30 s). `fade_from`: `"laps"` (its own) or `"class"` (the class's middle one). |
+| `locked_check` | object or null | A locked U or D checked again: `{off: false, target, box_lap, text}` while it holds (`text`: "Undercut #93 locked: box lap 11. Gain 10-19 s on a 8.5 s gap."), or `{off: true, why ("boxed", "sums", "gate"), text ("Undercut on #93 off: they've boxed. Now plan B, box lap 24."), target, number, box_lap, plan, alt}` when it no longer does; `alt` is the plan the app has gone back to (locked at once: the recommended plan, or the cover on the cover's own car). Its car counts as boxed only once it has stood in its box (a drive-through is not a stop); in the pit lane, or with its stop not known for a moment, the lock is kept. A locked undercut is called off on its sums only when the middle of its gain stays short of the gap for 5 s. The call-off stays in `guide.warning` for 8 s after. Null with no U or D locked. |
 | `plans` | list | The offers to lock, as in `plans` but with `id` `"U"` (key `"undercut"`, name "Undercut #44") or `"D"` (key `"cover"`, name "Cover #12"), `fresh_tyres` (true for U; for D, true while a set of tyres is left), `idea` (the offer or risk text), and `vs_best_s` that can be below 0. Their stops carry `rejoin` as in plans. Never in the top-level `plans`, never recommended. |
 
 `fade`:
@@ -1276,24 +1314,51 @@ over. In the pits, with no next stop, or at "BOX NOW", only `fade` is filled
 | Key | Unit | Meaning |
 |---|---|---|
 | `s_per_lap`, `se` | s a lap per lap | Fade on this set and its standard error; null under 5 clean laps |
-| `laps`, `needed` | | Clean laps on this set that count, and how many are needed (5) |
+| `laps`, `needed`, `offer_needed` | | Clean laps on this set that count, how many the fade needs (5), and how many an undercut needs (8) |
 | `fuel_s_per_l`, `fuel_from` | s a lap per L | Lap time per litre on board; `"laps"` (measured) or `"assumed"` (0.02) |
 | `cold_tyre_s`, `cold_from` | s | The out-lap cost of cold new tyres; `"laps"` or `"assumed"` (1.5) |
 
 `attack`: `target` (`{id, number, side}` or null), `offered` (bool), `text` (the
 offer, or why there is none), `box_lap`, `laps_early`, `gain_s`, `gain_se_s` (the
-gain's uncertainty from the fade's; it is offered only if `gain_s` less this
-beats `gap_s` plus `gap_se_s` plus 1 s), `gap_s` (the gap to the target at its
-stop, moved on at each car's pace from its recent laps), `gap_se_s` (the gap's
-uncertainty from the spread of those laps; 0 when the gap was moved on by the
-fade lines because a car has fewer than 3 clean laps on its tyres),
-`due_lap`, `plan_id` (`"U"` when offered). The numbers are null when no early stop
-was tried.
+gain's uncertainty: the fade's, the fuel effect's, the cold out-lap's and their
+stand's), `gain_lo_s` and `gain_hi_s` (the range shown, "Gain 10-20 s"; it is
+offered only if `gain_lo_s` beats `gap_s` plus 1 s and `gain_se_s` is at most 30%
+of `gain_s`), `gap_s` (the gap to the target at its stop, moved on at each car's
+pace from its recent laps), `gap_se_s` (the gap's uncertainty from the spread of
+those laps), `due_lap`, `due_from` and `due_lo` (as in `rivals`), `your_stop_s`
+(your whole stop: lane, stand, repair, swap) and `their_stop_s` (their lane and
+stand), `after` (`{place, class_place, lo, hi, class_lo, class_hi, t_s,
+target_behind, estimate}`: the place once the target and the cars ahead due in
+have stopped, the same sum as `rejoin.cycle`; "ahead of #n" is said only when
+`target_behind`, which needs the target's stop from its own stints or its
+class's stops this session), `plan_id` (`"U"` when offered). The numbers are null
+when no early stop was tried. The gap is taken with both cars' laps at the same
+moment (the player's lap in progress), so it does not jump as either crosses the
+line. While a U or D is locked, no undercut is offered (`text`: "No undercut
+offered while the cover on #12 is locked."); with one locked, the locked line
+("Undercut #93 locked: box this lap.").
 
-`defence`: `rival` (`{id, number}`), `risk` (bool), `text` ("Undercut risk: #12
-could get ahead by boxing lap 17. Cover it: box lap 17." or null), `box_lap` (its
-due lap), `gain_s` (what boxing then would gain it), `gap_s` (its gap to you at
-your stop), `plan_id` (`"D"` when the cover is offered).
+`defence`: `rival` (`{id, number}`), `risk` (bool), `reactive` (true when the car
+has been seen boxing: "#12 has boxed. Cover: box this lap."), `text` ("Undercut
+risk: #12 could get ahead by boxing lap 17 (from their stints). Cover it: box lap
+17." or null), `box_lap`, `due_lap`, `due_from`, `gain_s` and `gain_se_s` (what
+boxing then would gain it), `gap_s` and `gap_se_s` (its gap to you at your stop),
+`cover_ok` (whether covering keeps you ahead without an extra stop), `checked`
+(the numbers of the class cars behind within reach that were looked at),
+`not_known` (those whose stop is not known), `in_lane` (cars behind in the pit
+lane not yet known to stand for tyres: "#12 is in the pit lane: the cover is
+worked out once they stand for tyres."), `cover_gap_s`, `cover_gap_se_s`,
+`cover_gain_s`, `cover_gain_se_s` (the gap at the cover's own lap and what they
+still gain then: the cover is offered only when it holds at the low end),
+`why` (why there is no cover), `withdrawn` (`{id, number, due_lap, text}`: a
+reactive cover that was on offer and no longer holds, "Cover on #12 off: it no
+longer keeps you ahead."; the voice says it only after the cover call), `plan_id`
+(`"D"` when the cover is offered). A car behind counts as boxed for the reactive
+cover only once it has stood in its box for a share of a tyre change (not a
+drive-through, a stop-go or a splash), and its pace and gap are as they were when
+it went in. The car shown stays until another is clearly worse. Under a
+full-course yellow, or with iRacing's pits closed, `attack` and `defence` say so
+in `text` and nothing is offered.
 
 A locked U or D shows in `guide` with `key` `"undercut"` or `"cover"`; after its
 stop it becomes Run long.

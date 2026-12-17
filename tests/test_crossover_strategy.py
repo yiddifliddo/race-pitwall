@@ -467,8 +467,10 @@ class RaceTests(unittest.TestCase):
         self.assertIn("New wets.", words[i])
         self.assertRegex(words[i], r"^Box for wets\. Wets \d+ seconds? a lap quicker\.")
         self.assertEqual(sum(w.startswith("Box for wets.") for w in words), 1)
-        self.assertEqual(words[i + 1], "Box, box. Box for wets.")
-        self.assertNotIn("Box this lap.", " ".join(words[i:i + 2]))
+        # Where the car comes out follows as calls of its own (one lap and half a lap before the pit entry).
+        rest = [w for w in words[i + 1:] if not w.startswith("Rejoin P")]
+        self.assertEqual(rest[0], "Box, box. Box for wets.")
+        self.assertNotIn("Box this lap.", " ".join([words[i], rest[0]]))
         said, headline, plan = next(s for s in self.late["states"] if s[0] == words[i])
         self.assertEqual((headline, plan), ("BOX FOR WETS", "Box for wets"))
         self.assertEqual(self.late["cats"], ["dry", "wet", "dry"])
@@ -500,7 +502,19 @@ class RaceTests(unittest.TestCase):
             self.assertNotRegex(w, r"Rain|drying|wets|slicks|inters|pit menu")
         self.assertEqual([(t, w) for t, w, u in r["said"] if u], [
             (934.0, "Box in 3 laps."), (1143.0, "Box next lap."),
-            (1246.0, "Box this lap. Energy to 93 percent. Fuel, 2 litres. Keep these tyres. Rejoin P2 in class."),
+            (1246.0, "Box this lap. Energy to 93 percent. Fuel, 2 litres. Keep these tyres."),
+            # Straight after it, a call of its own, and half a lap before the pit entry. Nobody has stopped
+            # yet and there is no earlier race here, but every car started full: a car of the class can
+            # run no further than a tank (the player's laps on a full tank), so the cars just behind the
+            # player stop on this lap too. Their stands are not known (30 s give or take 10 assumed), so
+            # it is a range: the car came out P3. It said "P7 if the cars ahead stay out" when they were
+            # taken to stay out: those cars were behind on the road and boxed after the player on the
+            # same lap as their tanks ran dry (none was in the pits at the call). It said P2 when every car
+            # was taken to stop when the player's own plan did, which is still not done. A tank is only the
+            # latest a car can stop: the cars still ahead could stop sooner, and nothing seen says when, so
+            # it says so (a field on shorter stints than its tanks would come out higher than said).
+            (1246.5, "Rejoin P1 to P4 in class if the cars ahead stay out."),
+            (1287.5, "Rejoin P1 to P4 in class if the cars ahead stay out."),
             (1322.5, "Box, box. Box this lap.")])
         seen = {t: rest for t, *rest in r["plans_seen"]}
         self.assertEqual(seen[300.5], ["Plan A: Run long.", "A", [("A", "long", 48.8, [13]), ("B", "now", 61.9, [3, 16])]])
@@ -700,7 +714,17 @@ class BoxPlanCostRaceTests(unittest.TestCase):
             with self.subTest(seed=seed):
                 nxt = [lap for lap, w in r["said"] if w == "Slicks at the next stop."]
                 box = [lap for lap, w in r["said"] if w.startswith("Box for slicks.")]
-                self.assertFalse(set(nxt) & set(box), r["said"])
+                if seed == 15:
+                    # The pit lane is now the one the other cars lost in it (12 s, from their stops for
+                    # slicks on laps 3 to 5), not the 32 s assumed: stopping now for slicks costs 20 s
+                    # less, and on lap 7 it becomes worth it as the track dries (worth -4.8 s at the start
+                    # of the lap, +0.7 s at three quarters). "Slicks at the next stop." then "Box for
+                    # slicks." on that lap is that, said in that order -- not the stop costed slower.
+                    said = [w for _lap, w in r["said"]]
+                    self.assertLess(said.index("Slicks at the next stop."),
+                                    next(i for i, w in enumerate(said) if w.startswith("Box for slicks.")))
+                else:
+                    self.assertFalse(set(nxt) & set(box), r["said"])
                 self.assertEqual(r["sim"].player.pit_stops, 2)
 
 

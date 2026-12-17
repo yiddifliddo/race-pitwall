@@ -79,7 +79,8 @@ class PageTests(unittest.TestCase):
 
     def test_main_page_takes_the_pit_lane_word_from_the_state(self):
         self.assertEqual(self.state["pit_times"]["pit_lane_loss_source"], "assumed")
-        self.assertIn("pt.pit_lane_loss_source === 'game' ? 'from the game' : 'assumed'", self.main)
+        self.assertIn("LANE_FROM[pt.pit_lane_loss_source] || 'assumed'", self.main)
+        self.assertIn("measured: 'measured from your stops'", self.main)
 
 
 class PitPageOrderTests(unittest.TestCase):

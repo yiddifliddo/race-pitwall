@@ -87,7 +87,18 @@ class ComboTests(unittest.TestCase):
         self.assertFalse(got["on"])
         self.assertTrue(got["game_only"])
         self.assertEqual(got["bind"], {"plan_a": "Ctrl+1", "plan_b": "Shift+B", "plan_c": "Shift+C",
-                                       "unlock": "Shift+U"})
+                                       "gaps": "Shift+G", "unlock": "Shift+U"})
+
+    def test_the_gaps_key(self):
+        self.assertEqual(keys.ACTIONS["gaps"], "Gaps now")
+        self.assertEqual(keys.DEFAULT_BIND["gaps"], "Shift+G")
+        self.assertEqual(keys.problems(keys.DEFAULT_BIND), [])
+        # A driver who already set Shift+G for something else keeps it; the gaps key is left off.
+        got = keys.load({"keys": {"bind": {"unlock": "Shift+G"}}})
+        self.assertEqual((got["bind"]["unlock"], got["bind"]["gaps"]), ("Shift+G", ""))
+        self.assertEqual(keys.problems(got["bind"]), [])
+        # Set by the driver, it is kept.
+        self.assertEqual(keys.load({"keys": {"bind": {"gaps": "Alt+G"}}})["bind"]["gaps"], "Alt+G")
 
 
 class WatcherTests(unittest.TestCase):

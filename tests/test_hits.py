@@ -409,6 +409,26 @@ class EngineerTests(unittest.TestCase):
         self.assertEqual(dmg(pit_opt_repair_s=8.0), {"level": None, "repair_s": 0.0, "repair_from": None,
                                                      "repair_set": None, "optional_s": 8.0})
 
+    def test_le_mans_ultimate_repair_rules(self):
+        """Le Mans Ultimate: a repair above 0 from the game wins; with dents and the game saying 0 or
+        nothing (or the menu set not to repair), the 0 is not trusted and the dents are reckoned."""
+        def dmg(per_dent=None, **extra):
+            return Engineer._damage_state(SimpleNamespace(extra={"game": "lmu", **extra}), per_dent)
+
+        # The real race: 3 dents, the game said 0, and the stop stood about 33 s longer.
+        zero = dmg(damage=3, pit_repair_s=0.0, repair_set=True)
+        self.assertEqual((zero["repair_s"], zero["repair_from"], zero["per_dent_from"]), (33.0, "estimate", "assumed"))
+        learnt = dmg((10.92, "learnt"), damage=3, pit_repair_s=0.0, repair_set=True)
+        self.assertEqual((learnt["repair_s"], learnt["repair_from"], learnt["per_dent_from"]), (32.8, "estimate", "learnt"))
+        self.assertEqual(dmg(damage=3, repair_set=False)["repair_from"], "estimate")      # "Do Not Repair" with dents
+        # The game's figure above 0: from its estimate, else the menu's text "Repair Body (30s)".
+        menu = dmg(damage=3, repair_set=True, pit_menu_repair_s=30.0)
+        self.assertEqual((menu["repair_s"], menu["repair_from"], menu["game_repair_s"]), (30.0, "game", 30.0))
+        est = dmg(damage=3, repair_set=True, pit_menu_estimate={"total": 48.2, "fuel": 18.2, "tires": 0.0, "damage": 30.0})
+        self.assertEqual((est["repair_s"], est["repair_from"]), (30.0, "game"))
+        # No dents and nothing from the game: no damage.
+        self.assertIsNone(dmg(damage=0, pit_repair_s=0.0, repair_set=True))
+
     def test_damage_goes_into_the_plans_and_the_reason(self):
         s = self.stint(tread=(90.0,) * 4, extra={"damage": 0})
         for _ in range(4):
@@ -420,13 +440,13 @@ class EngineerTests(unittest.TestCase):
         s.extra["damage"] = 3
         s.lap(start=0.3, hit=(0.4, 1, 3.0))
         out = s.line()
-        self.assertEqual(out["damage"], {"level": 3, "repair_s": 15.0, "repair_from": "estimate",
+        self.assertEqual(out["damage"], {"level": 3, "repair_s": 33.0, "repair_from": "estimate",
                                          "repair_set": None, "optional_s": None})
         self.assertEqual(out["incident"]["kind"], "contact")
         firsts = [p["stops"][0] for p in out["plans"] if p["stops"]]
-        self.assertTrue(firsts and all(st["repair_s"] == 15 for st in firsts))
+        self.assertTrue(firsts and all(st["repair_s"] == 33 for st in firsts))
         self.assertEqual(self.strat.asked,
-                         [("incident 1: contact on lap 5; tread lost FR 3.0; damage 0 -> 3; repair 15 s (estimate)", 1)])
+                         [("incident 1: contact on lap 5; tread lost FR 3.0; damage 0 -> 3; repair 33 s (estimate)", 1)])
 
     def test_no_incident_no_damage_keys_are_none(self):
         s = self.stint()

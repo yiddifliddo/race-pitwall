@@ -731,13 +731,11 @@ class _Outline:
     def save(self) -> None:
         if not self._file or not self.complete:
             return
-        try:
-            self._file.parent.mkdir(parents=True, exist_ok=True)
-            self._file.write_text(json.dumps({
-                "name": self.name, "length_m": round(self.length, 1),
-                "sector_ends": self.sector_ends, "outline": self.rows}), encoding="utf-8")
-        except OSError:
-            pass
+        # Merged into the file: the track's pit lane, measured from the player's stops, is kept in it
+        # too (stoptime.py).
+        from .stoptime import merge_write
+        merge_write(self._file, {"name": self.name, "length_m": round(self.length, 1),
+                                 "sector_ends": self.sector_ends, "outline": self.rows})
 
 
 class _LapRecorder:
@@ -1088,6 +1086,9 @@ class IracingSource:
                    "session": 10 if is_race else 9 if "warm" in kind else 5 if "qual" in kind
                    else 1 if "practice" in kind else 0,
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
+                   # The pits open or closed (PitsOpen; None when not published): no undercut or cover
+                   # is offered while they are closed (engineer._undercut). NOT YET SEEN LIVE.
+                   "pits_open": bool(v.get("PitsOpen")) if v.has("PitsOpen") else None,
                    # A penalty to serve: the black flag in the player's CarIdxSessionFlags (the
                    # telemetry does not say drive-through or stop-and-go). None when it is not published.
                    **black_flag(v, player_id),

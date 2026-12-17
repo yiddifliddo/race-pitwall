@@ -514,11 +514,17 @@ function drawStrategy(s) {
     (pen.laps_since > 0 ? ' (given ' + plural(pen.laps_since, 'lap') + ' ago)' : '') + '.' : '';
   $('s-watch').textContent = c.watch ? 'Switch if: ' + c.watch : '';
   const pt = s.pit_times;
+  // Where the pit lane loss comes from: the game, the player's own stops here, or the app's figure.
+  const LANE_FROM = {game: 'from the game', measured: 'measured from your stops',
+                     'measured once': 'measured from one stop', seen: "from the other cars' stops", assumed: 'assumed'};
   $('s-pit').textContent = !pt ? '' : (pt.source === 'game'
       ? `Pit timing from the game: fuel ${num(pt.refuel_l_per_s, 1)} L/s · four tyres ${num(pt.tyre_change_s, 0)} s`
       : 'Pit timing: assumed')
-    + ` · pit lane ${num(pt.pit_lane_loss_s, 0)} s (${pt.pit_lane_loss_source === 'game' ? 'from the game' : 'assumed'})`
-    + (pt.menu_stop_s ? ` · stop as the pit menu is set now: ${num(pt.menu_stop_s, 1)} s` : '');
+    + ` · pit lane ${num(pt.pit_lane_loss_s, 0)} s (${LANE_FROM[pt.pit_lane_loss_source] || 'assumed'})`
+    // The game's estimate as the menu is set now, with the repair (state.damage): the time stood still.
+    + (pt.game_stand_s != null ? ` · stand still ${num(pt.game_stand_s, 1)} s (the game's estimate`
+         + (s.damage && s.damage.repair_s ? `, repair ${num(s.damage.repair_s, 0)} s ${s.damage.repair_from === 'game' ? 'from the game' : 'estimated'}` : '') + ')'
+       : pt.menu_stop_s ? ` · stop as the pit menu is set now: ${num(pt.menu_stop_s, 1)} s` : '');
   const verdicts = Object.fromEntries((c.plans || []).map(p => [p.id, p])), multi = multiClass(s);
   // The undercut (U) and the cover (D) are offered as plans to lock, never as the recommendation.
   const uc = s.undercut || {}, offers = uc.plans || [];
@@ -526,6 +532,10 @@ function drawStrategy(s) {
     const v = verdicts[p.id] || {}, locked = !!s.guide && s.guide.key === p.key, offer = p.id === 'U' || p.id === 'D';
     const d = el('div', 'plan' + (c.recommended === p.id ? ' rec' : '') + (offer ? ' offer' : '') + (locked ? ' locked' : ''));
     d.dataset.id = p.id;
+    // The undercut's and the cover's car and box lap as drawn: the server locks it only if it is still
+    // the plan on offer (409 when it has moved on), never another car's.
+    d.dataset.target = p.target ? p.target.id : '';
+    d.dataset.box = p.stops && p.stops[0] ? p.stops[0].lap : '';
     const top = el('div', 'top');
     top.append(el('span', 'id', p.id), el('span', 'name', p.name));
     if (locked) top.append(el('span', 'chip', 'Locked'));
@@ -628,19 +638,37 @@ function drawUndercut(uc) {
     : 'Tyre fade ' + num(f.s_per_lap, 2) + ' s a lap ± ' + num(f.se, 2)];
   bits.push('fuel ' + num(f.fuel_s_per_l, 3) + ' s a lap per L (' + (f.fuel_from === 'laps' ? 'measured' : 'assumed') + ')');
   bits.push('cold tyres ' + num(f.cold_tyre_s, 1) + ' s (' + (f.cold_from === 'laps' ? 'measured' : 'assumed') + ')');
-  const due = (uc.rivals || []).filter(r => r.due_lap != null)
-    .map(r => '#' + r.number + ' due lap ' + r.due_lap + (r.fade_s_per_lap != null ? ', fade ' + num(r.fade_s_per_lap, 2) +
-      (r.fade_from === 'class' ? ' (class)' : '') : ''));
+  // Each rival's next stop and where it came from: its own stints, else an estimate from the class's
+  // stops or earlier races here ('est.'), else not known (never the player's own plan).
+  const FROM = {'its stints': '', 'class': ' (est., class)', 'history': ' (est., earlier races)'};
+  const due = (uc.rivals || []).map(r => '#' + r.number + (r.due_lap == null ? ' stop not known'
+      : r.overdue ? ' past its stop lap: not known' : ' due lap ' + r.due_lap + (FROM[r.due_from] || '')) +
+    (r.fade_s_per_lap != null ? ', fade ' + num(r.fade_s_per_lap, 2) + (r.fade_from === 'class' ? ' (class)' : '') : ''));
   $('uc-fade').textContent = bits.join(' · ') + (due.length ? ' · ' + due.join(' · ') : '');
 }
 
 // More than one class in the race: the class place is shown as well.
 const multiClass = s => new Set((s.cars || []).map(c => c.cls)).size > 1;
+// A place with its range (rejoin.place_phrase): 'P7', 'about P7' (one car could be either side),
+// 'P6-P9' (cars stopping about the same time), '' when not known.
+function placeRange(mid, lo, hi) {
+  lo = lo == null ? mid : lo; hi = hi == null ? mid : hi;
+  return hi - lo >= 2 ? 'P' + lo + '-P' + hi : (hi > lo ? 'about P' + mid : 'P' + mid);
+}
 // Where the car comes out after a stop: 'out P14 (P5 in class) est.' ('out P14 est.' with one
-// class). An estimate: the other cars are taken to stay out, unless they are in the pits now.
+// class); a range when cars stop about the same time, and 'if the cars ahead stay out' when the
+// class's cars ahead have no stop known yet. An estimate.
 function outText(r, multi) {
   if (!r) return '';
-  return 'out P' + r.place + (multi ? ' (P' + r.class_place + ' in class)' : '') + ' est.';
+  // The place once the cars ahead that are due in have stopped, when better: 'about P4 after the stops'.
+  const c = r.cycle, after = c ? (multi ? c.class_place : c.place) : null;
+  const afterTxt = !c ? '' : (multi ? placeRange(c.class_place, c.class_lo, c.class_hi) + ' in class'
+                                    : placeRange(c.place, c.lo, c.hi));
+  return 'out ' + placeRange(r.place, r.lo, r.hi) +
+    (multi ? ' (' + placeRange(r.class_place, r.class_lo, r.class_hi) + ' in class)' : '') + ' est.' +
+    (r.unknown ? ' if the cars ahead stay out' : '') +
+    (after != null && after < (multi ? r.class_place : r.place)
+      ? ', ' + afterTxt.replace(/^P/, 'about P').replace(/^about about/, 'about') + ' after the stops' : '');
 }
 // The cars it comes out between, by place: 'Comes out 2.1 s behind #7 · 1.4 s ahead of #33'.
 function nearText(r) {
@@ -723,13 +751,15 @@ function drawGuide(s) {
   }
 }
 
-function selectPlan(id) {
-  fetch('/api/select', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then(tick);
+function selectPlan(id, card) {
+  const body = { id };
+  if (card && card.dataset.target) { body.target = +card.dataset.target; body.box_lap = +card.dataset.box || null; }
+  fetch('/api/select', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(tick);
 }
 // Cards are redrawn several times a second, so find the tapped card by position.
 $('plans').addEventListener('click', ev => {
   const hit = document.elementFromPoint(ev.clientX, ev.clientY), card = hit && hit.closest('.plan');
-  if (card && !card.classList.contains('locked')) selectPlan(card.dataset.id);
+  if (card && !card.classList.contains('locked')) selectPlan(card.dataset.id, card);
 });
 $('g-unlock').addEventListener('click', () => selectPlan(null));
 $('g-switch').addEventListener('click', () => { if (altId) selectPlan(altId); });

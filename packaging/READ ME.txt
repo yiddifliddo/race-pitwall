@@ -29,9 +29,16 @@ NEW IN THIS VERSION (0.6.0)
   - Pit-stop log: every stop is timed. The main page shows the last one; the
     review page lists them all and says why a slow one was slow.
   - Keys to lock a plan while driving: Shift+A, Shift+B and Shift+C (a Stream
-    Deck Hotkey button can send them). Before a stop the engineer reads the
-    plans out and asks which one. Pit windows show the laps the next stop can
-    be made on.
+    Deck Hotkey button can send them). Shift+G says the gaps ahead and behind
+    at once (in the pit lane: where you come out). Before a stop the engineer
+    reads the plans out and asks which one. Pit windows show the laps the
+    next stop can be made on.
+  - Where you come out after a stop: "Rejoin P7." one lap and half a lap
+    before the pit entry, each said when the voice is free with the place of
+    that moment, and "Out P14." from the pit box if it moves 2 places or more
+    from the one you heard. The stop time is the game's own estimate with the
+    repair, held through the stop, and the pit lane is measured from your
+    own clean stops at each track.
   - Weather: rain, track wetness, temperatures and wind (in mph), which tyres
     every car is on, and "Box for wets" or "Box for slicks" when the lap
     times say so. There is no forecast: it reacts to what is happening.
@@ -163,8 +170,15 @@ KNOWN LIMITS
   stops. Not yet seen in the game: a real pit stop and its spoken calls, a
   full-course yellow, other classes (Hypercar, LMP2, LMP3, GTE), a lap-limited
   race. Where you come out, the undercut and driver swaps have only been tried
-  in the simulator; "est." means an estimate. The fuel ratio has been read
-  from the game, but not yet through a real stop.
+  in the simulator; "est." means an estimate. Other cars' stops come from
+  their own stops, their class's, or your lap logs of earlier races at the
+  track; with none of those an undercut is not offered. When cars may stop
+  about the same time as you, the place is a range ("Rejoin P6 to P9."), and
+  when their stops are not known yet it says so ("Rejoin P7 if the cars ahead
+  stay out."). A car that stops early with nothing to show it is not foreseen:
+  in a close pack the place out can then be two or three places from the
+  place said. The fuel ratio
+  has been read from the game, but not yet through a real stop.
   iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
   the pits only, so there is no tyre wear rate and no tyre warning. The track
   map appears after your first clean lap. If it looks mirrored, please say so.

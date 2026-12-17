@@ -5,21 +5,65 @@ clean laps on the current set (the player) or in the current stint (other cars),
 burn taken out: a car gets lighter as it burns fuel, and that hides some of the fade. The line
 through lap time against tyre age is the Theil-Sen line (the middle of the slopes between every
 pair of laps), so one slow lap in traffic does not tilt it; its uncertainty comes from how far
-the laps sit from the line. At least MIN_LAPS clean laps are needed.
+the laps sit from the line. At least MIN_LAPS clean laps are needed to show it, OFFER_MIN_LAPS
+before an undercut is offered on it.
 
 The fuel effect (seconds a lap per litre on board) is measured from the player's laps when the
 data can show it: within one set of tyres, fuel and tyre age only move apart when fuel goes in
-at a stop that keeps the tyres. Otherwise FUEL_S_PER_L is assumed.
+at a stop that keeps the tyres. Otherwise FUEL_S_PER_L is assumed (give or take FUEL_SE_ASSUMED).
+
+The other cars' stops (Stints, rival_stop). Each pit visit is timed: how long the car stood still
+in its box. A visit with no standing is a drive-through: not a stop (its stint and tyre age go
+on). A stand shorter than a tyre change (TYRES_KEPT_SHARE of it) is a stop that kept the tyres:
+it ends the stint (a fuel stop) but not the tyre age. When a car is next due in:
+  - from its own stints (the middle of its stint lengths, the longer of two): "its stints"; a
+    single stint shorter than EARLY_STINT_SHARE of the middle of the class's first stops (this
+    session's once usable, else earlier races here's), or with neither known of the player's laps
+    on a tank (an early stop), is not used. At Barcelona every car of the class stopped on laps 16
+    to 19 on a 32-lap tank: tyre stints, each car's own guide to its next stop. A single stint has
+    no spread of its own: its range is as wide as the class's stints (or first stops) go;
+  - a car with none of its own: the class's stops this session (the middle of the first stops of
+    the class's cars seen from the start, or of their stints between two stops), once
+    CLASS_MIN_CARS cars have them and at least as many have made that stop as are still out on it
+    (before then only the early stoppers are in): "class". The player's own stops and stops under
+    a full-course yellow are not the class's (Stints.update(own_id=...); a yellow stop's stand is);
+  - else earlier races at this track in this class (history.py, the lap logs, only races of this
+    length and tank: history.class_stops; for the player's class dropped when they stop later than
+    a tank goes: check_history): "history" (also when the car is already past the latest of the
+    class's first stops so far: the early ones). A stop lap from here alone is less sure: its range
+    is HIST_DUE_SLACK_LAPS wider each way in the rejoin, and "ahead of #n" is never said on it;
+  - else not known (None): no undercut or cover is offered against it, and the rejoin sums take
+    it to stay out -- but no further than a tank goes for a car of the player's class seen since
+    its last fill (tank_stop; engineer._rejoin_field), as not known once a car of the class has
+    stopped early this session (early_stops). The player's own plan is never used for another car: at Barcelona every AI car
+    stopped on laps 16 to 19 while the player's long plan said 32.
+Each comes with the range seen (the shortest and longest), and the time the car is expected to
+stand: the middle of its own stands, else of the class's this session, else of earlier races here,
+else RIVAL_SERVICE_S
+(assumed, give or take STAND_SE_ASSUMED). The same model is used for the undercut, the cover and
+where the player comes out (rejoin.py, engineer.py).
 
 The undercut: pitting k laps before the car ahead is due, the player runs those k laps on new
 tyres while it runs on its old ones. Against stopping on the same lap as them, that gains
 
     k x (your fade x your tyre age at the stop - fuel effect x litres added) - cold tyres
-      - what the earlier stop costs over the race (more fuel, a longer stop, an extra stop)
+      - (your stop - their stop)   [the lane and the time stood: your repair, a swap, a bigger fill]
+      - what the earlier stop costs later in the race (more fuel at a later stop, an extra stop)
 
 and the undercut works if that beats the gap to them at their stop (their own fade included),
-with UNDERCUT_MARGIN_S to spare. It is the classic sum (their worn-tyre lap against your
-new-tyre lap, k times, less the out-lap) arranged so that the car ahead's fade sits in the gap.
+with UNDERCUT_MARGIN_S to spare, at the low end of both (a t-quantile of the fade's uncertainty,
+with the fuel effect's, the cold tyres' and their stand's). It is the classic sum (their
+worn-tyre lap against your new-tyre lap, k times, less the out-lap and the difference in the
+stops) arranged so that the car ahead's fade sits in the gap. The cover is the same sum from the
+car behind's side: its fade, its fuel and its own stop against yours, judged at the cover's own
+lap with the uncertainty of both. A car behind counts as boxed for the reactive cover only once it
+has stood COVER_STAND_SHARE of a tyre change in its box (a drive-through, a stop-go or a splash is
+not one).
+
+A locked undercut or cover is checked again on every update (engineer._recheck_locked): called
+off when its car has stood in its box first, or (an undercut) when the middle of its gain stays
+short of the gap for UC_OFF_HOLD_S; the call-off stays on the screens UC_OFF_SHOW_S. A box lap is
+offered only with ENTRY_MARGIN_S still to go to its pit entry.
 """
 from __future__ import annotations
 
@@ -27,15 +71,53 @@ import math
 import statistics
 from dataclasses import dataclass, field
 
-MIN_LAPS = 5               # clean laps on a set before its fade is trusted
+from .rejoin import RIVAL_SERVICE_S       # the assumed stand of a car with no stops seen
+from .rejoin import after_phrase, place_phrase
+
+MIN_LAPS = 5               # clean laps on a set before its fade is shown
+OFFER_MIN_LAPS = 8         # ... and before an undercut is offered on it (5 laps gave the wrong sign)
 FUEL_S_PER_L = 0.02        # assumed: lap time per litre on board (about 0.03 s a kg)
+FUEL_SE_ASSUMED = 0.01     # give or take, when assumed (s a lap per litre)
+FUEL_SE_MEASURED = 0.005   # ... when measured from the player's laps
 COLD_TYRE_S = 1.5          # assumed: what the out-lap loses on cold new tyres, beyond the pit lane
+COLD_SE_ASSUMED = 1.0      # give or take, when assumed
 UNDERCUT_MARGIN_S = 1.0    # the undercut must beat the gap by this much to be offered
 HOLD_S = 0.5               # an offer on screen stays until it is this much worse (no flicker)
+HOLD_SHARE = 0.3           # an offer is held back while its gain's uncertainty is more than this share of it
 MAX_EARLY_LAPS = 3         # pit at most this many laps before the car ahead is due
+OFFER_HORIZON_LAPS = 3     # an undercut or cover is offered only for a stop at most this many laps away
 SLOW_LAP = 1.04            # a lap this much slower than the stint's middle one is not a pace lap
 FUEL_C_RANGE = (0.005, 0.08)   # a measured fuel effect outside this is noise: keep the assumption
 TOP_LAPS = 30              # laps kept per stint for the fit (the most recent)
+CLASS_MIN_CARS = 2         # the class's stops say when a car is due once this many cars have them
+DRIVE_THROUGH_S = 1.0      # a pit visit standing less than this is a drive-through: not a stop
+TYRES_KEPT_SHARE = 0.9     # a stand shorter than this share of a tyre change kept the tyres
+TYRE_CHANGE_S = 18.0       # four tyres (plans.Assumptions.tyre_change_s)
+STAND_SE_ASSUMED = 10.0    # give or take, when assumed
+STAND_SE_MIN = 2.0         # the least uncertainty of a stand taken from stops seen
+ENTRY_MARGIN_S = 8.0       # a box lap is offered only with at least this long to its pit entry (read, press, turn in)
+FRESH_MAX_SHARE = 0.15     # new tyres are taken as at most this share of a lap quicker (a sanity cap)
+REACH_MARGIN_S = 15.0      # the cover looks at class cars behind within one pit stop plus this
+UC_OFF_HOLD_S = 5.0        # a locked undercut whose gain (its middle) stays short of the gap this long is called off
+UC_OFF_SHOW_S = 8.0        # the call-off stays on the screens this long after the lock has gone back to the plan
+COVER_STAND_SHARE = TYRES_KEPT_SHARE   # a car behind counts as boxed for the cover once it has stood this
+                           # share of a tyre change in its box (not a drive-through, a stop-go or a splash)
+EARLY_STINT_SHARE = 0.75   # a car's only stint shorter than this share of the player's tank: an early stop, no guide
+HIST_DUE_SLACK_LAPS = 3    # a stop lap from earlier races only: its range is this many laps wider each way
+HIST_LAPS_SLACK = 1        # earlier races' stop laps later than the player's own range on a tank plus this
+                           # are from another kind of race (another fuel rate): not used
+# One-sided 90% points of Student's t, by degrees of freedom (the low end of a gain).
+_T90 = ((1, 3.078), (2, 1.886), (3, 1.638), (4, 1.533), (5, 1.476), (6, 1.440), (7, 1.415), (8, 1.397),
+        (9, 1.383), (10, 1.372), (12, 1.356), (15, 1.341), (20, 1.325), (30, 1.310))
+
+
+def t90(df: int) -> float:
+    """The one-sided 90% point of Student's t with `df` degrees of freedom (1.282 for many)."""
+    got = _T90[0][1]
+    for d, t in _T90:
+        if df >= d:
+            got = t                      # between two rows: the smaller df's (the wider) point
+    return got if df <= 30 else 1.282
 
 
 def fit_line(xs: list[float], ys: list[float]) -> tuple[float, float, float] | None:
@@ -121,10 +203,13 @@ class CarStint:
     in_pit: bool
     first_laps: int                           # laps completed when the app first saw it
     spoiled: bool = True                      # the lap in progress is not a pace lap
-    start: int = 0                            # laps completed when it left the pits (tyre age 0)
-    stops: list[int] = field(default_factory=list)    # laps it pitted at the end of
+    start: int = 0                            # laps completed when its tyres were new (tyre age 0)
+    stops: list[int] = field(default_factory=list)    # laps it pitted at the end of (drive-throughs not)
+    stands: list[float | None] = field(default_factory=list)   # each stop's time stood still (None: not seen)
+    kept: list[bool] = field(default_factory=list)    # each stop: the tyres were kept (a short stand)
     clean: list[tuple[int, float]] = field(default_factory=list)   # (tyre age, lap time) this stint
     _fit: tuple | None = None                 # (laps fitted, fuel effect, burn, result)
+    _visit: dict | None = None                # the pit visit under way: when it stood still
 
     def lengths(self) -> list[int]:
         """Laps between pit stops (the first counted from the start only if the app saw it)."""
@@ -135,8 +220,16 @@ class CarStint:
             prev = s
         return out
 
+    def between(self) -> list[int]:
+        """Laps between two of its stops (never the first stint: that is its first stop's lap)."""
+        return [b - a for a, b in zip(self.stops, self.stops[1:]) if b > a]
+
+    def first_stop(self) -> int | None:
+        """The lap of its first stop, when the app saw it from the start; else None."""
+        return self.stops[0] if self.stops and self.first_laps <= 1 else None
+
     def age(self) -> int:
-        """Tyre age of the lap in progress (every stop is taken to change tyres)."""
+        """Tyre age of the lap in progress (a stop that kept the tyres does not reset it)."""
         return self.laps + 1 - self.start
 
     def fade(self, fuel_s_per_l: float, burn_l: float | None) -> dict | None:
@@ -147,12 +240,22 @@ class CarStint:
 
 
 class Stints:
-    """Every car's stints, from what the source shows: laps, pit lane, lap times."""
+    """Every car's stints, from what the source shows: laps, pit lane, lap times, and how long each
+    pit visit stood still (`now_s`, the session time: without it a visit is taken as a stop that
+    changed the tyres, as before). `events`: (class, "first", lap of a first stop), (class,
+    "lengths", a stint's laps) and (class, "stands", seconds stood) for each stop as the car leaves
+    the pits, for the lap log (history.py reads them back for later races here)."""
 
     def __init__(self):
         self.cars: dict[int, CarStint] = {}
+        self.events: list[tuple[str, str, int]] = []
+        self._own: int | None = None
 
-    def update(self, cars, fcy: bool, slow_kph: float) -> None:
+    def update(self, cars, fcy: bool, slow_kph: float, now_s: float | None = None,
+               tyre_change_s: float = TYRE_CHANGE_S, standing_kph: float = 5.0, own_id: int | None = None) -> None:
+        """`own_id`: the player's car: its stops are not events for later races (they say when the
+        other cars stop); nor is a stop made under a full-course yellow (`fcy` at its pit entry)."""
+        self._own = own_id
         for c in cars:
             s = self.cars.get(c.id)
             if s is None:
@@ -172,38 +275,240 @@ class Stints:
             if c.in_pit and not s.in_pit:
                 # Into the pit lane: before the line it is a stop at the end of the lap in progress.
                 lap = c.laps + (1 if c.lap_frac > 0.5 else 0)
-                if lap >= 1 and (not s.stops or lap > s.stops[-1]):
+                counted = lap >= 1 and (not s.stops or lap > s.stops[-1])
+                if counted:
                     s.stops.append(lap)
+                s._visit = {"counted": counted, "first": None, "last": None, "fcy": fcy}
+            elif c.in_pit and s._visit is not None and now_s is not None and c.speed_kph < standing_kph:
+                v = s._visit
+                v["first"] = now_s if v["first"] is None else v["first"]
+                v["last"] = now_s
             elif s.in_pit and not c.in_pit:
-                s.start, s.clean = c.laps, []       # back out on new tyres: the out-lap is age 1
+                self._left(s, c, now_s, tyre_change_s)
             s.in_pit = c.in_pit
 
+    def _left(self, s: CarStint, c, now_s: float | None, tyre_change_s: float) -> None:
+        """Back out of the pit lane: a drive-through (no standing) is not a stop; a short stand kept
+        the tyres (the stint ends, the tyre age goes on); otherwise new tyres, the out-lap age 1."""
+        v, s._visit = s._visit or {"counted": False, "first": None, "last": None}, None
+        stood = None
+        if now_s is not None:
+            stood = 0.0 if v["first"] is None else v["last"] - v["first"]
+        if not v["counted"]:
+            return
+        if stood is not None and stood < DRIVE_THROUGH_S:
+            s.stops.pop()                        # a drive-through: its stint and tyres go on
+            return
+        kept = stood is not None and stood < TYRES_KEPT_SHARE * tyre_change_s
+        s.stands.append(None if stood is None else round(stood, 1))
+        s.kept.append(kept)
+        if not kept:
+            s.start = c.laps                     # new tyres: the out-lap is age 1
+        s.clean = []                             # a new load of fuel: the lap times start again
+        cls = getattr(c, "cls", "")
+        if c.id == getattr(self, "_own", None):
+            return                               # the player's own stops: not when the other cars stop
+        if not v.get("fcy"):                     # a stop made cheap by a yellow says nothing of the stints
+            if len(s.stops) == 1 and s.first_laps <= 1:
+                self.events.append((cls, "first", s.stops[0]))
+            elif len(s.stops) >= 2:
+                self.events.append((cls, "lengths", s.stops[-1] - s.stops[-2]))
+        if stood is not None:
+            self.events.append((cls, "stands", round(stood, 1)))
 
-def due_lap(stint: CarStint, fallback_len: int | None) -> tuple[int | None, str | None]:
-    """The lap a car is next due to pit at the end of, and where that came from: "its stints"
-    (the middle of its stint lengths, the longer of two), "your stints" (the player's, for a car
-    in the player's class that has none to go on), or (None, None). A car past that lap is due
-    on the lap it is on."""
-    lengths = stint.lengths()
-    if lengths:
-        n, src = statistics.median_high(lengths), "its stints"
-    elif fallback_len:
-        n, src = fallback_len, "your stints"
-    else:
-        return None, None
-    last = stint.stops[-1] if stint.stops else 0
-    return max(last + n, stint.laps + 1), src
+    def take_events(self) -> list[tuple[str, str, int]]:
+        out, self.events = self.events, []
+        return out
 
 
-def next_stop_lap(stint: CarStint, fallback_len: int | None) -> int | None:
-    """As due_lap, but None for a car already past the lap it was due (it has more in hand than
-    its stints said: when it will stop is not known)."""
-    due, _ = due_lap(stint, fallback_len)
-    lengths = stint.lengths()
-    n = statistics.median_high(lengths) if lengths else fallback_len
-    if due is None or (stint.stops[-1] if stint.stops else 0) + n < stint.laps + 1:
+def class_stops(stints: Stints, ids) -> dict:
+    """The stops of a class's cars seen this session (`ids`: the class's cars, not the player):
+    {"first": first-stop laps (cars seen from the start), "lengths": stint lengths, "stands": times
+    stood still}, each sorted."""
+    first, lengths, stands = [], [], []
+    first_open = length_open = 0
+    for cid in ids:
+        st = stints.cars.get(cid)
+        if st is None:
+            continue
+        f = st.first_stop()
+        if f is not None:
+            first.append(f)
+        elif not st.stops and st.first_laps <= 1:
+            first_open += 1                      # seen from the start, not stopped yet
+        if st.stops:
+            length_open += 1                     # a stint since a stop, still running
+        # Stints between two stops only: a first stint is a first stop (an early stopper's 9 laps
+        # once stood for every car's stint after its stop: a cover was offered on it, and failed).
+        lengths += st.between()
+        stands += [x for x in st.stands if x is not None]
+    return {"first": sorted(first), "lengths": sorted(lengths), "stands": sorted(stands),
+            "first_open": first_open, "lengths_open": length_open}
+
+
+@dataclass(frozen=True)
+class RivalStop:
+    """When another car is next due to stop, the range of laps seen, where that came from, and
+    what its stop is expected to stand. `due` None: not known."""
+    due: int | None = None            # the lap it is due to pit at the end of (never before the lap in progress)
+    lo: int | None = None             # the earliest it could be, by what was seen (same rule)
+    hi: int | None = None             # ... and the latest
+    src: str | None = None            # "its stints", "class", "history", or None: not known
+    overdue: bool = False             # past even the latest lap seen: when it will stop is not known
+    stand_s: float = RIVAL_SERVICE_S  # the time it is expected to stand still
+    stand_se: float = STAND_SE_ASSUMED
+    stand_from: str = "assumed"       # "its stops", "class", "history" or "assumed"
+
+    def next_lap(self) -> int | None:
+        """The lap it is taken to stop at in the rejoin sums: None when not known or overdue."""
+        return None if self.due is None or self.overdue else self.due
+
+
+def _spread(values: list[float]) -> float:
+    """How far one stand may be from the middle one: from the middle half of the stands (the
+    interquartile range / 1.349, a standard deviation for a normal spread) with four or more, so a
+    few fuel-only stops do not swamp it; else half the range. Never below STAND_SE_MIN."""
+    if len(values) >= 4:
+        q = statistics.quantiles(values, n=4, method="inclusive")
+        return max(STAND_SE_MIN, (q[2] - q[0]) / 1.349)
+    return max(STAND_SE_MIN, (max(values) - min(values)) / 2.0) if len(values) > 1 else STAND_SE_MIN * 2
+
+
+def _usable(data: dict, key: str) -> list:
+    """The laps of `key` ("first" or "lengths") in class_stops or history.class_stops, when they
+    say when the class stops: CLASS_MIN_CARS of them, and (this session's) at least as many cars
+    have made that stop as are still out on it. Before then only the early ones are in, and their
+    middle is too early: the cars still out stop later, by definition. Else []."""
+    got = data.get(key) or []
+    return got if len(got) >= CLASS_MIN_CARS and len(got) >= (data.get(key + "_open") or 0) else []
+
+
+def check_history(hist: dict | None, range_laps: float | None) -> dict | None:
+    """Earlier races' stops (history.class_stops), or None when they cannot be this kind of race:
+    their first stops (the middle of them) later than the player's own range on a full tank
+    (`range_laps`, None: not known yet) plus HIST_LAPS_SLACK. A car of the class cannot run longer
+    on a tank than the cars of its class do here: those races ran another fuel rate or length."""
+    if not hist or range_laps is None:
+        return hist
+    firsts = hist.get("first") or []
+    if firsts and statistics.median(firsts) > range_laps + HIST_LAPS_SLACK:
         return None
-    return due
+    return hist
+
+
+def rival_stop(stint: CarStint, cls: dict | None, hist: dict | None = None,
+               tank_laps: float | None = None) -> RivalStop:
+    """The rival-stop model for one car (see the module notes). `cls`: class_stops for its class
+    this session; `hist`: the same from earlier races at this track (history.class_stops, through
+    check_history), or None; `tank_laps`: the player's laps on a tank, for a car of its class (a
+    first stint much shorter is an early stop, whatever else is known)."""
+    cls = cls or {}
+    hist = hist or {}
+    now = stint.laps + 1
+    last = stint.stops[-1] if stint.stops else 0
+    own = stint.lengths()
+    if len(own) == 1:
+        # One stint only, and well short of the first stops the class makes (EARLY_STINT_SHARE of
+        # their middle: this session's, else earlier races here), or with neither known, of the
+        # player's laps on a tank: an early stop (a splash, damage, a yellow). Its next stint is no
+        # guide to the next: taken from the class's stint lengths instead, else not known. When the
+        # class's first stops are known they decide: at Barcelona every car of the class stopped on
+        # laps 16 to 19 on a 32-lap tank (tyre stints), and each car's own 16-19 laps is its guide.
+        firsts = _usable(cls, "first") or _usable(hist, "first")
+        if firsts:
+            early = own[0] < EARLY_STINT_SHARE * statistics.median(firsts)
+        else:
+            early = bool(tank_laps) and own[0] < EARLY_STINT_SHARE * tank_laps
+        if early:
+            own = []
+    due = lo = hi = src = None
+    if own:
+        n, src = statistics.median_high(own), "its stints"
+        due, lo, hi = last + n, last + min(own), last + max(own)
+        if len(own) == 1:
+            # One stint has no spread of its own: its next could be as short or as long as the
+            # class's stints go (this session's, else earlier races here). At Barcelona five cars had
+            # stopped on lap 16; three of them ran their next stint longer, and were taken to stop on
+            # lap 32 with the player, as if sure: it said P16 and the car came out P19.
+            pool = (_usable(cls, "lengths") or _usable(cls, "first") or _usable(hist, "lengths")
+                    or _usable(hist, "first"))
+            if pool:
+                lo, hi = last + min(own[0], min(pool)), last + max(own[0], max(pool))
+    else:
+        # The class's stops this session, else earlier races here. A source this car is already past
+        # the latest lap of (the class's first stops so far were only the early ones) gives way to
+        # the next; past them all, the first such is kept, as overdue (not known).
+        key = "first" if not stint.stops else "lengths"
+        for name, data in (("class", cls), ("history", hist)):
+            got = _usable(data, key)
+            if got:
+                n = statistics.median_high(got)
+                base = 0 if key == "first" else last
+                if due is None or base + max(got) >= now:
+                    due, lo, hi, src = base + n, base + min(got), base + max(got), name
+                if hi >= now:
+                    break
+    stand_from, stand, se = "assumed", RIVAL_SERVICE_S, STAND_SE_ASSUMED
+    mine = [x for x in stint.stands if x is not None]
+    if mine:
+        stand_from, stand, se = "its stops", statistics.median(mine), _spread(mine)
+    elif len(cls.get("stands") or []) >= CLASS_MIN_CARS:
+        stand_from, stand, se = "class", statistics.median(cls["stands"]), _spread(cls["stands"])
+    elif len(hist.get("stands") or []) >= CLASS_MIN_CARS:
+        stand_from, stand, se = "history", statistics.median(hist["stands"]), _spread(hist["stands"])
+    if due is None:
+        return RivalStop(stand_s=stand, stand_se=se, stand_from=stand_from)
+    overdue = hi < now
+    return RivalStop(due=max(due, now), lo=max(lo, now), hi=max(hi, now), src=src, overdue=overdue,
+                     stand_s=stand, stand_se=se, stand_from=stand_from)
+
+
+def early_stops(cls: dict | None, hist: dict | None, tank_laps: float | None) -> bool:
+    """Whether a car of the class has made a first stop this session well short of when the class
+    stops (EARLY_STINT_SHARE of the middle of its first stops: this session's once usable, else
+    earlier races here's, else of the player's laps on a tank): an early stop (a splash, damage, a
+    plan of its own). Once one has, any car's stop could come as early, whatever its earlier races or
+    its tank say (the rejoin's range: engineer._rejoin_field)."""
+    firsts = (cls or {}).get("first") or []
+    ref = _usable(cls or {}, "first") or _usable(hist or {}, "first")
+    limit = EARLY_STINT_SHARE * (statistics.median(ref) if ref else (tank_laps or 0.0))
+    return any(f < limit for f in firsts)
+
+
+def tank_stop(stint: CarStint, tank_laps: float | None) -> int | None:
+    """The latest lap a car of the player's class can run to before it must stop: its last stop (0:
+    seen from the start, which every car begins full) plus the player's laps on a full tank and
+    energy (`tank_laps`), whole laps. None when not known (no burn measured yet, or a car first seen
+    mid-stint, whose last fill is not known). A bound, not a forecast: it stops then at the latest.
+    Used only by the rejoin sums for a car whose next stop is not known (rival_stop), never to offer
+    an undercut or a cover on it."""
+    if not tank_laps or tank_laps <= 0 or (not stint.stops and stint.first_laps > 1):
+        return None
+    last = stint.stops[-1] if stint.stops else 0
+    return last + int(math.floor(tank_laps + 1e-9))
+
+
+def due_lap(stint: CarStint, model: RivalStop | None) -> tuple[int | None, str | None]:
+    """The lap a car is next due to pit at the end of, and where that came from (RivalStop.src):
+    (None, None) when not known. A car past that lap is due on the lap it is on."""
+    if model is None or model.due is None:
+        return None, None
+    return model.due, model.src
+
+
+def next_stop_lap(stint: CarStint, model: RivalStop | None) -> int | None:
+    """As due_lap, but None for a car already past the latest lap it was seen it could be due
+    (it has more in hand than the stops seen said: when it will stop is not known)."""
+    return None if model is None else model.next_lap()
+
+
+DUE_WORDS = {"its stints": "from their stints", "class": "est. from the class's stops",
+             "history": "est. from earlier races here"}
+
+
+def due_words(src: str | None) -> str:
+    """Where a due lap came from, as the screens say it."""
+    return DUE_WORDS.get(src or "", "not known")
 
 
 def pace_now(adjusted: list[float]) -> tuple[float, float] | None:
@@ -229,16 +534,51 @@ def project_gap(gap0: float, back: tuple[float, float], front: tuple[float, floa
 
 
 def undercut_gain(*, laps_early: int, fade: float, age_at_stop: int, fuel_s_per_l: float, add_l: float,
-                  cold_s: float, extra_cost_s: float) -> float:
+                  cold_s: float, extra_cost_s: float, stop_diff_s: float = 0.0) -> float:
     """What pitting `laps_early` laps before the other car gains against pitting on the same lap
     as it: those laps on new tyres instead of the old ones (fade x the old set's age), less the
-    weight of the fuel put in for them, less the out-lap on cold tyres, less what the earlier
-    stop costs over the rest of the race (`extra_cost_s`)."""
-    return laps_early * (fade * age_at_stop - fuel_s_per_l * add_l) - cold_s - extra_cost_s
+    weight of the fuel put in for them, less the out-lap on cold tyres, less how much longer this
+    car's stop is than the other's (`stop_diff_s`: the lane and the time stood, a repair or a swap
+    included), less what the earlier stop costs later in the race (`extra_cost_s`)."""
+    return laps_early * (fade * age_at_stop - fuel_s_per_l * add_l) - cold_s - stop_diff_s - extra_cost_s
+
+
+def gain_se(*, laps_early: int, age_at_stop: int, fade_se: float, fuel_se: float, burn_l: float, add_l: float,
+            cold_se: float, stand_se: float) -> float:
+    """The uncertainty of undercut_gain (one standard error): the fade's over the laps early; the
+    fuel effect's, which moves both the fade measured (burn x age) and the weight of the fuel put
+    in; the cold tyres'; and the other car's time stood still."""
+    k = laps_early
+    return math.sqrt((k * age_at_stop * fade_se) ** 2 + (fuel_se * k * (burn_l * age_at_stop + add_l)) ** 2
+                     + cold_se ** 2 + stand_se ** 2)
+
+
+def gain_range(gain: float, se: float, t: float) -> tuple[float, float]:
+    """The gain's low and high end: t standard errors either side."""
+    return gain - t * se, gain + t * se
+
+
+def range_words(lo: float, hi: float) -> str:
+    """'10-20 s' (whole seconds; one figure when they round the same; a low end below 0 as 0)."""
+    a, b = max(0, int(math.floor(lo + 0.5))), max(0, int(math.floor(hi + 0.5)))
+    return f"{a} s" if a == b else f"{a}-{b} s"
 
 
 def place_words(rejoin: dict | None, multi_class: bool) -> str:
-    """'Out P6' ('Out P6 in class' with more than one class); '' when not known."""
+    """'Out P6' ('Out P6 in class' with more than one class; a range or "if the cars ahead stay
+    out" when it is not sure: rejoin.place_phrase); '' when not known."""
+    return place_phrase(rejoin, multi_class, "Out")
+
+
+def after_words(after: dict | None, multi_class: bool) -> str:
+    """The place once the cars ahead have stopped (engineer._cycle), as an estimate: "about P4 after
+    the stops", or "P3 to P6 after the stops" when the stands of the cars still to stop could put it
+    two places or more either way (rejoin.after_phrase); '' when not known."""
+    return after_phrase(after, multi_class)
+
+
+def place_of(rejoin: dict | None, multi_class: bool) -> int | None:
+    """The place a rejoin says: the class place with more than one class."""
     if not rejoin:
-        return ""
-    return f"Out P{rejoin['class_place']} in class" if multi_class else f"Out P{rejoin['place']}"
+        return None
+    return rejoin.get("class_place") if multi_class else rejoin.get("place")

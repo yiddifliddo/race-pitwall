@@ -149,11 +149,33 @@ const CAT_WORD = { dry: 'slicks', inter: 'inters', wet: 'wets' };
 
 // More than one class in the race: the class place is the one that counts.
 const multiClass = s => new Set((s.cars || []).map(c => c.cls)).size > 1;
-// 'Out P14', or 'Out P14 (P5 in class)' with more than one class; '' when not known.
+// A place with its range (rejoin.place_phrase): 'P7', 'about P7' (one car could be either side),
+// 'P6-P9' (cars stopping about the same time).
+function placeRange(mid, lo, hi) {
+  lo = lo == null ? mid : lo; hi = hi == null ? mid : hi;
+  return hi - lo >= 2 ? 'P' + lo + '-P' + hi : (hi > lo ? 'about P' + mid : 'P' + mid);
+}
+// 'Out P14', or 'Out P14 (P5 in class)' with more than one class; a range when cars stop about the
+// same time, and 'if cars ahead stay out' when the class's cars ahead have no stop known yet; ''
+// when not known.
 function outText(t, s) {
   const r = t && t.rejoin;
   if (!r) return '';
-  return 'Out P' + r.place + (multiClass(s) ? ' (P' + r.class_place + ' in class)' : '');
+  const multi = multiClass(s), c = r.cycle, after = c ? (multi ? c.class_place : c.place) : null;
+  // The place once the cars ahead that are due in have stopped, when better (an estimate).
+  const afterTxt = !c ? '' : (multi ? placeRange(c.class_place, c.class_lo, c.class_hi)
+                                    : placeRange(c.place, c.lo, c.hi));
+  return 'Out ' + placeRange(r.place, r.lo, r.hi) +
+    (multi ? ' (' + placeRange(r.class_place, r.class_lo, r.class_hi) + ' in class)' : '') +
+    (r.unknown ? ' if cars ahead stay out' : '') +
+    (after != null && after < (multi ? r.class_place : r.place)
+      ? ' · ' + afterTxt.replace(/^P/, 'about P').replace(/^about about/, 'about') + ' after stops' : '');
+}
+// In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every
+// update from the time stood so far and the game's live estimate (state.pit_rejoin).
+function pitOut(s) {
+  const r = s.pit_rejoin;
+  return r && r.place != null ? outText({rejoin: r}, s) : '';
 }
 
 function drawTop(s) {
@@ -212,7 +234,7 @@ function drawCall(s) {
       (pen.outstanding > 1 ? ' ' + pen.outstanding + ' to serve.' : '');
   }
   // In the pit lane with no stop planned (nothing to plan from yet, or a stop the plan did not ask for).
-  else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; }
+  else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; out = pitOut(s); }
   else if (n.phase === 'box' && n.laps_until == null) { cls = 'now'; head = 'BOX NOW'; }   // locked or not
   // The lap times say the other tyres are quicker by more than the stop costs: box for them now,
   // with the evidence under it ("Wets 4.2 s a lap quicker (car #7, 2 laps)").
@@ -222,7 +244,7 @@ function drawCall(s) {
   }
   else if (!n.source) { head = 'No plan yet'; sub = p.advice || 'One clean lap is needed to measure fuel use.'; take = ''; }
   else if (n.phase === 'pit') {
-    cls = 'pit'; head = 'In the pits'; out = n.source === 'locked' ? outText(n.take, s) : '';
+    cls = 'pit'; head = 'In the pits'; out = pitOut(s) || (n.source === 'locked' ? outText(n.take, s) : '');
     swapTo = n.source === 'locked' && n.take ? n.take.swap_to : null;   // (not locked: take is the next stop)
   }
   else if (n.phase === 'done' && n.tyre_risk) {  // fuel is fine, tyres are not: never "No stop needed"
@@ -283,10 +305,11 @@ function drawCall(s) {
     .filter(Boolean).join(' · ');
   $('c-warn').style.display = warn ? 'inline-block' : 'none';
   $('c-warn').textContent = warn;
-  // An undercut on offer, or the risk of one from the car behind: one line, until it is locked.
+  // An undercut on offer, or the risk of one from the car behind: one line, kept while one is locked
+  // (the sums are checked again every update; a lock that no longer holds is in the warning above).
   const uc = s.undercut || {}, a = uc.attack || {}, d = uc.defence || {}, lockedKey = s.guide ? s.guide.key : null;
   const ucText = p.finished || s.session.finished || p.in_pit ? ''
-    : d.risk && lockedKey !== 'cover' ? d.text : a.offered && lockedKey !== 'undercut' ? a.text : '';
+    : d.risk || (lockedKey === 'cover' && d.text) ? d.text : (a.offered || lockedKey === 'undercut') && a.text ? a.text : '';
   $('c-uc').style.display = ucText ? 'block' : 'none';
   $('c-uc').textContent = ucText;
   // A faster class closing from behind (traffic.py), and the blue flag: shown whether or not it is spoken.
@@ -395,6 +418,7 @@ function drawGauges(s) {
   gauge('g-tyres', num(worst, 0), '% worst', sub, lvl);
 }
 
+let shownPlans = [];
 let buttonsKey = '';
 function drawButtons(s) {
   const locked = s.guide ? s.guide.key : null, rec = (s.call || {}).recommended, v = s.voice || {};
@@ -406,6 +430,7 @@ function drawButtons(s) {
   // Rebuilt only when the set of buttons changes; a new pit lap or time only changes the words in
   // place, so a tap is never lost to a button being swapped under the finger.
   const key = JSON.stringify([all.map(p => [p.id, p.key, p.name]), locked, rec, v.on, v.available]);
+  shownPlans = all;
   if (key === buttonsKey) {
     all.forEach((p, i) => {
       const d = $('buttons').children[i].querySelector('.d');
@@ -413,11 +438,18 @@ function drawButtons(s) {
     });
   } else {
     buttonsKey = key;
-    const out = all.map(p => {
+    const out = all.map((p, i) => {
       const isLocked = locked === p.key, b = el('button', 'plan' + (isLocked ? ' locked' : rec === p.id ? ' rec' : ''));
       b.append(el('span', 'n', (isLocked ? 'Locked: ' : 'Lock ') + p.id + ' · ' + p.name));
       b.append(el('span', 'd', detail(p)));
-      b.onclick = () => post('/api/select', { id: isLocked ? null : p.id });
+      // The plan as shown at the tap (its words are kept up to date in place): the undercut and the
+      // cover send their car and box lap, and the server locks it only if that is still the offer.
+      b.onclick = () => {
+        const q = shownPlans[i] && shownPlans[i].id === p.id ? shownPlans[i] : p;
+        const body = { id: isLocked ? null : q.id };
+        if (!isLocked && q.target) { body.target = q.target.id; body.box_lap = q.stops[0] ? q.stops[0].lap : null; }
+        post('/api/select', body);
+      };
       return b;
     });
     const voice = el('button', 'side' + (v.on ? ' on' : ''), !v.available ? 'Voice: not available' : v.on ? 'Voice: on' : 'Voice: off');

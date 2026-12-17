@@ -64,7 +64,7 @@ tr.wet td{background:rgba(59,158,255,.10)}
   </section>
   <section class="panel" id="stops-panel" style="display:none">
     <h2>Pit stops</h2>
-    <div class="scroll"><table><thead><tr><th>Stop</th><th>Lap</th><th>Time lost</th><th>In the lane</th><th>Stood still</th><th>Expected</th><th>Fuel</th><th>Energy</th><th class="l">Tyres</th><th class="l">Why it took that long</th></tr></thead><tbody id="stops"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Stop</th><th>Lap</th><th>Time lost</th><th>In the lane</th><th>Stood still</th><th>Expected</th><th class="l">Rejoin: said / came out</th><th>Fuel</th><th>Energy</th><th class="l">Tyres</th><th class="l">Why it took that long</th></tr></thead><tbody id="stops"></tbody></table></div>
     <div class="small" id="stops-note"></div>
   </section>
   <section class="panel" id="laps-panel" style="display:none">
@@ -138,6 +138,16 @@ async function showSession(file) {
   for (const id of ['chart-panel', 'laps-panel']) $(id).style.display = '';
   // The pit stops (pitlog.py): from the stops recorded live, or worked out from the laps of an older log.
   const stops = s.stops || [];
+  // Where the car was predicted to come out at each point (one lap and half a lap before the pit
+  // entry, at it, stopped, leaving the box), against where it did: "½ lap P7, out P8".
+  const SHORT = {'one lap': '1 lap', 'half a lap': '½ lap', 'pit entry': 'entry', 'stopped': 'stopped', 'leaving': 'leaving'};
+  const multi = stops.some(p => (p.predicted || []).some(x => x.class_place != null && x.class_place !== x.place));
+  const placeOf = (pl, cpl) => pl == null ? '?' : 'P' + pl + (multi && cpl != null ? ' (P' + cpl + ' class)' : '');
+  function rejoinText(p) {
+    const said = (p.predicted || []).map(x => (SHORT[x.at] || x.at) + ' ' + placeOf(x.place, x.class_place));
+    if (!said.length && p.out_place == null) return '–';
+    return said.concat(['out ' + placeOf(p.out_place, p.out_class_place)]).join(', ');
+  }
   $('stops').replaceChildren(...stops.map(p => {
     const tr = el('tr', (p.why || []).length ? 'pit' : '');
     const tyres = p.tyres == null ? '–' : p.tyres.length === 4 ? 'all four' : p.tyres.length ? p.tyres.join(' ') : 'none';
@@ -148,6 +158,7 @@ async function showSession(file) {
       el('td', '', p.lane_s == null ? '–' : num(p.lane_s, 1) + ' s'),
       el('td', '', p.still_s == null ? '–' : num(p.still_s, 1) + ' s'),
       el('td', '', p.expected_s == null ? '–' : p.expected_s + ' s' + (p.plan ? ' (' + p.plan + ')' : '')),
+      el('td', 'l', rejoinText(p)),
       el('td', '', p.fuel_added_l == null ? '–' : num(p.fuel_added_l, 1) + ' L'),
       el('td', '', p.energy_added_pct == null ? '–' : '+' + num(p.energy_added_pct, 1) + '%'),
       el('td', 'l', [tyres].concat(extra).join(', ')),

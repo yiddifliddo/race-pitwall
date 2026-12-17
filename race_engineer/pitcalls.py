@@ -15,6 +15,24 @@ exception is a new best sector: a fact of the moment the sector ends, like the l
 line, it goes then (after any pit call, not with traffic close) without waiting for the voice,
 and may wait the voice's usual 8 s. What happens to each call goes to the radio log
 (radiolog.py).
+
+Where the car comes out is said at its moments, a call of its own each time ("Rejoin P7."), never
+part of "Box this lap.": one lap before the pit entry (straight after the box call when the pit
+entry is late in the lap) and half a lap before it. Each is handed to the voice only when the
+voice is free, so it is said at once with the place of that moment; past its point it is dropped
+rather than said late (rejoin_point, ONE_LAP_LATEST, HALF_LAP_LATEST, LIVE_STALE_S). In the pit
+lane, once stopped and again leaving the box, "Out P14." when the live place (state["pit_rejoin"])
+has moved OUT_MOVE places or more from the last rejoin the driver heard: a call counts as heard
+when the voice starts it (voice_event, from server.py), not when it is handed over. The pit entry
+is state["pit_times"]["entry_frac"] (measured from the player's stops, else from other cars, else
+assumed: engineer.py). gaps_now_words() is the gaps key's answer (keys.py "gaps", server.py).
+The place is said as sure as it is (rejoin.place_phrase): "Rejoin P6 to P9." when cars stop about
+the same time, "Rejoin P7 if the cars ahead stay out." when their stops are not known.
+
+The undercut and cover calls (uc_calls): a lock called off ("Undercut on #93 off: they've boxed.
+Now plan B, box lap 24."), the cover call ("#12 has boxed. Cover: box this lap.": one a lap at
+most) and a cover taken back (only once its call was said) go at once, without the settling wait:
+the engineer has held them already. The cover call is LIVE: dropped rather than said late.
 """
 from __future__ import annotations
 
@@ -22,14 +40,50 @@ import time
 from decimal import ROUND_HALF_UP, Decimal
 
 from .radiolog import RadioLog
+from .rejoin import after_phrase, place_phrase
 from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS
 from .keys import spoken
 from .radio import TYRE_KEEP_S, incident_noun
+from .stoptime import ENTRY_FRAC_DEFAULT
 
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
+
+
+ONE_LAP_LATEST = 0.75      # the call one lap before the pit entry is not made later than this (laps to go)
+HALF_LAP_LATEST = 0.25     # ... and the one half a lap before it, not later than this
+
+
+def to_entry(stop_lap: int | None, lap: int | None, frac: float | None, entry: float | None) -> float | None:
+    """Laps to go to the pit entry of the stop at the end of `stop_lap`, from `frac` round lap `lap`.
+    A pit entry at `entry` (a share of the lap) of 0.5 or more is on the stop's own lap (before the
+    line); below 0.5, just after the line. None when anything is not known."""
+    if None in (stop_lap, lap, frac, entry):
+        return None
+    e = entry if entry >= 0.5 else entry + 1.0
+    return round((stop_lap - lap) + e - frac, 4)
+
+
+def rejoin_point(to_go: float | None, laps_until: int | None, entry: float | None) -> str | None:
+    """Which of the points before a stop the car is at, where the rejoin is said and recorded: "one
+    lap" (from one lap before the pit entry to ONE_LAP_LATEST to go), "half a lap" (from half a lap
+    to HALF_LAP_LATEST), else None. `to_go`: laps to the pit entry (to_entry). With the pit entry
+    late in the lap (past ONE_LAP_LATEST), "Box this lap." at the line falls inside the one-lap
+    stretch: the one-lap point is then after it (the stop's own lap), and runs until 0.2 lap after
+    the line (not past 0.55 to go), so the rejoin is said straight after the box call."""
+    if to_go is None or laps_until is None:
+        return None
+    if HALF_LAP_LATEST < to_go <= 0.5 and (laps_until <= 0 or (entry is not None and entry < 0.5)):
+        return "half a lap"
+    e = None if entry is None else entry if entry >= 0.5 else entry + 1.0
+    if e is not None and e > ONE_LAP_LATEST:
+        if laps_until <= 0 and max(0.55, min(ONE_LAP_LATEST, e - 0.2)) < to_go <= 1.0:
+            return "one lap"
+    elif ONE_LAP_LATEST < to_go <= 1.0:
+        return "one lap"
+    return None
 
 
 def next_stop(state: dict) -> dict:
@@ -37,8 +91,21 @@ def next_stop(state: dict) -> dict:
 
     `save` is there when the plan only works if the driver uses less fuel: the most to use
     a lap, and how much less than now that is. A plan with no stop is not "no stop needed"
-    while that is still to be found.
+    while that is still to be found. `to_entry_laps`: laps to go to that stop's pit entry (where
+    the pit lane begins: state["pit_times"]["entry_frac"], `entry_frac`), None when not known.
     """
+    out = _next_stop(state)
+    entry = (state.get("pit_times") or {}).get("entry_frac")
+    if entry is None:
+        entry = ENTRY_FRAC_DEFAULT           # (as the engineer assumes it until it is seen: stoptime.py)
+    me = next((c for c in state.get("cars") or [] if c.get("id") == state["player"].get("id")), None)
+    out["entry_frac"] = entry
+    out["to_entry_laps"] = None if out["in_pit"] or out["laps_until"] is None else \
+        to_entry(out["lap"], state["player"].get("lap"), (me or {}).get("frac"), entry)
+    return out
+
+
+def _next_stop(state: dict) -> dict:
     player = state["player"]
     out = {"source": None, "plan_id": None, "plan_name": None, "phase": "none", "lap": None,
            "laps_until": None, "take": None, "then": [], "stop_count": None, "tyre_risk": None,
@@ -121,11 +188,56 @@ def cross_evidence_words(xo: dict) -> str:
 
 def rejoin_words(take: dict | None, multi_class: bool) -> str:
     """Where the car comes out after the stop, as said after what to take: "Rejoin P14." with
-    one class in the race, "Rejoin P5 in class." with more. Empty when it is not known."""
+    one class in the race, "Rejoin P5 in class." with more; a range when cars stop about the same
+    time ("Rejoin P6 to P9."), and "Rejoin P7 if the cars ahead stay out." when the class's cars
+    ahead have no stop known yet (rejoin.place_phrase). With the place once the cars ahead that are
+    due in have stopped, when that is better (rejoin.Field.cycle, an estimate from their stops so
+    far): "Rejoin P14, about P4 after the stops." Empty when it is not known."""
     r = (take or {}).get("rejoin")
     if not r:
         return ""
-    return f"Rejoin P{r['class_place']} in class." if multi_class else f"Rejoin P{r['place']}."
+    head = place_phrase(r, multi_class, "Rejoin")
+    after = _rejoin_value(r.get("cycle"), multi_class)
+    if after is not None and after < _rejoin_value(r, multi_class):
+        return f"{head}, {after_phrase(r['cycle'], multi_class)}."
+    return head + "."
+
+
+def uc_calls(state: dict) -> dict:
+    """The undercut and cover calls (engineer._undercut), each said once: a car behind has stood in
+    its box for tyres and boxing now covers it ("#12 has boxed. Cover: box this lap."); that cover
+    taken back when its sums no longer hold ("Cover on #12 off: it no longer keeps you ahead.":
+    PitCalls says it only after the cover call itself); and a locked undercut or cover that no
+    longer holds, with the plan the lock has gone back to ("Undercut on #93 off: they've boxed. Now
+    plan B, box lap 24."). {key: words}."""
+    uc = state.get("undercut") or {}
+    out = {}
+    lc = uc.get("locked_check") or {}
+    if lc.get("off") and lc.get("text"):
+        out[("uc_off", lc.get("target"), lc.get("box_lap"), lc.get("why"))] = lc["text"]
+    d = uc.get("defence") or {}
+    if d.get("reactive") and d.get("plan_id") == "D" and d.get("text") and d.get("rival"):
+        out[("cover_now", d["rival"]["id"], d.get("due_lap"))] = d["text"]    # (its stop: said once)
+    w = d.get("withdrawn")
+    if w and w.get("text"):
+        out[("cover_off", w["id"], w.get("due_lap"))] = w["text"]
+    return out
+
+
+def out_place_words(r: dict | None, multi_class: bool) -> str:
+    """Where the car comes out, said from the pit box when it has moved since it was last said:
+    "Out P14." ("Out P5 in class." with more than one class; a range or "if the cars ahead stay
+    out" when it is not sure: rejoin.place_phrase). Empty when it is not known."""
+    if not r or r.get("place") is None:
+        return ""
+    return place_phrase(r, multi_class, "Out") + "."
+
+
+def _rejoin_value(r: dict | None, multi_class: bool) -> int | None:
+    """The place a rejoin call says: the class place with more than one class."""
+    if not r:
+        return None
+    return r.get("class_place") if multi_class else r.get("place")
 
 
 def ratio_words(ratio: float) -> str:
@@ -160,6 +272,47 @@ def gap_words(rivals: dict | None) -> str:
         if gap > GAP_MIN_S:
             parts.append(f"{label} {gap} seconds.")
     return " ".join(parts)
+
+
+def _gap_side(r: dict, side: str, short: bool) -> str:
+    """One side of the gaps key's call (gaps_now_words)."""
+    num = r.get("number")
+    car = f"car {num}" if num else "the car"
+    if r.get("in_pit"):
+        return f"{car.capitalize()} {side} is in the pits."
+    laps = r.get("laps_apart") or 0
+    if laps >= 1:
+        return f"{car.capitalize()}, {'a lap' if laps == 1 else f'{laps} laps'} {side}."
+    if r.get("gap_s") is None:
+        return f"Gap {side} not known" + (f", {car}." if side == "ahead" else ".")
+    gap = _half_up(r["gap_s"], "0.1")
+    if short:
+        return f"Gap {side} {gap}."
+    return f"Gap {side} {gap} seconds" + (f", {car}." if side == "ahead" else ".")
+
+
+def gaps_now_words(rivals: dict | None, multi_class: bool = False) -> str:
+    """The gaps key (keys.py "gaps"): the gaps to the cars one place ahead and behind in the class,
+    as they are at this moment (state["rivals"], worked out afresh every update), to a tenth and
+    even under a second: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." Leading: "Leading.
+    Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car
+    7, a lap ahead." A car in the pit lane: "Car 7 ahead is in the pits." With more than one class
+    the cars are the class's, and "Leading in class." / "Nobody behind in class."."""
+    rivals = rivals or {}
+    ahead, behind = rivals.get("ahead"), rivals.get("behind")
+    parts = ["Leading in class." if multi_class else "Leading."] if ahead is None else [_gap_side(ahead, "ahead", False)]
+    parts.append(("Nobody behind in class." if multi_class else "Nobody behind.") if behind is None
+                 else _gap_side(behind, "behind", ahead is None))
+    return " ".join(parts)
+
+
+def gaps_figures(rivals: dict | None) -> dict:
+    """The figures the gaps key's call is worded from, for the radio log."""
+    out = {}
+    for side in ("ahead", "behind"):
+        r = (rivals or {}).get(side)
+        out[side] = None if not r else {k: r.get(k) for k in ("number", "gap_s", "laps_apart", "in_pit")}
+    return out
 
 
 def sector_words(sector: int, time_s: float) -> str:
@@ -324,8 +477,15 @@ class PitCalls:
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
     INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck")
-    AT_ONCE = ("sector", "rain", "rain_stop", "drying")   # no settling: they do not flicker (or are held already)
-    LIVE = ("gap", "rain", "rain_stop", "drying")          # live figures or conditions: LIVE_STALE_S in the queue
+    # No settling: they do not flicker (or are held already), or belong to their moment (the rejoin).
+    # (A lock called off is held by the engineer already, and the lock has gone back to the plan by
+    # the next update: said at once. So is a cover call -- the engineer offers it only once the car has
+    # stood in its box, and holds it -- and a cover taken back: it was said, and the driver may box on it.)
+    AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off")
+    # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
+    # call too: "box this lap" said late is the wrong lap).
+    LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now")
+    OUT_MOVE = 2                 # "Out P14." from the box when the place has moved this much since last said
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
                  plan_calls: bool = False, choose_keys: dict | None = None, log: RadioLog | None = None):
@@ -347,6 +507,10 @@ class PitCalls:
         self._box_kind: tuple | None = None  # (lap, kind of tyre or None, lap fraction) of the last box call
         self._recheck: dict | None = None    # Claude's re-check answer latched: {"n", "rec", "at", "sets"} (worded when said)
         self._recheck_seen = 0               # the last incident latched, or let go (not latched again)
+        self._rejoin_said: int | None = None  # the last rejoin place the driver heard (the class place with classes)
+        self._rejoin_pending: dict[int, int] = {}   # call number -> the place it says: handed over, not yet heard
+        self._pit_key: tuple | None = None    # (session time, lap) the car went into the pit lane
+        self._cover_lap: int | None = None    # the lap a cover call ("#12 has boxed. Cover: ...") was last said on
 
     def _recheck_latch(self, state: dict, now: float) -> None:
         """Latch the re-check call for Claude's answer to an incident, the first time it shows."""
@@ -387,8 +551,12 @@ class PitCalls:
             self.log.event("dropped", rec["cid"], why=why)
         self._made = {}
 
-    def update(self, state: dict, voice_free: bool = True) -> list[Call]:
-        """`voice_free`: nothing being said or waiting (Speaker.free()): the info calls wait for it."""
+    def update(self, state: dict, voice_free: bool = True, speaker_free: bool | None = None) -> list[Call]:
+        """`voice_free`: nothing being said or waiting (Speaker.free()), and no info call of the
+        radio's going this update: the info calls wait for it. `speaker_free`: the voice itself is
+        free (None: `voice_free`): the rejoin and "Out P_" calls wait for it, and go ahead of an info
+        call of the radio's (server.py holds that one back)."""
+        speaker_free = voice_free if speaker_free is None else speaker_free
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
             self._forget("race over")
             return []                        # nothing to call once the flag is out or the car has finished
@@ -405,6 +573,10 @@ class PitCalls:
         if self._was_in_pit and not in_pit:  # back out: the countdown to the next stop starts again
             self._said = {k for k in self._said if k[0] in ("tyres", "failed", "penalty", "penalty_done") + self.INFO}
             self._recheck_let_go(state)
+            self._rejoin_said = None
+            self._rejoin_pending.clear()
+        if in_pit and not self._was_in_pit:
+            self._pit_key = (now, lap)
         self._was_in_pit = in_pit
         if self._recheck is not None:
             sets = (state.get("tyres") or {}).get("sets_used")
@@ -414,7 +586,7 @@ class PitCalls:
         if in_pit:
             self._pending.clear()
             self._forget("in the pits")
-            return []
+            return self._out_call(state, lap, speaker_free)
         self._recheck_latch(state, now)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
@@ -448,6 +620,16 @@ class PitCalls:
         for e in pen.get("events") or []:
             if e["how"] is not None and ("penalty_done", e["n"]) not in self._said:
                 wanted[("penalty_done", e["n"])] = "Penalty served." if e["how"] == "served" else "Penalty cleared."
+        # A locked undercut or cover that no longer holds, and a car behind that has boxed when
+        # boxing now covers it: each said once (uc_calls). One cover call a lap at most (the car
+        # behind that matters most, as the engineer has it), and a cover taken back only when its
+        # cover call was said.
+        for key, words in uc_calls(state).items():
+            if key[0] == "cover_now" and key not in self._said and self._cover_lap == lap:
+                continue
+            if key[0] == "cover_off" and ("cover_now", key[1], key[2]) not in self._said:
+                continue
+            wanted[key] = words
         box_lap = until is not None and until <= 0 and stop.get("phase") in ("run", "box")
         if stop.get("phase") == "box" and until is None:
             wanted[("now", lap)] = "Box now. " + (stop.get("warning") or "")
@@ -465,15 +647,14 @@ class PitCalls:
                     # from here only the short reminder below, once a lap.
                     pass
                 elif not box_said:
-                    # With where the car comes out: said once, here, and not again with "Box, box".
-                    multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
                     # A driver swap at this stop (team races): said straight after "Box this lap."
                     swap = "Driver change." if (take or {}).get("swap_to") else ""
                     # The crossover says box for the other tyres: one call, "Box for wets." with why.
                     head = f"Box for {word}." if cross_on else "Box this lap."
                     why = cross_evidence_words(xo) if cross_on else ""
-                    wanted[box_key] = " ".join(w for w in (head, why, swap, take_words(take),
-                                                           rejoin_words(take, multi)) if w)
+                    # Where the car comes out is not in it: it is a call of its own, straight after,
+                    # worded when the voice is free (below), so its place is that of the moment.
+                    wanted[box_key] = " ".join(w for w in (head, why, swap, take_words(take)) if w)
                     kinds[box_key] = new_kind
                     if cross_on:
                         together[box_key] = cross_key
@@ -495,6 +676,16 @@ class PitCalls:
                     wanted[("remind", lap)] = "Box, box. " + (
                         f"Box for {word}." if cross_on else
                         f"New {CAT_WORDS.get(kind, 'tyres')}." if kind else "Box this lap.")
+            # Where the car comes out, a call of its own at each point: one lap before the pit entry
+            # (straight after "Box this lap." when the pit entry is late in the lap) and half a lap
+            # before it. Handed to the voice only when it is free, so it is said at once with the
+            # place of that moment; past its point it is dropped rather than said late
+            # (rejoin_point; LIVE_STALE_S in the voice's queue).
+            point = rejoin_point(stop.get("to_entry_laps"), until, stop.get("entry_frac"))
+            multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
+            if point and stop.get("phase") in ("run", "box") and stop.get("lap") is not None \
+                    and (take or {}).get("rejoin"):
+                wanted[("rejoin", stop["lap"], point)] = rejoin_words(take, multi)
             # The pit menu's fuel ratio is too low for the coming stint: said once a stint, from
             # three laps out, while there is still time to change it.
             if until <= 3 and player.get("ratio_status") == "low" and player.get("ratio_recommended") is not None:
@@ -602,16 +793,28 @@ class PitCalls:
                 why = "driver busy: a car close, a pack or not on a straight"   # radio.py; said when clear
             elif info and not voice_free:
                 why = "voice busy"           # said when the voice is free, with the figures of then
+            elif key[0] == "rejoin" and (waiting or urgent_out or not speaker_free):
+                # After the box call (settling or going), and only when the voice is free: said at
+                # once, with the place of that moment. The info calls wait behind it.
+                why = "a pit call goes first" if waiting or urgent_out else "voice busy"
+                waiting = True
             if why is None and (key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s):
                 self._said.add(key)
                 if key in together:          # said as one call: the other is not said again
                     self._said.add(together[key])
+                if key[0] == "cover_now":
+                    self._cover_lap = lap
                 if key in kinds:             # what the box call for this lap said about the tyres
                     self._box_kind = (lap, kinds[key], frac)
                     if key[0] == "box" and cross_on:
                         self._said.add(("cross_box", to, ep))   # the full crossover call: once an episode
                 del self._made[key]
                 figs = self._figures(key, state, lap)
+                if key[0] == "rejoin" and (take or {}).get("rejoin"):
+                    # Counted as said once the voice starts it (voice_event): a call dropped unsaid
+                    # is not what the driver heard.
+                    multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
+                    self._rejoin_pending[rec["cid"]] = _rejoin_value(take["rejoin"], multi)
                 if words.strip() != rec["words"]:
                     self.log.event("reworded", rec["cid"], words=words.strip(), figures=figs)
                 out.append(Call(words.strip(), urgent=not info,
@@ -645,9 +848,63 @@ class PitCalls:
         rec = call.get("recommended") if mine else rc.get("rec")
         return recheck_words(dict(state, call=dict(call, recommended=rec)), rc["n"])
 
+    def voice_event(self, cid: int | None, status: str) -> None:
+        """The voice's report on a line (server.py, from voice.Speaker.on_event): a rejoin or "Out P_"
+        call counts as heard when the voice starts it ("playing"), and is forgotten when dropped."""
+        if cid is None or cid not in self._rejoin_pending:
+            return
+        if status == "playing":
+            self._rejoin_said = self._rejoin_pending.pop(cid)
+        elif status in ("dropped", "interrupted"):
+            self._rejoin_pending.pop(cid, None)
+
+    def _out_call(self, state: dict, lap: int, voice_free: bool = True) -> list[Call]:
+        """In the pit lane: "Out P14." once the car has stopped, and again leaving the box, when the
+        place it comes out in (state["pit_rejoin"], worked out afresh every update) has moved
+        OUT_MOVE places or more from the last rejoin the driver heard (a call dropped unsaid does
+        not count: voice_event). Handed to the voice only when it is free, so it is said at once
+        with the place of that moment; urgent, and dropped rather than said late."""
+        pr = state.get("pit_rejoin") or {}
+        phase = pr.get("phase")
+        if phase not in ("standing", "leaving") or self._rejoin_said is None or pr.get("place") is None:
+            return []
+        multi = len({c.get("cls") for c in state.get("cars", [])}) > 1
+        value = _rejoin_value(pr, multi)
+        key = ("out", self._pit_key, phase)
+        if value is None or key in self._said or abs(value - self._rejoin_said) < self.OUT_MOVE \
+                or not voice_free:
+            return []
+        self._said.add(key)
+        words = out_place_words(pr, multi)
+        figs = self._figures(key, state, lap)
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="pit", tag="out", priority=URGENT, words=words, figures=figs)
+        self._rejoin_pending[cid] = value
+        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+
     @staticmethod
     def _figures(key: tuple, state: dict, lap: int) -> dict:
         """The live figures a call is worded from, for the radio log."""
+        if key[0] == "out":
+            pr = state.get("pit_rejoin") or {}
+            return {"lap": lap, **{k: pr.get(k) for k in ("place", "class_place", "t_s", "phase", "stand_s",
+                                                         "stand_from", "stood_s", "lane_loss_s", "repair_s")}}
+        if key[0] in ("rejoin", "box"):
+            stop = state.get("next_stop") or {}
+            take = stop.get("take") or {}
+            r = take.get("rejoin") or {}
+            return {"lap": lap, "stop_lap": stop.get("lap"), "laps_until": stop.get("laps_until"),
+                    "to_entry_laps": stop.get("to_entry_laps"), "place": r.get("place"),
+                    "class_place": r.get("class_place"), "t_s": r.get("t_s"), "est_stop_s": take.get("est_stop_s"),
+                    "stand_from": take.get("stand_from") or "plan", "plan": stop.get("plan_name"),
+                    "locked": stop.get("source") == "locked"}
+        if key[0] in ("uc_off", "cover_now", "cover_off"):
+            uc = state.get("undercut") or {}
+            d = uc.get("defence") or {}
+            return {"lap": lap, "locked_check": uc.get("locked_check"),
+                    **({k: d.get(k) for k in ("rival", "box_lap", "gain_s", "gap_s", "due_from", "cover_gap_s",
+                                              "cover_gap_se_s", "cover_gain_s", "cover_gain_se_s", "withdrawn")}
+                       if key[0] in ("cover_now", "cover_off") else {})}
         if key[0] == "gap":
             out = {}
             for side in ("ahead", "behind"):

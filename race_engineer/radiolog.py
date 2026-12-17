@@ -33,6 +33,14 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
         error     the voice failed it ("error": the kind of error only)
     The voices' reasons are cut to their first words (no error text, no folder names).
     and at the end of the session one {"event": "end", "unfinished": [ids]} line.
+Lines with no call ("id": null) and "event": "pit" record a pit stop's own moments (pitlog.py,
+engineer.py), with "what":
+        estimate  the game's estimate of the stop at the pit entry and at each change in the pit lane
+                  ("total_s", "refuel_s", "tyres_s", "repair_s": the game's repair; "app_repair_s" and
+                  "app_repair_from": the app's; "at_s": seconds after the pit entry)
+        rejoin    where the car was predicted to come out, at each point ("at": one lap, half a lap,
+                  pit entry, stopped, leaving; "place", "class_place", "t_s", "plan", "locked" ...)
+        exit      where it came out ("place", "class_place"), with "still_s" and "lane_s"
 
 Cheap by design: one short line appended at a time to a file kept open, flushed as it goes (no
 fsync); any error writing it is ignored, so a full disk never stops a call. Standard library only.

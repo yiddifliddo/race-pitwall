@@ -1,4 +1,12 @@
-"""Turns raw telemetry snapshots into everything the second screen shows."""
+"""Turns raw telemetry snapshots into everything the second screen shows.
+
+What a stop costs comes from stoptime.py: the pit lane measured per track and class from the
+player's own stops (kept in the track file), the time stood still from the game's own estimate
+with the repair (Le Mans Ultimate), and the repair a dent point learnt per class. Where the car
+comes out is worked out every update for every stop of every plan, and in the pit lane for the
+stop under way, any stop (state["pit_rejoin"]); the rejoin at one lap and half a lap before the
+pit entry goes into the stop record (pitlog.py) and, with the stop's other moments, into
+`pit_events` for the radio log."""
 from __future__ import annotations
 
 import json
@@ -17,10 +25,10 @@ from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady
-from .pitcalls import WHEEL_WORDS, next_stop
+from .pitcalls import WHEEL_WORDS, next_stop, rejoin_point, to_entry
 from .plans import TYRE_CHANGE_PCT, Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
-from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, pit_lane_car
+from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, new_pace, pit_lane_car, player_in_pit
 from .penalties import PenaltyTracker
 from .pitlog import PitStopTracker
 from .sectors import SectorBests
@@ -28,13 +36,15 @@ from .strategist import Strategist
 from .strategist import pick as strategist_pick
 from .tyres import TyreTracker
 from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
+from . import stoptime
 from . import team as teammod
 from . import undercut as uc
+# Damage the game gives a level for but no repair time (Le Mans Ultimate's dent severity, 0 to 16):
+# the repair is reckoned at this many seconds a point (11), until stops that repaired the car say
+# (stoptime.RepairRates, per car class) or the game's own pit estimate gives a figure above 0.
+from .stoptime import REPAIR_S_PER_DENT
 
 WAITING_FOR_CAR = "Waiting for your car's data"
-# Damage the game gives a level for but no repair time (Le Mans Ultimate's dent severity, 0 to 16):
-# the repair is reckoned at this many seconds a point, until the game's own pit estimate says.
-REPAIR_S_PER_DENT = 5.0
 # A hit that took this much tread off a wheel or more (beyond its wear) marks the tyres: the wear rate
 # is measured again from the laps after it (tyres.mark_hit), and the plans are re-checked.
 MARK_HIT_PCT = HIT_PCT
@@ -42,11 +52,21 @@ MARK_HIT_PCT = HIT_PCT
 # the new kind has a clean lap of its own, if the change was planned this recently (the stop, the
 # out-lap and the first lap on the new tyres fit well inside it).
 EXPECT_KEEP_S = 600.0
+# The pit lane's loss seen in other cars' stops (_seen_lane): used once this many of the player's class
+# agree on it (their middle), before the player has a stop of its own measured at this track; a figure
+# outside this range, or a visit longer than this, is not a stop to measure the lane by.
+LANE_SEEN_MIN = 3
+LANE_SEEN_RANGE_S = (3.0, 120.0)
+LANE_SEEN_MAX_VISIT_S = 300.0
+# No game estimate of the stop and no plan locked: a full fill this much longer than the plan's widens
+# the range of the place out (_plan_fill).
+PLAN_FILL_MIN_S = 3.0
 
 
 class Engineer:
     def __init__(self, strategist: Strategist | None = None, log_dir: str | Path | None = "logs",
-                 tyre_sets: int | None = None, team: teammod.Rules | None = None):
+                 tyre_sets: int | None = None, team: teammod.Rules | None = None,
+                 tracks_dir: str | Path | None = None):
         self.tyres = TyreTracker(allocation_sets=tyre_sets)
         # Team races: who is driving and for how long, and the race's driver rules (team.py).
         self.team = teammod.Tracker(team)
@@ -64,6 +84,49 @@ class Engineer:
         self.hits = HitTracker()
         self._damage: dict | None = None         # the damage and its repair time, as last read
         self._hit_log: dict[int, dict] = {}      # lap -> the "incident" field for its lap-log row
+        # What a stop costs (stoptime.py): the repair a dent point, per class (this session's stops,
+        # then the saved logs); the pit lane per track and class (the track file in `tracks_dir`, for
+        # a live game); the game's estimate as last read, and the laps for measuring the pit lane.
+        self.repair_rates = stoptime.RepairRates(Path(log_dir) if log_dir else None)
+        self._tracks_dir = Path(tracks_dir) if tracks_dir else None
+        self.lanes: stoptime.LaneBook | None = None
+        self._lane_key: tuple | None = None      # (track, game) the LaneBook is for
+        self._game_stop: dict | None = None      # the game's estimate of the stop, this update
+        self._cross_at: dict[int, float] = {}    # lap -> session time the player finished it
+        self._spoiled_laps: set[int] = set()     # laps with a full-course yellow or a hit in them
+        self._lane_measured: set[int] = set()    # stops (their n) whose pit lane has been measured
+        self._entry_seen: dict[int, tuple[bool, float]] = {}   # car id -> (in the pits, lap frac) last update
+        self.pit_rejoin: dict | None = None      # the stop under way: where the car comes out (any stop)
+        self._predicted: list[dict] = []         # the rejoin taken at each point before the stop under way
+        self.pit_events: list[dict] = []         # for the radio log: the game's estimate and the rejoin
+        self._rejoin_ctx: tuple | None = None    # (Field, x now, reference lap) of this update's rejoin sums
+        self._walk_pace: dict[int, float] = {}   # id of a stop -> the pace its rejoin was worked at
+        self._walk_until: dict[int, float | None] = {}   # ... and when the next stop of its plan begins
+        # The other cars' next stops and stands (undercut.rival_stop), made once an update, and their
+        # class's stops in earlier races here (history.class_stops), read once a session per class.
+        self._rmodel: dict[int, uc.RivalStop] = {}
+        self._tank_due: dict[int, int | None] = {}  # the latest lap each class car can run to (uc.tank_stop)
+        self._early_seen = False                 # a car of the player's class has stopped early (uc.early_stops)
+        self._class_hist: dict[str, tuple] = {}  # class -> (the laps on a tank it was read for, what it read)
+        self._race_s: float | None = None        # the session's length (s), as first seen
+        self._tyre_change_s = 18.0               # four tyres, as the pit timing has it (the cover's "boxed")
+        self._field_stops: dict[str, dict[str, list[int]]] = {}   # stops seen this lap, for its log row
+        # Each other car's latest pit entry: {"lap", "went_in", "x_in"} (the reactive cover).
+        self._stop_seen: dict[int, dict] = {}
+        self._uc_summary: dict | None = None     # the undercut and the cover as last worked out (Claude)
+        self._uc_off: dict | None = None         # a locked undercut or cover whose sums say no: since when
+        self._off_note: dict | None = None       # the last call-off of a lock: {"check", "at"} (shown a few seconds)
+        self._cover_said: dict | None = None     # the reactive cover on offer (said): withdrawn calls (engineer)
+        self._withdrawn: tuple | None = None     # the last cover withdrawn, and when
+        self._fctx: dict | None = None           # this update's tyre fade (_fade_ctx), for the cycle and the undercut
+        self._car_cls: dict[int, str] = {}       # car id -> class, this update
+        self._race_laps_now: int | None = None   # the player's laps in the race, this update (a stop due after: none)
+        # The time to stand at the stop under way, latched in the pit lane (stoptime.StandClock: a
+        # figure counting down as the crew works is not taken as a shorter stop). None on track.
+        self._stand_clock: stoptime.StandClock | None = None
+        self._lap_flags: dict = {}               # the lap in progress: was its lap-invalid flag seen clear
+        # When an update last had the player's car (time.monotonic()): the gaps key says nothing older.
+        self.car_seen_at: float | None = None
         self._dropped_recheck = False            # the session is over: a waiting re-check was dropped
         self.strategist = strategist or Strategist(enabled=False)
         self.profile = LapProfile()              # how the player's lap time is spread round the lap
@@ -109,6 +172,14 @@ class Engineer:
         self._fracs: dict[int, float] = {}       # car id -> last lap position that was a number
         # car id -> [session time, laps of time] it went in, + (first, last) time seen standing
         self._pit_in: dict[int, list] = {}
+        # The pit lane's loss seen in the other cars' stops this session, per class (_seen_lane), and
+        # which of the visits under way had a full-course yellow on (not counted), and when the last
+        # update was (the time between updates: a stand is timed between two of them).
+        self._seen_lanes: dict[str, list[float]] = {}
+        self._pit_fcy: dict[int, bool] = {}
+        self._fcy_now = False
+        self._prev_s: float | None = None
+        self._step_s: float | None = None
         # Tyre fade, rivals' stints and the undercut (undercut.py).
         self.stints = uc.Stints()                # every car's pit stops and clean laps this stint
         self._set_laps: dict[tuple, list] = {}   # the player's clean laps per set: key -> [(age, lap s, fuel mid-lap)]
@@ -118,6 +189,7 @@ class Engineer:
         self._cold_samples: deque[float] = deque(maxlen=5)
         self._shown_offers: list[dict] = []      # the undercut and cover plans the screen last showed
         self._uc_shown = None                    # (target id, box lap) of the undercut on screen
+        self._risk_shown = None                  # the car behind whose undercut risk is on screen
         self._walk = None                        # this update's rejoin sums, for the offers' stops
         # The weather and every car's kind of tyre (weather.py, compounds.py).
         self.weather = WeatherTracker()
@@ -146,15 +218,24 @@ class Engineer:
         self._changes_seen = 0
         self._xo_status: tuple | None = None
 
-    def select_plan(self, plan_id: str | None) -> None:
+    def shown_plan(self, plan_id: str) -> dict | None:
+        """The plan `plan_id` as last shown (the plans, the undercut and the cover on offer), or None."""
+        return next((p for p in self._shown_plans + self._shown_offers if p["id"] == plan_id), None)
+
+    def select_plan(self, plan_id: str | None, chosen: dict | None = None) -> dict | None:
         """Lock plan "A", "B" or "C", or the undercut "U" or cover "D" while on offer (or unlock
-        with None). Safe to call from another thread."""
+        with None). `chosen`: the very plan the driver was shown and told (server.key_action), so
+        the plan locked is the one said, not one worked out a moment later. Returns the plan to be
+        locked, or None when there is no such plan on offer (nothing changes then). Safe to call
+        from another thread."""
         if not plan_id:
             self._select = ""
-            return
-        chosen = next((p for p in self._shown_plans + self._shown_offers if p["id"] == plan_id), None)
+            return None
+        if chosen is None or chosen.get("id") != plan_id:
+            chosen = next((p for p in self._shown_plans + self._shown_offers if p["id"] == plan_id), None)
         if chosen:
             self._select = chosen                 # the plan as the driver saw it when they tapped
+        return chosen
 
     # -- main entry ---------------------------------------------------------
     def update(self, snap: Snapshot) -> dict:
@@ -171,6 +252,10 @@ class Engineer:
             snap = replace(snap, cars=[held if c is player else c for c in snap.cars])
             player = held
         order = sorted(snap.cars, key=lambda c: c.place)
+        self._lanes_for(snap)
+        # The game's own estimate of the stop as its pit menu is set now (Le Mans Ultimate), read
+        # again every update: in the pit lane and in the box too (stoptime.game_stop).
+        self._game_stop = stoptime.game_stop(snap.extra)
         done = self._player_done(snap, player)
         # A full-course yellow, as the pages name it: the yellow flag in every sector at once.
         fcy = bool(snap.extra.get("full_course_yellow")) or (snap.flag == "yellow" and all(snap.yellow_sectors))
@@ -193,7 +278,7 @@ class Engineer:
                 self.ratio_laps.append(self.fuel.last_lap_used / self.energy.last_lap_used)
             self.tyres.new_tyres_left = snap.extra.get("new_tyres_left")
             # The player's own hits, before the tyres: a lap with a hit in it never sets the wear rate.
-            self._damage = self._damage_state(snap)
+            self._damage = self._damage_state(snap, self._per_dent(snap, player))
             closed = self.hits.update(snap, player, laps=player.laps, lap_frac=player.lap_frac,
                                       in_pit=player.in_pit, racing=racing, rates=self.tyres.per_lap,
                                       lap_s=self.lap_times[-1] if self.lap_times else None,
@@ -207,6 +292,8 @@ class Engineer:
                               counts and not self.hits.lap_hit, condition=self._wear_key())
             if self.hits.opened_now and self.hits.spans_line:
                 self.tyres.forget_last_lap()     # part of the lump went into the lap before the line
+            if fcy or self.hits.lap_hit or self._messy_now(snap, player):
+                self._spoiled_laps.add(player.laps + 1)   # not a lap to measure the pit lane against
             if closed is not None:
                 self._hit_closed(snap, closed)
             self._time_lap(snap, player, lap_done)
@@ -218,11 +305,21 @@ class Engineer:
         else:
             self.weather.update(snap.elapsed_s, snap.weather, None)
         self.detector.update(snap)
-        pit = self._pit_times(snap)
+        pit = self._pit_times(snap, player)
         self._note_car_laps(order, fcy)
         self.compounds.update(snap.elapsed_s, order, player, self.weather, snap.extra, snap.tyre_compound,
                               fcy=fcy, stop_kph=self.detector.stop_kph)
-        self.stints.update(order, fcy, self.detector.stop_kph)
+        # Every car's stops, timed in the box (a drive-through is not a stop; a short stand kept the
+        # tyres), and the rival-stop model made from them (undercut.py).
+        self.stints.update(order, fcy, self.detector.stop_kph, now_s=snap.elapsed_s,
+                           tyre_change_s=pit["assume"].tyre_change_s, standing_kph=STANDING_KPH, own_id=player.id)
+        self._tyre_change_s = pit["assume"].tyre_change_s
+        if self._race_s is None and snap.time_left_s > 0:
+            self._race_s = snap.elapsed_s + snap.time_left_s     # the session's length, for earlier races
+        for cls, kind, laps in self.stints.take_events():
+            if snap.extra.get("session", 10) >= 10:          # a race's stops, for later races here
+                self._field_stops.setdefault(cls, {}).setdefault(kind, []).append(laps)
+        self._rmodel = self._rival_models(snap, order, player)
         if self._final is None:
             # Every class car's sectors and laps with the kind of tyre it ran them on (the crossover).
             self.crossover.note(snap.elapsed_s, order, player, fcy=fcy, yellow_sectors=snap.yellow_sectors,
@@ -230,7 +327,11 @@ class Engineer:
                                 sector_ends=snap.extra.get("sector_ends"),
                                 wetness=snap.weather.wetness if snap.weather is not None else None)
             self._note_player_lap(snap, player, lap_done)
-        self._note_pit_lane(snap, order)
+        self._fcy_now = fcy
+        if self._prev_s is not None and 0.0 < snap.elapsed_s - self._prev_s < 5.0:
+            self._step_s = snap.elapsed_s - self._prev_s
+        self._prev_s = snap.elapsed_s
+        self._note_pit_lane(snap, order, player)
 
         # After the lap bookkeeping, so the first update of a new lap already uses the lap just done.
         ref_lap, ref_from = self._ref_lap(snap, player, order)
@@ -241,6 +342,10 @@ class Engineer:
         self._note_events(snap, player, order)
         if lap_done:
             self._log_lap(snap, player, me, lap_done)
+            # When the lap just done ended (the game's own time for it, else when it was seen), for
+            # timing an in-lap the game gives no time for; then the pit lane, once it can be measured.
+            self._cross_at[player.laps] = player.lap_start_s if player.lap_start_s is not None else snap.elapsed_s
+            self._measure_lane(player)
         # Penalties: after the lap row, so one given at the line belongs to the lap that begins there.
         self.penalties.update(snap, player, player.laps + 1)
 
@@ -254,6 +359,7 @@ class Engineer:
             ended = self.race_length.flag_out and (self.race_length.clock_seen or snap.extra.get("max_laps"))
             done = bool(ended and race_laps is not None and race_laps <= player.laps
                         and snap.extra.get("session", 10) >= 10)
+        self._race_laps_now = race_laps
         if done and self._final is None:
             # The car has finished: from here the race numbers stay as they were at the line,
             # whatever the car does next (a slowing-down lap, a reset to the garage).
@@ -333,6 +439,8 @@ class Engineer:
             xo["call"] = None
             xo["locked_stop_lap"] = guide.get("stop_lap")
         self._walk = None
+        self._car_cls = {c.id: c.cls for c in order}
+        self._fctx = None if over else self._fade_ctx(player, order, fuel_rate or 0.0)
         if not over:
             guide = self._add_rejoins(snap, order, player, ref_lap, pit["assume"], plans, guide)
         self._shown_plans = plans
@@ -387,6 +495,9 @@ class Engineer:
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),
             "guide": guide,
+            # The stop under way (any stop, locked or not): where the car comes out, worked out afresh
+            # every update from the time since the pit entry and the game's live estimate (rejoin.py).
+            "pit_rejoin": self.pit_rejoin,
             "pit_times": pit["shown"],
             # The weather now and its trend (None when the source gives none), the compounds, and the
             # lap-time crossover between them (crossover.py; None after the finish).
@@ -407,6 +518,10 @@ class Engineer:
         state["call"] = self.strategist.current(plans)
         state["claude_status"] = self.strategist.status
         state["next_stop"] = next_stop(state)
+        if not over:
+            self._game_take(state["next_stop"], player, pit["assume"])
+            self._plan_fill(state["next_stop"], snap, player, pit["assume"])
+            self._note_predictions(state["next_stop"], player, snap)
         state["player"].update(self._fuel_ratio(snap, ratio_mode, state["next_stop"]["take"], over))
         # The pit-stop log (pitlog.py): what the stop was expected to be is the next stop as shown
         # before the car reached the pit lane.
@@ -415,10 +530,27 @@ class Engineer:
             take = ns.get("take") or {}
             self._stop_expect = {"est_stop_s": take.get("est_stop_s"), "plan": ns.get("plan_name"),
                                  "add_l": take.get("add_l"), "energy_to_pct": take.get("energy_to_pct"),
-                                 "new_tyres": take.get("new_tyres")}
+                                 "new_tyres": take.get("new_tyres"), "repair_s": take.get("repair_s") or 0,
+                                 "stand_from": take.get("stand_from") or ("plan" if take else None),
+                                 "locked": ns.get("source") == "locked",
+                                 # The rejoin taken one lap and half a lap before the pit entry.
+                                 "predicted": [dict(x) for x in self._predicted]}
         if self._final is None:
             served = sum(1 for e in self.penalties.events if e["how"] == "served")
-            self.pitstops.update(snap, player, player.laps + 1, self._stop_expect, served)
+            had = len(self.pitstops.stops)
+            dmg = self._damage or {}
+            self.pitstops.update(snap, player, player.laps + 1, self._stop_expect, served, live={
+                "game_stop": self._game_stop, "repair_s": dmg.get("repair_s"), "repair_from": dmg.get("repair_from"),
+                "game_repair_s": stoptime.game_repair_s(snap.extra)[0], "class_place": me["class_place"],
+                "rejoin": self.pit_rejoin,
+                # The game's figure without the repair as latched in the pit lane (tyres added or a
+                # bigger fill chosen in the box raise it; the work being done does not lower it): what
+                # the repair a dent point is learnt against (stoptime.repair_rate).
+                "stand_base_s": self._stand_clock.base_s if self._stand_clock is not None
+                and self._stand_clock.source == "game" else None})
+            self.pit_events.extend(self.pitstops.take_events())
+            if len(self.pitstops.stops) > had:
+                self._learn_repair(snap, player, self.pitstops.stops[-1])
         state["pit_log"] = self.pitstops.state()
         state["team"] = self._team_state(snap, player, state, crew is not None)
         # Offered as plans the driver can lock, never as the recommendation: they are not in `plans`.
@@ -443,7 +575,9 @@ class Engineer:
             # The lap times say the other tyres are quicker by more than the stop costs, and no locked
             # plan says otherwise (see above): the driving screen and the voice say this.
             state["call"]["headline"] = f"BOX FOR {(xo.get('to_word') or 'tyres').upper()}"
+        del self.pit_events[:-200]               # (the server writes them to the radio log as they come)
         self._last_state = state
+        self.car_seen_at = time.monotonic()
         return state
 
     def _finite_fracs(self, snap: Snapshot) -> Snapshot:
@@ -487,6 +621,13 @@ class Engineer:
                     # How much slower than the best plan it already was when chosen:
                     # only speak up about another plan if things get worse than that.
                     "accepted_gap_s": max(0.0, chosen.get("vs_best_s") or 0.0),   # (an undercut can be below 0)
+                    # The undercut's or cover's car, and how many stops it had made when locked: the
+                    # lock is checked again against it every update (_recheck_locked).
+                    "target": chosen.get("target") if chosen["key"] in ("undercut", "cover") else None,
+                    "target_stops": len(getattr(self.stints.cars.get((chosen.get("target") or {}).get("id")),
+                                                "stops", [])),
+                    "reactive": bool(chosen.get("reactive")),     # a cover on a car seen boxing: kept to its lap
+                    "due_lap": chosen.get("due_lap"),
                 }
                 self._alt_seen = None
                 self._pit_take = None
@@ -611,9 +752,10 @@ class Engineer:
         return out
 
     # -- helpers ------------------------------------------------------------
-    @staticmethod
-    def _pit_times(snap: Snapshot) -> dict:
-        """Pit timing for the plans: the game's own figures when the source has them, else assumptions."""
+    def _pit_times(self, snap: Snapshot, player: CarSnap) -> dict:
+        """Pit timing for the plans: the game's own figures when the source has them, else assumptions.
+        The pit lane loss: the game's when a source sends it, else measured from the player's own
+        stops at this track in this class (stoptime.LaneBook), else assumed (plans.Assumptions)."""
         a, source = Assumptions(), "assumed"
         given = snap.extra.get("pit_times")
         if given:
@@ -623,9 +765,21 @@ class Engineer:
                 pass
         menu = snap.extra.get("pit_menu_stop_s")
         # `source` speaks for the fuel, energy and tyre figures. The pit lane loss gets a word
-        # of its own: the game does not give it, so it is the app's assumption even when the
-        # rest is the game's, unless a source one day sends the figure itself.
+        # of its own: the game does not give it, so it is measured from the player's stops, or
+        # the app's assumption, even when the rest is the game's -- unless a source sends it.
         lane_from = "game" if source == "game" and "pit_lane_loss_s" in given else "assumed"
+        lanes = self.lanes
+        if lane_from != "game" and lanes is not None and lanes.loss(player.cls) is not None:
+            # "measured" once two stops agree; "measured once" until then (stoptime.LaneBook).
+            a, lane_from = replace(a, pit_lane_loss_s=lanes.loss(player.cls)), lanes.loss_from(player.cls)
+        elif lane_from != "game" and len(self._seen_lanes.get(player.cls) or []) >= LANE_SEEN_MIN:
+            # None of the player's own yet: the middle of what the lane cost the class's other cars this
+            # session (_seen_lane), "seen". At Barcelona the 32 s assumed was 3 s more than the lane cost,
+            # and every car stopping near the player's exit was put on the wrong side of it.
+            # Whole seconds: each figure is timed from the updates (a stand between two of them), and
+            # a game that times the stand another way reads a few tenths apart.
+            a, lane_from = replace(a, pit_lane_loss_s=float(round(statistics.median(self._seen_lanes[player.cls])))), "seen"
+        entry, entry_from = lanes.entry_frac() if lanes is not None else (stoptime.ENTRY_FRAC_DEFAULT, "assumed")
         # A driver swap: the game's figure once its pit-menu estimate has shown one, else assumed.
         swap = snap.extra.get("driver_swap_s")
         if isinstance(swap, (int, float)) and 0 < swap < 600:
@@ -633,13 +787,194 @@ class Engineer:
         along = snap.extra.get("swap_alongside")
         if along is not None:
             a = replace(a, swap_with_fuel=bool(along))
+        gs = self._game_stop
+        repair = (self._damage or {}).get("repair_s") or 0.0
         return {"assume": a, "shown": {
             "source": source, "refuel_l_per_s": a.refuel_l_per_s, "energy_pct_per_s": a.energy_pct_per_s,
             "tyre_change_s": a.tyre_change_s, "stationary_s": a.stationary_s,
             "pit_lane_loss_s": a.pit_lane_loss_s, "pit_lane_loss_source": lane_from,
+            # The drive from the pit entry to the box (measured, else None: the lane is split in half),
+            # and where the pit lane begins as a share of the lap ("measured", "game" or "assumed").
+            "to_box_s": lanes.to_box(player.cls) if lanes is not None else None,
+            "entry_frac": entry, "entry_from": entry_from,
             "menu_stop_s": None if menu is None else round(menu, 1),
+            # The game's estimate of the stop as the menu is set now, its parts, and the time stood
+            # still it makes with the repair (the app's figure: see state["damage"]). None without it.
+            "game_stop": gs, "game_stand_s": None if gs is None else round(gs["base_s"] + repair, 1),
             "driver_swap_s": a.driver_swap_s, "driver_swap_source": "game" if a.driver_swap_s == swap else "assumed",
             "swap_with_fuel": a.swap_with_fuel, "swap_with_fuel_source": "assumed" if along is None else "game"}}
+
+    # -- what a stop costs (stoptime.py) ---------------------------------------------------------
+    def _lanes_for(self, snap: Snapshot) -> None:
+        """The pit lane book of this track (and game): loaded from its track file on the first update."""
+        key = (snap.track_name, snap.extra.get("game"))
+        if key != self._lane_key:
+            self._lane_key = key
+            self.lanes = stoptime.LaneBook(stoptime.track_file(self._tracks_dir, snap.track_name, key[1]))
+
+    def _measure_lane(self, player: CarSnap) -> None:
+        """The pit lane of each stop made, once the laps after it are done (stoptime.lane_loss): kept
+        per class with the drive from the pit entry to the box, and saved in the track file."""
+        if self.lanes is None:
+            return
+        for st in self.pitstops.stops:
+            n, lap = st["n"], st["lap"]
+            if n in self._lane_measured or player.laps < lap + 2:
+                continue
+            got = stoptime.lane_loss(self.lap_log, lap, st.get("still_s"), self._spoiled_laps, self._cross_at)
+            if got is None and player.laps < lap + 1 + 2 * stoptime.AFTER_LAPS:
+                continue                         # not yet: a clean lap after the out-lap is still to come
+            if got is not None and got["after_laps"] < stoptime.AFTER_LAPS and \
+                    player.laps < lap + 1 + 2 * stoptime.AFTER_LAPS:
+                continue                         # one lap after it so far: wait for the second
+            self._lane_measured.add(n)
+            if got is None or st.get("penalty_served") or st.get("contact"):
+                continue
+            to_box = None
+            if st.get("box_at_s") is not None and st.get("in_s") is not None:
+                to_box = max(0.0, st["box_at_s"] - st["in_s"])
+            # Kept unless the stops kept already agree on a figure more than 4 s away (LaneBook.add_stop).
+            if self.lanes.add_stop(player.cls, got["loss_s"], to_box):
+                st["lane_loss_s"] = got["loss_s"]
+
+    def _messy_now(self, snap: Snapshot, player: CarSnap) -> bool:
+        """Whether the lap in progress is, at this moment, no lap to measure the pit lane against
+        (the in-lap and the out-lap of a stop, and the ordinary laps either side): the car nearly
+        stopped on track (a spin or an off; hits.py only sees one that took tread or did damage), a
+        yellow in the sector the car is in, or the game's lap-invalid flag (track limits, an off)
+        set during the lap, having been clear in it (a flag carried over the line is not counted)."""
+        lap = player.laps
+        if self._lap_flags.get("lap") != lap:
+            self._lap_flags = {"lap": lap, "clear": False}
+        invalid = bool(snap.extra.get("lap_invalid"))
+        if not invalid:
+            self._lap_flags["clear"] = True
+        if player.in_pit or lap < 1:
+            return False
+        sector = len(player.cur_sectors or ())
+        ys = snap.yellow_sectors or []
+        yellow = sector < len(ys) and bool(ys[sector])
+        return (invalid and self._lap_flags["clear"]) or player.speed_kph < self.detector.stop_kph or yellow
+
+    def _learn_repair(self, snap: Snapshot, player: CarSnap, stop: dict) -> None:
+        """A stop that repaired the car (Le Mans Ultimate): the seconds a dent point it took, for this
+        class (stoptime.RepairRates)."""
+        if snap.extra.get("game") != "lmu" or not stop.get("repaired") or stop.get("driver_change") \
+                or stop.get("penalty_served"):
+            return
+        self.repair_rates.learn(player.cls, stoptime.repair_rate(stop.get("still_s"), stop.get("menu_base_s"),
+                                                                 stop.get("damage_before")))
+
+    def _stand_now(self, take: dict | None, a: Assumptions) -> tuple[float, float, str]:
+        """The time to stand still at the stop, as known now: (the part without the repair, the
+        repair, where from). The game's live estimate of the menu as set (without its own repair)
+        with the repair (state["damage"]: the game's figure above 0, else the app's estimate),
+        "game"; else the stop as planned before the pit entry, without its planned repair, with the
+        live one, "plan"; else an assumed service, "assumed". In the pit lane it is latched
+        (_stand_in_pit): a figure that counts down as the crew works is not a shorter stop."""
+        repair = (self._damage or {}).get("repair_s") or 0.0
+        gs = self._game_stop
+        if gs is not None:
+            return gs["base_s"], repair, "game"
+        if take and take.get("est_stop_s") is not None:
+            planned = take["est_stop_s"] - a.pit_lane_loss_s - (take.get("repair_s") or 0.0)
+            return max(0.0, planned), repair, "plan"
+        return RIVAL_SERVICE_S, repair, "assumed"
+
+    def _stand_in_pit(self, snap: Snapshot, player: CarSnap, take: dict | None, a: Assumptions) -> tuple[float, str]:
+        """The time to stand still at the stop under way, in all, and where from: the live figure
+        (_stand_now) through the pit lane's latch (stoptime.StandClock), made at the pit entry."""
+        base, repair, source = self._stand_now(take, a)
+        if self._stand_clock is None:
+            self._stand_clock = stoptime.StandClock()
+        stand = self._stand_clock.update(snap.elapsed_s, base, repair, player.speed_kph < STANDING_KPH, source)
+        return stand, source
+
+    def _game_take(self, ns: dict, player: CarSnap, a: Assumptions) -> None:
+        """The stop counted down to, from a lap out (and on the in-lap): its time stood still is the
+        game's estimate of the menu as set now with the repair (Le Mans Ultimate), when the game gives
+        one -- the crew does what the menu says -- with four tyres added when the plan changes them and
+        the menu does not. Its `est_stop_s` and `rejoin` are worked out again from it (the plan's own
+        figure is kept as `plan_stop_s`), so the screen and the calls say the same."""
+        take, gs = ns.get("take"), self._game_stop
+        until = ns.get("laps_until")
+        if not take or gs is None or player.in_pit or until is None or until > 1 or take.get("stand_from") == "game":
+            return
+        base, repair, _ = self._stand_now(None, a)
+        stand = base + repair
+        if take.get("new_tyres") and not gs.get("tyres_s"):
+            stand += a.tyre_change_s
+        old = take.get("est_stop_s")
+        est = round(a.pit_lane_loss_s + stand)
+        take.update(plan_stop_s=old, est_stop_s=est, stand_s=round(stand, 1), stand_from="game")
+        r, ctx = take.get("rejoin"), getattr(self, "_rejoin_ctx", None)
+        if r and ctx and old is not None and r.get("t_s") is not None:
+            field, x0, pace = ctx[0], ctx[1], self._walk_pace.get(id(take), ctx[2])
+            t = r["t_s"] - old + est
+            new = field.rejoin(t, take["lap"], pace)
+            new["t_s"] = round(t, 1)
+            until = self._walk_until.get(id(take))
+            new["cycle"] = self._better_cycle(field, new, t, take["lap"], pace,
+                                              None if until is None else until - old + est, take, False)
+            take["rejoin"] = new
+
+    def _plan_fill(self, ns: dict, snap: Snapshot, player: CarSnap, a: Assumptions) -> None:
+        """The stop counted down to, from a lap out, when its time stood still is the plan's (no game
+        estimate: iRacing) and no plan is locked: what the car takes is what the pit menu is set to,
+        and the app cannot read it. The plan's fill is the short end; a full tank and full energy is
+        the long end, and the range of the place (`hi`, `class_hi`) reaches the place after that
+        longer stop (`fill_extra_s`: how much longer). In a Barcelona-shaped race without the
+        estimate the plan's fill (energy to 75 %) stood 47 s, the menu's full fill 64 s: "Rejoin P14",
+        and the car came out P19. A locked plan's fill is the one the calls ask for."""
+        take = ns.get("take")
+        until = ns.get("laps_until")
+        if (not take or self._game_stop is not None or player.in_pit or ns.get("source") == "locked"
+                or until is None or until > 1 or take.get("stand_from") == "game"):
+            return
+        r, ctx = take.get("rejoin"), getattr(self, "_rejoin_ctx", None)
+        cap, burn = snap.fuel_capacity_l, self.fuel.per_lap
+        if not r or not ctx or r.get("t_s") is None or not cap or not burn or take.get("add_l") is None:
+            return
+        to_line = max(0.0, take["lap"] - (player.laps + self.profile.time_fraction(player.lap_frac)))
+        fuel_in = max(0.0, snap.fuel_l - burn * to_line)
+        add = take["add_l"] or 0.0
+        plan_s = a.stationary_s + add / a.refuel_l_per_s if round(add, 1) > 0 else 0.0
+        full_s = a.stationary_s + max(0.0, cap - fuel_in) / a.refuel_l_per_s
+        if snap.energy_pct is not None and self.energy.per_lap:
+            e_in = max(0.0, snap.energy_pct - self.energy.per_lap * to_line)
+            e_to = take.get("energy_to_pct")
+            if e_to is not None:
+                plan_s = max(plan_s, (e_to - e_in) / a.energy_pct_per_s)
+            full_s = max(full_s, (100.0 - e_in) / a.energy_pct_per_s)
+        extra = full_s - plan_s
+        if extra < PLAN_FILL_MIN_S:
+            return
+        field, pace = ctx[0], self._walk_pace.get(id(take), ctx[2])
+        longer = field.rejoin(r["t_s"] + extra, take["lap"], pace)
+        r = dict(r, hi=max(r["hi"], longer["hi"]), class_hi=max(r["class_hi"], longer["class_hi"]),
+                 fill_extra_s=round(extra, 1))
+        take["rejoin"] = r
+
+    def _note_predictions(self, ns: dict, player: CarSnap, snap: Snapshot) -> None:
+        """The rejoin of the stop counted down to, taken at each point before the pit entry (one lap
+        and half a lap: pitcalls.rejoin_point, the moments the calls say it), for the stop record and
+        the radio log. Points of a stop that moved to another lap are dropped."""
+        if player.in_pit:
+            return
+        lap = ns.get("lap")
+        self._predicted = [x for x in self._predicted if x["lap"] == lap]
+        point = rejoin_point(ns.get("to_entry_laps"), ns.get("laps_until"), ns.get("entry_frac"))
+        r = (ns.get("take") or {}).get("rejoin")
+        if point is None or not r or any(x["at"] == point for x in self._predicted):
+            return
+        take = ns["take"]
+        x = {"at": point, "lap": lap, "session_s": round(snap.elapsed_s, 1), "place": r["place"],
+             "class_place": r["class_place"], "t_s": r.get("t_s"), "est_stop_s": take.get("est_stop_s"),
+             "stand_from": take.get("stand_from") or "plan", "repair_s": (self._damage or {}).get("repair_s"),
+             "plan": ns.get("plan_name"), "locked": ns.get("source") == "locked"}
+        self._predicted.append(x)
+        self.pit_events.append({"what": "rejoin", "stop": len(self.pitstops.stops) + 1, "stop_lap": lap,
+                                **{k: v for k, v in x.items() if k != "lap"}})
 
     # -- weather, tyres and earlier sessions --------------------------------------------
     def _band(self) -> str:
@@ -933,19 +1268,54 @@ class Engineer:
             "menu_driver": menu, "menu_advice": menu_advice,
         }
 
-    def _note_pit_lane(self, snap: Snapshot, order: list[CarSnap]) -> None:
+    def _note_pit_lane(self, snap: Snapshot, order: list[CarSnap], player: CarSnap) -> None:
         """When, and how far into the race, each car in the pit lane went in: where it comes out
-        depends on it (see rejoin.py)."""
+        depends on it (see rejoin.py). And where the pit lane begins: the lap fraction at which a
+        car moving round the lap is first seen in it (the player's own, saved; else any car's)."""
         tf = self.profile.time_fraction
         for c in order:
+            was = self._entry_seen.get(c.id)
+            self._entry_seen[c.id] = (c.in_pit, c.lap_frac)
+            if was is not None and not was[0] and c.in_pit and self.lanes is not None \
+                    and (c.lap_frac - was[1]) % 1.0 < 0.02:
+                self.lanes.add_entry(c.lap_frac, own=c.id == player.id)
             if not c.in_pit:
-                self._pit_in.pop(c.id, None)
+                seen = self._pit_in.pop(c.id, None)
+                fcy = self._pit_fcy.pop(c.id, False) or self._fcy_now
+                if seen is not None and c.id != player.id and not fcy:
+                    self._seen_lane(c, seen, snap.elapsed_s)
             else:
+                if self._fcy_now:
+                    self._pit_fcy[c.id] = True
                 if c.id not in self._pit_in:
                     self._pit_in[c.id] = [snap.elapsed_s, c.laps + tf(c.lap_frac), None]
+                    # Kept after it is out again: the reactive cover (_undercut) counts the car behind
+                    # as where it went in, that long later, as if it had not stopped.
+                    st_c = self.stints.cars.get(c.id)
+                    # Its pace as it went in (the gap the cover is judged on stays as it was then: its
+                    # in-lap, timed in the box, is not its pace).
+                    self._stop_seen[c.id] = {"lap": c.laps + (1 if c.lap_frac > 0.5 else 0),
+                                             "went_in": snap.elapsed_s, "x_in": c.laps + tf(c.lap_frac),
+                                             "start": st_c.start if st_c else 0, "pace": self._pace(c, None)}
                 if c.speed_kph < STANDING_KPH:    # standing in its box: how long (an overrun is kept)
                     seen = self._pit_in[c.id]
                     seen[2] = ((seen[2] or (snap.elapsed_s,))[0], snap.elapsed_s)
+
+    def _seen_lane(self, c: CarSnap, seen: list, now_s: float) -> None:
+        """Another car out of the pit lane: what the lane cost it, kept for its class. The visit took
+        (now - went in) seconds; without it the car would have covered the same laps of time at its
+        pace as it went in; the difference less the time it stood still (timed between two updates:
+        one update's time added) is the lane's loss. A visit under a yellow, one far longer than a
+        stop (a garage visit), or a figure outside LANE_SEEN_RANGE_S is not kept."""
+        went_in, x_in, stood = seen
+        pace = (self._stop_seen.get(c.id) or {}).get("pace")
+        if not pace or now_s - went_in > LANE_SEEN_MAX_VISIT_S:
+            return
+        x_out = c.laps + self.profile.time_fraction(c.lap_frac)
+        cost = (now_s - went_in) - (x_out - x_in) * pace
+        lane = cost - ((stood[1] - stood[0] + (self._step_s or 0.0)) if stood else 0.0)
+        if LANE_SEEN_RANGE_S[0] <= lane <= LANE_SEEN_RANGE_S[1]:
+            self._seen_lanes.setdefault(c.cls, []).append(round(lane, 2))
 
     def _rejoin_field(self, snap: Snapshot, order: list[CarSnap], player: CarSnap, ref_lap: float | None,
                       a: Assumptions, plans: list[dict]) -> Field | None:
@@ -959,68 +1329,228 @@ class Engineer:
         own: dict[int, float] = {}
         by_cls: dict[str, list[float]] = {}
         best: dict[str, float] = {}
+        rates = (self._fctx or {}).get("cls_fade") or {}
         for c in order:
             seen = self._car_laps.get(c.id)
-            if seen and seen[2]:
+            st = self.stints.cars.get(c.id)
+            # Another car's pace: its laps since its last new tyres (uc.Stints: in one race a car that
+            # had stopped early was taken 5 s a lap slower than it was, from its worn-tyre laps before
+            # the stop, and the place after the stops was 3 out). With none since (in the pits now,
+            # or just out): its pace as it went in, less what new tyres give at its class's fade (its
+            # laps then were about three laps back on its old set).
+            since = [] if c.id == player.id or st is None or c.in_pit else \
+                [t for _, t in uc.pace_laps(st.clean)[-5:]]
+            ss = self._stop_seen.get(c.id)
+            if since:
+                own[c.id] = statistics.median(since)
+            elif c.id != player.id and ss and ss.get("pace") and rates.get(c.cls) is not None \
+                    and (c.in_pit or (st is not None and st.stops and st.stops[-1] == ss["lap"])):
+                own[c.id] = ss["pace"] - rates[c.cls] * max(0, ss["lap"] - ss["start"] - 3)
+            elif seen and seen[2]:
                 own[c.id] = statistics.median(seen[2])
-                if c.id != player.id:
-                    by_cls.setdefault(c.cls, []).append(own[c.id])
+            if c.id in own and c.id != player.id:
+                by_cls.setdefault(c.cls, []).append(own[c.id])
             if c.best_lap_s and c.id != player.id:
                 best[c.cls] = min(c.best_lap_s, best.get(c.cls, c.best_lap_s))
         cls_pace = {cls: statistics.median(v) for cls, v in by_cls.items()}
-        stop_s = a.pit_lane_loss_s + RIVAL_SERVICE_S
-        fallback = self._stint_fallback(player, plans)
+        # The pit lane still to come after the box, for a car standing in its box past its time.
+        to_box = self.lanes.to_box(player.cls) if self.lanes is not None else None
+        after = max(0.0, a.pit_lane_loss_s - to_box) if to_box is not None else None   # (None: its own drive in)
         rivals = []
         for c in order:
             if c.id == player.id:
                 continue
             pace = own.get(c.id) or cls_pace.get(c.cls) or best.get(c.cls) or ref_lap
             x_now = c.laps + tf(c.lap_frac)
+            # The rival-stop model (undercut.rival_stop): its stand, and when it is due in.
+            m = self._rmodel.get(c.id) or uc.RivalStop()
+            stop_s = a.pit_lane_loss_s + m.stand_s
             if c.in_pit and c.id in self._pit_in:
                 went_in, x_in, stood = self._pit_in[c.id]
                 x, out, parked = pit_lane_car(now_s=snap.elapsed_s, went_in_s=went_in, x_in=x_in,
                                               x_now=x_now, stop_s=stop_s, standing=c.speed_kph < STANDING_KPH,
-                                              stood=stood)
+                                              stood=stood, stand_s=m.stand_s, after_s=after)
                 rivals.append(Rival(c.id, c.number, c.cls, x, pace, out, parked))
             else:
-                # Due to stop (its own stints, or the player's for a car in its class with none):
-                # it is taken to stop at the end of that lap. Past it: not known, so it stays out.
-                st = self.stints.cars.get(c.id)
-                due = uc.next_stop_lap(st, fallback if c.cls == player.cls else None) if st else None
+                # Due to stop (its own stints, else its class's stops this session, else earlier races
+                # here): it is taken to stop at the end of that lap. Not known, or past the latest lap
+                # seen: it stays out.
+                # A stop due after the finish is no stop. The range of laps it could stop on (lo to hi)
+                # and its stand's spread give the range of the place (Field.rejoin).
+                due, lo_lap, hi_lap = m.next_lap(), m.lo, m.hi
+                # The range of laps is a spread of the stops seen (its stints, the class's: the place
+                # counts its share of them, Field.rejoin) or a bound (earlier races here, a tank).
+                unknown, bound, tank_only = due is None, m.src == "history", False
+                if due is None:
+                    # Not known (or past the latest lap seen): a car of the player's class can run no
+                    # further than a tank (uc.tank_stop). It is taken to run to that lap at the latest:
+                    # every car started full, and in a 40-minute race the cars just behind the player
+                    # had not stopped by its stop and were taken to stay out ("Rejoin P7"); they stopped
+                    # on that same lap, as their tanks ran dry, and it came out P3.
+                    # But a tank says only when it must stop at the latest: it could stop on any lap
+                    # before that, and nothing seen says when. So the car stays not known ("if the cars
+                    # ahead stay out") and the tank is a bound only (not shared out, not in the place
+                    # after the stops: Field.cycle). Taken as a forecast, a field on 14 to 17 lap stints
+                    # was put on its 32-lap tanks before any car had stopped, and "Rejoin P18" was said
+                    # flat for a car that came out P11.
+                    tank = self._tank_due.get(c.id)
+                    if tank is not None and tank >= c.laps + 1:
+                        due, lo_lap, hi_lap, unknown, bound, tank_only = tank, tank, tank, True, True, True
+                if bound and due is not None and self._early_seen and c.cls == player.cls:
+                    # A car of the class has stopped early this session (uc.early_stops): this one could
+                    # too, on any lap, whatever its tank or earlier races say. It is still taken to stop
+                    # when they say, but as not known: "Out P25 if the cars ahead stay out" (a cover at
+                    # lap 13: three cars ahead made early stops on that lap with nothing to show it, and
+                    # it came out P22). Without one, a car is taken to run as its tank or the earlier
+                    # races say: in the 40-minute race every car ran its tank to the end, as the player did.
+                    unknown = True
+                end = self._race_laps_now
+                if due is not None and end is not None and due > end:
+                    due = None
                 at = None if due is None else max(0.0, (due - x_now) * pace)
-                rivals.append(Rival(c.id, c.number, c.cls, x_now, pace, stop_at_s=at, stop_s=stop_s))
+                # (Earlier races' stops only: a lap or two either way more -- that race may not have
+                # been run as this one is: uc.HIST_DUE_SLACK_LAPS.)
+                slack = uc.HIST_DUE_SLACK_LAPS if m.src == "history" and m.next_lap() is not None else 0
+                lo = None if due is None or lo_lap is None else max(0.0, (lo_lap - slack - x_now) * pace)
+                hi = None if due is None or hi_lap is None else \
+                    max(0.0, (min(hi_lap + slack, end or (hi_lap + slack)) - x_now) * pace)
+                rivals.append(Rival(c.id, c.number, c.cls, x_now, pace, stop_at_s=at, stop_s=stop_s,
+                                    stop_lo_s=lo, stop_hi_s=hi, stand_se=m.stand_se, unknown=unknown,
+                                    bound=bound, tank=tank_only))
         return Field(rivals, player.cls)
+
+    def _rival_models(self, snap: Snapshot, order: list[CarSnap], player: CarSnap) -> dict[int, uc.RivalStop]:
+        """Every other car's next stop and stand (undercut.rival_stop), from its own stops, its
+        class's this session and earlier races here: made once an update, for the rejoin sums, the
+        undercut and the cover alike."""
+        by_cls: dict[str, list[int]] = {}
+        for c in order:
+            if c.id != player.id:
+                by_cls.setdefault(c.cls, []).append(c.id)
+        out = {}
+        tank = self._tank_laps(snap)
+        # The latest lap each car of the player's class can run to on a tank (uc.tank_stop): the
+        # rejoin sums' bound on a car whose next stop is not known.
+        self._tank_due = {}
+        self._early_seen = False
+        for cls, ids in by_cls.items():
+            stats = uc.class_stops(self.stints, ids)
+            # Earlier races here, when they can be this kind of race: never stops later than the
+            # player's own range on a tank (same class only: another class runs another car).
+            hist = self._class_history(snap, cls)
+            if cls == player.cls:
+                hist = uc.check_history(hist, tank)
+                self._early_seen = uc.early_stops(stats, hist, tank)
+            for cid in ids:
+                st = self.stints.cars.get(cid)
+                if st is not None:
+                    out[cid] = uc.rival_stop(st, stats, hist, tank if cls == player.cls else None)
+                    if cls == player.cls:
+                        self._tank_due[cid] = uc.tank_stop(st, tank)
+        return out
+
+    def _tank_laps(self, snap: Snapshot) -> float | None:
+        """The player's laps on a full tank (and full energy): what a car of its class can run
+        between stops. None until the burn is measured."""
+        got = []
+        if self.fuel.per_lap and snap.fuel_capacity_l:
+            got.append(snap.fuel_capacity_l / self.fuel.per_lap)
+        if self.energy.per_lap and snap.energy_pct is not None:
+            got.append(100.0 / self.energy.per_lap)
+        return min(got) if got else None
+
+    def _class_history(self, snap: Snapshot, cls: str) -> dict | None:
+        """When the class's cars stopped in earlier races at this track (history.class_stops), of
+        this length and fuel rate when the logs say (history._other_race): read once a session per
+        class, and once more when the player's laps on a tank are first known; never at every update."""
+        tank = self._tank_laps(snap)
+        seen = self._class_hist.get(cls)
+        if seen is None or (seen[0] is None and tank is not None):
+            got = None
+            if self._log_dir:
+                try:
+                    got = history.class_stops(self._log_dir, _slug(snap.track_name), cls,
+                                              skip_file=self._log_file.name if self._log_file else None,
+                                              game=snap.extra.get("game"), race_s=self._race_s, tank_laps=tank)
+                except OSError:
+                    got = None
+            self._class_hist[cls] = (tank, got)
+        return self._class_hist[cls][1]
 
     def _add_rejoins(self, snap: Snapshot, order: list[CarSnap], player: CarSnap, ref_lap: float | None,
                      a: Assumptions, plans: list[dict], guide: dict | None) -> dict | None:
         """Give every stop of every plan, and of the locked plan, `rejoin`: where the player comes
         out after it (rejoin.py). Worked out afresh on every update; None with no pace yet."""
         field = self._rejoin_field(snap, order, player, ref_lap, a, plans)
+        if field is not None:
+            # Every car on track slower than its pace on the way to its stop (its pace laps were on a
+            # fresher set): the same terms as the place after the stops (_cycle_terms).
+            wear = self._cycle_terms({"lap": player.laps + 1}, False)
+            field.set_wear(wear.get("worn_by_car"), wear.get("fade_by_car"))
         x0, lost0 = player.laps + self.profile.time_fraction(player.lap_frac), 0.0
+        self.pit_rejoin = None
+        if not player.in_pit:
+            self._stand_clock = None
         if player.in_pit and player.id in self._pit_in:
-            # Stopping now: the stop under way ends `lost0` from now, and the car comes out as if
-            # where it went in. Its cost is the locked plan's figure for it, else an assumed one.
+            # Stopping now, any stop (locked or not): the stop under way ends `lost0` from now, and
+            # the car comes out as if where it went in (rejoin.player_in_pit). The time to stand is
+            # the game's live estimate with the repair, else the stop as planned before the pit entry.
             went_in, x_in, stood = self._pit_in[player.id]
             take = guide["take"] if guide and guide["phase"] == "pit" and guide["take"] else None
-            stop_s = take["est_stop_s"] if take else a.pit_lane_loss_s + RIVAL_SERVICE_S
-            x0, lost0, _ = pit_lane_car(now_s=snap.elapsed_s, went_in_s=went_in, x_in=x_in, x_now=x_in,
-                                        stop_s=stop_s, standing=player.speed_kph < STANDING_KPH,
-                                        stood=stood, stand_s=max(0.0, stop_s - a.pit_lane_loss_s))
-            lost0 = lost0 or 0.0                 # (never parked: a stop in the garage is still a stop)
+            stand, stand_from = self._stand_in_pit(snap, player, take or self._stop_expect, a)
+            got = player_in_pit(now_s=snap.elapsed_s, went_in_s=went_in, lane_s=a.pit_lane_loss_s, stand_s=stand,
+                                standing=player.speed_kph < STANDING_KPH, stood=stood,
+                                to_box_s=self.lanes.to_box(player.cls) if self.lanes is not None else None)
+            # Counted at the line of the stop's lap, as on the way to the stop (and as the other
+            # cars' own stops are): the drive from the pit entry to that line is added to the time.
+            line = math.floor(x_in) + (1 if x_in % 1.0 >= 0.5 else 0)
+            x0, lost0 = float(line), got["out_in_s"] + (line - x_in) * ref_lap
+            r = field.rejoin(lost0, x0, ref_lap) if field else None
+            if r is not None:
+                r["t_s"] = round(got["out_in_s"], 1)
+                # The place once the cars ahead due in during the stint this stop's fill runs have
+                # stopped (an estimate: "about P4 after the stops").
+                fill = (self._stop_expect or {}).get("add_l")
+                burn = self.fuel.per_lap
+                until = lost0 + fill / burn * ref_lap if fill and burn else None
+                here = {"lap": line, "add_l": 0.0, "new_tyres": (self._stop_expect or {}).get("new_tyres")}
+                r["cycle"] = self._better_cycle(field, r, lost0, x0, ref_lap, until, here, False) if until else None
+            self.pit_rejoin = {"place": r["place"] if r else None, "class_place": r["class_place"] if r else None,
+                               "t_s": round(got["out_in_s"], 1), "cost_s": got["cost_s"], "phase": got["phase"],
+                               "stand_s": round(stand, 1), "stand_from": stand_from, "stood_s": got["stood_s"],
+                               "lane_loss_s": a.pit_lane_loss_s, "after_box_s": got["after_box_s"],
+                               "repair_s": round(self._stand_clock.repair_s, 1), "rejoin": r}
             if take:
-                guide["take"] = dict(take, rejoin=field.rejoin(lost0, x0, ref_lap) if field else None)
+                guide["take"] = dict(take, rejoin=r)
+        self._rejoin_ctx = (field, x0, ref_lap) if field else None
+        self._walk_pace = {}
+        self._walk_until = {}
 
         def walk(stops: list[dict], save_pct: float) -> None:
             pace = (ref_lap + save_pct * a.save_cost_s_per_pct) if ref_lap else None
-            lost = lost0
+            # The player is slower than its pace on the way to its first stop as well (its pace laps
+            # are a few laps back on this set, and the set fades on: _cycle_terms' worn_s): that stop,
+            # and every one after it, comes that much later. At Barcelona the in-lap ran 0.5 s a lap
+            # slower than the pace taken. (So the place after the stops is not given it again: first=False.)
+            worn = self._cycle_terms(stops[0], True).get("worn_s", 0.0) if stops and not player.in_pit else 0.0
+            lost, lines = lost0 + worn, []
             for s in stops:
+                # Drive to the line at the end of its lap, after the time lost at the stops before.
+                lines.append(max(0.0, s["lap"] - x0) * pace + lost if pace else None)
+                lost += s["est_stop_s"]
+            for j, s in enumerate(stops):
                 if field is None:
                     s["rejoin"] = None
                     continue
-                # Drive to the line at the end of its lap, after the time lost at the stops before.
-                t = max(0.0, s["lap"] - x0) * pace + lost + s["est_stop_s"]
+                t = lines[j] + s["est_stop_s"]
                 s["rejoin"] = field.rejoin(t, s["lap"], pace)
-                lost += s["est_stop_s"]
+                s["rejoin"]["t_s"] = round(t, 1)          # seconds from now until it comes out
+                # The place once the cars counted ahead, and due in before the next stop, have
+                # stopped: an estimate, shown and said only when it is better than the exit place.
+                until = lines[j + 1] if j + 1 < len(stops) else None
+                self._walk_pace[id(s)] = pace
+                self._walk_until[id(s)] = until
+                s["rejoin"]["cycle"] = self._better_cycle(field, s["rejoin"], t, s["lap"], pace, until, s, False)
 
         self._walk = walk                        # for the undercut and cover plans, made later
         for p in plans:
@@ -1028,6 +1558,17 @@ class Engineer:
         if guide and guide["phase"] != "pit":
             walk(guide.get("stops") or [], (guide.get("save") or {}).get("still_to_find_pct") or 0.0)
         return guide
+
+    def _better_cycle(self, field: Field, r: dict, t: float, x: float, pace: float, until: float | None,
+                      stop: dict, first: bool = True) -> dict | None:
+        """The place after the stops for a stop's rejoin `r` (_cycle: the same sum as the undercut's
+        offer), kept only when it is a better place than the exit."""
+        cyc = self._cycle(field, r, t, x, pace, until, stop, first=first)
+        if not cyc:
+            return None
+        cyc.pop("ahead_of", None)
+        key = "class_place" if field.multi else "place"
+        return cyc if cyc[key] < r[key] else None
 
     # -- tyre fade and the undercut (undercut.py) -------------------------------
     def _player_set(self, player: CarSnap) -> tuple[tuple, int]:
@@ -1090,79 +1631,192 @@ class Engineer:
                 self._cold_samples.append(max(0.0, (cold["out"] - s23) * on_track / share))
             self._cold = None
 
-    def _stint_fallback(self, player: CarSnap, plans: list[dict]) -> int | None:
-        """The player's own stint length in laps: a fallback for a car in its class with none of
-        its own (undercut.due_lap). Its stints so far, else Run long's first stop."""
-        mine_st = self.stints.cars.get(player.id)
-        own = mine_st.lengths() if mine_st else []
-        if own:
-            return statistics.median_high(own)
-        long = next((p for p in plans if p.get("key") == "long" and p["stops"]), None)
-        start = mine_st.stops[-1] if mine_st and mine_st.stops else 0
-        return long["stops"][0]["lap"] - start if long and (start or (mine_st and mine_st.first_laps <= 1)) else None
-
-    def _undercut(self, snap: Snapshot, player: CarSnap, order: list[CarSnap], ref_lap: float | None,
-                  plans: list[dict], race: dict, state: dict) -> dict:
-        """Tyre fade, the rivals' next stops, the undercut on the class car ahead (or the one
-        ahead of that) and the risk of one from the class car behind. The undercut and the
-        cover come as plans "U" and "D" the driver can lock; they are never the recommendation."""
-        multi = len({c.cls for c in order}) > 1
+    def _fade_ctx(self, player: CarSnap, order: list[CarSnap], burn: float) -> dict:
+        """Tyre fade for this update, made once and used by the undercut, the cover and the place
+        after the stops alike: the fuel effect (measured, else assumed), the player's fade on its
+        set, each other car's own fade and each class's (the middle of the cars' own, the player's
+        included), with the trend a lap (the fade less the fuel burnt a lap)."""
         fuel_c = uc.fuel_effect(list(self._set_laps.values()))
         c_fuel, fuel_from = (fuel_c[0], "laps") if fuel_c else (uc.FUEL_S_PER_L, "assumed")
-        cold, cold_from = ((statistics.median(self._cold_samples), "laps") if self._cold_samples
-                           else (uc.COLD_TYRE_S, "assumed"))
         key, done = self._player_set(player)
         mine = self._set_laps.get(key, [])
-        burn = race["fuel_per_lap"] or 0.0
         fade = uc.fit_fade(mine, c_fuel)
-        out = {"fade": {"s_per_lap": None if not fade else round(fade["s_per_lap"], 3),
-                        "se": None if not fade else round(fade["se"], 3),
-                        "laps": len(uc.pace_laps(mine)), "needed": uc.MIN_LAPS,
-                        "fuel_s_per_l": round(c_fuel, 4), "fuel_from": fuel_from,
-                        "cold_tyre_s": round(cold, 1), "cold_from": cold_from},
-               "attack": None, "defence": None, "rivals": [], "plans": []}
-        stop = state["next_stop"]
-        take = stop.get("take")
-        if player.in_pit or not stop.get("source") or stop["phase"] in ("pit", "none") or \
-                (stop["phase"] == "box" and stop.get("laps_until") is None):
-            return out                                   # nothing to plan against right now
-        cur, frac = player.laps + 1, self.profile.time_fraction(player.lap_frac)
-        same = [c for c in order if c.cls == player.cls]
-        i = same.index(player)
-        fallback = self._stint_fallback(player, plans)
-        fades = {}
-        for c in same:
+        fades, pools = {}, {}
+        for c in order:
             st = self.stints.cars.get(c.id)
             f = st.fade(c_fuel, burn) if st and c.id != player.id else None
             if f:
                 fades[c.id] = f
-        pool = [f["s_per_lap"] for f in fades.values()] + ([fade["s_per_lap"]] if fade else [])
-        class_fade = statistics.median(pool) if pool else None
+                pools.setdefault(c.cls, []).append(f["s_per_lap"])
+        if fade:
+            pools.setdefault(player.cls, []).append(fade["s_per_lap"])
+        cls_fade = {cls: statistics.median(v) for cls, v in pools.items()}
+        pool = pools.get(player.cls) or []
+        return {"c_fuel": c_fuel, "fuel_from": fuel_from, "fuel_se": uc.FUEL_SE_MEASURED if fuel_c else uc.FUEL_SE_ASSUMED,
+                "key": key, "done": done, "mine": mine, "fade": fade, "fades": fades, "cls_fade": cls_fade,
+                "class_fade": cls_fade.get(player.cls),
+                "class_fade_se": max(0.05, (max(pool) - min(pool)) / 2.0) if len(pool) > 1 else 0.15,
+                "burn": burn, "player": player}
+
+    def _cycle_terms(self, stop: dict, first: bool = True) -> dict:
+        """The fresh-tyre terms of Field.cycle for one of the player's stops, the same for the offers
+        and the rejoin calls: every car laps quicker out of its stop by its fade x the tyre age of the
+        laps its pace was measured on (the middle of its last five: about three laps back), and its
+        fade a lap slower for each lap on the new set; the player as well, less the weight of the fuel
+        it takes on (more than was on board on those laps), or slower still on its worn tyres when
+        the stop keeps them. Every car is slower than its pace on the way to its next stop (its laps
+        were on a fresher set: worn_by_car); the player too, before its first stop (`first`: worn_s).
+        {} without a fade to go on (then nobody is quicker: as before)."""
+        ctx = self._fctx
+        if not ctx or ctx.get("class_fade") is None:
+            return {}
+        player, c_fuel, burn = ctx["player"], ctx["c_fuel"], ctx["burn"] or 0.0
+        rate_p = ctx["fade"]["s_per_lap"] if ctx["fade"] else ctx["class_fade"]
+        cur = player.laps + 1
+        age_now = ctx["done"] + 1
+        n_p = len(self._player_pace_laps())
+        a_med = max(0.0, age_now - (n_p + 1) / 2.0) if n_p else max(0.0, age_now - 3)
+        a_stop = age_now + max(0, stop["lap"] - cur)
+        heavier = c_fuel * max(0.0, (stop.get("add_l") or 0.0) - burn * (max(0, stop["lap"] - cur) + 3))
+        if stop.get("new_tyres"):
+            fresh = rate_p * a_med - heavier
+        else:
+            fresh = -rate_p * max(0.0, a_stop - a_med) - heavier
+        # The player is slower than its pace on the way to its stop too: its pace laps are (n+1)/2 laps
+        # back, and its set loses its fade each lap more (the time it loses: its stop comes that late).
+        to_stop = max(0.0, stop["lap"] - cur + (1.0 - ctx["player"].lap_frac))
+        lag_p = (n_p + 1) / 2.0 if n_p else 3.0
+        worn_s = rate_p * to_stop * (lag_p + to_stop / 2.0) if first and not ctx["player"].in_pit else 0.0
+        others, fades, worn = {}, {}, {}
+        for cid, st in self.stints.cars.items():
+            if cid == player.id:
+                continue
+            cls = self._car_cls.get(cid)
+            rate = ctx["cls_fade"].get(cls)
+            if rate is None:
+                continue
+            # Its pace is the middle of its laps since its last stop (engineer._note_car_laps): new tyres
+            # take off its fade x their tyre age. With none (in the pits now, or just out) its pace is
+            # already for new tyres (_rejoin_field): nothing more.
+            n_c = len(uc.pace_laps(st.clean)[-5:])            # its pace laps (_rejoin_field)
+            age = st.laps + 1 - st.start
+            others[cid] = max(0.0, rate * (age - (n_c + 1) / 2.0)) if n_c and not self._pit_in.get(cid) else 0.0
+            fades[cid] = rate
+            worn[cid] = rate * (n_c + 1) / 2.0 if n_c else 0.0
+        return {"fresh_s": fresh, "fade_s": rate_p, "fresh_by_car": others, "fade_by_car": fades,
+                "worn_by_car": worn, "worn_s": worn_s, "cold_s": self._cold_or()}
+
+    def _stood_s(self, cid: int) -> float | None:
+        """How long a car in the pit lane now has stood still in its box this visit (0 before it
+        stands); None when it is not in the pit lane."""
+        seen = self._pit_in.get(cid)
+        if seen is None:
+            return None
+        return 0.0 if not seen[2] else seen[2][1] - seen[2][0]
+
+    def _undercut(self, snap: Snapshot, player: CarSnap, order: list[CarSnap], ref_lap: float | None,
+                  plans: list[dict], race: dict, state: dict) -> dict:
+        """Tyre fade, the rivals' next stops, the undercut on the class car ahead (or the one ahead
+        of that), and the risk of one from the class cars behind within reach: predicted from when
+        they are due in, or seen as one stands in its box for tyres (the reactive cover). Every car's
+        next stop and stand is the rival-stop model's (undercut.rival_stop, self._rmodel), as in the
+        rejoin sums. The undercut and the cover come as plans "U" and "D" the driver can lock; they
+        are never the recommendation, and none is offered while one is locked. A locked one is
+        checked again every update against its car."""
+        multi = len({c.cls for c in order}) > 1
+        ctx = self._fctx or self._fade_ctx(player, order, race["fuel_per_lap"] or 0.0)
+        c_fuel, fuel_from, fuel_se = ctx["c_fuel"], ctx["fuel_from"], ctx["fuel_se"]
+        if self._cold_samples:
+            cold, cold_from = statistics.median(self._cold_samples), "laps"
+            cold_se = max(0.3, (max(self._cold_samples) - min(self._cold_samples)) / 2.0)
+        else:
+            cold, cold_from, cold_se = uc.COLD_TYRE_S, "assumed", uc.COLD_SE_ASSUMED
+        done, mine, fade = ctx["done"], ctx["mine"], ctx["fade"]
+        burn = race["fuel_per_lap"] or 0.0
+        out = {"fade": {"s_per_lap": None if not fade else round(fade["s_per_lap"], 3),
+                        "se": None if not fade else round(fade["se"], 3),
+                        "laps": len(uc.pace_laps(mine)), "needed": uc.MIN_LAPS, "offer_needed": uc.OFFER_MIN_LAPS,
+                        "fuel_s_per_l": round(c_fuel, 4), "fuel_from": fuel_from,
+                        "cold_tyre_s": round(cold, 1), "cold_from": cold_from},
+               "attack": None, "defence": None, "rivals": [], "plans": [], "locked_check": None}
+        self._uc_summary = None
+        stop = state["next_stop"]
+        take = stop.get("take")
+        if player.in_pit or not stop.get("source") or stop["phase"] in ("pit", "none") or \
+                (stop["phase"] == "box" and stop.get("laps_until") is None):
+            self._uc_off = None
+            self._cover_said = None
+            out["locked_check"] = self._off_latched(snap)
+            return out                                   # nothing to plan against right now
+        lane = race["assume"].pit_lane_loss_s
+        cur, frac = player.laps + 1, self.profile.time_fraction(player.lap_frac)
+        tf = self.profile.time_fraction
+        # The first lap the player can still box at the end of: not this one once past its pit entry,
+        # nor with less than uc.ENTRY_MARGIN_S to go to it (to read it, press the key and turn in).
+        entry = (state.get("pit_times") or {}).get("entry_frac")
+        go = to_entry(cur, cur, player.lap_frac, entry if entry is not None else stoptime.ENTRY_FRAC_DEFAULT)
+        lap_s = ref_lap or self._pace(player, None) or 100.0
+        first_box = cur if go is not None and go * lap_s > uc.ENTRY_MARGIN_S else cur + 1
+        lk = self._locked or {}
+        uc_lock = lk.get("key") in ("undercut", "cover") and bool(lk.get("target"))
+
+        def box_words(lap: int | None) -> str:
+            if lap is None:
+                return "when the plan says"
+            return "this lap" if lap == cur else "next lap" if lap == cur + 1 else f"lap {lap}"
+
+        same = [c for c in order if c.cls == player.cls]
+        i = same.index(player)
+        fades = {cid: f for cid, f in ctx["fades"].items() if cid in {c.id for c in same}}
+        class_fade, class_fade_se = ctx["class_fade"], ctx["class_fade_se"]
+        trend = None if class_fade is None else class_fade - c_fuel * burn
+
+        def age_on(st: uc.CarStint) -> int:
+            """Tyre age on the player's lap in progress: the same lap for every car, so a car that has
+            just crossed the line ahead of the player is not taken a lap further on than it."""
+            return cur - st.start
 
         def projection(car: CarSnap) -> tuple[float, float, float, str] | None:
             """(lap time now, change per lap from here, fade, where the fade came from)."""
             st = self.stints.cars.get(car.id)
             f = fades.get(car.id)
             if f:
-                return f["intercept"] + f["slope"] * st.age(), f["slope"], f["s_per_lap"], "laps"
+                return f["intercept"] + f["slope"] * age_on(st), f["slope"], f["s_per_lap"], "laps"
             if class_fade is None:
                 return None
-            trend = class_fade - c_fuel * burn
             recent = st.clean[-5:] if st else []
             if recent:
-                now = statistics.median(t for _, t in recent) + trend * (st.age() - statistics.median(a for a, _ in recent))
+                now = statistics.median(t for _, t in recent) + trend * (age_on(st) - statistics.median(a for a, _ in recent))
             else:
                 now = self._pace(car, ref_lap)
                 if not now:
                     return None
             return now, trend, class_fade, "class"
 
-        me = None
+        def now_pace(car: CarSnap) -> tuple[float, float] | None:
+            """A car's lap time on the player's lap in progress from its last few clean laps, carried
+            there at the class trend, and its uncertainty (undercut.pace_now)."""
+            st = self.stints.cars.get(car.id)
+            if st is None or trend is None:
+                return None
+            laps = uc.pace_laps(st.clean)
+            if car.laps == player.laps + 1:
+                # Just across the line ahead of the player: its newest lap is left out until the player
+                # crosses too, so both cars' laps run to the same line (the gap does not jump by a
+                # second as the car ahead crosses first, and again as the player does).
+                laps = [x for x in laps if st.start + x[0] <= player.laps]
+            return uc.pace_now([t + trend * (age_on(st) - a) for a, t in laps[-5:]])
+
+        me = my_now = fuel_mid = None
         if fade:
             age_now = done + 1
             fuel_mid = snap.fuel_l + burn * (player.lap_frac - 0.5)
             now = fade["intercept"] + fade["slope"] * age_now + (c_fuel * fuel_mid if fade["fuel_corrected"] else 0.0)
             me = (now, fade["s_per_lap"] - c_fuel * burn)
+            # For the gaps: the lap time now from the last few clean laps, carried on at the class's
+            # fade (not each car's own 5-lap line, which can be far out stretched over several laps).
+            my_now = uc.pace_now([t + class_fade * (age_now - a) + c_fuel * (fuel_mid - f) if f is not None
+                                  else t + trend * (age_now - a) for a, t, f in uc.pace_laps(mine)[-5:]])
         for_tyres = bool(self._locked["for_tyres"]) if stop["source"] == "locked" and self._locked else \
             bool(next((p.get("for_tyres") for p in plans if p["id"] == stop.get("plan_id")), False))
         memo: dict = {}
@@ -1173,173 +1827,702 @@ class Engineer:
                 memo[k] = follow_plan(stop_lap=stop_lap, fresh_tyres=fresh, for_tyres=for_tyres, **race)
             return memo[k]
 
-        rivals = {}
-        for side, j in (("ahead", i - 1), ("ahead2", i - 2), ("behind", i + 1)):
-            if 0 <= j < len(same):
-                car = same[j]
-                st = self.stints.cars.get(car.id)
-                due, src = uc.due_lap(st, fallback) if st else (None, None)
-                proj = projection(car)
-                rivals[side] = (car, st, due, proj)
-                out["rivals"].append({
-                    "side": side, "id": car.id, "number": car.number, "in_pit": car.in_pit,
-                    "due_lap": due, "due_from": src, "stops": len(st.stops) if st else 0,
-                    "fade_s_per_lap": None if not proj else round(proj[2], 3),
-                    "fade_se": round(fades[car.id]["se"], 3) if car.id in fades else None,
-                    "fade_from": None if not proj else proj[3]})
         best_cost = min((p["est_time_cost_s"] for p in plans), default=None)
         sets_ok = self.tyres.sets_left is None or self.tyres.sets_left > 0
         offers = []
 
-        def offer(p: dict, plan_id: str, key: str, name: str, fresh: bool) -> dict:
-            o = dict(p, id=plan_id, key=key, name=name, fresh_tyres=fresh, stops=[dict(s) for s in p["stops"]],
+        def offer(p: dict, plan_id: str, key_: str, name: str, fresh: bool) -> dict:
+            o = dict(p, id=plan_id, key=key_, name=name, fresh_tyres=fresh, stops=[dict(s) for s in p["stops"]],
                      vs_best_s=None if best_cost is None else round(p["est_time_cost_s"] - best_cost, 1))
             if self._walk:
                 self._walk(o["stops"], 0.0)
             return o
 
+        def model(car: CarSnap) -> uc.RivalStop:
+            return self._rmodel.get(car.id) or uc.RivalStop()
+
+        def rival_row(side: str, car: CarSnap) -> None:
+            st, m = self.stints.cars.get(car.id), model(car)
+            proj = projection(car)
+            out["rivals"].append({
+                "side": side, "id": car.id, "number": car.number, "in_pit": car.in_pit,
+                "due_lap": m.due, "due_from": m.src, "due_lo": m.lo, "due_hi": m.hi, "overdue": m.overdue,
+                "stand_s": round(m.stand_s, 1), "stand_from": m.stand_from, "stops": len(st.stops) if st else 0,
+                "fade_s_per_lap": None if not proj else round(proj[2], 3),
+                "fade_se": round(fades[car.id]["se"], 3) if car.id in fades else None,
+                "fade_from": None if not proj else proj[3]})
+
+        # Under a full-course yellow every car's stop is cheap, the target's too: no undercut or cover
+        # is worked out (the plans' "Pit now" is the call). iRacing's pits closed: none either.
+        gate = None
+        if race.get("yellow"):
+            gate = "yellow"
+        elif snap.extra.get("pits_open") is False:
+            gate = "closed"
+        t_fade = uc.t90(fade["laps"] - 2) if fade else uc.t90(1)
+        pace_me = self._pace(player, ref_lap)
+
         # -- the undercut ------------------------------------------------------
+        def attack_on(car: CarSnap, fixed: int | None = None) -> dict:
+            """The undercut on one car ahead: the best box lap (or the `fixed` one, for a locked
+            undercut: then only whether they are due after it, not how early they could be), its gain
+            against the gap at their stop, and why not when it does not work."""
+            n, st, m = car.number, self.stints.cars.get(car.id), model(car)
+            res = {"car": car, "m": m, "why": None, "best": None, "gap": None, "gap_se": 0.0, "known": True}
+            lead = self._laps_behind(car, player)
+            if car.in_pit:
+                res["why"] = f"No undercut: #{n} is in the pits."
+                return res
+            if lead is None or lead >= 1.0 or not pace_me:
+                res["why"] = (f"No undercut: #{n} is a lap or more ahead." if lead is not None and lead >= 1.0
+                              else f"No undercut: the gap to #{n} is not known yet.")
+                res["known"] = lead is not None and lead >= 1.0
+                return res
+            if m.due is None or st is None:
+                res["why"] = f"No undercut on #{n}: their next stop is not known yet."
+                res["known"] = False
+                return res
+            due, lo = m.due, m.lo
+            if due <= cur:
+                res["why"] = f"No undercut: #{n} is due to stop now."
+                return res
+            if fixed is None and lo - 1 < first_box:
+                res["why"] = f"No undercut on #{n}: they could stop as soon as lap {lo} ({uc.due_words(m.src)})."
+                return res
+            ref = follow(due, True)
+            latest = None if ref else follow(None, True)
+            base = ref or latest
+            late = None if ref or not latest or not latest["stops"] else latest["stops"][0]["lap"]
+            their_now = now_pace(car)
+            proj = projection(car)
+            if my_now and their_now:
+                gap = uc.project_gap(lead * pace_me, (my_now[0], trend), (their_now[0], trend), frac, cur, due)
+                gap_se = math.hypot(my_now[1], their_now[1]) * ((1.0 - frac) + (due - cur))
+            elif proj and me:                        # too few laps: their fade lines, as best there is
+                gap = uc.project_gap(lead * pace_me, me, proj[:2], frac, cur, due)
+                gap_se = 0.3 * ((1.0 - frac) + (due - cur))
+            else:
+                res["why"] = f"No undercut on #{n}: their pace is not known yet."
+                res["known"] = False
+                return res
+            res.update(gap=gap, gap_se=gap_se)
+            their_stop = lane + m.stand_s
+            laps = [fixed] if fixed is not None else [due - k for k in range(1, uc.MAX_EARLY_LAPS + 1)]
+            best = None
+            far = False
+            for lap in laps:
+                k = due - lap
+                if k < 1 or lap < first_box or (fixed is None and lap > lo - 1):
+                    continue
+                if fixed is None and lap > cur + uc.OFFER_HORIZON_LAPS:
+                    far = True                   # too far off to promise a place: offered nearer the time
+                    continue
+                if base is None or (late is not None and lap > late):
+                    continue
+                p = follow(lap, True)
+                if not p or not p["stops"] or p["stops"][0]["lap"] != lap or not p["stops"][0]["new_tyres"]:
+                    continue
+                p0, b0 = p["stops"][0], (base["stops"][0] if base["stops"] else None)
+                # What the earlier stop costs later in the race (beyond its own stop): a bigger fill
+                # at a later stop, an extra stop. The stops themselves are weighed against theirs.
+                later = (p["est_time_cost_s"] - base["est_time_cost_s"]) - (p0["est_stop_s"] - (b0["est_stop_s"] if b0 else 0.0))
+                age_at = done + 1 + (lap - cur)
+                stop_diff = p0["est_stop_s"] - their_stop
+                gain = uc.undercut_gain(laps_early=k, fade=fade["s_per_lap"], age_at_stop=age_at, fuel_s_per_l=c_fuel,
+                                        add_l=p0["add_l"], cold_s=cold, extra_cost_s=later, stop_diff_s=stop_diff)
+                # If they stop as early as they have been seen to (lo), fewer laps on new tyres.
+                per_lap = fade["s_per_lap"] * age_at - c_fuel * p0["add_l"]
+                gain_lo_k = gain - max(0, k - max(0, lo - lap)) * per_lap if lo <= lap + k else gain
+                se = uc.gain_se(laps_early=k, age_at_stop=age_at, fade_se=fade["se"], fuel_se=fuel_se, burn_l=burn,
+                                add_l=p0["add_l"], cold_se=cold_se, stand_se=m.stand_se)
+                # The low end: if they stop as early as seen, less t x the uncertainty of the gain
+                # and the gap together. The range shown is this low end to the gain's high end.
+                low = min(gain, gain_lo_k) - t_fade * math.hypot(se, gap_se)
+                score = low - gap
+                cand = {"gain": gain, "se": se, "k": k, "lap": lap, "plan": p, "age_at": age_at, "score": score,
+                        "low": low, "high": gain + t_fade * se,
+                        "extra_stop": p["stop_count"] > base["stop_count"], "stop_diff": stop_diff,
+                        "your_stop": p0["est_stop_s"], "their_stop": their_stop, "repair": p0.get("repair_s") or 0}
+                if best is None or score > best["score"] + 1e-9:
+                    best = cand
+            res["best"] = best
+            if best is None and far:
+                res["why"] = f"No undercut on #{n} yet: they're due lap {due} ({uc.due_words(m.src)})."
+                return res
+            if best is None:
+                res["why"] = (f"No undercut needed: you stop at lap {late}, {due - late} laps before #{n} is due."
+                              if late is not None and late < due - uc.MAX_EARLY_LAPS else
+                              "No undercut: no earlier stop on new tyres reaches the finish.")
+                res["known"] = fixed is None
+                return res
+            k = best["k"]
+            rng = uc.range_words(best["low"], best["high"])
+            rep = f", with {best['repair']:.0f} s of repair in your stop" if best["repair"] > 0 else ""
+            if gap <= 0.0:
+                res["why"] = f"No undercut needed: on pace you catch #{n} before their stop on lap {due}."
+            elif best["score"] <= uc.UNDERCUT_MARGIN_S - (uc.HOLD_S if self._uc_shown == (car.id, best["lap"]) else 0.0):
+                # Offered only if the gain beats the gap at the low end of both (and if they stop as
+                # early as seen). An offer on screen stays until it is HOLD_S worse: no flicker.
+                if best["extra_stop"]:
+                    res["why"] = "No undercut: boxing early needs an extra stop."
+                elif best["repair"] > 0 and best["score"] + best["repair"] > uc.UNDERCUT_MARGIN_S:
+                    res["why"] = f"No undercut on #{n}: your stop needs about {best['repair']:.0f} s of repair."
+                else:
+                    res["why"] = (f"No undercut: #{n} will be {gap:.1f} s ahead at their stop on lap {due}. "
+                                  f"Boxing {k} lap{'s' if k != 1 else ''} early gains {rng}{rep}.")
+            elif best["gain"] > 0 and best["se"] > uc.HOLD_SHARE * best["gain"]:
+                res["why"] = f"No undercut on #{n} yet: gain {rng} on a {gap:.1f} s gap, not sure enough."
+            return res
+
         attack = {"target": None, "offered": False, "text": None, "box_lap": None, "laps_early": None,
-                  "gain_s": None, "gain_se_s": None, "gap_s": None, "gap_se_s": None, "due_lap": None,
-                  "plan_id": None}
-        if "ahead" not in rivals:
+                  "gain_s": None, "gain_se_s": None, "gain_lo_s": None, "gain_hi_s": None, "gap_s": None,
+                  "gap_se_s": None, "due_lap": None, "due_from": None, "due_lo": None, "your_stop_s": None,
+                  "their_stop_s": None, "after": None, "plan_id": None}
+        aheads = [(side, same[j]) for side, j in (("ahead", i - 1), ("ahead2", i - 2)) if 0 <= j < len(same)]
+        for side, car in aheads:
+            rival_row(side, car)
+        n_laps = len(uc.pace_laps(mine))
+        if not aheads:
             attack["text"] = "No undercut: nobody ahead in your class."
+        elif gate:
+            attack["text"] = ("No undercut under the full-course yellow: every car's stop is cheap now."
+                              if gate == "yellow" else "No undercut: the pits are closed.")
         elif not take:
             attack["text"] = "No undercut: no stop planned."
         elif take.get("new_tyres") is None:
             attack["text"] = "No undercut: tyre wear not measured yet."
-        elif not take["new_tyres"]:
-            attack["text"] = "No undercut: tyres not changed."
-        elif not fade or not me:
-            attack["text"] = f"Need {uc.MIN_LAPS} clean laps on this set ({out['fade']['laps']} so far)."
+        elif not fade or not me or n_laps < uc.OFFER_MIN_LAPS:
+            attack["text"] = f"Need {uc.OFFER_MIN_LAPS} clean laps on this set ({n_laps} so far)."
         else:
-            # For the gap at their stop: both cars' lap time now from their last few clean laps,
-            # both carried on at the class's fade (not each car's own 5-lap line, which can be far
-            # out when stretched over several laps), with the uncertainty of the two lap times.
-            trend = class_fade - c_fuel * burn
-            age_now = done + 1
-            my_now = uc.pace_now([t + class_fade * (age_now - a) + c_fuel * (fuel_mid - f) if f is not None
-                                  else t + trend * (age_now - a) for a, t, f in uc.pace_laps(mine)[-5:]])
-            looked = []                                  # (car, due, reason, best) for each car tried
-            for side in ("ahead", "ahead2"):
-                if side not in rivals:
+            # The car on offer is looked at first, so the offer does not swap between the two cars
+            # ahead while both work (the reason shown, when neither does, is the nearer car's).
+            shown_id = self._uc_shown[0] if self._uc_shown else None
+            looked = {}
+            for _side, car in sorted(aheads, key=lambda sc: 0 if sc[1].id == shown_id else 1):
+                looked[car.id] = attack_on(car)
+                if looked[car.id]["why"] is None:
                     break
-                car, st, due, proj = rivals[side]
-                n = car.number
-                lead = self._laps_behind(car, player)
-                pace = self._pace(player, ref_lap)
-                why, best, gap, gap_se = None, None, None, 0.0
-                if car.in_pit:
-                    why = f"No undercut: #{n} is in the pits."
-                elif lead is None or lead >= 1.0 or not pace:
-                    why = f"No undercut: #{n} is a lap or more ahead." if lead is not None and lead >= 1.0 else \
-                        f"No undercut: the gap to #{n} is not known yet."
-                elif due is None or proj is None:
-                    why = f"No undercut: #{n}'s next stop is not known yet."
-                elif due - 1 < cur:
-                    why = f"No undercut: #{n} is due to stop now."
-                else:
-                    ref = follow(due, True)
-                    latest = None if ref else follow(None, True)
-                    base = ref or latest
-                    late = None if ref or not latest or not latest["stops"] else latest["stops"][0]["lap"]
-                    their_now = uc.pace_now([t + trend * (st.age() - a) for a, t in uc.pace_laps(st.clean)[-5:]])
-                    if my_now and their_now:
-                        gap = uc.project_gap(lead * pace, (my_now[0], trend), (their_now[0], trend), frac, cur, due)
-                        gap_se = math.hypot(my_now[1], their_now[1]) * ((1.0 - frac) + (due - cur))
-                    else:                                # too few laps: their fade lines, as best there is
-                        gap, gap_se = uc.project_gap(lead * pace, me, proj[:2], frac, cur, due), 0.0
-                    for k in range(1, uc.MAX_EARLY_LAPS + 1):
-                        lap = due - k
-                        if lap < cur:
-                            break
-                        if base is None or (late is not None and lap > late):
-                            continue
-                        p = follow(lap, True)
-                        if not p or not p["stops"] or p["stops"][0]["lap"] != lap or not p["stops"][0]["new_tyres"]:
-                            continue
-                        age_at = done + 1 + (lap - cur)
-                        gain = uc.undercut_gain(laps_early=k, fade=fade["s_per_lap"], age_at_stop=age_at,
-                                                fuel_s_per_l=c_fuel, add_l=p["stops"][0]["add_l"], cold_s=cold,
-                                                extra_cost_s=p["est_time_cost_s"] - base["est_time_cost_s"])
-                        if best is None or gain > best[0] + 1e-9:
-                            best = (gain, k, lap, p, age_at, p["stop_count"] > base["stop_count"])
-                    if best is None:
-                        why = (f"No undercut needed: you stop at lap {late}, {due - late} laps before #{n} is due."
-                               if late is not None and late < due - uc.MAX_EARLY_LAPS else
-                               "No undercut: no earlier stop on new tyres reaches the finish.")
-                    elif gap <= 0.0:
-                        why = f"No undercut needed: on pace you catch #{n} before their stop on lap {due}."
-                    elif best[0] - best[1] * best[4] * fade["se"] <= gap + gap_se + uc.UNDERCUT_MARGIN_S - (
-                            uc.HOLD_S if self._uc_shown == (car.id, best[2]) else 0.0):
-                        # Offered only if the gain beats the gap even at the low end of the fade
-                        # and the high end of the gap. An offer already on screen stays until it
-                        # is HOLD_S worse, so it does not flicker on and off at the line.
-                        gain, k = best[0], best[1]
-                        give = k * best[4] * fade["se"] + gap_se
-                        why = ("No undercut: boxing early needs an extra stop." if best[5] else
-                               f"No undercut: #{n} will be {gap:.1f} s ahead at their stop on lap {due}. "
-                               f"Boxing {k} lap{'s' if k != 1 else ''} early "
-                               f"{'gains' if gain >= 0 else 'loses'} about {abs(gain):.1f} s"
-                               + (f", give or take {give:.1f} s." if give >= 0.05 else "."))
-                looked.append((car, due, why, best, gap, gap_se))
-                if why is None:
-                    break                                # this one works: offer it
-            car, due, why, best, gap, gap_se = next((x for x in looked if x[2] is None), looked[0])
+            res = next((x for x in looked.values() if x["why"] is None), None) or looked.get(aheads[0][1].id) \
+                or next(iter(looked.values()))
+            car, m, best = res["car"], res["m"], res["best"]
             attack["target"] = {"id": car.id, "number": car.number,
-                                "side": "ahead" if car is rivals["ahead"][0] else "ahead2"}
+                                "side": "ahead" if car is aheads[0][1] else "ahead2"}
+            attack.update(due_lap=m.due, due_from=m.src, due_lo=m.lo)
             if best:
-                gain, k, lap, p, age_at, _ = best
-                attack.update(due_lap=due, box_lap=lap, laps_early=k, gain_s=round(gain, 1), gap_s=round(gap, 1),
-                              gain_se_s=round(k * age_at * fade["se"], 1), gap_se_s=round(gap_se, 1))
-            if why:
-                attack["text"] = why
+                lo_g, hi_g = best["low"], best["high"]
+                attack.update(box_lap=best["lap"], laps_early=best["k"], gain_s=round(best["gain"], 1),
+                              gain_se_s=round(best["se"], 1), gain_lo_s=round(lo_g, 1), gain_hi_s=round(hi_g, 1),
+                              gap_s=round(res["gap"], 1), gap_se_s=round(res["gap_se"], 1),
+                              your_stop_s=best["your_stop"], their_stop_s=round(best["their_stop"], 1))
+            if res["why"]:
+                attack["text"] = res["why"]
+            elif uc_lock:
+                # One at a time: no new undercut is offered while an undercut or a cover is locked (the
+                # locked one's own line is shown, below).
+                attack["text"] = None
             else:
-                n = car.number
-                u = offer(p, "U", "undercut", f"Undercut #{n}", True)
-                where = uc.place_words(u["stops"][0].get("rejoin"), multi)
-                text = (f"Undercut #{n}: box lap {lap}, {k} lap{'s' if k != 1 else ''} before they're due. "
-                        f"Gain about {gain:.1f} s. " +
-                        (f"{where}, ahead of #{n} after their stop." if where else f"Ahead of #{n} after their stop."))
-                u["idea"] = text
+                n, lap, k = car.number, best["lap"], best["k"]
+                u = offer(best["plan"], "U", "undercut", f"Undercut #{n}", True)
+                r = u["stops"][0].get("rejoin")
+                after = self._after_target(car, u["stops"][0])
+                # "Ahead of #n" only on their own stops or the class's this session: an earlier race's
+                # stop lap may be another race's (it was three laps out in one), and the place rests on it.
+                firm = m.src in ("its stints", "class")
+                if after:
+                    after["target_behind"] = bool(after["target_behind"] and firm)
+                attack["after"] = after
+                where = uc.place_words(r, multi)
+                once = uc.after_words(after, multi)
+                tail = ", ".join(w for w in (where, once) if w)
+                text = (f"Undercut #{n}: box {box_words(lap)}, {k} lap{'s' if k != 1 else ''} before they're due "
+                        f"(lap {m.due}, {uc.due_words(m.src)}). Gain {uc.range_words(attack['gain_lo_s'], attack['gain_hi_s'])}"
+                        f" on a {res['gap']:.1f} s gap.")
+                if tail:
+                    text += " " + tail + (f", ahead of #{n}." if after and after["target_behind"] else ".")
+                u.update(idea=text, target={"id": car.id, "number": n}, due_lap=m.due, due_from=m.src,
+                         gain_s=attack["gain_s"], gap_s=attack["gap_s"], after=after)
                 attack.update(offered=True, text=text, plan_id="U")
                 offers.append(u)
         self._uc_shown = (attack["target"]["id"], attack["box_lap"]) if attack["offered"] else None
         out["attack"] = attack
 
-        # -- the risk of being undercut by the class car behind ------------------
-        if "behind" in rivals and me and take and stop.get("lap"):
-            car, st, due, proj = rivals["behind"]
-            n, plan_lap = car.number, stop["lap"]
-            lag = self._laps_behind(player, car)
-            pace_b = self._pace(car, ref_lap)
-            defence = {"rival": {"id": car.id, "number": n}, "risk": False, "text": None, "box_lap": None,
-                       "gain_s": None, "gap_s": None, "plan_id": None}
-            if (not car.in_pit and lag is not None and lag < 1.0 and pace_b and due is not None and proj
-                    and cur <= due < plan_lap and st):
-                planned = follow(plan_lap, bool(take.get("new_tyres")))
-                cover = follow(due, sets_ok)
-                if cover and (not cover["stops"] or cover["stops"][0]["lap"] != due):
-                    cover = None
-                k = plan_lap - due
-                gain = uc.undercut_gain(
-                    laps_early=k, fade=proj[2], age_at_stop=due - st.start, fuel_s_per_l=c_fuel,
-                    add_l=(cover or {"stops": [take]})["stops"][0]["add_l"], cold_s=cold,
-                    extra_cost_s=cover["est_time_cost_s"] - planned["est_time_cost_s"] if cover and planned else 0.0)
-                gap = uc.project_gap(lag * pace_b, proj[:2], me, frac, cur, plan_lap)
-                defence.update(box_lap=due, gain_s=round(gain, 1), gap_s=round(gap, 1))
-                if gain + uc.UNDERCUT_MARGIN_S > gap:
-                    text = f"Undercut risk: #{n} could get ahead by boxing lap {due}."
-                    if cover:
-                        text += f" Cover it: box lap {due}."
-                        d = offer(cover, "D", "cover", f"Cover #{n}", sets_ok)
-                        d["idea"] = text
-                        offers.append(d)
-                        defence["plan_id"] = "D"
-                    defence.update(risk=True, text=text)
+        # -- the risk of being undercut by a class car behind ---------------------
+        defence, risks = None, {}
+        plan_lap = stop.get("lap")
+        my_stop = (take or {}).get("est_stop_s")
+        behind = same[i + 1:]
+        cover_ctx = {"my_now": my_now, "trend": trend, "frac": frac, "cur": cur, "t": uc.t90(30),
+                     "cold": cold, "cold_se": cold_se, "fuel_se": fuel_se, "burn": burn}
+        if behind and take and plan_lap and my_stop is not None and me and my_now and trend is not None:
+            defence = {"rival": None, "risk": False, "text": None, "box_lap": None, "gain_s": None, "gain_se_s": None,
+                       "gap_s": None, "gap_se_s": None, "plan_id": None, "due_lap": None, "due_from": None,
+                       "reactive": False, "cover_ok": None, "checked": [], "not_known": [], "in_lane": [],
+                       "withdrawn": None}
+            if gate:
+                defence["text"] = ("No cover call under the full-course yellow: every car's stop is cheap now."
+                                   if gate == "yellow" else "No cover call: the pits are closed.")
+            else:
+                risks = self._risks(snap, player, behind, model, projection, now_pace, plan_lap, my_stop, cur, frac,
+                                    first_box, lane, trend, my_now, burn, c_fuel, fuel_se, cold, cold_se, take,
+                                    class_fade, class_fade_se, fades, ref_lap, defence, rival_row)
+                worst = max(risks.values(), key=lambda r: r["gain"] - r["gap"], default=None)
+                shown = risks.get(self._risk_shown)
+                if shown is not None and worst is not None and \
+                        (worst["gain"] - worst["gap"]) - (shown["gain"] - shown["gap"]) < uc.HOLD_S:
+                    worst = shown                # the car on screen stays until another is clearly worse
+                if worst is not None:
+                    self._cover(worst, defence, follow, offer, offers, take, plan_lap, cur, first_box, sets_ok,
+                                box_words, lane, cover_ctx)
+                elif defence["in_lane"]:
+                    n_ = defence["in_lane"][0]
+                    defence["text"] = f"#{n_} is in the pit lane: the cover is worked out once they stand for tyres."
             out["defence"] = defence
+        self._risk_shown = (defence or {}).get("rival", {}).get("id") if (defence or {}).get("risk") else None
+
+        # One lock at a time: while an undercut or a cover is locked no new one is offered, except the
+        # cover on the locked cover's own car once it has boxed early (what to lock instead).
+        if uc_lock:
+            keep = [o for o in offers if o["id"] == "D" and lk["key"] == "cover" and o.get("reactive")
+                    and o["target"]["id"] == lk["target"]["id"]]
+            if defence and defence.get("plan_id") == "D" and not keep:
+                what = "undercut" if lk["key"] == "undercut" else "cover"
+                defence.update(plan_id=None, cover_ok=None,
+                               text=f"{defence['text']} Not offered: the {what} on #{lk['target']['number']} is locked.")
+            offers = keep
+        self._note_withdrawn(snap, defence, offers, lk, cur)
+        if defence is not None and not defence.get("withdrawn") and self._withdrawn \
+                and snap.elapsed_s - self._withdrawn[1] <= uc.UC_OFF_SHOW_S:
+            defence["withdrawn"] = self._withdrawn[0]     # on the screens a few seconds (said once)
         out["plans"] = offers
+
+        # -- a locked undercut or cover, checked again against its car ------------
+        if lk.get("key") == "cover" and lk.get("target") and take and my_now and trend is not None and not gate:
+            # The cover's risk is checked against the stop it covers: the recommended plan's, not the
+            # locked one (on the cover's own lap there is nothing left to cover).
+            rec = (state.get("call") or {}).get("recommended")
+            base = next((p for p in plans if p["id"] == rec), None) or (strategist_pick(plans) if plans else None)
+            b0 = base["stops"][0] if base and base["stops"] else None
+            tcar = next((c for c in behind if c.id == lk["target"]["id"]), None)
+            if b0 and tcar is not None:
+                risks = self._risks(snap, player, [tcar], model, projection, now_pace, b0["lap"], b0["est_stop_s"], cur,
+                                    frac, first_box, lane, trend, my_now, burn, c_fuel, fuel_se, cold, cold_se, b0,
+                                    class_fade, class_fade_se, fades, ref_lap,
+                                    {"checked": [], "not_known": [], "in_lane": []}, lambda *_: None)
+        out["locked_check"] = self._recheck_locked(snap, order, state, plans, offers, attack_on, risks, first_box,
+                                                   follow, gate, box_words)
+        lc = out["locked_check"] or {}
+        if lc.get("text") and not lc.get("off") and lk.get("key") == "undercut":
+            attack["text"] = lc["text"]          # a locked undercut that holds: its own line, as it is now
+        elif uc_lock and lk.get("key") == "cover" and not attack["text"]:
+            attack["text"] = f"No undercut offered while the cover on #{lk['target']['number']} is locked."
+        self._uc_summary = {
+            "attack": {k: attack.get(k) for k in ("target", "offered", "text", "box_lap", "due_lap", "due_from",
+                                                  "gain_s", "gain_lo_s", "gain_hi_s", "gap_s", "your_stop_s",
+                                                  "their_stop_s")},
+            "defence": None if not defence else {k: defence.get(k) for k in (
+                "rival", "risk", "reactive", "text", "box_lap", "due_lap", "due_from", "gain_s", "gap_s", "cover_ok")},
+            "locked_check": out["locked_check"]}
         return out
+
+    def _note_withdrawn(self, snap: Snapshot, defence: dict | None, offers: list, lk: dict, cur: int) -> None:
+        """A reactive cover that was offered ("#89 has boxed. Cover: box this lap.") and is no longer
+        (its sums no longer hold): said once, so the driver is not left boxing on a call taken back
+        ("Cover on #89 off: covering does not keep you ahead."). Not when it was locked, nor once the
+        lap it said has gone by."""
+        d = next((o for o in offers if o["id"] == "D" and o.get("reactive")), None)
+        said = self._cover_said
+        if d is not None:
+            self._cover_said = {"id": d["target"]["id"], "number": d["target"]["number"], "due": d["due_lap"],
+                                "box": d["stops"][0]["lap"]}
+            return
+        if said is None:
+            return
+        self._cover_said = None
+        # Locked (this cover, or anything: no offer is made while one is locked), its lap gone by, or
+        # nothing behind to judge: not taken back.
+        if lk.get("key") in ("undercut", "cover") or cur > said["box"] or defence is None:
+            return
+        why = "no undercut risk from them now."
+        if (defence.get("rival") or {}).get("id") == said["id"] and defence.get("why_short"):
+            why = defence["why_short"]
+        defence["withdrawn"] = {"id": said["id"], "number": said["number"], "due_lap": said["due"],
+                                "text": f"Cover on #{said['number']} off: {why}"}
+        self._withdrawn = (defence["withdrawn"], snap.elapsed_s)
+
+    def _after_target(self, car: CarSnap, stop: dict) -> dict | None:
+        """Where the player is once the undercut's target and the cars counted ahead of the player
+        as it comes out (due in before its next stop) have made their stops: the same sum as the
+        rejoin call's (_cycle, rejoin.Field.cycle), with the target in it. An estimate (their stops are
+        the model's). {"place", "class_place", "lo", "hi", "class_lo", "class_hi", "t_s",
+        "target_behind", "estimate"}; None when not known."""
+        ctx, r = self._rejoin_ctx, stop.get("rejoin")
+        if not ctx or not r or r.get("t_s") is None:
+            return None
+        field = ctx[0]
+        if field.stop_done_s(car.id) is None:
+            return None
+        got = self._cycle(field, r, r["t_s"], stop["lap"], self._walk_pace.get(id(stop), ctx[2]),
+                          self._walk_until.get(id(stop)), stop, include=(car.id,), first=False)
+        if got is None:
+            return None
+        return dict(got, target_behind=got["ahead_of"].get(car.id) is False)
+
+    def _player_pace_laps(self) -> list[float]:
+        """The player's pace laps for the place after the stops: its last five clean laps on this set
+        (as the other cars' since their last new tyres), else its last five ordinary laps."""
+        ctx = self._fctx
+        if not ctx:
+            return []
+        mine = [x[1] for x in uc.pace_laps(ctx["mine"])[-5:]]
+        if len(mine) >= 3:
+            return mine
+        seen = self._car_laps.get(ctx["player"].id)
+        return list(seen[2]) if seen else []
+
+    def _cycle(self, field: Field, r: dict, t: float, x: float, pace: float, until: float | None, stop: dict,
+               include: tuple = (), first: bool = True) -> dict | None:
+        """The place once the cars ahead that are due in have stopped (rejoin.Field.cycle), with the
+        fresh-tyre terms (_cycle_terms): one sum for the undercut's offer and for the rejoin call.
+        After its stop the player laps as the other cars' pace is taken (the middle of its last five
+        ordinary laps). With a range: the place if every car still to stop stands as short as the
+        class's stands go (lo), and as long (hi), each at the model's stand -/+ its spread.
+        {"place", "class_place", "lo", "hi", "class_lo", "class_hi", "t_s", "cars", "ahead_of",
+        "estimate"}; None when no car is still to stop."""
+        mine = self._player_pace_laps()
+        pace = statistics.median(mine) if mine else pace
+        terms = self._cycle_terms(stop, first)
+        got = field.cycle(t, x, pace, until, include=include, **terms)
+        if got is None:
+            return None
+        ahead = {cid: field.ahead_of(cid, got["t_s"], self._cycle_x(got, t, x, pace, terms),
+                                     terms.get("fresh_by_car", 0.0), terms.get("fade_by_car", 0.0),
+                                     terms.get("worn_by_car")) for cid in include}
+        # The range: every car still to stop standing as short and as long as its stands go, and
+        # stopping at the earliest and the latest lap its stop could be (a later stop is more laps on
+        # worn tyres: it can go either way for the player).
+        alts = [got]
+        for sign in (-1.0, 1.0):
+            for due in ("lo", "hi"):
+                alts.append(field.with_stands(self._rmodel, sign, due).cycle(t, x, pace, until, include=include,
+                                                                             **terms) or got)
+        # Cars ahead then whose next stop is not known (an early stopper; no class stints or earlier
+        # races to go on) are taken to stay out: each could stop and fall behind, so the best end of
+        # the range is that many places better.
+        out = dict(got, ahead_of=ahead,
+                   lo=max(1, min(a["place"] for a in alts) - got.get("unknown", 0)), hi=max(a["place"] for a in alts),
+                   class_lo=max(1, min(a["class_place"] for a in alts) - got.get("class_unknown", 0)),
+                   class_hi=max(a["class_place"] for a in alts))
+        return out
+
+    @staticmethod
+    def _cycle_x(got: dict, t: float, x: float, pace: float, terms: dict) -> float:
+        """Where the player is (laps of time) at the end of a cycle `got`, as Field.cycle has it."""
+        span = max(0.0, got["t_s"] - t - terms.get("worn_s", 0.0) - terms.get("cold_s", 0.0))
+        return x + span / new_pace(max(0.5 * pace, pace - terms.get("fresh_s", 0.0)), terms.get("fade_s", 0.0), span)
+
+    def _risks(self, snap, player, behind, model, projection, now_pace, plan_lap, my_stop, cur, frac, first_box,
+               lane, trend, my_now, burn, c_fuel, fuel_se, cold, cold_se, take, class_fade, class_fade_se, fades,
+               ref_lap, defence, rival_row) -> dict:
+        """The risk from every class car behind within reach (one pit loss, `my_stop`, plus
+        uc.REACH_MARGIN_S): the gain IT makes by boxing before the player's stop at `plan_lap` (its
+        fade, its fuel, its own stop against the player's, as the model has it), against the gap at
+        the player's stop with its uncertainty. A car seen standing in its box for tyres since the
+        player's last stop (reactive: uc.COVER_STAND_SHARE of a tyre change, so a drive-through, a
+        stop-go or a splash of fuel is not one) at its stop lap, with its pace and the gap as they
+        were when it went in; one due in (predicted) at every lap it could be due before the player's
+        stop. {car id: the worst case found for it}."""
+        tfr = self.profile.time_fraction
+        reach = my_stop + uc.REACH_MARGIN_S
+        mine_st = self.stints.cars.get(player.id)
+        my_last = mine_st.stops[-1] if mine_st and mine_st.stops else 0
+        x_me = player.laps + tfr(player.lap_frac)
+        held = {self._risk_shown, ((self._locked or {}).get("target") or {}).get("id")
+                if (self._locked or {}).get("key") == "cover" else None}
+        out = {}
+        for j, car in enumerate(behind):
+            st, m = self.stints.cars.get(car.id), model(car)
+            pace_b = self._pace(car, ref_lap)
+            if st is None or not pace_b:
+                continue
+            seen = self._stop_seen.get(car.id)
+            boxing = bool(seen and st.stops and seen["lap"] == st.stops[-1] and seen["lap"] >= cur - 1
+                          and seen["lap"] > my_last and seen["lap"] < plan_lap)
+            reactive = False
+            if boxing:
+                stood = self._stood_s(car.id)
+                if car.in_pit:
+                    reactive = stood is not None and stood >= uc.COVER_STAND_SHARE * self._tyre_change_s
+                    if not reactive:
+                        defence["in_lane"].append(car.number)     # not yet known to be a stop for tyres
+                        continue
+                else:
+                    reactive = bool(st.kept) and len(st.kept) == len(st.stops) and st.kept[-1] is False
+                    if not reactive:
+                        continue                 # a splash that kept the tyres: no undercut from it
+            if reactive:
+                pace_b = seen.get("pace") or pace_b
+                x_virtual = seen["x_in"] + (snap.elapsed_s - seen["went_in"]) / pace_b
+                lag = x_me - x_virtual
+                laps_d, start = [seen["lap"]], seen["start"]
+                if "now" not in seen:
+                    seen["now"] = now_pace(car)          # its pace before the stop, as first seen standing
+                theirs = seen.get("now")
+            else:
+                if car.in_pit:
+                    continue
+                lag = self._laps_behind(player, car)
+                if lag is None or lag >= 1.0:
+                    continue
+                start = st.start
+                laps_d = []
+                if m.due is None:
+                    if lag * pace_b <= reach:
+                        defence["not_known"].append(car.number)
+                elif not m.overdue:
+                    # Laps it could box on before the player's stop, no further off than the horizon.
+                    laps_d = list(range(max(m.lo, cur), min(m.hi, plan_lap - 1, cur + uc.OFFER_HORIZON_LAPS) + 1))
+                theirs = now_pace(car)
+            if lag <= 0 or lag * pace_b > reach:
+                continue
+            rival_row("behind" if j == 0 else f"behind{j + 1}", car)
+            defence["checked"].append(car.number)
+            if not laps_d:
+                continue
+            r_now, r_se = (theirs[0], theirs[1]) if theirs else (pace_b, 0.3)
+            gap = uc.project_gap(lag * pace_b, (r_now, trend), (my_now[0], trend), frac, cur, plan_lap)
+            gap_se = math.hypot(my_now[1], r_se) * ((1.0 - frac) + (plan_lap - cur))
+            f = fades.get(car.id)
+            fade_r, fade_se = (f["s_per_lap"], f["se"]) if f else (class_fade, class_fade_se)
+            own = st.lengths()
+            stint = (statistics.median(own) if own else (m.due - (st.stops[-1] if st.stops else 0)) if m.due
+                     else None)
+            add_r = burn * stint if burn and stint else (take.get("add_l") or 0.0)
+            their_stop = lane + m.stand_s
+            for d in laps_d:
+                k = plan_lap - d
+                if k < 1:
+                    continue
+                age_at = d - start
+                gain = uc.undercut_gain(laps_early=k, fade=fade_r, age_at_stop=age_at, fuel_s_per_l=c_fuel,
+                                        add_l=add_r, cold_s=cold, extra_cost_s=0.0, stop_diff_s=their_stop - my_stop)
+                se = uc.gain_se(laps_early=k, age_at_stop=age_at, fade_se=fade_se, fuel_se=fuel_se, burn_l=burn,
+                                add_l=add_r, cold_se=cold_se, stand_se=m.stand_se)
+                # A risk when its gain, with the margin, beats the gap less its uncertainty (a risk on
+                # screen, or the locked cover's car, stays until it is HOLD_S clear: no flicker).
+                hold = uc.HOLD_S if car.id in held else 0.0
+                if gain + uc.UNDERCUT_MARGIN_S + hold > gap - gap_se:
+                    prev = out.get(car.id)
+                    if prev is None or gain - gap > prev["gain"] - prev["gap"]:
+                        out[car.id] = {"car": car, "m": m, "d": d, "gain": gain, "se": se, "gap": gap,
+                                       "gap_se": gap_se, "reactive": reactive, "lag": lag, "pace": pace_b,
+                                       "r_now": r_now, "r_se": r_se, "fade": fade_r, "fade_se": fade_se,
+                                       "start": start, "add": add_r, "their_stop": their_stop}
+        return out
+
+    def _cover(self, w: dict, defence: dict, follow, offer, offers: list, take: dict, plan_lap: int, cur: int,
+               first_box: int, sets_ok: bool, box_words, lane: float, cc: dict) -> None:
+        """The cover for the worst risk `w`: box on the lap the car behind is due (or, seen standing in
+        its box for tyres, the first lap the player can), when that keeps the player ahead and adds no
+        stop. It is judged at the cover's own lap b: the gap then (carried b laps, not to the planned
+        stop) against what they still gain if the player boxes then (any laps they get on new tyres
+        first, and their stop against the player's), at the low end of both (t x their uncertainty,
+        their stand's included). A cover on screen stays until it is HOLD_S short (no flicker).
+        Offered as plan "D"."""
+        car, m, d = w["car"], w["m"], w["d"]
+        n = car.number
+        b = max(d, first_box)
+        defence.update(rival={"id": car.id, "number": n}, risk=True, box_lap=b, gain_s=round(w["gain"], 1),
+                       gain_se_s=round(w["se"], 1), gap_s=round(w["gap"], 1), gap_se_s=round(w["gap_se"], 1),
+                       due_lap=d, due_from="seen boxing" if w["reactive"] else m.src, reactive=w["reactive"])
+        head = (f"#{n} has boxed." if w["reactive"] else
+                f"Undercut risk: #{n} could get ahead by boxing lap {d} ({uc.due_words(m.src)}).")
+        why = None
+        cover = None
+        if b >= plan_lap:
+            why = f"You box lap {plan_lap} anyway."
+        else:
+            planned = follow(plan_lap, bool(take.get("new_tyres")))
+            cover = follow(b, sets_ok)
+            if not cover or not cover["stops"] or cover["stops"][0]["lap"] != b:
+                cover, why = None, "Covering does not reach the finish."
+            elif planned and cover["stop_count"] > planned["stop_count"]:
+                cover, why = None, "Covering needs an extra stop."
+            else:
+                mine = cover["stops"][0]["est_stop_s"]
+                k = b - d
+                # What they still gain if the player boxes on lap b: k laps on new tyres (none when on
+                # the same lap: then only the stops differ), against the gap at that line.
+                if k >= 1:
+                    gain_b = uc.undercut_gain(laps_early=k, fade=w["fade"], age_at_stop=d - w["start"], fuel_s_per_l=0.0,
+                                              add_l=0.0, cold_s=cc["cold"], extra_cost_s=0.0,
+                                              stop_diff_s=w["their_stop"] - mine)
+                    se_b = uc.gain_se(laps_early=k, age_at_stop=d - w["start"], fade_se=w["fade_se"], fuel_se=0.0,
+                                      burn_l=0.0, add_l=0.0, cold_se=cc["cold_se"], stand_se=m.stand_se)
+                else:
+                    gain_b, se_b = mine - w["their_stop"], m.stand_se
+                gap_b = uc.project_gap(w["lag"] * w["pace"], (w["r_now"], cc["trend"]), (cc["my_now"][0], cc["trend"]),
+                                       cc["frac"], cur, b)
+                gap_b_se = math.hypot(cc["my_now"][1], w["r_se"]) * ((1.0 - cc["frac"]) + (b - cur))
+                hold = uc.HOLD_S if self._cover_said and self._cover_said["id"] == car.id else 0.0
+                ok = gain_b + uc.UNDERCUT_MARGIN_S - hold + cc["t"] * math.hypot(se_b, gap_b_se) <= gap_b
+                defence.update(cover_ok=ok, cover_gap_s=round(gap_b, 1), cover_gap_se_s=round(gap_b_se, 1),
+                               cover_gain_s=round(gain_b, 1), cover_gain_se_s=round(se_b, 1))
+                if not ok:
+                    cover = None
+                    why = ("Covering does not keep you ahead: your stop is "
+                           f"{mine - w['their_stop']:.0f} s longer." if mine - w["their_stop"] > 1.0
+                           else "Covering does not keep you ahead.")
+        defence["why"] = why
+        defence["why_short"] = (None if why is None else
+                                "it no longer keeps you ahead." if why.startswith("Covering does not keep") else
+                                "it needs an extra stop." if "extra stop" in why else
+                                "it does not reach the finish." if "finish" in why else
+                                f"you box lap {plan_lap} anyway." if "anyway" in why else None)
+        if cover:
+            if w["reactive"]:
+                text = f"{head} Cover: box {box_words(b)}."
+            else:
+                text = f"{head} Cover it: box lap {b}."
+            dplan = offer(cover, "D", "cover", f"Cover #{n}", sets_ok)
+            dplan.update(idea=text, target={"id": car.id, "number": n}, due_lap=d,
+                         due_from=defence["due_from"], gain_s=defence["gain_s"], gap_s=defence["gap_s"],
+                         reactive=w["reactive"])
+            offers.append(dplan)
+            defence.update(plan_id="D", cover_ok=True)
+        else:
+            text = f"{head} {why}" if why else head
+        defence["text"] = text
+
+    def _cold_or(self) -> float:
+        return statistics.median(self._cold_samples) if self._cold_samples else uc.COLD_TYRE_S
+
+    def _off_latched(self, snap: Snapshot) -> dict | None:
+        """The last call-off of a locked undercut or cover, for a few seconds after (the lock has gone
+        back to the plan by then): so the screens show it and the voice says it once."""
+        note = self._off_note
+        if note is None:
+            return None
+        if snap.elapsed_s - note["at"] > uc.UC_OFF_SHOW_S:
+            self._off_note = None
+            return None
+        return dict(note["check"])
+
+    def _recheck_locked(self, snap: Snapshot, order: list[CarSnap], state: dict, plans: list[dict],
+                        offers: list[dict], attack_on, risks: dict, first_box: int, follow, gate,
+                        box_words) -> dict | None:
+        """A locked undercut or cover, checked again every update against its car, with a hold of its
+        own (never the offer's): kept while the sums are only unsure or not known for a moment, and
+        while its car is in the pit lane without having stood in its box (a drive-through). Off at
+        once when the undercut's car has stood in its box before the player's stop, or a yellow or the
+        pits closed make the sums void; off when the middle of the gain has stayed short of the gap
+        for UC_OFF_HOLD_S. A reactive cover (its car had boxed when it was locked) is kept to the
+        player's box lap; off only if that stop turns out a drive-through. When off, the lock goes
+        back to the plan to follow instead (the recommended plan, or the cover on the cover's own car
+        that has now boxed early), and the call says so: "Undercut on #93 off: they've boxed. Now plan
+        B, box lap 24." (pitcalls.py says it once)."""
+        lk = self._locked
+        guide = state.get("guide")
+        if not lk or lk.get("key") not in ("undercut", "cover") or not lk.get("target") or not guide \
+                or guide.get("phase") == "pit":
+            self._uc_off = None
+            note = self._off_latched(snap)
+            if note and guide and guide.get("phase") != "pit" and note["text"] not in (guide.get("warning") or ""):
+                guide["warning"] = note["text"] if not guide.get("warning") else f"{note['text']} {guide['warning']}"
+            return note
+        tid, n = lk["target"]["id"], lk["target"]["number"]
+        car = next((c for c in order if c.id == tid), None)
+        st = self.stints.cars.get(tid)
+        if car is None or st is None:
+            return None
+        box = lk.get("stop_lap")
+        stood = self._stood_s(tid)
+        # Boxed: standing in its box now, or out again with a stop counted since the lock (a
+        # drive-through is taken off the stops as it leaves: Stints._left).
+        in_box = car.in_pit and stood is not None and stood >= uc.DRIVE_THROUGH_S
+        stopped = in_box or (not car.in_pit and len(st.stops) > lk.get("target_stops", 0))
+        their_lap = st.stops[-1] if st.stops else None
+        gate_words = ("full-course yellow, every stop is cheap now" if gate == "yellow" else "the pits are closed")
+        why = kind = keep = None
+        if lk["key"] == "undercut":
+            if stopped and (box is None or their_lap is None or their_lap <= box):
+                why, kind = f"Undercut on #{n} off: they've boxed.", "boxed"
+            elif gate:
+                why, kind = f"Undercut on #{n} off: {gate_words}.", "gate"
+            elif car.in_pit:
+                keep = f"Undercut #{n} locked: box {box_words(box)}. #{n} is in the pit lane."
+            elif box is not None and box >= first_box:
+                res = attack_on(car, fixed=box)
+                m, b = res["m"], res["best"]
+                if m.due is not None and m.due <= box:
+                    why = f"Undercut on #{n} off: they're now due lap {m.due} ({uc.due_words(m.src)}), before your box."
+                    kind = "sums"
+                elif b is not None and res["gap"] is not None:
+                    if b["gain"] < res["gap"]:
+                        why = (f"Undercut on #{n} off: the gap at their stop is now {res['gap']:.1f} seconds, "
+                               f"more than the {b['gain']:.0f} it gains.")          # (said: words, not "s")
+                        kind = "sums"
+                    else:
+                        keep = (f"Undercut #{n} locked: box {box_words(box)}. Gain "
+                                f"{uc.range_words(b['low'], b['high'])} on a {res['gap']:.1f} s gap.")
+                # Not known for a moment (the gap, their pace, their stop): kept, its line without figures.
+            if keep is None and why is None:
+                keep = f"Undercut #{n} locked: box {box_words(box)}."
+        else:
+            reactive_lock = bool(lk.get("reactive"))
+            if reactive_lock and len(st.stops) < lk.get("target_stops", 0):
+                why, kind = f"Cover on #{n} off: they did not stop (a drive-through).", "boxed"
+            elif reactive_lock or (stopped and box is not None and their_lap is not None and their_lap >= box):
+                keep = f"Cover #{n} locked: box {box_words(box)}."       # the cover answers their stop
+            elif stopped and box is not None and their_lap is not None and their_lap < box:
+                why, kind = f"Cover on #{n}: they've boxed early.", "boxed"
+            elif gate:
+                why, kind = f"Cover on #{n} off: {gate_words}.", "gate"
+            elif car.in_pit:
+                keep = f"Cover #{n} locked: box {box_words(box)}. #{n} is in the pit lane."
+            elif tid not in risks:
+                why, kind = f"Cover on #{n} off: no undercut risk from them now.", "sums"
+            else:
+                keep = f"Cover #{n} locked: box {box_words(box)}."
+        now = snap.elapsed_s
+        if why is None:
+            self._uc_off = None
+            return {"off": False, "target": tid, "box_lap": box, "text": keep}
+        if kind == "sums":
+            if not self._uc_off or self._uc_off.get("key") != (tid, box):
+                self._uc_off = {"key": (tid, box), "since": now}
+            if now - self._uc_off["since"] < uc.UC_OFF_HOLD_S:
+                return {"off": False, "target": tid, "box_lap": box, "doubt": why,
+                        "text": f"{'Undercut' if lk['key'] == 'undercut' else 'Cover'} #{n} locked: box {box_words(box)}."}
+        self._uc_off = None
+        # What to follow instead, locked at once (the next update): the cover now on offer on the
+        # cover's own car (it boxed early), else the recommended plan.
+        alt, choice = None, None
+        d = next((o for o in offers if o["id"] == "D"), None) if lk["key"] == "cover" else None
+        if d is not None:
+            alt, choice = {"id": "D", "name": d["name"], "gain_s": 0}, d
+            then = f"Cover now: box {box_words(d['stops'][0]['lap'])}." if d["stops"] else ""
+        else:
+            rec = (state.get("call") or {}).get("recommended")
+            p = next((x for x in plans if x["id"] == rec), None) or (strategist_pick(plans) if plans else None)
+            then = ""
+            if p is not None:
+                live = follow(box, True) if box is not None else None
+                gain = (live["est_time_cost_s"] - p["est_time_cost_s"]) if live else 0.0
+                alt, choice = {"id": p["id"], "name": p["name"], "gain_s": round(max(0.0, gain))}, p
+                lap = p["stops"][0]["lap"] if p["stops"] else None
+                then = f"Now plan {p['id']}, " + (f"box {box_words(lap)}." if lap is not None else "no stop.")
+        text = f"{why} {then}".strip()
+        guide["warning"] = text if not guide.get("warning") else f"{text} {guide['warning']}"
+        if alt is not None:
+            guide["alt"] = alt
+            self._select = choice              # the lock goes to it at the next update
+        ns = state.get("next_stop")
+        if ns is not None and ns.get("source") == "locked":
+            ns["warning"] = guide["warning"]
+        check = {"off": True, "why": kind, "text": text, "target": tid, "number": n, "box_lap": box,
+                 "plan": lk["key"], "alt": alt}
+        self._off_note = {"check": check, "at": now}
+        return check
 
     def _thirstiest_ratio(self) -> float | None:
         """Litres per 1% of energy on the thirstiest recent clean lap; before there is one, the
@@ -1743,13 +2926,23 @@ class Engineer:
                     self._trigger = f"{who} pitted (stop {c.pit_stops})"
 
     @staticmethod
-    def _damage_state(snap: Snapshot) -> dict | None:
+    def _damage_state(snap: Snapshot, per_dent: tuple[float, str] | None = None) -> dict | None:
         """The car's damage and what repairing it adds to the next stop, or None when there is no
         damage: no damage level (or level 0), no repair time above 0 and no optional repair above 0
-        (a clean car, whatever the game sends). The repair time is 0 when the pit menu is set not to
-        repair; else the game's own figure whenever it gives one, 0 included ("game": 0 is nothing
-        to repair); else, with no figure from the game, REPAIR_S_PER_DENT a point of damage
-        ("estimate"); else 0."""
+        (a clean car, whatever the game sends).
+
+        iRacing (and the simulator), whose repair figure is real: the repair time is 0 when the pit
+        menu is set not to repair; else the game's own figure whenever it gives one, 0 included
+        ("game": 0 is nothing to repair); else, with no figure from the game, REPAIR_S_PER_DENT a
+        point of damage ("estimate"); else 0.
+
+        Le Mans Ultimate (extra["game"] "lmu"): the game's figure when it gives one above 0 (the pit
+        estimate's damage part, else the seconds in the menu's DAMAGE text, "Repair Body (30s)":
+        stoptime.game_repair_s), "game". With dents on the car and the game saying 0 or nothing, or
+        the menu read as "Do Not Repair", the 0 is not trusted (it read 0 with 3 dents on the car and
+        the stop stood 33 s longer): the dent level times `per_dent` ((seconds a dent, "learnt" or
+        "assumed"): stoptime.RepairRates, else REPAIR_S_PER_DENT), "estimate". It then also says
+        "per_dent_s", "per_dent_from" and "game_repair_s" (the game's figure above 0, else None)."""
         x = snap.extra
         level = _num(x.get("damage"))
         given = _num(x.get("pit_repair_s"))
@@ -1758,6 +2951,19 @@ class Engineer:
             return None
         repair_set = x.get("repair_set")
         repair_set = repair_set if isinstance(repair_set, bool) else None
+        if x.get("game") == "lmu":
+            game_s, _ = stoptime.game_repair_s(x)
+            per, per_from = per_dent or (REPAIR_S_PER_DENT, "assumed")
+            if (level or 0) > 0 and game_s is None:
+                repair, source = per * level, "estimate"
+            elif game_s is not None:
+                repair, source = game_s, "game"
+            else:
+                repair, source = 0.0, None
+            return {"level": None if level is None else int(level), "repair_s": round(repair, 1),
+                    "repair_from": source, "repair_set": repair_set, "optional_s": optional,
+                    "per_dent_s": round(per, 2), "per_dent_from": per_from,
+                    "game_repair_s": None if game_s is None else round(game_s, 1)}
         if repair_set is False:
             repair, source = 0.0, None
         elif given is not None:
@@ -1768,6 +2974,17 @@ class Engineer:
             repair, source = 0.0, None
         return {"level": None if level is None else int(level), "repair_s": round(repair, 1),
                 "repair_from": source, "repair_set": repair_set, "optional_s": optional}
+
+    def _per_dent(self, snap: Snapshot, player: CarSnap) -> tuple[float, str] | None:
+        """The repair a dent point for the player's class (stoptime.RepairRates), when Le Mans
+        Ultimate shows dents on the car. The saved logs are read once, in the background, as soon as
+        the class is known (never in the update straight after a hit)."""
+        if snap.extra.get("game") != "lmu":
+            return None
+        self.repair_rates.preload(player.cls, "lmu")
+        if (_num(snap.extra.get("damage")) or 0) <= 0:
+            return None
+        return self.repair_rates.rate(player.cls)
 
     def _fresh_rate(self) -> float | None:
         """After a hit that took tread (tyres.hit_marked): the wear per lap a new set is planned at,
@@ -1879,6 +3096,14 @@ class Engineer:
         stops = self.pitstops.take_for_log()
         if stops:
             entry["stops"] = stops
+        if self._field_stops:
+            # The other cars' stops made on this lap, by class: the laps of their first stops and the
+            # stint lengths (history.class_stops reads them back for later races at this track), with
+            # the player's laps on a full tank, so a race at another fuel rate is told apart.
+            entry["field_stops"], self._field_stops = self._field_stops, {}
+            tank = self._tank_laps(snap)
+            if tank:
+                entry["tank_laps"] = round(tank, 1)
         hit = self._hit_log.pop(player.laps, None)
         if hit:
             entry["incident"] = hit
@@ -1909,7 +3134,12 @@ class Engineer:
                       "started": time.strftime("%Y-%m-%d %H:%M"), "track_length_m": round(snap.track_length_m),
                       # Which game (or the simulator), and whether it gave the weather.
                       "game": (snap.weather.source if snap.weather else None) or snap.extra.get("game"),
-                      "weather": self.weather.seen}
+                      "weather": self.weather.seen,
+                      # A race (not practice or qualifying): only a race's stops say when cars stop.
+                      "race": snap.extra.get("session", 10) >= 10,
+                      # Its length (s) and lap limit, so a later race of another length is told apart.
+                      "race_s": None if self._race_s is None else round(self._race_s),
+                      "max_laps": snap.extra.get("max_laps")}
             self._log_file.write_text(json.dumps(header) + "\n", encoding="utf-8")
         with self._log_file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
@@ -1986,6 +3216,9 @@ class Engineer:
                                                        "thin", "cars", "laps", "horizon_laps", "benefit_s",
                                                        "extra_stop_s", "margin_s", "worth_s", "text", "why")},
             "history": self._hist_summary,
+            # The undercut on the car ahead and the risk of one from behind, as worked out at the last
+            # update (they come after Claude is asked in an update): see strategist.SYSTEM.
+            "undercut": self._uc_summary,
         }
 
     @staticmethod

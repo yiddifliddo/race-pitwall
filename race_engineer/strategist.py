@@ -84,6 +84,14 @@ worn corner decides how long the set lasts. The damage repair seconds are alread
 (its `repair_s`): do not add them again. Weigh an earlier tyre stop, repairing now or carrying the damage, and track
 position. When the incident changes the call, the headline says what changed.
 
+The snapshot's `undercut` block (from the update before, or null) gives the undercut on the class car ahead
+(`attack`: its target, whether it is `offered`, the box lap, the target's due lap and where that came from, `due_from`:
+their own stints, the class's stops or earlier races, and "est." when not their own; the gain as a range, the gap
+and both stops' seconds) and the risk of one from a class car behind (`defence`: `reactive` when that car has
+already boxed). These are offered to the driver as plans "U" and "D"; they are not among the plans you choose from.
+Mention them only in a plan's reason or `watch`, and say a due lap from the class or history is an estimate.
+`locked_check` says whether a locked undercut or cover still holds.
+
 When the call is a stop, the headline says "Box", as in "Box for tyres now", never "Pit ...".
 
 Recommend exactly one plan by its id. Write for someone reading at 155 mph: the headline is an instruction

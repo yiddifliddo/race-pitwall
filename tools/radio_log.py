@@ -9,7 +9,9 @@ Each line: the lap, when the call was made and when the voice began it (the PC's
 age (seconds from reading its figures to the voice starting it), how long it was held before it
 was handed to the voice, what became of it (said, cut, dropped and why), and its words (as said,
 if reworded). The summary: how many were said, how many dropped and why, and the median and the
-largest data age. Standard library only.
+largest data age. Then each pit stop: the game's estimate at the pit entry and at each change in the
+pit lane, the place predicted at each point (one lap and half a lap before the pit entry, at it,
+stopped, leaving the box), and the place the car came out in. Standard library only.
 """
 from __future__ import annotations
 
@@ -23,7 +25,13 @@ from pathlib import Path
 
 def read(path: Path) -> tuple[dict, dict[int, dict]]:
     """The header, and each call's events in order: {id: {"events": [...], ...}}."""
-    header, calls = {}, {}
+    header, calls, _ = read_all(path)
+    return header, calls
+
+
+def read_all(path: Path) -> tuple[dict, dict[int, dict], list[dict]]:
+    """As read, and the pit stops' own lines ("event": "pit") in order."""
+    header, calls, pits = {}, {}, []
     with path.open(encoding="utf-8") as f:
         for raw in f:
             raw = raw.strip()
@@ -38,11 +46,43 @@ def read(path: Path) -> tuple[dict, dict[int, dict]]:
             if row.get("type") == "session":
                 header = row
                 continue
+            if row.get("event") == "pit":
+                pits.append(row)
+                continue
             cid = row.get("id")
             if not isinstance(cid, int):
                 continue
             calls.setdefault(cid, {"id": cid, "events": []})["events"].append(row)
-    return header, {k: summarise(v) for k, v in calls.items()}
+    return header, {k: summarise(v) for k, v in calls.items()}, pits
+
+
+def _place(row: dict) -> str:
+    p, c = row.get("place"), row.get("class_place")
+    if p is None:
+        return "P?"
+    return f"P{p}" + (f" (P{c} in class)" if c is not None and c != p else "")
+
+
+def pit_report(pits: list[dict]) -> list[str]:
+    """Each stop: the game's estimates, the rejoin predicted at each point, and where it came out."""
+    out = []
+    for row in pits:
+        lap = "-" if row.get("lap") is None else str(row["lap"])
+        what, stop = row.get("what"), row.get("stop")
+        head = f"lap {lap:>3}  {_clock(_when(row))}  stop {stop if stop is not None else '-'}"
+        if what == "estimate":
+            parts = [f"total {_secs(row.get('total_s'))}", f"refuel {_secs(row.get('refuel_s'))}",
+                     f"tyres {_secs(row.get('tyres_s'))}", f"game repair {_secs(row.get('repair_s'))}",
+                     f"app repair {_secs(row.get('app_repair_s'))} ({row.get('app_repair_from') or '-'})"]
+            out.append(f"{head}  game estimate at +{_secs(row.get('at_s'))}: " + ", ".join(parts))
+        elif what == "rejoin":
+            lock = "locked" if row.get("locked") else "not locked"
+            out.append(f"{head}  rejoin predicted at {row.get('at')}: {_place(row)}, out in {_secs(row.get('t_s'))}"
+                       f" ({row.get('plan') or 'no plan'}, {lock}; stand {row.get('stand_from') or '-'})")
+        elif what == "exit":
+            out.append(f"{head}  came out {_place(row)}  (stood {_secs(row.get('still_s'))}, "
+                       f"pit lane {_secs(row.get('lane_s'))})")
+    return out
 
 
 def _when(row: dict | None) -> datetime | None:
@@ -129,12 +169,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all", action="store_true", help="list every call")
     args = ap.parse_args(argv)
     try:
-        header, calls = read(args.file)
+        header, calls, pits = read_all(args.file)
     except OSError as exc:
         print(f"Cannot read {args.file}: {exc.strerror or exc}")
         return 1
     for text in report(header, calls, None if args.all else args.late):
         print(text)
+    if pits:
+        print("")
+        print("Pit stops:")
+        for text in pit_report(pits):
+            print(text)
     return 0
 
 

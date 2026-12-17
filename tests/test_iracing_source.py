@@ -1265,10 +1265,27 @@ class SimulatedRaceTests(unittest.TestCase):
         # tyres." / "New tyres.") and no tyre warning can come. Everything else is word for word.
         def no_tyres(words):
             return words.replace(" Keep these tyres.", "").replace(" New tyres.", "")
+        # Also intended: with no tyre wear rate the app does not know whether a stop changes tyres, so no
+        # undercut or cover is worked out with iRacing ("#45 has boxed. Cover: box this lap." in the sim).
         info = ("Gap ", "Fastest sector")
-        pit_a = [(lap, w) for lap, w in a["said"] if not w.startswith(info)]
-        pit_b = [(lap, w) for lap, w in b["said"] if not w.startswith(info)]
+        uc_call = re.compile(r"^#\d+ has boxed\. Cover: |^(Undercut|Cover) on #\d+ off: ")
+        # And so the stop is not as long: the sim's plan changes tyres (18 s more standing), iRacing's
+        # says nothing of them. Where the car comes out ("Rejoin P5 in class", "Rejoin P4 in class") rests
+        # on how long the stop is, so the places may differ by that: the rejoin calls are compared word for
+        # word but for the places, and each place with iRacing is no worse than the sim's and within two.
+        def no_place(words):
+            return re.sub(r"P\d+", "P_", words) if words.startswith("Rejoin") else words
+        pit_a = [(lap, no_place(w)) for lap, w in a["said"] if not w.startswith(info) and not uc_call.match(w)]
+        pit_b = [(lap, no_place(w)) for lap, w in b["said"] if not w.startswith(info)]
         self.assertEqual(pit_b, [(lap, no_tyres(w)) for lap, w in pit_a])
+        places_a = [[int(x) for x in re.findall(r"P(\d+)", w)] for _lap, w in a["said"] if w.startswith("Rejoin")]
+        places_b = [[int(x) for x in re.findall(r"P(\d+)", w)] for _lap, w in b["said"] if w.startswith("Rejoin")]
+        self.assertTrue(places_a)
+        self.assertEqual(len(places_b), len(places_a))
+        for pa, pb in zip(places_a, places_b):
+            self.assertEqual(len(pa), len(pb), (places_a, places_b))
+            for x, y in zip(pa, pb):
+                self.assertTrue(x - 2 <= y <= x, (places_a, places_b))
         self.assertTrue(any("tyres" in w for _lap, w in a["said"]))     # so the difference is really there
         self.assertFalse(any("yre" in w for _lap, w in b["said"]))
         # The gap and sector calls come from the reader's own timing, so tenths and hundredths can

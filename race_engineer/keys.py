@@ -1,5 +1,6 @@
 """Keys that pick the plan while driving: Shift+A, Shift+B and Shift+C by default, and any key a
-Stream Deck "Hotkey" button sends.
+Stream Deck "Hotkey" button sends. Shift+G ("gaps") says the gaps ahead and behind at once. A
+default key the saved keys already use for another action is left off (load()).
 
 The keys are watched, never taken: every key still reaches the game and every other program
 (a low-level keyboard hook that passes each key on, not RegisterHotKey, which would stop
@@ -23,10 +24,10 @@ ACTIONS = {
     "plan_a": "Plan A", "plan_b": "Plan B", "plan_c": "Plan C",
     "undercut": "Undercut", "cover": "Cover", "unlock": "Unlock the plan",
     "plans": "Read the plans out", "repeat": "Say the last call again", "voice": "Voice on or off",
-    "tyres": "Tyre report", "temps": "Track and air temperatures",
+    "tyres": "Tyre report", "temps": "Track and air temperatures", "gaps": "Gaps now",
 }
 PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover": "D"}
-DEFAULT_BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}
+DEFAULT_BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C", "gaps": "Shift+G"}
 DEFAULTS = {"on": True, "game_only": True, "bind": dict(DEFAULT_BIND)}
 # The games' programs: the keys only count while one of these is the window in front (game_only).
 GAME_PROGRAMS = {"le mans ultimate.exe", "iracingsim64dx11.exe", "iracingsim64.exe"}
@@ -180,6 +181,11 @@ def load(settings: dict) -> dict:
                     out["bind"][action] = normal(bind[action])
                 except ValueError:
                     pass
+        # A default key the saved keys already use for another action is left off (a key added in a
+        # new version, Shift+G for the gaps, never takes a key the driver set for something else).
+        for action, combo in DEFAULT_BIND.items():
+            if action not in bind and any(a != action and out["bind"].get(a) == combo for a in out["bind"]):
+                out["bind"][action] = ""
     return out
 
 

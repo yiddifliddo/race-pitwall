@@ -519,7 +519,7 @@ class UrgentFirstTests(unittest.TestCase):
                 pass
 
         class FakeCalls:
-            def update(self, state, voice_free=True):
+            def update(self, state, voice_free=True, speaker_free=None):
                 seen["pit_free"] = voice_free
                 return list(pit_calls)
 

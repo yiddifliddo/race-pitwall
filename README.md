@@ -85,9 +85,11 @@ and troubleshooting, in plain words. This README is the project overview.
   estimate: it counts cars in the pits or due in, and takes the rest to stay
   out.
 - **Undercut:** measures tyre fade from your laps and when the cars around you
-  are due in, and offers plan U when boxing early would get you ahead of the car
-  in front, or plan D to cover the car behind. Offers to lock, never the
-  recommendation.
+  are due in (from their own stops, their class's, or earlier races at the
+  track; never from your plan), and offers plan U when boxing early would get
+  you ahead of the car in front, or plan D to cover a car behind (also the
+  moment one boxes). Offers to lock, never the recommendation. A locked one is
+  checked again all the time and called off when it no longer holds.
 - **Driver swaps in team races:** marks which stops are swaps, keeps to the
   race's maximum stint and minimum drive time (`--max-stint-min`,
   `--min-drive-min`), shares the driving, and shows each driver's time.
@@ -107,9 +109,22 @@ and troubleshooting, in plain words. This README is the project overview.
   than 1 second ("Gap ahead 2.4 seconds. Gap behind 1.8 seconds."); in any
   session, each new best sector time of yours ("Fastest sector 2, 31.42.").
   Never in front of a pit call. `--gap-calls off` and `--sector-calls off` stop
-  them.
+  them. **Shift+G** ("Gaps now") says the gaps at once, from the figures of that
+  moment, to a tenth: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds."
+  (in the pit lane, where you come out: "In the pits. Out P6.").
+- **Where you come out after a stop**, worked out ten times a second and said at
+  its moment: "Rejoin P7." one lap and half a lap before the pit entry, a call
+  of its own said when the voice is free (so with the place of that moment),
+  and "Out P14." from the pit box when it has moved 2 places or more from the
+  one you heard. The time stood still is the game's own estimate with the
+  repair (Le Mans Ultimate's "Repair Body (30s)"; with dents and the game saying
+  0, the dents are counted), held through the stop so a figure counting down in
+  the box does not make it look shorter, and the pit lane loss is measured from
+  your clean stops at each track and kept with the track map (before your first
+  stop there, from what the lane cost the other cars of your class). The review page shows each prediction against where the car
+  came out.
 - **Keys to lock a plan while driving, and the plans read out** (Windows):
-  Shift+A, Shift+B and Shift+C lock Plan A, B or C, and the voice answers
+  Shift+A, Shift+B and Shift+C lock Plan A, B or C (Shift+G says the gaps), and the voice answers
   ("Plan B locked. Box lap 32."). A Stream Deck's **Hotkey** button can send
   them. The keys are watched, not taken: they still reach the game, and they only
   count while Le Mans Ultimate or iRacing is the window in front, so typing in
@@ -176,11 +191,11 @@ As of 16 December 2026 (version 0.6.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1153 automated tests pass (16 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1230 automated tests pass (17 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
-| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Simulated only, never seen live.** New in 0.6.0. Checked against the demo race's spin (`--demo-spin`) and stand-ins for both games. Le Mans Ultimate's damage and repair figures have not been seen live with damage; 5 s per damage point is the app's guess when the game gives no repair time. iRacing cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
+| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Simulated only, never seen live.** New in 0.6.0. Checked against the demo race's spin (`--demo-spin`) and stand-ins for both games. Le Mans Ultimate's repair figure was seen once in a real race (the pit menu's "Repair Body (30s)"; the app read 0 with 3 dents); with dents and no figure above 0 the app counts about 11 s a dent, or what your repaired stops in that class took. Whether the game's web API gives the menu's seconds has not been seen live. iRacing cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
@@ -188,7 +203,7 @@ As of 16 December 2026 (version 0.6.0, plus any changes listed under
 | Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
-| Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane (32 s) is still an assumption. Nothing has been measured from a real stop. |
+| Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. |
 | Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. |
 | Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the main page. The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
@@ -546,7 +561,8 @@ counts down to the stop, turns amber with "BOX THIS LAP" on the lap you pit at
 the end of, and shows fuel to add, the energy target and tyres. Each plan, and
 the pit screen, also shows where you come out after the stop, for example "out
 P14 (P5 in class) est.": an estimate that counts the stops of cars in the pits
-now or due in before then (from their stints), and takes the others to stay out.
+now or due in before then (from their stints, their class's, earlier races here,
+or at the latest when a tank runs dry), and takes the others to stay out.
 "Unlock plan" on
 the main page (or tapping the locked button on the pit screen) clears it. With no
 plan locked, the pit screen and the voice follow the recommended plan.
@@ -565,12 +581,20 @@ from three laps out. You set the menu; the app never changes it. See
 
 ### Undercut
 
-Once there are 5 clean laps on your tyres, the app measures how much they fade,
-and when the class cars around you are due in. When boxing 1 to 3 laps before
-the car ahead would get you ahead after their stop, it offers plan U ("Undercut
-#44: box lap 16, 2 laps before they're due. Gain about 1.8 s. ..."); when the
-car behind could do it to you, plan D covers it. U and D are only ever offers
-to lock, never the recommended plan. See
+Once there are 8 clean laps on your tyres, the app measures how much they fade,
+and when the class cars around you are due in: from their own stints, else
+their class's stops this session, else earlier races at the track, else "not
+known" (no offer then). When boxing 1 to 3 laps before the car ahead would get
+you ahead after their stop, even at the low end of the gain, it offers plan U
+("Undercut #44: box lap 16, 2 laps before they're due (lap 18, from their
+stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2 after the stops, ahead of
+#44."); when a car behind could do it to you, plan D covers it, and when one has
+stood in its box for tyres, "#12 has boxed. Cover: box this lap." (a
+drive-through is not a stop). None under a full-course yellow. A locked U or D
+is checked again on every update; when it no longer holds the app goes back to
+a plan at once and says which ("Undercut on #44 off: they've boxed. Now plan B,
+box lap 24."). U and D are only ever offers to lock, never the recommended
+plan. See
 [the user manual](docs/USER-MANUAL.md#the-undercut-and-defending-one).
 
 ### Team races: driver swaps
@@ -636,7 +660,8 @@ are in the pits, and never after the flag.
 |---|---|
 | Three laps before the stop | "Box in 3 laps." |
 | The lap before | "Box next lap." |
-| On the lap you pit at the end of | "Box this lap." then what to take and where you come out, for example "Energy to 85 percent. Fuel, 40 litres. New tyres. Rejoin P14." ("Rejoin P5 in class." in a race with more than one class; "Fuel ratio 0.95." instead of the litres for a fuel-ratio car). In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. |
+| On the lap you pit at the end of | "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. New tyres." ("Fuel ratio 0.95." instead of the litres for a fuel-ratio car). In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. |
+| One lap and half a lap before the pit entry | "Rejoin P14." ("Rejoin P5 in class." in a race with more than one class), a call of its own (straight after the box call when the pit lane begins late in the lap), said when the voice is free with the place of that moment, dropped rather than said late. |
 | Three-quarters of the way round that lap (not when the box call itself came that late) | "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre) |
 | The lap times say the other kind of tyre is quicker by more than the extra stop costs (the crossover), with nothing locked that stops later | "Box for wets. Wets 4 seconds a lap quicker." as one call with the box call, then what to take ("New wets.") and where you come out. "Box for slicks." on a drying track, "Box for inters." for a car that has them. Thin evidence says "Your lap times only." or "Earlier sessions only." instead of the seconds, or adds "Tyres not confirmed." when the rivals' tyres were worked out. If you stay out: "Box, box. Box for wets." once a lap. |
 | The change is for a stop already planned more than a lap away | "Wets at the next stop." |
@@ -729,7 +754,7 @@ takes the same options.
 | `--no-claude` | | Never call Claude; show calculated plans only. |
 | `--setup-claude` | | Add the Claude link's API key (typed hidden), checked with Anthropic and saved for your Windows user, then stop. With `--check`: only say what is set up. With `--remove`: delete the saved key. A running app picks the key up by itself. In the download, `Set up Claude link.bat` runs this. |
 | `--logs LOGS` | `logs` | Folder for lap-by-lap race logs. Packaged: next to the exe. |
-| `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game. Packaged: next to the exe. |
+| `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game, and each track's pit lane as measured from your stops. Packaged: next to the exe. |
 | `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
 | `--voice {on,off}` | on with a live game, off in the simulator | Speak pit calls through this PC's speakers. |
 | `--voice-engine {auto,piper,windows}` | the main page's last choice, else `auto` | `piper`: the Piper British voice (VCTK); the app stops with an error if it is not installed. `windows`: Windows' own voice. `auto`: Piper when it is installed, else Windows. |
@@ -738,7 +763,7 @@ takes the same options.
 | `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
-| `--keys {on,off}` | as saved, else `on` | The keys that lock a plan (Shift+A, Shift+B, Shift+C unless changed in the start window). Windows only. |
+| `--keys {on,off}` | as saved, else `on` | The keys that lock a plan (Shift+A, Shift+B, Shift+C) and say the gaps (Shift+G), unless changed in the start window. Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
 | `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
 | `--min-drive-min MIN` | | Team races: the least each driver must drive in the race, in minutes. |

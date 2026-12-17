@@ -278,7 +278,17 @@ class Simulator:
     at the crawl (a poll can step past all of SPIN_S), so the spin is never read as contact. No
     random draws: and from the first spin on, a copy of the player's car that did not spin goes
     on drawing from the race's random stream as the player would have, while the player draws
-    from its own, so with nothing locked every other car runs exactly as without the spin."""
+    from its own, so with nothing locked every other car runs exactly as without the spin.
+
+    For the undercut's outcome tests (all off by default; the race is otherwise the same race):
+    `grid` ([(class, cars)], the player the third car of the first class) in place of GRID;
+    `pace_spread` (every car's pace the class's lap time x 1 +/- up to this share, from a draw of
+    its own); `lap_noise` ((low, high): each lap's share of the pace, (0.992, 1.012) by default);
+    `pit_lane_s` (the pit speed limit set so the lane costs the player about this long);
+    `rival_plans` ({car id: {"stand": (low, high) s stood at each stop, from a draw of its own;
+    "tyres": False to keep the tyres, a fuel-only stop}}); and `game_estimate` (the snapshot gives
+    the pit menu's estimate of the stop as set now, its parts as Le Mans Ultimate gives them, and
+    the player stands exactly that: the crew does what the menu says; no pit lane figure is sent)."""
 
     def __init__(self, race_minutes: float = 120.0, speed: float = 1.0, seed: int | None = None,
                  fuel_ratio: float | None = None, follow_ratio: bool = True,
@@ -287,7 +297,10 @@ class Simulator:
                  fuel_s_per_l: float = 0.0, tyre_wear: float = 1.0,
                  team: list[str] | tuple[str, ...] | None = None, follow_swaps: bool = True,
                  weather: str | None = None, compound_stops: dict[int, dict[int, str]] | None = None,
-                 follow_calls: bool = False, player_spins=None):
+                 follow_calls: bool = False, player_spins=None, grid: list[tuple[str, int]] | None = None,
+                 pace_spread: float | None = None, lap_noise: tuple[float, float] | None = None,
+                 pit_lane_s: float | None = None, rival_plans: dict[int, dict] | None = None,
+                 game_estimate: bool = False):
         events = parse_weather(weather) if weather else None    # checked first: a bad spec starts nothing
         # The player's spins (see the class notes), checked first too. [] = the damage model on, no spin.
         self._spins = parse_spins(player_spins) if player_spins else ([] if player_spins is not None else None)
@@ -313,11 +326,21 @@ class Simulator:
         self.finished = False
         self.cars: list[_Car] = []
         idx = 0
-        for cls, count in GRID:
+        grid = grid or GRID
+        for cls, count in grid:
             for j in range(count):
-                self.cars.append(_Car(idx, cls, self.rnd, is_player=(cls == "Hypercar" and j == 2)))
+                self.cars.append(_Car(idx, cls, self.rnd, is_player=(cls == grid[0][0] and j == 2)))
                 idx += 1
         self.player = next(c for c in self.cars if c.is_player)
+        # The undercut's outcome tests (all off by default: the race is otherwise the same race).
+        self.lap_noise = tuple(lap_noise) if lap_noise else (0.992, 1.012)
+        self.rival_plans = {int(k): dict(v) for k, v in (rival_plans or {}).items()}
+        self.game_estimate = game_estimate
+        self._seed = seed
+        if pace_spread is not None:              # its own draw: the main one is left as it was
+            own = random.Random(f"pace spread {seed}") if seed is not None else random.Random()
+            for car in self.cars:
+                car.pace = car.lap_target = CLASSES[car.cls][0] * (1.0 + own.uniform(-pace_spread, pace_spread))
         if self.team:
             self.player.driver = self.team[0]
         if tyre_fade_s:                          # its own draw: the main one is left as it was
@@ -340,6 +363,12 @@ class Simulator:
             car.laps = -1
             if not car.is_player:
                 car.number = str(numbers[i])
+        self._pit_speed: float | None = None     # None: the module's PIT_SPEED, read when used
+        if pit_lane_s is not None:               # the pit speed limit that makes the lane cost this long
+            lo, hi = 2.0, 60.0
+            for _ in range(40):
+                self._pit_speed = (lo + hi) / 2
+                lo, hi = (lo, self._pit_speed) if self.pit_lane_loss_s(self.player) < pit_lane_s else (self._pit_speed, hi)
         self.lane_loss_s = self.pit_lane_loss_s(self.player)
         # Rain: everything below is off without `weather`, and draws only from its own Random.
         self.compound_stops = {k: {int(lap): str(name) for lap, name in v.items()}
@@ -362,6 +391,12 @@ class Simulator:
                     car.compound = WET_COMPOUND
         self._wall = time.monotonic()
 
+    @property
+    def pit_speed(self) -> float:
+        """The pit speed limit (m/s): set by `pit_lane_s`, else the module's PIT_SPEED as it is now."""
+        got = getattr(self, "_pit_speed", None)
+        return PIT_SPEED if got is None else got
+
     def pit_lane_loss_s(self, car: _Car) -> float:
         """Seconds the pit lane costs a car against staying out at its usual pace: from the pit
         entry round to the pit exit at the speed limit, not counting the time stood still."""
@@ -371,14 +406,20 @@ class Simulator:
         lost = 0.0
         for i in range(n):
             v = self.track.speed_factor(PIT_ENTRY + (i + 0.5) * span / n) * self.track.t0 / car.pace
-            lost += ds / min(v, PIT_SPEED) - ds / v
+            lost += ds / min(v, self.pit_speed) - ds / v
         return lost
 
     def _stop_time(self, car: _Car) -> float:
         """exact_pits: seconds stood still for what the car takes (see the class notes)."""
         if not car.is_player and not self.exact_rival_pits:
             return RIVAL_SERVICE_S
-        a, take = Assumptions(), (car.pit_take if car.is_player else None)
+        return self._stop_parts(car, car.pit_take if car.is_player else None)["total"]
+
+    def _stop_parts(self, car: _Car, take: dict | None) -> dict:
+        """The time stood still for what the car takes with this `take` (None: a full tank, full
+        energy, new tyres if worn), and its parts as Le Mans Ultimate's pit-menu estimate gives them:
+        {"total", "fuel", "ve", "tires", "driverSwap"}."""
+        a = Assumptions()
         fuel, energy = car.fuel, car.energy
         if car.is_player and self.fuel_ratio is not None:          # as at the release below
             target = int(take["energy_to_pct"]) if take and take.get("energy_to_pct") is not None else 100
@@ -392,18 +433,21 @@ class Simulator:
         else:
             new_fuel, new_energy = car.tank, (100.0 if energy is not None else None)
         add = new_fuel - fuel
-        s = a.stationary_s + add / a.refuel_l_per_s if round(add, 1) > 0 else 0.0
-        if energy is not None:
-            s = max(s, (new_energy - energy) / a.energy_pct_per_s)
+        fuel_s = a.stationary_s + add / a.refuel_l_per_s if round(add, 1) > 0 else 0.0
+        ve_s = (new_energy - energy) / a.energy_pct_per_s if energy is not None else None
+        s = fuel_s if ve_s is None else max(fuel_s, ve_s)
+        swap_s = 0.0
         if self._swapping(car, take):              # a driver swap, alongside the fuel and energy
+            swap_s = a.driver_swap_s
             s = max(s, a.driver_swap_s) if a.swap_with_fuel else s + a.driver_swap_s
         stint = new_fuel / car.burn if new_energy is None else min(new_fuel / car.burn, new_energy / car.eburn)
         worn = min(tr - w * stint for tr, w in zip(car.tread, car.wear)) < TYRE_LIMIT
         change = self._fit(car, take)
+        tyres_s = 0.0
         if (change and change != car.compound) or (take["new_tyres"] if take and take.get("new_tyres") is not None
                                                   else worn):
-            s += a.tyre_change_s
-        return s
+            tyres_s = a.tyre_change_s
+        return {"total": s + tyres_s, "fuel": fuel_s, "ve": ve_s, "tires": tyres_s, "driverSwap": swap_s}
 
     def _fit(self, car: _Car, take: dict | None) -> str | None:
         """The compound a car fits at the stop it is making: the player's from the take; another car's
@@ -585,8 +629,9 @@ class Simulator:
                 car.compound = fit
                 car.tread = [100.0] * 4
                 car.tyre_age = 0.0
-            elif take["new_tyres"] if take and take.get("new_tyres") is not None else worn:
-                car.tread = [100.0] * 4
+            elif (take["new_tyres"] if take and take.get("new_tyres") is not None else worn) and \
+                    (self.rival_plans.get(car.id) or {}).get("tyres", True):
+                car.tread = [100.0] * 4              # (rival_plans "tyres": False keeps them: a fuel-only stop)
                 car.tyre_age = 0.0
             if car.base_wear is not None and car.tread == [100.0] * 4:
                 car.wear, car.base_wear = car.base_wear, None    # new tyres: the hit corner is gone
@@ -607,7 +652,7 @@ class Simulator:
             lap_s *= 1.0 + lap_loss(car.cat, self._sector_wet(car.frac))
         v = self.track.speed_factor(car.frac) * self.track.t0 / lap_s
         if car.in_pit:
-            v = min(v, PIT_SPEED)
+            v = min(v, self.pit_speed)
         if car.spin_until > t:
             v = min(v, SPIN_SPEED)               # getting going again after the spin
         d = v * h / self.track.length
@@ -684,12 +729,16 @@ class Simulator:
             car.lap_start = car.sector_start = cross
             car.sector_idx = 0
             car.cur_sectors = []
-            car.lap_target = car.pace * rnd.uniform(0.992, 1.012)
+            car.lap_target = car.pace * rnd.uniform(*self.lap_noise)
             if car.in_pit:
                 if self._weather is not None and not car.is_player and car.next_compound is None:
                     car.next_compound = self._rival_choice(car)   # in for fuel: the tyres for now's conditions
                 stay = rnd.uniform(28.0, 42.0)           # drawn either way: the race is the same race
-                car.stopped_until = cross + (self._stop_time(car) if self.exact_pits else stay)
+                plan = self.rival_plans.get(car.id)
+                if plan and plan.get("stand"):           # rival_plans: its own stand, from a draw of its own
+                    stay = random.Random(f"stand {self._seed} {car.id} {car.pit_stops}").uniform(*plan["stand"])
+                exact = self.exact_pits or (car.is_player and self.game_estimate)
+                car.stopped_until = cross + (self._stop_time(car) if exact and not (plan and plan.get("stand")) else stay)
                 if car.damage:                           # the repair, on top (player_spins)
                     car.stopped_until += REPAIR_S_PER_DENT * car.damage
                 car.pit_release = True
@@ -739,6 +788,10 @@ class Simulator:
                          track_temp_c=weather.track_temp_c, ambient_temp_c=weather.air_temp_c)
         if self.exact_pits:                      # this circuit's pit lane, as the plans should cost it
             extra["pit_times"] = {"pit_lane_loss_s": round(self.lane_loss_s, 2)}
+        if self.game_estimate and not p.in_pit:  # the pit menu's estimate as set now, as Le Mans Ultimate gives it
+            o = self.orders or {}
+            parts = self._stop_parts(p, o.get("take") if o.get("stop_lap") is not None else None)
+            extra["pit_menu_estimate"] = {k: (None if v is None else round(v, 1)) for k, v in parts.items()}
         if self.fuel_ratio is not None:          # the pit menu as the game's web API reports it
             extra.update(fuel_ratio_set=self.fuel_ratio, fuel_ratio_max=1.2,
                          energy_target_set_pct=self.energy_target, pit_menu_fuel_item=False)

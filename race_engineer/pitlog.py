@@ -8,6 +8,18 @@ damage repaired (Le Mans Ultimate), and what was expected: the plan's estimate f
 game's pit-menu estimate of the time stood still. The finished stop goes into the lap log on the
 next lap row ("stop"), so it is kept with the race.
 
+What was predicted, against what happened (`live`, from engineer.py each update): the game's own
+estimate of the stop (Le Mans Ultimate: total, refuel, tyres and the repair) at the pit entry and
+each time it changed in the pit lane ("estimates", with "menu_base_s": the game's total without a
+repair as held through the stop, stoptime.StandClock: tyres or a bigger fill chosen in the box raise
+it, the work being done does not lower it; the repair a dent point takes is learnt against it),
+the damage before and after, the
+app's repair figure and where it came from, the rejoin predicted at each point (one lap and half a
+lap before the pit entry, then at the pit entry, once stopped and leaving the box: "predicted",
+each with the place, the class place, the seconds to it, the plan and whether it was locked), when
+the car first and last stood in its box, and the place and class place at the pit exit
+("out_place", "out_class_place"). The same moments go to the radio log (take_events()).
+
 Afterwards (`session_stops`, for the review page): the stops of a saved session, from those records,
 or worked out from the laps for a log written before they were kept (an old log: "inferred"). The
 time a stop lost is the in-lap and out-lap against two ordinary laps of that session.
@@ -30,11 +42,16 @@ class PitStopTracker:
         self._last_t: float | None = None
         self._unlogged: list[dict] = []       # finished, not yet put in a lap row
         self._garage: bool | None = None      # first seen in the pits (the garage): not a stop
+        self._events: list[dict] = []         # for the radio log: the estimate, the rejoin, the exit
 
     def update(self, snap, player, lap: int, expect: dict | None = None,
-               penalties_served: int = 0) -> None:
+               penalties_served: int = 0, live: dict | None = None) -> None:
         """`lap`: the lap in progress. `expect`: the stop the plan expected ({"est_stop_s", "plan",
-        "add_l", "energy_to_pct", "new_tyres"}), from the next stop as last shown."""
+        "add_l", "energy_to_pct", "new_tyres", "repair_s", "stand_from", "locked", "predicted"}),
+        from the next stop as last shown. `live`: this update's figures ({"game_stop": the game's
+        estimate (stoptime.game_stop), "repair_s", "repair_from": the app's repair, "game_repair_s":
+        the game's, "class_place", "rejoin": the stop under way's rejoin (engineer.pit_rejoin)})."""
+        live = live or {}
         now = snap.elapsed_s
         dt = 0.0 if self._last_t is None else max(0.0, min(1.0, now - self._last_t))
         self._last_t = now
@@ -55,9 +72,27 @@ class PitStopTracker:
                 "expected_s": (expect or {}).get("est_stop_s"), "plan": (expect or {}).get("plan"),
                 "expected_take": {k: (expect or {}).get(k) for k in ("add_l", "energy_to_pct", "new_tyres")},
                 "menu_still_s": x.get("pit_menu_stop_s"),
+                "menu_base_s": (live.get("game_stop") or {}).get("base_s"),
+                "repair_s": live.get("repair_s"), "repair_from": live.get("repair_from"),
+                "estimates": [], "predicted": [dict(p) for p in (expect or {}).get("predicted") or []],
+                "locked": (expect or {}).get("locked"), "box_at_s": None, "box_left_s": None,
             }
+            self._note_estimate(live, now)
+            self._predict("pit entry", live, now)
         elif player.in_pit and self._cur is not None:
             c = self._cur
+            self._note_estimate(live, now)
+            if live.get("stand_base_s") is not None:
+                # The game's figure without the repair as latched in the pit lane (engineer.py): tyres
+                # or a bigger fill chosen in the box raise it, the work being done does not lower it.
+                c["menu_base_s"] = round(live["stand_base_s"], 1)
+            if player.speed_kph < STILL_KPH:
+                if c["box_at_s"] is None:
+                    c["box_at_s"] = round(now, 1)
+                    self._predict("stopped", live, now)
+                c["box_left_s"] = round(now, 1)
+            elif c["box_at_s"] is not None and not any(p["at"] == "leaving" for p in c["predicted"]):
+                self._predict("leaving", live, now)
             if player.speed_kph < STILL_KPH:
                 c["still_s"] += dt
             imp = x.get("impact_s")
@@ -69,10 +104,42 @@ class PitStopTracker:
             if x.get("pit_menu_stop_s") and c["menu_still_s"] is None:
                 c["menu_still_s"] = x["pit_menu_stop_s"]
         elif not player.in_pit and self._cur is not None:
-            self._finish(snap, now, penalties_served)
+            self._finish(snap, now, penalties_served, player, live)
 
-    def _finish(self, snap, now: float, penalties_served: int) -> None:
+    def _note_estimate(self, live: dict, now: float) -> None:
+        """The game's estimate of the stop, at the pit entry and each time it changes in the pit lane."""
+        gs, c = live.get("game_stop"), self._cur
+        if gs is None:
+            return
+        row = {"total_s": gs.get("total_s"), "refuel_s": gs.get("refuel_s"), "tyres_s": gs.get("tyres_s"),
+               "repair_s": live.get("game_repair_s")}
+        if c["estimates"] and {k: c["estimates"][-1].get(k) for k in row} == row:
+            return
+        row = {"at_s": round(now - c["in_s"], 1), **row, "app_repair_s": live.get("repair_s"),
+               "app_repair_from": live.get("repair_from")}
+        c["estimates"].append(row)
+        self._events.append({"what": "estimate", "stop": c["n"], **row})
+
+    def _predict(self, at: str, live: dict, now: float) -> None:
+        """The rejoin of the stop under way, as worked out at this moment (engineer.pit_rejoin)."""
+        pr = live.get("rejoin") or {}
+        if pr.get("place") is None:
+            return
+        row = {"at": at, "session_s": round(now, 1), "place": pr.get("place"), "class_place": pr.get("class_place"),
+               "t_s": pr.get("t_s"), "stand_s": pr.get("stand_s"), "stand_from": pr.get("stand_from"),
+               "lane_loss_s": pr.get("lane_loss_s"), "repair_s": pr.get("repair_s"), "plan": self._cur.get("plan"),
+               "locked": self._cur.get("locked")}
+        self._cur["predicted"].append(row)
+        self._events.append({"what": "rejoin", "stop": self._cur["n"], **row})
+
+    def take_events(self) -> list[dict]:
+        """What happened at the stop since last asked, for the radio log (then forgotten here)."""
+        out, self._events = self._events, []
+        return out
+
+    def _finish(self, snap, now: float, penalties_served: int, player=None, live: dict | None = None) -> None:
         c, self._cur = self._cur, None
+        live = live or {}
         x = snap.extra
         tyres = []
         if c["tread_before"] and snap.tyre_tread_pct:
@@ -91,9 +158,18 @@ class PitStopTracker:
             "contact": c["contact"],
             "repaired": bool(dmg_before and dmg_after is not None and dmg_after < dmg_before),
             "expected_s": c["expected_s"], "plan": c["plan"], "expected_take": c["expected_take"],
-            "menu_still_s": c["menu_still_s"],
+            "menu_still_s": c["menu_still_s"], "menu_base_s": c.get("menu_base_s"),
+            "damage_before": dmg_before, "damage_after": dmg_after,
+            "repair_s": c.get("repair_s"), "repair_from": c.get("repair_from"),
+            "estimates": c.get("estimates") or [], "predicted": c.get("predicted") or [],
+            "box_at_s": c.get("box_at_s"), "box_left_s": c.get("box_left_s"),
+            # Where the car really came out: the place and class place at the pit exit.
+            "out_place": getattr(player, "place", None), "out_class_place": live.get("class_place"),
         }
         stop["why"] = reasons(stop)
+        self._events.append({"what": "exit", "stop": stop["n"], "place": stop["out_place"],
+                             "class_place": stop["out_class_place"], "still_s": stop["still_s"],
+                             "lane_s": stop["lane_s"]})
         self.stops.append(stop)
         self._unlogged.append(stop)
 
@@ -171,7 +247,11 @@ def session_stops(laps: list[dict]) -> list[dict]:
             stop.update({k: rec.get(k) for k in ("lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres",
                                                  "compound_before", "compound_after", "driver_change",
                                                  "penalty_served", "contact", "repaired", "expected_s", "plan",
-                                                 "menu_still_s")})
+                                                 "menu_still_s", "damage_before", "damage_after", "repair_s",
+                                                 "repair_from", "estimates", "out_place", "out_class_place",
+                                                 "lane_loss_s")})
+            # The rejoin predicted before the stop against where the car came out (the review page).
+            stop["predicted"] = rec.get("predicted") or []
         else:
             # From the laps: what was in the tank at the line before and after, plus what the laps used.
             if before and isinstance(before.get("fuel_l"), (int, float)) and isinstance(last.get("fuel_l"), (int, float)) \
