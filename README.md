@@ -867,6 +867,7 @@ and not yet decided:
 | [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The Le Mans Ultimate reader, what has been checked live, and the freeze investigation. |
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
+| [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | The plan for updates in 0.7.0: checked only with no game running, a signed release, settings and logs kept, and a way back. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
 ## Roadmap
@@ -891,6 +892,10 @@ and not yet decided:
 - **More from the game's web API:** Le Mans Ultimate's
   weather forecast is left out on purpose: its points have no times and give
   only a chance of rain.
+- **Updates from inside the app (0.7.0):** a check in the start window, one
+  button to fetch a signed update, the swap at the next start, and a way back
+  if it fails. Never during a race. See
+  [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md).
 - **Code signing** for the packaged build, so Windows stops warning about it. See
   [docs/PACKAGING.md](docs/PACKAGING.md).
 

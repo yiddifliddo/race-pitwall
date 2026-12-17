@@ -8,6 +8,17 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- docs/AUTO-UPDATE-PLAN.md: the plan for updates in 0.7.0. The app checks only
+  while no game is running, the release is signed, settings, logs and the Claude
+  key are kept, and a failed update goes back by itself.
+
+### Changed
+
+- docs/PACKAGING.md: releases go out as normal "Latest" releases, not
+  pre-releases, as 0.5.0 and 0.6.0 did.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

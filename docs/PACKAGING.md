@@ -290,13 +290,16 @@ On the GitHub website:
    release notes. Add one line saying testers need no Python, and no API key
    unless they want the optional Claude link.
 6. Upload `dist\RaceEngineer-0.6.0.zip` as an asset.
-7. Tick **Set as a pre-release** while it is a test build, then publish.
+7. Leave **Set as a pre-release** unticked and keep **Set as the latest release**
+   ticked, then publish. Every tester build since 0.5.0 goes out this way, so
+   GitHub's "latest" link (and, from 0.7.0, the update check) finds it. Pre-release
+   is only for a trial build that testers should not be offered.
 
 If you use the GitHub CLI (`gh`), the same thing is (with the notes saved to a
 file first):
 
 ```powershell
-gh release create v0.6.0 dist\RaceEngineer-0.6.0.zip --title "Race engineer 0.6.0 (test build)" --notes-file notes.md --prerelease
+gh release create v0.6.0 dist\RaceEngineer-0.6.0.zip --title "Race engineer 0.6.0 (test build)" --notes-file notes.md --latest
 ```
 
 It helps to publish the zip's SHA-256 checksum in the release notes, so testers
