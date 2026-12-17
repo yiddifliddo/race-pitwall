@@ -54,6 +54,14 @@ and Radio.calls, said at the voice's info level unless noted:
       3 tenths."), and a sector whose times spread too much ("Sector 2 is inconsistent, 5 tenths
       between laps. Best 31.2, average 31.6.").
 
+Asked for by key (keys.py; server.py says them at once, from the latest update): the tyre report and
+the temperatures (report()), and the pace, the sector times and the consistency (lap_report(): the
+lap log as it is at the press, clean laps only, the game's invalid laps left out): "Last lap 1:49.3.
+Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint.", "Last
+lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap
+1:48.7.", "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." In iRacing no lap is
+known to be invalid (it gives no such flag), so a cut lap counts there.
+
 When the calls above are said: they wait (Radio._held) and go one at a time, each SPACING_S after
 the last one ended (the pit calls' info lines count: the server says so with Radio.spoke()), in the
 order of HELD_ORDER, and
@@ -572,27 +580,45 @@ def _median(xs):
     return statistics.median(xs) if xs else None
 
 
+def ahead_pace_diff(mine: list[dict], theirs: list[dict]) -> float | None:
+    """The player's median lap over the stint minus the car ahead's, over the laps both have (at
+    most PACE_LAPS, at least 3); None with fewer."""
+    n = min(len(mine), len(theirs or []), PACE_LAPS)
+    if n < 3:
+        return None
+    return _median([x["lap_time_s"] for x in mine[-n:]]) - _median([x["lap_time_s"] for x in theirs[-n:]])
+
+
+def ahead_pace_words(mine: list[dict], theirs: list[dict], ahead_number: str | None, even: bool = False) -> str:
+    """The stint pace against the car ahead in the class: "Car #7 ahead is 4 tenths a lap quicker this
+    stint, most in sector 2, 3 tenths." or "You are 3 tenths a lap quicker than car #7 ahead this
+    stint."; "" under PACE_SAY_S (with `even`, the pace key: "Car #7 ahead, same pace this stint.")
+    or with fewer than 3 laps each."""
+    if not theirs or ahead_number is None:
+        return ""
+    diff = ahead_pace_diff(mine, theirs)
+    if diff is None:
+        return ""
+    if abs(diff) < PACE_SAY_S:
+        return f"Car #{ahead_number} ahead, same pace this stint." if even else ""
+    n = min(len(mine), len(theirs), PACE_LAPS)
+    where = ""
+    ms = [x["sectors_s"] for x in mine[-n:] if x.get("sectors_s")]
+    ts = [x["sectors_s"] for x in theirs[-n:] if x.get("sectors_s")]
+    if len(ms) >= 3 and len(ts) >= 3 and diff > 0:
+        per = [_median([s[k] for s in ms]) - _median([s[k] for s in ts]) for k in range(3)]
+        k = max(range(3), key=lambda j: per[j])
+        if per[k] >= 0.05:
+            where = f", most in sector {k + 1}, {delta_words(per[k])}"
+    if diff > 0:
+        return f"Car #{ahead_number} ahead is {delta_words(diff)} a lap quicker this stint{where}."
+    return f"You are {delta_words(diff)} a lap quicker than car #{ahead_number} ahead this stint."
+
+
 def pace_words(mine: list[dict], theirs: list[dict], ahead_number: str | None) -> str:
     """The stint pace call; "" with nothing worth saying. `mine` / `theirs`: recent clean laps as
     {"lap_time_s", "sectors_s"}."""
-    parts = []
-    if theirs and ahead_number is not None:
-        n = min(len(mine), len(theirs), PACE_LAPS)
-        if n >= 3:
-            diff = _median([x["lap_time_s"] for x in mine[-n:]]) - _median([x["lap_time_s"] for x in theirs[-n:]])
-            if abs(diff) >= PACE_SAY_S:
-                where = ""
-                ms = [x["sectors_s"] for x in mine[-n:] if x.get("sectors_s")]
-                ts = [x["sectors_s"] for x in theirs[-n:] if x.get("sectors_s")]
-                if len(ms) >= 3 and len(ts) >= 3 and diff > 0:
-                    per = [_median([s[k] for s in ms]) - _median([s[k] for s in ts]) for k in range(3)]
-                    k = max(range(3), key=lambda j: per[j])
-                    if per[k] >= 0.05:
-                        where = f", most in sector {k + 1}, {delta_words(per[k])}"
-                if diff > 0:
-                    parts.append(f"Car #{ahead_number} ahead is {delta_words(diff)} a lap quicker this stint{where}.")
-                else:
-                    parts.append(f"You are {delta_words(diff)} a lap quicker than car #{ahead_number} ahead this stint.")
+    parts = [ahead_pace_words(mine, theirs, ahead_number)]
     secs = [x["sectors_s"] for x in mine[-PACE_LAPS:] if x.get("sectors_s")]
     if len(secs) >= PACE_MIN_LAPS:
         worst = None
@@ -605,7 +631,173 @@ def pace_words(mine: list[dict], theirs: list[dict], ahead_number: str | None) -
             k, sd, best, mean = worst
             parts.append(f"Sector {k + 1} is inconsistent, {delta_words(sd * 2)} between laps. "
                          f"Best {best:.1f}, average {mean:.1f}.")
-    return " ".join(parts)
+    return " ".join(p for p in parts if p)
+
+
+# -- the pace, sector and consistency keys ---------------------------------------------------------
+# Worked out at the press from the lap log as it is then (keys.py "pace", "sectors", "consistency";
+# server.py says them). A clean lap: not through the pits (in-lap, out-lap), not under a full-course
+# yellow, not the session's opening lap (the lap log's "clean"), and not one the game called invalid.
+
+KEY_WINDOW = 12            # the laps looked back over for the last five clean ones (as the lap call's average)
+_COUNT = {3: "three", 4: "four", 5: "five"}
+
+
+def key_clean(e: dict) -> bool:
+    """A lap the keys count: clean, not through the pits, not invalid, with a time."""
+    return bool(e.get("clean") and not e.get("pitted") and not e.get("invalid") and e.get("lap_time_s"))
+
+
+def _three(xs) -> list | None:
+    if xs and len(xs) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in xs):
+        return list(xs)
+    return None
+
+
+def _recent_clean(lap_log: list[dict]) -> list[dict]:
+    """The last five clean laps among the last KEY_WINDOW laps."""
+    return [e for e in lap_log[-KEY_WINDOW:] if key_clean(e)][-AVG_LAPS:]
+
+
+def _off_words(diff: float) -> str:
+    """How far a sector was off the best: "4 hundredths", "2 tenths", "1.1 seconds"."""
+    n = math.floor(diff * 100 + 0.5)
+    if n < 10:
+        n = max(n, 1)
+        return f"{n} hundredth" + ("" if n == 1 else "s")
+    return delta_words(diff)
+
+
+def pace_report(lap_log: list[dict], *, stint_from: int = 0, ahead: dict | None = None,
+                ahead_laps: list[dict] | None = None, race: bool = False, in_pit: bool = False) -> tuple[str, dict]:
+    """The pace key: "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3
+    tenths a lap quicker this stint." The last lap (", best lap" when it beat every clean lap before
+    it, from the second; ", through the pits", ", invalid" or ", not counted" when it is not a clean
+    one), the average of the last five clean laps (from three), the best clean lap this session
+    (left out when it is the last lap), and in a race, out of the pit lane, the stint against the
+    car one place ahead in the class (from 3 clean laps each: ahead_pace_words). "No lap time yet."
+    before the first lap. Returns (words, figures for the radio log)."""
+    if not lap_log:
+        return "No lap time yet.", {"laps": 0}
+    last = lap_log[-1]
+    clean = [e for e in lap_log if key_clean(e)]
+    figs: dict = {"lap": last.get("lap"), "lap_time_s": last.get("lap_time_s"), "clean": key_clean(last)}
+    parts = []
+    if last.get("lap_time_s"):
+        note = ""
+        if key_clean(last):
+            earlier = [e["lap_time_s"] for e in clean if e is not last]
+            if earlier and last["lap_time_s"] < min(earlier):
+                note = ", best lap"
+        elif last.get("pitted"):
+            note = ", through the pits"
+        elif last.get("invalid"):
+            note = ", invalid"
+        else:
+            note = ", not counted"
+        parts.append(f"Last lap {lap_time_words(last['lap_time_s'])}{note}.")
+    else:
+        parts.append("Last lap time not known.")
+    recent = [e["lap_time_s"] for e in _recent_clean(lap_log)]
+    avg = average_words(recent)
+    if avg:
+        parts.append(avg)
+        figs["average_s"], figs["average_laps"] = round(sum(recent) / len(recent), 3), len(recent)
+    if clean:
+        best = min(clean, key=lambda e: e["lap_time_s"])
+        figs["best_s"] = best["lap_time_s"]
+        if best is not last:
+            parts.append(f"Best {lap_time_words(best['lap_time_s'])}.")
+    if race and not in_pit and ahead is not None:
+        mine = [e for e in clean if (e.get("lap") or 0) >= stint_from]
+        words = ahead_pace_words(mine, ahead_laps or [], ahead.get("number"), even=True)
+        diff = ahead_pace_diff(mine, ahead_laps or [])
+        figs["ahead"] = {"number": ahead.get("number"), "diff_s": None if diff is None else round(diff, 3)}
+        if words:
+            parts.append(words)
+    return " ".join(parts), figs
+
+
+def sectors_report(lap_log: list[dict]) -> tuple[str, dict]:
+    """The sector key: the last lap's three sectors against your best of each over the clean laps this
+    session, and the ideal lap (those bests added up): "Last lap sector 1 31.4, 2 tenths off best.
+    Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Only a lap just done is said:
+    the last lap, or when that one was not clean (a pit lap, an invalid lap) the one before, named
+    ("Lap 37 sector 1 ..."); never an older one. The bests are the clean laps' only (the lap log is the
+    whole session), not the session's fastest-sector bests (sectors.SectorBests), which also take the
+    sectors of laps the keys do not count. "No sector times yet." before the first lap; "Sector times
+    not known." when the game gives none; "Sector times not known for the last lap." when that lap has
+    none; "No clean lap yet."; "No clean lap since lap 37." when neither of the last two laps was."""
+    if not lap_log:
+        return "No sector times yet.", {"laps": 0}
+    if not any(_three(e.get("sectors_s")) for e in lap_log):
+        return "Sector times not known.", {"sectors": None}
+    clean = [e for e in lap_log if key_clean(e)]
+    if not clean:
+        return "No clean lap yet.", {"sectors": None}
+    lap = clean[-1]
+    n = lap.get("lap")
+    last = lap is lap_log[-1]
+    if not last and not (len(lap_log) >= 2 and lap is lap_log[-2]):
+        # Neither of the last two laps was clean (a stop, a yellow): an older lap's sectors are not said.
+        words = f"No clean lap since lap {n}." if n is not None else "No clean lap in the last two."
+        return words, {"sectors": None, "lap": n}
+    secs = _three(lap.get("sectors_s"))
+    if not secs:
+        words = "Sector times not known for the last lap." if last or n is None else f"Sector times not known for lap {n}."
+        return words, {"sectors": None, "lap": n}
+    timed = [s for s in (_three(e.get("sectors_s")) for e in clean) if s]
+    best = [min(s[k] for s in timed) for k in range(3)]
+    head = "Last lap" if last else (f"Lap {n}" if n is not None else "Last clean lap")
+    parts, said_best = [], False
+    for k, (t, b) in enumerate(zip(secs, best)):
+        lead = f"{head} sector {k + 1}" if k == 0 else f"Sector {k + 1}"
+        diff = t - b
+        if diff <= 0.0005:
+            rel = "best"
+        else:
+            rel = f"{_off_words(diff)} off" + ("" if said_best else " best")
+            said_best = True
+        parts.append(f"{lead} {lap_time_words(t)}, {rel}.")
+    ideal = sum(best)
+    parts.append(f"Ideal lap {lap_time_words(ideal)}.")
+    return " ".join(parts), {"lap": n, "sectors_s": secs, "best_s": [round(b, 3) for b in best],
+                             "ideal_s": round(ideal, 3)}
+
+
+def _spread_words(x: float) -> str:
+    """A spread said aloud: "a tenth" (under one), "4 tenths", "1 second", "1.7 seconds"."""
+    t = math.floor(x * 10 + 0.5)
+    if t == 0:
+        return "a tenth"
+    return "1 second" if t == 10 else delta_words(x)
+
+
+def consistency_report(lap_log: list[dict]) -> tuple[str, dict]:
+    """The consistency key, over the last five clean laps (from three): the spread of the lap times
+    and of each sector, fastest to slowest, and the sector that varies most: "Last five laps within
+    4 tenths. Sector 2 varies most, 3 tenths." ("Sectors all within a tenth." when none spreads a
+    tenth, rounded; nothing about the sectors when the game gives none). A sector can spread more than
+    the whole lap (one sector made up in another), so its spread is not said as "between laps".
+    "Not enough clean laps yet." with fewer than three."""
+    laps = _recent_clean(lap_log)
+    if len(laps) < 3:
+        return "Not enough clean laps yet.", {"laps": len(laps)}
+    times = [e["lap_time_s"] for e in laps]
+    spread = max(times) - min(times)
+    parts = [f"Last {_COUNT[len(laps)]} laps within {_spread_words(spread)}."]
+    figs: dict = {"laps": [e.get("lap") for e in laps], "spread_s": round(spread, 3)}
+    secs = [s for s in (_three(e.get("sectors_s")) for e in laps) if s]
+    if len(secs) >= 3:
+        ranges = [max(s[k] for s in secs) - min(s[k] for s in secs) for k in range(3)]
+        k = max(range(3), key=lambda j: ranges[j])
+        figs["sector_spread_s"] = [round(r, 3) for r in ranges]
+        if math.floor(ranges[k] * 10 + 0.5) == 0:
+            parts.append("Sectors all within a tenth.")
+        else:
+            parts.append(f"Sector {k + 1} varies most, {_spread_words(ranges[k])}.")
+            figs["sector"] = k + 1
+    return " ".join(parts), figs
 
 
 # -- the radio ------------------------------------------------------------------------------------
@@ -789,6 +981,20 @@ class Radio:
             t0 = self._temps0 or (None, None)
             return temp_report_words(r.get("track"), r.get("air"), t0[0], t0[1])
         return ""
+
+    def lap_report(self, what: str, state: dict, lap_log: list[dict]) -> tuple[str, dict]:
+        """The pace, sector and consistency keys (keys.py "pace", "sectors", "consistency"), worked out
+        now from the lap log and the state of the latest update: (words, figures). The car ahead only
+        in a race (state["session"]["race"]) and out of the pit lane (state["player"]["in_pit"])."""
+        if what == "sectors":
+            return sectors_report(lap_log)
+        if what == "consistency":
+            return consistency_report(lap_log)
+        player = state.get("player") or {}
+        ahead = self._car_ahead(state)
+        return pace_report(lap_log, stint_from=self._stint_start_lap, ahead=ahead,
+                           ahead_laps=self._car_laps.get(ahead["id"], []) if ahead else [],
+                           race=bool((state.get("session") or {}).get("race")), in_pit=bool(player.get("in_pit")))
 
     # -- every update -----------------------------------------------------------------------------
     def update(self, snap, state: dict, lap_log: list[dict], voice_free: bool = True) -> dict:

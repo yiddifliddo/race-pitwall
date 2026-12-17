@@ -274,6 +274,7 @@ first). These are the same entries written to the log file. One entry:
 | `compound` | The game's name for the tyres the lap began on, or null |
 | `compound_cat` | The kind of tyre the lap began on: `dry`, `inter` or `wet` (null if not known) |
 | `pitted` | Any time in the pits on this lap |
+| `invalid` | Only on a lap the game called invalid (Le Mans Ultimate's lap-invalid flag set during the lap, track limits or an off): `true`. The pace, sector and consistency keys leave it out |
 | `tyre_temps_c` | Each tyre's temperature (C) FL, FR, RL, RR as the lap ended (radio.py), or null when the game does not give them |
 | `tyre_optimal_c` | The game's optimal temperature (C) for each tyre FL, FR, RL, RR (Le Mans Ultimate), or null |
 | `stops` | Only on the lap row after a stop: the stops finished since the last row, as in `pit_log` |
@@ -374,8 +375,8 @@ Things to know:
 The same as pressing a plan key: `{"action": "plan_b"}`. Actions: `plan_a`,
 `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`, `plans` (read them out),
 `repeat` (the last call again), `voice` (on or off), `tyres` (the tyre report),
-`temps` (the track and air temperatures, and the change since the start) and
-`gaps` (the gaps to the cars one place ahead and behind in your class, as they
+`temps` (the track and air temperatures, and the change since the start),
+`pace`, `sectors`, `consistency` (below) and `gaps` (the gaps to the cars one place ahead and behind in your class, as they
 are at that moment: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds.";
 "Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a
 lap ahead." a lap or more apart; "in class" with more than one class; in the
@@ -385,6 +386,28 @@ voice answers as it does for a key. The gaps answer has its own level
 (voice.TRAFFIC): ahead of the information calls, never ahead of a pit call. It
 is dropped rather than said more than 3 s late, and goes in the radio log with
 its figures.
+
+Three more actions answer the same way (worked out from the laps done at that
+moment, the same level, dropped rather than said late, "No data yet." with no
+update with the car in the last second, `done` false), counting clean laps only
+(no in-lap, out-lap, full-course yellow lap, opening lap or lap the game called
+invalid; in iRacing, which gives no invalid flag, a cut lap counts):
+
+- `pace`: "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12
+  ahead is 3 tenths a lap quicker this stint." (", best lap" when it was, from the second clean lap; "Last
+  three average" from three clean laps; ", through the pits", ", invalid" or
+  ", not counted" on a lap that does not count; the car ahead only in a race and
+  out of the pit lane; "No lap time yet." before the first lap).
+- `sectors`: "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best.
+  Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." (the bests and the ideal lap
+  over the clean laps of the session; when the last lap did not count, the lap
+  before by number, "Lap 37 sector 1 ...", never an older one: "No clean lap
+  since lap 36."; "Sector times not known." when the game gives none, "Sector
+  times not known for the last lap." when that lap has none; "No sector times
+  yet." before the first lap; "No clean lap yet.").
+- `consistency`: "Last five laps within 4 tenths. Sector 2 varies most, 3
+  tenths." (fastest to slowest; "Not enough clean laps yet." with fewer than
+  three).
 
 | Request | Answer |
 |---|---|

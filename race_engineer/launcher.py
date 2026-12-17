@@ -431,16 +431,18 @@ def main() -> None:
                     variable=k_on).grid(row=0, column=0, columnspan=4, sticky="w")
     ttk.Checkbutton(kf, text="Only while Le Mans Ultimate or iRacing is the window in front",
                     variable=k_game).grid(row=1, column=0, columnspan=4, sticky="w")
+    per = (len(keys.ACTIONS) + 1) // 2                     # two columns
     for i, (a, label) in enumerate(keys.ACTIONS.items()):
-        per = (len(keys.ACTIONS) + 1) // 2                 # two columns
         r, c = 2 + i % per, (i // per) * 2
         ttk.Label(kf, text=label).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 16, 6), pady=1)
         ttk.Entry(kf, textvariable=k_bind[a], width=14).grid(row=r, column=c + 1, sticky="w", pady=1)
+    # Below the keys, however many there are.
     ttk.Label(kf, text="Keys like Shift+A, Ctrl+Alt+F5, NumPad1, Up, - or {; empty for none. "
-                       "The keys still reach the game.", foreground="#666").grid(row=8, column=0, columnspan=4,
+                       "The keys still reach the game.", foreground="#666").grid(row=2 + per, column=0, columnspan=4,
                                                                                     sticky="w", pady=(4, 0))
-    keys_state = ttk.Label(kf, text="")
-    keys_state.grid(row=9, column=0, columnspan=4, sticky="w")
+    # Wrapped: with every key set, "Keys working: ..." is longer than the window is wide.
+    keys_state = ttk.Label(kf, text="", wraplength=520, justify="left")
+    keys_state.grid(row=3 + per, column=0, columnspan=4, sticky="w")
     out = tk.Text(right, height=20, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
     out.pack(fill="both", expand=True)
 

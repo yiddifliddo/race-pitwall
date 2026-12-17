@@ -15,9 +15,13 @@ Stream Deck app scales them down for smaller keys.
 | `png/tyres.png` | Tyre report | Says the tyre report. |
 | `png/temps.png` | Track and air temperatures | Says the track and air temperatures. |
 | `png/gaps.png` | Gaps now (Shift+G) | Says the live gaps ahead and behind. |
+| `png/pace.png` | Pace (Shift+D) | Says your last lap, the last five average, your best lap and the pace against the car ahead. |
+| `png/sectors.png` | Sector times (Shift+X) | Says the last lap's sectors against your best ones, and the ideal lap. |
+| `png/consistency.png` | Consistency (Shift+U) | Says how far apart your last five clean laps were, and the sector that varies most. |
 
-Plan A, B and C and Gaps now have their keys set already. Set the others in the start
-window first (Keys and Stream Deck).
+Plan A, B and C, Gaps now, Pace, Sector times and Consistency have their keys set already
+(unless you had already set that key for something else). Set the others in the start window
+first (Keys and Stream Deck).
 
 ## Setting up a key
 

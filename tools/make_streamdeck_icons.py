@@ -14,6 +14,7 @@ radio's reports. Standard library only.
 from __future__ import annotations
 
 import argparse
+import math
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,14 @@ def letter(ch: str, colour: str) -> str:
     return (f'<circle cx="72" cy="56" r="38" fill="none" stroke="{colour}" stroke-width="7"/>'
             f'<text x="72" y="57" text-anchor="middle" dominant-baseline="central" font-family="{FONT}" '
             f'font-weight="700" font-size="52" fill="{colour}">{ch}</text>')
+
+
+def arc(cx: float, cy: float, r: float, a0: float, a1: float) -> str:
+    """An SVG path for the arc of a circle from angle a0 to a1 (degrees, clockwise from the top)."""
+    def at(a):
+        t = math.radians(a)
+        return f"{cx + r * math.sin(t):.1f} {cy - r * math.cos(t):.1f}"
+    return f"M{at(a0)} A {r} {r} 0 {1 if a1 - a0 > 180 else 0} 1 {at(a1)}"
 
 
 SYMBOLS = {
@@ -98,6 +107,32 @@ SYMBOLS = {
              f'<path d="M32 42 L 24 52 L 32 62" fill="none" stroke="{GREEN}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>'
              f'<path d="M96 52 L 118 52" stroke="{GREEN}" stroke-width="7" stroke-linecap="round"/>'
              f'<path d="M112 42 L 120 52 L 112 62" fill="none" stroke="{GREEN}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>'),
+    # Pace: a stopwatch, its hand in green.
+    "pace": (GREEN, "PACE",
+             f'<rect x="64" y="12" width="16" height="9" rx="3" fill="{TEXT}"/>'
+             f'<rect x="69" y="19" width="6" height="8" fill="{TEXT}"/>'
+             f'<rect x="100" y="26" width="9" height="12" rx="3" fill="{TEXT}" transform="rotate(45 104 32)"/>'
+             f'<circle cx="72" cy="62" r="35" fill="{DIM}" stroke="{TEXT}" stroke-width="7"/>'
+             + "".join(f'<rect x="70" y="32" width="4" height="8" rx="2" fill="{TEXT}" transform="rotate({a} 72 62)"/>'
+                       for a in range(0, 360, 90))
+             + f'<path d="M72 62 L 92 44" stroke="{GREEN}" stroke-width="7" stroke-linecap="round"/>'
+             f'<circle cx="72" cy="62" r="6" fill="{GREEN}"/>'),
+    # Sector times: a lap in three parts, split at the sector lines, numbered 1 to 3.
+    "sectors": (GREEN, "SECTORS",
+                "".join(f'<path d="{arc(72, 58, 36, a + 9, a + 111)}" fill="none" stroke="{c}" stroke-width="10" '
+                        f'stroke-linecap="round"/>' for a, c in ((0, GREEN), (120, TEXT), (240, GREEN)))
+                + "".join(f'<rect x="70" y="10" width="4" height="22" rx="2" fill="{AMBER}" '
+                          f'transform="rotate({a} 72 58)"/>' for a in (0, 120, 240))
+                + "".join(f'<text x="{72 + 19 * math.sin(math.radians(a + 60)):.1f}" '
+                          f'y="{58 - 19 * math.cos(math.radians(a + 60)):.1f}" text-anchor="middle" '
+                          f'dominant-baseline="central" font-family="{FONT}" font-weight="700" font-size="18" '
+                          f'fill="{TEXT}">{n}</text>' for n, a in ((1, 0), (2, 120), (3, 240)))),
+    # Consistency: lap after lap inside a narrow band.
+    "consistency": (GREEN, "CONSISTENCY",
+                    f'<rect x="14" y="42" width="116" height="30" rx="15" fill="{DIM}"/>'
+                    f'<path d="M24 42 L 120 42 M 24 72 L 120 72" stroke="{TEXT}" stroke-width="4" stroke-linecap="round"/>'
+                    + "".join(f'<circle cx="{x}" cy="{y}" r="7" fill="{GREEN}"/>'
+                              for x, y in ((30, 58), (51, 55), (72, 59), (93, 56), (114, 57)))),
 }
 # Voice off, for a Stream Deck key with two states (on and off).
 SYMBOLS["voice_off"] = (RED, "VOICE OFF",
@@ -108,7 +143,7 @@ SYMBOLS["voice_off"] = (RED, "VOICE OFF",
 
 def svg(name: str) -> str:
     colour, label, body = SYMBOLS[name]
-    size = 22 if len(label) <= 8 else 19
+    size = 22 if len(label) <= 8 else 19 if len(label) <= 10 else 16
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 144 144">'
             f'<rect width="144" height="144" fill="{BG}"/>'
             f'<rect x="0" y="136" width="144" height="8" fill="{colour}"/>'

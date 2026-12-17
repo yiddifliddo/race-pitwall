@@ -112,6 +112,12 @@ and troubleshooting, in plain words. This README is the project overview.
   them. **Shift+G** ("Gaps now") says the gaps at once, from the figures of that
   moment, to a tenth: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds."
   (in the pit lane, where you come out: "In the pits. Out P6.").
+- **Pace, sector times and consistency on a key** (worked out at the press from
+  your clean laps, never old figures): **Shift+D** "Last lap 1:49.3. Last five
+  average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this
+  stint."; **Shift+X** "Last lap sector 1 31.4, 2 tenths off best. Sector 2
+  38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7."; **Shift+U** "Last
+  five laps within 4 tenths. Sector 2 varies most, 3 tenths."
 - **Where you come out after a stop**, worked out ten times a second and said at
   its moment: "Rejoin P7." one lap and half a lap before the pit entry, a call
   of its own said when the voice is free (so with the place of that moment),
@@ -124,7 +130,8 @@ and troubleshooting, in plain words. This README is the project overview.
   stop there, from what the lane cost the other cars of your class). The review page shows each prediction against where the car
   came out.
 - **Keys to lock a plan while driving, and the plans read out** (Windows):
-  Shift+A, Shift+B and Shift+C lock Plan A, B or C (Shift+G says the gaps), and the voice answers
+  Shift+A, Shift+B and Shift+C lock Plan A, B or C (Shift+G says the gaps, Shift+D the pace,
+  Shift+X the sector times, Shift+U the consistency), and the voice answers
   ("Plan B locked. Box lap 32."). A Stream Deck's **Hotkey** button can send
   them. The keys are watched, not taken: they still reach the game, and they only
   count while Le Mans Ultimate or iRacing is the window in front, so typing in
@@ -191,7 +198,7 @@ As of 16 December 2026 (version 0.6.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1230 automated tests pass (17 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1283 automated tests pass (17 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |

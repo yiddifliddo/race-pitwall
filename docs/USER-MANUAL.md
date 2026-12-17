@@ -1372,6 +1372,9 @@ While driving you can lock a plan without touching the screen:
 | **Shift+B** | Locks Plan B | "Plan B locked. Box lap 30." |
 | **Shift+C** | Locks Plan C | "Plan C locked. Box lap 35." |
 | **Shift+G** | Gaps now: the gaps to the cars one place ahead and behind in your class, as they are at that moment, to a tenth even under a second | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." In the lead: "Leading. Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car 7, a lap ahead." With more than one class, the cars of your class ("Leading in class."). |
+| **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
+| **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
+| **Shift+U** | Consistency: how far apart your last five clean laps were, fastest to slowest, and the sector that varies most | "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." With fewer than three clean laps: "Not enough clean laps yet." A sector can vary more than the whole lap when you make the time up in another sector. |
 
 If the plan a plan key locks is not on offer it says "No Plan C right now",
 and before the first plans "No plans yet". Pressing the key of the plan already
@@ -1393,6 +1396,28 @@ locked says so and changes nothing.
   Mans Ultimate keyboard map on the sim PC nothing is on G, and the right Shift
   turns the on-screen display page, so press the left Shift). Its Stream Deck
   icon is `streamdeck/png/gaps.png`.
+- **The pace, sector and consistency keys (Shift+D, Shift+X, Shift+U)** work
+  like the gaps key: worked out the moment you press, said at once, dropped
+  rather than said late, "No data yet." with no fresh data from the game, and
+  in the radio log with the figures they were worked out from. They count clean
+  laps only: not an in-lap or out-lap, not a lap under a full-course yellow, not
+  the opening lap, and not a lap Le Mans Ultimate called invalid (track limits).
+  In iRacing no lap is known to be invalid (the game does not say), so a lap
+  with a cut counts there, and the lap times are the app's own timing to the
+  line, which can be a few hundredths off iRacing's own figures. The sector
+  bests and the ideal lap are those of your clean laps, so they can differ from
+  the fastest-sector call, which also counts the clean sectors of a lap that
+  does not count. In the pit lane the pace key leaves out the car ahead. If you already set one
+  of these keys for something else, that stays, and that key has no default.
+  They were picked because nothing else uses them on the sim PC: Le Mans
+  Ultimate's keyboard map stores its keys with no Shift, and has P (pit
+  request), S (the starter) and K (the seat) taken, so Shift+P, Shift+S or
+  Shift+K could also do those; D, X and U are free there, and iRacing's
+  controls have nothing on Shift+D, Shift+X or Shift+U. In iRacing, D on its
+  own toggles the dash box; Shift+D is taken not to do that, as iRacing reads
+  Shift with its keys, but check it once in the game. Press the left Shift (the right Shift turns Le
+  Mans Ultimate's on-screen display page). Their Stream Deck icons are
+  `streamdeck/png/pace.png`, `sectors.png` and `consistency.png`.
 - **They only count while Le Mans Ultimate or iRacing is the window in front.**
   Typing a capital A in Discord or a browser does nothing. Untick **Only while
   Le Mans Ultimate or iRacing is the window in front** in the start window to
@@ -1400,8 +1425,9 @@ locked says so and changes nothing.
 - **More keys, if you want them:** the start window's **Keys and Stream Deck**
   box (from source only for now: the download has no start window yet) has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
   **Say the last call again**, **Voice on or off**, **Tyre report**, **Track
-  and air temperatures** and **Gaps now** (Shift+G unless you change it). The
-  others have no key until you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
+  and air temperatures**, **Gaps now**, **Pace**, **Sector times** and
+  **Consistency** (Shift+G, Shift+D, Shift+X and Shift+U unless you change
+  them). The others have no key until you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
   Ctrl, Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to
   NumPad9, Space, Home, End, Insert, Delete, PageUp, PageDown, the arrows
   (`Up`, `Down`, `Left`, `Right`), Pause, ScrollLock, the number pad's
@@ -1423,10 +1449,10 @@ locked says so and changes nothing.
   `--keys off` switches them off for one run.
 - **In the download,** which has no start window yet, add them by hand to
   `settings.json` next to `RaceEngineer.exe` (inside its outer braces if it is
-  already there), for example `{"keys": {"bind": {"undercut": "Shift+U",
+  already there), for example `{"keys": {"bind": {"undercut": "Ctrl+1",
   "repeat": "F9"}}}`. The actions are `plan_a`, `plan_b`, `plan_c`,
   `undercut`, `cover`, `unlock`, `plans`, `repeat`, `voice`, `tyres`,
-  `temps` and `gaps`. A key that is not right is left out. Start the app again after
+  `temps`, `gaps`, `pace`, `sectors` and `consistency`. A key that is not right is left out. Start the app again after
   changing them.
 
 **A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a

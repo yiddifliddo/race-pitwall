@@ -44,6 +44,36 @@ While the version starts with 0, anything can still change between versions.
   The start window lists it; a key the driver already set for something else
   keeps it (Shift+G is then left off). The key also reaches the game, as the
   plan keys do. The Stream Deck icon `streamdeck/png/gaps.png` now has its key.
+- **Three more keys: Pace (Shift+D), Sector times (Shift+X) and Consistency
+  (Shift+U).** Each is worked out at the press from the laps done so far and
+  said at once, at the gaps key's level, dropped rather than said late; with no
+  fresh data from the game, "No data yet.". Clean laps only: not an in-lap or
+  out-lap, not under a full-course yellow, not the opening lap, and not a lap
+  the game called invalid (the lap log now marks those `"invalid": true`; iRacing
+  gives no such flag, so there a cut lap counts).
+  - Pace: "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12
+    ahead is 3 tenths a lap quicker this stint." (", best lap" when it was,
+    from the second clean lap;
+    "Last three average" from three clean laps; ", through the pits" or
+    ", invalid" on a lap that does not count; the car ahead in your class in a
+    race, from three clean laps each, not in the pit lane; "No lap time yet.").
+  - Sector times: "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1,
+    best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." (the last lap, or the
+    lap before by number when the last one did not count, "Lap 37 sector 1
+    ...", never an older one; against your best of each over the clean laps of
+    the session, and those bests added up; under a tenth in hundredths; "Sector
+    times not known." when the game gives none).
+  - Consistency: "Last five laps within 4 tenths. Sector 2 varies most, 3
+    tenths." (fastest to slowest; "Not enough clean laps yet." with fewer than
+    three).
+  The keys were picked free on the sim PC in both games: Le Mans Ultimate binds
+  keys without Shift, and P (pit request), S (starter) and K (seat) are taken
+  there; iRacing uses Shift+T and Shift+V (D alone toggles its dash box; Shift+D
+  is taken not to). A key the driver already set for
+  something else keeps it, and that default is left off. Stream Deck icons
+  `pace.png`, `sectors.png` and `consistency.png`. The start window's key list
+  no longer overlaps its hint line with more keys, and its "Keys working:" line
+  wraps.
 - **Where you come out, said at its moment.** "Rejoin P7." is a call of its
   own, no longer the end of "Box this lap.": one lap before the pit entry
   (straight after the box call when the pit entry is late in the lap, as at

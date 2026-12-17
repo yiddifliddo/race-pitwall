@@ -1,6 +1,15 @@
 """Keys that pick the plan while driving: Shift+A, Shift+B and Shift+C by default, and any key a
-Stream Deck "Hotkey" button sends. Shift+G ("gaps") says the gaps ahead and behind at once. A
-default key the saved keys already use for another action is left off (load()).
+Stream Deck "Hotkey" button sends. Shift+G ("gaps") says the gaps ahead and behind at once, Shift+D
+("pace") the lap times and the pace against the car ahead, Shift+X ("sectors") the last lap's sectors
+against the best ones, Shift+U ("consistency") how far apart the last clean laps were. A default key
+the saved keys already use for another action is left off (load()).
+
+The new default keys were chosen free in both games on the sim PC (December 2026): Le Mans Ultimate's
+keyboard map binds keys with no Shift (P is Pit Request, S the starter, K the seat), so a Shift key
+must be on a letter it leaves alone (D, U and X are); iRacing's controls have Shift+D, Shift+U and
+Shift+X free too (Shift+T and Shift+V are camera and replay keys there). In iRacing D on its own
+toggles the dash box; iRacing reads Shift with its keys, so Shift+D is taken not to (check it once
+in the game).
 
 The keys are watched, never taken: every key still reaches the game and every other program
 (a low-level keyboard hook that passes each key on, not RegisterHotKey, which would stop
@@ -25,9 +34,11 @@ ACTIONS = {
     "undercut": "Undercut", "cover": "Cover", "unlock": "Unlock the plan",
     "plans": "Read the plans out", "repeat": "Say the last call again", "voice": "Voice on or off",
     "tyres": "Tyre report", "temps": "Track and air temperatures", "gaps": "Gaps now",
+    "pace": "Pace", "sectors": "Sector times", "consistency": "Consistency",
 }
 PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover": "D"}
-DEFAULT_BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C", "gaps": "Shift+G"}
+DEFAULT_BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C", "gaps": "Shift+G",
+                "pace": "Shift+D", "sectors": "Shift+X", "consistency": "Shift+U"}
 DEFAULTS = {"on": True, "game_only": True, "bind": dict(DEFAULT_BIND)}
 # The games' programs: the keys only count while one of these is the window in front (game_only).
 GAME_PROGRAMS = {"le mans ultimate.exe", "iracingsim64dx11.exe", "iracingsim64.exe"}
@@ -182,7 +193,8 @@ def load(settings: dict) -> dict:
                 except ValueError:
                     pass
         # A default key the saved keys already use for another action is left off (a key added in a
-        # new version, Shift+G for the gaps, never takes a key the driver set for something else).
+        # new version, Shift+G for the gaps or Shift+D, X and U for the pace, sector and consistency
+        # keys, never takes a key the driver set for something else).
         for action, combo in DEFAULT_BIND.items():
             if action not in bind and any(a != action and out["bind"].get(a) == combo for a in out["bind"]):
                 out["bind"][action] = ""

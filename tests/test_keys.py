@@ -87,7 +87,8 @@ class ComboTests(unittest.TestCase):
         self.assertFalse(got["on"])
         self.assertTrue(got["game_only"])
         self.assertEqual(got["bind"], {"plan_a": "Ctrl+1", "plan_b": "Shift+B", "plan_c": "Shift+C",
-                                       "gaps": "Shift+G", "unlock": "Shift+U"})
+                                       "gaps": "Shift+G", "pace": "Shift+D", "sectors": "Shift+X",
+                                       "consistency": "", "unlock": "Shift+U"})   # Shift+U is the driver's
 
     def test_the_gaps_key(self):
         self.assertEqual(keys.ACTIONS["gaps"], "Gaps now")
@@ -99,6 +100,43 @@ class ComboTests(unittest.TestCase):
         self.assertEqual(keys.problems(got["bind"]), [])
         # Set by the driver, it is kept.
         self.assertEqual(keys.load({"keys": {"bind": {"gaps": "Alt+G"}}})["bind"]["gaps"], "Alt+G")
+
+    def test_the_pace_sector_and_consistency_keys(self):
+        self.assertEqual((keys.ACTIONS["pace"], keys.ACTIONS["sectors"], keys.ACTIONS["consistency"]),
+                         ("Pace", "Sector times", "Consistency"))
+        self.assertEqual((keys.DEFAULT_BIND["pace"], keys.DEFAULT_BIND["sectors"], keys.DEFAULT_BIND["consistency"]),
+                         ("Shift+D", "Shift+X", "Shift+U"))
+        self.assertEqual(keys.problems(keys.DEFAULT_BIND), [])
+        self.assertEqual(len(set(keys.DEFAULT_BIND.values())), len(keys.DEFAULT_BIND))
+        # Not on the letters Le Mans Ultimate binds with no Shift on the sim PC (P pit request, S starter,
+        # K seat), nor iRacing's Shift+T and Shift+V.
+        for combo in ("Shift+P", "Shift+S", "Shift+K", "Shift+T", "Shift+V"):
+            self.assertNotIn(combo, keys.DEFAULT_BIND.values())
+        # A key the driver already set for something else stays theirs; that default is left off.
+        for action, combo in (("pace", "Shift+D"), ("sectors", "Shift+X"), ("consistency", "Shift+U")):
+            got = keys.load({"keys": {"bind": {"repeat": combo}}})
+            self.assertEqual((got["bind"]["repeat"], got["bind"][action]), (combo, ""), action)
+            self.assertEqual(keys.problems(got["bind"]), [])
+            others = {a for a in ("pace", "sectors", "consistency") if a != action}
+            self.assertTrue(all(got["bind"][a] == keys.DEFAULT_BIND[a] for a in others))
+        # Set by the driver (even to nothing), it is kept.
+        got = keys.load({"keys": {"bind": {"pace": "Alt+P", "sectors": "", "consistency": "F9"}}})
+        self.assertEqual((got["bind"]["pace"], got["bind"]["sectors"], got["bind"]["consistency"]), ("Alt+P", "", "F9"))
+        # Keys saved before these keys existed (a start window's whole set, Shift+P on the plans read
+        # out): all three come on with their defaults.
+        saved = {"plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "unlock": "Alt+G", "plans": "Shift+P",
+                 "repeat": "Ctrl+,", "tyres": "Alt+8"}
+        got = keys.load({"keys": {"bind": saved}})
+        self.assertEqual((got["bind"]["pace"], got["bind"]["sectors"], got["bind"]["consistency"]),
+                         ("Shift+D", "Shift+X", "Shift+U"))
+        self.assertEqual(keys.problems(got["bind"]), [])
+        # A watcher with the defaults runs each of them (in the game window only).
+        seen = []
+        w = keys.KeyWatcher(keys.DEFAULT_BIND, seen.append, foreground=lambda: "Le Mans Ultimate.exe")
+        for letter in "DXU":
+            w.key_down(keys.VK[letter], frozenset({"Shift"}))
+            w.key_up(keys.VK[letter])
+        self.assertEqual([w._jobs.get_nowait() for _ in range(3)], ["pace", "sectors", "consistency"])
 
 
 class WatcherTests(unittest.TestCase):
@@ -121,7 +159,7 @@ class WatcherTests(unittest.TestCase):
         w.key_up(0x41)
         self.assertIsNone(w.key_down(0x41, frozenset({"Shift", "Ctrl"})))
         w.key_up(0x41)
-        self.assertIsNone(w.key_down(0x44, frozenset({"Shift"})))         # Shift+D: nothing set
+        self.assertIsNone(w.key_down(0x51, frozenset({"Shift"})))         # Shift+Q: nothing set
         w, _ = self.watcher(front="iRacingSim64DX11.exe")
         self.assertEqual(w.key_down(0x43, frozenset({"Shift"})), "plan_c")
         w, _ = self.watcher(front="notepad.exe", game_only=False)

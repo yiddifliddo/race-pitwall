@@ -125,6 +125,10 @@ class Engineer:
         # figure counting down as the crew works is not taken as a shorter stop). None on track.
         self._stand_clock: stoptime.StandClock | None = None
         self._lap_flags: dict = {}               # the lap in progress: was its lap-invalid flag seen clear
+        # The game's lap-invalid flag (Le Mans Ultimate) for the lap log: the lap in progress, whether
+        # the flag was seen clear on it, and the laps it was then seen set on ("invalid" in their rows).
+        self._invalid_watch: dict = {}
+        self._invalid_laps: set[int] = set()
         # When an update last had the player's car (time.monotonic()): the gaps key says nothing older.
         self.car_seen_at: float | None = None
         self._dropped_recheck = False            # the session is over: a waiting re-check was dropped
@@ -262,6 +266,7 @@ class Engineer:
         lap_done = None
         if self._final is None:                  # still racing, or flagged and on the way to the line
             lap_done = self._mark_lap(snap, player, fcy)
+            self._note_invalid(snap, player)
             self.weather.update(snap.elapsed_s, snap.weather, lap_done)
             if lap_done or self._lap_cat is None:
                 self._done_cat, self._done_name = self._lap_cat, self._lap_name
@@ -855,6 +860,20 @@ class Engineer:
         ys = snap.yellow_sectors or []
         yellow = sector < len(ys) and bool(ys[sector])
         return (invalid and self._lap_flags["clear"]) or player.speed_kph < self.detector.stop_kph or yellow
+
+    def _note_invalid(self, snap: Snapshot, player: CarSnap) -> None:
+        """The game's lap-invalid flag (track limits, an off) set on the lap in progress, having been
+        clear on it (a flag carried over the line is the lap before's): the lap goes in the lap log
+        with "invalid" (the pace, sector and consistency keys leave it out, as the game does)."""
+        lap = player.laps + 1                    # the lap in progress, as its row will be numbered
+        if self._invalid_watch.get("lap") != lap:
+            self._invalid_watch = {"lap": lap, "clear": False}
+        if not snap.extra.get("lap_invalid"):
+            self._invalid_watch["clear"] = True
+        elif self._invalid_watch["clear"]:
+            self._invalid_laps.add(lap)
+        if len(self._invalid_laps) > 8:
+            self._invalid_laps = {k for k in self._invalid_laps if k >= lap - 4}
 
     def _learn_repair(self, snap: Snapshot, player: CarSnap, stop: dict) -> None:
         """A stop that repaired the car (Le Mans Ultimate): the seconds a dent point it took, for this
@@ -3085,6 +3104,8 @@ class Engineer:
             "compound": self._done_name if self._done_cat is not None else snap.tyre_compound,
             "pitted": lap_done["pitted"],
         }
+        if player.laps in self._invalid_laps:
+            entry["invalid"] = True               # the game's lap-invalid flag was set on it (_note_invalid)
         # The conditions of the lap (time-weighted means; None without weather) and the kind of tyre
         # it was driven on, so later sessions can be matched by conditions (history.py).
         entry.update(self.weather.lap_conditions())

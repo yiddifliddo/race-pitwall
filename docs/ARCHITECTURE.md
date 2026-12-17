@@ -155,7 +155,7 @@ In words:
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
 | `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
-| `keys.py` | The plan keys (Shift+A/B/C, Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
+| `keys.py` | The plan keys (Shift+A/B/C, Stream Deck) and the report keys (Shift+G, D, X, U): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
@@ -1152,9 +1152,20 @@ call, voice on or off, the tyre report and the temperatures, and the gaps
 (`gaps`: `pitcalls.gaps_now_words()` from the Engineer's latest `_rivals`, or
 "In the pits. Out P6." from `pit_rejoin` in the pit lane, or "No data yet."
 when no update had the car in the last `GAPS_FRESH_S`; said at `voice.TRAFFIC`
-with `LIVE_STALE_S`). `POST /api/key` calls the same, from this PC only.
-Settings: `settings.json` `"keys"`, read by `run.py` (`key_choice`) and written
-by the start window.
+with `LIVE_STALE_S`), and the pace, the sector times and the consistency
+(`pace`, `sectors`, `consistency`, server.py `LAP_KEYS`: `Radio.lap_report()`
+from a copy of the Engineer's `lap_log` at the press, through
+`radio.pace_report()`, `sectors_report()` and `consistency_report()`, clean laps
+only (`radio.key_clean()`: the lap log's `clean`, not `pitted`, not `invalid`),
+the sector bests too (not `sectors.best`, which also takes clean sectors of laps
+that do not count); the sector key says the last lap or the one before, never
+an older one;
+the same freshness check (`App._fresh()`), level, stale limit and radio-log
+figures as the gaps, each with its own voice tag). `POST /api/key` calls the
+same, from this PC only. Settings: `settings.json` `"keys"`, read by `run.py`
+(`key_choice`) and written by the start window. A default key (`DEFAULT_BIND`:
+Shift+A, B, C, G, D, X, U) the saved keys use for another action is left off
+(`keys.load()`).
 
 ### pitcalls.py
 

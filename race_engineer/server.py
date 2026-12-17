@@ -30,6 +30,9 @@ PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
 NOT_HERE = "Add the key on the PC running the app"
 GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with the car older than this
+# The keys whose answer is worked out at the press from the latest update (as the gaps key):
+# the pace, the sector times and the consistency (radio.Radio.lap_report), and their voice tags.
+LAP_KEYS = {"pace": "pace_key", "sectors": "sectors_key", "consistency": "consistency_key"}
 
 
 def is_loopback(address) -> bool:
@@ -366,12 +369,22 @@ class App:
             words = self.radio.report(action) if not self.waiting else "No data yet."
             self._say(words, src="key", urgent=True)
             return not self.waiting, words
+        if action in LAP_KEYS:                   # the pace, the sector times, the consistency: as they are now
+            st = eng._last_state or {}
+            figs = None
+            if self.waiting or not st or not self._fresh():
+                words = "No data yet."           # never the figures of an old update
+            else:
+                words, figs = self.radio.lap_report(action, st, list(eng.lap_log))
+            # As the gaps key: its own level, dropped rather than said more than LIVE_STALE_S late.
+            self._say(Call(words, urgent=False, stale_s=voice.LIVE_STALE_S, figures=figs, worded_at=time.time()),
+                      src="key", urgent=False, priority=voice.TRAFFIC, stale_s=voice.LIVE_STALE_S,
+                      tag=LAP_KEYS[action])
+            return words != "No data yet.", words
         if action == "gaps":                     # the gaps ahead and behind in the class, as they are now
             st = eng._last_state or {}
-            seen = getattr(eng, "car_seen_at", None)
-            fresh = seen is not None and time.monotonic() - seen <= max(GAPS_FRESH_S, 3 * self.period)
             figs = None
-            if self.waiting or not st or not fresh:
+            if self.waiting or not st or not self._fresh():
                 # No update with the car just now (between sessions, the car not in the data): the
                 # gaps are not known, and old ones are never said as if they were.
                 words = "No data yet."
@@ -422,6 +435,12 @@ class App:
             words, done = (f"{name} is locked already. {stop}" if already else f"{name} locked. {stop}"), True
         self._say(words, src="key", urgent=True)
         return done, words
+
+    def _fresh(self) -> bool:
+        """An update had the player's car just now (within GAPS_FRESH_S, or three updates): the keys
+        that say live figures say nothing from an older one."""
+        seen = getattr(self.engineer, "car_seen_at", None)
+        return seen is not None and time.monotonic() - seen <= max(GAPS_FRESH_S, 3 * self.period)
 
     def set_voice(self, body: dict) -> tuple[int, dict]:
         """POST /api/voice: {"on": bool}, {"test": true}, {"engine": "piper"|"windows",
