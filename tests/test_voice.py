@@ -210,11 +210,11 @@ class UrgencyTests(unittest.TestCase):
                 return sim.track_outline()
 
         class Calls:
-            def update(self, state):
+            def update(self, state, voice_free=True):
                 return [Call("Gap ahead 2.4 seconds.", urgent=False), Call("Box this lap.", urgent=True)]
 
         class Ear(QuietSpeaker):
-            def say(self, text, urgent=True, even_if_off=False):
+            def say(self, text, urgent=True, even_if_off=False, **kw):
                 heard.append((text, urgent))
 
         app = App(Source, log_dir=None, use_claude=False, hz=1000.0)

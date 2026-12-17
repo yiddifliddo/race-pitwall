@@ -176,7 +176,7 @@ As of 16 December 2026 (version 0.6.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1121 automated tests pass (16 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1153 automated tests pass (16 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -757,8 +757,13 @@ takes the same options.
 - **Your data stays on your PC.** Lap logs are kept in `logs\<track>\`, one file
   per session: your own lap times, sectors, position, fuel, energy, tyre wear
   and each lap's conditions (rain, wetness, temperatures, tyre kind). No driver
-  names are logged. Track maps are kept in `tracks\`. The
-  `logs/` folder is in `.gitignore`, so lap logs are not committed.
+  names are logged. Beside each lap log, a radio log
+  (`<stamp>-radio.jsonl`) keeps every spoken call of the session: the words
+  said and the figures they were made from (gaps, tread, temperatures, place,
+  car numbers), when each was made and when it was said, nothing else (a
+  session left before a lap is done has only the radio log). Track
+  maps are kept in `tracks\`. The
+  `logs/` folder is in `.gitignore`, so lap logs and radio logs are not committed.
 - **The one exception is the optional Claude link.** When it has a key (or a
   sign-in), it sends a race summary to Anthropic's API when the race situation
   changes (see [the Claude link](#optional-the-claude-link)), at most once every

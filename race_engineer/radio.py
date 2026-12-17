@@ -63,12 +63,29 @@ order of HELD_ORDER, and
   - never while a car is within CLOSE_S on the road ("close"), and not in a pack (PACK_CARS cars
     within PACK_S) -- except a tyre call that has waited PACK_PATIENCE_S, which then goes on a
     straight anyway.
+  - only when the voice is free (Radio.update's voice_free: nothing being said, nothing waiting,
+    and no traffic call this update); and if an urgent pit call goes in the same update after all,
+    the call is taken back (hold_back()) and waits for the next free moment, worded again then.
 The lap time itself is never held: it is said at the line ("Lap 1:49.3." or "Lap 1:49.3, best lap.",
-tag "lap_time"), whatever the road and the track, and the rest of the lap call ("4 tenths quicker
-than last lap.", the gaps or the average: tag "lap") waits as above.
-A call too old for its news is dropped (the rest of the lap call after LAP_HOLD_S). state["radio"]["busy"] says
-whether the info calls must wait now, and PitCalls holds its own info calls (gaps, sectors, weather,
-plans) on it too. Pit calls and traffic calls are never held.
+tag "lap_time"), whatever the road and the track (a fact of the line, it may wait LAP_TIME_STALE_S
+in the voice's queue), and the rest of the lap call ("4 tenths quicker than last lap.", the gaps or
+the average: tag "lap") waits as above.
+A held call is worded as it is said, not when it was made (_Held): the facts of its moment stay
+(the lap's time and its delta, the five-lap average at that line, which tyre went under which step,
+what a slide or an incident took, a retirement), and every live figure is read again then -- the
+gaps (only the sides that were in the call, still the same car), the tread ("now 61"), the tyre
+temperatures and window, the track temperature, the car ahead's pace. A call the fresh figures make
+untrue or not worth saying is dropped: a gap now 1 s or less or another car on that side, tyres
+changed since, a tyre out of the window again, the track back within 5 C of what was last said, the
+car ahead changed (the pace call keeps only its sector part). Handed over, a call with live figures
+(LIVE_TAGS) may wait voice.LIVE_STALE_S (3 s) in the voice's queue, then it is dropped rather than
+said late; a retirement, INFO_STALE_S.
+A call too old for its news is dropped (the rest of the lap call after LAP_HOLD_S, the tyre calls
+after TYRE_KEEP_S). state["radio"]["busy"] says whether the info calls must wait now, and PitCalls
+holds its own info calls (gaps, sectors, weather, plans) on it too. Pit calls and traffic calls are
+never held. Each call has a number (`cid`) and what happens to it goes to the radio log
+(radiolog.py): made with its figures, held and why (once each time the reason changes), reworded,
+dropped and why.
 
 Close quarters ("close"): when a pass is done, a car the player was alongside and is now clear of:
 "Clear." (traffic level): after a pass with a car of the class, either way, or a faster class
@@ -85,11 +102,14 @@ full-course yellow, or after the finish. Standard library only.
 """
 from __future__ import annotations
 
+import copy
 import math
 import statistics
+import time
 
 from .plans import TYRE_CHANGE_PCT
-from .voice import INFO, TRAFFIC
+from .radiolog import RadioLog
+from .voice import INFO, LIVE_STALE_S, TRAFFIC
 from .weather import compound_category
 
 # Close quarters.
@@ -153,7 +173,13 @@ SPREAD_SAY_FRAC = 0.008     # ... and this share of the sector
 CLOCK_BACK_S = 5.0          # the clock going back this far is a restart (as the sources take it)
 OUT_AFTER_S = 60.0          # race time before a car leaving the session counts as out
 GONE_S = 15.0               # a car missing this long has left
-INFO_STALE_S = 25.0         # radio info lines may wait this long in the voice's queue
+INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wait this long in the voice's queue
+# The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
+# again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
+LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "incident", "temps", "pace")
+# What saying a held call changes (Radio.hold_back() puts it back).
+RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
+                 "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until")
 # Which held call goes first when several wait (by tag; a retirement has none).
 HELD_ORDER = {"incident": -1, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, None: 4, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
@@ -165,13 +191,61 @@ INCIDENT_NOUN = {"spin": "the spin", "contact": "the contact", "tyres": "the hit
 
 class RadioCall(str):
     """One radio call: its words, its level (voice.INFO or voice.TRAFFIC), how long it may wait in
-    the voice's queue, and its tag (a newer call with the same tag replaces a waiting one)."""
+    the voice's queue, and its tag (a newer call with the same tag replaces a waiting one); for the
+    radio log, its number (`cid`), when its figures were read (`worded_at`, time.time()) and the
+    figures themselves."""
     urgent = False
 
-    def __new__(cls, text: str, priority: int = INFO, stale_s: float = INFO_STALE_S, tag: str | None = None):
+    def __new__(cls, text: str, priority: int = INFO, stale_s: float = INFO_STALE_S, tag: str | None = None,
+                cid: int | None = None, worded_at: float | None = None, figures: dict | None = None):
         call = super().__new__(cls, text)
         call.priority, call.stale_s, call.tag = priority, stale_s, tag
+        call.cid, call.worded_at, call.figures = cid, worded_at, figures
         return call
+
+
+class _Held:
+    """A call waiting for its moment (Radio._held). `build(ctx)` words it and gives (words,
+    figures): with ctx None from the figures it was made from (the facts of the moment), else from
+    the live figures of this update (Radio._ctx) -- run again as it is said, so the gaps, the tread
+    and the temperatures are the ones of that moment. No words: no longer true or worth saying, and
+    the call is dropped. h[0] is its words as last built, h[1] when it was made, h[2] how long it
+    may wait, h[3] its tag."""
+    __slots__ = ("build", "made", "keep", "tag", "words", "figures", "first", "cid", "why")
+
+    def __init__(self, build, made: float, keep: float, tag: str | None, words: str, figures: dict, cid: int):
+        self.build, self.made, self.keep, self.tag = build, made, keep, tag
+        self.words, self.figures, self.first, self.cid = words, figures, words, cid
+        self.why: str | None = None          # why it waits, as last logged
+
+    def __getitem__(self, i):
+        return (self.words, self.made, self.keep, self.tag)[i]
+
+
+def _four(x) -> list | None:
+    """Four figures (one a tyre), or None."""
+    if x and len(x) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in x):
+        return list(x)
+    return None
+
+
+def _round_all(xs, nd: int = 1):
+    return None if xs is None else [None if v is None else round(v, nd) for v in xs]
+
+
+def _fixed(words: str, figures: dict):
+    """A held call's words that do not change (a retirement): the same words whenever said."""
+    return lambda ctx: (words, figures)
+
+
+def _gap_figures(rivals: dict | None) -> dict:
+    out = {}
+    for side in ("ahead", "behind"):
+        r = (rivals or {}).get(side)
+        if r:
+            out[side] = {"number": r.get("number"), "gap_s": r.get("gap_s"),
+                         "closing_s_per_lap": r.get("closing_s_per_lap")}
+    return out
 
 
 # -- words ----------------------------------------------------------------------------------------
@@ -653,11 +727,15 @@ class _Near:
 class Radio:
     def __init__(self, lap_calls: bool = True, gap_calls: bool = True, tyre_calls: bool = True,
                  temp_calls: bool = True, out_calls: bool = True, pace_calls: bool = True,
-                 close_calls: bool = True):
+                 close_calls: bool = True, log: RadioLog | None = None):
         self.lap_calls, self.gap_calls, self.tyre_calls = lap_calls, gap_calls, tyre_calls
         self.temp_calls, self.out_calls, self.pace_calls, self.close_calls = temp_calls, out_calls, pace_calls, close_calls
+        # The radio log (radiolog.py): each call's number, what it was made from, why it waits.
+        self.log = log if log is not None else RadioLog()
         self.calls: list[RadioCall] = []
-        self._held: list[tuple] = []          # (words, made at, keep for, tag): info waiting for the road to clear
+        self._held: list[_Held] = []          # info waiting for its moment (see _Held)
+        self._ctx: dict | None = None         # the live figures of this update, for the held calls' words
+        self._released: tuple | None = None   # (held call, its RadioCall, what saying it changed): this update's
         self._near: dict[int, _Near] = {}
         self._busy_until = -1.0
         self._last_t: float | None = None
@@ -671,7 +749,6 @@ class Radio:
         self._temps0: tuple | None = None     # (track, air) when first seen
         self._temps_said: tuple | None = None   # (track, air) as last said (or first seen)
         self._said_cold = False
-        self._temps_pending: tuple | None = None
         self._race_t0: float | None = None    # race time first seen (retirements: a car leaving counts after a minute)
         self._pace: dict | None = None
         self._last_lap: dict | None = None
@@ -714,15 +791,21 @@ class Radio:
         return ""
 
     # -- every update -----------------------------------------------------------------------------
-    def update(self, snap, state: dict, lap_log: list[dict]) -> dict:
+    def update(self, snap, state: dict, lap_log: list[dict], voice_free: bool = True) -> dict:
+        """`voice_free`: the voice has nothing being said and nothing waiting (Speaker.free()); a
+        held call is handed over only then, so it is said at once with the figures it was worded
+        from."""
         self.calls = []
+        self._released = None
         now = snap.elapsed_s
         if self._last_t is not None and now < self._last_t - CLOCK_BACK_S:
             # The clock went back as far as the sources call a restart. The laps already in the log
             # stay unsaid (a new session gets a new Radio anyway, with a new log).
             log_len = len(lap_log)
+            for h in self._held:
+                self._dropped(h, "the session restarted")
             self.__init__(self.lap_calls, self.gap_calls, self.tyre_calls, self.temp_calls, self.out_calls,
-                          self.pace_calls, self.close_calls)
+                          self.pace_calls, self.close_calls, self.log)
             self._log_len = log_len
         if self._last_t is None:
             self._log_len = len(lap_log)       # laps done before the radio started: not news
@@ -749,6 +832,8 @@ class Radio:
         track = getattr(w, "track_temp_c", None) if w is not None else None
         air = getattr(w, "air_temp_c", None) if w is not None else None
         self.last_report = {"tread": tread, "temps": temps, "optimal": optimal, "cat": cat, "track": track, "air": air}
+        self._ctx = {"state": state, "tread": tread, "temps": temps, "optimal": optimal, "cat": cat,
+                     "track": track, "air": air}
 
         if not me.in_pit:
             self._straights.note(me.lap_frac, me.x, me.y, me.speed_kph, snap.track_length_m)
@@ -762,7 +847,7 @@ class Radio:
             self._stint_start_lap = me.laps + 1
             self._cold_watch, self._said_window = True, False
             if self._was_in_pit:                 # out of the pits: the calls about the old stint go
-                self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report", "tyres", "incident")]
+                self._drop_tags(("wear", "tyre_report", "tyres", "incident"), "out of the pits")
                 self._report_steps = set()
                 self._report_due = False         # (the window call says the tyres; the next report in 12)
         self._was_in_pit = in_pit
@@ -770,11 +855,12 @@ class Radio:
         if self.tyre_calls and self._cold_watch and states and not in_pit and not over:
             if "cold" in states and not self._said_window and not self._said_cold:
                 self._said_cold = True
-                self.calls.append(RadioCall(cold_words(temps, states), TRAFFIC, 10.0, "tyres"))
+                # A live temperature: said at once or not at all (LIVE_STALE_S).
+                self._now_call(cold_words(temps, states), TRAFFIC, LIVE_STALE_S, "tyres",
+                               {"temps_c": _round_all(temps)})
             elif all(st == "ok" for st in states):
                 if self._said_cold:
-                    self._hold(f"Tyres are in the window. {tyre_detail_words(tread, temps)}".strip(), now,
-                               TYRE_KEEP_S, "tyres")
+                    self._hold(self._window_builder(tread, temps), now, TYRE_KEEP_S, "tyres")
                 self._cold_watch, self._said_window, self._said_cold = False, True, False
             elif "cold" not in states and not self._said_cold:
                 self._cold_watch = False       # none cold, one hot, nothing said: the report covers it
@@ -806,13 +892,13 @@ class Radio:
             if self._temps0 is None:
                 self._temps0 = self._temps_said = (track, air)
             elif self.temp_calls and abs(track - self._temps_said[0]) > TEMP_STEP_C and not over:
-                # Held (and kept up to date each update) until it can be said; the baseline moves
-                # only then, so a change that waited out a long stop is still said.
-                self._hold(temp_change_words(track, self._temps_said[0], air, self._temps_said[1]), now, 120.0, "temps")
-                self._temps_pending = (track, air)
+                # Held until it can be said, and worded then from the temperatures of that moment;
+                # the baseline moves only then, so a change that waited out a long stop is still said.
+                if not any(h.tag == "temps" for h in self._held):
+                    self._hold(self._temps_builder(track, air), now, 120.0, "temps")
             else:
-                self._held = [h for h in self._held if h[3] != "temps"]     # back within 5 C: nothing to say
-                self._temps_pending = None
+                self._drop_tags(("temps",), "back within 5 degrees" if self.temp_calls and not over
+                                else "race over")
 
         # Retirements.
         if race:
@@ -835,32 +921,59 @@ class Radio:
             need = min(need_s, STRAIGHT_ROOM_S, STRAIGHT_FIT * self._straights.longest_s)
             return not straights or (room is not None and room >= need)
 
-        self._held = [h for h in self._held if now - h[1] <= h[2]]
-        if not in_pit and not quiet and not close_now and now >= self._quiet_until:
-            for h in sorted(self._held, key=lambda h: HELD_ORDER.get(h[3], len(HELD_ORDER))):
-                words, made, keep, tag = h
-                if (pack and not (keep >= TYRE_KEEP_S and now - made >= PACK_PATIENCE_S)) \
-                        or not on_straight(speech_s(words), tag):
-                    continue
-                if tag in ("wear", "tyre_report") and inc is not None and inc.get("open"):
-                    continue                     # the incident's own call says it, once it settles
-                if tag in ("wear", "tyre_report", "lap") and self._incident_pending is not None:
-                    continue                     # the incident's call waits (no room for it yet): it goes first
-                self._held.remove(h)
-                self.calls.append(RadioCall(words, INFO, INFO_STALE_S, tag))
-                self.spoke(words, now)
-                if tag == "wear":
-                    self._wear_said |= self._wear_pending
-                    self._wear_pending = set()
-                elif tag == "tyre_report":
-                    self._report_due = False
-                    self._wear_said |= self._report_steps
-                    self._report_steps = set()
-                if tag == "temps" and self._temps_pending:
-                    self._temps_said, self._temps_pending = self._temps_pending, None
-                if tag == "incident":
-                    self._incident_said()
-                break
+        for h in [h for h in self._held if now - h.made > h.keep]:
+            self._held.remove(h)
+            self._dropped(h, "too old")
+        # Why every held call waits now, if it must (logged once each time the reason changes).
+        wait = ("in the pits" if in_pit else "quiet: start, yellow or finish" if quiet else
+                "car close" if close_now else "voice busy" if not voice_free else
+                "spacing after the last call" if now < self._quiet_until else None)
+        for h in sorted(self._held, key=lambda h: HELD_ORDER.get(h.tag, len(HELD_ORDER))):
+            tag, why, words, figs = h.tag, wait, None, None
+            if why is None:
+                if tag in ("wear", "tyre_report", "incident") and inc is not None and inc.get("open"):
+                    # The incident's own call says it, once it settles (an earlier incident's call
+                    # too: its tread would be out of date while a newer one is still taking tread).
+                    why = "incident settling"
+                elif tag in ("wear", "tyre_report", "lap") and self._incident_pending is not None:
+                    why = "incident first"       # the incident's call waits (no room for it yet): it goes first
+                else:
+                    # Worded now, from the figures of this moment.
+                    words, figs = h.build(self._ctx)
+                    if pack and not (h.keep >= TYRE_KEEP_S and now - h.made >= PACK_PATIENCE_S):
+                        why = "pack"
+                    elif not on_straight(speech_s(words or h.words), tag):
+                        why = "not on a straight"
+            if why is not None:
+                if why != h.why:
+                    h.why = why
+                    self.log.event("held", h.cid, why=why)
+                continue
+            self._held.remove(h)
+            if not words:
+                self._dropped(h, "no longer true", figs)
+                continue
+            if words != h.first:
+                self.log.event("reworded", h.cid, words=words, figures=figs)
+            h.words = words
+            stale = LIVE_STALE_S if tag in LIVE_TAGS else INFO_STALE_S
+            call = RadioCall(words, INFO, stale, tag, cid=h.cid, worded_at=time.time(), figures=figs)
+            # What saying it changes, kept so hold_back() can undo it (an urgent call this update).
+            self._released = (h, call, {k: copy.copy(getattr(self, k)) for k in RELEASE_STATE})
+            self.calls.append(call)
+            self.spoke(words, now)
+            if tag == "wear":
+                self._wear_said |= self._wear_pending
+                self._wear_pending = set()
+            elif tag == "tyre_report":
+                self._report_due = False
+                self._wear_said |= self._report_steps
+                self._report_steps = set()
+            if tag == "temps" and track is not None:
+                self._temps_said = (track, air)
+            if tag == "incident":
+                self._incident_said()
+            break
         busy = close_now or pack or now < self._quiet_until or not on_straight(STRAIGHT_ROOM_S)
 
         self.state = {
@@ -882,6 +995,33 @@ class Radio:
         }
         return self.state
 
+    def hold_back(self, why: str) -> bool:
+        """The held call handed over this update must wait after all (an urgent pit call goes in
+        the same update: behind it, it would wait in the voice's queue and be dropped as stale). It
+        is held again with what saying it changed undone, and worded again when it goes. False if
+        none was handed over."""
+        rel, self._released = self._released, None
+        if rel is None:
+            return False
+        h, call, saved = rel
+        self.calls = [c for c in self.calls if c is not call]
+        for k, v in saved.items():
+            setattr(self, k, v)
+        self._held.append(h)
+        h.why = why
+        self.log.event("held", h.cid, why=why)
+        if isinstance(self.state, dict) and "held" in self.state:
+            self.state["held"] = len(self._held)
+            self.state["incident_pending"] = self._incident_pending
+            self.state["incident_said"] = self._incident_done or None
+        return True
+
+    def forget(self, why: str) -> None:
+        """The session is over: the held calls are dropped unsaid."""
+        for h in self._held:
+            self._dropped(h, why)
+        self._held = []
+
     def spoke(self, words: str, now: float | None = None) -> None:
         """An info call was said (the radio's own, or a pit call's at the info level: the server
         says so): the next waits until it is over and SPACING_S more."""
@@ -889,24 +1029,82 @@ class Radio:
         if at is not None:
             self._quiet_until = max(self._quiet_until, at + speech_s(words) + SPACING_S)
 
-    def _hold(self, words: str, now: float, keep: float, tag: str | None = None, again: bool = False) -> None:
-        """Hold `words` until they can be said; a call with the same tag is replaced. `again`: the
-        same news made again with fresh figures (an unsaid wear step, a due report): it keeps the
-        age of the one it replaces, so its patience in a pack still runs out."""
-        if words:
-            made = now
-            if again and tag is not None:
-                old = next((h for h in self._held if h[3] == tag), None)
-                if old is not None and now - old[1] <= old[2]:
-                    made = old[1]
-            self._held = [h for h in self._held if tag is None or h[3] != tag] + [(words, made, keep, tag)]
+    def _hold(self, build, now: float, keep: float, tag: str | None = None, again: bool = False,
+              figures: dict | None = None) -> None:
+        """Hold a call until it can be said. `build`: its words (a str, said as they are, with
+        `figures` for the log) or a function that words it (see _Held), run again as it is said. A
+        call with the same tag is replaced. `again`: the same news made again with fresh figures (an
+        unsaid wear step, a due report, the incident): it keeps the age and the number of the one it
+        replaces, so its patience in a pack still runs out."""
+        if isinstance(build, str):
+            build = _fixed(build, figures or {})
+        words, figs = build(None)
+        if not words:
+            return
+        old = next((h for h in self._held if tag is not None and h.tag == tag), None)
+        if old is not None and again and now - old.made <= old.keep:
+            old.build, old.words, old.figures, old.keep = build, words, figs, keep
+            return
+        if old is not None:
+            self._held.remove(old)
+            self._dropped(old, "too old" if now - old.made > old.keep else "a newer call came")
+        cid = self.log.new_id()
+        self._held.append(_Held(build, now, keep, tag, words, figs, cid))
+        self.log.event("made", cid, src="radio", tag=tag, priority=INFO, words=words, figures=figs, keep_s=keep)
+
+    def _dropped(self, h: _Held, why: str, figures: dict | None = None) -> None:
+        self.log.event("dropped", h.cid, why=why, figures=figures)
+
+    def _drop_tags(self, tags: tuple, why: str) -> None:
+        """The held calls with these tags are not news any more."""
+        for h in [h for h in self._held if h.tag in tags]:
+            self._held.remove(h)
+            self._dropped(h, why)
+
+    def _now_call(self, words: str, priority: int, stale_s: float, tag: str | None,
+                  figures: dict | None = None) -> RadioCall:
+        """A call said as it is made (the lap time at the line, the cold tyres, "Clear.")."""
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="radio", tag=tag, priority=priority, words=words, figures=figures)
+        call = RadioCall(words, priority, stale_s, tag, cid=cid, worded_at=time.time(), figures=figures)
+        self.calls.append(call)
+        return call
+
+    # -- the words of the held calls, made again as they are said ---------------------------------
+    def _window_builder(self, tread, temps):
+        """ "Tyres are in the window." with each corner's tread and temperature: those of the
+        moment it is said, and only while all four are still in the window."""
+        tread0, temps0 = _four(tread), _four(temps)
+
+        def build(ctx):
+            tr, tp = tread0, temps0
+            if ctx is not None:
+                tr, tp = _four(ctx.get("tread")) or tread0, _four(ctx.get("temps"))
+                states = tyre_state(tp, ctx.get("optimal"), ctx.get("cat"))
+                if not states or any(st != "ok" for st in states):
+                    return "", {"temps_c": _round_all(tp)}
+            return (f"Tyres are in the window. {tyre_detail_words(tr, tp)}".strip(),
+                    {"tread_pct": _round_all(tr), "temps_c": _round_all(tp)})
+        return build
+
+    def _temps_builder(self, track: float, air: float | None):
+        """The temperature change, from the temperatures of the moment it is said against the
+        ones last said; nothing once the track is back within TEMP_STEP_C of them."""
+        def build(ctx):
+            tk, ar = (track, air) if ctx is None else (ctx.get("track"), ctx.get("air"))
+            said = self._temps_said
+            figs = {"track_c": None if tk is None else round(tk, 1), "air_c": None if ar is None else round(ar, 1)}
+            if tk is None or said is None or abs(tk - said[0]) <= TEMP_STEP_C:
+                return "", figs
+            return temp_change_words(tk, said[0], ar, said[1]), figs
+        return build
 
     # -- the parts --------------------------------------------------------------------------------
     def _incident(self, inc: dict | None, state: dict, tread, now: float, over: bool) -> None:
         """The incident call (see the module notes): held once the incident has settled, made again
         each update with fresh figures (and Claude's part as it goes), until it is said; dropped
         (and not made again) when the pit exit or new tyres take it, or it waits too long."""
-        if self._incident_pending is not None and not any(h[3] == "incident" for h in self._held):
+        if self._incident_pending is not None and not any(h.tag == "incident" for h in self._held):
             self._incident_done = max(self._incident_done, self._incident_pending)    # dropped unsaid
             self._incident_pending, self._incident_steps = None, set()
         if inc is None or inc.get("open") or not isinstance(inc.get("n"), int) or inc["n"] <= self._incident_done:
@@ -915,7 +1113,7 @@ class Radio:
         if not self.tyre_calls or over or (inc.get("ago_s") or 0.0) > TYRE_KEEP_S:
             self._incident_done = max(self._incident_done, n)       # off, too late, or old news
             self._incident_pending = None
-            self._held = [h for h in self._held if h[3] != "incident"]
+            self._drop_tags(("incident",), "race over or too old")
             return
         live = inc.get("lost_pct") is not None
         figures = tread if live and tread and len(tread) == 4 and all(t is not None for t in tread) \
@@ -939,7 +1137,11 @@ class Radio:
         else:
             claude = None
         words = incident_words(inc, figures, state.get("damage"), bool(state.get("plans")), claude, advice)
-        self._hold(words, now, TYRE_KEEP_S, "incident", again=self._incident_pending == n)
+        # Made again each update until it is said, so its figures are those of the moment it goes.
+        self._hold(words, now, TYRE_KEEP_S, "incident", again=self._incident_pending == n,
+                   figures={"incident": n, "kind": inc.get("kind"), "lost_pct": _round_all(inc.get("lost_pct")),
+                            "tread_pct": _round_all(figures),
+                            "repair_s": (state.get("damage") or {}).get("repair_s"), "claude": claude})
         self._incident_pending, self._incident_steps = n, steps
 
     def _incident_said(self) -> None:
@@ -950,7 +1152,7 @@ class Radio:
         if self._wear_pending:
             self._wear_pending -= self._incident_steps
             if not self._wear_pending:
-                self._held = [h for h in self._held if h[3] != "wear"]
+                self._drop_tags(("wear",), "said with the incident call")
         self._incident_pending, self._incident_steps = None, set()
 
     def _close(self, snap, me, now: float, dt: float, place, multi: bool, quiet: bool) -> dict:
@@ -1013,8 +1215,8 @@ class Radio:
                 ps = self._place_said
                 again = ps is not None and ps[0] == place and now - ps[1] < PLACE_REPEAT_S
                 if not quiet and not again and now - self._overtake_said >= OVERTAKE_GAP_S:
-                    self.calls.append(RadioCall(f"Clear. Nice move, that's {place_words(place, multi)}.",
-                                                TRAFFIC, 3.0, "clear"))
+                    self._now_call(f"Clear. Nice move, that's {place_words(place, multi)}.", TRAFFIC, 3.0,
+                                   "clear", {"place": place})
                     self._last_clear = self._overtake_said = now
                     self._place_said = (place, now)
                 else:
@@ -1027,7 +1229,7 @@ class Radio:
 
     def _clear(self, now: float, quiet: bool) -> None:
         if self.close_calls and not quiet and now - self._last_clear > CLEAR_QUIET_S:
-            self.calls.append(RadioCall("Clear.", TRAFFIC, 1.5, "clear"))
+            self._now_call("Clear.", TRAFFIC, 1.5, "clear")
             self._last_clear = now
 
     def _passed(self, c, me, rec: _Near, side: int, v: float, now: float, quiet: bool) -> None:
@@ -1069,7 +1271,8 @@ class Radio:
             best_before = min(earlier) if len(earlier) >= 2 else None
             # The lap time at once, at the line ("Lap 1:49.3, best lap."): never held back.
             bare = lap_words(entry, [], None, False, False, None, best_before, variant="average")
-            self.calls.append(RadioCall(bare, INFO, LAP_TIME_STALE_S, "lap_time"))
+            self._now_call(bare, INFO, LAP_TIME_STALE_S, "lap_time",
+                           {"lap": entry.get("lap"), "lap_time_s": entry.get("lap_time_s")})
             self.spoke(bare, now)
             # Then one of three details, in turn, when there is a moment; one with nothing to add (no
             # gaps yet, say) gives way to the next.
@@ -1085,7 +1288,8 @@ class Radio:
             else:
                 self._lap_variant = (self._lap_variant + 1) % len(LAP_VARIANTS)
             self._last_lap = {"lap": entry["lap"], "words": f"{bare} {detail}".strip()}
-            self._hold(detail, now, LAP_HOLD_S, "lap")
+            if detail:
+                self._hold(self._lap_builder(entry, detail, variant, state.get("rivals")), now, LAP_HOLD_S, "lap")
         laps_done = entry.get("lap", 0)
         stint_laps = laps_done - self._stint_start_lap + 1
         if laps_done and laps_done % REPORT_EVERY == 0:
@@ -1100,9 +1304,9 @@ class Radio:
         if say and self._report_due:
             # The lap's tread (as the wear steps read it), so a step that goes with the report is
             # the figure it says.
-            words = tyre_report_words(entry.get("tread_pct") or tread, temps, optimal, cat)
-            if words:
-                self._hold(words, now, TYRE_KEEP_S, "tyre_report", again=True)     # fresh figures
+            build = self._report_builder(entry.get("tread_pct") or tread, temps, optimal, cat)
+            if build(None)[0]:
+                self._hold(build, now, TYRE_KEEP_S, "tyre_report", again=True)     # fresh figures
         self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say, state,
                    hit=entry.get("lap") in self._hit_laps or bool(entry.get("incident")))
         # Stint pace: every PACE_EVERY laps of the stint, from PACE_MIN_LAPS clean ones.
@@ -1113,7 +1317,7 @@ class Radio:
             words = pace_words(mine, theirs, ahead["number"] if ahead else None)
             self._pace = {"lap": laps_done, "words": words or None}
             if words:
-                self._hold(words, now, 120.0, "pace")
+                self._hold(self._pace_builder(list(mine), ahead, words), now, 120.0, "pace")
 
     def _wear(self, tread: list | None, now: float, lap: int | None = None, pitted: bool = False,
               say: bool = True, state: dict | None = None, hit: bool = False) -> None:
@@ -1148,19 +1352,18 @@ class Radio:
             self._drops = (self._drops + [drops])[-LOSS_HISTORY:]
         steps = _steps_under(tread) - self._wear_said
         change = any(st == TYRE_CHANGE_PCT for _, st in steps)
-        report = any(h[3] == "tyre_report" for h in self._held)
+        report = any(h.tag == "tyre_report" for h in self._held)
         if steps and lost is None and not change and report:
             # The tyre report at this line says every tread: the steps go with it (said when it is).
             self._report_steps, self._wear_pending = steps, set()
-            self._held = [h for h in self._held if h[3] != "wear"]
+            self._drop_tags(("wear",), "goes with the tyre report")
         elif steps or lost is not None:
             self._wear_pending, self._report_steps = steps, set()
             named = sorted({j for j, _ in steps}, key=lambda i: tread[i])
             if lost is not None:          # the slide first
                 named = [k] + [i for i in named if i != k]
             low = min((j for j, st in steps if st == TYRE_CHANGE_PCT), key=lambda j: tread[j], default=None)
-            self._hold(wear_words(tread, named, lost, change_words(state, low, tread) if change else None),
-                       now, TYRE_KEEP_S, "wear", again=True)
+            self._hold(self._wear_builder(tread, named, lost, change, low, state), now, TYRE_KEEP_S, "wear", again=True)
 
     def _new_tyres(self, tread: list, changed: list) -> None:
         """New tyres (all, or some): the steps of each tyre changed start again from where it now is
@@ -1169,7 +1372,84 @@ class Radio:
         self._wear_said = {(i, s) for i, s in self._wear_said if not changed[i]} \
             | {(i, s) for i, s in _steps_under(tread) if changed[i]}
         self._wear_pending, self._report_steps, self._drops = set(), set(), []
-        self._held = [h for h in self._held if h[3] not in ("wear", "tyre_report", "incident")]
+        self._drop_tags(("wear", "tyre_report", "incident"), "new tyres")
+
+    def _lap_builder(self, entry: dict, detail: str, variant: str, rivals: dict | None):
+        """The rest of the lap call. The lap against the one before and the average are facts of the
+        line; the gaps are read again as it is said: each side that was in the call, still the same
+        car, with its gap of that moment (and what was gained or lost over the lap), left out once 1 s
+        or less; nothing left, the call is dropped."""
+        base = {"lap": entry.get("lap"), "variant": variant}
+        if variant != "gaps":
+            return _fixed(detail, base)
+        line = rivals or {}
+
+        def build(ctx):
+            if ctx is None:
+                return detail, dict(base, gaps=_gap_figures(line))
+            live = (ctx.get("state") or {}).get("rivals") or {}
+            parts, figs = [], {}
+            for side in ("ahead", "behind"):
+                was, r = line.get(side), live.get(side)
+                if not gap_part(was, side) or not r or r.get("number") != was.get("number"):
+                    continue                     # not in the call, or another car there now
+                figs[side] = _gap_figures({side: r})[side]
+                part = gap_part(r, side)
+                if part:
+                    parts.append(part)
+            return " ".join(parts), dict(base, gaps=figs)
+        return build
+
+    def _wear_builder(self, tread: list, named: list, lost: float | None, change: bool, low, state: dict | None):
+        """The wear call: which tyres went below which step, and what a slide took that lap, are
+        facts of the line; the tread said is the tread of the moment it is said (and what the plan
+        does about a tyre below TYRE_CHANGE_PCT). Dropped if the tyres have been changed since."""
+        line = list(tread)
+
+        def build(ctx):
+            now_t, st = line, state
+            if ctx is not None:
+                live = _four(ctx.get("tread"))
+                if live is not None and any(live[i] > line[i] + 5.0 for i in range(4)):
+                    return "", {"tread_pct": _round_all(live)}
+                # (Tread only goes down on a set: never a figure above the line's.)
+                now_t = [min(x, y) for x, y in zip(live, line)] if live is not None else line
+                st = ctx.get("state")
+            advice = change_words(st, low, now_t) if change else None
+            return wear_words(now_t, named, lost, advice), {"tread_pct": _round_all(now_t), "lost_pct": lost}
+        return build
+
+    def _report_builder(self, tread, temps, optimal, cat):
+        """The tyre report, from the tread and the temperatures of the moment it is said."""
+        line_t, line_c = _four(tread), _four(temps)
+
+        def build(ctx):
+            tr, tp, opt, c = line_t, line_c, optimal, cat
+            if ctx is not None:
+                live = _four(ctx.get("tread"))
+                if live is not None and line_t is not None and any(live[i] > line_t[i] + 5.0 for i in range(4)):
+                    return "", {"tread_pct": _round_all(live)}
+                tr = [min(x, y) for x, y in zip(live, line_t)] if live is not None and line_t is not None \
+                    else live or line_t
+                tp = _four(ctx.get("temps")) or line_c
+                opt, c = ctx.get("optimal") or optimal, ctx.get("cat") or cat
+            return tyre_report_words(tr, tp, opt, c), {"tread_pct": _round_all(tr), "temps_c": _round_all(tp)}
+        return build
+
+    def _pace_builder(self, mine: list, ahead: dict | None, words: str):
+        """The stint pace call: the player's laps are those at the line; the car ahead must still be
+        the same car as it is said (else only the sector part, if any, is said)."""
+        base = {"ahead": None if not ahead else ahead.get("number")}
+
+        def build(ctx):
+            if ctx is None:
+                return words, base
+            now = self._car_ahead(ctx.get("state") or {})
+            same = now is not None and ahead is not None and now.get("id") == ahead.get("id")
+            theirs = self._car_laps.get(now["id"], []) if same else []
+            return pace_words(mine, theirs, now["number"] if same else None), \
+                {"ahead": now.get("number") if now else None, "same_car": same}
+        return build
 
     @staticmethod
     def _stop_near(state: dict) -> bool:
@@ -1248,4 +1528,5 @@ class Radio:
         self._out.append({"number": number, "cls": cls, "reason": reason, "at_s": round(now, 1),
                           "class_place": cls_place, "mine": cls == me.cls})
         if self.out_calls and cls == me.cls:
-            self._hold(out_words(number, reason, cls_place if multi else overall_place, multi), now, 180.0)
+            self._hold(out_words(number, reason, cls_place if multi else overall_place, multi), now, 180.0,
+                       figures={"number": number, "reason": reason, "class_place": cls_place})

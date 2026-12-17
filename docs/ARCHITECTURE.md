@@ -107,9 +107,19 @@ In words:
    the recommended plan says, and with `--follow-calls` the simulated driver
    boxes when the crossover calls a change of tyres.
 6. Add `session.track_rev` and `server_time` to the state.
-7. `PitCalls.update(state)` returns the lines to speak, as `Call` strings with
-   an `urgent` flag; each goes to `Speaker.say(words, urgent=...)`, which only
-   queues it. Then add the speaker's status to the state as `voice`.
+7. The calls (`_log_where` first: the session is live, so the radio log may
+   open, and each of its lines gets the session time, lap and lap fraction).
+   `Traffic.update` first; `free = Speaker.free()` (nothing being said,
+   nothing waiting) and no traffic call this update.
+   `Radio.update(snap, state, lap_log, voice_free=free)`, then
+   `PitCalls.update(state, voice_free=free and no radio info call this update)`
+   returns the lines to speak, as `Call` strings with an `urgent` flag and a
+   stale limit. If one is urgent, `Radio.hold_back()` takes back a held call
+   the radio handed over this update (it waits for the next free update). Each
+   call goes through `App._say` to `Speaker.say(words, urgent=..., cid=...,
+   worded_at=..., owner=the radio log)`, which only queues it: the pit calls,
+   then the radio's, then the traffic calls. Then add the speaker's status to
+   the state as `voice`.
 8. Under the app lock, store the state, the summary and the lap log as encoded
    JSON bytes. For the live state, HTTP threads only ever copy those bytes.
 9. In the simulator only: 20 seconds (wall clock) after the race finishes, start
@@ -146,6 +156,7 @@ In words:
 | `keys.py` | The plan keys (Shift+A/B/C, Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
+| `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
@@ -478,7 +489,9 @@ Its parts:
   with the lap's conditions (mean rain and wetness, the driest and wettest,
   temperatures, the kind of tyre) and, on the lap a hit began, the hit
   (`incident`); the file's header line gives the game and
-  whether it gave weather.
+  whether it gave weather. `session_file(track, suffix)` names the session's
+  files: `<stamp>.jsonl` and the radio log's `<stamp>-radio.jsonl`, the stamp
+  fixed by whichever is written first (history.py reads only the lap logs).
 - `summary(state)`: the compact race picture sent to Claude, with the weather,
   every class car's kind of tyre, the crossover and earlier sessions in short,
   and the player's latest hit and the damage (`incident`, `damage`).
@@ -875,7 +888,7 @@ calls beforehand (`Speaker.precache`).
 
 ### radio.py
 
-`Radio.update(snap, state, lap_log)` runs every update before the pit calls
+`Radio.update(snap, state, lap_log, voice_free)` runs every update before the pit calls
 (`note_laps(snap)` first, which keeps every car's recent clean laps and sectors
 from their `last_lap_s` and `last_sectors`). It gives `state["radio"]` and its
 calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
@@ -891,8 +904,29 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   place improves on the place as the move began within 5 s, "Clear. Nice move,
   that's P5." -- at most every 30 s and not the same place twice within 2
   minutes (else "Clear.").
-- When to talk: the information calls wait in `_held` (words, made, how long they
-  may wait, tag) and go one at a time in `HELD_ORDER`, each `SPACING_S` (6 s)
+- Worded when said: a held call is a `_Held` (a `build(ctx)` function, when it
+  was made, how long it may wait, its tag, its call number). `build(None)`
+  words it from the figures it was made from (its "made" words); at release it
+  is run again with `_ctx`, the live figures of this update (the state, its
+  `rivals`, the tread, the tyre and track temperatures), and its words are
+  those. The facts of its moment are kept in the function: the lap and its
+  delta and average (`_lap_builder`), which tyres went under which step and
+  what a slide took (`_wear_builder`), the report's steps (`_report_builder`),
+  the player's laps of the stint (`_pace_builder`), the temperatures last said
+  (`_temps_builder`), the window call (`_window_builder`). No words back: no
+  longer true (a gap 1 s or less or another car on that side, the tread up 5 or
+  more on a tyre: new tyres, a tyre out of the window, the track within 5 C of
+  what was last said, another car ahead), and the call is dropped. Tread is
+  never said above the line's figure. A call with a tag in `LIVE_TAGS` goes to
+  the voice with `voice.LIVE_STALE_S` (3 s); a retirement with `INFO_STALE_S`.
+  The calls are released only with `voice_free`. Releasing one keeps what it
+  changes (`RELEASE_STATE`: the wear steps said, the report due, the
+  temperatures said, the incident, the spacing) so `hold_back(why)` can undo it
+  when an urgent pit call goes in the same update. An incident call waits while
+  a newer incident is open. `forget(why)` drops every held call (a new
+  session). Every call's events go to `self.log` (radiolog.py): made, held
+  (`_Held.why`, once a change), reworded, dropped.
+- When to talk: the information calls wait in `_held` and go one at a time in `HELD_ORDER`, each `SPACING_S` (6 s)
   after the last one ended (`speech_s`: 2.6 words a second; `spoke()` is also
   called by `App` for `PitCalls`' info lines). `Straights` learns the long
   straights from the player's own laps: the lap in 200 pieces, each with the car's
@@ -1026,7 +1060,18 @@ by the start window.
   nothing locked and no plans because the car cannot reach the pits again, it
   is "Box now" with the reason.
 - `PitCalls`: turns the state into calls, each said once, and only after it has
-  stayed true for 2.5 s of session time (so a flickering plan says nothing). The
+  stayed true for 2.5 s of session time (so a flickering plan says nothing).
+  Each call is worded on the update it is said (`update(state, voice_free)`);
+  the info calls wait while `voice_free` is false, and the gap and weather
+  calls (`LIVE`) carry `voice.LIVE_STALE_S`. Once a pit call goes, the info
+  calls of that update wait for the next (a new best sector excepted: it goes
+  after it, with the usual 8 s); sector calls do not wait for `voice_free`.
+  Claude's re-check call is latched as the incident and Claude's plan
+  (`_recheck`), and worded each update (`_recheck_words`) against the plan
+  locked then. `_made` keeps each call made and not yet said, for the radio
+  log: made, held (and why: settling, a pit call first, driver busy, voice
+  busy), reworded, dropped (no longer wanted, in the pits, race over, session
+  over: `forget()`). The
   calls use "box" wording: "Box in 3 laps.", "Box next lap.", "Box this lap." with
   what to take and where the car comes out ("Rejoin P14.", or "Rejoin P5 in
   class." with more than one class; "Driver change." straight after "Box this
@@ -1082,7 +1127,9 @@ Standard library only. Everything about saying a call:
 - `Announcer`: one line at a time through a player, with the rules: an urgent
   line cuts off an info line being said and drops the info lines waiting; it
   never cuts off another urgent line (it queues); an info line more than 8 s old
-  (`STALE_S`) when its turn comes is dropped. An optional `gate` holds the next
+  (`STALE_S`) when its turn comes is dropped, or more than its own `stale_s`
+  (`LIVE_STALE_S`, 3 s, for a call with live figures); the limit is checked
+  again after `prepare()`, just before `start()`. An optional `gate` holds the next
   line while the other voice is talking. Used by the helper and by the Windows
   voice, so both follow the same rules. `thread=False` and `pump()` let tests
   step it with a fake clock.
@@ -1106,7 +1153,15 @@ Standard library only. Everything about saying a call:
   the order is kept. An urgent line given to the Windows voice tells the helper
   to drop its info line (`{"drop_info": true}`). `status()` is the state's
   `voice` ([API.md](API.md#voice)). It remembers the last line even when
-  switched off.
+  switched off. `free()`: nothing being said or waiting by either voice (the
+  info calls are handed over only then). `on_event(line, status, info)` hears
+  every line's "queued", "playing", "done", "interrupted", "dropped", "error"
+  and "fallback", from either voice, with `voice` (the voice that really takes
+  it: "queued" is reported once the line is routed; a line with no voice to
+  take it is "dropped", why "no voice"); a `Line` carries the call's number
+  (`cid`), when its figures were read (`worded_at`) and the radio log it
+  belongs to (`owner`). `last_worded_at`: the last line's `worded_at`, for the
+  repeat key.
 - `find_piper()`, `speaker_ids()`: where the helper and the voice are, and the
   voice's speakers (from its `onnx.json`). `saved_voice()`, `save_voice()`:
   `settings.json`, read with only valid values kept, and written atomically
@@ -1207,7 +1262,16 @@ shape, and the key never goes into an answer or the console; the strategist does
 the checking and saving. The state carries the same Claude status as `claude`.
 `App._new_engineer()` calls `strategist.new_session()` (if the strategist has
 one) before it makes the new Engineer, so the Claude link forgets the last
-session's re-check, answer and incident numbers.
+session's re-check, answer and incident numbers; it also drops the last
+session's held calls ("session over"), closes its radio log and starts a new
+`RadioLog`, given to the Radio and PitCalls. `App._wait()` closes a live radio
+log when the game goes away and starts one that goes on with its numbers (the
+same file, if the session comes back); `App.close()`, at the end of `serve()`,
+closes it as the app stops. `App._say()` hands every call to the Speaker with
+its number and its log (and makes one, logged as made, for a call that has
+none: traffic calls, the keys' reports, the voice test; a repeat is marked
+`repeat` with the repeated call's `worded_at`); `Speaker.on_event` sends each
+event to the log that made the line (`Line.owner`).
 `make_handler()` builds the request handler (the
 endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:

@@ -13,6 +13,49 @@ While the version starts with 0, anything can still change between versions.
 - docs/AUTO-UPDATE-PLAN.md: the plan for updates in 0.7.0. The app checks only
   while no game is running, the release is signed, settings, logs and the Claude
   key are kept, and a failed update goes back by itself.
+- **The radio log.** While a session is live (a game, or the demo race), every
+  spoken call is written to `logs\<track>\<stamp>-radio.jsonl`, next to that
+  session's lap log and with the same name: when it was made and the figures
+  it was made from (gaps, tread, temperatures, place), why it waited, the words
+  as said if they changed, when it was handed to the voice, when the voice
+  began and ended it (or cut or dropped it, and why), and how old its figures
+  were when the voice began. Radio calls, pit calls, traffic calls, Claude's
+  re-check, the plans and the reports asked for by key all go in it. Nothing
+  else is kept in it, and nothing is written while the app waits for a game:
+  the log is closed with an "end" line when the game goes away, when the
+  session changes and when the app stops. A session left before a lap is done
+  has a radio log and no lap log. The voices' reasons are kept short (no error
+  text, no folder names), and a repeat (the repeat key) is marked as one, with
+  the data age of the call it repeats.
+- `tools/radio_log.py`: reads a radio log and prints one line per call (lap,
+  made, said, data age, held for, what became of it, words) and a summary.
+  `--late 2` (the default) lists only the calls said with figures more than 2
+  seconds old; `--all` lists every call.
+
+### Fixed
+
+- **Calls said with old figures.** A gap, tyre or temperature call that waited
+  for a straight or a clear road was worded when it was made and said up to 45
+  seconds later (the tyre calls up to 5 minutes), with the gaps and the tread of
+  that moment. Now a held call is worded as it is said, from the figures of
+  that moment; the facts stay as they were (the lap time and its delta, the
+  five-lap average at the line, what a slide or an incident took). A call the
+  new figures make untrue is dropped: a gap now a second or less, another car
+  on that side, new tyres, a tyre out of the window again, the track back
+  within 5 degrees.
+- **Calls said late.** The radio and pit info calls are handed to the voice
+  only when it is free (nothing being said, nothing waiting), and a call with
+  live figures (the gaps, the tyres, the temperatures, the weather) may wait at
+  most 3 seconds in the voice's queue, then it is dropped rather than said
+  late. Before, they could wait 25 seconds there. The limit is checked again
+  once the speech is made, just before it starts.
+- **A call made with a box call.** An information call made in the same
+  moment as a box call, a penalty or a traffic call waits for the next quiet
+  moment and is worded again then, rather than queued behind it with the
+  figures of before (a rain warning, a tread step). Claude's re-check call ("Plans re-checked after the spin.") is worded
+  as it is said too, so it names the plan locked at that moment. "Tyres are
+  cold" is said at once or not at all. An incident call waits while a newer
+  incident is still settling.
 
 ### Changed
 

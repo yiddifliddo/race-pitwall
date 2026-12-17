@@ -151,6 +151,7 @@ race_engineer/
   keys.py                      the plan keys (Shift+A/B/C, Stream Deck Hotkey buttons): watched, never taken
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
   voice_helper.py              the Piper voice helper, run as its own process (the only user of sherpa_onnx)
+  radiolog.py                  the radio log: each spoken call, what it was made from and when it was said
   incidents.py                 cars stopped on track
   history.py                   reads lap logs back, matched by conditions
   netinfo.py                   LAN addresses and the start-up message
@@ -166,6 +167,7 @@ tools/
   setup_claude.py              sets up the optional Claude link: the anthropic package and the API key
                                (from source; the work is in race_engineer/claude_setup.py)
   voice_convert.py             converts the Piper voice for sherpa-onnx (run inside .venv-voice)
+  radio_log.py                 reads a radio log (-radio.jsonl): one line per call, late calls, a summary
 packaging/                     build.ps1, pyi_run.py, claude_packages.py (the Claude link's pinned packages),
                                READ ME.txt for testers, demo .bat, Set up Claude link.bat (the download's),
                                THIRD-PARTY-NOTICES.txt and licences/ (credits and licence texts)
@@ -173,7 +175,9 @@ Set up Claude link.bat         double-click set-up of the Claude link from sourc
 Start race engineer.bat        double-click: opens the start window (Race Engineer.pyw, with pythonw)
 Race Engineer.pyw              the start window's entry point (race_engineer/launcher.py)
 docs/                          these documents; USER-MANUAL.md is the one for drivers
-logs/                          your lap logs (created at the first completed lap, simulator included; not in git)
+logs/                          your lap logs (created at the first completed lap, simulator included) and,
+                               beside each, its radio log (<stamp>-radio.jsonl, from the first call: a session
+                               with no lap done has only that); not in git
 .venv-voice/, voices/          the Piper voice's environment and files (made by tools/setup_voice.py; not in git)
 settings.json                  the voice chosen on the main page and the start window's settings (not in git)
 build/, dist/                  build output (not in git)
@@ -190,13 +194,17 @@ goes to a WAV file. Never add a test that plays sound. Nor one that shows a
 window: `test_launcher.py`'s window test builds the start window withdrawn,
 before it is first drawn, so it never appears (a window that appears even for a
 moment takes the focus from the game; a test run once froze a race this way).
+Nor one that writes into the project's own `logs` folder: a test that starts
+`run.py` gives it `--logs` with a temporary folder (the radio log starts at the
+first call, so even a few seconds of the demo race write one), and
+`test_launcher.py` checks the folder gained no file.
 
 **Never run the tests while Le Mans Ultimate or iRacing is running.** A full
 run loads the PC for minutes and can take the focus from the game; it has
 frozen a live race. Run them with the game closed.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (1121 on 16 December 2026, about 6 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (1153 on 16 December 2026, about 6 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown
@@ -234,6 +242,7 @@ python tests\test_racelength.py                                     # a file on 
 | `test_radio_incident.py` | The radio's incident call and the "Plans re-checked" call. The words: a spin with an estimated repair and Claude, each kind, the repair and Claude parts, iRacing ("tyre wear is measured at the stop"), the incident first in `HELD_ORDER`. The radio: said once when it settles; Claude's part (checking only while this incident is re-checked, re-checked once answered or kept by `checked_incident`); before a waiting lap call; no repeated wear step or "lost N that lap"; the line crossed while open; dropped at the pit exit and with new tyres; old news and tyre calls off; shorter calls not jumping ahead of a waiting incident; the lap time not held. The pit call: the plan letter, never the headline; a locked plan; not before Claude answers or before the radio's call; waiting while the radio is busy; latched when the answer shows and said after it goes stale (also from `checked_incident`); not while asked again; let go after a while, with new tyres and at the pit exit. |
 | `test_pages_incident.py` | Your own hit on the three pages, read from the page text as `test_pages.py` does: every incident, damage, tyre and call field the scripts read is one the Engineer sends; the review page's note reads only the lap log's `incident` fields; no `innerHTML`; the kind words; the main page's hit wheels, incident line (above the set line, "still measuring" while open, iRacing's words), Strategy line (re-checking only for the incident on show, nothing after the finish) and plan-card repair; the pit screen's alerts row (every warning still shown, the incident line's words, clearing when stale) and the four-corner tyre gauge only after a hit that took tread; wheel order as `tyres.WHEELS`; and an Engineer state with `incident`, `damage`, `rate_since_hit` and `uneven_pct` (null `incident` in a clean race). |
 | `test_spin_sources.py` | Hits as the sources give them. Le Mans Ultimate: the pit estimate's `damage` part and the pit menu's DAMAGE item (the captured GT3 menu), both from paths already fetched; the repair time and the menu setting reaching the snapshot, nothing to repair and "Do Not Repair", a finished repair reading 0. iRacing: `repair_values()` on its own and through the stand-in with the variables absent and present (`tread_live` False). `parse_spins` (good forms, bad ones named). The simulator's spin: no option changes nothing, the crawl, the lump, damage and repair keys, the front left wearing faster until new tyres, the next stop repairing it and standing longer, a spin due in the pit lane dropped; at high playback speed the first snapshot shows the crawl, the hit tracker reads it as a spin, and the snapshots do not change the race. `--demo-spin` accepted or refused (exit code 2) and the start window's "Spin on lap" field (check, arguments, saved). |
+| `test_radio_fresh.py` | Calls worded when said and never said late, and the radio log. A held gap call says the gaps of the moment it goes (made, held "car close", reworded in the log), and is dropped when the gap is 1 s or less or another car is on that side; a held wear call says the tread of the moment; a tyre call on new tyres, a window call with a tyre out of it, a temperature back within 5 C are dropped. Info calls wait while the voice is busy (held "voice busy", once), the pit calls' gap call too, with the gaps of the moment it goes and `LIVE_STALE_S`; a live call behind 7 s of urgent speech is dropped as stale; `Speaker.free()`. The radio log: made, held, queued, started (voice, data age, session time, lap, lap fraction), finished and end; nothing without a session; a write error never raises; the app's radio log is named after the lap log and not read as one. One call at a time around a pit call: an info call made with an urgent one goes on the next update; `Radio.hold_back` puts a released call back and undoes what saying it changed; the app holds the radio back when an urgent pit call goes, and hands over no info call with a traffic call. The re-check call says the plan locked when it goes; an incident call waits while a newer one is open; "Tyres are cold" has `LIVE_STALE_S`; a line whose speech takes it past its limit is dropped; no Windows voice reports the line dropped; "queued" names the voice that takes it; the voices' reasons hold no error text or folder. The session's log: closed when the game goes away and on exit, going on if the same session comes back; a last-session line not written into the new log; held calls dropped "session over"; the repeat keeps the data age of the call it repeats. `tools/radio_log.py` on a sample (the words as said, held for, dropped and why, the summary, `--late`) and its columns lining up for a call never said. |
 | `test_race_replay.py` | The first real race replayed through the Engineer and checked against the game's own results (see below). |
 
 ### Driving the simulator in a test
@@ -632,6 +641,10 @@ at the line, the "none" values, replays, team races), is in
 - **What would Claude see?** `/api/summary`, even with the link off.
 - **Lap by lap:** `logs/<track>/<date>-<time>.jsonl`, one JSON line per lap
   after a header line, or `/api/laps` for the session running now.
+- **Was a call late, or said with old figures?** The radio log beside it,
+  `logs/<track>/<date>-<time>-radio.jsonl`: `python tools/radio_log.py <file>`
+  lists the calls said with figures more than 2 s old (`--all` every call), with
+  when each was made and said, how long it was held and why it was dropped.
 - **Rule the web API in or out:** `--no-web-api`.
 - **Hear the calls without the game:** `python run.py --voice on`, or the pit
   screen's (or main page's) "Test voice" button.

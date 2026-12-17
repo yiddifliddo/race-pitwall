@@ -22,6 +22,12 @@ from race_engineer.voice import save_voice  # noqa: E402
 PORT = int(os.environ.get("RACE_ENGINEER_TEST_PORTS", "8780-8789").partition("-")[2] or 8789)
 
 
+def real_logs() -> set:
+    """Every file in the project's own logs folder (no test may add one)."""
+    folder = ROOT / "logs"
+    return {str(f) for f in folder.rglob("*") if f.is_file()} if folder.is_dir() else set()
+
+
 class TempSettings(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -139,8 +145,13 @@ class EngineTests(unittest.TestCase):
     def test_start_reads_output_and_stop_ends_it(self):
         self.assertFalse(launcher.port_busy(PORT), f"port {PORT} is in use")
         s = dict(launcher.DEFAULTS, source="sim", lan=False, port=PORT, speak=False, claude=False)
+        # Its logs (the radio log starts at the first call) go to a temporary folder, never the real
+        # logs folder.
+        logs = tempfile.TemporaryDirectory()
+        self.addCleanup(logs.cleanup)
+        before = real_logs()
         eng = launcher.Engine()
-        eng.start(launcher.command(s))
+        eng.start(launcher.command(s) + ["--logs", logs.name])
         self.addCleanup(eng.stop)
         h, lines, deadline = None, [], time.monotonic() + 30
         while time.monotonic() < deadline and h is None:
@@ -164,6 +175,7 @@ class EngineTests(unittest.TestCase):
             import subprocess
             out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
             self.assertNotIn(str(pid), out)
+        self.assertEqual(real_logs(), before, "the test wrote into the real logs folder")
 
     def test_stop_when_not_started_is_harmless(self):
         launcher.Engine().stop()

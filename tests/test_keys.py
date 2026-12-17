@@ -251,7 +251,7 @@ class AppKeyTests(unittest.TestCase):
                        strategist=Strategist(enabled=False), voice=False,
                        key_settings={"on": True, "game_only": True, "bind": dict(keys.DEFAULT_BIND)})
         self.said = []
-        self.app.speaker.say = lambda text, urgent=True, even_if_off=False: self.said.append(text) or True
+        self.app.speaker.say = lambda text, urgent=True, even_if_off=False, **kw: self.said.append(text) or True
 
     def run_until_plans(self):
         for _ in range(20000):

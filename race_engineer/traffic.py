@@ -75,9 +75,10 @@ class TrafficCall(str):
     urgent = False
     priority = TRAFFIC
 
-    def __new__(cls, text: str, stale_s: float, tag: str):
+    def __new__(cls, text: str, stale_s: float, tag: str, figures: dict | None = None):
         call = super().__new__(cls, text)
         call.stale_s, call.tag = stale_s, tag
+        call.figures = figures                   # what it was made from, for the radio log
         return call
 
 
@@ -270,7 +271,9 @@ class Traffic:
         self._last_call = (now, step)
         if say:
             self._last_text = words
-            self.calls.append(TrafficCall(words, STALE_S[step], "traffic"))
+            self.calls.append(TrafficCall(words, STALE_S[step], "traffic",
+                                          {"gap_s": round(lead[1], 2), "step_s": step,
+                                           "cars": [t[2].number for t in group]}))
 
     def _blue(self, blue: bool, now: float, say: bool) -> None:
         if blue:

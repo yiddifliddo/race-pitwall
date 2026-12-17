@@ -149,8 +149,10 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   The user manual lists every option.
 
 WHAT TO SEND BACK
-  version.txt, the "logs" folder (one file per session, lap by lap), and a note
-  of which game, what looked wrong, and the time it happened. If a screen says
+  version.txt, the "logs" folder (one file per session, lap by lap, and next
+  to it a "-radio" file of every spoken call: when it was made, from which
+  figures, and when it was said), and a note of which game, what looked or
+  sounded wrong, and the time it happened. If a screen says
   "Data stopped", copy the error text after it. If the game itself freezes,
   before closing it: Task Manager > Details > right-click the game (for
   example "Le Mans Ultimate.exe") > Create memory dump file, and send the path

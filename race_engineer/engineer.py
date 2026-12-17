@@ -92,6 +92,7 @@ class Engineer:
         self._pits_seen: dict[int, int] = {}
         self._log_dir = Path(log_dir) if log_dir else None
         self._log_file: Path | None = None
+        self._log_stamp: str | None = None       # the session's files' name: the lap log, the radio log
         # The plan the driver has locked in, and what a simulated driver should do about it.
         self._select: dict | str | None = None   # pending request: the chosen plan, or "" to unlock
         self._shown_plans: list[dict] = []       # what the screen last showed
@@ -1887,14 +1888,23 @@ class Engineer:
         self._write_log(snap, player, entry)
         self._trigger = f"player completed lap {player.laps}"
 
+    def session_file(self, track_name: str, suffix: str = "") -> Path | None:
+        """logs\\<track>\\<stamp><suffix>.jsonl: the lap log (no suffix) and the radio log ("-radio")
+        of this session share the stamp, fixed by whichever is written first. None with no logs."""
+        if not self._log_dir:
+            return None
+        folder = self._log_dir / _slug(track_name)
+        folder.mkdir(parents=True, exist_ok=True)
+        if self._log_stamp is None:
+            self._log_stamp = time.strftime("%Y%m%d-%H%M%S")
+        return folder / f"{self._log_stamp}{suffix}.jsonl"
+
     def _write_log(self, snap: Snapshot, player: CarSnap, entry: dict) -> None:
         """One file per session, in a folder per track, so wear can be compared track by track."""
         if not self._log_dir:
             return
         if self._log_file is None:
-            folder = self._log_dir / _slug(snap.track_name)
-            folder.mkdir(parents=True, exist_ok=True)
-            self._log_file = folder / f"{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+            self._log_file = self.session_file(snap.track_name)
             header = {"type": "session", "track": snap.track_name, "cls": player.cls,
                       "started": time.strftime("%Y-%m-%d %H:%M"), "track_length_m": round(snap.track_length_m),
                       # Which game (or the simulator), and whether it gave the weather.

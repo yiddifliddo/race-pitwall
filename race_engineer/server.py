@@ -18,11 +18,12 @@ from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import PitCalls
 from .radio import Radio
+from .radiolog import RadioLog
 from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
 from .team import Rules
 from .traffic import Traffic, save_traffic
-from .voice import Speaker
+from .voice import INFO, Speaker
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
@@ -48,6 +49,13 @@ def allowed_origins(port: int) -> set[str]:
     return {f"http://localhost:{port}", f"http://127.0.0.1:{port}", f"http://[::1]:{port}"}
 
 
+def _voice_event(line, status: str, info: dict) -> None:
+    """A voice's report on a line: to the radio log of the session that made it (Line.owner)."""
+    owner = getattr(line, "owner", None)
+    if isinstance(owner, RadioLog):
+        owner.voice_event(line, status, info)
+
+
 class App:
     """Polls the telemetry source, keeps the latest state, restarts the demo race when it ends."""
 
@@ -68,6 +76,11 @@ class App:
         self.speaker = Speaker(on=voice, engine=voice_engine, speaker=voice_speaker, speed=voice_speed,
                                piper_command=piper_command, piper_reason=piper_reason)
         self.settings_path = settings_path
+        # The radio log (radiolog.py): what each call was made from and when it was said, one file a
+        # session next to the lap log. Each voice event goes to the log of the session that made
+        # the line (a line left over from the last session is not written into the new one).
+        self.radio_log = RadioLog()
+        self.speaker.on_event = _voice_event
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
@@ -116,13 +129,21 @@ class App:
             new_session()
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team)
+        for part in (getattr(self, "radio", None), getattr(self, "calls", None)):
+            forget = getattr(part, "forget", None)
+            if forget is not None:               # the last session's calls still waiting: never said
+                forget("session over")
+        old = getattr(self, "radio_log", None)
+        if old is not None:
+            old.close()
+        self.radio_log = RadioLog()              # a new session: a new radio log, opened at its first call
         r = self.radio_calls
         self.radio = Radio(lap_calls=r["lap"], gap_calls=self.gap_calls, tyre_calls=r["tyre"], temp_calls=r["temp"],
-                           out_calls=r["out"], pace_calls=r["pace"], close_calls=r["close"])
+                           out_calls=r["out"], pace_calls=r["pace"], close_calls=r["close"], log=self.radio_log)
         self.calls = PitCalls(gap_calls=self.gap_calls and not r["lap"], sector_calls=self.sector_calls,
-                              plan_calls=self.plan_calls, choose_keys=self.choose_keys())
+                              plan_calls=self.plan_calls, choose_keys=self.choose_keys(), log=self.radio_log)
         self.traffic = Traffic(calls_on=self.traffic_calls)
-        self.speaker.last = None                 # "Last call:" was the last session's; voice on/off stays
+        self.speaker.last = self.speaker.last_worded_at = None   # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
         self._track_rev = None
 
@@ -135,6 +156,15 @@ class App:
 
     def _wait(self, message: str) -> None:
         self.waiting, self.error = message, None
+        log = getattr(self, "radio_log", None)
+        if log is not None and log.is_live:
+            # The game went away: the radio log is closed (nothing is written while the app waits).
+            # If the same session comes back, its file goes on with the numbers going on too.
+            log.close()
+            self.radio_log = RadioLog(first_id=log.last_id)
+            for part in (getattr(self, "radio", None), getattr(self, "calls", None)):
+                if part is not None:
+                    part.log = self.radio_log
         with self.lock:
             # The voice too, so it can be picked and tested on the main page before a game is running.
             self.state_json = json.dumps({"waiting": message, "server_time": time.time(),
@@ -159,23 +189,34 @@ class App:
                     self.source.advise(state.get("next_stop"), crossover=state.get("crossover"))
                 state["session"]["track_rev"] = self._track_rev
                 state["server_time"] = time.time()
-                # The radio first: it says whether a car is close (state["radio"]["busy"]), and while one
-                # is, the info calls wait (the radio's and the pit calls' own).
+                self._log_where(snap, state)
+                # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
+                # Made first, so an info call does not go in the same update and wait behind one.
+                state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
+                # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
+                # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
+                # to the voice only when it is free, so each is said at once with the figures it was
+                # worded from (radio.py, pitcalls.py).
+                free = self.speaker.free() and not self.traffic.calls
                 self.radio.note_laps(snap)
-                state["radio"] = self.radio.update(snap, state, self.engineer.lap_log)
-                for words in self.calls.update(state):
+                state["radio"] = self.radio.update(snap, state, self.engineer.lap_log, voice_free=free)
+                radio_info = any(c.priority == INFO for c in self.radio.calls)
+                pit = self.calls.update(state, voice_free=free and not radio_info)
+                if any(getattr(w, "urgent", True) for w in pit):
+                    # An urgent call goes now: a held radio call handed over this update waits for the
+                    # next free moment instead (behind the urgent call it would be dropped as stale).
+                    getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
+                for words in pit:
                     urgent = getattr(words, "urgent", True)
-                    self.speaker.say(words, urgent=urgent)
+                    self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None))
                     if not urgent:                     # one info call at a time: the radio's wait for it
                         self.radio.spoke(words)
                 for words in self.radio.calls:
-                    self.speaker.say(words, urgent=False, priority=words.priority, stale_s=words.stale_s,
-                                     tag=words.tag)
-                # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
-                state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
+                    self._say(words, src="radio", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                              tag=words.tag)
                 for words in self.traffic.calls:
-                    self.speaker.say(words, urgent=False, priority=words.priority, stale_s=words.stale_s,
-                                     tag=words.tag)
+                    self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                              tag=words.tag)
                 self.speaker.precache(self.traffic.phrases())
                 state["voice"] = self.speaker.status()
                 state["claude"] = self.strategist.info()
@@ -197,6 +238,40 @@ class App:
                 self._show_error(exc)
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
 
+    def _log_where(self, snap, state: dict) -> None:
+        """The session is live: the radio log may be written (from its first call, next to the lap
+        log, with the same stamp), and where the session is now goes on each of its lines."""
+        eng, track = self.engineer, snap.track_name
+
+        def opener():
+            path = eng.session_file(track, "-radio")
+            if path is None:
+                return None, None
+            return path, {"track": track, "game": (snap.extra or {}).get("game"),
+                          "lap_log": path.name.replace("-radio", ""), "started": time.strftime("%Y-%m-%d %H:%M:%S")}
+        self.radio_log.live(opener)
+        me = next((c for c in snap.cars if c.id == snap.player_id), None)
+        self.radio_log.at(snap.elapsed_s, (state.get("player") or {}).get("lap"), me.lap_frac if me else None)
+
+    def _say(self, words, *, src: str, urgent: bool, even_if_off: bool = False, priority: int | None = None,
+             stale_s: float | None = None, tag: str | None = None, worded_at: float | None = None,
+             repeat: bool = False) -> bool:
+        """Hand a call to the voice, with its number for the radio log (made here if the call did not
+        come with one: the traffic calls, the keys' reports). `worded_at`: when its figures were read
+        (the repeat key: those of the call it repeats, so its data age is honest)."""
+        log = self.radio_log
+        cid = getattr(words, "cid", None)
+        if cid is None:
+            cid = log.new_id()
+            log.event("made", cid, src=src, tag=tag, priority=priority if priority is not None else 2 if urgent else 0,
+                      words=str(words), figures=getattr(words, "figures", None), repeat=repeat or None)
+        worded_at = getattr(words, "worded_at", None) or worded_at or time.time()
+        ok = self.speaker.say(words, urgent=urgent, even_if_off=even_if_off, priority=priority, stale_s=stale_s,
+                              tag=tag, cid=cid, worded_at=worded_at, owner=log)
+        if not ok:
+            log.event("dropped", cid, why="voice off")
+        return ok
+
     def _show_error(self, exc: Exception) -> None:
         error = f"{type(exc).__name__}: {exc}"
         if error != self._last_printed:       # once per distinct error, so the console is not flooded
@@ -210,6 +285,10 @@ class App:
                 self.state_json = json.dumps(last).encode()
             except ValueError:
                 pass
+
+    def close(self) -> None:
+        """The app stops: the radio log gets its "end" line."""
+        self.radio_log.close()
 
     def start(self) -> None:
         if self.speaker.on:
@@ -238,16 +317,17 @@ class App:
         "Plan B locked. Box lap 32." Returns (done, the words said)."""
         eng = self.engineer
         if action == "repeat":
-            last = self.speaker.last
+            last, at = self.speaker.last, self.speaker.last_worded_at
             words = last or "Nothing said yet."
-            self.speaker.say(words, urgent=True)
+            # The data age of a repeat is that of the call it repeats (its figures are as old).
+            self._say(words, src="key", urgent=True, worded_at=at if last else None, repeat=bool(last))
             return bool(last), words
         if action == "voice":
             self.speaker.on = not self.speaker.on
             words = "Voice on." if self.speaker.on else "Voice off."
             if self.speaker.on:
                 self.speaker.warm()
-            self.speaker.say(words, urgent=True, even_if_off=True)
+            self._say(words, src="key", urgent=True, even_if_off=True)
             return True, words
         if action == "plans":
             st = eng._last_state or {}
@@ -260,17 +340,17 @@ class App:
                 if st.get("guide"):
                     pid = next((p["id"] for p in plans if p.get("key") == st["guide"].get("key")), None)
                     words = words.replace("Plans ready. ", f"Plan {pid} is locked. " if pid else "A plan is locked. ", 1)
-            self.speaker.say(words, urgent=True)
+            self._say(words, src="key", urgent=True)
             return bool(plans), words
         if action in ("tyres", "temps"):         # the tyre report, the track and air temperatures (radio.py)
             words = self.radio.report(action) if not self.waiting else "No data yet."
-            self.speaker.say(words, urgent=True)
+            self._say(words, src="key", urgent=True)
             return not self.waiting, words
         if action == "unlock":
             locked = eng._locked is not None
             eng.select_plan(None)
             words = "Plan unlocked." if locked else "No plan locked."
-            self.speaker.say(words, urgent=True)
+            self._say(words, src="key", urgent=True)
             return locked, words
         plan_id = keys.PLAN_IDS.get(action)
         if plan_id is None:
@@ -289,7 +369,7 @@ class App:
             if not already:
                 eng.select_plan(plan_id)
             words, done = (f"{name} is locked already. {stop}" if already else f"{name} locked. {stop}"), True
-        self.speaker.say(words, urgent=True)
+        self._say(words, src="key", urgent=True)
         return done, words
 
     def set_voice(self, body: dict) -> tuple[int, dict]:
@@ -347,7 +427,7 @@ class App:
         elif body.get("on"):
             self.speaker.warm()
         if body.get("test") is True:
-            self.speaker.say("Race engineer voice check. Box this lap.", urgent=True, even_if_off=True)
+            self._say("Race engineer voice check. Box this lap.", src="voice test", urgent=True, even_if_off=True)
         return 200, {"ok": True, **self.speaker.status(), "traffic": self.traffic_calls}
 
     def key_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
@@ -547,3 +627,5 @@ def serve(app: App, host: str, port: int) -> None:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        app.close()

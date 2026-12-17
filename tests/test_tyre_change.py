@@ -191,7 +191,8 @@ class RadioTests(unittest.TestCase):
             log.append({"lap": lap, "lap_time_s": 75.0, "clean": True, "pitted": False, "tread_pct": tread})
             for _ in range(75):
                 t += 1
-                st = dict(rt.state(t), next_stop={"phase": "run", "take": {"lap": 20, "new_tyres": True}})
+                st = dict(rt.state(t), next_stop={"phase": "run", "take": {"lap": 20, "new_tyres": True}},
+                          tyres={"tread_pct": tread})        # the tread as the car has it now
                 r.update(rt.snap(t, [rt.car(1, (t % 75) / 75)]), st, log)
                 heard += [(lap, c.tag, str(c)) for c in r.calls if c.tag in ("wear", "tyre_report")]
         # (Lap 10: the first line seen; lap 11: three tyres under 60.)

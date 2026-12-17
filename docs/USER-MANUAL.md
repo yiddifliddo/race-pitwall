@@ -895,6 +895,20 @@ track and the cars around you:
   that has waited 90 seconds goes on the next straight even in a pack. A call
   that would be too old is dropped (the rest of a lap call after 45 seconds). Pit calls,
   traffic calls, "Tyres are cold" and "Clear." are not held.
+- **Said with the figures of the moment.** A call that waits is worded again
+  as it is said: the gaps, the tread, the tyre and track temperatures are the
+  ones of that moment, not of the line. What happened on the lap stays as it
+  was (the lap time and how it compared, the average, what a slide or a spin
+  took). A call that is no longer true by then is not said: a gap now a second
+  or less, another car on that side, new tyres, a tyre out of the window
+  again, the track back within 5 degrees. And the information calls go to the
+  voice only when it has nothing to say and nothing waiting, so they are said
+  at once. One made at the same moment as a box call or a traffic call waits
+  for the next quiet moment and is worded again then; one kept waiting more
+  than 3 seconds after all is dropped rather than said late. "Plans re-checked
+  after the spin" names the plan locked when it is said. The lap time at the
+  line and a new best sector are facts of their moment: they go then, without
+  waiting.
 - **After a spin, contact or tyre hit.** While a hit is still settling, the
   tread call and the tyre report wait. While the incident call waits for its straight,
   the tread call, the tyre report and the lap call's detail (the lap against
@@ -957,6 +971,36 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
   The main screen's Voice panel shows whether it is on.
 - **Test voice** on the pit screen, or on the main screen's Voice panel, checks
   your sound.
+
+### The radio log
+
+While a race (or any session) is running, the app writes down every call, next
+to that session's lap log and with the same name:
+`logs\<track>\20261216-210304-radio.jsonl` beside
+`logs\<track>\20261216-210304.jsonl` (in the folder `--logs` names, next to
+`RaceEngineer.exe` in the download). For each call it keeps when it was made
+and the figures it was made from (gaps, tread, temperatures, place), why it
+waited (no straight, a car close, a pack, the voice busy), the words as said if
+they changed, when the voice began and finished it (or cut or dropped it, and
+why), and how old its figures were when you heard it. It holds the words said
+and those figures, nothing else. Nothing is written while the app waits for a
+game: the log ends when the game closes, when the session changes and when the
+app stops. A session you leave before finishing a lap has a radio log but no
+lap log. With the voice off the calls are still written down, as not said.
+
+To see the calls of a race, from the project folder:
+
+```
+python tools/radio_log.py logs\le-mans\20261216-210304-radio.jsonl --all
+```
+
+One line per call: the lap, when it was made, when it was said, the data age
+(how old its figures were when the voice began it), how long it was held, what
+became of it, and the words. Without `--all` it lists only the calls said with
+figures more than 2 seconds old (`--late 5` for 5 seconds), and it always ends
+with how many were said and dropped and why. If a call sounded wrong or late,
+send the radio log with the lap log of that race when you report it, and say
+roughly when (the lap) it was.
 
 ## Choosing the engineer's voice
 
@@ -1968,8 +2012,9 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   [What it never does](#what-it-never-does).
 - **Your data stays on your PC.** Lap logs (your lap times, sectors, place,
   fuel, energy, tyre wear and each lap's weather and tyre kind, no driver
-  names) are kept in `logs`, and track
-  maps in `tracks`. Nothing is sent anywhere.
+  names) are kept in `logs`, with each session's radio log beside its lap log
+  (the words of each call and the figures it was made from, nothing else), and
+  track maps in `tracks`. Nothing is sent anywhere.
 - **On your network, anyone can open the screens** while other devices are
   allowed: they can lock or unlock a plan, and switch or change the voice. There is no
   password. Use it on a home network you trust, allowed through the firewall for

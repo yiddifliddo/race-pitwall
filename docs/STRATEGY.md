@@ -1307,10 +1307,40 @@ Rules:
   tyre calls, with any driver change) is urgent; the gap, fastest-sector,
   weather and re-check calls are not. An urgent call cuts off a gap, sector or weather line
   being said and drops the ones waiting; it never cuts off another urgent call
-  (it waits its turn). A gap, sector or weather line more than 8 seconds old
-  when its turn comes is dropped. So a call that cannot be
+  (it waits its turn). A sector, plan or re-check line more than 8 seconds old
+  when its turn comes is dropped; a gap or weather line more than 3 seconds old
+  (see the next rule). So a call that cannot be
   foreseen (a failed tyre, "Box now" with no plan) no longer waits behind a gap
   or sector line. Both voices follow these rules.
+- **Worded when said, never said late.** Every call is worded on the update it
+  is handed to the voice, from the figures of that moment, and the info calls
+  (the radio's own and the gap, weather, plan and re-check calls) are handed
+  over only when the voice is free: nothing being said and nothing waiting.
+  Nor in the same update as a pit call or a traffic call: the info calls wait
+  for the next free update, and a radio call already handed over then is taken
+  back (`Radio.hold_back`), with what saying it changed undone, and worded
+  again when it goes. A
+  call that waits (for a straight, a clear road, a car to drop back, the voice)
+  keeps the facts of its moment (the lap's time and its delta to the lap
+  before, the five-lap average at that line, which tyre went under which step,
+  what a slide or a hit took, a retirement) but reads every live figure again
+  as it goes: the gaps ahead and behind, each tyre's tread, the tyre and track
+  temperatures, the car ahead's pace. A call the new figures make untrue or not
+  worth saying is dropped: a gap now 1.0 s or less, or another car on that
+  side; new tyres since; a tyre out of the window again; the track back within
+  5 C of what was last said; another car ahead (the pace call keeps only its
+  sector part). Handed over, a call with live figures may wait at most
+  `voice.LIVE_STALE_S`, 3 seconds, in the voice's queue (behind a box call, or
+  a traffic call), then it is dropped rather than said late; the limit is
+  checked when its turn comes and again once its speech is made, just before
+  it starts. Claude's re-check call keeps Claude's answer (the plan it
+  recommended) and says the plan locked at the moment it goes. "Tyres are
+  cold" (with a temperature) is said at once or not at all (3 s). The lap time
+  at the line is a fact of the line: it may wait 15 s. A new best sector is a
+  fact of the moment the sector ends: it goes then (after any pit call, never
+  with a car close), without waiting for the voice, and may wait the usual 8 s.
+  Pit calls and traffic calls keep their own rules. Every call, and what became
+  of it, goes in the radio log (see [The radio log](#the-radio-log)).
 - **Known limit: the time to make the words.** The Piper voice makes each line
   before saying it: about 0.1 to 0.3 s for a short call and up to about 0.6 s
   for the longest "Box this lap." with everything in it (measured on a Ryzen 9
@@ -1329,6 +1359,35 @@ whatever the plan says.
 In the Watkins Glen race no stop was needed and no tyre came near the limit, so
 the replay checks that no pit call was said (only the gaps, once a lap from lap
 2, and the new best sectors).
+
+### The radio log
+
+While a session is live (a game, or the demo race), every spoken call is
+written to `logs\<track>\<stamp>-radio.jsonl`, next to the session's lap log
+and with the same stamp (`radiolog.py`; the first of the two to be written
+fixes the stamp, `Engineer.session_file`). One JSON line per event, each with
+the PC's clock to the millisecond, the session time, the lap and how far round
+it, and the call's number: `made` (the words, where it came from, its level and
+the live figures it was built from), `held` (why it waits, once each time the
+reason changes), `reworded` (the words as said, when the figures changed them),
+`queued` (handed to the voice), `started` (which voice, and the data age: the
+seconds from reading its figures to the voice starting it), `finished`, `cut`,
+`dropped` (why) and `fallback` (Piper could not say it). It is appended a line
+at a time to a file kept open, and an error writing it is ignored, so a full
+disk never stops a call. It is opened at the session's first call, so a
+session left before a lap is done has a radio log and no lap log (the header's
+`lap_log` names the file the lap log will have). It is closed, with an `end`
+line, when the session changes, when the game goes away (nothing is written
+while the app waits for a game; if the same session comes back the file goes
+on, with a new header and the numbers going on) and when the app stops. Each
+voice event goes to the log of the session that made the line (`Line.owner`),
+so a line left over from the last session never lands in the new one. The
+voices' reasons are cut to their first words (no error text, no folder names).
+A repeat (the repeat key) is marked `repeat` and carries the time the repeated
+call's figures were read, so its data age is honest. With the voice off the
+calls are still logged, dropped "voice off". `python tools/radio_log.py <file>`
+prints one line per call and a summary; `--late 2` (the default) lists only the
+calls said with figures more than 2 seconds old.
 
 ## Weather, tyres and the crossover
 

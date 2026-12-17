@@ -515,7 +515,9 @@ class FeedbackTests(unittest.TestCase):
                         "tread_pct": [79 - lap, 85, 86, 87]})
             for _ in range(75):
                 t += 1
-                r.update(snap(t, pack((t % 75) / 75)), state(t), log)
+                st = state(t)
+                st["tyres"]["tread_pct"] = log[-1]["tread_pct"]       # the tread as the car has it now
+                r.update(snap(t, pack((t % 75) / 75)), st, log)
                 heard += [(t, str(c)) for c in r.calls if c.tag == "wear"]
         self.assertEqual(len(heard), 1, heard)
         self.assertLessEqual(heard[0][0], 176 + 91)

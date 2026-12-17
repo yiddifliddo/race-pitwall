@@ -287,7 +287,9 @@ Each log file (`logs/<track>/*.jsonl`) starts with a header line before the
 entries; besides the track, class and session it gives `game` (`lmu`,
 `iracing` or `sim`) and `weather` (whether any weather was seen in the
 session). Logs written before these fields existed lack them and are read as
-dry laps on slicks.
+dry laps on slicks. The radio log beside each lap log (`<stamp>-radio.jsonl`,
+every spoken call; see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap
+log: no endpoint reads or serves it.
 
 ### GET /api/history
 

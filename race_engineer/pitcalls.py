@@ -4,11 +4,25 @@ next_stop() boils the engineer's state down to one answer: when is the next stop
 and what does the car take. PitCalls decides when that is worth saying out loud,
 and marks each call urgent (about the stop or the tyres) or not (gaps, sectors);
 Speaker (voice.py) says it through this PC's default speakers or headset.
+
+Every call is worded on the update it is handed to the voice, from the state of that moment (the
+gap call's gaps are those of the moment it goes, not of the line; Claude's re-check call says the
+plan locked and recommended then). The info calls are handed to the voice only when it is free
+(nothing being said or waiting: the server passes voice_free, false too when the radio or a
+traffic call goes this update) and never in the same update as an urgent call; the gap call and
+the weather calls carry voice.LIVE_STALE_S (3 s): dropped rather than said late. The one
+exception is a new best sector: a fact of the moment the sector ends, like the lap time at the
+line, it goes then (after any pit call, not with traffic close) without waiting for the voice,
+and may wait the voice's usual 8 s. What happens to each call goes to the radio log
+(radiolog.py).
 """
 from __future__ import annotations
 
+import time
 from decimal import ROUND_HALF_UP, Decimal
 
+from .radiolog import RadioLog
+from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS
@@ -246,12 +260,16 @@ def plans_words(plans: list[dict], call: dict | None, lap: int, choose_keys: dic
 class Call(str):
     """One call to say: its words, and whether it is urgent. Urgent calls are the pit calls (the box
     countdown, box now, the fuel ratio, the tyre warning, a failed tyre, with any driver change);
-    the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py)."""
+    the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py).
+    `stale_s`: how long it may wait in the voice's queue (None: the voice's usual rule); `cid`,
+    `worded_at` and `figures`: for the radio log."""
     urgent: bool
 
-    def __new__(cls, text: str, urgent: bool = True):
+    def __new__(cls, text: str, urgent: bool = True, stale_s: float | None = None, cid: int | None = None,
+                worded_at: float | None = None, figures: dict | None = None):
         call = super().__new__(cls, text)
-        call.urgent = urgent
+        call.urgent, call.stale_s = urgent, stale_s
+        call.cid, call.worded_at, call.figures = cid, worded_at, figures
         return call
 
 
@@ -307,10 +325,13 @@ class PitCalls:
     # over the pit-exit reset.
     INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck")
     AT_ONCE = ("sector", "rain", "rain_stop", "drying")   # no settling: they do not flicker (or are held already)
+    LIVE = ("gap", "rain", "rain_stop", "drying")          # live figures or conditions: LIVE_STALE_S in the queue
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
-                 plan_calls: bool = False, choose_keys: dict | None = None):
+                 plan_calls: bool = False, choose_keys: dict | None = None, log: RadioLog | None = None):
         self.settle_s = settle_s
+        self.log = log if log is not None else RadioLog()     # the radio log (radiolog.py)
+        self._made: dict = {}                # key -> {"cid", "words", "why"}: made, not yet said
         # The plans read out once in a race when they are ready and none is locked, with the question
         # (plans_words); `choose_keys` names the keys that lock them ({"A": "Shift+A", ...}).
         self.plan_calls = plan_calls
@@ -324,7 +345,7 @@ class PitCalls:
         self._line_at: float | None = None   # session time it was seen to begin (None: not seen)
         self._pit_lap: int | None = None     # the last lap on which the car was in the pit lane
         self._box_kind: tuple | None = None  # (lap, kind of tyre or None, lap fraction) of the last box call
-        self._recheck: dict | None = None    # Claude's re-check answer latched: {"n", "words", "at", "sets"}
+        self._recheck: dict | None = None    # Claude's re-check answer latched: {"n", "rec", "at", "sets"} (worded when said)
         self._recheck_seen = 0               # the last incident latched, or let go (not latched again)
 
     def _recheck_latch(self, state: dict, now: float) -> None:
@@ -341,7 +362,9 @@ class PitCalls:
         if n <= self._recheck_seen or (isinstance(busy, int) and busy >= n):
             return                           # said or let go already; or asked again and still running
         self._recheck_seen = n
-        self._recheck = {"n": n, "words": recheck_words(state, n), "at": now,
+        # Only the facts of the answer: which incident, and the plan Claude recommended (the call
+        # may show the calculated plans again a moment later). The words are made as it is said.
+        self._recheck = {"n": n, "rec": call.get("recommended"), "at": now,
                          "sets": (state.get("tyres") or {}).get("sets_used")}
 
     def _recheck_let_go(self, state: dict) -> None:
@@ -354,8 +377,20 @@ class PitCalls:
             if isinstance(x, int) and not isinstance(x, bool):
                 self._recheck_seen = max(self._recheck_seen, x)
 
-    def update(self, state: dict) -> list[Call]:
+    def forget(self, why: str) -> None:
+        """The session is over: the calls made and not said are dropped."""
+        self._forget(why)
+
+    def _forget(self, why: str) -> None:
+        """The calls made and not said are dropped (the pit lane, the finish)."""
+        for rec in self._made.values():
+            self.log.event("dropped", rec["cid"], why=why)
+        self._made = {}
+
+    def update(self, state: dict, voice_free: bool = True) -> list[Call]:
+        """`voice_free`: nothing being said or waiting (Speaker.free()): the info calls wait for it."""
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
+            self._forget("race over")
             return []                        # nothing to call once the flag is out or the car has finished
         player, stop = state["player"], state.get("next_stop") or {}
         now = state["session"]["elapsed_s"]
@@ -378,6 +413,7 @@ class PitCalls:
                 self._recheck = None         # too old, or new tyres: let go unsaid
         if in_pit:
             self._pending.clear()
+            self._forget("in the pits")
             return []
         self._recheck_latch(state, now)
 
@@ -520,7 +556,7 @@ class PitCalls:
         # Claude's re-check after an incident: once, from the latch, after the radio has said the incident.
         rc = self._recheck
         if rc is not None and (state.get("radio") or {}).get("incident_pending") != rc["n"]:
-            wanted[("recheck", rc["n"])] = rc["words"]
+            wanted[("recheck", rc["n"])] = self._recheck_words(state, rc)
         win = state.get("pit_window")
         if (self.plan_calls and state["session"].get("race") and win and win["from"] < win["to"]
                 and win["from"] <= lap < win["to"] and state["player"].get("laps_done", lap - 1) >= 1):
@@ -538,22 +574,35 @@ class PitCalls:
                 wanted[("gap", lap)] = words
 
         self._pending = {k: self._pending.get(k, now) for k in wanted}
-        out, waiting, info_out = [], False, False
+        # The pit calls come first in `wanted`; once one goes, the info calls wait for the next update
+        # the voice is free, so none is queued behind it and dropped as stale (a new best sector, a
+        # fact with the voice's usual limit, goes with it: after it in the queue).
+        out, waiting, info_out, urgent_out = [], False, False, False
+        radio = state.get("radio") or {}
         for key, words in wanted.items():
             if key in self._said:
                 continue
             info = key[0] in self.INFO
-            if info and (waiting or info_out):
-                continue                     # a pit call is settling: it goes first; or one info
-                                             # call is going this update: the rest wait their turn
-            radio = state.get("radio") or {}
-            if key[0] == "sector":
+            rec = self._made.get(key)
+            if rec is None:
+                rec = self._made[key] = {"cid": self.log.new_id(), "words": words.strip(), "why": None}
+                self.log.event("made", rec["cid"], src="pit", tag=key[0], priority=INFO_LEVEL if info else URGENT,
+                               words=words.strip(), figures=self._figures(key, state, lap))
+            why = None
+            if info and (waiting or (urgent_out and key[0] != "sector")):
+                why = "a pit call goes first"            # a pit call is settling or going: it goes first
+            elif info and info_out:
+                why = "one call at a time"               # one info call is going this update
+            elif key[0] == "sector":
                 if radio.get("traffic"):     # traffic as the sector ends: skipped, not held
                     self._said.add(key)
+                    self.log.event("dropped", self._made.pop(key)["cid"], why="traffic as the sector ended")
                     continue
             elif info and radio.get("busy"):
-                continue                     # a car is close: the driver is busy (radio.py); said when clear
-            if key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s:
+                why = "driver busy: a car close, a pack or not on a straight"   # radio.py; said when clear
+            elif info and not voice_free:
+                why = "voice busy"           # said when the voice is free, with the figures of then
+            if why is None and (key[0] in self.AT_ONCE or now - self._pending[key] >= self.settle_s):
                 self._said.add(key)
                 if key in together:          # said as one call: the other is not said again
                     self._said.add(together[key])
@@ -561,13 +610,53 @@ class PitCalls:
                     self._box_kind = (lap, kinds[key], frac)
                     if key[0] == "box" and cross_on:
                         self._said.add(("cross_box", to, ep))   # the full crossover call: once an episode
-                out.append(Call(words.strip(), urgent=not info))
+                del self._made[key]
+                figs = self._figures(key, state, lap)
+                if words.strip() != rec["words"]:
+                    self.log.event("reworded", rec["cid"], words=words.strip(), figures=figs)
+                out.append(Call(words.strip(), urgent=not info,
+                                stale_s=LIVE_STALE_S if key[0] in self.LIVE else None,
+                                cid=rec["cid"], worded_at=time.time(), figures=figs))
                 info_out = info_out or info
-            elif not info:
-                waiting = True
+                urgent_out = urgent_out or not info
+                continue
+            if why is None:
+                why = "settling"
+                if not info:
+                    waiting = True
+            if why != rec["why"]:
+                rec["why"] = why
+                self.log.event("held", rec["cid"], why=why)
+        # Made and no longer wanted: dropped unsaid (the gap closed, the moment passed ...).
+        for key in [k for k in self._made if k not in wanted or k in self._said]:
+            rec = self._made.pop(key)
+            self.log.event("dropped", rec["cid"],
+                           why="said with another call" if key in self._said else "no longer true or too late")
         if self._recheck is not None and ("recheck", self._recheck["n"]) in self._said:
             self._recheck = None             # said
         return out
+
+    @staticmethod
+    def _recheck_words(state: dict, rc: dict) -> str:
+        """The re-check call, worded now: Claude's plan (its latest answer about this incident, else
+        the one latched), against the plan locked at this moment."""
+        call = state.get("call") or {}
+        mine = call.get("source") == "claude" and rc["n"] in (call.get("incident"), call.get("checked_incident"))
+        rec = call.get("recommended") if mine else rc.get("rec")
+        return recheck_words(dict(state, call=dict(call, recommended=rec)), rc["n"])
+
+    @staticmethod
+    def _figures(key: tuple, state: dict, lap: int) -> dict:
+        """The live figures a call is worded from, for the radio log."""
+        if key[0] == "gap":
+            out = {}
+            for side in ("ahead", "behind"):
+                r = (state.get("rivals") or {}).get(side)
+                if r:
+                    out[side] = {"number": r.get("number"), "gap_s": r.get("gap_s"), "in_pit": r.get("in_pit")}
+            return {"lap": lap, "gaps": out}
+        stop = state.get("next_stop") or {}
+        return {"lap": lap, "stop_lap": stop.get("lap"), "laps_until": stop.get("laps_until")}
 
     def _gap_lap(self, state: dict, stop: dict, failed: list, lap: int, now: float) -> bool:
         """Whether this is the moment for the once-a-lap gap call: a race, a few seconds after the
