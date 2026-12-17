@@ -93,7 +93,7 @@ def save(settings: dict, path: Path | None = None) -> None:
 
 
 def load_keys(path: Path | None = None) -> dict:
-    """The plan keys (keys.py) as saved: {"on": True, "game_only": True, "bind": {"plan_a": "Shift+A", ...}}."""
+    """The plan keys (keys.py) as saved: {"on": True, "game_only": True, "bind": {"plan_a": "Shift+[", ...}}."""
     return keys.load(load_settings(path or SETTINGS))
 
 
@@ -106,6 +106,21 @@ def save_keys(chosen: dict, path: Path | None = None) -> None:
     tmp = path.with_suffix(".launcher.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+# Shown beside the "Suggested keys" button: why those keys.
+SUGGESTED_NOTE = "Free in Le Mans Ultimate, which ignores Shift, Ctrl and Alt"
+# The whole hint beside the button: the note, then how to write a key.
+KEYS_HINT = (f"{SUGGESTED_NOTE}. Keys like Shift+B, Ctrl+Alt+F5, NumPad1, Up, - or {{; empty for none. "
+             "The keys still reach the game.")
+
+
+def fill_suggested(bind_vars: dict) -> None:
+    """The "Suggested keys" button: every key box gets its suggested key (keys.suggested()). Nothing is
+    saved here; the keys are saved on Start or when the window closes, as any change is."""
+    for action, combo in keys.suggested().items():
+        if action in bind_vars:
+            bind_vars[action].set(combo)
 
 
 def keys_words(k: dict | None) -> str:
@@ -436,10 +451,13 @@ def main() -> None:
         r, c = 2 + i % per, (i // per) * 2
         ttk.Label(kf, text=label).grid(row=r, column=c, sticky="w", padx=(0 if c == 0 else 16, 6), pady=1)
         ttk.Entry(kf, textvariable=k_bind[a], width=14).grid(row=r, column=c + 1, sticky="w", pady=1)
-    # Below the keys, however many there are.
-    ttk.Label(kf, text="Keys like Shift+A, Ctrl+Alt+F5, NumPad1, Up, - or {; empty for none. "
-                       "The keys still reach the game.", foreground="#666").grid(row=2 + per, column=0, columnspan=4,
-                                                                                    sticky="w", pady=(4, 0))
+    # Below the keys, however many there are: the button with the hint wrapped beside it in one row,
+    # not a row each, as the window is already about as tall as a 1080-pixel screen.
+    sf = ttk.Frame(kf)
+    sf.grid(row=2 + per, column=0, columnspan=4, sticky="w", pady=(4, 0))
+    ttk.Button(sf, text="Suggested keys", command=lambda: fill_suggested(k_bind)).pack(side="left", anchor="n")
+    ttk.Label(sf, text=KEYS_HINT, foreground="#666", wraplength=550,
+              justify="left").pack(side="left", padx=(8, 0))
     # Wrapped: with every key set, "Keys working: ..." is longer than the window is wide.
     keys_state = ttk.Label(kf, text="", wraplength=520, justify="left")
     keys_state.grid(row=3 + per, column=0, columnspan=4, sticky="w")

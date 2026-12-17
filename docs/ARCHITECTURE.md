@@ -155,7 +155,7 @@ In words:
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
 | `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
-| `keys.py` | The plan keys (Shift+A/B/C, Stream Deck) and the report keys (Shift+G, D, X, U): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `load()`, `problems()` |
+| `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
@@ -1163,9 +1163,22 @@ an older one;
 the same freshness check (`App._fresh()`), level, stale limit and radio-log
 figures as the gaps, each with its own voice tag). `POST /api/key` calls the
 same, from this PC only. Settings: `settings.json` `"keys"`, read by `run.py`
-(`key_choice`) and written by the start window. A default key (`DEFAULT_BIND`:
-Shift+A, B, C, G, D, X, U) the saved keys use for another action is left off
-(`keys.load()`).
+(`key_choice`) and written by the start window. With nothing saved, every
+action has its suggested key (`SUGGESTED`, also `DEFAULT_BIND`: plan_a Shift+[,
+plan_b Shift+-, plan_c Shift+B, undercut Shift+', cover Ctrl+[, unlock Alt+',
+plans `Shift+\`, repeat `Ctrl+\`, voice `Alt+\`, tyres Alt+8, temps Ctrl+',
+gaps Shift+G, pace Shift+D, sectors Shift+X, consistency Shift+U). They were
+chosen free in Le Mans Ultimate, which binds keys by themselves and ignores
+Shift, Ctrl and Alt, so none is on a key its controls use (A, C, `]`, `/`, the
+comma and full stop (steering in the default map; the comma changed the field
+of view in testing) and the rest of its `Presets\keyboard.json`, plus P, S and
+K from the driver's testing; the right Shift and Ctrl turn its MFD pages).
+`keys.suggested()` writes them as they read on the layout in use, a key the
+layout cannot type being "" (no key). `keys.load()` keeps every action the
+driver saved, even saved as "", and leaves off a suggested key the saved keys
+use for another action. The start window's **Suggested keys** button
+(`launcher.fill_suggested()`) fills every key box with `keys.suggested()`;
+nothing is saved until Start or the window closes.
 
 ### pitcalls.py
 

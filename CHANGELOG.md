@@ -317,6 +317,32 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- **Suggested keys for every action.** A new install now starts with a key for
+  every action, tested free in Le Mans Ultimate, in Windows and with the
+  overlays on the sim PC, and matched on a Stream Deck: Plan A Shift+[, Plan B
+  Shift+-, Plan C Shift+B, the undercut Shift+', the cover Ctrl+[, unlock
+  Alt+', read the plans out `Shift+\`, say the last call again `Ctrl+\`, voice
+  on or off `Alt+\`, the tyre report Alt+8, the temperatures Ctrl+', the gaps
+  Shift+G, the pace Shift+D, the sectors Shift+X and the consistency Shift+U
+  (Plan A, B and C were Shift+A, B and C, and the other actions had no key).
+  Le Mans Ultimate ignores Shift, Ctrl and Alt, so Shift+A was also its
+  throttle and Shift+C its cameras; none of the suggested keys is on a key it
+  uses (P, A, C, `]`, the comma, the full stop, `/` and the rest). A driver's
+  saved keys are kept, and a suggested key the saved keys use for another
+  action is left off. If you never saved keys (the download, or never changed
+  them in the start window), Plan A, B and C move from Shift+A, B and C to
+  Shift+[, Shift+- and Shift+B: re-record your Stream Deck Hotkey buttons, or
+  keep the old keys by adding
+  `{"keys": {"bind": {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}}}`
+  to `settings.json`. The start window has a **Suggested keys** button that fills every key box
+  with the set (saved on Start or when the window closes). The plans read out
+  now ask "Which plan? Shift left bracket, minus or B." The punctuation keys
+  are named as on a US keyboard and looked up on the layout in use; one the
+  layout cannot type is left without a key. In iRacing they are not checked:
+  its published keyboard template has Shift+[ as "increase driving view", so
+  give Plan A another key there; `[` alone (field of view) and `-` alone (brake
+  bias) are one modifier away from Ctrl+[ and Shift+- (see the user manual).
+  `streamdeck/README.md` lists the key each button sends.
 - docs/PACKAGING.md: releases go out as normal "Latest" releases, not
   pre-releases, as 0.5.0 and 0.6.0 did.
 

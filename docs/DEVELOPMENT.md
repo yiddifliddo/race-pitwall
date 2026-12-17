@@ -148,7 +148,7 @@ race_engineer/
   radio.py                     over the line, tyres and wear, temperatures, retirements, stint pace; when to talk (straights, packs); overtakes
   pitlog.py                    the pit-stop log: each stop live, and stops read back from a saved session
   pitcalls.py                  next stop, spoken pit calls (and the gap, sector and plans calls), urgent or not
-  keys.py                      the plan keys (Shift+A/B/C, Stream Deck Hotkey buttons): watched, never taken
+  keys.py                      the keys while driving (the suggested set, Stream Deck Hotkey buttons): watched, never taken
   voice.py                     saying them: British wording, the queue, the Piper and Windows voices, settings.json
   voice_helper.py              the Piper voice helper, run as its own process (the only user of sherpa_onnx)
   radiolog.py                  the radio log: each spoken call, what it was made from and when it was said
@@ -204,7 +204,7 @@ run loads the PC for minutes and can take the focus from the game; it has
 frozen a live race. Run them with the game closed.
 
 ```powershell
-python -m unittest discover tests                                   # all of them (1283 on 17 December 2026, about 15 minutes; it prints the count)
+python -m unittest discover tests                                   # all of them (1296 on 17 December 2026, about 15 minutes; it prints the count)
 python -m unittest tests.test_race_replay                           # one file
 python -m unittest tests.test_pitcalls.PitCallTests                 # one class
 python -m unittest -v tests.test_pitcalls.PitCallTests.test_take_words   # one test, with its name shown

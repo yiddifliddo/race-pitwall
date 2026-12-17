@@ -1,24 +1,33 @@
-"""Keys that pick the plan while driving: Shift+A, Shift+B and Shift+C by default, and any key a
-Stream Deck "Hotkey" button sends. Shift+G ("gaps") says the gaps ahead and behind at once, Shift+D
-("pace") the lap times and the pace against the car ahead, Shift+X ("sectors") the last lap's sectors
-against the best ones, Shift+U ("consistency") how far apart the last clean laps were. A default key
-the saved keys already use for another action is left off (load()).
+r"""Keys for the race engineer while driving: lock a plan, unlock it, read the plans out, say the last
+call again, the voice on or off, and the tyre, temperature, gaps, pace, sector and consistency reports.
+Any key a Stream Deck "Hotkey" button sends works the same.
 
-The new default keys were chosen free in both games on the sim PC (December 2026): Le Mans Ultimate's
-keyboard map binds keys with no Shift (P is Pit Request, S the starter, K the seat), so a Shift key
-must be on a letter it leaves alone (D, U and X are); iRacing's controls have Shift+D, Shift+U and
-Shift+X free too (Shift+T and Shift+V are camera and replay keys there). In iRacing D on its own
-toggles the dash box; iRacing reads Shift with its keys, so Shift+D is taken not to (check it once
-in the game).
+The suggested keys (SUGGESTED, December 2026) were tested on the sim PC in Le Mans Ultimate, in Windows
+and with the overlays, and matched on a Stream Deck:
+
+    Plan A Shift+[   Plan B Shift+-   Plan C Shift+B   Undercut Shift+'   Cover Ctrl+[   Unlock Alt+'
+    Read the plans out Shift+\   Say the last call again Ctrl+\   Voice on or off Alt+\
+    Tyre report Alt+8   Temperatures Ctrl+'   Gaps Shift+G   Pace Shift+D   Sectors Shift+X
+    Consistency Shift+U
+
+Le Mans Ultimate ignores Shift, Ctrl and Alt: Shift+P is P to it (Pit Request), Shift+A is A
+(Throttle), Shift+C changes the camera, ] toggles the cursor, the comma and full stop are steering in
+the default map (the comma changed the field of view in testing) and / is Launch Control. P, S and K
+come from the driver's testing; the rest from the game's Presets\keyboard.json. So every suggested key is on a key it leaves alone; Right Shift and Right Ctrl
+change its MFD pages, so the keys are pressed with the left ones. The punctuation keys are named as on
+a US keyboard; a character is looked up on the layout in use (_layout_vk), so on another layout it
+may be another key. A suggested key the layout cannot type (the [ of a German keyboard needs AltGr)
+is left off (suggested()), and so is one the saved keys already use for another action (load()).
 
 The keys are watched, never taken: every key still reaches the game and every other program
 (a low-level keyboard hook that passes each key on, not RegisterHotKey, which would stop
-capital A, B and C being typed anywhere). By default they only count while Le Mans Ultimate or
-iRacing is the window in front, so typing "A" in a chat window changes nothing.
+capital B being typed anywhere). By default they only count while Le Mans Ultimate or
+iRacing is the window in front, so typing "B" in a chat window changes nothing.
 
 The same actions can be sent to POST /api/key {"action": "plan_a"} from this PC (server.py).
 Settings are kept in settings.json under "keys": {"on": true, "game_only": true,
-"bind": {"plan_a": "Shift+A", ...}}; the start window edits them.
+"bind": {"plan_a": "Shift+[", ...}}; the start window edits them, and its "Suggested keys" button
+fills in this set.
 """
 from __future__ import annotations
 
@@ -37,8 +46,13 @@ ACTIONS = {
     "pace": "Pace", "sectors": "Sector times", "consistency": "Consistency",
 }
 PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover": "D"}
-DEFAULT_BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C", "gaps": "Shift+G",
-                "pace": "Shift+D", "sectors": "Shift+X", "consistency": "Shift+U"}
+# The suggested keys, for every action: free in Le Mans Ultimate (none is on a key its controls use,
+# whatever Shift, Ctrl or Alt is held), in Windows and with the overlays on the sim PC (see above).
+SUGGESTED = {"plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "undercut": "Shift+'",
+             "cover": "Ctrl+[", "unlock": "Alt+'", "plans": "Shift+\\", "repeat": "Ctrl+\\",
+             "voice": "Alt+\\", "tyres": "Alt+8", "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D",
+             "sectors": "Shift+X", "consistency": "Shift+U"}
+DEFAULT_BIND = SUGGESTED          # a driver with no saved keys starts with the suggested ones
 DEFAULTS = {"on": True, "game_only": True, "bind": dict(DEFAULT_BIND)}
 # The games' programs: the keys only count while one of these is the window in front (game_only).
 GAME_PROGRAMS = {"le mans ultimate.exe", "iracingsim64dx11.exe", "iracingsim64.exe"}
@@ -127,7 +141,7 @@ def parse_combo(text: str) -> tuple[frozenset[str], int]:
         s = s[:-1] + "Plus"
     parts = s.split("+")
     if not s or not all(parts):
-        raise ValueError(f'"{text}" is not a key: write it like Shift+A or Ctrl+Alt+F5')
+        raise ValueError(f'"{text}" is not a key: write it like Shift+B or Ctrl+Alt+F5')
     *mods, key = parts
     out = set()
     for m in mods:
@@ -175,10 +189,24 @@ def normal(text: str) -> str:
     return format_combo(*parse_combo(text))
 
 
+def suggested() -> dict:
+    """The suggested keys (SUGGESTED) written as they read on this PC's keyboard layout; a key the
+    layout cannot type (the [ of a German keyboard needs AltGr) is "" (no key)."""
+    out = {}
+    for action, combo in SUGGESTED.items():
+        try:
+            out[action] = normal(combo)
+        except ValueError:
+            out[action] = ""
+    return out
+
+
 def load(settings: dict) -> dict:
-    """The "keys" entry of settings.json on top of the defaults; anything wrong is left out."""
+    """The "keys" entry of settings.json on top of the suggested keys; anything wrong is left out.
+    An action the driver saved keeps the driver's key, even saved as none ("")."""
     saved = settings.get("keys") if isinstance(settings, dict) else None
-    out = {"on": DEFAULTS["on"], "game_only": DEFAULTS["game_only"], "bind": dict(DEFAULT_BIND)}
+    default = suggested()
+    out = {"on": DEFAULTS["on"], "game_only": DEFAULTS["game_only"], "bind": dict(default)}
     if not isinstance(saved, dict):
         return out
     for k in ("on", "game_only"):
@@ -186,17 +214,20 @@ def load(settings: dict) -> dict:
             out[k] = saved[k]
     bind = saved.get("bind")
     if isinstance(bind, dict):
+        kept = set()                     # the actions with a key the driver saved
         for action in ACTIONS:
             if action in bind and isinstance(bind[action], str):
                 try:
                     out["bind"][action] = normal(bind[action])
+                    kept.add(action)
                 except ValueError:
                     pass
-        # A default key the saved keys already use for another action is left off (a key added in a
-        # new version, Shift+G for the gaps or Shift+D, X and U for the pace, sector and consistency
-        # keys, never takes a key the driver set for something else).
-        for action, combo in DEFAULT_BIND.items():
-            if action not in bind and any(a != action and out["bind"].get(a) == combo for a in out["bind"]):
+        # A suggested key the saved keys already use for another action is left off (a suggested
+        # key for an action the driver never saved, such as one added in a new version, never takes
+        # a key the driver set for something else).
+        for action, combo in default.items():
+            if combo and action not in kept and any(a != action and out["bind"].get(a) == combo
+                                                    for a in out["bind"]):
                 out["bind"][action] = ""
     return out
 

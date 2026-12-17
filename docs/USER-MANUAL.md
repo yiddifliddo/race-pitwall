@@ -180,6 +180,12 @@ A window opens with all the settings in plain words:
   lap must be lap numbers from 1, such as 12 or 12,30, or empty."
 - **Claude link:** on or off, and **Add or change the key...**, which opens the
   same set-up as `Set up Claude link.bat`.
+- **Keys and Stream Deck:** the keys while driving, and the **Suggested keys**
+  button (see [Keys and a Stream Deck while driving](#keys-and-a-stream-deck-while-driving)).
+
+The window is about 1,085 pixels tall, so on a screen 1,080 pixels high its
+bottom edge (the key status and what the app prints) can be cut off; use a
+taller screen or a smaller Windows display scale.
 
 Press **Start**. The status line says what the race engineer is doing, for
 example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
@@ -752,7 +758,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Drive-through penalty for speeding. Box this lap to serve it." ("Stop-and-go penalty, 10 seconds for track limits.", "Black flag." in iRacing, or just "Penalty." when the game does not say which) | A penalty is given. Said first, before any other call. |
 | "Drive-through. Box this lap." | Each later lap while the penalty is still to serve. |
 | "Penalty served." ("Penalty cleared." if it went without a trip down the pit lane) | Once it is served. |
-| "Plans ready. Plan A, run long: 2 stops, box lap 33. ... Which plan? Shift A, B or C." | In a race, 20 laps before the earliest stop, and again 10 laps before it while no plan is locked. |
+| "Plans ready. Plan A, run long: 2 stops, box lap 33. ... Which plan? Shift left bracket, minus or B." | In a race, 20 laps before the earliest stop, and again 10 laps before it while no plan is locked. |
 | "Pit window open. Box between lap 25 and 33." | The pit window for the next stop opens. Once a stop. |
 | "Plans re-checked after the spin. Plan B recommended." ("after the contact" or "after the hit"; "after the incident" for an iRacing hit that was neither a spin nor contact, or when a newer hit has come since) | With the Claude link: Claude has answered its re-check after a spin, contact or tyre hit (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). Only the plan letter is said, never Claude's own words. With a locked plan: "Plans re-checked after the spin. Locked plan still recommended." or "Plans re-checked after the spin. Claude now suggests plan B." Once per incident, after the engineer's incident call when one is waiting (it is still said with `--tyre-calls off`), and not while Claude is re-checking that incident again (or a newer one). Not urgent: it waits like the plans read-out. Dropped unsaid after 5 minutes, with new tyres or at the pit exit: an answer that came during the stop is not said after it. |
 | "Box in 3 laps." | The stop is three laps away. Once a stint. |
@@ -1362,15 +1368,24 @@ the recommended plan, which can change.
 
 **Lock a plan in a race.** It keeps the countdown steady.
 
-### Locking a plan with keys or a Stream Deck
+### Keys and a Stream Deck while driving
 
-While driving you can lock a plan without touching the screen:
+While driving you can lock a plan, and ask for a report, without touching the
+screen. These are the **suggested keys**, which a new install starts with:
 
 | Key | What it does | What you hear |
 |---|---|---|
-| **Shift+A** | Locks Plan A | "Plan A locked. Box lap 32." |
-| **Shift+B** | Locks Plan B | "Plan B locked. Box lap 30." |
-| **Shift+C** | Locks Plan C | "Plan C locked. Box lap 35." |
+| **Shift+[** | Locks Plan A | "Plan A locked. Box lap 32." |
+| **Shift+-** | Locks Plan B | "Plan B locked. Box lap 30." |
+| **Shift+B** | Locks Plan C | "Plan C locked. Box lap 35." |
+| **Shift+'** | Locks the undercut, when one is on offer | "Undercut locked. Box lap 18." |
+| **Ctrl+[** | Locks the cover, when one is on offer | "Cover locked. Box lap 19." |
+| **Alt+'** | Unlocks the plan | "Plan unlocked." |
+| **`Shift+\`** | Reads the plans out, and which is locked | "Plan A is locked. Plan A, run long: ..." |
+| **`Ctrl+\`** | Says the last call again | The last call, as it was said. |
+| **`Alt+\`** | Voice on or off | "Voice on." or "Voice off." |
+| **Alt+8** | Tyre report | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. ..." |
+| **Ctrl+'** | Track and air temperatures | "Track 24 degrees. Air 18. ..." |
 | **Shift+G** | Gaps now: the gaps to the cars one place ahead and behind in your class, as they are at that moment, to a tenth even under a second | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." In the lead: "Leading. Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car 7, a lap ahead." With more than one class, the cars of your class ("Leading in class."). |
 | **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
 | **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
@@ -1380,22 +1395,59 @@ If the plan a plan key locks is not on offer it says "No Plan C right now",
 and before the first plans "No plans yet". Pressing the key of the plan already
 locked says so and changes nothing.
 
+**Why these keys.** They were tested on the sim PC in Le Mans Ultimate, in
+Windows and with the overlays, and matched on a Stream Deck (December 2026).
+Le Mans Ultimate ignores Shift, Ctrl and Alt: it hears Shift+P as P, so the
+keys it uses are taken whatever you hold with them. Its keyboard controls have
+A (throttle), C (the cameras), `]` (the mouse cursor), the comma and full stop
+(steering in the default map; the comma changed the field of view in testing),
+`/` (launch control), Z, R, Y, F and I, the figures 1 to 4 and 6, F1 to F9,
+Tab, Enter and Backspace, among others; P (pit request), S (the starter) and K
+come from the driver's testing rather than the default map. So Shift+A,
+Shift+C or Shift+P would also do those in the game, and no suggested key is on
+any of them.
+
+- **Press the left Shift and the left Ctrl.** In Le Mans Ultimate the right
+  Shift and the right Ctrl turn the pages of the on-screen display (MFD), so
+  with them the page turns as well.
+- **Your keyboard layout.** The punctuation keys are named as on a US
+  keyboard. The app looks each character up on the layout in use, so on
+  another layout `[`, `-`, `'` or `\` can be a different key, one the game may
+  use: check them. A suggested key your layout cannot type (on a German
+  keyboard `[` needs AltGr) is left without a key; set another.
+- **iRacing.** The suggested keys were chosen for Le Mans Ultimate and have not
+  been tried in iRacing. iRacing's published keyboard template
+  (iracing.com/keyboard-shortcuts) has Shift+[ as "increase driving view", so
+  there Shift+[ (Plan A) moves the in-car view as well: give Plan A another
+  key in iRacing. Unlike Le Mans Ultimate, iRacing treats Shift with a key as
+  its own binding (Shift+R is not R). On that template `[` alone is the field
+  of view and `-` alone is brake bias; Ctrl+[ (the cover) and Shift+- (Plan B)
+  are not on it, but they are one modifier away from those keys. Shift+B,
+  Shift+G, Shift+D, Shift+X, Shift+U, Alt+8 and the `'` and `\` keys with
+  Shift, Ctrl or Alt are not on the template at all. Your own iRacing
+  bindings can differ from the template, so look in iRacing's Options >
+  Controls before a race and change any key that clashes.
+- **Your own keys are kept.** If you have saved keys in the start window, the
+  app keeps them. If you never saved keys (the download, or never changed
+  them in the start window), Plan A, B and C move from Shift+A, B and C to
+  Shift+[, Shift+- and Shift+B: re-record your Stream Deck **Hotkey** buttons,
+  or keep the old keys by adding
+  `{"keys": {"bind": {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}}}`
+  to `settings.json`. The **Suggested keys** button in the start window's **Keys and
+  Stream Deck** box fills every key box with the suggested keys; they are
+  saved when you press **Start** or close the window, as any change is. A
+  suggested key you have already set for something else stays yours, and that
+  action has no key until you choose one.
 - **The keys still reach the game.** The app only watches them; it never takes
-  them. If the game uses Shift+A for something, both happen, so choose other
+  them. If the game uses a key for something, both happen, so choose other
   keys if that is a problem.
 - **The gaps key (Shift+G)** is said at once, ahead of the lap, tyre and gap
   calls, but never ahead of a box or rejoin call (it waits for one being said).
   It is dropped rather than said with old figures, and with no fresh data from
   the game it says "No data yet.". In the pit lane it says where you come out
   instead ("In the pits. Out P6."), since the race order means little there.
-  It goes in the radio log with the figures it was worked out from. If you
-  already set Shift+G for something else, that stays, and the gaps key has no
-  key until you choose one. Like the plan keys it also reaches the game.
-  Whether either game's own default controls use Shift+G has not been checked:
-  look in your controls for anything on G, or on Shift by itself (in the Le
-  Mans Ultimate keyboard map on the sim PC nothing is on G, and the right Shift
-  turns the on-screen display page, so press the left Shift). Its Stream Deck
-  icon is `streamdeck/png/gaps.png`.
+  It goes in the radio log with the figures it was worked out from. Its Stream
+  Deck icon is `streamdeck/png/gaps.png`.
 - **The pace, sector and consistency keys (Shift+D, Shift+X, Shift+U)** work
   like the gaps key: worked out the moment you press, said at once, dropped
   rather than said late, "No data yet." with no fresh data from the game, and
@@ -1407,27 +1459,16 @@ locked says so and changes nothing.
   line, which can be a few hundredths off iRacing's own figures. The sector
   bests and the ideal lap are those of your clean laps, so they can differ from
   the fastest-sector call, which also counts the clean sectors of a lap that
-  does not count. In the pit lane the pace key leaves out the car ahead. If you already set one
-  of these keys for something else, that stays, and that key has no default.
-  They were picked because nothing else uses them on the sim PC: Le Mans
-  Ultimate's keyboard map stores its keys with no Shift, and has P (pit
-  request), S (the starter) and K (the seat) taken, so Shift+P, Shift+S or
-  Shift+K could also do those; D, X and U are free there, and iRacing's
-  controls have nothing on Shift+D, Shift+X or Shift+U. In iRacing, D on its
-  own toggles the dash box; Shift+D is taken not to do that, as iRacing reads
-  Shift with its keys, but check it once in the game. Press the left Shift (the right Shift turns Le
-  Mans Ultimate's on-screen display page). Their Stream Deck icons are
-  `streamdeck/png/pace.png`, `sectors.png` and `consistency.png`.
+  does not count. In the pit lane the pace key leaves out the car ahead. Their
+  Stream Deck icons are `streamdeck/png/pace.png`, `sectors.png` and
+  `consistency.png`.
 - **They only count while Le Mans Ultimate or iRacing is the window in front.**
-  Typing a capital A in Discord or a browser does nothing. Untick **Only while
+  Typing `{` (Shift+[) in Discord or a browser does nothing. Untick **Only while
   Le Mans Ultimate or iRacing is the window in front** in the start window to
   let them count anywhere.
-- **More keys, if you want them:** the start window's **Keys and Stream Deck**
-  box (from source only for now: the download has no start window yet) has the undercut, the cover, **Unlock the plan**, **Read the plans out**,
-  **Say the last call again**, **Voice on or off**, **Tyre report**, **Track
-  and air temperatures**, **Gaps now**, **Pace**, **Sector times** and
-  **Consistency** (Shift+G, Shift+D, Shift+X and Shift+U unless you change
-  them). The others have no key until you set one. Write keys like `Shift+A`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
+- **Choosing other keys:** the start window's **Keys and Stream Deck** box (from
+  source only for now: the download has no start window yet) has a box for
+  each action. Write keys like `Shift+B`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
   Ctrl, Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to
   NumPad9, Space, Home, End, Insert, Delete, PageUp, PageDown, the arrows
   (`Up`, `Down`, `Left`, `Right`), Pause, ScrollLock, the number pad's
@@ -1443,33 +1484,37 @@ locked says so and changes nothing.
   Windows changes them before anything sees them: Shift with a number-pad
   figure or the number pad's dot (it becomes Home, End, Delete and so on), and
   Ctrl with Pause (it becomes Break). When the plans are read out, the keys
-  are said in words: "Shift minus, left bracket or right bracket". Press **Restart** after
+  are said in words: "Shift left bracket, minus or B". Press **Restart** after
   changing them. While it runs, the window lists the keys that are working.
 - **From the command line:** the keys are kept in `settings.json`;
   `--keys off` switches them off for one run.
-- **In the download,** which has no start window yet, add them by hand to
-  `settings.json` next to `RaceEngineer.exe` (inside its outer braces if it is
-  already there), for example `{"keys": {"bind": {"undercut": "Ctrl+1",
-  "repeat": "F9"}}}`. The actions are `plan_a`, `plan_b`, `plan_c`,
-  `undercut`, `cover`, `unlock`, `plans`, `repeat`, `voice`, `tyres`,
-  `temps`, `gaps`, `pace`, `sectors` and `consistency`. A key that is not right is left out. Start the app again after
-  changing them.
+- **In the download,** which has no start window yet, the suggested keys work
+  as they are. To change one, add it by hand to `settings.json` next to
+  `RaceEngineer.exe` (inside its outer braces if it is already there), for
+  example `{"keys": {"bind": {"undercut": "Ctrl+1", "repeat": "F9"}}}`. The
+  actions are `plan_a`, `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`,
+  `plans`, `repeat`, `voice`, `tyres`, `temps`, `gaps`, `pace`, `sectors` and
+  `consistency`; set one to `""` for no key. A key that is not right is left
+  out. Start the app again after changing them.
 
 **A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a
-button and press the key in its **Hotkey** box, for example Shift+A. Label the
-button "Plan A". Do the same for B and C. The Stream Deck sends the key to the
-game window, and the race engineer hears it. Nothing else needs installing.
+button and press the key in its **Hotkey** box, for example Shift+[ for Plan A.
+Label the button "Plan A" (or use the icons in the `streamdeck` folder). Do the
+same for the other actions; `streamdeck/README.md` lists the key each button
+sends with the suggested keys. The Stream Deck sends the key to the game
+window, and the race engineer hears it. Nothing else needs installing.
 
 **The plans read out.** In a race, with the voice on and no plan locked, the
 engineer reads the plans out **20 laps before the earliest stop**, and asks
 which one: "Plans ready. Plan A, run long: 2 stops, box lap 33. Plan B, pit
-now: 3 stops, box this lap. Plan A recommended. Which plan? Shift A or B." If
-you have still not locked one, it reads them again **10 laps before** that stop.
-It does this before each stop. In a short race, where the plans are ready less
-than 20 laps before the first stop, it reads them once, as soon as they are
-ready (after your first full lap). The "Pit now" plan is left out when finding
-the earliest stop, since it always stops this lap. It never speaks over a box
-call. `--plan-calls off` stops it; the start window has a tick box for it.
+now: 3 stops, box this lap. Plan A recommended. Which plan? Shift left bracket
+or minus." If you have still not locked one, it reads them again **10 laps
+before** that stop. It does this before each stop. In a short race, where the
+plans are ready less than 20 laps before the first stop, it reads them once, as
+soon as they are ready (after your first full lap). The "Pit now" plan is left
+out when finding the earliest stop, since it always stops this lap. It never
+speaks over a box call. `--plan-calls off` stops it; the start window has a
+tick box for it.
 
 ### The fuel ratio (Le Mans Ultimate)
 
@@ -2013,7 +2058,7 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
-| `--keys {on,off}` | as saved, else `on` | The keys that lock a plan (Shift+A, B, C unless changed in the start window). | `--keys off` |
+| `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving (the suggested keys, Shift+[, Shift+- and Shift+B for Plan A, B and C, unless changed in the start window). | `--keys off` |
 | `--tyre-sets N` | `4` | Tyre sets allowed for the race, `0` = unlimited. The game's own count is used instead when it gives one. | `--tyre-sets 6` |
 | `--no-web-api` | | Le Mans Ultimate: never ask the game's web page. No tyre count, no game pit timing, no fuel ratio, no team from the pit menu. | `--no-web-api` |
 | `--drivers "A,B,C"` | | Team races: the drivers, the one starting first first. In the demo race, your car becomes a team car. | `--drivers "Test Driver,Test Driver 2"` |

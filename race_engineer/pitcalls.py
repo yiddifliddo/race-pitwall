@@ -325,7 +325,8 @@ def sector_words(sector: int, time_s: float) -> str:
 
 
 def key_words(combos: list[str]) -> str:
-    """The keys as said aloud: ["Shift+A", "Shift+B", "Shift+C"] -> "Shift A, B or C"."""
+    """The keys as said aloud: ["Shift+[", "Shift+-", "Shift+B"] (the suggested plan keys, keys.py)
+    -> "Shift left bracket, minus or B"; ["F1", "Shift+B"] -> "F1 or Shift B"."""
     if not combos:
         return ""
     heads = {c.rsplit("+", 1)[0] if "+" in c else "" for c in combos}
@@ -387,7 +388,7 @@ def plans_words(plans: list[dict], call: dict | None, lap: int, choose_keys: dic
                 window: dict | None = None) -> str:
     """The plans read out once they are ready, and the question:
     "Plans ready. Plan A, run long: 2 stops, box lap 13. Plan B, pit now: 3 stops, box this lap.
-    Plan A recommended. Which plan? Shift A or B." `choose_keys`: {"A": "Shift+A", ...}, the keys
+    Plan A recommended. Which plan? Shift left bracket or minus." `choose_keys`: {"A": "Shift+[", ...}, the keys
     that lock each plan (keys.py); without them it says to lock one on the pit screen."""
     parts = ["Plans ready."]
     for p in plans[:3]:
@@ -493,7 +494,7 @@ class PitCalls:
         self.log = log if log is not None else RadioLog()     # the radio log (radiolog.py)
         self._made: dict = {}                # key -> {"cid", "words", "why"}: made, not yet said
         # The plans read out once in a race when they are ready and none is locked, with the question
-        # (plans_words); `choose_keys` names the keys that lock them ({"A": "Shift+A", ...}).
+        # (plans_words); `choose_keys` names the keys that lock them ({"A": "Shift+[", ...}).
         self.plan_calls = plan_calls
         self.choose_keys = choose_keys
         self.gap_calls = gap_calls

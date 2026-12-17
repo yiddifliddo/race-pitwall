@@ -59,6 +59,9 @@ class ComboTests(unittest.TestCase):
         self.assertEqual(key_words(["Shift+-", "Shift+[", "Shift+]"]), "Shift minus, left bracket or right bracket")
         self.assertEqual(key_words(["Ctrl+Plus", "NumPad-"]), "Ctrl plus or number pad minus")
         self.assertEqual(key_words(["Shift+A", "Shift+B", "Shift+C"]), "Shift A, B or C")
+        plan_keys = [keys.SUGGESTED[a] for a in ("plan_a", "plan_b", "plan_c")]
+        self.assertEqual(key_words(plan_keys), "Shift left bracket, minus or B")
+        self.assertEqual(key_words(["Ctrl+\\", "Alt+'"]), "Ctrl backslash or Alt quote")
 
     def test_a_shifted_character_is_shift_and_its_key(self):
         self.assertEqual(keys.parse_combo("{"), (frozenset({"Shift"}), 0xDB))
@@ -74,6 +77,13 @@ class ComboTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 keys.parse_combo(bad)
 
+    def test_the_example_key_is_free_in_le_mans_ultimate(self):
+        # Shift+A is the throttle too in Le Mans Ultimate, so the message does not suggest it.
+        with self.assertRaises(ValueError) as cm:
+            keys.parse_combo("Shift+")
+        self.assertIn("Shift+B", str(cm.exception))
+        self.assertNotIn("Shift+A", str(cm.exception))
+
     def test_problems(self):
         self.assertEqual(keys.problems(keys.DEFAULT_BIND), [])
         p = keys.problems({"plan_a": "Shift+A", "plan_b": "shift+a", "plan_c": "Shift+Tab"})
@@ -86,9 +96,8 @@ class ComboTests(unittest.TestCase):
                                                                           "unlock": "Shift+U", "nope": "Shift+N"}}})
         self.assertFalse(got["on"])
         self.assertTrue(got["game_only"])
-        self.assertEqual(got["bind"], {"plan_a": "Ctrl+1", "plan_b": "Shift+B", "plan_c": "Shift+C",
-                                       "gaps": "Shift+G", "pace": "Shift+D", "sectors": "Shift+X",
-                                       "consistency": "", "unlock": "Shift+U"})   # Shift+U is the driver's
+        want = dict(keys.SUGGESTED, plan_a="Ctrl+1", unlock="Shift+U", consistency="")   # Shift+U is the driver's
+        self.assertEqual(got["bind"], want)                                  # plan_b: "Bad+X" is left out
 
     def test_the_gaps_key(self):
         self.assertEqual(keys.ACTIONS["gaps"], "Gaps now")
@@ -139,11 +148,141 @@ class ComboTests(unittest.TestCase):
         self.assertEqual([w._jobs.get_nowait() for _ in range(3)], ["pace", "sectors", "consistency"])
 
 
+# The keys Le Mans Ultimate's controls use, written as keys.py names them. Le Mans Ultimate binds a key
+# by itself and ignores Shift, Ctrl and Alt (Shift+P is P, its Pit Request), so no suggested key may be
+# on one of these, whatever is held with it. From the game's default keyboard map, UserData\Controller\
+# Presets\keyboard.json in the Le Mans Ultimate install (read by hand on the sim PC, December 2026;
+# DirectInput key codes): Z brake, C CPU time and the cameras, F frame rate, R instant replay, Y restart
+# race, A throttle, I AI control, ] toggle cursor, the comma and the full stop (steering, and the field
+# of view), / launch control, = triples, 1 to 4 and 6, F1 to F9 (quick chat), F12 screenshot, Tab,
+# Enter, Backspace, the arrows (pit menu), Insert, Home, End, PageUp, PageDown, the number pad 1 to 9
+# and its Enter (cameras), and the right Shift and right Ctrl (MFD pages; the keys are pressed with the
+# left ones). And as tried on the sim PC: P pit request, S the starter, K the seat.
+# The test never reads the game's files.
+LMU_KEYS = {"Z", "C", "F", "R", "Y", "A", "I", "P", "S", "K", "]", ",", ".", "/", "=",
+            "1", "2", "3", "4", "6", "Tab", "Enter", "Backspace", "Up", "Down", "Left", "Right",
+            "Insert", "Home", "End", "PageUp", "PageDown"} | {f"F{n}" for n in range(1, 10)} | {"F12"} \
+    | {f"NumPad{n}" for n in range(1, 10)}
+
+
+class SuggestedKeysTests(unittest.TestCase):
+    def test_the_set(self):
+        self.assertEqual(keys.DEFAULT_BIND, keys.SUGGESTED)
+        self.assertEqual(set(keys.SUGGESTED), set(keys.ACTIONS))           # a key for every action
+        self.assertEqual(keys.SUGGESTED, {
+            "plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "undercut": "Shift+'", "cover": "Ctrl+[",
+            "unlock": "Alt+'", "plans": "Shift+\\", "repeat": "Ctrl+\\", "voice": "Alt+\\", "tyres": "Alt+8",
+            "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D", "sectors": "Shift+X", "consistency": "Shift+U"})
+        self.assertEqual(keys.problems(keys.SUGGESTED), [])
+        self.assertEqual(len(set(keys.SUGGESTED.values())), len(keys.SUGGESTED))
+        for action, combo in keys.SUGGESTED.items():
+            self.assertEqual(keys.normal(combo), combo, action)               # written the standard way
+
+    def test_none_is_on_a_key_le_mans_ultimate_uses(self):
+        for action, combo in keys.SUGGESTED.items():
+            *mods, base = combo.split("+")
+            with self.subTest(action=action, combo=combo):
+                self.assertNotIn(base, LMU_KEYS)
+                self.assertTrue(mods)                                       # never the key alone
+                self.assertNotIn("Win", mods)
+        for old in ("Shift+A", "Shift+C", "Shift+P"):                       # throttle, cameras, pit request
+            self.assertNotIn(old, keys.SUGGESTED.values())
+
+    def test_a_fresh_settings_gets_the_whole_set(self):
+        for settings in ({}, {"keys": {}}, {"keys": {"on": True, "bind": {}}}, {"voice": {"on": True}}, None):
+            got = keys.load(settings)
+            self.assertEqual(got["bind"], keys.SUGGESTED, settings)
+            self.assertEqual(keys.problems(got["bind"]), [])
+            self.assertTrue(all(got["bind"].values()))
+
+    def test_saved_keys_are_kept(self):
+        # A start window saves every action, "" for none: all of it is the driver's, none suggested.
+        saved = {a: "" for a in keys.ACTIONS}
+        saved.update(plan_a="Shift+A", plan_b="Shift+B", plan_c="Shift+C", gaps="Shift+G", repeat="F9")
+        got = keys.load({"keys": {"on": True, "game_only": True, "bind": saved}})
+        self.assertEqual(got["bind"], saved)
+        # One action saved as none stays none; the rest are suggested.
+        got = keys.load({"keys": {"bind": {"plan_a": ""}}})
+        self.assertEqual(got["bind"], dict(keys.SUGGESTED, plan_a=""))
+
+    def test_a_saved_key_on_a_suggested_combo_leaves_that_suggestion_off(self):
+        for action, combo in keys.SUGGESTED.items():
+            other = "repeat" if action != "repeat" else "voice"
+            got = keys.load({"keys": {"bind": {other: combo}}})
+            with self.subTest(action=action, combo=combo):
+                self.assertEqual(got["bind"][other], combo)                  # the driver's
+                self.assertEqual(got["bind"][action], "")                    # that suggestion left off
+                self.assertEqual(got["bind"], dict(keys.SUGGESTED, **{other: combo, action: ""}))
+                self.assertEqual(keys.problems(got["bind"]), [])
+        # A saved key that is not a key is left out, and that action keeps its suggested key.
+        got = keys.load({"keys": {"bind": {"plan_a": "Hyper+Q"}}})
+        self.assertEqual(got["bind"]["plan_a"], "Shift+[")
+
+    def test_a_layout_that_cannot_type_a_key_leaves_it_off(self):
+        # On a German layout [ needs AltGr: the race engineer cannot watch it, so no key.
+        real = keys._layout_vk
+        with mock.patch.object(keys, "_layout_vk", lambda ch: None if ch == "[" else real(ch)):
+            got = keys.suggested()
+            self.assertEqual((got["plan_a"], got["cover"]), ("", ""))
+            self.assertEqual(keys.load({})["bind"], got)
+            self.assertEqual(keys.problems(keys.load({})["bind"]), [])
+            self.assertEqual({a: c for a, c in got.items() if c},
+                             {a: c for a, c in keys.SUGGESTED.items() if a not in ("plan_a", "cover")})
+
+
+class SuggestedKeysDocsTests(unittest.TestCase):
+    """What the docs say about the suggested keys. iRacing's published keyboard template
+    (iracing.com/keyboard-shortcuts, checked December 2026) has Shift+[ as "Increase Driving View",
+    [ alone as the field of view and - alone as brake bias, and no Ctrl+[ at all."""
+    ROOT = Path(__file__).resolve().parents[1]
+    DOCS = ("README.md", "CHANGELOG.md", "docs/USER-MANUAL.md", "packaging/READ ME.txt")
+
+    def text(self, name):
+        return " ".join((self.ROOT / name).read_text(encoding="utf-8").split())
+
+    def test_the_iracing_note_follows_its_template(self):
+        for name in self.DOCS:
+            with self.subTest(name):
+                text = self.text(name)
+                self.assertIn("increase driving view", text)
+                self.assertNotIn("Ctrl+[ also move", text)
+                self.assertNotIn("Shift+[ and Ctrl+[", text)
+
+    def test_drivers_who_never_saved_keys_are_told_plan_a_b_and_c_move(self):
+        for name in self.DOCS:
+            with self.subTest(name):
+                text = self.text(name).replace("` ", " ").replace("`", "")
+                self.assertIn("never saved keys", text)
+                self.assertIn('"plan_a": "Shift+A", "plan_b": "Shift+B",', text)
+        # What the docs give to keep the old keys reads back as the old keys.
+        old ={"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}
+        self.assertEqual({a: c for a, c in keys.load({"keys": {"bind": old}})["bind"].items() if a in old}, old)
+
+    def test_the_full_stop_is_named_with_the_comma(self):
+        # Le Mans Ultimate's default map steers with the comma and the full stop.
+        for name in ("docs/USER-MANUAL.md", "docs/ARCHITECTURE.md", "race_engineer/keys.py"):
+            with self.subTest(name):
+                self.assertIn("comma and full stop", self.text(name))
+
+
 class WatcherTests(unittest.TestCase):
+    # The watcher's own rules, with keys of the tests' own (letters read the same on every layout).
+    BIND = {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}
+
     def watcher(self, front="Le Mans Ultimate.exe", game_only=True):
         seen = []
-        w = keys.KeyWatcher(keys.DEFAULT_BIND, seen.append, game_only=game_only, foreground=lambda: front)
+        w = keys.KeyWatcher(self.BIND, seen.append, game_only=game_only, foreground=lambda: front)
         return w, seen
+
+    def test_the_suggested_keys_in_the_game(self):
+        w = keys.KeyWatcher(keys.SUGGESTED, print, foreground=lambda: "Le Mans Ultimate.exe")
+        for action, combo in keys.SUGGESTED.items():
+            mods, vk = keys.parse_combo(combo)
+            with self.subTest(action=action, combo=combo):
+                self.assertEqual(w.key_down(vk, mods), action)
+                w.key_up(vk)
+                self.assertIsNone(w.key_down(vk, frozenset()))          # the key alone: the game's, not ours
+                w.key_up(vk)
 
     def test_shift_a_in_the_game(self):
         w, _ = self.watcher()
@@ -326,7 +465,7 @@ class AppKeyTests(unittest.TestCase):
             if len(state["plans"]) < 3 else None
         done, words = self.app.key_action("plans")
         self.assertTrue(words.startswith("Plan A is locked."), words)
-        self.assertIn("Which plan? Shift A", words)
+        self.assertIn("Which plan? Shift left bracket", words)
         self.assertEqual(self.app.key_action("unlock"), (True, "Plan unlocked."))
         state = self.app.engineer.update(self.app.source.poll())
         self.assertIsNone(state["guide"])
@@ -359,7 +498,8 @@ class AppKeyTests(unittest.TestCase):
 
     def test_choose_keys_and_status(self):
         if sys.platform == "win32":
-            self.assertEqual(self.app.choose_keys(), {"A": "Shift+A", "B": "Shift+B", "C": "Shift+C"})
+            self.assertEqual(self.app.choose_keys(), {"A": "Shift+[", "B": "Shift+-", "C": "Shift+B",
+                                                      "U": "Shift+'", "D": "Ctrl+["})
         self.assertEqual(self.app.keys_status()["on"], False)              # not started in tests
         self.assertEqual(keys_line({"on": True, "game_only": True, "keys": {"plan_b": "Shift+B", "plan_a": "Shift+A"}},
                                    {"on": True}),

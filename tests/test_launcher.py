@@ -198,6 +198,26 @@ class KeySettingsTests(TempSettings):
         self.assertEqual(ks["bind"]["plan_b"], "")                 # saved as none
         self.assertEqual(launcher.load()["source"], "lmu")
 
+    def test_a_fresh_start_window_has_the_suggested_keys(self):
+        self.assertEqual(launcher.load_keys()["bind"], launcher.keys.SUGGESTED)
+
+    def test_the_suggested_keys_button_fills_every_box(self):
+        class Box:                                   # a key box's StringVar, without a window
+            def __init__(self, text):
+                self.text = text
+
+            def set(self, text):
+                self.text = text
+
+        boxes = {a: Box("") for a in launcher.keys.ACTIONS}
+        boxes["plan_a"].text, boxes["repeat"].text = "Ctrl+1", "Shift+["
+        launcher.fill_suggested(boxes)
+        self.assertEqual({a: b.text for a, b in boxes.items()}, launcher.keys.SUGGESTED)
+        self.assertFalse(self.path.exists())          # nothing saved by the button
+        self.assertIn("Le Mans Ultimate", launcher.SUGGESTED_NOTE)
+        self.assertTrue(launcher.KEYS_HINT.startswith(launcher.SUGGESTED_NOTE))
+        self.assertIn("Shift+B", launcher.KEYS_HINT)
+
     def test_keys_words(self):
         self.assertEqual(launcher.keys_words({"on": True, "keys": {"plan_a": "Shift+A"}}), "Keys working: Plan A Shift+A")
         self.assertEqual(launcher.keys_words({"on": False, "problem": "no keys set"}), "Keys not working: no keys set")
@@ -220,13 +240,29 @@ class WindowTests(TempSettings):
             root.update()
             seen["title"] = root.title()
             seen["widgets"] = len(root.winfo_children())
-            seen["keys"] = [w.get() for w in all_widgets(root) if w.winfo_class() == "TEntry"]
+            entries = [w for w in all_widgets(root) if w.winfo_class() == "TEntry"]
+            seen["keys"] = [w.get() for w in entries]
+            # The "Suggested keys" button fills the key boxes again after they are emptied.
+            boxes = [w for w in entries if w.get() in launcher.keys.SUGGESTED.values()]
+            for w in boxes:
+                w.delete(0, "end")
+            button = next(w for w in all_widgets(root) if w.winfo_class() == "TButton"
+                          and w.cget("text") == "Suggested keys")
+            button.invoke()
+            seen["filled"] = sorted(w.get() for w in boxes)
+            # The hint sits beside the button, in its row, not in a row of its own below it.
+            hint = next(w for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                        and w.cget("text") == launcher.KEYS_HINT)
+            seen["hint_beside_button"] = hint.master is button.master
             root.destroy()
 
         with mock.patch("tkinter.Tk.mainloop", mainloop):
             launcher.main()
         self.assertTrue(seen["title"].startswith("Race engineer"))
-        self.assertIn("Shift+A", seen["keys"])
+        for combo in launcher.keys.SUGGESTED.values():
+            self.assertIn(combo, seen["keys"])
+        self.assertEqual(seen["filled"], sorted(launcher.keys.SUGGESTED.values()))
+        self.assertTrue(seen["hint_beside_button"])
         self.assertGreater(seen["widgets"], 1)
         self.assertFalse(self.path.exists())          # nothing saved just by opening it
 

@@ -75,7 +75,8 @@ class App:
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
-        # Keys that pick the plan (Shift+A/B/C, a Stream Deck's Hotkey buttons): keys.py. None = off.
+        # Keys that pick the plan (the suggested Shift+[, Shift+- and Shift+B, a Stream Deck's Hotkey
+        # buttons) and the other key actions: keys.py. None = off.
         self.key_settings = key_settings
         self.speaker = Speaker(on=voice, engine=voice_engine, speaker=voice_speaker, speed=voice_speed,
                                piper_command=piper_command, piper_reason=piper_reason)
@@ -323,7 +324,7 @@ class App:
             self.keys.start()
 
     def choose_keys(self) -> dict:
-        """{"A": "Shift+A", ...}: the keys that lock each plan, for the spoken question. Empty when off."""
+        """{"A": "Shift+[", ...}: the keys that lock each plan, for the spoken question. Empty when off."""
         ks = self.key_settings
         if not ks or not ks.get("on") or sys.platform != "win32":
             return {}
@@ -677,7 +678,7 @@ class _Server(ThreadingHTTPServer):
 
 
 def keys_line(status: dict, settings: dict | None) -> str:
-    """The start-up line about the plan keys: "Keys: Plan A Shift+A, ... (only while the game is in front)"."""
+    """The start-up line about the plan keys: "Keys: Plan A Shift+[, ... (only while the game is in front)"."""
     if not settings or not settings.get("on"):
         return "Keys: off"
     if not status.get("on"):

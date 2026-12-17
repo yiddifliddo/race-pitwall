@@ -130,17 +130,29 @@ and troubleshooting, in plain words. This README is the project overview.
   stop there, from what the lane cost the other cars of your class). The review page shows each prediction against where the car
   came out.
 - **Keys to lock a plan while driving, and the plans read out** (Windows):
-  Shift+A, Shift+B and Shift+C lock Plan A, B or C (Shift+G says the gaps, Shift+D the pace,
-  Shift+X the sector times, Shift+U the consistency), and the voice answers
-  ("Plan B locked. Box lap 32."). A Stream Deck's **Hotkey** button can send
-  them. The keys are watched, not taken: they still reach the game, and they only
-  count while Le Mans Ultimate or iRacing is the window in front, so typing in
-  another program changes nothing. Keys can also be set for the undercut, the
-  cover, unlock, reading the plans out, repeating the last call, voice on or
-  off, the tyre report and the temperatures (the start window, or `settings.json`). In a race the voice reads the plans
-  out 20 laps before the earliest stop, and again 10 laps before it while none
-  is locked ("Plans ready. Plan A, run long: 2 stops, box lap 13. ... Plan A
-  recommended. Which plan? Shift A, B or C."), before each stop; when they are
+  with the suggested keys, Shift+[, Shift+- and Shift+B lock Plan A, B or C,
+  Shift+' the undercut and Ctrl+[ the cover, Alt+' unlocks, `Shift+\` reads
+  the plans out, `Ctrl+\` says the last call again, `Alt+\` turns the voice on
+  or off, Alt+8 gives the tyre report, Ctrl+' the temperatures, Shift+G the
+  gaps, Shift+D the pace, Shift+X the sector times and Shift+U the
+  consistency, and the voice answers ("Plan B locked. Box lap 32."). They were
+  tested free in Le Mans Ultimate, which ignores Shift, Ctrl and Alt (Shift+P
+  is its pit request P), in Windows and with the overlays; they are not
+  checked in iRacing, whose published keyboard template has Shift+[ as
+  "increase driving view", so give Plan A another key there (see the user
+  manual). Keys you saved are kept; the start window's **Suggested keys**
+  button fills in the set. If you never saved keys (the download, or never
+  changed them in the start window), Plan A, B and C move from Shift+A, B and
+  C to Shift+[, Shift+- and Shift+B: re-record your Stream Deck **Hotkey**
+  buttons, or keep the old keys by adding
+  `{"keys": {"bind": {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}}}`
+  to `settings.json`. A Stream Deck's **Hotkey** button can send them. The keys are watched,
+  not taken: they still reach the game, and they only count while Le Mans
+  Ultimate or iRacing is the window in front, so typing in another program
+  changes nothing. In a race the voice reads the plans out 20 laps before the
+  earliest stop, and again 10 laps before it while none is locked ("Plans
+  ready. Plan A, run long: 2 stops, box lap 13. ... Plan A recommended. Which
+  plan? Shift left bracket, minus or B."), before each stop; when they are
   ready later than that, once. `--plan-calls off` stops it, `--keys off` the keys.
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
   seconds ("Hypercar, 3 seconds."), and the blue flag, shown on the pit screen too.
@@ -198,7 +210,7 @@ As of 16 December 2026 (version 0.6.0, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1283 automated tests pass (17 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1296 automated tests pass (17 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -770,7 +782,7 @@ takes the same options.
 | `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
-| `--keys {on,off}` | as saved, else `on` | The keys that lock a plan (Shift+A, Shift+B, Shift+C) and say the gaps (Shift+G), unless changed in the start window. Windows only. |
+| `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving: the suggested keys (Plan A, B and C on Shift+[, Shift+- and Shift+B, the gaps on Shift+G and the rest; see the user manual) unless changed in the start window. Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
 | `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
 | `--min-drive-min MIN` | | Team races: the least each driver must drive in the race, in minutes. |

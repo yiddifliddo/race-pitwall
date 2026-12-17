@@ -136,8 +136,9 @@ def main() -> None:
                                         "and 'Nice move, that's P5.' after an overtake")):
         ap.add_argument(opt, choices=["on", "off"], default="on", help=f"with the voice on, {what} (default: on)")
     ap.add_argument("--keys", choices=["on", "off"], default=None,
-                    help="keys that lock a plan while driving, Shift+A, Shift+B and Shift+C unless changed in the "
-                         "start window (settings.json); a Stream Deck's Hotkey buttons can send them. They only "
+                    help="keys for the race engineer while driving (Plan A, B and C on Shift+[, Shift+- and "
+                         "Shift+B with the suggested keys) as set in the start window (settings.json); a Stream "
+                         "Deck's Hotkey buttons can send them. They only "
                          "count while the game is the window in front, and still reach the game "
                          "(default: as saved, else on)")
     team = ap.add_argument_group(

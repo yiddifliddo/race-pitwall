@@ -128,7 +128,7 @@ main page shows the first one with `/pit` added.
 
 ```json
 {"ok": true, "error": null, "waiting": null, "claude": "Claude link switched off",
- "keys": {"on": true, "problem": null, "game_only": true, "keys": {"plan_a": "Shift+A", "plan_b": "Shift+B", "plan_c": "Shift+C"}}}
+ "keys": {"on": true, "problem": null, "game_only": true, "keys": {"plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B"}}}
 ```
 
 | Key | Meaning |
