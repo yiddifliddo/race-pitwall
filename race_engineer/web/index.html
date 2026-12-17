@@ -19,6 +19,13 @@ header{display:flex;align-items:center;gap:18px;padding:8px 14px;border-bottom:1
 header .big{font-size:20px;font-weight:600}
 header .lbl{color:var(--text2);font-size:12px;margin-right:6px}
 header a{color:var(--text2);margin-left:auto;text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
+/* Track limits (Le Mans Ultimate): the black-and-white flag and "2.5 / 4", grey, amber one point
+   before the penalty, red at the last step before it. Hidden when the game does not say. No words
+   beside it (the flag says it, the tooltip spells it out): the top bar stays on one row at 1280 px. */
+#h-tl{display:none;align-items:center;gap:6px}
+#h-tl .big{color:var(--text2);font-size:24px;font-weight:700}
+#h-tl.warn .big{color:var(--warn)} #h-tl.crit .big{color:var(--crit)}
+#h-tl svg{width:33px;height:22px;flex:none}
 main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;gap:10px;padding:10px}
 /* A column whose panels are taller than the screen scrolls, rather than drawing one panel over another. */
 .col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow-y:auto}
@@ -132,6 +139,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
   <span><span class="lbl">Position</span><span class="big" id="h-pos">–</span> <span class="small" id="h-cls"></span></span>
   <span class="chip" id="h-flag">–</span>
   <span class="chip" id="h-wx" style="display:none"></span>
+  <span id="h-tl" title=""><svg viewBox="0 0 36 24" role="img" aria-label="Track limits"><path d="M1 1H35V23Z" fill="#fff"/><path d="M1 1V23H35Z" fill="#000"/><rect x="1" y="1" width="34" height="22" fill="none" stroke="#e9ecf0" stroke-width="2"/></svg><span class="big" id="h-tl-v">–</span></span>
   <span id="offline">No data from the app</span>
   <span id="waiting"></span>
   <span id="remote" class="lbl" style="margin-left:auto"></span>
@@ -340,6 +348,22 @@ function drawHeader(s) {
   else if (s.session.flag === 'yellow' && ys.length === 3) { f.className = 'chip warn'; f.textContent = 'Full course yellow'; }
   else if (ys.length) { f.className = 'chip warn'; f.textContent = 'Yellow: sector ' + ys.join(', '); }
   else { f.className = 'chip good'; f.textContent = 'Green'; }
+  drawLimits(s.track_limits);
+}
+
+// Points as said: 3, 2.5, 2.25 (limits.py figure).
+const fig = x => String(Math.round(x * 100) / 100);
+// Track limits (limits.py): "2.5 / 4" with the flag, hidden when the game does not say (iRacing, limits off).
+function drawLimits(tl) {
+  const h = $('h-tl');
+  h.style.display = tl && tl.known ? 'inline-flex' : 'none';
+  if (!tl || !tl.known) return;
+  h.className = ({ amber: 'warn', red: 'crit' }[tl.level] || '');
+  const v = $('h-tl-v'), t = fig(tl.points) + ' / ' + fig(tl.limit);
+  v.textContent = t;
+  v.style.fontSize = t.length > 8 ? '20px' : '';   // "12.25 / 20": the top bar stays on one row
+  h.title = 'Track limits: ' + (tl.over ? 'penalty reached' : tl.next_penalty ? 'next one is a penalty'
+    : fig(tl.left) + (tl.left === 1 ? ' point' : ' points') + ' to the penalty');
 }
 
 function drawFuel(p) {

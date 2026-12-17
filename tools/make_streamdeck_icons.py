@@ -133,6 +133,16 @@ SYMBOLS = {
                     f'<path d="M24 42 L 120 42 M 24 72 L 120 72" stroke="{TEXT}" stroke-width="4" stroke-linecap="round"/>'
                     + "".join(f'<circle cx="{x}" cy="{y}" r="7" fill="{GREEN}"/>'
                               for x, y in ((30, 58), (51, 55), (72, 59), (93, 56), (114, 57)))),
+    # Track limits now: the black-and-white diagonal flag (split corner to corner) on a short pole,
+    # edged in white so its black half shows on the dark key. Green: a report the radio says, as the
+    # gaps, pace and the rest are.
+    "limits": (GREEN, "LIMITS",
+               f'<rect x="30" y="14" width="8" height="88" rx="3" fill="{TEXT}"/>'
+               f'<rect x="22" y="98" width="24" height="7" rx="3" fill="{TEXT}"/>'
+               f'<path d="M40 20 L 116 20 L 116 70 Z" fill="#ffffff"/>'
+               f'<path d="M40 20 L 40 70 L 116 70 Z" fill="#000000"/>'
+               f'<rect x="40" y="20" width="76" height="50" fill="none" stroke="{TEXT}" stroke-width="4" '
+               f'stroke-linejoin="round"/>'),
 }
 # Voice off, for a Stream Deck key with two states (on and off).
 SYMBOLS["voice_off"] = (RED, "VOICE OFF",

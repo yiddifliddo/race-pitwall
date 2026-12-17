@@ -143,8 +143,8 @@ and troubleshooting, in plain words. This README is the project overview.
   Shift+' the undercut and Ctrl+[ the cover, Alt+' unlocks, `Shift+\` reads
   the plans out, `Ctrl+\` says the last call again, `Alt+\` turns the voice on
   or off, Alt+8 gives the tyre report, Ctrl+' the temperatures, Shift+G the
-  gaps, Shift+D the pace, Shift+X the sector times and Shift+U the
-  consistency, and the voice answers ("Plan B locked. Box lap 32."). They were
+  gaps, Shift+D the pace, Shift+X the sector times, Shift+U the
+  consistency and Shift+8 the track limits, and the voice answers ("Plan B locked. Box lap 32."). They were
   tested free in Le Mans Ultimate, which ignores Shift, Ctrl and Alt (Shift+P
   is its pit request P), in Windows and with the overlays; they are not
   checked in iRacing, whose published keyboard template has Shift+[ as
@@ -185,6 +185,15 @@ and troubleshooting, in plain words. This README is the project overview.
   penalty for speeding. Box this lap to serve it."), reminded each lap until it
   is served, shown in red on the pit screen and kept in the lap log. Le Mans
   Ultimate gives the kind and reason (not yet seen live); iRacing, the black flag.
+- **Track limits (Le Mans Ultimate, not yet seen live):** the game's own track
+  limits points, "Track limits 2.5 / 4" with a black-and-white flag on the pit
+  screen (a fourth big gauge) and, as the flag and "2.5 / 4", in the main
+  page's top bar: grey, amber one
+  point before the penalty, red at the last step before it. Said when they go
+  up ("Track limits, 3 of 4. Next one is a penalty."), and on **Shift+8**
+  ("Track limits now"). Hidden and never said when the game does not say
+  (iRacing, the demo race, track limits off). `--limits-calls off` stops the
+  call.
 - **Pit windows:** the laps the next stop can be made on without adding a stop,
   from the earliest that keeps the same number of stops to the latest the fuel
   or energy allows. On both screens, and spoken when it opens: "Pit window
@@ -285,6 +294,8 @@ a second real race:
 **Not yet seen live**, so still assumptions:
 
 - a lap-limited race, a standing start, finishing behind the leader or a lap down;
+- the track limits points (the three figures the game publishes for them: the
+  radio log records each change, see [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md#track-limits));
 - a full-course yellow (should show as "Full course yellow"; Le Mans Ultimate has no
   safety car, only full-course yellows);
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
@@ -816,6 +827,7 @@ takes the same options.
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. |
 | `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
+| `--limits-calls {on,off}` | as saved in the start window, else `on` | With the voice on, Le Mans Ultimate: say "Track limits, 3 of 4." when your track limits points go up ("Next one is a penalty." with one point or less left). |
 | `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving: the suggested keys (Plan A, B and C on Shift+[, Shift+- and Shift+B, the gaps on Shift+G and the rest; see the user manual) unless changed in the start window. Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
 | `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
@@ -977,7 +989,7 @@ and not yet decided:
   each stop. Not built; to be decided.
 - **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
   four. Offered, not yet decided. Today every plan changes four tyres at a time.
-- **Things not yet seen live with Le Mans Ultimate:** a real pit stop, a full-course yellow (the game
+- **Things not yet seen live with Le Mans Ultimate:** the track limits points, a real pit stop, a full-course yellow (the game
   has no safety car), a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).

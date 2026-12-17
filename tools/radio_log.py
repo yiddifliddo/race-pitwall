@@ -11,7 +11,9 @@ was handed to the voice, what became of it (said, cut, dropped and why), and its
 if reworded). The summary: how many were said, how many dropped and why, and the median and the
 largest data age. Then each pit stop: the game's estimate at the pit entry and at each change in the
 pit lane, the place predicted at each point (one lap and half a lap before the pit entry, at it,
-stopped, leaving the box), and the place the car came out in. Standard library only.
+stopped, leaving the box), and the place the car came out in. Then, from Le Mans Ultimate, each
+change of the game's raw track limits figures ("limits" lines: the steps, the steps a point and the
+steps a penalty, and the points and the penalty the app worked out from them). Standard library only.
 """
 from __future__ import annotations
 
@@ -54,6 +56,31 @@ def read_all(path: Path) -> tuple[dict, dict[int, dict], list[dict]]:
                 continue
             calls.setdefault(cid, {"id": cid, "events": []})["events"].append(row)
     return header, {k: summarise(v) for k, v in calls.items()}, pits
+
+
+def read_limits(path: Path) -> list[dict]:
+    """The "limits" lines (the game's raw track limits figures as they changed), in order."""
+    out = []
+    with path.open(encoding="utf-8") as f:
+        for raw in f:
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("event") == "limits":
+                out.append(row)
+    return out
+
+
+def limits_report(rows: list[dict]) -> list[str]:
+    """One line per change: "lap 3 at 512.4 s: steps 2, a point 2, a penalty 8 -> 1 of 4"."""
+    out = []
+    for row in rows:
+        worked = (f"{row.get('points'):g} of {row.get('limit'):g}" if row.get("known")
+                  and row.get("points") is not None and row.get("limit") is not None else "not known")
+        out.append(f"  lap {row.get('lap')} at {row.get('t')} s: steps {row.get('steps')}, a point "
+                   f"{row.get('per_point')}, a penalty {row.get('per_penalty')} -> {worked}")
+    return out
 
 
 def _place(row: dict) -> str:
@@ -179,6 +206,12 @@ def main(argv: list[str] | None = None) -> int:
         print("")
         print("Pit stops:")
         for text in pit_report(pits):
+            print(text)
+    limits = read_limits(args.file)
+    if limits:
+        print("")
+        print("Track limits (the game's raw figures, each time they changed):")
+        for text in limits_report(limits):
             print(text)
     return 0
 

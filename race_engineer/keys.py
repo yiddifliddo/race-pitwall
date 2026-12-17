@@ -1,5 +1,6 @@
 r"""Keys for the race engineer while driving: lock a plan, unlock it, read the plans out, say the last
-call again, the voice on or off, and the tyre, temperature, gaps, pace, sector and consistency reports.
+call again, the voice on or off, and the tyre, temperature, gaps, pace, sector, consistency and
+track limits reports.
 Any key a Stream Deck "Hotkey" button sends works the same.
 
 The suggested keys (SUGGESTED, December 2026) were tested on the sim PC in Le Mans Ultimate, in Windows
@@ -8,7 +9,7 @@ and with the overlays, and matched on a Stream Deck:
     Plan A Shift+[   Plan B Shift+-   Plan C Shift+B   Undercut Shift+'   Cover Ctrl+[   Unlock Alt+'
     Read the plans out Shift+\   Say the last call again Ctrl+\   Voice on or off Alt+\
     Tyre report Alt+8   Temperatures Ctrl+'   Gaps Shift+G   Pace Shift+D   Sectors Shift+X
-    Consistency Shift+U
+    Consistency Shift+U   Track limits Shift+8
 
 Le Mans Ultimate ignores Shift, Ctrl and Alt: Shift+P is P to it (Pit Request), Shift+A is A
 (Throttle), Shift+C changes the camera, ] toggles the cursor, the comma and full stop are steering in
@@ -18,6 +19,15 @@ change its MFD pages, so the keys are pressed with the left ones. The punctuatio
 a US keyboard; a character is looked up on the layout in use (_layout_vk), so on another layout it
 may be another key. A suggested key the layout cannot type (the [ of a German keyboard needs AltGr)
 is left off (suggested()), and so is one the saved keys already use for another action (load()).
+
+Track limits, Shift+8 (added December 2026, not yet pressed in the game): Le Mans Ultimate's active
+and default keyboard maps on the sim PC leave the 8 key alone (its DirectInput code 9 is in neither),
+as they do the tyre report's Alt+8. A figure is the same key on every layout, unlike the punctuation.
+The five keys free in both games with any modifier (', \ with Shift, Ctrl or Alt) are all taken, so
+it is on a figure: iRacing's published template has no Shift+8, and Windows, Steam, Discord and AMD
+use none. The one doubt is iRacing's: there a figure alone can be a chat message (the sim PC's old
+iRacing controls send "Ok" on 8), and whether Shift+8 also sends it was not tried; 8 shares that
+doubt with Alt+8 rather than adding another figure.
 
 The keys are watched, never taken: every key still reaches the game and every other program
 (a low-level keyboard hook that passes each key on, not RegisterHotKey, which would stop
@@ -43,7 +53,7 @@ ACTIONS = {
     "undercut": "Undercut", "cover": "Cover", "unlock": "Unlock the plan",
     "plans": "Read the plans out", "repeat": "Say the last call again", "voice": "Voice on or off",
     "tyres": "Tyre report", "temps": "Track and air temperatures", "gaps": "Gaps now",
-    "pace": "Pace", "sectors": "Sector times", "consistency": "Consistency",
+    "pace": "Pace", "sectors": "Sector times", "consistency": "Consistency", "limits": "Track limits now",
 }
 PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover": "D"}
 # The suggested keys, for every action: free in Le Mans Ultimate (none is on a key its controls use,
@@ -51,7 +61,7 @@ PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover
 SUGGESTED = {"plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "undercut": "Shift+'",
              "cover": "Ctrl+[", "unlock": "Alt+'", "plans": "Shift+\\", "repeat": "Ctrl+\\",
              "voice": "Alt+\\", "tyres": "Alt+8", "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D",
-             "sectors": "Shift+X", "consistency": "Shift+U"}
+             "sectors": "Shift+X", "consistency": "Shift+U", "limits": "Shift+8"}
 DEFAULT_BIND = SUGGESTED          # a driver with no saved keys starts with the suggested ones
 DEFAULTS = {"on": True, "game_only": True, "bind": dict(DEFAULT_BIND)}
 # The games' programs: the keys only count while one of these is the window in front (game_only).

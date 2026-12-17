@@ -143,7 +143,9 @@ def main() -> None:
                       ("--out-calls", "a car of your class out of the race"),
                       ("--pace-calls", "every 5 laps of a stint, the pace to the car ahead and inconsistent sectors"),
                       ("--close-calls", "hold the information calls while a car is close; 'Clear.' after a pass, "
-                                        "and 'Nice move, that's P5.' after an overtake")):
+                                        "and 'Nice move, that's P5.' after an overtake"),
+                      ("--limits-calls", "in Le Mans Ultimate, 'Track limits, 3 of 4.' when your track limits points "
+                                         "go up, with 'Next one is a penalty.' when one point is left")):
         ap.add_argument(opt, choices=["on", "off"], default="on", help=f"with the voice on, {what} (default: on)")
     ap.add_argument("--keys", choices=["on", "off"], default=None,
                     help="keys for the race engineer while driving (Plan A, B and C on Shift+[, Shift+- and "
@@ -226,7 +228,8 @@ def main() -> None:
               gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on",
               key_settings=key_choice(args), plan_calls=args.plan_calls == "on",
               traffic_calls=traffic_choice(args),
-              radio_calls={k: getattr(args, f"{k}_calls") == "on" for k in ("lap", "tyre", "temp", "out", "pace", "close")},
+              radio_calls={k: getattr(args, f"{k}_calls") == "on"
+                           for k in ("lap", "tyre", "temp", "out", "pace", "close", "limits")},
               tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), **voice_choice(args, ap))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
 

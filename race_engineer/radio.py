@@ -53,13 +53,21 @@ and Radio.calls, said at the voice's info level unless noted:
       in which sector most ("Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2,
       3 tenths."), and a sector whose times spread too much ("Sector 2 is inconsistent, 5 tenths
       between laps. Best 31.2, average 31.6.").
+  Track limits ("limits", Le Mans Ultimate; limits.py): when the player's track limits points go up,
+      "Track limits, 3 of 4.", and with one point or less left before the penalty "Track limits, 3 of
+      4. Next one is a penalty." Only when the count goes up (the first figures seen, a count that
+      goes down, new rules: nothing), never at or past the penalty (the pit calls' penalty call says
+      that), and worded as it is said from the figures of that moment: dropped if the count has gone
+      down since (a reset) or reached the penalty. Not known (iRacing, limits off): nothing; a short
+      gap in the figures keeps the count last seen, so the next rise after it is still said.
 
 Asked for by key (keys.py; server.py says them at once, from the latest update): the tyre report and
 the temperatures (report()), and the pace, the sector times and the consistency (lap_report(): the
 lap log as it is at the press, clean laps only, the game's invalid laps left out): "Last lap 1:49.3.
 Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint.", "Last
 lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap
-1:48.7.", "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." In iRacing no lap is
+1:48.7.", "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths.", and the track limits
+("Track limits, 2.5 of 4.", "Track limits not known."). In iRacing no lap is
 known to be invalid (it gives no such flag), so a cut lap counts there.
 
 When the calls above are said: they wait (Radio._held) and go one at a time, each SPACING_S after
@@ -115,6 +123,7 @@ import math
 import statistics
 import time
 
+from . import limits as limitsmod
 from .plans import TYRE_CHANGE_PCT
 from .radiolog import RadioLog
 from .voice import INFO, LIVE_STALE_S, TRAFFIC
@@ -181,15 +190,17 @@ SPREAD_SAY_FRAC = 0.008     # ... and this share of the sector
 CLOCK_BACK_S = 5.0          # the clock going back this far is a restart (as the sources take it)
 OUT_AFTER_S = 60.0          # race time before a car leaving the session counts as out
 GONE_S = 15.0               # a car missing this long has left
+# Track limits.
+LIMITS_KEEP_S = 120.0       # the track limits call waits this long for its moment, then is dropped
 INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wait this long in the voice's queue
 # The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
 # again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
-LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "incident", "temps", "pace")
+LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "incident", "temps", "pace", "limits")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
                  "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until")
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, None: 4, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, None: 4, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
 # Incidents (hits.py).
 INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
@@ -919,8 +930,9 @@ class _Near:
 class Radio:
     def __init__(self, lap_calls: bool = True, gap_calls: bool = True, tyre_calls: bool = True,
                  temp_calls: bool = True, out_calls: bool = True, pace_calls: bool = True,
-                 close_calls: bool = True, log: RadioLog | None = None):
+                 close_calls: bool = True, log: RadioLog | None = None, limits_calls: bool = True):
         self.lap_calls, self.gap_calls, self.tyre_calls = lap_calls, gap_calls, tyre_calls
+        self.limits_calls = limits_calls      # the track limits call (Le Mans Ultimate)
         self.temp_calls, self.out_calls, self.pace_calls, self.close_calls = temp_calls, out_calls, pace_calls, close_calls
         # The radio log (radiolog.py): each call's number, what it was made from, why it waits.
         self.log = log if log is not None else RadioLog()
@@ -968,6 +980,8 @@ class Radio:
         self._incident_done = 0                # the last incident (n) said, or dropped unsaid
         self._incident_pending: int | None = None   # the incident whose call waits to be said...
         self._incident_steps: set = set()      # ... and the wear steps it says
+        # The track limits as last known: ((steps a point, steps a penalty), steps), or None (none yet).
+        self._limits_seen: tuple | None = None
         self.last_report: dict = {}
         self.state: dict = {"busy": False}
 
@@ -990,6 +1004,8 @@ class Radio:
             return sectors_report(lap_log)
         if what == "consistency":
             return consistency_report(lap_log)
+        if what == "limits":                   # the track limits as the latest update has them
+            return limitsmod.key_words(state.get("track_limits"))
         player = state.get("player") or {}
         ahead = self._car_ahead(state)
         return pace_report(lap_log, stint_from=self._stint_start_lap, ahead=ahead,
@@ -1011,7 +1027,7 @@ class Radio:
             for h in self._held:
                 self._dropped(h, "the session restarted")
             self.__init__(self.lap_calls, self.gap_calls, self.tyre_calls, self.temp_calls, self.out_calls,
-                          self.pace_calls, self.close_calls, self.log)
+                          self.pace_calls, self.close_calls, self.log, limits_calls=self.limits_calls)
             self._log_len = log_len
         if self._last_t is None:
             self._log_len = len(lap_log)       # laps done before the radio started: not news
@@ -1092,6 +1108,9 @@ class Radio:
 
         # The incident, once it has settled.
         self._incident(inc, state, tread, now, over)
+
+        # Track limits points, when they go up.
+        self._limits(state.get("track_limits") if isinstance(state.get("track_limits"), dict) else None, now, over)
 
         # Temperatures.
         if track is not None:
@@ -1305,7 +1324,49 @@ class Radio:
             return temp_change_words(tk, said[0], ar, said[1]), figs
         return build
 
+    def _limits_builder(self, steps0: int, rules: tuple):
+        """ "Track limits, 3 of 4." from the figures of the moment it is said (a later point already
+        in it); nothing once the count is not known, the rules changed, the count went down (a reset)
+        or it reached the penalty (the penalty call says that)."""
+        def build(ctx):
+            block = limitsmod.status((steps0, *rules))
+            if ctx is not None:
+                cur = (ctx.get("state") or {}).get("track_limits") or {}
+                if not cur.get("known") or (cur.get("steps_per_point"), cur.get("steps_per_penalty")) != rules \
+                        or cur.get("steps") is None or cur["steps"] < steps0:
+                    return "", {"steps": cur.get("steps")}
+                block = cur
+            figs = {"steps": block.get("steps"), "points": block.get("points"), "limit": block.get("limit"),
+                    "steps_per_point": rules[0], "steps_per_penalty": rules[1]}
+            return limitsmod.call_words(block), figs
+        return build
+
     # -- the parts --------------------------------------------------------------------------------
+    def _limits(self, block: dict | None, now: float, over: bool) -> None:
+        """The track limits call (see the module notes): held when the points go up, said once."""
+        if not block or not block.get("known"):
+            # A gap (the telemetry missing for an update, the figures not making sense for a moment):
+            # the count as last seen stays the baseline, so the next real rise is still said. A call
+            # waiting is worded when it is said, and dropped then if the figures are still not known.
+            # A new session or a restart gets a new Radio; new rules set a new baseline (below).
+            return
+        rules = (block["steps_per_point"], block["steps_per_penalty"])
+        steps = block["steps"]
+        seen, self._limits_seen = self._limits_seen, (rules, steps)
+        if over:
+            self._drop_tags(("limits",), "race over")
+            return
+        if seen is None or seen[0] != rules or steps == seen[1]:
+            return                               # first seen, new rules, or no change: not news
+        if steps < seen[1]:
+            self._drop_tags(("limits",), "count went down")
+            return
+        if block.get("over"):                    # the penalty: the penalty call says it
+            self._drop_tags(("limits",), "penalty")
+            return
+        if self.limits_calls:
+            self._hold(self._limits_builder(steps, rules), now, LIMITS_KEEP_S, "limits")
+
     def _incident(self, inc: dict | None, state: dict, tread, now: float, over: bool) -> None:
         """The incident call (see the module notes): held once the incident has settled, made again
         each update with fresh figures (and Claude's part as it goes), until it is said; dropped

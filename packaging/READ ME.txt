@@ -26,6 +26,12 @@ NEW IN THIS VERSION (0.6.0)
   - Penalties: said as soon as the game gives one ("Drive-through penalty
     for speeding. Box this lap to serve it."), reminded each lap until it is
     served, and shown in red on the pit screen.
+  - Track limits (Le Mans Ultimate, not yet seen live): your track limits
+    points, "Track limits 2.5 / 4" with a black-and-white flag on the pit
+    screen and the main page. Grey, amber one point before the penalty, red
+    at the last step before it; hidden when the game does not say. When the
+    points go up: "Track limits, 3 of 4. Next one is a penalty." Shift+8
+    says them at once.
   - Pit-stop log: every stop is timed. The main page shows the last one; the
     review page lists them all and says why a slow one was slow.
   - Keys while driving (the suggested keys, free in Le Mans Ultimate, which
@@ -34,8 +40,8 @@ NEW IN THIS VERSION (0.6.0)
     reads the plans out, Ctrl+\ says the last call again, Alt+\ turns the
     voice on or off, Alt+8 the tyre report, Ctrl+' the temperatures, Shift+G
     the gaps (in the pit lane: where you come out), Shift+D the pace, Shift+X
-    the sectors, Shift+U the consistency. A Stream Deck Hotkey button can send
-    them. Press the left Shift and Ctrl: the right ones turn Le Mans
+    the sectors, Shift+U the consistency, Shift+8 the track limits. A Stream
+    Deck Hotkey button can send them. Press the left Shift and Ctrl: the right ones turn Le Mans
     Ultimate's on-screen display pages. Before a stop the engineer
     reads the plans out and asks which one. Pit windows show the laps the
     next stop can be made on.
@@ -157,6 +163,7 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --tyre-calls off  no cold-tyre calls or tyre reports
   --traffic-calls off  no traffic or blue flag calls
   --plan-calls off  the plans are not read out before a stop
+  --limits-calls off  no "Track limits, 3 of 4." calls
   --duck-game off   leave the game's volume alone during calls
   --duck-percent 20 the game 20% quieter during calls (0 to 60, default 30)
   --keys off        no keys while driving (Shift+[ for Plan A and the rest)
@@ -209,13 +216,16 @@ KNOWN LIMITS
   Spins, contact and damage have only been tried in the demo race. Le Mans
   Ultimate's damage and repair figures have not been seen live yet. iRacing
   sees a hit only from your incident points, and tyre loss only at the stop.
-  Le Mans Ultimate's penalty kind and reason have not been seen live yet.
+  Le Mans Ultimate's penalty kind and reason have not been seen live yet,
+  nor its track limits points: the "-radio" log file records the game's
+  figures each time they change, so please send it after a race with track
+  limits.
   The keys are changed in the start window, which comes with the source only
   for now. In the download they can be changed by hand in settings.json next
   to RaceEngineer.exe, for example
   {"keys": {"bind": {"undercut": "Ctrl+1", "repeat": "F9"}}}. The actions
   are plan_a, plan_b, plan_c, undercut, cover, unlock, plans, repeat, voice,
-  tyres, temps, gaps, pace, sectors and consistency. If you never saved keys,
+  tyres, temps, gaps, pace, sectors, consistency and limits. If you never saved keys,
   Plan A, B and C move from Shift+A, B and C to Shift+[, Shift+- and Shift+B:
   re-record your Stream Deck Hotkey buttons, or keep the old keys by adding
   {"keys": {"bind": {"plan_a": "Shift+A", "plan_b": "Shift+B",

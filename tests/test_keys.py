@@ -172,7 +172,8 @@ class SuggestedKeysTests(unittest.TestCase):
         self.assertEqual(keys.SUGGESTED, {
             "plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "undercut": "Shift+'", "cover": "Ctrl+[",
             "unlock": "Alt+'", "plans": "Shift+\\", "repeat": "Ctrl+\\", "voice": "Alt+\\", "tyres": "Alt+8",
-            "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D", "sectors": "Shift+X", "consistency": "Shift+U"})
+            "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D", "sectors": "Shift+X", "consistency": "Shift+U",
+            "limits": "Shift+8"})
         self.assertEqual(keys.problems(keys.SUGGESTED), [])
         self.assertEqual(len(set(keys.SUGGESTED.values())), len(keys.SUGGESTED))
         for action, combo in keys.SUGGESTED.items():

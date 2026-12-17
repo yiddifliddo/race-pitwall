@@ -292,8 +292,13 @@ session) and `race` (whether it was a race). Logs written before these fields ex
 dry laps on slicks. The radio log beside each lap log (`<stamp>-radio.jsonl`,
 every spoken call, and each pit stop's own moments as `"event": "pit"` lines: the
 game's estimate, the rejoin predicted at each point and the place at the pit
-exit, and the game's volume lowered and put back during calls as `"event":
-"duck"` lines; see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap log: no
+exit, the game's volume lowered and put back during calls as `"event":
+"duck"` lines, and Le Mans Ultimate's raw track limits figures each time one
+changes as `"event": "limits"` lines, `{"steps", "per_point", "per_penalty",
+"known", "points", "limit"}` with `"id"` null (these lines do not open the
+log, which still opens at its first call: the first `limits` line has the
+figures as they are then, and each change after it gets its own line; an
+update with no figures is not a change); see [STRATEGY.md](STRATEGY.md#the-radio-log)) is not a lap log: no
 endpoint reads or serves it.
 
 ### GET /api/history
@@ -409,6 +414,15 @@ invalid; in iRacing, which gives no invalid flag, a cut lap counts):
 - `consistency`: "Last five laps within 4 tenths. Sector 2 varies most, 3
   tenths." (fastest to slowest; "Not enough clean laps yet." with fewer than
   three).
+
+`limits` (the track limits, Le Mans Ultimate) answers the same way, from the
+state's [`track_limits`](#track_limits) at that moment: "Track limits, 2.5 of
+4.", "Track limits, 3 of 4. Next one is a penalty." with one point or less
+left, "Track limits, 4 of 4. Penalty reached.", "Track limits not known." when
+the game does not say (iRacing, the simulator, zeros), "No data yet." with no
+update with the car in the last second (`done` false). Its radio log line has
+`figures` `{"points", "limit", "steps", "steps_per_point",
+"steps_per_penalty"}` and the tag `limits_key`.
 
 | Request | Answer |
 |---|---|
@@ -787,6 +801,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c`, `states` ("cold", "ok", "hot" each), `window_c` (`[low, high]` each) and `optimal_from` (`"game"` or `"usual"`)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`), `last_lap` (the last lap call: `{"lap", "words"}`), `incident_pending` (the `incident.n` whose radio call is waiting to be said, else null; the "Plans re-checked" call waits while it is that incident) and `incident_said` (the last incident n said, or dropped unsaid, else null). |
 | `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
 | `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`). Null out of the pit lane. The pit screen shows "Out P14" from it. |
+| `track_limits` | object | Le Mans Ultimate's track limits points ([track_limits](#track_limits)); `known` false when the game does not say. Always there. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked |
@@ -1108,6 +1123,38 @@ rules on incident points, are tested only on made-up readings. The menu's
 known, so both are handled, never counting it twice). The 11 s a point estimate
 is the app's figure for when the game gives none and no stop has taught it
 better.
+
+### track_limits
+
+Your track limits points (limits.py), from three figures in Le Mans
+Ultimate's shared memory: `mTrackLimitsSteps` (your car's telemetry) and
+`mTrackLimitsStepsPerPoint` and `mTrackLimitsStepsPerPenalty` (the session's
+scoring). **Not yet seen live.**
+
+```json
+"track_limits": {"known": true, "points": 2.5, "limit": 4.0, "steps": 5,
+                 "steps_per_point": 2, "steps_per_penalty": 8, "left": 1.5,
+                 "level": "", "next_penalty": false, "over": false}
+```
+
+| Field | Meaning |
+|---|---|
+| `known` | False when the game does not say: iRacing and the simulator (no figures), steps a point 0 or less (zeros, as with track limits off), or steps a penalty below steps a point. Then `points`, `limit` and `left` are null, `level` is `""` and the flags false; the raw figures are kept when there are any. |
+| `points` | `steps / steps_per_point`, to 3 decimal places (2.5) |
+| `limit` | The points at which the penalty comes: `steps_per_penalty / steps_per_point` (4.0) |
+| `steps`, `steps_per_point`, `steps_per_penalty` | The game's own figures, as read |
+| `left` | Points left before the penalty, never below 0 |
+| `level` | `""` (grey), `"amber"` from one point before the penalty (two points before it when a point is a single step, so amber still comes before red), `"red"` at the last step before it and from the penalty on |
+| `next_penalty` | One point or less left, the penalty not reached: the call adds "Next one is a penalty." |
+| `over` | The penalty reached (`steps >= steps_per_penalty`) |
+
+The pit screen's track limits gauge and the main page's top bar show it while
+`known` is true. The radio says it when `steps` goes up (radio.py, tag
+`limits`, info level, dropped when the count goes down or reaches the penalty
+before it is said; an update with `known` false leaves the count as last known,
+so the next rise after a short gap is still said); the `limits` key says it at
+once. The main page's top bar shows only the flag and "2.5 / 4" (its tooltip
+says "Track limits: ..."), so the bar stays on one row at 1280 px.
 
 ### plans
 

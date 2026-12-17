@@ -25,7 +25,10 @@ matched the game's results file), except where marked:
   lap in progress as each sector is done (mCurSector1/2). NOT YET SEEN LIVE: when the
   game clears mCurSector1/2 for a new lap (a value equal to mLastSector1/2 is taken
   as the lap before's still showing), and the player's lap-invalid flag
-  (telemetry mLapInvalidated), sent as extra["lap_invalid"].
+  (telemetry mLapInvalidated), sent as extra["lap_invalid"]. Nor the track limits figures
+  (telemetry mTrackLimitsSteps, scoring mTrackLimitsStepsPerPoint and mTrackLimitsStepsPerPenalty:
+  extra["track_limits_steps"], ["track_limits_steps_per_point"], ["track_limits_steps_per_penalty"],
+  limits.py); the radio log has a "limits" line each time one changes.
   Lap distance is negative in the pit lane before the line; lap times are -1 when
   there is none.
 - Player fuel, virtual energy, tyre wear and compound: telemetry for the player's car.
@@ -1174,6 +1177,12 @@ class LmuSource:
                    # The game says the player's lap in progress will not count (track limits and the
                    # like): its sectors are not sector bests. NOT YET SEEN LIVE.
                    "lap_invalid": tele.get("lap_invalid", False),
+                   # Track limits (limits.py): the player's points in steps (telemetry), and the steps
+                   # in a point and in a penalty (scoring info). NOT YET SEEN LIVE: zeros are taken as
+                   # not known (limits off); the radio log records each change.
+                   "track_limits_steps": tele.get("track_limits_steps"),
+                   "track_limits_steps_per_point": int(info.mTrackLimitsStepsPerPoint),
+                   "track_limits_steps_per_penalty": int(info.mTrackLimitsStepsPerPenalty),
                    # Penalties still to serve (mNumPenalties), and the kind and reason of the latest
                    # from the scoring stream's results lines, matched by the car's id (penalties.py).
                    # The kind and reason: NOT YET SEEN LIVE (the results file has them).
@@ -1230,6 +1239,8 @@ class LmuSource:
                 "energy_pct": energy, "tread": tread,
                 "compound": (front if front == rear or not rear else f"{front} / {rear}") or None,
                 "lap_invalid": bool(t.mLapInvalidated),
+                # Track limits: the player's points in steps (limits.py). NOT YET SEEN LIVE.
+                "track_limits_steps": int(t.mTrackLimitsSteps),
                 # The last contact (session time and how hard) and the body damage, for the pit-stop log.
                 "impact_s": float(t.mLastImpactET) if math.isfinite(t.mLastImpactET) and t.mLastImpactET > 0 else None,
                 "impact_force": float(t.mLastImpactMagnitude) if math.isfinite(t.mLastImpactMagnitude) else None,
@@ -1315,6 +1326,8 @@ def _report() -> None:
               f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} "
               f"last {me.last_lap_s} best {me.best_lap_s} sectors {me.last_sectors} "
               f"this lap {me.cur_sectors} lap invalid {snap.extra['lap_invalid']}")
+        print(f"  track limits (raw): steps {snap.extra['track_limits_steps']}  steps a point "
+              f"{info.mTrackLimitsStepsPerPoint}  steps a penalty {info.mTrackLimitsStepsPerPenalty}")
         if telem is not None:
             print(f"  raw telemetry: fuel {telem.mFuel:.2f} / {telem.mFuelCapacity:.1f} L   virtual energy "
                   f"{telem.mVirtualEnergy:.4f}   wear {[round(w.mWear, 4) for w in telem.mWheel]}   "

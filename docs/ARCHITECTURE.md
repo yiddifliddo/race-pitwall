@@ -153,6 +153,7 @@ In words:
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
+| `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
 | `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
 | `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
@@ -1090,8 +1091,22 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   clean laps, mine against the class car ahead's, and the sector whose spread is
   over 0.2 s and 0.8%).
 
-`App` passes `radio_calls` (`--lap-calls`... `--close-calls`); with the lap call
-on, `PitCalls` gets `gap_calls=False`, as the lap call carries the gaps.
+- Track limits (`_limits()`, tag `limits`, `--limits-calls`): when
+  `state["track_limits"]` is known and its `steps` go up under the same rules
+  (steps a point and a penalty), a held call at info level, worded at release
+  by `_limits_builder()` from the state of that moment (`limits.call_words()`:
+  "Track limits, 3 of 4.", "... Next one is a penalty." with a point or less
+  left). The first figures seen are only the baseline; a count going down
+  resets it and drops a waiting call ("count went down"), as does reaching the
+  penalty (`pitcalls.py` says the penalty) or new rules. An update with the
+  figures not known leaves the baseline as it was (a dropout does not lose the
+  next rise); a call waiting then is dropped at release if they are still not
+  known. In `LIVE_TAGS`, so `LIVE_STALE_S`; `HELD_ORDER` puts it after the
+  incident call and before the lap call's detail.
+
+`App` passes `radio_calls` (`--lap-calls`... `--close-calls`, `--limits-calls`);
+with the lap call on, `PitCalls` gets `gap_calls=False`, as the lap call carries
+the gaps.
 
 ### pitlog.py
 
@@ -1128,6 +1143,30 @@ the car was in the pit lane in the last 45 s, else cleared. `state()` feeds the
 pages and `PitCalls` (the call when it comes, a reminder each lap, "Penalty
 served."); `lap_fields()` goes into each lap row.
 
+### limits.py
+
+`TrackLimits.update(extra)` (from the Engineer, each update) reads the three
+raw figures Le Mans Ultimate's source puts in `snap.extra`:
+`track_limits_steps` (`mTrackLimitsSteps`, telemetry),
+`track_limits_steps_per_point` and `track_limits_steps_per_penalty`
+(`mTrackLimitsStepsPerPoint`, `mTrackLimitsStepsPerPenalty`, scoring info).
+`status()` turns them into the state's `track_limits` block: points = steps /
+steps a point, the limit = steps a penalty / steps a point; not known without
+the figures (iRacing, the simulator), with steps a point 0 or less, or a
+penalty under a point. The colour: red with one step or less left, amber with
+one point or less (two when a point is one step), grey otherwise. Each change
+of the raw figures is kept for `take_events()` (an update with no figures is
+not a change, so a dropout makes no extra line), which `App._log_limits()`
+writes to the radio log as `"event": "limits"` lines (`tools/radio_log.py`
+lists them), so the first live session shows what the game sends. They do
+not open the radio log: until its first call opens it they wait, and the
+first line written has the figures as they are then (the earlier changes are
+left out, as they would carry its time and place). Not yet seen live; the
+Engineer is new at each session change, so it starts again. The radio's
+`_limits()` keeps the count as last known through an update that is not
+known, so a dropout does not lose the next rise; new rules set a new
+baseline, and a new session or a restart gets a new Radio.
+
 ### The pit window (plans.py)
 
 `build_plans()` gives the run-long plan a `window`: `to` is its first stop, the
@@ -1154,7 +1193,9 @@ call, voice on or off, the tyre report and the temperatures, and the gaps
 "In the pits. Out P6." from `pit_rejoin` in the pit lane, or "No data yet."
 when no update had the car in the last `GAPS_FRESH_S`; said at `voice.TRAFFIC`
 with `LIVE_STALE_S`), and the pace, the sector times and the consistency
-(`pace`, `sectors`, `consistency`, server.py `LAP_KEYS`: `Radio.lap_report()`
+(`pace`, `sectors`, `consistency`, and `limits` (the track limits,
+`limits.key_words()` from the latest state's `track_limits`), server.py
+`LAP_KEYS`: `Radio.lap_report()`
 from a copy of the Engineer's `lap_log` at the press, through
 `radio.pace_report()`, `sectors_report()` and `consistency_report()`, clean laps
 only (`radio.key_clean()`: the lap log's `clean`, not `pitted`, not `invalid`),
@@ -1168,7 +1209,10 @@ same, from this PC only. Settings: `settings.json` `"keys"`, read by `run.py`
 action has its suggested key (`SUGGESTED`, also `DEFAULT_BIND`: plan_a Shift+[,
 plan_b Shift+-, plan_c Shift+B, undercut Shift+', cover Ctrl+[, unlock Alt+',
 plans `Shift+\`, repeat `Ctrl+\`, voice `Alt+\`, tyres Alt+8, temps Ctrl+',
-gaps Shift+G, pace Shift+D, sectors Shift+X, consistency Shift+U). They were
+gaps Shift+G, pace Shift+D, sectors Shift+X, consistency Shift+U, limits
+Shift+8: 8 is in neither Le Mans Ultimate's active nor its default keyboard
+map, a figure is the same key on every layout, and Shift+8 is not on iRacing's
+published template). They were
 chosen free in Le Mans Ultimate, which binds keys by themselves and ignores
 Shift, Ctrl and Alt, so none is on a key its controls use (A, C, `]`, `/`, the
 comma and full stop (steering in the default map; the comma changed the field

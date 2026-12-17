@@ -32,8 +32,10 @@ CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 charact
 NOT_HERE = "Add the key on the PC running the app"
 GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with the car older than this
 # The keys whose answer is worked out at the press from the latest update (as the gaps key):
-# the pace, the sector times and the consistency (radio.Radio.lap_report), and their voice tags.
-LAP_KEYS = {"pace": "pace_key", "sectors": "sectors_key", "consistency": "consistency_key"}
+# the pace, the sector times, the consistency and the track limits (radio.Radio.lap_report), and
+# their voice tags.
+LAP_KEYS = {"pace": "pace_key", "sectors": "sectors_key", "consistency": "consistency_key",
+            "limits": "limits_key"}
 
 
 def is_loopback(address) -> bool:
@@ -47,7 +49,7 @@ def is_loopback(address) -> bool:
     return ip.is_loopback
 
 
-RADIO_CALLS = ("lap", "tyre", "temp", "out", "pace", "close")
+RADIO_CALLS = ("lap", "tyre", "temp", "out", "pace", "close", "limits")
 
 
 def allowed_origins(port: int) -> set[str]:
@@ -98,8 +100,9 @@ class App:
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
         self.traffic_calls = traffic_calls       # faster cars behind and blue flags (traffic.py, --traffic-calls)
-        # The radio's calls (radio.py): {"lap", "tyre", "temp", "out", "pace", "close"} on or off (all on
-        # when not given). The lap call carries the gaps, so with it on PitCalls makes no gap call of its own.
+        # The radio's calls (radio.py): {"lap", "tyre", "temp", "out", "pace", "close", "limits"} on or off
+        # (all on when not given). The lap call carries the gaps, so with it on PitCalls makes no gap call
+        # of its own.
         self.radio_calls = {k: True for k in RADIO_CALLS} | dict(radio_calls or {})
         self.make_source = make_source
         self.log_dir = log_dir
@@ -154,7 +157,8 @@ class App:
         self.radio_log = RadioLog()              # a new session: a new radio log, opened at its first call
         r = self.radio_calls
         self.radio = Radio(lap_calls=r["lap"], gap_calls=self.gap_calls, tyre_calls=r["tyre"], temp_calls=r["temp"],
-                           out_calls=r["out"], pace_calls=r["pace"], close_calls=r["close"], log=self.radio_log)
+                           out_calls=r["out"], pace_calls=r["pace"], close_calls=r["close"], log=self.radio_log,
+                           limits_calls=r["limits"])
         self.calls = PitCalls(gap_calls=self.gap_calls and not r["lap"], sector_calls=self.sector_calls,
                               plan_calls=self.plan_calls, choose_keys=self.choose_keys(), log=self.radio_log)
         self.traffic = Traffic(calls_on=self.traffic_calls)
@@ -210,6 +214,7 @@ class App:
                 for ev in self.engineer.pit_events:
                     self.radio_log.event("pit", None, **ev)
                 self.engineer.pit_events.clear()
+                self._log_limits()
                 # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
                 # Made first, so an info call does not go in the same update and wait behind one.
                 state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
@@ -257,6 +262,23 @@ class App:
             except Exception as exc:          # keep serving the last good state, marked as stopped
                 self._show_error(exc)
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
+
+    def _log_limits(self) -> None:
+        """The game's raw track limits figures, each time one changes (limits.py), as "limits" lines
+        in the radio log: the first live session shows what Le Mans Ultimate really sends. They do not
+        open the log (it still opens at its first call, so a session spent in the menus leaves none):
+        until then the changes wait in limits.py, and the first line written has the figures as they
+        are when the log opens (the changes before it are not written: they would carry its time)."""
+        limits = getattr(self.engineer, "limits", None)
+        log = self.radio_log
+        if limits is None or log.path is None:
+            return
+        events = limits.take_events()
+        if getattr(self, "_limits_log", None) is not log:
+            events = events[-1:]                  # the first in this log: the figures as they are now
+            self._limits_log = log
+        for ev in events:
+            log.event("limits", None, **ev)
 
     def _voice_event(self, line, status: str, info: dict) -> None:
         """A voice's report on a line: to the radio log (_voice_event), and to the pit calls, which
@@ -398,7 +420,7 @@ class App:
             words = self.radio.report(action) if not self.waiting else "No data yet."
             self._say(words, src="key", urgent=True)
             return not self.waiting, words
-        if action in LAP_KEYS:                   # the pace, the sector times, the consistency: as they are now
+        if action in LAP_KEYS:                   # the pace, sectors, consistency, track limits: as they are now
             st = eng._last_state or {}
             figs = None
             if self.waiting or not st or not self._fresh():

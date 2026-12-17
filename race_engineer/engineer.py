@@ -29,6 +29,7 @@ from .pitcalls import WHEEL_WORDS, next_stop, rejoin_point, to_entry
 from .plans import TYRE_CHANGE_PCT, Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, new_pace, pit_lane_car, player_in_pit
+from .limits import TrackLimits
 from .penalties import PenaltyTracker
 from .pitlog import PitStopTracker
 from .sectors import SectorBests
@@ -149,6 +150,7 @@ class Engineer:
         # The player's own valid sector times this session, and the latest best beaten (sectors.py).
         self.sectors = SectorBests()
         self.penalties = PenaltyTracker()        # penalties given to the player, served or cleared
+        self.limits = TrackLimits()              # track limits points (Le Mans Ultimate; limits.py)
         self.pitstops = PitStopTracker()         # every stop the player makes (pitlog.py)
         self._stop_expect: dict | None = None
         # Per side: (car id, gap, closing rate) as the player last crossed the line.
@@ -353,6 +355,7 @@ class Engineer:
             self._measure_lane(player)
         # Penalties: after the lap row, so one given at the line belongs to the lap that begins there.
         self.penalties.update(snap, player, player.laps + 1)
+        self.limits.update(snap.extra)           # track limits points (limits.py)
 
         race_laps = None
         if self._final is None and not snap.finished:
@@ -496,6 +499,10 @@ class Engineer:
             # Penalties (penalties.py): what is still to serve and every one this session; None when the
             # game does not say (the simulator, unless told to give one).
             "penalty": self.penalties.state(player.laps + 1),
+            # Track limits points (limits.py): {"known", "points", "limit", "steps", "steps_per_point",
+            # "steps_per_penalty", "left", "level", "next_penalty", "over"}; known false when the game
+            # does not say (iRacing, the simulator) or its figures make no sense (limits off).
+            "track_limits": self.limits.state(),
             "plans": plans,
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),

@@ -40,7 +40,7 @@ DEFAULTS = {
     "speak": True, "gap_calls": True, "sector_calls": True, "plan_calls": True, "traffic_calls": True,
     # The radio's calls (radio.py), each with its run.py option (RADIO_OPTIONS).
     "lap_calls": True, "tyre_calls": True, "temp_calls": True, "out_calls": True, "pace_calls": True,
-    "close_calls": True,
+    "close_calls": True, "limits_calls": True,
     "claude": True, "web_api": True, "tyre_sets": 4,
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
     "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "", "sim_spin": "",
@@ -56,6 +56,7 @@ RADIO_OPTIONS = (
     ("out_calls", "--out-calls", "A car of your class out of the race"),
     ("pace_calls", "--pace-calls", "Stint pace to the car ahead, inconsistent sectors"),
     ("close_calls", "--close-calls", "Quiet while a car is close; clear and overtake calls"),
+    ("limits_calls", "--limits-calls", "Track limits points going up (Le Mans Ultimate)"),
 )
 CREATE_NO_WINDOW = 0x08000000
 

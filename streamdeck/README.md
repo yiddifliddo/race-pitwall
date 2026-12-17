@@ -24,6 +24,7 @@ the overlays on the sim PC. If you changed a key in the start window, send yours
 | `png/pace.png` | Pace | Shift+D | Says your last lap, the last five average, your best lap and the pace against the car ahead. |
 | `png/sectors.png` | Sector times | Shift+X | Says the last lap's sectors against your best ones, and the ideal lap. |
 | `png/consistency.png` | Consistency | Shift+U | Says how far apart your last five clean laps were, and the sector that varies most. |
+| `png/limits.png` | Track limits now | Shift+8 | Says your track limits points and where the penalty comes (Le Mans Ultimate). |
 
 The punctuation keys are named as on a US keyboard: on another layout, press the key that
 types that character. Keys you had saved before are kept; the start window's **Suggested keys**

@@ -176,7 +176,8 @@ A window opens with all the settings in plain words:
   calls](#the-game-quieter-during-calls)).
 - **Engineer calls:** a tick for each part of the engineer's radio (see [The
   engineer's radio](#the-engineers-radio)): over the line, tyres, track
-  temperature, cars out, stint pace, and quiet while a car is close.
+  temperature, cars out, stint pace, quiet while a car is close, and track
+  limits points going up (Le Mans Ultimate; see [Track limits](#track-limits)).
 - **Race:** tyre sets, and for team races the drivers, the longest stint, the
   least each must drive and how to share the driving.
 - **Demo race:** its speed, length and weather, and **Spin on lap**: the laps
@@ -368,6 +369,12 @@ Address `/`. It updates four times a second.
 - The weather chip: "Dry", "Light rain", "Rain ↑" (getting wetter), "Drying
   25%" or the track's wetness in words ("Lightly wet"). Blue while it rains,
   amber while the track is wet. Hidden when the game gives no weather.
+- **2.5 / 4** beside a black-and-white flag (Le Mans Ultimate): your track
+  limits points and where the penalty comes. No words beside it, so the top
+  bar stays on one row; hover over it for "Track limits: 1.5 points to the
+  penalty". Grey, amber one point before the penalty, red at the last step
+  before it (see [Track limits](#track-limits)). Hidden when the game does not
+  say.
 - Messages: what the app is waiting for (amber), "Data stopped: ..." or "No data
   from the app" (red; see [Troubleshooting](#troubleshooting)).
 - "Other PCs: ..." the address to use on another device, or "This PC only".
@@ -609,7 +616,7 @@ Shown only when there are two or more drivers (see
 ## The pit screen
 
 Address `/pit`. Built to be read at a glance while driving: one big call in the
-middle, three gauges and big buttons. It works on a tablet held in landscape or
+middle, three gauges (four with the track limits) and big buttons. It works on a tablet held in landscape or
 portrait.
 
 ### The top bar
@@ -689,6 +696,14 @@ Below the call is a warning row, used only when needed:
   until new tyres (or the stop that repairs the damage from that hit).
 
 Each has a coloured edge: red under 2 laps, amber under 4, green otherwise.
+
+- **Track limits** (Le Mans Ultimate only, and only when the game says): a
+  black-and-white flag and "2.5 / 4", your points and the penalty, with
+  "1.5 points to the penalty", "Next one is a penalty" or "Penalty reached"
+  under it. Grey normally, amber one point before the penalty, red at the last
+  step before it (see [Track limits](#track-limits)). It takes a fourth column
+  beside the other three; with iRacing, the demo race, or track limits off in
+  the game it is not there at all.
 
 ### The buttons
 
@@ -903,6 +918,8 @@ track and the cars around you:
 | "Clear." | A car you were alongside is now clear: after a pass with a car of your class, either way, or a faster class getting by. Not when you pass a slower class (a Hypercar in the GT3s would hear it all the time). |
 | "Clear. Nice move, that's P5." | Races only. You followed a car of your class (within 1.5 seconds) for a while and passed it, and the place is yours. Your class place in a race with more than one class ("P5 in class"). Lapping a car is only "Clear.". At most once every 30 seconds, and the same place not again within two minutes (a place lost and taken back is only "Clear."). |
 | "Track 24 degrees. Air 18. Since the start: track down 6, air unchanged." | On the **Track and air temperatures** key. |
+| "Track limits, 3 of 4." ("Track limits, 2.5 of 4.") | Le Mans Ultimate: your track limits points went up. Only when the count goes up, said once, with the figures of the moment it is said. Never when the count reaches the penalty: the penalty call says that. See [Track limits](#track-limits). |
+| "Track limits, 3 of 4. Next one is a penalty." | The same, with one point or less left before the penalty. |
 
 - **"Best lap"** goes with any of the three lap calls when the lap beats every
   clean lap before it this session: "Lap 1:48.9, best lap, 4 tenths quicker
@@ -959,7 +976,8 @@ track and the cars around you:
   **HOT TYRES**) to the tyre gauge.
 - Switch each part with its tick in the start window's **Engineer calls** box,
   or `--lap-calls`, `--tyre-calls`, `--temp-calls`, `--out-calls`,
-  `--pace-calls` and `--close-calls` `on` or `off`. All are on by default. With
+  `--pace-calls`, `--close-calls` and `--limits-calls` `on` or `off`. All are on
+  by default. With
   `--lap-calls off` the gap call comes back on its own.
 
 ### An example stop
@@ -1377,6 +1395,44 @@ in the lap log (given on which lap, still to serve, served).
 - The engineer tells you to box this lap, as soon as possible. Check the race's
   rules for how many laps you have to serve it.
 
+### Track limits
+
+Le Mans Ultimate counts track limits points in a race: each time you go off the
+track too far you get points, and too many give you a drive-through (as the
+game's own settings describe it, a big cut can give one at once, and going well
+over, a stop-and-go). The app reads your count from the game and shows it as
+**Track limits 2.5 / 4**: 2.5 points so far, the penalty at 4. **Not yet seen
+live:** the game publishes these figures in its shared memory, but they have
+not been checked in a real session yet, nor whether the penalty comes on
+reaching the figure or only past it (see [Known limits](#known-limits)).
+
+- **Where:** a fourth gauge on the pit screen, beside fuel, energy and tyres,
+  and in the main page's top bar (the flag and figure only), each with a
+  black-and-white flag.
+- **Colours:** grey normally; amber from one point before the penalty; red at
+  the last step before it (and at the penalty). The game can count in parts of
+  a point (2.5): then amber comes at 3 of 4 and red at 3.5. When it counts
+  whole points, one point before the penalty is already the last step, so amber
+  comes at two points before it (2 of 4) and red at 3 of 4.
+- **The call:** when your points go up, "Track limits, 3 of 4."; with one
+  point or less left, "Track limits, 3 of 4. Next one is a penalty." It is said
+  once, only when the count goes up (not the count it finds when the app
+  starts, and not when it goes down), at the information calls' level and with
+  the figures of the moment it is said. When the count reaches the penalty
+  nothing is said about the points: the penalty call says it (for example
+  "Drive-through penalty.", with whatever reason the game gives). If the
+  figures drop out for a moment, the count from before the gap still counts,
+  so the next rise after it is still said. Switch it off with **Track limits points going
+  up (Le Mans Ultimate)** in the start window's **Engineer calls** box, or
+  `--limits-calls off`.
+- **The key:** **Shift+8** ("Track limits now") says the count at once:
+  "Track limits, 2.5 of 4." ("Track limits not known." when the game does not
+  say, "No data yet." with no fresh data from the game).
+- **Not known:** iRacing gives no track limits count, and nor does the demo
+  race, so nothing is shown or said there. When the game sends zeros or figures
+  that make no sense (for example a session with track limits off), it is not
+  known either.
+
 ### The pit window
 
 The **pit window** is the laps you can make your next stop on without adding a
@@ -1435,6 +1491,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
 | **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
 | **Shift+U** | Consistency: how far apart your last five clean laps were, fastest to slowest, and the sector that varies most | "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." With fewer than three clean laps: "Not enough clean laps yet." A sector can vary more than the whole lap when you make the time up in another sector. |
+| **Shift+8** | Track limits now (Le Mans Ultimate): your track limits points and where the penalty comes | "Track limits, 2.5 of 4." With one point or less left: "Track limits, 3 of 4. Next one is a penalty." At the penalty: "Track limits, 4 of 4. Penalty reached." When the game does not say (iRacing, the demo race, track limits off): "Track limits not known." Not yet seen live. |
 
 If the plan a plan key locks is not on offer it says "No Plan C right now",
 and before the first plans "No plans yet". Pressing the key of the plan already
@@ -1468,8 +1525,11 @@ any of them.
   its own binding (Shift+R is not R). On that template `[` alone is the field
   of view and `-` alone is brake bias; Ctrl+[ (the cover) and Shift+- (Plan B)
   are not on it, but they are one modifier away from those keys. Shift+B,
-  Shift+G, Shift+D, Shift+X, Shift+U, Alt+8 and the `'` and `\` keys with
-  Shift, Ctrl or Alt are not on the template at all. Your own iRacing
+  Shift+G, Shift+D, Shift+X, Shift+U, Alt+8, Shift+8 and the `'` and `\` keys
+  with Shift, Ctrl or Alt are not on the template at all. iRacing's own chat
+  macros sit on the figures without a modifier (a driver can have 8 set to
+  send a chat message): Alt+8 and Shift+8 should not set them off, but that is
+  not yet tried in iRacing. Your own iRacing
   bindings can differ from the template, so look in iRacing's Options >
   Controls before a race and change any key that clashes.
 - **Your own keys are kept.** If you have saved keys in the start window, the
@@ -1493,6 +1553,17 @@ any of them.
   instead ("In the pits. Out P6."), since the race order means little there.
   It goes in the radio log with the figures it was worked out from. Its Stream
   Deck icon is `streamdeck/png/gaps.png`.
+- **The track limits key (Shift+8)** works like the gaps key: said at once
+  from the figures of that moment, dropped rather than said late, "No data
+  yet." with no fresh data from the game, in the radio log with the figures.
+  Why Shift+8: Le Mans Ultimate does not use the 8 key in its active or default
+  keyboard maps (it has 1 to 4 and 6), and it ignores Shift, so Shift+8 does
+  nothing in the game; a figure is the same key on every keyboard layout,
+  unlike the punctuation keys; Shift+8 is not on iRacing's published keyboard
+  template, nor a Windows, Steam, Discord or AMD key; and every key that is
+  free in both games without a modifier (`'` and `\` with Shift, Ctrl or Alt)
+  is already taken. It sits next to the tyre report's Alt+8. It has not yet
+  been pressed in a game. Its Stream Deck icon is `streamdeck/png/limits.png`.
 - **The pace, sector and consistency keys (Shift+D, Shift+X, Shift+U)** work
   like the gaps key: worked out the moment you press, said at once, dropped
   rather than said late, "No data yet." with no fresh data from the game, and
@@ -1538,8 +1609,8 @@ any of them.
   `RaceEngineer.exe` (inside its outer braces if it is already there), for
   example `{"keys": {"bind": {"undercut": "Ctrl+1", "repeat": "F9"}}}`. The
   actions are `plan_a`, `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`,
-  `plans`, `repeat`, `voice`, `tyres`, `temps`, `gaps`, `pace`, `sectors` and
-  `consistency`; set one to `""` for no key. A key that is not right is left
+  `plans`, `repeat`, `voice`, `tyres`, `temps`, `gaps`, `pace`, `sectors`,
+  `consistency` and `limits`; set one to `""` for no key. A key that is not right is left
   out. Start the app again after changing them.
 
 **A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a
@@ -2103,6 +2174,7 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
+| `--limits-calls {on,off}` | as saved in the start window, else `on` | With the voice on, Le Mans Ultimate: "Track limits, 3 of 4." when your track limits points go up (see [Track limits](#track-limits)). The other parts of the engineer's radio have their own `--...-calls` options (see [The engineer's radio](#the-engineers-radio)). | `--limits-calls off` |
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, the game's own volume goes down a little and comes back after (see [The game quieter during calls](#the-game-quieter-during-calls)). | `--duck-game off` |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. | `--duck-percent 20` |
 | `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving (the suggested keys, Shift+[, Shift+- and Shift+B for Plan A, B and C, unless changed in the start window). | `--keys off` |
@@ -2375,6 +2447,13 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   show tyre loss on track, and its incident-point rules are tested only on
   made-up readings (see
   [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)).
+- **Track limits are not yet seen live.** The three figures Le Mans Ultimate
+  publishes for them are read as its SDK describes them; the first session
+  with them will show whether they come through, whether a session with track
+  limits off gives zeros, whether the penalty comes on reaching the
+  figure or only past it, and whether the figures ever drop out for a moment
+  (the radio keeps the count from before a gap; see [Track
+  limits](#track-limits)).
 - Not yet seen in Le Mans Ultimate: a full-course yellow, a lap-limited race, a
   standing start, classes other than GT3 (Hypercar, LMP2, LMP3, GTE), a car
   without virtual energy, and a team race.

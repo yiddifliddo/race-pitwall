@@ -150,6 +150,60 @@ corner. That lump is kept out of the wear rate, and the wear is measured again
 from the laps after it (see
 [STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)).
 
+### Track limits
+
+**Not yet seen live.** Le Mans Ultimate publishes your track limits points in
+its shared memory, as three small whole numbers:
+
+| Field | Where | What the SDK says |
+|---|---|---|
+| `mTrackLimitsSteps` | Your car's telemetry | Your points, in steps: "Normalized track limits points (TrackLimitPoints * TrackLimitStepsPerPoint)" |
+| `mTrackLimitsStepsPerPoint` | The session's scoring | How many steps make one point |
+| `mTrackLimitsStepsPerPenalty` | The session's scoring | How many steps bring the penalty |
+
+The app shows points = steps / steps a point, against the penalty at steps a
+penalty / steps a point ("Track limits 2.5 / 4"), on the pit screen, in the
+main page's top bar, on the radio when the points go up, and on the Shift+8
+key (see the [user manual](USER-MANUAL.md#track-limits) and
+[API.md](API.md#track_limits)). It is "not known" (hidden, never said) when
+steps a point is 0 (zeros, which a session with track limits off is expected to
+give) or the penalty is under a point. The game's own event settings call
+the penalty a drive-through for "exceeding" the points allowed; the SDK
+counts "steps per penalty". Which of the two the penalty comes at (on reaching
+the figure, or one step past it) is not yet known: the app treats reaching it
+as the penalty.
+
+**After the next Le Mans Ultimate session, check them:**
+
+1. The radio log of that session (`logs\<track>\<stamp>-radio.jsonl`) has a
+   `"event": "limits"` line each time one of the three figures changed, with
+   the points and limit the app made of them. The radio log opens at its first
+   call, so the first `limits` line has the figures as they were then (changes
+   before it, in the menus, are not written). List them with:
+
+   ```powershell
+   python tools/radio_log.py logs\<track>\<stamp>-radio.jsonl
+   ```
+
+   The "Track limits" part lists each change: "lap 7 at 612.4 s: steps 2, a
+   point 2, a penalty 8 -> 1 of 4" (or "not known").
+2. Or, during the session, run the [diagnostic printout](#diagnostic-printout):
+   its "track limits (raw)" line shows the three figures once a second.
+3. Compare with the game: the points shown in its own on-screen display, the
+   setting the event was run with ("Track Limits Points Allowed", 5 by
+   default), and the lap the penalty came on. If the figures stay 0, or the
+   points do not match, the reading is wrong: say so before trusting the
+   gauge or the call.
+4. Look for gaps: a `limits` line whose figures are all 0 between two lines
+   with the same real figures means the game dropped them for a moment. The
+   radio keeps the count from before such a gap (a moment with no figures at
+   all makes no line), so the next rise is still said; check that it was.
+
+**The web API:** the game's menus (read from its own files, December 2026)
+only ask the web API for the event's settings: "Track Limits Rules" (Off,
+Default, Strict or Relaxed) and "Track Limits Points Allowed". Nothing in them
+asks for a driver's live points, so the app uses shared memory only.
+
 ### Pit state and car numbers
 
 - A car counts as in the pits when the game says it is in the pit lane or in its
@@ -416,6 +470,10 @@ These are still assumptions:
 
 - a lap-limited race, a standing start, finishing behind the leader or a lap
   down;
+- the track limits points (`mTrackLimitsSteps`, `mTrackLimitsStepsPerPoint`,
+  `mTrackLimitsStepsPerPenalty`): whether they come through, what a session
+  with track limits off gives, and whether the penalty comes on reaching the
+  figure or past it (see [Track limits](#track-limits));
 - a full-course yellow (it should show as "Full course yellow"; the game has no safety car);
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
   game gives them), and gaps in a multi-class race;
@@ -464,6 +522,8 @@ It shows:
 - your car: number, driver, class, position, lap, speed in mph, pit state, last
   and best lap, sector times, the sectors of the lap in progress ("this lap")
   and the lap-invalid flag;
+- the track limits figures as the game gives them: your steps, the steps a
+  point and the steps a penalty ("track limits (raw)");
 - raw fuel, capacity, virtual energy, tyre wear and compound, then the same as
   the app sees them, and how far the map recording has got;
 - what the web API has given: new tyres left, pit timing, and the stop as set

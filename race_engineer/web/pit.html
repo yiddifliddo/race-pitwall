@@ -52,7 +52,8 @@ body{background:var(--bg);color:var(--text);font:clamp(14px,1.6vw,22px)/1.3 syst
 #c-uc{display:none;font-size:clamp(18px,min(2.6vw,4.5vh),40px);font-weight:650;color:var(--warn)}
 #call.pit{border-color:var(--text)}
 #call.done{border-color:var(--good)}
-.gauges{flex:.8;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1vw}
+/* One column per gauge shown: three, or four with the track limits (shown only when the game says). */
+.gauges{flex:.8;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1vw}
 .gauge{background:var(--panel);border:1px solid var(--line);border-left:8px solid var(--line);border-radius:12px;
   padding:.6vh 1.2vw;display:flex;flex-direction:column;justify-content:center;min-width:0}
 .gauge .k{color:var(--text2);font-size:.9em}
@@ -64,6 +65,12 @@ body{background:var(--bg);color:var(--text);font:clamp(14px,1.6vw,22px)/1.3 syst
 .gauge .quad small{font-size:.5em;margin:0 .25em 0 0}
 .gauge .quad .hit{color:var(--crit)}
 .gauge.warn{border-left-color:var(--warn)} .gauge.crit{border-left-color:var(--crit)} .gauge.good{border-left-color:var(--good)}
+/* Track limits (Le Mans Ultimate): the black-and-white flag and "2.5 / 4", grey, amber one point
+   before the penalty, red at the last step before it. */
+#g-limits .v{color:var(--text2);white-space:nowrap;overflow:hidden}
+#g-limits .v small{font-size:.5em;font-weight:650;color:inherit;margin-left:.15em}
+#g-limits.warn .v{color:var(--warn)} #g-limits.crit .v{color:var(--crit)}
+.tl-flag{height:.6em;width:.9em;margin-right:.15em;vertical-align:0}
 .bottom{flex:none;display:flex;gap:1vw;align-items:stretch;flex-wrap:wrap}
 button{font:inherit;color:var(--text);background:var(--panel2);border:2px solid var(--line);border-radius:12px;
   padding:.7em 1em;cursor:pointer;min-height:3.2em;text-align:left;touch-action:manipulation}
@@ -112,6 +119,9 @@ button.side.on{border-color:var(--good)}
   <div class="gauge" id="g-fuel"><span class="k">Fuel</span><span class="v" id="g-fuel-v">–</span><span class="s" id="g-fuel-s"></span></div>
   <div class="gauge" id="g-energy"><span class="k">Virtual energy</span><span class="v" id="g-energy-v">–</span><span class="s" id="g-energy-s"></span></div>
   <div class="gauge" id="g-tyres"><span class="k">Tyres</span><span class="v" id="g-tyres-v">–</span><span class="s" id="g-tyres-s"></span></div>
+  <div class="gauge" id="g-limits" style="display:none"><span class="k">Track limits</span>
+    <span class="v"><svg class="tl-flag" viewBox="0 0 36 24" role="img" aria-label="Track limits flag"><path d="M1 1H35V23Z" fill="#fff"/><path d="M1 1V23H35Z" fill="#000"/><rect x="1" y="1" width="34" height="22" fill="none" stroke="#e9ecf0" stroke-width="2"/></svg><span id="g-limits-v">–</span></span>
+    <span class="s" id="g-limits-s"></span></div>
 </div>
 
 <div class="bottom" id="buttons"></div>
@@ -393,7 +403,23 @@ function coldText(s) {
 }
 const level = laps => laps == null ? '' : laps < 2 ? 'crit' : laps < 4 ? 'warn' : 'good';
 
+// Points as said: 3, 2.5, 2.25 (limits.py figure).
+const fig = x => String(Math.round(x * 100) / 100);
+// Track limits (limits.py): "2.5 / 4" with the flag, hidden when the game does not say (iRacing, limits off).
+function drawLimits(s) {
+  const tl = s.track_limits, g = $('g-limits');
+  g.style.display = tl && tl.known ? '' : 'none';
+  if (!tl || !tl.known) return;
+  g.className = 'gauge ' + ({ amber: 'warn', red: 'crit' }[tl.level] || '');
+  const v = $('g-limits-v'), n = (fig(tl.points) + fig(tl.limit)).length;
+  v.replaceChildren(document.createTextNode(fig(tl.points)), el('small', '', '/ ' + fig(tl.limit)));
+  v.style.fontSize = n > 4 ? Math.max(.55, 4 / n) + 'em' : '';    // "4.75 / 5" still fits its column
+  $('g-limits-s').textContent = tl.over ? 'Penalty reached' : tl.next_penalty ? 'Next one is a penalty'
+    : fig(tl.left) + (tl.left === 1 ? ' point' : ' points') + ' to the penalty';
+}
+
 function drawGauges(s) {
+  drawLimits(s);
   const p = s.player, t = s.tyres, when = p.finished ? (p.stopped_early ? 'When it stopped: ' : 'At the finish: ') : '';
   const early = p.burn_provisional && !p.finished ? ' (early estimate)' : '';   // no whole lap measured yet
   gauge('g-fuel', num(p.laps_left_fuel, 1), 'laps', when + num(p.fuel_l, 1) + ' L in the tank · ' +

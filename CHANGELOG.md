@@ -10,6 +10,46 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- **Track limits (Le Mans Ultimate).** The game's own track limits points,
+  read from its shared memory (`mTrackLimitsSteps` in your car's telemetry,
+  `mTrackLimitsStepsPerPoint` and `mTrackLimitsStepsPerPenalty` in the
+  session's scoring; points = steps / steps a point, the penalty at steps a
+  penalty / steps a point). **Not yet seen live.**
+  - The screens: "Track limits 2.5 / 4" with a black-and-white flag, as a
+    fourth big gauge on the pit screen, and as the flag and "2.5 / 4" in the
+    main page's top bar (no words there, so the bar stays on one row). Grey,
+    amber from one point before the penalty (two points when the game counts
+    whole points, so amber still comes before red), red at the last step
+    before it. Hidden when the game does not say (iRacing, the demo race, or
+    zeros as with track limits off).
+  - The radio: "Track limits, 3 of 4." when your points go up, and "Track
+    limits, 3 of 4. Next one is a penalty." with one point or less left. Only
+    when the count goes up (not the first figures seen, not a count that goes
+    down), never at the penalty itself (the penalty call says that), at the
+    info level, worded as it is said from the figures of that moment and said
+    once. A moment with no figures keeps the count from before it, so the next
+    rise is still said. The start window's **Track limits points going up (Le Mans
+    Ultimate)** tick, `run.py --limits-calls on|off`, kept in `settings.json`
+    ("launcher": "limits_calls"); on by default.
+  - **The track limits key, Shift+8 ("Track limits now")**: says the count at
+    once ("Track limits, 2.5 of 4.", "Track limits not known.", "No data
+    yet." with no fresh data), as the gaps and pace keys do. 8 is a key Le
+    Mans Ultimate leaves alone in its active and default keyboard maps, the
+    same on every keyboard layout, and Shift+8 is not on iRacing's published
+    template nor a Windows, Steam, Discord or AMD key. It is in the suggested
+    keys (the start window's **Suggested keys** button) and new for drivers
+    with saved keys unless Shift+8 is already theirs. Stream Deck icon
+    `streamdeck/png/limits.png`: the flag on a short pole, green like the
+    other reports.
+  - The state's `track_limits` block (docs/API.md), and a `"limits"` line in
+    the radio log each time one of the game's three raw figures changes, so
+    the first live session shows what the game sends. They do not open the
+    radio log (still opened at its first call): the first one written has the
+    figures as they are then. `tools/radio_log.py`
+    lists them, and `python -m race_engineer.lmu_source` prints them.
+  - The game's web API was checked for track limits: only the event's
+    settings appear in the game's own menus (the rule and the points
+    allowed), nothing for the driver's count, so it is shared memory only.
 - **The game quieter while the engineer speaks.** As a call starts, Le Mans
   Ultimate or iRacing (`Le Mans Ultimate.exe`, `iRacingSim64DX11.exe`,
   `iRacingSim64.exe`) goes 30% quieter in the Windows volume mixer, on every
