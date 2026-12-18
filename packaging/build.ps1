@@ -179,7 +179,12 @@ Copy-Item (Join-Path $PSScriptRoot "THIRD-PARTY-NOTICES.txt") $app
 Copy-Item (Join-Path $PSScriptRoot "licences") (Join-Path $app "licences") -Recurse
 Copy-Item (Join-Path (Split-Path -Parent $python) "LICENSE.txt") (Join-Path $app "licences\python-LICENSE.txt")
 New-Item -ItemType Directory -Force (Join-Path $app "tracks") | Out-Null
-Copy-Item "tracks\*.json" (Join-Path $app "tracks")      # maps already recorded, so the first lap has a map
+# Maps already recorded, so the first lap has a map: only the maps committed to the project (git
+# ls-files), never one the build PC recorded for itself and never committed.
+$shippedMaps = @(& git -C $root ls-files -- "tracks/*.json")
+if ($LASTEXITCODE -ne 0) { throw "git ls-files failed: cannot tell which track maps are the project's." }
+foreach ($map in $shippedMaps) { Copy-Item (Join-Path $root $map) (Join-Path $app "tracks") }
+Write-Host ("Shipped track maps: {0}" -f $shippedMaps.Count)
 Set-Content -Path (Join-Path $app "version.txt") -Value "Race engineer $version, built $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -Encoding ascii
 
 # The release files (packaging\release.py): files.txt in the app folder (path, size and SHA-256 of every

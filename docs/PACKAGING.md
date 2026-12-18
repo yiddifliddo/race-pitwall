@@ -193,7 +193,8 @@ The zip is named after the version only, so building again without a new
    `packaging\licences\` (in every build, `-NoVoice` too: Python, PyInstaller
    and the Claude link's packages are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
    Python that built it as `licences\python-LICENSE.txt`, and the track maps
-   from `tracks\*.json` (so a known track has a map from the first lap).
+   committed to the project in `tracks\` (`git ls-files`, so a known track has a map from the
+   first lap; a map the build PC recorded but never committed is not shipped).
 8. Writes `version.txt`, for example `Race engineer 0.7.0, built 2026-12-17
    18:48`.
 9. Runs `packaging\release.py publish` (after deleting old release files from
