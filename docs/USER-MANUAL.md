@@ -86,7 +86,11 @@ is a beta**: it has not been checked in the real sim yet (see
 
 - **It only reads the game.** It reads the data each game publishes for tools
   like this, read-only. It never writes to the game, never changes the game's
-  pit menu, and installs nothing into the game.
+  pit menu, and installs nothing into the game. After a Le Mans Ultimate
+  race, with the game closed, it also reads (never writes) the game's results
+  file in `UserData\Log\Results`. It finds that folder from the running game's
+  path or Steam's library list (the registry is only read), unless you set it
+  by hand.
 - With Le Mans Ultimate it also asks the game's own local web page (port 6397)
   for a few extras, such as the pit menu settings. It only ever asks; it never
   sends anything that changes the game. `--no-web-api` turns this off.
@@ -185,7 +189,11 @@ the main screen keeps its room for the race.
 
 - **Game:** Le Mans Ultimate or iRacing (whichever is running), one of them, or
   the demo race; whether other PCs and tablets can connect (for the pit screen
-  on a tablet); the port; and whether to read Le Mans Ultimate's web API.
+  on a tablet); the port; whether to read Le Mans Ultimate's web API; and
+  **LMU results folder**: leave it empty and the app finds the game's results
+  folder itself (the words under it say "Found (from Steam)" or "Found (from
+  the running game)"), or type the folder there if it says "Not found" (see
+  [Checked against the game's results](#checked-against-the-games-results)).
 - **Voice:** speak the calls or not, the gap calls, the best-sector calls, the
   faster-cars-behind and blue-flag calls, which voice, the speaker and the
   speed, and **Test voice** on the Speed row: it says "Race engineer voice
@@ -890,8 +898,8 @@ Address `/setup`. It is not a tab: the **Setup** link in the main screen's top
 bar opens it (before a session starts), and the black window gives its
 address when the race engineer starts
 ("Setup page: http://localhost:8765/setup"). It has what used to be on the
-main screen for setting up:
-the voice, the Claude link, updates and the Stream Deck key. It is there
+main screen for setting up (the voice, the Claude link, updates and the Stream
+Deck key) and the Le Mans Ultimate results folder. It is there
 mainly for the downloaded app, which has no start window yet; run from source,
 the start window has all of it too (see
 [Running from source instead](#running-from-source-instead)), and the two
@@ -917,6 +925,23 @@ game, so you can pick and test the voice before you drive:
   now: the voice helper is loading."
 
 See [Choosing the engineer's voice](#choosing-the-engineers-voice).
+
+### Le Mans Ultimate results folder
+
+After each Le Mans Ultimate race the app reads the game's own results file to
+check its pit stop answers (see
+[Checked against the game's results](#checked-against-the-games-results)). This
+panel says **Found** (set by hand, from the running game, or from Steam) or
+**Not found**, how many races are waiting for their file, and how the last
+check went, for example "Checked against the game's results: 5 of 6 stops
+agreed". It never shows the folder itself.
+
+On the PC running the app there is a box to set the folder by hand, if it says
+"Not found": type the game's folder (for example `D:\Steam\steamapps\common\Le
+Mans Ultimate`) or its `UserData\Log\Results` folder and press **Set**. A
+folder that is not there is refused and nothing changes. **Find it
+automatically** clears it again. On a tablet the panel shows the status only.
+The start window's **LMU results folder** box is the same setting.
 
 ### Claude link
 
@@ -2165,6 +2190,56 @@ For now this feeds the cover (above) and each car's tyre age. The Stops screen,
 the radio lines and learning each track's pit times from it come later in
 0.7.2.
 
+### Checked against the game's results
+
+Le Mans Ultimate writes a results file after every session, with every car's
+laps, fuel, tyre wear and compound lap by lap, its pit laps, driver changes and
+penalties. After each race the app reads that file (it never changes it) and
+checks every stop it recorded live against it.
+
+**When.** Once the chequered flag has been out a minute, when you move on to
+another session, or when the game closes, the race goes on a waiting list. The
+app looks for its file only while no game is running and no session is live
+(the game sitting in its menus counts as running), every 10 seconds in the
+background at low priority, and at every start. Each file is read once; one
+that is cut short or still being written is tried again once it changes. A
+race waits up to 7 days; after that the Setup page says "Results file not
+found".
+
+**Which file.** Your own lap times pick it, lap by lap: at least 80% of your
+logged laps (at least 5) must match the same laps of one car in the file to a
+hundredth of a second, with no other car close, at the same track. Only a file
+written around the race (from just before it began to 6 hours after its end,
+or after the flag, or after you leave the session or close the game, if that
+is later, so a race left paused overnight or left on its results screen for
+hours still finds its file) is looked at, so another race's file is never
+used. Online every car in the
+file says it is the player, so yours is the one your laps match. The other
+cars are paired by car number.
+
+**What is checked.** For each stop: the tyres (four, two or kept), the fuel
+put in, a driver change, a penalty served and the compound, each "agreed" or
+"differed", and if it differed, how, for example "tyres: 4 tyres (guess), the
+file says kept". A stop the file does not have, or one the app did not see
+live, is listed too. On a server that hides other cars' fuel, the file hides
+the fuel and tyre wear as well: with fuel hidden (ClientFuelVisible 2) the fill
+and the wear-based tyre count are not known; the stop laps, the time lost, the
+compounds, driver changes and penalties are still compared. A race is checked
+once: it is never put back on the list afterwards.
+
+**What is taken for later.** From the file, per car and stop: the time lost
+(the in-lap and the out-lap against the laps around them), the pit lane alone
+(that loss less the time the car stood, as timed live), the fuel and energy
+put in, which wheels were changed, driver changes, penalties and contact
+before the stop. Stops touched by a full-course yellow (found from the whole
+field slowing down: the file has no yellow marker) are kept out of the pit lane
+figures. The learning from these comes in a later step of 0.7.2.
+
+The check is written beside the race's stops file as
+`<date>-<time>-results.json`, a short line is added to the stops file, and the
+last check is in the app's data for the Stops screen to come. No driver or
+team names and no chat lines are kept: they are dropped as the file is read.
+
 ### Driver swaps, and the options for race rules
 
 In an endurance race with a team, the plans mark which stops are driver swaps,
@@ -3006,8 +3081,12 @@ says why.
   track maps in `tracks`. Beside them, each race's stops file
   (`<stamp>-stops.jsonl`) records every car's pit stops by car number, class
   and car model (no driver names, and no code made from one), and the track
-  file keeps other cars' pit lane times marked AI or online. Nothing is sent
-  anywhere.
+  file keeps other cars' pit lane times marked AI or online. After a Le Mans
+  Ultimate race, the check against the game's results file
+  (`<stamp>-results.json`) sits beside them, by car number, class and model
+  only, and `pending-results.json` lists the races still waiting for their
+  file. The results folder, if you set it, is kept in `settings.json` only.
+  Nothing is sent anywhere.
 - **Updates** (the download, 0.7.0 and later): with the game closed it asks
   GitHub for `latest.json` and, when there is a new version, the zips. The
   requests carry the version you have and nothing else; GitHub sees your IP

@@ -727,6 +727,15 @@ gets a stops file with no driver names, picked up again if the app restarts
 mid-race. See
 [the user manual](docs/USER-MANUAL.md#every-cars-stops).
 
+After each Le Mans Ultimate race the app reads the game's own results file
+(read only, with no game running) and checks those answers against it, stop by
+stop: tyres, fuel, driver change, penalty and compound agreed, or how they
+differed. It also takes each car's time lost per stop and the pit lane alone
+from the file, for the pit-time learning to come. The results folder is found
+by itself (the running game or Steam), or set in the start window or on the
+Setup page; a finished race waits up to 7 days for its file. See
+[the user manual](docs/USER-MANUAL.md#checked-against-the-games-results).
+
 ### Team races: driver swaps
 
 In an endurance race with a team, the plans mark which stops are driver swaps,
@@ -989,6 +998,10 @@ help. A port already in use exits with code 3.
   game. With iRacing it never sends the SDK's messages that change things in the
   sim. With Le Mans Ultimate it also asks the game's local web API (port 6397)
   for a few extras, with GET requests only; `--no-web-api` turns that off.
+  After a Le Mans Ultimate race, with the game closed, it also reads (never
+  writes) the game's results file in `UserData\Log\Results`. It finds that
+  folder from the running game's path or Steam's library list (the registry
+  is only read), unless you set it by hand.
 - **Your data stays on your PC.** Lap logs are kept in `logs\<track>\`, one file
   per session: your own lap times, sectors, position, fuel, energy, tyre wear
   and each lap's conditions (rain, wetness, temperatures, tyre kind). No driver
@@ -1000,8 +1013,14 @@ help. A port already in use exits with code 3.
   each race's stops file (`<stamp>-stops.jsonl`) records every car's pit stops
   by car number, class and car model (no driver names, and no code made from
   one), and the track file keeps other cars' pit lane times marked AI or
-  online. Track maps are kept in `tracks\`. The
-  `logs/` folder is in `.gitignore`, so lap logs, radio logs and stops files are not committed.
+  online. After a Le Mans Ultimate race, the check against the game's results
+  file (`<stamp>-results.json`) is kept beside them, with car numbers, classes
+  and car models only (names and chat are dropped as the file is read), and
+  `pending-results.json` lists the races still waiting for theirs (and the
+  stamps of those already checked, so none is checked twice). The game's
+  results files are only ever read. Track maps are kept in `tracks\`. The
+  `logs/` folder is in `.gitignore`, so lap logs, radio logs, stops files and
+  results checks are not committed.
 - **One exception is the optional Claude link.** When it has a key (or a
   sign-in), it sends a race summary to Anthropic's API when the race situation
   changes (see [the Claude link](#optional-the-claude-link)), at most once every

@@ -1165,6 +1165,68 @@ file are kept until then and given back when the real number comes in. A
 slot handed on earlier in the race gives back only the stops of the car that
 held it last.
 
+### Checking the stops against the game's results (LMU)
+
+After a Le Mans Ultimate race, with no game running, the game's results file
+checks every verdict (results_xml.py). The file is the race whose car laps
+match yours lap by lap: at least 80% of your logged laps (at least 5) within
+0.01 s of the same car's lap of the same number (one offset of -1, 0 or +1 per
+car), every other car at most 40%, at the same track; the session start only
+breaks a tie. Matching by lap number matters in a long race, where another car
+of the same model covers the whole band of lap times. Only a file written from
+2 minutes before the session began to 6 hours after the race's end (or after
+the app last updated the race, at the flag or when the player left the session
+or the game closed, even with no new laps, if that is later: an offline race
+paused for hours, or one left on its results screen) is looked at (the game writes it as
+the session ends). Online every car says it is the
+player, so your car is the one matched. Then, per car (by number, then class,
+then the slot id), each live stop is paired with the file's stop within a lap.
+
+From the file, per stop:
+
+- **The stop lap** is the in-lap (`pit="1"`). A first lap flagged with no time
+  is a pit-lane start, not a stop, unless a penalty was served before the end
+  of lap 2 (a lap-1 drive-through). A lap the file left without a time
+  (`--.----`) has it from the next lap's start.
+- **The time lost** = in-lap + out-lap - 2 x the reference lap: the median of
+  up to 3 clean laps either side (within 10% of the car's median, no pit and
+  no yellow), else the car's race median. None for back-to-back pit laps.
+- **The pit lane alone** = that loss less the time stood, as timed live. Only
+  for stops with no penalty, garage visit or yellow (a swap's time is in the
+  stand, so it is kept); for a drive-through the whole loss is the lane.
+- **The fill** = the fuel after the out-lap - the fuel before the in-lap + 2 x
+  the car's median use a lap (fuel is read at a lap's end), as a share of a
+  tank; virtual energy the same way.
+- **The tyres**, wheel by wheel: a wheel whose wear (1 = new) rose by more than
+  0.005 from before the in-lap to the newer of the in-lap's and out-lap's
+  readings, as live; with the wear hidden, each wheel whose compound changed
+  counts as changed. Wear of 0.000 on all four wheels was not recorded, as
+  live: not known.
+- **Driver swaps**, **penalties** served (stop-go, drive-through, with their
+  seconds) and **contact** before the stop (with the largest force).
+- **Full-course yellows**, which the file does not mark: laps are bucketed by
+  their end time in spans of one median lap, and a span where the field's
+  laps (at least 3) run over 1.15 x their own car's median is a yellow; such
+  spans are joined. A stop touching one is marked and kept out of the samples.
+
+The check says per fact **agreed**, **differed** (and how, for example "tyres:
+4 tyres (guess), the file says kept") or not known, with a fill within 0.1 of a
+tank agreeing. A tyre verdict of not known is not counted wrong. A penalty
+seen on both sides agrees unless both kinds are known and differ (the live
+side has no kind for a time penalty). With fuel hidden (ClientFuelVisible 2)
+the fill and the wear-based tyre count are not known; the stop laps, the time
+lost, the compounds, driver changes and penalties are still compared.
+The summary counts the stops paired, agreed and differed, the tyre guesses
+right and wrong, the mean fill error, and the stops seen on one side only. The
+clean stops are kept per class (loss, lane, fill, tyres, swap, repair; each
+marked AI, online or yours, with the contacts before it) for the pit-time
+learning to come; nothing changes the plans yet. A stop after contact that
+lost over 60 s more than its class's median goes to repair only.
+
+In the owner's 119 real race files: 4,136 stops, a median loss near 77 s for
+GT3, a median fill of 0.66 of a tank; four tyres in 1,606 stops, none in 1,552,
+two in 336, one in 214, three in 124, not known in 304.
+
 ### The undercut on the car ahead
 
 The targets are the class car directly ahead, then the one ahead of that. The app

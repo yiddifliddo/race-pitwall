@@ -2,7 +2,7 @@
 
 **Plan, partly built.** Written on 18 December 2026 for the project owner and
 for whoever builds it. It folds in the owner's decisions after 0.7.1 and an
-adversarial review of the first draft. Items 1 to 3 of the work list below are
+adversarial review of the first draft. Items 1 to 4 of the work list below are
 in the code (marked **Done**); the rest is not yet. Where this plan names a
 line of today's code, it is to show where the new work joins.
 
@@ -567,9 +567,69 @@ guesses only), docs/DEVELOPMENT.md (the test table).
    afresh; resume after a long pause of an offline race; `age_known` and the
    car model in each car's row of `state["stops"]`, the pit figures of every
    class each update.
-4. `results_xml.py`: folder finding, the pending list, safe reading, matching,
-   extraction, yellow windows, the check block. Tests with scrubbed and
-   made-up fixtures.
+4. **Done.** `results_xml.py`: folder finding, the pending list, safe reading,
+   matching, extraction, yellow windows, the check block. Tests with made-up
+   fixtures (`tests/fixtures`, made by `tools/make_results_fixtures.py`). As
+   built:
+   - Every real results file starts with rFactor's own internal DTD
+     (`<!DOCTYPE rF [<!ENTITY rFEnt "rFactor Entity">]>`), so "refuse DOCTYPE
+     or ENTITY in the first 4 KB" would refuse them all. Exactly that line is
+     taken out; any other DOCTYPE or ENTITY anywhere is refused, and the tree
+     is built with expat handlers that refuse a DTD, entity declarations and
+     outside entities again (as defusedxml does, standard library only). Junk
+     after `</rFactorXML>` (seen once) is cut off.
+   - The wear rise is `stopwatch.WEAR_RISE`, 0.005, as live (the evidence
+     above), not 0.05.
+   - A first lap flagged `pit="1"` with no time is a pit-lane start, not a stop,
+     unless a penalty was served before the end of lap 2 (a lap-1
+     drive-through).
+   - Matching is lap by lap: a logged lap counts only against the file's lap
+     of the same number (one offset of -1, 0 or +1 per car). Matching against
+     any lap of the car refused most long races: in a long race another car of
+     the same model covers the whole band of lap times. At least 5 logged laps.
+     Only a file written from 2 minutes before the session began to 6 hours
+     after the race's end (its length, or the logged laps' total) is looked at,
+     or 6 hours after the entry's latest update if that is later (an offline
+     race paused overnight: the session start does not move).
+   - A lap the file writes as `--.----` has its time from the next lap's `et`
+     (marked, and never matched); wear of 0.000 on all four wheels is not known,
+     as live.
+   - Online every car says `isPlayer` 1: the matched car is marked the
+     player's, the other humans "online".
+   - A race checked or given up on is remembered in `pending-results.json`
+     (`done`, 8 days) and never added again; the App builds the entry only
+     when the race has new laps. One file that cannot be read, for any reason,
+     is tried once and never stops the pass; a damaged `pending-results.json`
+     never stops the app.
+   - The entry also names the race's stops file, which after a restart
+     mid-race is an older one with another stamp.
+   - A served penalty takes its seconds from the received line before it
+     (newer files give `Penalty`, `Time`, `Reason` as attributes).
+   - The folder found automatically stays in memory; only a folder set by hand
+     is in `settings.json` (`lmu_results_dir`). The API is
+     `GET`/`POST /api/results-folder`, never with the path.
+   - The pending entry is the lap log's stamp, track, class, session start,
+     race length, the stops file's name and the player's lap times; added at
+     the flag + 60 s, at a session change and when the game goes away (the
+     same race again updates any of them, and the time of that update; the
+     session change or the game going saves its time once even with the same
+     laps, so a race left on the results screen for hours still finds its
+     file);
+     checked every 10 s with no game running and no session live, each file
+     once per (size, time).
+   - `state["stops"]["check"]` is `{"last", "pending"}`; the results file adds a
+     `"check"` line to the stops file.
+   - The pit lane sample is the loss less the live stand only for clean stops
+     (no penalty, garage or yellow); a drive-through's whole loss.
+   - The samples carry the contacts and the largest force before each stop; a
+     stop after contact losing over 60 s more than its class's median goes to
+     repair only.
+   - A penalty seen live with no kind (a time penalty) agrees with the file's
+     penalty.
+   - Left for later: **Check now** and `POST /api/stops/check` (item 6, with the
+     Stops screen); backfill and `tools/scrub_results.py` (not needed with
+     made-up fixtures); the yellow detector has not seen a real yellow (none
+     in the 119 files).
 5. `pitbook.py`: the stand book with starting figures, per-track layers, stint
    lengths; feeding the rival stop time, the undercut, the cover and stops
    left. Tests.

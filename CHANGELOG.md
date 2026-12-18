@@ -85,6 +85,52 @@ While the version starts with 0, anything can still change between versions.
 - The other cars' pit lane times are kept in the track file beside your own,
   marked as AI or online cars, for the learning to come. Your own stops still
   set the pit lane figure.
+- After each Le Mans Ultimate race the app reads the game's own results file
+  (it only ever reads it) and checks every stop it recorded live against it:
+  for each stop, whether the tyres, the fuel, a driver change, a penalty and
+  the compound agreed with the file, and if not, how they differed. The time
+  each car lost in each stop, the pit lane alone (the loss less the time it
+  stood), the fuel put in, the tyres changed wheel by wheel, driver changes,
+  penalties served and contact before the stop are taken from the file for the
+  pit-time learning to come. Stops touched by a full-course yellow are found
+  from the whole field slowing down and kept out of the pit lane figures.
+- The results file is found by itself: from the running game, or from Steam's
+  libraries (the one that holds race files, when a PC has two Le Mans Ultimate
+  folders). If it is not found, set the folder by hand in the start window
+  (**LMU results folder**) or on the Setup page. Both say only "Found" or "Not
+  found" and how; the folder is kept in `settings.json` only; the Setup page
+  and the API never show it (only the start window's own box holds what you
+  typed), and it is never sent anywhere.
+- Each finished race waits on a list (`logs\pending-results.json`) for its
+  results file, for up to 7 days, so quitting straight to the desktop or
+  starting another race loses nothing. The files are only read when no game is
+  running and no session is live, in the background at low priority, and each
+  file only once unless it changes. The right file is picked by your own lap
+  times, lap by lap (and the track), and only a file written around the race
+  is looked at (an offline race left paused for hours, overnight say, or left
+  on its results screen for hours before you leave the session or close the
+  game, too), so
+  another race's file is never used, even in a long race where every car laps
+  within a second. Online, where every car in the file says it
+  is the player, your car is the one your laps match. A race is checked once
+  and never put back on the list, and a damaged list or an unreadable file
+  never stops the app or the other races' checks.
+- The check is written beside the race's stops file
+  (`<date>-<time>-results.json`), with a short line added to the stops file,
+  and the latest one is in the app's data for the Stops screen to come (for
+  example "Checked against the game's results: 5 of 6 stops agreed; tyre
+  guesses 3 right, 1 wrong"). No driver or team names are kept: they are
+  dropped as the file is read, and so are the chat lines. After a restart in
+  the middle of a race, the stops file the app carried on with is the one
+  checked.
+- A lap the results file gives no time is worked out from the next lap's
+  start, so those stops keep their time lost. Tyre wear the file did not record
+  (0.000 on all four wheels) counts as not known, as it does live. A penalty
+  served on lap 1 is a stop, not a pit-lane start. A penalty seen live whose
+  kind the app cannot name agrees with the file's. Stops after contact that
+  lost far more than the class's usual stop are kept apart as repairs.
+- If a race's results file never turns up, the list says "Results file not
+  found" after 7 days.
 
 ### Changed
 
@@ -170,6 +216,13 @@ While the version starts with 0, anything can still change between versions.
   `Content-Security-Policy: frame-ancestors 'none'`, so no other web site can
   show the screens inside its own page and lay its own buttons over the plan
   buttons. This is groundwork for the team link.
+- The game's results files are read safely: nothing over 64 MB, nothing still
+  being written, no DOCTYPE or ENTITY other than the one line every Le Mans
+  Ultimate results file starts with (and the reader refuses one again itself),
+  no outside entities. A file cut short or not well formed is left until it
+  changes.
+- The results folder can only be set from the PC running the app, from its own
+  pages, as for the Claude key.
 
 ## [0.7.1] - 2026-12-18
 

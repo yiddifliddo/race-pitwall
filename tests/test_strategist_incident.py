@@ -325,12 +325,13 @@ class NewEngineerTests(unittest.TestCase):
             strategist=claude, log_dir=None, tyre_sets=None, team=None, gap_calls=True, sector_calls=True,
             plan_calls=True, traffic_calls=True, radio_calls={k: True for k in server.RADIO_CALLS},
             choose_keys=lambda: {}, speaker=types.SimpleNamespace(last="Box this lap"),
-            source=types.SimpleNamespace(session_id=7))
+            source=types.SimpleNamespace(session_id=7),
+            _queue_results=lambda left=False: order.append(("queued", left)))   # the last race's results file
         with mock.patch.object(server, "Engineer", side_effect=lambda **kw: order.append("engineer") or "E"), \
                 mock.patch.object(server, "Radio"), mock.patch.object(server, "PitCalls"), \
                 mock.patch.object(server, "Traffic"):
             server.App._new_engineer(app)
-        self.assertEqual(order, ["new_session", "engineer"])
+        self.assertEqual(order, [("queued", True), "new_session", "engineer"])
         self.assertEqual((app.engineer, app.speaker.last, app._session_id), ("E", None, 7))
 
     def test_a_strategist_without_new_session_still_works(self):
@@ -338,7 +339,8 @@ class NewEngineerTests(unittest.TestCase):
         app = types.SimpleNamespace(
             strategist=object(), log_dir=None, tyre_sets=None, team=None, gap_calls=True, sector_calls=True,
             plan_calls=True, traffic_calls=True, radio_calls={k: True for k in server.RADIO_CALLS},
-            choose_keys=lambda: {}, speaker=types.SimpleNamespace(last=None), source=None)
+            choose_keys=lambda: {}, speaker=types.SimpleNamespace(last=None), source=None,
+            _queue_results=lambda left=False: None)
         with mock.patch.object(server, "Engineer", return_value="E"), mock.patch.object(server, "Radio"), \
                 mock.patch.object(server, "PitCalls"), mock.patch.object(server, "Traffic"):
             server.App._new_engineer(app)

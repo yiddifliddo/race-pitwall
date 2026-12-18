@@ -239,6 +239,44 @@ every car on every poll:
 
 An empty telemetry slot gives no wear and no dents (not known), never zero.
 
+### The game's results files
+
+After each session the game writes an XML results file into
+`<game folder>\UserData\Log\Results`, named by date and time and session, for
+example `2026_12_16_20_15_38-41R1.xml` (`R1` the race, `P1` practice, `Q1`
+qualifying). The app reads race files only, after the race, and never writes
+there (results_xml.py; see
+[the user manual](USER-MANUAL.md#checked-against-the-games-results)).
+
+**Finding the folder.** The setting `lmu_results_dir` in `settings.json` (the
+start window's **LMU results folder** box or the Setup page; the game's folder
+or the Results folder itself), else the running `Le Mans Ultimate.exe`'s own
+path, else Steam's libraries (`HKCU\Software\Valve\Steam` `SteamPath`, read
+only, and `steamapps\libraryfolders.vdf`). When two libraries both hold the
+game, the one whose Results folder holds race files wins.
+
+**What the file holds**, as seen in 119 real race files (the owner's, read only,
+counted not copied):
+
+| What | Where | Notes |
+|---|---|---|
+| The race's start | `RaceResults/Race/DateTime` (epoch seconds) | Matches the session start the app logs; the file is written at the session's end. |
+| Online | `ServerName` | Present only for an online race. Online every car says `isPlayer` 1 and `PlayerControl`, so the app takes your car from your lap times, never from `isPlayer` (offline `isPlayer` is right). |
+| Fuel shown for other cars | `ClientFuelVisible` | 3 (all shown) or absent offline; 2 on servers that hide it: the `fuel`, `fuelUsed`, `ve`, `veUsed` and `tw*` attributes are then missing. |
+| Each lap | `Driver/Lap`: `num`, `p`, `et` (the lap's **start** time), the lap time as text, `pit="1"` (the in-lap), `fuel`, `fuelUsed`, `ve`, `veUsed`, `twfl` to `twrr` (1 = new), `fcompound`/`rcompound` ("0,Medium") | Fuel and wear are read at the **end** of the lap. A lap time or `et` can be `--.----`: a missing lap time is worked out from the next lap's `et` (on every lap that has both, the two agree within 0.02 s), and never used to match your laps. Wear of 0.000 on all four wheels means not recorded (whole files, the first stints, or one car), not four worn-out tyres. A first lap flagged `pit="1"` with no time is a pit-lane start, not a stop, unless a penalty was served before the end of lap 2 (a lap-1 drive-through). |
+| Driver swaps | `Driver/Swap startLap endLap` | The name is the element's text. A swap at the stop on lap `startLap - 1`. |
+| Driver changes | `Stream/DriverChange` | `Slot=N Vehicle="... #num:LM" Old=".." New=".."` |
+| Penalties | `Stream/Penalty` | Newer files give the penalty received as attributes (`Driver`, `ID`, `Penalty`, `Time`, `Laps`, `Reason`); a served line has only `et` and a name in its text. |
+| Contact | `Stream/Incident` | `Name(slot) reported contact (force) with another vehicle Name(slot)`. |
+| No yellow marker | | The file says nothing of a full-course yellow; the app finds one from the whole field slowing down (none was found in the 119 files). |
+
+Every real file starts with `<!DOCTYPE rF [<!ENTITY rFEnt "rFactor Entity">]>`,
+so the app allows exactly that line and refuses any other DOCTYPE or ENTITY.
+One file had junk after `</rFactorXML>` (a trailing ","), which is cut off. The
+chat lines, `Score`, `TrackLimits` and `Sector` are dropped as the file is read;
+driver and team names are used only while reading, to tie the stream's lines to
+cars, and never kept. Parsing and checking all 119 files took about 3 s.
+
 ### When the app starts fresh
 
 The app starts new fuel, tyre and lap records when the track, the session, or
@@ -519,10 +557,13 @@ These are still assumptions:
   exact wording of the message stream's contact, damage and penalty lines (a
   line the app cannot read is left out and never stops the game being read).
   Each race's stops file says in its first line what the game gave, so the
-  first real races will show it. Whether a car's slot id is handed to another
-  car online after a driver leaves: the app starts that slot afresh when its
-  car number or class changes;
-
+  first real races will show it. After each race the game's results file now
+  checks the verdicts too;
+- a full-course yellow in a results file: the app's detector (within any span
+  one median lap long, at least 3 of the field's laps, with their median over
+  1.15 x each car's own median) has not yet seen a real one;
+- whether a car's slot id is handed to another car online after a driver
+  leaves: the app starts that slot afresh when its car number or class changes;
 - a lap-limited race, a standing start, finishing behind the leader or a lap
   down;
 - the track limits points (`mTrackLimitsSteps`, `mTrackLimitsStepsPerPoint`,

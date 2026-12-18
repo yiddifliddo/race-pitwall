@@ -152,6 +152,7 @@ In words:
 | `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()` |
 | `stoptime.py` | What a stop costs: the game's estimate with the repair, the time to stand held through the stop, the repair a dent learnt per class, the pit lane measured per track and class | `game_stop()`, `game_repair_s()`, `StandClock`, `RepairRates`, `lane_loss()`, `LaneBook`, `merge_write()` |
 | `stopwatch.py` | Every car's pit stops: the evidence (fuel, wear, compound, dents, damage lines, driver change, penalty), the verdict (fuel, tyres, repair, swap, penalty, each seen / strong guess / guess with its reasons), the per-race stops file and its resume after a restart | `FieldStops`, `PitModel`, `judge()`, `tyres_seen()`, `tyre_words()`, `changed_tyres()`, `driver_key()`, `brief()` |
+| `results_xml.py` | Le Mans Ultimate's results file after each race, read only: finding the folder (the setting, the running game, Steam), the pending list, safe reading, matching the race by lap times, every car's stops from it (loss, fill, tyres per wheel, swap, penalty, yellows from the field), the check of the live verdicts | `Watcher`, `find_folder()`, `read_results()`, `parse_bytes()`, `parse()`, `match()`, `extract()`, `yellow_windows()`, `check()`, `samples()`, `saved_dir()`, `save_dir()`, `check_dir()` |
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
@@ -599,6 +600,9 @@ Its parts:
   `age_known` from Stints and the pit figures of every class in the field made
   each update. The other
   cars' pit lane samples go to `LaneBook.add_field()` (saved with the lap).
+  `results_entry()` is this race for results_xml.py's pending list (the lap
+  log's stamp, track, class, session start and the player's lap times; Le Mans
+  Ultimate races only); the App adds `state["stops"]["check"]`.
 - `summary(state)`: the compact race picture sent to Claude, with the weather,
   every class car's kind of tyre, the crossover and earlier sessions in short,
   and the player's latest hit and the damage (`incident`, `damage`).
@@ -914,6 +918,84 @@ file last written after the start as worked out now, after
 closing off a half-written last line (`_ends_line()`). The verdict rules are in
 [STRATEGY.md](STRATEGY.md#every-cars-stops).
 
+### results_xml.py
+
+Le Mans Ultimate's own results file, read after each race and never written.
+`find_folder()` takes the `lmu_results_dir` setting (the Results folder or the
+game's folder), else the running `Le Mans Ultimate.exe`'s path (asked for with
+PROCESS_QUERY_LIMITED_INFORMATION), else Steam's libraries (the registry read
+only, then `libraryfolders.vdf`), preferring the library whose Results folder
+holds race files. A folder found automatically stays in memory; only the
+setting is in `settings.json`, and nothing shows the path.
+
+`Watcher` keeps the pending list (`logs\pending-results.json`): the App adds
+`Engineer.results_entry()` (the lap log's stamp, track, class, session start,
+race length, the player's lap times and the stops file's own name, which after
+a restart mid-race is a resumed older one; LMU races only) at the flag + 60 s,
+at a session change and when the game goes away; the same stamp updates its
+laps, length and stops file (`updated`, the time of that update, is kept too;
+`added`, the first, counts the 7 days). `App._queue_results()` runs on every pass while the app waits, so it
+builds the entry only when the race has new laps, or once more when the player
+leaves the race (`left`: a session change or the game gone), which passes
+`touch=True` to `Watcher.add()` so the leaving's time is saved as `updated`
+even with the same laps (LMU can write the file then, hours after the flag if
+the race sat on its results screen). The Watcher remembers
+every race checked or given up on (`done` in the same file, 8 days) and never
+adds it again. Its thread
+(`results-check`, below) runs `check()` every 10 s, refused while
+`updater.game_running()` or `App.session_live()` says so; the reading is done
+outside the list's lock, so the polling loop (`add()`, `summary()`) never waits
+on it. While the game runs the thread only looks for the folder through its
+path. Each candidate file (a race file written from 2 minutes before the
+session began to 6 hours after the race's end, or after the entry's `updated`
+if that is later: the session start is taken once and a paused offline race
+does not move it, but the App's update at the flag + 60 s, and the one when the
+player leaves the session or the game goes (even with no new laps), come after
+any pause or time on the results screen; `file_window()`) is read once per entry while
+its size and time stay the same (memory only), marked before it is read, so a
+file that fails in any way is not read again; one entry's failure never loses
+the rest of the pass. Entries older than 7 days go with "Results file not
+found". A damaged `pending-results.json` (wrong types) is dropped, never
+stopping the app.
+
+`read_results()` refuses a file over 64 MB, one changed in the last 3 s or
+while it was read; `parse_bytes()` takes out exactly rFactor's own internal DTD
+(every real file starts with `<!DOCTYPE rF [<!ENTITY rFEnt "rFactor Entity">]>`),
+refuses any other DOCTYPE or ENTITY, cuts junk after `</rFactorXML>`, and builds
+the tree with expat and handlers of its own that refuse a DTD, entity
+declarations and outside entities (parameter entities never parsed), dropping
+the chat, scoring, sector and track-limit lines as it reads. A parse error is
+`NotReady`. `parse()` returns the race with no names: names are used only
+while reading, to tie the stream's penalty, driver-change and contact lines to
+cars (and slot ids to cars, for pairing). A lap written `--.----` takes its
+time from the next lap's `et` (marked `t_from_et`); wear of 0.000 on all four
+wheels is not known; online (`ServerName`) every car says `isPlayer` 1, so
+`isPlayer` is ignored there and `_write()` marks the matched car the player's.
+`match()` picks the file and our car by lap times, lap by lap (at least 5
+logged laps, 80% within 0.01 s of the same car's lap of the same number, one
+offset of -1, 0 or +1 per car, every other car at most 40%; laps with a time
+worked out are left out), the track by venue or course, the session start as
+tie-breaker. `extract()` gives each car's stops: the in-lap is the lap with
+`pit="1"` (a first lap flagged with no time written is a pit-lane start,
+unless a penalty was served before the end of lap 2), the loss is in-lap + out-lap - 2 x a local
+reference (3 clean laps either side), the fill from the fuel before the in-lap
+and after the out-lap plus 2 x the median used, tyres per wheel from the wear
+(the newer of the in-lap's and out-lap's readings) rising more than
+`stopwatch.WEAR_RISE`, or the compound; `yellow_windows()` finds full-course
+yellows from the field's laps against their own medians (over 1.15 x in a span
+of one median lap). `check()` pairs each live stop of the stops file with the
+file's stop of the same car (by number, then class, then slot) within a lap and
+says per fact agreed, differed (and how) or not known; a penalty seen on both
+sides agrees unless both kinds are known and differ. With fuel hidden
+(ClientFuelVisible 2) the fill and the wear-based tyre count are not known; the
+stop laps, the time lost, the compounds, driver changes and penalties are still
+compared. The result
+goes to `logs\<track>\<stamp>-results.json`, a `"check"` line is added to the
+stops file, and `summary()` is `state["stops"]["check"]`. `samples()` shapes the
+clean stops per class for pitbook.py (the next step), each with its contacts
+and largest force; a stop after contact losing over 60 s more than its class's
+median goes to repair only.
+
 ### undercut.py
 
 Plain sums, no state but `Stints`. `fit_fade()` fits a Theil-Sen line to clean
@@ -1162,6 +1244,9 @@ only. The pure parts are separate from the window, so the tests use them without
 a screen: `load()`/`save()` keep its settings in `settings.json` under
 `"launcher"` (the voice stays the `"voice"` entry the Setup page saves, through
 `voice.save_voice()`, so the two agree); `check()` gives plain-words problems;
+`results_words()` and `results_problem()` give the **LMU results folder** row's words and
+check (the folder itself is saved with `results_xml.save_dir()`, top-level
+`lmu_results_dir`; `find_results()` is the stand-in the tests replace);
 `arguments()` builds `run.py`'s options (the Demo race box's "Spin on lap",
 `sim_spin`, becomes `--demo-spin` for the demo race only; `check()` tests it
 with `simulator.parse_spins()`, imported only when the field is filled).
@@ -1845,6 +1930,13 @@ folder path can carry the Windows user name). `App.claude_info()` and `App.claud
 JSON, with no `Origin` or the app's own, at most 4 KB, with a key of the right
 shape, and the key never goes into an answer or the console; the strategist does
 the checking and saving. The state carries the same Claude status as `claude`.
+`App.results_info()` and `App.results_post()` are `GET`/`POST /api/results-folder`
+(results_xml.py): the status says found or not and how, never the path; the post
+takes the same rules as the Claude key (loopback only, JSON, the app's own
+`Origin`, at most 1 KB) and refuses a folder that is not there. `App.results` is
+the `Watcher`; `App._queue_results()` puts the race on its list at the flag +
+60 s, at `_new_engineer()` and at `_wait()`, and each update sets
+`state["stops"]["check"]` from `Watcher.summary()`.
 `App._new_engineer()` calls `strategist.new_session()` (if the strategist has
 one) before it makes the new Engineer, so the Claude link forgets the last
 session's re-check, answer and incident numbers; it also drops the last
@@ -2098,6 +2190,7 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
 | `ask-bernie` | `AskBernie.tick()` (daemon) | One Ask Bernie question to Claude (`Strategist.ask_once()`, at most 20 s); its answer is taken only while that ask is still waiting. |
 | `updater` | `Updater.start()` from `serve()` (daemon), and the start window | Waits 20 s, then about once a minute: checks GitHub at most once a day (`latest.json`), and in "auto" mode (packaged only) downloads at idle priority, unpacks and self-tests the new version. Does nothing while a game runs or a session is live. |
+| `results-check` | `App.start()` via `Watcher.start()` (daemon) | Every 10 s, at background priority (`updater.background_mode()`): with races waiting and no game running and no session live, looks for their results files and checks them (results_xml.py); while a game runs, only finds the folder from the game's path (at most every 5 minutes). |
 | `started` | `when_ready()` (daemon) | Waits for the first poll pass, then writes `update\started.json` on a trial start. |
 | Updater programs (processes) | `Updater` and `at_start()` | `update\new\RaceEngineer.exe --self-test` (no window, idle priority), and `--apply-update`, which swaps the files, starts the new version on trial and watches for `started.json`. |
 | Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or the first line said while it is not running (at most once a minute after a failure) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |

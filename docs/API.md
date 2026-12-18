@@ -52,7 +52,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | `/pit` | Big driving screen (the Pit tab) | browser |
 | GET | `/stops` | Rivals' stops (the Stops tab); for now a page saying it is coming | browser |
 | GET | `/review` | Past laps page (the Review tab) | browser |
-| GET | `/setup` | The Setup page: voice, Claude link, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
+| GET | `/setup` | The Setup page: voice, Claude link, the LMU results folder, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
 | GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the pages | `/`, `/pit`, `/stops`, `/review`, `/setup` |
 | GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`), `/setup` (once a second: the voice, the Claude link, whether a session is live, and the Pit tab's BOX cue) |
 | GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
@@ -72,6 +72,8 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/setup`, the start window (remove, while the race engineer runs) |
 | GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/setup` (the main page shows no version and no update news) |
 | POST | [`/api/update`](#post-apiupdate) | The update buttons and choices; this PC only, never while a game runs or a session is live | `/setup`, the start window (`check` and `skip`, passed on while the race engineer runs) |
+| GET | [`/api/results-folder`](#get-apiresults-folder) | Le Mans Ultimate's results folder found or not and how (never the path), races waiting for their file, the last check | `/setup` |
+| POST | [`/api/results-folder`](#post-apiresults-folder) | Set the results folder by hand, or clear it; this PC only | `/setup` |
 
 ### Security: names, origins and bodies
 
@@ -102,8 +104,8 @@ Three rules, checked by the server before anything else:
    `127.0.0.1` and `[::1]` count as one name). Anything else, `null` included,
    gets `403 {"ok": false, "error": "not from another web site"}` and nothing
    changes. A pit screen on a tablet, opened at the address the app prints,
-   sends its own address and is taken. `POST /api/claude`, `/api/key` and
-   `/api/update` keep their own stricter rules on top (this PC only, and an
+   sends its own address and is taken. `POST /api/claude`, `/api/key`,
+   `/api/update` and `/api/results-folder` keep their own stricter rules on top (this PC only, and an
    `Origin` of `http://localhost`, `127.0.0.1` or `[::1]` on the app's port).
 3. **The body of a post.** An empty body, one over the limit (200 bytes for
    `/api/select`, `/api/voice`, `/api/bernie` and `/api/key`), one that is not
@@ -318,6 +320,44 @@ Every answer is `{"ok": ..., "message": "...", ...}` with the rest of
 [GET /api/claude](#get-apiclaude) after it, so the page can redraw. The key is
 never in an answer, an error message or a log line; the app's console prints
 nothing about it.
+
+### GET /api/results-folder
+
+Le Mans Ultimate's results folder (results_xml.py), as the Setup page shows it.
+Never the path: the folder is kept in `settings.json` only.
+
+```json
+{"found": true, "how": "steam", "set": false, "set_ok": null, "pending": 1,
+ "check": {"status": "checked", "stamp": "20261209-121000", "track": "Made-up Raceway",
+           "at": 1797003600, "online": false, "fuel_visible": true, "live_stops": true,
+           "words": "Checked against the game's results: 5 of 6 stops agreed; tyre guesses 3 right, 1 wrong",
+           "paired": 6, "agreed": 5, "differed": 1, "not_in_file": 1, "file_only": 2,
+           "guesses": {"right": 3, "wrong": 1}, "tyres": {"agreed": 5, "differed": 1, "unknown": 0},
+           "fill_error": 0.009},
+ "can_set": true}
+```
+
+| Key | Meaning |
+|---|---|
+| `found` | The Results folder was found |
+| `how` | `"setting"` (set by hand in the start window or on the Setup page), `"game"` (from the running game's own path), `"steam"` (Steam's libraries: the one whose Results folder holds race files), or null |
+| `set` | A folder is set by hand; `set_ok` false when that folder is not there any more (it is then found automatically) |
+| `pending` | Races waiting for their results file (`logs\pending-results.json`) |
+| `check` | The last check, as in [`stops.check`](#stops), or null |
+| `can_set` | True only from this PC: the page then offers the box |
+
+### POST /api/results-folder
+
+Body: `{"folder": "D:\\Steam\\steamapps\\common\\Le Mans Ultimate"}` (the game's folder, or its
+`UserData\Log\Results`) or `{"folder": null}` (or `""`) to clear it and find it
+automatically again. The rules, in order: this PC only (`403`, "Set the folder
+on the PC running the race engineer"; the body is not read), `Content-Type:
+application/json` (`415`), no `Origin` or this app's own page on this PC
+(`403`), a `Content-Length` of at most 1024 bytes (`411`, `413`), a JSON object
+with only `folder`, a string or null (`400`). A folder that is not there is
+refused with `400`, "That folder was not found: nothing changed". Every answer
+is `{"ok", "message", ...}` with the rest of
+[GET /api/results-folder](#get-apiresults-folder) after it; never the path.
 
 ### GET /api/update
 
@@ -1687,8 +1727,10 @@ stop it becomes Run long.
 
 ### stops
 
-Every car's pit stops (stopwatch.py). This is the data the Stops screen, its
-API and the radio lines of later 0.7.2 steps will use; nothing shows it yet.
+Every car's pit stops (stopwatch.py), and the latest check of a race's stops
+against Le Mans Ultimate's results file (results_xml.py). This is the data the
+Stops screen, its API and the radio lines of later 0.7.2 steps will use;
+nothing shows it yet.
 
 ```json
 "stops": {
@@ -1710,7 +1752,11 @@ API and the radio lines of later 0.7.2 steps will use; nothing shows it yet.
                     "fuel": 0.55, "fuel_how": "seen", "repair": "seen",
                     "swap": false, "penalty": null, "fcy": false,
                     "drive_through": false, "garage": false}}
-  }
+  },
+  "check": {"last": {"status": "checked", "stamp": "20261209-121000", "track": "Made-up Raceway",
+                     "words": "Checked against the game's results: 5 of 6 stops agreed; tyre guesses 3 right, 1 wrong",
+                     "paired": 6, "agreed": 5, "differed": 1, "...": "..."},
+            "pending": 0}
 }
 ```
 
@@ -1722,6 +1768,7 @@ API and the radio lines of later 0.7.2 steps will use; nothing shows it yet.
 | `guesses_only` | iRacing: every verdict is a guess (it gives no other car's fuel, wear or service) |
 | `seen` | What the game has filled for other cars this race: their telemetry slot's `compound`, `wear` and `dents`, the pit states seen (only 1, a request, and 3, stopped, are recorded), the message lines seen |
 | `resumed` | The app was restarted mid-race and picked up this race's stops file |
+| `check` | The results files (results_xml.py): `pending` (races waiting for their file) and `last`, the latest check or null. `last.status` is `"checked"` (with `paired`, `agreed`, `differed`, `not_in_file` (live stops the file does not have), `file_only` (file stops not seen live), `guesses` (tyre guesses right and wrong), `tyres`, `fill_error` (mean, share of a tank), `online`, `fuel_visible`, `live_stops`) or `"not found"` (after 7 days); `words` says it in plain words; `stamp` and `track` say which race. Added by the App each update |
 | `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"game"` for your own class from your pit figures, else `"assumed"`), `concurrent` (iRacing: the service runs side by side) |
 | `cars` | Per car id (as a string), every car the app has seen stop or run: its `number`, `cls`, `model` (the car's model from its telemetry slot, or null; never a driver name), `stops` (the count; from the game's own count for a car first seen mid-race, then `from_lap` is the lap after the one the app first saw it on; null for a car seen from the start), `in_pit`, `garage` (the visit under way is in the garage), `stood_s` (in its box now), `age_known` (false: its last stop's tyres are not known, so its tyre age is taken from that stop as if new; null before it is followed), `last`. A slot taken over by another car (another number, or the same number in another class) starts afresh |
 | `last` | Its latest stop in short, or null: `n`, `lap`, `stand_s` (time stood with one scoring step, or the game's "stopped" state span), `lane_loss_s`, `kind` (`"service"`, `"drive-through"`, `"penalty"` (a stop-go and nothing else), `"garage"`), `status` (`"provisional"` at the lane exit, `"final"` 3 s later), `tyres` (4, 3, 2, 0 for kept, or null: not known), `tyres_how` (`"seen"`, `"strong"` or `"guess"`), `fuel_how` (`"seen"`, or `"estimated"` for the fuel worked out from laps), `side` (two tyres: `"front"`, `"rear"`, `"left"`, `"right"`), `tyre_words` (`"4 TYRES"`, `"2 TYRES FRONT"`, `"KEPT"`, `"TYRES?"`), `compound` (after the stop), `fuel` (share of a tank added), `repair` (`"seen"`: the dents went down; `"strong"` or `"guess"`), `swap`, `penalty` (the kind served), `fcy`, `drive_through`, `garage`. A visit first seen half-way (a car leaving its garage at the start) is not a stop and never shows here |
@@ -1739,6 +1786,37 @@ lane, before then). Its `fuel_after` is then null, because the reading at the
 exit can still be the one from before the stop, so the verdict's fill is the
 estimate (`fuel_how` `"estimated"`, or null with no estimate), and the
 pit-time learning (a later step) is to leave the stop out. Otherwise it is false.
+After a Le Mans Ultimate race has been checked against the game's results file,
+one `{"type": "check", "file", "fuel_visible", "stops_live", "paired",
+"not_in_file", "file_only", "agreed", "differed", "tyres", "guesses",
+"fill_error", "swaps", "penalties"}` line is added at the end.
+
+The check itself is written beside it, `logs\<track>\<stamp>-results.json`
+(results_xml.py): `{"type": "results", "version": 1, "file"` (the results
+file's name only), `"stamp", "track", "venue", "course", "session_start",
+"online", "cfv"` (the server's ClientFuelVisible), `"fuel_visible", "match"`
+(`car`, `share` of your laps matched lap by lap, `laps`, `next_share` (the best
+other car's share), `start_gap_s`, `score`),
+`"our_car", "yellows"` (full-course yellows found from the field, `[start, end]`
+in session seconds), `"cars"` (per car: `number`, `cls`, `model`, `control`
+(`"ai"`, `"online"`, `"player"`: your car is the one matched, online too,
+where every car in the file says it is the player), `player`, `ref_lap_s`, `fuel_used_lap`, `ve_used_lap`
+and its `stops`: `lap` (the in-lap), `in_lap_s`, `out_lap_s`, `ref_lap_s`
+(`ref_from` `"local"` or `"race"`), `loss_s` (in-lap + out-lap - 2 x the
+reference), `fcy`, `second_visit`, `then_again`, `garage`, `retired`, `fill`
+and `ve` (share of a tank), `tyres` (wheels changed; `tyres_from` `"wear"` or
+`"compound"`), `changed` (FL, FR, RL, RR), `side`, `compound_before`,
+`compound_after`, `swap`, `penalty` (`kind`, `s`), `contacts`, `max_force`),
+`"samples"` (per class: `loss`, `lane`, `fill`, `tyres`, `swap`, `repair`, clean
+stops only, each with its `control`, `model`, `contacts` and `max_force`, for
+the learning to come; a stop after contact losing over 60 s more than its
+class's median is in `repair` only) and
+`"check"` (`stops`: per live stop `number`, `cls`, `own`, `lap`, `file_lap`,
+`paired`, `stand_s`, `loss_s`, `lane_s` (the loss less the stand),
+`tyres`/`fill`/`swap`/`penalty`/`compound` each `{"live", "file", "result"}`
+(a penalty's `"penalty"` when it was seen but its kind is not known),
+`result` (`"agreed"`, `"differed"` or `"not in the file"`) and `how` (plain
+words); `file_only`; `summary`)}`. No driver or team names, no chat, no paths.
 
 ### voice
 

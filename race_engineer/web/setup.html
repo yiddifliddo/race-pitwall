@@ -7,7 +7,7 @@
 <title>Race engineer: setup</title>
 <link rel="icon" href="/favicon.ico">
 <style>
-/* Setup (/setup): the voice, the Claude link, updates and the Stream Deck key, off the Main screen.
+/* Setup (/setup): the voice, the Claude link, the results folder, updates and the Stream Deck key, off the Main screen.
    The start window has all of these too; the download has no start window, so it has them here.
    Not a touch tab: Main's plain Setup chip and the start window lead here. */
 :root{
@@ -52,7 +52,7 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
 </nav>
 <header>
   <h1>Setup</h1>
-  <span class="small">The voice, the Claude link, updates and the Stream Deck key. Run from source, the start window has them too.</span>
+  <span class="small">The voice, the Claude link, the results folder, updates and the Stream Deck key. Run from source, the start window has them too.</span>
   <span id="offline">No data from the app</span>
 </header>
 <section class="ucard" id="upd-card">
@@ -89,6 +89,16 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
         <button class="b" type="button" id="c-cancel">Cancel</button>
       </form>
       <div class="small" id="c-msg"></div>
+    </section>
+    <section class="panel" id="res-panel">
+      <h2>Le Mans Ultimate results folder <span class="chip" id="r-chip">–</span></h2>
+      <div class="small" id="r-text">After each race the game's own results file is read (never changed) to check the Stops guesses.</div>
+      <form class="vrow" id="r-form" style="display:none;margin-top:4px" autocomplete="off">
+        <input id="r-folder" spellcheck="false" maxlength="400" aria-label="Results folder" placeholder="Set by hand: the game's folder or its UserData\Log\Results">
+        <button class="b" type="submit">Set</button>
+        <button class="b" type="button" id="r-clear">Find it automatically</button>
+      </form>
+      <div class="small" id="r-msg"></div>
     </section>
     <section class="panel" id="upd-panel" style="display:none">
       <h2>Updates <span class="chip" id="u-chip">–</span><span class="small" id="u-version"></span></h2>
@@ -227,6 +237,36 @@ $('c-remove').addEventListener('click', () => {
   if (!claudeSending && confirm('Remove the saved Claude key from this PC?')) postClaude({ remove: true });
 });
 fetch('/api/claude').then(r => r.json()).then(c => { claudeCanSet = !!c.can_set_key; drawClaude(c); }).catch(() => {});
+
+// Le Mans Ultimate's results folder (results_xml.py, GET and POST /api/results-folder): found or not
+// found and how, never the path. The box sets it by hand, on the race PC only (the path stays in
+// settings.json); a tablet sees the status only.
+const RES_HOW = { setting: 'set by hand', game: 'from the running game', steam: 'from Steam' };
+function drawResults(r) {
+  if (!r) return;
+  $('r-chip').className = 'chip' + (r.found ? ' good' : ' warn');
+  $('r-chip').textContent = r.found ? 'Found' : 'Not found';
+  let words = r.found ? 'Found (' + (RES_HOW[r.how] || 'how not known') + ').' : 'Not found: start the game once, or set the folder by hand.';
+  if (r.set && r.set_ok === false) words += ' The folder set by hand is not there any more.';
+  if (r.pending) words += ' ' + r.pending + (r.pending === 1 ? ' race waits for its results file' : ' races wait for their results files') + ' (read with no game running).';
+  if (r.check && r.check.words) words += ' Last: ' + r.check.words + '.';
+  $('r-text').textContent = words;
+  $('r-form').style.display = r.can_set ? '' : 'none';
+  $('r-clear').style.display = r.set ? '' : 'none';
+}
+function postResults(folder) {
+  $('r-msg').textContent = folder ? 'Looking for the folder…' : 'Clearing…';
+  fetch('/api/results-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) })
+    .then(r => r.json()).then(j => { $('r-msg').textContent = j.message || ''; if (j.ok) $('r-folder').value = ''; drawResults(j); })
+    .catch(() => { $('r-msg').textContent = 'No answer from the app.'; });
+}
+$('r-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const folder = $('r-folder').value.trim();
+  if (folder) postResults(folder);
+});
+$('r-clear').addEventListener('click', () => postResults(null));
+fetch('/api/results-folder').then(r => r.json()).then(drawResults).catch(() => {});
 
 // Updates (updater.py, GET and POST /api/update). Garage only: nothing shows while a game runs or a
 // session is live (the server hides it too). Main shows no version and no update news, only a plain

@@ -51,6 +51,10 @@ class TempSettings(unittest.TestCase):
         patcher = mock.patch.object(launcher, "key_loaded", return_value=False)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The results folder's words: never the real registry, processes or game folder here.
+        patcher = mock.patch.object(launcher, "find_results", return_value=(None, None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class SettingsTests(TempSettings):
@@ -78,6 +82,25 @@ class SettingsTests(TempSettings):
     def test_a_broken_file_gives_the_defaults(self):
         self.path.write_text("{not json", encoding="utf-8")
         self.assertEqual(launcher.load(), launcher.DEFAULTS)
+
+
+class ResultsFolderTests(unittest.TestCase):
+    """The start window's LMU results folder row (results_xml.py): the words, and a folder that is not there."""
+
+    def test_words(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(launcher.results_words(None, finder=lambda s: (None, None)),
+                             "Not found: start the game once, or set the folder here")
+            self.assertEqual(launcher.results_words(None, finder=lambda s: (Path(d), "steam")), "Found (from Steam)")
+            self.assertEqual(launcher.results_words(d, finder=lambda s: (Path(d), "setting")), "Found (set here)")
+            self.assertIn("not there", launcher.results_words(str(Path(d) / "nope"), finder=lambda s: (None, None)))
+            self.assertNotIn(d, launcher.results_words(d, finder=lambda s: (Path(d), "setting")))
+
+    def test_a_folder_that_is_not_there_is_a_problem_and_empty_is_fine(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(launcher.results_problem(""))
+            self.assertIsNone(launcher.results_problem(d))
+            self.assertIn("not found", launcher.results_problem(str(Path(d) / "nope")))
 
 
 class CheckTests(unittest.TestCase):

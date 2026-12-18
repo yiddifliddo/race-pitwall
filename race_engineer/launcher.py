@@ -42,7 +42,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__, bernie, claude_key, ducking, keys, streamdeck, updater
+from . import __version__, bernie, claude_key, ducking, keys, results_xml, streamdeck, updater
 from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, TEST_LINE, Speaker, find_piper,
                     load_settings, save_voice, saved_voice)
 
@@ -445,6 +445,36 @@ def _number(text, kind=float):
     return kind(text)
 
 
+RESULTS_HOW = {"setting": "set here", "game": "from the running game", "steam": "from Steam"}
+
+
+def find_results(setting: str | None):
+    """Le Mans Ultimate's results folder (results_xml.find_folder: the setting, the running game, Steam's
+    libraries; the registry only read). Its own name so the tests can stand in for it."""
+    return results_xml.find_folder(setting)
+
+
+def results_words(setting: str | None, finder=None) -> str:
+    """The start window's words for Le Mans Ultimate's results folder (results_xml.py): found or not,
+    and how. The box beside them holds the folder set by hand (kept in settings.json)."""
+    if setting and results_xml.check_dir(setting) is None:
+        return "That folder is not there: empty the box to find it automatically"
+    try:
+        found, how = (finder or find_results)(setting)
+    except Exception:                            # noqa: BLE001 - only words for the window
+        found, how = None, None
+    if found is None:
+        return "Not found: start the game once, or set the folder here"
+    return f"Found ({RESULTS_HOW.get(how, how)})"
+
+
+def results_problem(text: str) -> str | None:
+    """A results folder typed in the start window that is not there (empty is fine: found automatically)."""
+    if text and text.strip() and results_xml.check_dir(text) is None:
+        return "LMU results folder: that folder was not found (leave it empty to find it automatically)."
+    return None
+
+
 def check(s: dict) -> list[str]:
     """Plain-words problems with the settings; empty when they are fine to start with."""
     problems = []
@@ -768,6 +798,18 @@ def main() -> None:
     tick(g, 1, "Other PCs and tablets can connect (pit screen on a tablet)", v["lan"])
     row(g, 2, "Port", ttk.Entry(g, textvariable=v["port"], width=8))
     tick(g, 3, "Le Mans Ultimate: read the game's web API (tyre counts, pit times)", v["web_api"])
+    # Le Mans Ultimate's results folder (results_xml.py): empty = found automatically; the words say how.
+    r_dir = tk.StringVar(value=results_xml.saved_dir(SETTINGS) or "")
+    rrow = ttk.Frame(g)
+    rrow.columnconfigure(0, weight=1)
+    ttk.Entry(rrow, textvariable=r_dir).grid(row=0, column=0, sticky="ew")
+    r_words = ttk.Label(rrow, foreground="#666", font=("Segoe UI", 9))
+    r_words.grid(row=1, column=0, sticky="w")
+    row(g, 4, "LMU results folder", rrow)
+
+    def show_results() -> None:
+        r_words.config(text=results_words(r_dir.get().strip() or None))
+    show_results()
 
     vf = frame("Voice")
     tick(vf, 0, "Speak the calls", v["speak"])
@@ -938,10 +980,16 @@ def main() -> None:
     def save_all() -> list[str]:
         cur = current()
         problems = check(cur) + keys.problems(chosen_keys()["bind"])
+        bad = results_problem(r_dir.get())
+        if bad:
+            problems.append(bad)
         if not problems:
             save(cur)
             save_voice(SETTINGS, **chosen_voice())
             save_keys(chosen_keys())
+            if (r_dir.get().strip() or None) != results_xml.saved_dir(SETTINGS):
+                results_xml.save_dir(SETTINGS, r_dir.get().strip() or None)
+            show_results()
         return problems
 
     def start() -> None:

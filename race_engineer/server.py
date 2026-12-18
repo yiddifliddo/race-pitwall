@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import bernie, ducking, history, keys, netinfo, streamdeck, voice
+from . import bernie, ducking, history, keys, netinfo, results_xml, streamdeck, voice
 from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
@@ -25,7 +25,7 @@ from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
 from .team import Rules
 from .traffic import Traffic, save_traffic
-from .updater import CLOSE_GAME, EXIT_PORT_BUSY
+from .updater import CLOSE_GAME, EXIT_PORT_BUSY, game_running
 from .voice import INFO, Speaker
 
 WEB = Path(__file__).parent / "web"
@@ -45,6 +45,7 @@ ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favi
          "/bernie.png": ("bernie.png", "image/png")}
 BERNIE_BODY_MAX = 200           # POST /api/bernie: {"action": "ask"} or {"on": false}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
+RESULTS_BODY_MAX = 1024         # POST /api/results-folder: {"folder": "D:\\..."} or {"folder": null}
 UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one short value
 NOT_HERE = "Add the key on the PC running the app"
 UPDATE_NOT_HERE = "Install on the race PC: updates are only changed on the PC running the race engineer."
@@ -54,6 +55,7 @@ UPDATE_ACTIONS = {"check": ("check_now", None), "download": ("download", None), 
                   "dismiss": ("dismiss", "card"), "go_back": ("go_back", None)}
 # /api/health "update": the short form, for the start window and scripts.
 UPDATE_HEALTH = ("version", "kind", "mode", "state", "line", "latest", "ready", "notes_url")
+RESULTS_AFTER_S = 60.0          # the flag this long ago: the race goes on the results files' pending list
 GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with the car older than this
 # The keys whose answer is worked out at the press from the latest update (as the gaps key):
 # the pace, the sector times, the consistency and the track limits (radio.Radio.lap_report), and
@@ -332,6 +334,11 @@ class App:
         # version on its trial start says it is up only then (updater.mark_started, via serve()).
         self.first_pass = threading.Event()
         self._live = False                       # the last poll had a session (False while waiting)
+        # Le Mans Ultimate's results file after each race (results_xml.py): the pending list, read by a
+        # low-priority thread (App.start) only while no session is live and no game runs.
+        self.results = results_xml.Watcher(Path(log_dir) if log_dir else None, settings_path,
+                                           gate=lambda: game_running(self.live_game), busy=self.session_live)
+        self._over_at: float | None = None       # when the race's flag was first seen (monotonic)
         self._start_session()
 
     def _start_session(self) -> None:
@@ -351,6 +358,8 @@ class App:
     def _new_engineer(self) -> None:
         """Fresh fuel, tyre and lap records: at start-up and whenever the source says the session changed.
         The Claude link is kept, but forgets the last session's re-check, answer and incident numbers."""
+        self._queue_results(left=True)           # a move away from the race: it waits for its results file
+        self._over_at = None
         new_session = getattr(self.strategist, "new_session", None)
         if new_session is not None:
             new_session()
@@ -384,7 +393,27 @@ class App:
             "name": snap.track_name, "length_m": round(snap.track_length_m), "rev": self._track_rev,
             "outline": self.source.track_outline(), **extra}).encode()
 
+    def _queue_results(self, left: bool = False) -> None:
+        """The race just run (a Le Mans Ultimate race with laps logged) onto the pending list of
+        results files (results_xml.Watcher). The same race again only updates its laps. Called on
+        every pass while the app waits: the entry is built only when the race has new laps since it
+        was last queued, or once more when the player leaves it (`left`: a new session, or the game
+        gone), so the leaving's time is saved even with no new laps: LMU can write the file then, long
+        after the flag. The Watcher never adds a race back once it is checked or given up on."""
+        eng, watcher = getattr(self, "engineer", None), getattr(self, "results", None)
+        if eng is None or watcher is None:
+            return
+        key = (id(eng), getattr(eng, "_log_stamp", None), len(getattr(eng, "lap_log", None) or ()), left)
+        if key == getattr(self, "_queued_key", None):
+            return
+        self._queued_key = key
+        try:
+            watcher.add(eng.results_entry(), touch=left)
+        except Exception:                        # noqa: BLE001 - never stop the app over it
+            traceback.print_exc()
+
     def _wait(self, message: str) -> None:
+        self._queue_results(left=True)           # the game gone (or between sessions): the race waits for its file
         self.waiting, self.error = message, None
         self._live = False
         log = getattr(self, "radio_log", None)
@@ -409,11 +438,22 @@ class App:
             started = time.monotonic()
             try:
                 snap = self.source.poll()
+                qk = getattr(self, "_queued_key", None)
+                if qk and qk[3]:                       # back in the session: the next leaving counts again
+                    self._queued_key = qk[:3] + (False,)
                 if getattr(self.source, "session_id", None) != self._session_id:
                     self._new_engineer()               # new track, session or car in the live game
                 if getattr(self.source, "outline_rev", 0) != self._track_rev:
                     self._publish_track(snap)          # a live source records the map as cars go round
                 state = self.engineer.update(snap)
+                if snap.finished:
+                    # The flag + RESULTS_AFTER_S: the race goes on the pending list for its results file.
+                    self._over_at = self._over_at or started
+                    if started - self._over_at > RESULTS_AFTER_S:
+                        self._queue_results()
+                        self._over_at = float("inf")
+                if isinstance(state.get("stops"), dict):
+                    state["stops"]["check"] = self.results.summary()
                 if hasattr(self.source, "follow"):     # the simulated driver obeys the locked plan
                     self.source.follow(self.engineer.orders)
                 if hasattr(self.source, "advise"):     # ... and, in a team race, the recommended stop
@@ -670,6 +710,9 @@ class App:
         ducker = getattr(self, "ducker", None)
         if ducker is not None:
             ducker.close()
+        results = getattr(self, "results", None)
+        if results is not None:
+            results.stop()
         self.radio_log.close()
 
     def start(self) -> None:
@@ -679,6 +722,7 @@ class App:
         if self.speaker.on:
             self.speaker.warm()                  # load the Piper voice now, before the first call
         threading.Thread(target=self.run_forever, daemon=True).start()
+        self.results.start()                     # the results files: a pass now, then every 10 s
         ks = self.key_settings
         if ks and ks.get("on"):
             self.keys = keys.KeyWatcher(ks["bind"], self.key_action, game_only=ks.get("game_only", True))
@@ -1039,6 +1083,50 @@ class App:
         """GET /api/claude: the Claude link's status, and whether this client may add a key. Never the key."""
         return {**self.strategist.info(), "can_set_key": is_loopback(client_ip)}
 
+    def results_info(self, client_ip) -> dict:
+        """GET /api/results-folder: Le Mans Ultimate's results folder found or not, and how (the start
+        window or the Setup page set it by hand, the running game, or Steam), the races still waiting
+        for their file, the latest check. Never the path. `can_set`: this PC only."""
+        return {**self.results.status(), "check": self.results.summary()["last"], "can_set": is_loopback(client_ip)}
+
+    def results_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
+        """POST /api/results-folder: {"folder": "D:\\...\\Results"} sets the folder by hand (the
+        Results folder, or the game's own folder); {"folder": null} (or "") clears it, so it is found
+        automatically again. This PC only, JSON only, from this app's own page only, at most 1 KB. The
+        path is kept in settings.json only: the answer says found or not, never the path."""
+        def reply(status: int, message: str, ok: bool = False) -> tuple[int, dict]:
+            return status, {"ok": ok, "message": message, **self.results_info(client_ip)}
+
+        if not is_loopback(client_ip):
+            return reply(403, "Set the folder on the PC running the race engineer")
+        ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return reply(415, "Send JSON (Content-Type: application/json)")
+        origin = headers.get("Origin")
+        if origin is not None and origin not in allowed_origins(port):
+            return reply(403, "The folder is only set from the race engineer's own page")
+        try:
+            length = int(headers.get("Content-Length") or "")
+        except ValueError:
+            return reply(411, "Content-Length needed")
+        if length < 0 or length > RESULTS_BODY_MAX:
+            return reply(413, "Too much data")
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict) or set(body) != {"folder"} or not (body["folder"] is None
+                                                                          or isinstance(body["folder"], str)):
+            return reply(400, 'Send {"folder": "the Results folder"} or {"folder": null}')
+        text = (body["folder"] or "").strip()
+        if text and results_xml.check_dir(text) is None:
+            return reply(400, "That folder was not found: nothing changed")
+        try:
+            results_xml.save_dir(self.settings_path, text or None)
+        except OSError as exc:
+            return reply(500, f"Could not save it ({type(exc).__name__})")
+        return reply(200, "Folder set" if text else "Cleared: the folder is found automatically", ok=True)
+
     def claude_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
         """POST /api/claude: {"key": "..."} checks, saves and uses a key; {"remove": true} deletes
         the saved one. Only from this PC (the app may be open to the network with --lan), only as
@@ -1173,6 +1261,8 @@ def make_handler(app: App):
                 return self._json(app.streamdeck_info(self.client_address[0]))
             if path == "/api/update":                   # updates: garage only (App.update_info)
                 return self._json(app.update_info(self.client_address[0]))
+            if path == "/api/results-folder":           # LMU's results folder: found or not, never the path
+                return self._json(app.results_info(self.client_address[0]))
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
@@ -1194,6 +1284,10 @@ def make_handler(app: App):
             if path == "/api/update":                   # /setup's Updates buttons: App.update_post has the rules
                 status, reply = app.update_post(self.client_address[0], self.headers, self.rfile.read,
                                                 self.server.server_address[1])
+                return self._json(reply, status)
+            if path == "/api/results-folder":           # /setup's results folder box: App.results_post has the rules
+                status, reply = app.results_post(self.client_address[0], self.headers, self.rfile.read,
+                                                 self.server.server_address[1])
                 return self._json(reply, status)
             if path == "/api/bernie":                   # Ask Bernie's buttons and switch: App.bernie_post has the rules
                 status, reply = app.bernie_post(self.headers, self.rfile.read)

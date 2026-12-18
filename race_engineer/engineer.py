@@ -1496,6 +1496,26 @@ class Engineer:
         if sw.start(info, path_fn, folder, now_s=snap.elapsed_s, cars=order):
             self.stints.restore(sw.restored_stints())
 
+    def results_entry(self) -> dict | None:
+        """This race for the pending list of results files (results_xml.Watcher): the lap log's stamp,
+        the track, the class, the session's start (wall clock), the race's length, the player's lap
+        times and the stops file's name (a resumed one keeps its older stamp). None when it
+        is not a Le Mans Ultimate race (iRacing writes no results file), or no lap has been logged."""
+        info = self.stopwatch.info or {}
+        if not self._stops_started or info.get("game") != "lmu" or not self._log_stamp:
+            return None
+        laps = [[e["lap"], e["lap_time_s"]] for e in self.lap_log
+                if isinstance(e.get("lap"), int) and isinstance(e.get("lap_time_s"), (int, float))
+                and e["lap_time_s"] > 0]
+        if not laps:
+            return None
+        # The stops file's own name: after a restart mid-race the stopwatch resumes an older file
+        # whose stamp is not this lap log's.
+        path = self.stopwatch.path
+        return {"stamp": self._log_stamp, "track": info.get("track"), "class": info.get("class"),
+                "session_start": info.get("session_start"), "race_s": info.get("race_s"), "laps": laps,
+                "stops_file": path.name if path is not None else None}
+
     def _stops_state(self, order: list[CarSnap]) -> dict:
         """state["stops"]: stopwatch.FieldStops.state with the pit figures of every class in the field
         (made each update, so a screen always has them), and each car's `age_known` (False: its last
