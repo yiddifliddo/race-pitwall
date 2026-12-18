@@ -304,6 +304,82 @@ class PitLaneTests(unittest.TestCase):
         self.assertEqual(stoptime.LaneBook(f).loss("LMGT3"), 29.7)
         self.assertIsNone(stoptime.track_file(d, "Sim", "sim"))   # never for the simulator
 
+    def test_every_list_is_kept_across_our_own_stop(self):
+        # LaneBook is the one writer of the pit lane block: it loads, keeps and writes back every list,
+        # the other cars' samples and lists a later version adds, so our next stop wipes nothing.
+        d = Path(tempfile.mkdtemp())
+        f = stoptime.track_file(d, "Circuit de Barcelona", "lmu")
+        f.write_text(json.dumps({"outline": [[1, 2, 0.5]], "pit_lane": {
+            "by_class": {"LMGT3": {"loss_s": [29.5], "to_box_s": [11.0],
+                                   "results_s": [{"s": 30.1, "src": "ai", "file": "x"}],
+                                   "future_s": [1, 2, 3]}},
+            "entry_frac": [0.93], "version_note": "kept"}}), encoding="utf-8")
+        book = stoptime.LaneBook(f)
+        self.assertTrue(book.add_field("LMGT3", "field", 31.4, "online", save=False))
+        self.assertTrue(book.dirty)
+        self.assertTrue(book.add_field("LMGT3", "drive_through", 24.0, "ai", save=False))
+        self.assertFalse(book.add_field("LMGT3", "field", 400.0, "ai"))          # not a pit lane
+        self.assertFalse(book.add_field("LMGT3", "nonsense", 30.0, "ai"))
+        book.add_stop("LMGT3", 29.9, 11.4)                                       # our own stop saves it all
+        data = json.loads(f.read_text(encoding="utf-8"))["pit_lane"]
+        cls = data["by_class"]["LMGT3"]
+        self.assertEqual(cls["loss_s"], [29.5, 29.9])
+        self.assertEqual(cls["field_s"], [{"s": 31.4, "src": "online"}])
+        self.assertEqual(cls["drive_through_s"], [{"s": 24.0, "src": "ai"}])
+        self.assertEqual(cls["results_s"], [{"s": 30.1, "src": "ai", "file": "x"}])
+        self.assertEqual(cls["future_s"], [1, 2, 3])
+        self.assertEqual(data["version_note"], "kept")
+        self.assertEqual(data["entry_frac"], [0.93])
+        again = stoptime.LaneBook(f)
+        self.assertEqual(again.field_samples("LMGT3", "field"), [(31.4, "online")])
+        self.assertEqual(again.loss("LMGT3"), 29.7)                              # own figures only, as before
+        # The last FIELD_KEEP are kept; an unknown source is tagged so.
+        for i in range(stoptime.FIELD_KEEP + 5):
+            again.add_field("LMGT3", "field", 30.0 + i * 0.1, "someone", save=False)
+        again.save_if_dirty()
+        got = stoptime.LaneBook(f).field_samples("LMGT3", "field")
+        self.assertEqual(len(got), stoptime.FIELD_KEEP)
+        self.assertEqual(got[-1][1], "unknown")
+        self.assertEqual(json.loads(f.read_text(encoding="utf-8"))["outline"], [[1, 2, 0.5]])   # the map kept
+
+    def test_an_old_track_file_still_reads(self):
+        d = Path(tempfile.mkdtemp())
+        f = d / "old.json"
+        f.write_text(json.dumps({"pit_lane": {"by_class": {"LMGT3": {"loss_s": [30.0, 30.4], "to_box_s": [12.0]}},
+                                              "entry_frac": [0.95]}}), encoding="utf-8")
+        book = stoptime.LaneBook(f)
+        self.assertEqual((book.loss("LMGT3"), book.loss_from("LMGT3"), book.to_box("LMGT3")), (30.2, "measured", 12.0))
+        self.assertEqual(book.field_samples("LMGT3", "field"), [])
+        f.write_text(json.dumps({"pit_lane": "broken"}), encoding="utf-8")
+        self.assertIsNone(stoptime.LaneBook(f).loss("LMGT3"))
+
+    def test_one_bad_list_wipes_nothing(self):
+        # One list that cannot be read (a hand edit, a later version's shape): kept as it was, and every
+        # other class, the entries and the unknown keys are still written back by our own stop.
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "track.json"
+            f.write_text(json.dumps({"outline": [[1, 2, 0.5]], "pit_lane": {
+                "by_class": {"A": {"loss_s": [30.0]}, "B": {"loss_s": [31.0], "field_s": 5},
+                             "C": {"to_box_s": [12.0], "field_s": [{"s": 30.5, "src": "ai"}]}, "D": "odd"},
+                "entry_frac": [0.93], "note": "kept"}}), encoding="utf-8")
+            book = stoptime.LaneBook(f)
+            self.assertEqual((book.loss("A"), book.loss("B"), book.to_box("C")), (30.0, 31.0, 12.0))
+            self.assertEqual(book.entry_frac(), (0.93, "measured"))
+            book.add_stop("A", 30.4, 11.0)
+            data = json.loads(f.read_text(encoding="utf-8"))
+            lane = data["pit_lane"]
+            self.assertEqual(lane["by_class"]["A"]["loss_s"], [30.0, 30.4])
+            self.assertEqual(lane["by_class"]["B"], {"loss_s": [31.0], "field_s": 5})
+            self.assertEqual(lane["by_class"]["C"]["field_s"], [{"s": 30.5, "src": "ai"}])
+            self.assertEqual(lane["by_class"]["D"], "odd")
+            self.assertEqual((lane["entry_frac"], lane["note"], data["outline"]), ([0.93], "kept", [[1, 2, 0.5]]))
+            # A file that is not JSON at all (its map too): never written over.
+            f.write_text("{not json", encoding="utf-8")
+            book = stoptime.LaneBook(f)
+            self.assertTrue(book.read_only)
+            book.add_stop("A", 30.0, 11.0)
+            self.assertEqual(f.read_text(encoding="utf-8"), "{not json")
+
     def test_a_messy_stop_is_not_kept(self):
         d = Path(tempfile.mkdtemp())
         book = stoptime.LaneBook(stoptime.track_file(d, "Circuit de Barcelona", "lmu"))

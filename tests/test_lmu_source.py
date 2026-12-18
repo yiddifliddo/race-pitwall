@@ -105,6 +105,63 @@ class LmuSourceTests(unittest.TestCase):
         self.assertEqual(sizeof(lmu._AppState), 260)
         self.assertEqual(lmu._Layout.scoring.offset % 8, 0)
 
+    def test_every_cars_pit_detail_and_the_stream(self):
+        # What the stops are judged from (stopwatch.py): the fuel share, the pit state, who drives it,
+        # the penalties, and from the car's telemetry slot its wear, dents and model. Never a name.
+        from race_engineer import stopwatch
+        v, t = self.other, self.game.data.telemetry.telemInfo[1]
+        v.mFuelFraction, v.mPitState, v.mControl, v.mNumPenalties = 128, 3, 2, 1
+        for w, wear in zip(t.mWheel, (0.9, 0.91, 0.92, 0.93)):
+            w.mWear = wear
+        t.mDentSeverity[0], t.mDentSeverity[3] = 2, 1
+        t.mVehicleModel = b"Model X"
+        t.mFrontTireCompoundName = t.mRearTireCompoundName = b"Soft"
+        text = (b'<Incident et="12.0">A Rival(3) reported contact (0.8) with another vehicle Test Driver(7)</Incident>'
+                b'<Incident et="13.5">A Rival(3) reports new suspension damage</Incident>')
+        self.game.data.scoring.scoringStream = text
+        self.game.data.scoring.scoringStreamSize = len(text)
+        self.game.publish(500.0)
+        s = self.src.poll()
+        o = next(c for c in s.cars if c.id == 3)
+        d = o.pit_detail
+        self.assertAlmostEqual(d["fuel"], 128 / 255, places=3)
+        self.assertEqual((d["pit_state"], d["control"], d["penalties"], d["garage"], d["slot"]), (3, "online", 1, False, True))
+        self.assertEqual((d["wear"], d["dents"], d["model"]), ([0.9, 0.91, 0.92, 0.93], 3, "Model X"))
+        self.assertEqual(d["driver_key"], stopwatch.driver_key("A Rival"))
+        self.assertNotIn("Rival", json.dumps(d))
+        self.assertEqual(o.compound, "Soft")
+        self.assertEqual(next(c for c in s.cars if c.id == 7).pit_detail["control"], "player")
+        self.assertEqual(s.extra["stream_events"], [
+            {"kind": "contact", "car": 3, "other": 7, "force": 0.8, "et": 12.0},
+            {"kind": "damage", "car": 3, "part": "suspension", "et": 13.5}])
+        self.assertNotIn("Rival", json.dumps(s.extra["stream_events"]))
+        # An empty slot: no wear, no dents (not known), not zero.
+        t.mID = 99
+        self.game.publish(501.0)
+        d = next(c for c in self.src.poll().cars if c.id == 3).pit_detail
+        self.assertEqual((d["slot"], d["wear"], d["dents"]), (False, None, None))
+
+    def test_the_stream_parsed_by_slot_number(self):
+        got = lmu.parse_stream("lower case name(4) reported contact (1.25)\nx(9) reports new engine damage", 7.0)
+        self.assertEqual(got, [{"kind": "contact", "car": 4, "other": None, "force": 1.25, "et": 7.0},
+                               {"kind": "damage", "car": 9, "part": "engine", "et": 7.0}])
+        got = lmu.parse_stream('<Penalty Driver="Someone" ID="29" Penalty="Stop/Go" Time="10" Reason="x" et="40.5">')
+        self.assertEqual(got, [{"kind": "penalty", "car": 29, "penalty": "stop-go", "s": 10.0, "et": 40.5}])
+        self.assertEqual(lmu.parse_standings_fields([{"slotID": 1, "driverName": "N", "fuelFraction": 0.5}, 3]),
+                         ["driverName", "fuelFraction", "slotID"])
+        self.assertIsNone(lmu.parse_standings_fields({}))
+
+    def test_a_stream_it_cannot_read_never_fails_the_poll(self):
+        # A force that is not a number: the line is left out, never an error.
+        self.assertEqual(lmu.parse_stream("x(4) reported contact (.)\ny(5) reported contact (1.2.3)"), [])
+        self.assertEqual(lmu.safe_stream("x(4) reported contact (0.5)", 3.0)[0]["force"], 0.5)
+        # Items with a time of their own, and a stream of unclosed tags read quickly.
+        got = lmu.parse_stream('<Incident et="9.5">a(2) reported contact (0.4) with another vehicle b(6)</Incident>')
+        self.assertEqual(got, [{"kind": "contact", "car": 2, "other": 6, "force": 0.4, "et": 9.5}])
+        t0 = time.perf_counter()
+        lmu.parse_stream("<Incident>x " * 6000)
+        self.assertLess(time.perf_counter() - t0, 0.3)
+
     def test_waits_when_the_game_is_not_running(self):
         src = lmu.LmuSource(cache_dir=None, map_name=self.game.name + "_absent", web_api_port=None)
         with self.assertRaises(SourceNotReady):

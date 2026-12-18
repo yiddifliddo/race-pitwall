@@ -163,6 +163,7 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `extra["lap_invalid"]` | Not sent | iRacing gives no lap-invalid flag the reader can use (`LapDelta..._OK` only says a delta exists). |
 | `lap_start_s` | Timed by the reader at each crossing | The first lap of a race starts at the green flag. |
 | `compound`, `compound_from` | `CarIdxTireCompound`, an index named through your car's `DriverTires` list in the session text | Cars of your model (`CarPath`): `game`. Other models in your class: `mapped`, a guess (the lists usually run dry first, Wet last), shown in grey italics. Other classes: not named (their lists differ); the app works their tyres out from when they pit. |
+| `pit_detail` | `CarIdxTrackSurface` (in the pit stall, or not in the world: the garage), `UserName`, `CarIsAI` | For judging each stop (see [STRATEGY.md](STRATEGY.md#every-cars-stops)): `in_stall`, `garage`, `driver_key` (a short salted code made from the name and held in memory only, never the name), `control` (player, AI or online). iRacing gives no other car's fuel, tyre wear, dents or service, and its crew fills and changes tyres at the same time, so every verdict on another car's stop is a guess, worked out from the time stood and the laps since its last fill, and a long fill hides a tyre change (tyres not known). |
 
 #### Classes
 
@@ -440,6 +441,7 @@ Le Mans Ultimate: see
 | A tyre wear rate | See [Tyre wear only in the pits](#tyre-wear-only-in-the-pits). |
 | Virtual energy | Fuel alone decides the stops. |
 | Other cars' sector times | Only your own are shown. |
+| Other cars' fuel, tyre wear and service | Every answer about another car's stop is a guess, clearly marked. For the cover, a car behind counts as boxed for tyres once it has stood longer than its likely fuel (the laps since its last fill) plus 0.6 of what tyres would add beyond it, or, when a long fill would hide the tyres, 90% of a tyre change (0.7.1's rule); once out again, a guess of two or four tyres, or tyres not known after that long a stand. See [STRATEGY.md](STRATEGY.md#every-cars-stops). |
 | Other cars' speed | Worked out from their lap distance. |
 | Other cars' positions on the map | Placed on your recorded lap by their lap fraction. |
 | The team's drivers | The telemetry does not list them, so for driver swaps start the app with `--drivers "Test Driver,Test Driver 2"` (and the race's `--max-stint-min`, `--min-drive-min`). Who is driving is the player car's `UserName`, sent as `driver_name` with `team_racing`; it is taken to be the driver in the car now (not checked). A driver swap time is not given: the app's 20 s is used. See [STRATEGY.md](STRATEGY.md#driver-swaps-team-races). |

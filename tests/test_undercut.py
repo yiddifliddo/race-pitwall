@@ -271,20 +271,34 @@ class RivalStopTests(unittest.TestCase):
         self.assertEqual(st.age(), 9)
 
     def test_a_stop_that_kept_the_tyres_ends_the_stint_not_the_tyre_age(self):
-        # C15: stood 10 s, less than a tyre change: a fuel-only stop.
+        # C15: stood 10 s. The stint ends (a new load of fuel); the tyres wait for the stop's final
+        # verdict (stopwatch.py), which Stints is handed (apply_tyres): kept, the tyre age goes on.
         seq = [(0.0, car(0, 0.5)), (100.0, car(6, 0.5)), (150.0, car(6, 0.97, in_pit=True, speed=60.0)),
                (155.0, car(7, 0.0, in_pit=True, speed=0.0)), (165.0, car(7, 0.0, in_pit=True, speed=0.0)),
                (170.0, car(7, 0.02, in_pit=True, speed=60.0)), (180.0, car(7, 0.05)), (300.0, car(8, 0.5))]
         stints = self.drive(seq, timed=True)
         st = stints.cars[5]
-        self.assertEqual((st.stops, st.kept, st.stands, st.start), ([7], [True], [10.0], 0))
+        self.assertEqual((st.stops, st.kept, st.stands, st.start), ([7], [None], [10.0], 0))   # verdict pending
+        visits = stints.take_visits()
+        self.assertEqual(len(visits), 1)
+        v = visits[0][1]
+        self.assertEqual((v["lap"], v["in_s"], v["box_s"], v["box_out_s"], v["out_s"], v["stood_s"]),
+                         (7, 150.0, 155.0, 165.0, 180.0, 10.0))
+        self.assertTrue(stints.apply_tyres(5, 7, 0))
+        self.assertEqual((st.kept, st.start, st.age_known), ([True], 0, True))
         self.assertEqual(st.age(), 9)
         self.assertIn(("LMGT3", "stands", 10.0), stints.take_events())
-        # A long stand: new tyres, the tyre age starts again.
-        seq[3:5] = [(155.0, car(7, 0.0, in_pit=True, speed=0.0)), (185.0, car(7, 0.0, in_pit=True, speed=0.0))]
-        seq[5:7] = [(190.0, car(7, 0.02, in_pit=True, speed=60.0)), (200.0, car(7, 0.05))]
-        st = self.drive(seq, timed=True).cars[5]
-        self.assertEqual((st.kept, st.stands, st.start), ([False], [30.0], 7))
+        # New tyres: the tyre age starts again (the out-lap is age 1); a revision back to kept undoes it.
+        self.assertTrue(stints.apply_tyres(5, 7, 4))
+        self.assertEqual((st.kept, st.start), ([False], 7))
+        stints.apply_tyres(5, 7, 0)
+        self.assertEqual(st.start, 0)
+        # Not known: age 0, flagged "age?"; two tyres: the age halved.
+        stints.apply_tyres(5, 7, None)
+        self.assertEqual((st.kept, st.start, st.age_known), ([None], 7, False))
+        stints.apply_tyres(5, 7, 2, "front")
+        self.assertEqual((st.kept, st.start, st.age_known, st.marks[0]["side"]), ([False], 4, True, "front"))
+        self.assertFalse(stints.apply_tyres(5, 9, 4))                     # no stop on lap 9
 
     def test_the_stand_its_own_then_the_class_then_assumed(self):
         st = uc.CarStint(laps=5, in_pit=False, first_laps=0)
@@ -920,6 +934,20 @@ class DefenceTests(unittest.TestCase):
         said = [line for line in self.plain["said"] if COVER_NOW.match(line)]
         self.assertEqual(len(said), 1, said)
 
+    def test_a_fuel_only_stop_behind_is_not_covered(self):
+        # Car 3 boxes before the player as before, but for fuel only: it stands 44 to 46 s (a full fill)
+        # and keeps its tyres. The old rule (stood 0.9 of a tyre change: boxed) covered it; now it is
+        # in the lane until it stands longer than its fill plus 0.6 of a tyre change, and out again its
+        # verdict (the wear did not rise: kept, seen) says it did not react.
+        sim = defence_sim()
+        sim.rival_plans[3] = {"stand": (44.0, 46.0), "tyres": False}
+        logs = own_logs(self.logs.name)
+        try:
+            race = _defence_race(sim, logs.name, None, False)
+        finally:
+            logs.cleanup()
+        self.assertFalse([d["text"] for _, d in race["defences"] if d["reactive"]])
+
 
 def drive_through(snap, car_id: int, lap: int):
     """The snapshot with car `car_id` driving through the pit lane at the end of `lap` (80 km/h,
@@ -1136,7 +1164,9 @@ class OutcomeTests(unittest.TestCase):
     no lock called off that would have held; the place out exactly the place said in 16 of 18
     locks: the other 2 are one race (with both histories) where cars on plans of their own made an
     early stop on the player's lap, which nothing could foresee (3 places better than said), and
-    the call said "if the cars ahead stay out" (a car of the class had stopped early)."""
+    the call said "if the cars ahead stay out" (a car of the class had stopped early). Since 0.7.2
+    (stopwatch.py) one more cover is offered, seed 7, of the same kind: 2 places better than said,
+    with the same words."""
     RACES = ([("U", s, "match", False) for s in range(1, 13)] + [("U", s, "early", False) for s in (1, 3, 9, 11)]
              + [("U", s, "match", True) for s in (1, 3)]
              + [("D", s, "match", False) for s in range(1, 13)] + [("D", s, "none", False) for s in range(1, 7)])
@@ -1175,22 +1205,25 @@ class OutcomeTests(unittest.TestCase):
             self.assertFalse(p.get("called_off") and p["real_ahead_of"], p)
 
     def test_the_place_out_is_the_place_said(self):
-        # The place said is where the car comes out, give or take one, in every lock but one race:
+        # The place said is where the car comes out, give or take one, in every lock but two races:
         # the cover at seed 6 (with either history), where three cars ahead on plans of their own
         # stopped early on the player's lap (lap 13, where earlier races here said 22 to 24, or with
         # none their tanks said 23), with nothing to show it: 3 places better than said. Two cars of
         # the class had stopped early by then (laps 9 and 12), so the call said so: "Out P25 if the
         # cars ahead stay out" (24 cars ahead a stop would put behind), a range that holds P22. Before:
         # 2 to 3 places off allowed in it and in seed 3, and every place out within its range only.
+        # Seed 7 is the same kind of race: since 0.7.2 (the stand judged against the car's own fill,
+        # stopwatch.py) its cover is offered on lap 11, said "if the cars ahead stay out" with 15
+        # cars not known, and the car came out 2 places better than said.
         rows = [(p["mode"], p["seed"], p["hist"], p["out_lo"], p["out"], p["out_hi"], p["unknown"], p["real_out"])
                 for p in self.races]
         for p in self.races:
             self.assertTrue(out_kept(p, places=0), (p, rows))            # within what was said, every one
             if abs(p["out"] - p["real_out"]) > 1:
-                self.assertEqual((p["mode"], p["seed"]), ("D", 6), (p, rows))
+                self.assertIn((p["mode"], p["seed"]), (("D", 6), ("D", 7)), (p, rows))
                 self.assertIn("if the cars ahead stay out", p["words"])
                 self.assertGreaterEqual(p["unknown"], p["out"] - p["real_out"])
-        self.assertGreaterEqual(sum(abs(p["out"] - p["real_out"]) <= 1 for p in self.races), len(self.races) - 2, rows)
+        self.assertGreaterEqual(sum(abs(p["out"] - p["real_out"]) <= 1 for p in self.races), len(self.races) - 3, rows)
 
     def test_the_cover_looks_at_more_than_the_car_straight_behind(self):
         for p in self.races:

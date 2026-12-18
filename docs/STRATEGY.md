@@ -1089,9 +1089,81 @@ spread of the middle half of the stands. A first stint is counted only if the
 app saw the car from the start of the race.
 
 A visit to the pit lane standing still less than 1 s is a drive-through: not a
-stop. A stand shorter than 90% of a tyre change (18 s) kept the tyres: the stint
-ends but the tyre age goes on. A car in the pit lane is not yet a stop for the
-cover or a locked plan: it has to stand in its box first.
+stop (Stints alone decides it, and the stop records follow). Whether a stop
+changed the tyres comes from its verdict (below): kept, the stint ends but the
+tyre age goes on; changed, or not known (the tyre age starts again; not known is
+marked `age_known` false in the state, for the Stops screen to show later).
+Until the final verdict, 3 s after the car
+leaves the pit lane, the tyre age is left as it was; a later change of verdict
+puts it right. A car in the pit lane is not yet a stop for the cover or a locked
+plan: it has to stand in its box first.
+
+### Every car's stops
+
+What each car's stop was for, from what the game shows (stopwatch.py). Each
+answer says how it is known: **seen** (the game showed it), **strong** (a guess
+the sums leave little doubt about) or **guess**, with its reasons in plain words.
+
+- **Fuel.** The car's fuel share before (the last reading on track) and after
+  (3 s after the lane exit). On a server that hides other cars' fuel (no car's
+  reading moves for 3 minutes) the fill is estimated: the laps since its last
+  fill times a lap's share of a tank (your class's, else assumed).
+- **Tyres.** Seen first: a wheel's wear rising by more than 0.005 (1 is new; a
+  rise from 0.97 to 0.995 on a short stint counts), or a new compound. With the
+  wear hidden, the time stood less the hose (8 s), the fuel fill (a share of a
+  whole tank's time), any repair, driver swap (when it is not done alongside
+  the fuel) and penalty served is the time left for tyres: under a quarter of
+  a four-tyre change, kept; a quarter to 0.6, two tyres (a guess until a two-tyre
+  time is learnt); over 0.6, four. It is strong only with the fill seen and the
+  time 3 s clear of those lines, or, with the fill estimated, when even a full
+  tank (or no fuel at all) would give the same answer. A car whose dents the
+  game does not show and that had contact: two or four tyres is only ever a
+  guess (the time over could be a repair the game does not show).
+- **Repair.** Only with a damage line from the game or a rise in the dents
+  since the last stop (contact alone is not damage): seen when the dents went
+  down, else a strong guess with 5 s or more over (a guess below that). With
+  damage the time over goes to the repair and the tyres are not known, unless
+  it is more than the dents' repair estimate plus 0.6 of a tyre change: then
+  probably four tyres (a guess). The damage is counted from the car's last
+  service or garage stop: a drive-through, a stop-go or a second visit on the
+  same lap repairs nothing, so it waits for the next real stop. In the race that
+  prompted this (a 51 s stand for fuel and a repair after contact, no tyres),
+  the old rule (any stand over 90% of a tyre change: new tyres) read new tyres.
+- **Driver swap**: the driver changed (seen as a short code in memory, never
+  the name). **Penalty**: the game's penalty count fell during the visit; a
+  short stand with no fuel is the penalty (a stop-go), not a service.
+- A **garage** visit (the game says so, or over 300 s) and a visit cut short
+  say nothing about the tyres; a visit first seen half-way (a car leaving its
+  garage at the start, or in the lane when the app starts) is not a stop at all.
+  A **drive-through** is Stints' call (stood still under 1 s), so the stop
+  records and the tyre age agree. A stop under a **full-course yellow** is marked
+  so and never counts as the class choosing to stop.
+- **iRacing**: guesses only. It gives no other car's fuel or wear, and its
+  service runs side by side, so a long fill hides the tyres: not known. For the
+  cover such a stop still counts once it stood 90% of a tyre change (0.7.1's
+  rule), and a guess of two or four tyres counts too.
+
+The first answer comes at the lane exit (provisional) and the final one 3 s
+later. Every final stop goes to the race's stops file; after an app restart
+mid-race the file is picked up again: the same game and track, written in the
+last 12 hours, no stop later than the clock now, and the session's start
+within a minute, or (an offline race paused: the session clock stops, the wall
+clock does not) an earlier start with the same class, race length and lap
+limit, a field that fits the file (each car in it has no more stops there
+than the game counts) and the file last written after the start as worked out
+now (an earlier race with the same settings was not; a pause longer than the
+race had run at the file's last line gives a new file, the safe way round). A
+line left half written is closed off first. A car's slot handed to another car
+(another number, or the same number in another class) starts afresh in the
+stop records and the stints alike; a stop the old car had just made gets its
+final verdict from the readings it had, never the new car's, except its fuel
+at the exit, which can still be the reading from before the stop: its fill is
+then estimated, and the stop is marked (`final_from_exit`) so the learning to
+come can leave it out. On LMU a car whose entry name has no number shows its
+slot ID until the game's standings give its real number; its stops in the
+file are kept until then and given back when the real number comes in. A
+slot handed on earlier in the race gives back only the stops of the car that
+held it last.
 
 ### The undercut on the car ahead
 
@@ -1240,8 +1312,20 @@ low end of its uncertainty (t90, their stand's spread included). It is offered
 only when it holds there.
 
 **Seen boxing.** When a class car behind within reach has stood in its box for
-tyres (90% of a tyre change: a drive-through, a stop-go or a splash is not one)
-before your stop (since your last one), it is a risk: "#12 has boxed. Cover: box
+tyres before your stop (since your last one), it is a risk. In its box, that is
+once it has stood longer than its likely fuel fill (from its fuel reading, else
+the laps since its last fill, else a full tank), plus a repair of the dents it
+gained since its last stop, a driver swap seen in the box and a penalty it is
+serving, plus 0.6 of a tyre change, so a drive-through, a stop-go, a splash or a
+long fuel-only stop never counts; a car with a damage line and no dent count, or
+with contact and its dents not shown (its verdict can only guess at tyres), is
+not counted until its verdict. Once out again, only when its stop's final
+verdict says two or four tyres, seen or a strong guess (until the final verdict,
+3 s after the exit, tyres seen changing count, else the answer it had in its box
+stands: the fuel reading at the exit may lag). With iRacing (fuel and tyres together): in its box past its
+likely fuel plus 0.6 of what tyres add beyond it, or, when the fill would hide
+the tyres, 90% of a tyre change; out again, a guess of two or four tyres, or
+tyres not known with that long a stand: "#12 has boxed. Cover: box
 this lap." ("next lap" when you are past this lap's pit entry). Its pace and the
 gap are as they were when it went in (its in-lap, timed in the box, is not its
 pace). While it is in the pit lane and not yet standing, the screen says "#12 is

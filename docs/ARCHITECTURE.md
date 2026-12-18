@@ -151,6 +151,7 @@ In words:
 | `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
 | `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()` |
 | `stoptime.py` | What a stop costs: the game's estimate with the repair, the time to stand held through the stop, the repair a dent learnt per class, the pit lane measured per track and class | `game_stop()`, `game_repair_s()`, `StandClock`, `RepairRates`, `lane_loss()`, `LaneBook`, `merge_write()` |
+| `stopwatch.py` | Every car's pit stops: the evidence (fuel, wear, compound, dents, damage lines, driver change, penalty), the verdict (fuel, tyres, repair, swap, penalty, each seen / strong guess / guess with its reasons), the per-race stops file and its resume after a restart | `FieldStops`, `PitModel`, `judge()`, `tyres_seen()`, `tyre_words()`, `changed_tyres()`, `driver_key()`, `brief()` |
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
@@ -546,7 +547,8 @@ Its parts:
 - **Tyre fade and the undercut** (`_note_player_lap`, `_cold_lap`, `_undercut`,
   with `undercut.py`): the player's clean laps are kept per set with tyre age and
   fuel on board; every car's stops (with the time stood: a drive-through is not
-  a stop, a short stand kept the tyres) and clean laps are kept in `uc.Stints`,
+  a stop; whether it kept the tyres from the stop's final verdict,
+  stopwatch.py) and clean laps are kept in `uc.Stints`,
   and a race's stops go to the lap log as `field_stops`. Each update builds one
   rival-stop model per car (`_rival_models`: `uc.rival_stop` from its stints,
   its class's stops this session, else `history.class_stops` read once per
@@ -576,8 +578,27 @@ Its parts:
   temperatures, the kind of tyre) and, on the lap a hit began, the hit
   (`incident`); the file's header line gives the game and
   whether it gave weather. `session_file(track, suffix)` names the session's
-  files: `<stamp>.jsonl` and the radio log's `<stamp>-radio.jsonl`, the stamp
-  fixed by whichever is written first (history.py reads only the lap logs).
+  files: `<stamp>.jsonl`, the radio log's `<stamp>-radio.jsonl` and every car's
+  stops `<stamp>-stops.jsonl` (stopwatch.py), the stamp fixed by whichever is
+  written first (history.py and `stoptime.RepairRates` read only the lap logs:
+  `history._SAFE_FILE`).
+- **Every car's stops** (`_stops_start`, `_stop_model`, `_stops_state`, with `stopwatch.py`):
+  each update `FieldStops.observe()` reads every car's `pit_detail` (the fuel
+  share, the pit state, the garage, the penalty count, a driver key, and from
+  its telemetry slot the wear, the dents and the model) and the game's message
+  lines (`stream()`, already parsed by slot number in the source); `Stints`
+  hands each pit visit over at the lane exit (`take_visits()`), `add_visit()`
+  adds the evidence and a provisional verdict, and 3 s later the final one goes
+  back to `Stints.apply_tyres()` (`take_finals()`), which sets the car's tyre
+  age. The verdict judges the stand against a `PitModel` per class (the
+  player's pit figures, the game's for the player's class, else assumed). The
+  stops file is started on the first race update; after an app restart the
+  same race's file is picked up (`resumed_from`) and `Stints.restore()` gets
+  each car's stops back (the field is passed in, for a paused race's file).
+  `state["stops"]` (`_stops_state`) is the summary per car, with its
+  `age_known` from Stints and the pit figures of every class in the field made
+  each update. The other
+  cars' pit lane samples go to `LaneBook.add_field()` (saved with the lap).
 - `summary(state)`: the compact race picture sent to Claude, with the weather,
   every class car's kind of tyre, the crossover and earlier sessions in short,
   and the player's latest hit and the damage (`incident`, `damage`).
@@ -840,8 +861,58 @@ figure is the median of the stops that agree within LANE_AGREE_S (else the
 smallest, "measured once"), and once two agree a stop further off is not kept
 (`merge_write()`: the map and the pit lane share the file; the map readers in
 `lmu_source.py` and `iracing_source.py` merge too, through one lock and a
-temporary file of each writer's own). The rules are in
+temporary file of each writer's own). `LaneBook` is the only writer of the
+`pit_lane` block: it loads, keeps and writes back every list in it, the other
+cars' tagged samples (`add_field()`: `field_s`, `drive_through_s`, `results_s`,
+the last `FIELD_KEEP`) and any a later version adds, so the player's own stop
+never wipes them. Each class and list is read on its own: one it cannot read is
+written back as it was; a track file or block it cannot read at all sets
+`read_only` and is never written over. The rules are in
 [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop).
+
+### stopwatch.py
+
+Every car's pit stops. `FieldStops.observe()` keeps, per car, the readings
+before each stop (fuel, wear, compound, dents, the penalty count) and what the
+game shows for other cars (`seen`: the fuel moving, the slots filled, the pit
+states, the message lines); the fuel is believed (`fuel_visible`) once another
+car's reading moves, and taken as hidden when none moves for 180 s. At the lane
+exit `add_visit()` makes the stop record (stand with one scoring step, or the
+span of pit state 3 when the game fills it; lane loss; the fill seen or
+estimated from the laps since the last fill; the wear and compound before and
+after; dents; the driver change; the penalty served; the damage since the last
+stop) and `judge()` gives the verdict: the wear or compound seen first, else
+the time left over after the hose, the fill, any repair, swap and penalty
+against a tyre change (0.25 and 0.6 of it), strong only when the fill is seen
+and the line is 3 s clear, or when no fill could explain it; a repair only with
+a damage line or a dent rise; with the dents not shown and contact seen, two or
+four tyres is a guess at most. iRacing's verdicts are guesses only (its service
+runs side by side, so a long fill hides the tyres). The drive-through call is
+Stints' (`visit["drive_through"]`); the span of pit state 3 only times a stop's
+stand when it is at least 1 s. The damage since the last stop is cleared only
+when a counted service or garage stop is final (`_finished()`), so a
+drive-through or a stop-go leaves it for the next stop. A visit first seen
+half-way is kept only as the car's `last_visit` (for the lane's loss), never as a
+stop. A slot whose car number or class changes (a slot handed on online) starts a
+fresh book, in Stints too (both use `other_car()`); a stop of the old car still
+waiting for its final verdict keeps the readings it had but drops its exit fuel
+(`fuel_after` null, `final_from_exit` true: the fill is estimated and the
+learning to come is to skip it), and `_finished()` only updates the book that
+holds the stop. A
+resumed file's entry for a slot whose number does not match (LMU's slot ID
+before the standings give the real number) is kept in `_restore` in both, and
+tried again when the slot's number changes; a slot handed on within the file
+gives back only the stops of the car that held it last. The record is final 3 s after the exit and then written to
+the stops file; names are never kept (the driver key is a salted hash held in
+memory only). `boxed_for_tyres()` (the likely fill, a dent repair, a swap and a
+penalty seen in the box; a damage line with no dent count, or contact with the
+dents not shown, waits for the verdict; iRacing's own rule) and `reacted()` (the final verdict;
+until then the in-box answer) are the cover's tests. `start(..., cars)`
+resumes a stops file by its session start, or for a paused offline race by an
+earlier start with the same race, a field that fits (`_same_field()`) and the
+file last written after the start as worked out now, after
+closing off a half-written last line (`_ends_line()`). The verdict rules are in
+[STRATEGY.md](STRATEGY.md#every-cars-stops).
 
 ### undercut.py
 
@@ -850,7 +921,10 @@ laps against tyre age, with the fuel on board taken out, and gives its standard
 error; it needs 5 laps (8 to offer). `fuel_effect()` measures the lap time per
 litre when a stop added fuel without new tyres, else the 0.02 s default stands.
 `Stints` records each car's stop laps, the time each stood, whether it kept its
-tyres, and its clean laps since its last new set; `class_stops()` gathers a
+tyres (from the stop's final verdict, `apply_tyres()`: pending until then, and
+`age_known` false when the verdict cannot tell), and its clean laps since its
+last new set; it hands each pit visit (lane entry, box, exit, the scoring step,
+full-course yellow, local yellow, garage) to stopwatch.py (`take_visits()`); `class_stops()` gathers a
 class's (stints between two stops only; the player's own stops and stops under
 a full-course yellow left out); `rival_stop()` gives the `RivalStop` model (due
 lap, the range seen, where it came from, the stand): its stints (an only stint

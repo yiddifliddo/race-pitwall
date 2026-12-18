@@ -94,6 +94,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .model import CarSnap, Snapshot, SourceNotReady
+from .stopwatch import driver_key
 from .weather import IRACING_WET_WORDS, IRACING_WETNESS, Weather, finite, norm_precip, unit
 
 MAP_NAME = "Local\\IRSDKMemMapFileName"
@@ -1004,6 +1005,12 @@ class IracingSource:
         cars: list[CarSnap] = []
         for idx, d, c, in_pit, _pos, best in entries:
             name = str(d.get("UserName") or "").strip()
+            # For the stops (stopwatch.py): in its pit stall, out of the world (the garage, a tow), a key
+            # for the driver now (a salted hash of the user name: a driver change in a team car; never
+            # the name), and who drives it. iRacing gives no other car's fuel, tyres or damage.
+            detail = {"in_stall": surface[idx] == SURF_PIT_STALL, "garage": surface[idx] == SURF_NOT_IN_WORLD,
+                      "driver_key": driver_key(name),
+                      "control": "player" if idx == player_id else "ai" if _flag(d.get("CarIsAI")) else "online"}
             if team and str(d.get("TeamName") or "").strip():
                 name = str(d["TeamName"]).strip()
             x, y = outline.point(c.frac) if outline.complete else (0.0, 0.0)
@@ -1040,7 +1047,7 @@ class IracingSource:
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
                 last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start,
-                compound=compound, compound_from=compound_from, out=outs.get(idx)))
+                compound=compound, compound_from=compound_from, out=outs.get(idx), pit_detail=detail))
 
         player = self._cars[player_id]
         self._map(v, player, mine[3])

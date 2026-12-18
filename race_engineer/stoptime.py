@@ -37,6 +37,12 @@ anything messy only adds time). With it, the time from the pit entry to the box 
 still to come after it is the loss less the drive already done (rejoin.player_in_pit). And the
 lap fraction at which the pit lane begins (`entry_frac`), from the player's own stops, else from
 any car seen going in this session: the calls before a stop are timed from it (pitcalls.py).
+LaneBook is the only writer of the `pit_lane` block: it also keeps the other cars' pit lane
+samples, tagged by who drove them ("ai", "online"; add_field: `field_s`, `drive_through_s`, and
+`results_s` for a later reader of the results files), the last FIELD_KEEP of each, and writes back
+every list it loaded, those a later version adds included, so the player's own stop never wipes
+them. These samples are kept for the learning to come: the figures above still use the player's
+own stops only.
 
 Standard library only. The file is only written for a live game (never the simulator), merged
 into what is there (the track map stays), one writer at a time.
@@ -333,7 +339,7 @@ class RepairRates:
         try:
             files = []
             for path in Path(self.log_dir).glob("*/*.jsonl"):
-                if not path.name.endswith("-radio.jsonl"):
+                if history._SAFE_FILE.match(path.name):      # lap logs only (not -radio, -stops)
                     try:
                         files.append((path.stat().st_mtime, path))
                     except OSError:
@@ -458,25 +464,97 @@ def _agreed(values: list[float]) -> tuple[float, bool] | None:
     return round(min(values), 1), False
 
 
+LANE_LISTS = ("loss_s", "to_box_s")          # the player's own measurements, plain seconds
+# Other samples of the pit lane's loss, each tagged with where it came from (`src`): other cars'
+# live visits ("field_s"), drive-throughs ("drive_through_s") and the game's results files
+# ("results_s"). Kept for pitbook.py (0.7.2): recorded now, not yet used for the figure.
+FIELD_LISTS = {"field": "field_s", "drive_through": "drive_through_s", "results": "results_s"}
+FIELD_KEEP = 20                                  # the latest samples kept per list and class
+LANE_SOURCES = ("ai", "online", "own")          # offline AI, online, or the player's own car
+
+
+def _sample(x) -> dict | None:
+    """One tagged sample as saved: {"s": seconds, "src": where from, ...}; None when it is not one."""
+    if not isinstance(x, dict) or _num(x.get("s")) is None:
+        return None
+    return dict(x)
+
+
 class LaneBook:
     """The pit lane of one track, per car class: its loss and the drive from the pit entry to the
     box, measured from the player's stops; and where the pit lane begins. Loaded from the track file
-    when there is one, saved to it after each new measurement (a live game only)."""
+    when there is one, saved to it after each new measurement (a live game only).
+
+    The only code that writes the track file's `pit_lane` block. It loads, keeps and writes back
+    every list in it: the player's own (`loss_s`, `to_box_s`), the tagged samples add_field keeps
+    (FIELD_LISTS), and anything a later version adds (kept as it is), so no list is ever wiped
+    by a save. Old files (the player's lists only) read as before."""
 
     def __init__(self, path: Path | None = None):
         self.path = path
-        self.by_class: dict[str, dict[str, list[float]]] = {}
+        self.by_class: dict[str, dict[str, list]] = {}
         self.entry: list[float] = []             # the player's own entries (saved)
         self.seen_entry: list[float] = []        # any car's, this session (not saved)
+        self._other: dict = {}                   # keys of the block this version does not know: kept
+        self._raw: dict[str, dict] = {}          # per class, values that could not be read: written back as they were
+        self._raw_entry = None                   # entry_frac when it could not be read
+        self.read_only = False                   # the file or its block could not be read: never written over
+        self.dirty = False                       # samples added with save=False, not yet saved
         if path is not None:
-            try:
-                data = json.loads(path.read_text(encoding="utf-8")).get("pit_lane") or {}
-                for cls, d in (data.get("by_class") or {}).items():
-                    self.by_class[str(cls)] = {k: [float(x) for x in d.get(k) or [] if _num(x) is not None][-LANE_KEEP:]
-                                               for k in ("loss_s", "to_box_s")}
-                self.entry = [float(x) for x in data.get("entry_frac") or [] if _num(x) is not None][-ENTRY_KEEP:]
-            except (OSError, ValueError, AttributeError, TypeError):
-                pass
+            self._load(path)
+
+    def _load(self, path: Path) -> None:
+        """The track file's `pit_lane` block. Each class and each list is read on its own: one that
+        cannot be read is kept as it was and written back untouched (a later version's shape, a hand
+        edit), never dropped. A file or a block that cannot be read at all: nothing is ever saved."""
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return                               # no file yet: the first save makes it
+        except OSError:
+            self.read_only = True
+            return
+        try:
+            whole = json.loads(text)
+        except ValueError:
+            self.read_only = True                # not JSON: the file (its map too) is left as it is
+            return
+        if not isinstance(whole, dict):
+            self.read_only = True
+            return
+        data = whole.get("pit_lane")
+        if data is None:
+            return
+        if not isinstance(data, dict) or not isinstance(data.get("by_class", {}), dict):
+            self.read_only = True
+            return
+        self._other = {k: v for k, v in data.items() if k not in ("by_class", "entry_frac")}
+        for cls, d in (data.get("by_class") or {}).items():
+            cls = str(cls)
+            if not isinstance(d, dict):
+                self._raw[cls] = d               # a class that cannot be read: kept whole
+                continue
+            book: dict[str, list] = {}
+            for k, v in d.items():
+                try:
+                    if k in LANE_LISTS or k in FIELD_LISTS.values():
+                        if v is not None and not isinstance(v, list):
+                            raise TypeError(k)
+                    if k in LANE_LISTS:
+                        book[k] = [float(x) for x in v or [] if _num(x) is not None][-LANE_KEEP:]
+                    elif k in FIELD_LISTS.values():
+                        book[k] = [x for x in (_sample(y) for y in v or []) if x is not None][-FIELD_KEEP:]
+                    else:
+                        book[k] = v              # a list a later version keeps: written back as it is
+                except (TypeError, ValueError, AttributeError):
+                    self._raw.setdefault(cls, {})[k] = v
+            self.by_class[cls] = book
+        try:
+            if data.get("entry_frac") is not None and not isinstance(data.get("entry_frac"), list):
+                raise TypeError("entry_frac")
+            self.entry = [float(x) for x in data.get("entry_frac") or [] if _num(x) is not None][-ENTRY_KEEP:]
+        except (TypeError, ValueError, AttributeError):
+            self._raw_entry = data.get("entry_frac")
 
     def loss(self, cls: str | None) -> float | None:
         """The pit lane's loss for the class: the median of the measurements that agree (within
@@ -506,7 +584,7 @@ class LaneBook:
     def add_stop(self, cls: str, loss_s: float | None, to_box_s: float | None) -> bool:
         """One stop's pit lane, kept (and saved) unless two kept already agree and it is more than
         LANE_AGREE_S from them: a messy stop the checks before missed. False when not kept."""
-        d = self.by_class.setdefault(cls or "", {"loss_s": [], "to_box_s": []})
+        d = self.by_class.setdefault(cls or "", {})
         if loss_s is not None:
             got = _agreed(d.get("loss_s") or [])
             if got is not None and got[1] and abs(float(loss_s) - got[0]) > LANE_AGREE_S:
@@ -527,7 +605,42 @@ class LaneBook:
         if own:
             self.save()
 
+    def add_field(self, cls: str | None, kind: str, loss_s, src: str | None, save: bool = True) -> bool:
+        """One pit lane sample that is not the player's own measurement: `kind` "field" (another car's
+        live visit), "drive_through" or "results" (the game's results file), `src` one of LANE_SOURCES
+        (else "unknown"). The latest FIELD_KEEP are kept per class. `save` False: kept, written by the
+        next save() or save_if_dirty() (one write a lap, not one a car). False when not a sample."""
+        key, v = FIELD_LISTS.get(kind), _num(loss_s)
+        if key is None or v is None or not LANE_RANGE[0] <= v <= LANE_RANGE[1]:
+            return False
+        got = self.by_class.setdefault(cls or "", {}).setdefault(key, [])
+        got.append({"s": round(v, 1), "src": src if src in LANE_SOURCES else "unknown"})
+        del got[:-FIELD_KEEP]
+        self.dirty = True
+        if save:
+            self.save()
+        return True
+
+    def field_samples(self, cls: str | None, kind: str) -> list[tuple[float, str]]:
+        """The samples add_field keeps for the class: [(seconds, where from), ...], oldest first."""
+        key = FIELD_LISTS.get(kind)
+        return [(float(x["s"]), str(x.get("src") or "unknown"))
+                for x in (self.by_class.get(cls or "") or {}).get(key) or [] if isinstance(x, dict)]
+
+    def save_if_dirty(self) -> None:
+        if self.dirty:
+            self.save()
+
     def save(self) -> None:
-        if self.path is None:
+        self.dirty = False
+        if self.path is None or self.read_only:
             return
-        merge_write(self.path, {"pit_lane": {"by_class": self.by_class, "entry_frac": self.entry}})
+        by_class: dict = {}
+        for cls, raw in self._raw.items():
+            if cls not in self.by_class or isinstance(raw, dict):
+                by_class[cls] = raw
+        for cls, book in self.by_class.items():
+            raw = by_class.get(cls)
+            by_class[cls] = {**raw, **book} if isinstance(raw, dict) else book
+        entry = self.entry if self.entry or self._raw_entry is None else self._raw_entry
+        merge_write(self.path, {"pit_lane": {**self._other, "by_class": by_class, "entry_frac": entry}})

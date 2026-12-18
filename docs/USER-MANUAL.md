@@ -2022,8 +2022,10 @@ lap on cold new tyres (1.5 s until a stop has measured it).
 - otherwise "not known". The app never takes your own plan as another car's.
   With a car's stop not known, there is no undercut or cover on it.
 
-A drive-through, or a short stop that kept the tyres, does not count as new
-tyres for that car. A car that has run past the latest lap it could be due is
+A drive-through, or a stop that kept the tyres, does not count as new tyres for
+that car. Whether a stop kept the tyres is judged from what the game shows: the
+tyre wear rising or a new compound, else the time the car stood against its
+fuel, any repair, driver swap or penalty (see "Every car's stops" below). A car that has run past the latest lap it could be due is
 shown as "past its stop lap: not known".
 
 **The gain.** The sum weighs your real stop (with any repair, driver swap or
@@ -2075,8 +2077,13 @@ their stints). Cover it: box lap 17." **Plan D** (the cover) boxes on that same
 lap. The gap is judged at their stop lap, with its uncertainty, and the cover
 is offered only when it holds at the low end of the sums.
 
-When one of them has stood in its box for tyres (a share of a tyre change: a
-drive-through, a stop-go or a splash of fuel is not one), the screens show
+When one of them has stood in its box for tyres (longer than its likely fuel
+fill, any repair of new dents, driver swap or penalty, plus most of a tyre
+change; or, once it is out, its stop's final answer two or four tyres: a
+drive-through, a stop-go, a splash or a long stop for fuel only is not one with
+Le Mans Ultimate; a car that has had contact and whose dents the game does not
+show waits for that final answer),
+the screens show
 "#12 has boxed. Cover: box this lap." ("next lap" when you are already past
 this lap's pit entry). The voice says it once, as soon as the voice is free
 (it is not held back with the other calls; it is dropped rather than said late,
@@ -2109,6 +2116,54 @@ A locked U or D is **checked again all the time**, on its own car:
 
 On the lap you box for a locked undercut, the screens keep its line ("Undercut
 #44 locked: box this lap."). After its stop it becomes Run long.
+
+### Every car's stops
+
+The app now records every car's pit stops as they happen: when it went in,
+how long it stood in its box, the time the pit lane cost it, and what the
+stop was for:
+
+- **fuel**, and how much (from the game's fuel reading for that car; on a
+  server that hides it, worked out from the laps since its last fill);
+- **tyres**: four, two (front, rear, left or right) or kept, from the tyre
+  wear rising or a new compound when the game shows them, else from the time
+  stood;
+- a **repair**, only when the game reported damage or the car's dents rose
+  (contact alone is not damage);
+- a **driver swap**, and a **penalty** served (a stop-go on its own is not a
+  service stop).
+
+Each answer says how it is known: **seen** (the game showed it), a **strong
+guess** or a **guess**, with the reasons in plain words. A first answer comes
+as the car leaves the pit lane and the final one 3 seconds later, once its fuel
+reading after the stop is in. A long stop with a repair and no new tyres is not
+taken as new tyres (in one race such a 51 s stop for fuel and a repair once
+was): when the time could be the repair, the tyres are not known. For now the
+app then takes that car's tyres as new (its tyre age starts again) and marks
+the age as not known in its data; the Stops screen will show it. Damage seen
+before a drive-through or a stop-go is kept for the car's next real stop. When
+the game does not show a car's dents and it has had contact, four new tyres is
+only ever a guess. A garage visit says nothing about the tyres, and a car
+leaving its garage at the start is not a stop. A stop under a full-course
+yellow is marked so.
+
+With iRacing every answer is a guess: the game gives no other car's fuel or
+tyre wear, and its crew fills and changes tyres at the same time, so a long
+fill can hide a tyre change. The cover then goes on the time stood: past its
+likely fuel plus most of what tyres would add, or 90% of a tyre change when a
+long fill would hide them. So on iRacing any fuel stop but a short one still
+counts for the cover, as in 0.7.1.
+
+The answers go to a stops file for each race in the race's logs folder
+(`<date>-<time>-stops.jsonl`). It holds no driver names. If you restart the app
+during a race, it picks that file up again and carries on, after a pause of an
+offline race too, as long as the pause was shorter than the race had run when
+the file was last written (after a longer one it starts a new file). A later
+race with the same settings never picks up an earlier race's file.
+
+For now this feeds the cover (above) and each car's tyre age. The Stops screen,
+the radio lines and learning each track's pit times from it come later in
+0.7.2.
 
 ### Driver swaps, and the options for race rules
 
@@ -2948,7 +3003,11 @@ says why.
   fuel, energy, tyre wear and each lap's weather and tyre kind, no driver
   names) are kept in `logs`, with each session's radio log beside its lap log
   (the words of each call and the figures it was made from, nothing else), and
-  track maps in `tracks`. Nothing is sent anywhere.
+  track maps in `tracks`. Beside them, each race's stops file
+  (`<stamp>-stops.jsonl`) records every car's pit stops by car number, class
+  and car model (no driver names, and no code made from one), and the track
+  file keeps other cars' pit lane times marked AI or online. Nothing is sent
+  anywhere.
 - **Updates** (the download, 0.7.0 and later): with the game closed it asks
   GitHub for `latest.json` and, when there is a new version, the zips. The
   requests carry the version you have and nothing else; GitHub sees your IP

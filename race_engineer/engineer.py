@@ -37,8 +37,10 @@ from .strategist import Strategist
 from .strategist import pick as strategist_pick
 from .tyres import TyreTracker
 from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
+from . import __version__
 from . import bernie
 from . import stoptime
+from . import stopwatch
 from . import team as teammod
 from . import undercut as uc
 # Damage the game gives a level for but no repair time (Le Mans Ultimate's dent severity, 0 to 16):
@@ -191,6 +193,12 @@ class Engineer:
         self._step_s: float | None = None
         # Tyre fade, rivals' stints and the undercut (undercut.py).
         self.stints = uc.Stints()                # every car's pit stops and clean laps this stint
+        # Every car's stops, with what was seen and what each was for (stopwatch.py): fed the visits
+        # Stints times, it gives Stints the tyre age from each stop's final verdict. The race's stops
+        # file is opened (or resumed after a restart) at the first update of a race.
+        self.stopwatch = stopwatch.FieldStops()
+        self._stops_started = False
+        self._stop_models: dict[str, stopwatch.PitModel] = {}   # this update's, per class
         self._set_laps: dict[tuple, list] = {}   # the player's clean laps per set: key -> [(age, lap s, fuel mid-lap)]
         self._uc_set: tuple | None = None        # the player's set (or stint) last seen
         self._uc_in_pit = False
@@ -389,13 +397,31 @@ class Engineer:
         self.detector.update(snap)
         pit = self._pit_times(snap, player)
         self._note_car_laps(order, fcy)
+        self._stops_start(snap, player, order)
+        self._stop_models = {}
+        self._stop_ctx = (snap, player, pit)
+        # Every car's readings for its stops (before Stints: a visit that ends now still has the
+        # readings from before it), and the message stream's lines and the standings' field names.
+        self.stopwatch.observe(snap.elapsed_s, order, own_id=player.id, step_s=self._step_s)
+        self.stopwatch.stream(snap.extra.get("stream_events"))
+        self.stopwatch.note_fields(snap.extra.get("standings_fields"))
         self.compounds.update(snap.elapsed_s, order, player, self.weather, snap.extra, snap.tyre_compound,
                               fcy=fcy, stop_kph=self.detector.stop_kph)
         # Every car's stops, timed in the box (a drive-through is not a stop; a short stand kept the
         # tyres), and the rival-stop model made from them (undercut.py).
         self.stints.update(order, fcy, self.detector.stop_kph, now_s=snap.elapsed_s,
-                           tyre_change_s=pit["assume"].tyre_change_s, standing_kph=STANDING_KPH, own_id=player.id)
+                           tyre_change_s=pit["assume"].tyre_change_s, standing_kph=STANDING_KPH, own_id=player.id,
+                           yellow_sectors=snap.yellow_sectors, sector_ends=snap.extra.get("sector_ends"),
+                           step_s=self._step_s)
         self._tyre_change_s = pit["assume"].tyre_change_s
+        # Each visit just finished: its stop record and provisional verdict; each final verdict due:
+        # the tyre age it says (stopwatch.py).
+        for car, visit in self.stints.take_visits():
+            self.stopwatch.add_visit(car, visit, self._stop_model(car.cls), own=car.id == player.id)
+        for rec in self.stopwatch.take_finals():
+            v = rec.get("verdict") or {}
+            if rec.get("counted") and not rec.get("drive_through") and not rec.get("partial"):
+                self.stints.apply_tyres(rec["car"], rec.get("lap"), v.get("tyres"), v.get("side"))
         if self._race_s is None and snap.time_left_s > 0:
             self._race_s = snap.elapsed_s + snap.time_left_s     # the session's length, for earlier races
         for cls, kind, laps in self.stints.take_events():
@@ -428,6 +454,8 @@ class Engineer:
             # timing an in-lap the game gives no time for; then the pit lane, once it can be measured.
             self._cross_at[player.laps] = player.lap_start_s if player.lap_start_s is not None else snap.elapsed_s
             self._measure_lane(player)
+            if self.lanes is not None:
+                self.lanes.save_if_dirty()       # the other cars' pit lane samples: one write a lap
         # Penalties: after the lap row, so one given at the line belongs to the lap that begins there.
         self.penalties.update(snap, player, player.laps + 1)
         self.limits.update(snap.extra)           # track limits points (limits.py)
@@ -591,6 +619,9 @@ class Engineer:
             "weather": self.weather.state(),
             "compounds": self.compounds.state(),
             "crossover": xo,
+            # Every car's stops in short (stopwatch.FieldStops.state): count, the last stop and what it
+            # was for, how sure; how much the game shows of other cars. No names.
+            "stops": self._stops_state(order),
         }
         if over and not self._dropped_recheck:
             # Nothing left to re-check: a re-check still waiting to be sent must not go out later.
@@ -1430,6 +1461,83 @@ class Engineer:
         lane = cost - ((stood[1] - stood[0] + (self._step_s or 0.0)) if stood else 0.0)
         if LANE_SEEN_RANGE_S[0] <= lane <= LANE_SEEN_RANGE_S[1]:
             self._seen_lanes.setdefault(c.cls, []).append(round(lane, 2))
+            # The stop record's lane loss, and a sample for the track file's pit lane (kept for the
+            # pit-time learning; not yet used for the figure): not a garage visit, a local yellow, a
+            # penalty other than a drive-through, or a visit first seen half-way.
+            rec = self.stopwatch.set_lane(c.id, lane)
+            if rec is not None and self.lanes is not None and not (
+                    rec.get("garage") or rec.get("yellow") or rec.get("partial") or rec.get("second_visit")
+                    or (rec.get("penalty") and not rec.get("drive_through"))):
+                self.lanes.add_field(c.cls, "drive_through" if rec.get("drive_through") else "field", lane,
+                                     rec.get("control") or "unknown", save=False)
+
+    # -- every car's stops (stopwatch.py) -------------------------------------------------------
+    def _stops_start(self, snap: Snapshot, player: CarSnap, order: list[CarSnap] | None = None) -> None:
+        """At the first update of a race: the race's facts for the stops file's header, and the stops
+        file of this very race resumed if the app restarted (or started) in the middle of it (same
+        game and track, written in the last 12 hours, the session's start within a minute, or an
+        earlier start with the same race and a field that fits the file: a race paused for a while,
+        stopwatch.FieldStops._resume)."""
+        if self._stops_started or snap.extra.get("session", 10) < 10:
+            return
+        self._stops_started = True
+        game = snap.extra.get("game") or (snap.weather.source if snap.weather else None)
+        sw = self.stopwatch
+        info = {"game": game, "track": snap.track_name, "class": player.cls,
+                "race_s": round(snap.elapsed_s + snap.time_left_s) if snap.time_left_s > 0 else None,
+                "max_laps": snap.extra.get("max_laps"),
+                "session_start": round(sw.now_wall() - snap.elapsed_s, 1),
+                "car_model": (player.pit_detail or {}).get("model"), "app_version": __version__}
+        folder = path_fn = None
+        if self._log_dir:
+            folder = self._log_dir / _slug(snap.track_name)
+            track = snap.track_name
+            path_fn = lambda: self.session_file(track, "-stops")   # noqa: E731 (made when first written)
+        if sw.start(info, path_fn, folder, now_s=snap.elapsed_s, cars=order):
+            self.stints.restore(sw.restored_stints())
+
+    def _stops_state(self, order: list[CarSnap]) -> dict:
+        """state["stops"]: stopwatch.FieldStops.state with the pit figures of every class in the field
+        (made each update, so a screen always has them), and each car's `age_known` (False: its last
+        stop's tyres are not known, so its tyre age is taken from that stop, as new: undercut.Stints)."""
+        models = {}
+        for c in order:
+            if (c.cls or "") not in models:
+                m = self._stop_model(c.cls)
+                if m is not None:
+                    models[c.cls or ""] = m
+        out = self.stopwatch.state(order, self._stood_s, models)
+        for cid, row in out["cars"].items():
+            st = self.stints.cars.get(int(cid))
+            row["age_known"] = st.age_known if st is not None else None
+        return out
+
+    def _stop_model(self, cls: str | None) -> stopwatch.PitModel | None:
+        """What standing in the box takes for a class, this update (stopwatch.PitModel): the game's own
+        pit timing for the player's class when it gives one, else plans.Assumptions; a whole tank's
+        time from the player's tank (the best stand-in for another class's); the class's burn a lap as
+        a share of the tank, from the player's (fuel and energy, the larger), for a hidden fill."""
+        cls = cls or ""
+        got = self._stop_models.get(cls)
+        if got is not None or getattr(self, "_stop_ctx", None) is None:
+            return got
+        snap, player, pit = self._stop_ctx
+        a = pit["assume"]
+        cap = snap.fuel_capacity_l
+        fuel_tank = cap / a.refuel_l_per_s if cap and cap > 0 and a.refuel_l_per_s > 0 else None
+        energy_tank = 100.0 / a.energy_pct_per_s if snap.energy_pct is not None and a.energy_pct_per_s > 0 else None
+        burns = []
+        if self.fuel.per_lap and cap and cap > 0:
+            burns.append(self.fuel.per_lap / cap)
+        if self.energy.per_lap and snap.energy_pct is not None:
+            burns.append(self.energy.per_lap / 100.0)
+        mine = cls == player.cls
+        got = stopwatch.PitModel(
+            base_s=a.stationary_s, fuel_tank_s=fuel_tank, energy_tank_s=energy_tank, tyres4_s=a.tyre_change_s,
+            swap_s=a.driver_swap_s, swap_alongside=a.swap_with_fuel, burn_frac=max(burns) if burns else None,
+            source=pit["shown"]["source"] if mine else "assumed", concurrent=snap.extra.get("game") == "iracing")
+        self._stop_models[cls] = got
+        return got
 
     def _rejoin_field(self, snap: Snapshot, order: list[CarSnap], player: CarSnap, ref_lap: float | None,
                       a: Assumptions, plans: list[dict]) -> Field | None:
@@ -2341,8 +2449,9 @@ class Engineer:
         uc.REACH_MARGIN_S): the gain IT makes by boxing before the player's stop at `plan_lap` (its
         fade, its fuel, its own stop against the player's, as the model has it), against the gap at
         the player's stop with its uncertainty. A car seen standing in its box for tyres since the
-        player's last stop (reactive: uc.COVER_STAND_SHARE of a tyre change, so a drive-through, a
-        stop-go or a splash of fuel is not one) at its stop lap, with its pace and the gap as they
+        player's last stop (reactive: longer than its expected stand without tyres plus 0.6 of a
+        tyre change, then its verdict: stopwatch.py; a drive-through, a stop-go, a splash or a
+        fuel-only stop is never one) at its stop lap, with its pace and the gap as they
         were when it went in; one due in (predicted) at every lap it could be due before the player's
         stop. {car id: the worst case found for it}."""
         tfr = self.profile.time_fraction
@@ -2365,12 +2474,17 @@ class Engineer:
             if boxing:
                 stood = self._stood_s(car.id)
                 if car.in_pit:
-                    reactive = stood is not None and stood >= uc.COVER_STAND_SHARE * self._tyre_change_s
+                    # Stood longer than its expected stand without tyres for its likely fill, plus 0.6 of
+                    # a four-tyre change: a stop for tyres. Before that it is in the lane (a splash or a
+                    # fuel-only stop never counts: stopwatch.FieldStops.boxed_for_tyres).
+                    reactive = self.stopwatch.boxed_for_tyres(car.id, stood, self._stop_model(car.cls), seen["lap"])
                     if not reactive:
                         defence["in_lane"].append(car.number)     # not yet known to be a stop for tyres
                         continue
                 else:
-                    reactive = bool(st.kept) and len(st.kept) == len(st.stops) and st.kept[-1] is False
+                    # Out again: its verdict decides. Tyres changed, seen or a strong guess: it reacted;
+                    # kept or not known: it did not.
+                    reactive = self.stopwatch.reacted(car.id, seen["lap"])
                     if not reactive:
                         continue                 # a splash that kept the tyres: no undercut from it
             if reactive:

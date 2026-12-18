@@ -62,7 +62,7 @@ SETUP_FLAG = "--setup-claude"
 MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "ducking", "engineer",
            "fuel", "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
            "lmu_source", "model", "netinfo", "penalties", "pitcalls", "pitlog", "plans", "racelength", "radio",
-           "radiolog", "rejoin", "sectors", "server", "simulator", "stoptime", "strategist", "streamdeck", "team",
+           "radiolog", "rejoin", "sectors", "server", "simulator", "stoptime", "stopwatch", "strategist", "streamdeck", "team",
            "track", "traffic", "tyres", "undercut", "updater", "voice", "voice_helper", "weather")
 VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
 

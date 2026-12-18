@@ -72,6 +72,7 @@ from ctypes import (Structure, c_bool, c_byte, c_char, c_double, c_float, c_long
 from pathlib import Path
 
 from .model import CarSnap, Snapshot, SourceNotReady
+from .stopwatch import driver_key
 from .weather import Weather, finite, unit
 
 MAP_NAME = "LMU_Data"
@@ -356,8 +357,9 @@ def _stable(addr: int, size: int, tries: int = 4) -> bytes:
 
 def read_raw(map_name: str = MAP_NAME):
     """One consistent copy of what the game publishes: (generic, scoring data, player telemetry,
-    mapping size, every car's tyre compound). Player telemetry is None when the game has none for
-    the player's car; the compounds are {slot id: name} for the telemetry slots that name one."""
+    mapping size, every car's telemetry slot in short). Player telemetry is None when the game has
+    none for the player's car; the slots are {slot id: {"compound", "wear", "dents", "model"}} for
+    the telemetry slots found (_slots)."""
     k32, u32 = _api()
     handle = k32.OpenFileMappingW(_FILE_MAP_READ, 0, map_name)
     if not handle:
@@ -389,14 +391,14 @@ def read_raw(map_name: str = MAP_NAME):
             if 0 < size else ""
         info = scoring.scoringInfo
         telem = None
-        compounds: dict[int, str] = {}
+        compounds: dict[int, dict] = {}
         count = info.mNumVehicles
         if 0 < count <= MAX_VEHICLES:
             player = next((scoring.vehScoringInfo[i].mID for i in range(count)
                            if scoring.vehScoringInfo[i].mIsPlayer), None)
             if player is not None:
                 telem = _player_telemetry(view, player)
-            compounds = _compounds(view)
+            compounds = _slots(view)
         return generic, scoring, telem, mbi.RegionSize, compounds
     finally:
         if view:
@@ -432,21 +434,101 @@ def compound_name(front: str, rear: str) -> str | None:
     return (front if front == rear or not rear else f"{front} / {rear}" if front else rear) or None
 
 
-def _compounds(view: int) -> dict[int, str]:
-    """Every car's compound names, from the telemetry slots of all active cars: only the slot id and
-    the two 18-byte names are read, not whole telemetry blocks. NOT YET SEEN LIVE whether the game
-    fills the other cars' slots (offline or online); an empty slot gives nothing for that car."""
+_OFF_WHEELS = _Telem.mWheel.offset
+_OFF_WEAR = _Wheel.mWear.offset
+_OFF_DENTS = _Telem.mDentSeverity.offset
+_OFF_MODEL = _Telem.mVehicleModel.offset
+
+
+def _slots(view: int) -> dict[int, dict]:
+    """Every car's telemetry slot in short, for all active cars: the compound names, each wheel's wear
+    (1 = new), the dent points and the car's model. Only those pieces are read, not whole telemetry
+    blocks. NOT YET SEEN LIVE whether the game fills the other cars' slots (offline or online): an
+    empty slot gives nothing for that car (wear all 0 is taken as not known: stopwatch.readings)."""
     active = ctypes.string_at(view + _OFF_TELEMETRY, 1)[0]
-    out: dict[int, str] = {}
+    out: dict[int, dict] = {}
     for i in range(min(active, MAX_VEHICLES)):
         addr = view + _OFF_TELEM_ARRAY + i * sizeof(_Telem)
         slot = c_long.from_address(addr).value
         front = _text(_stable(addr + _OFF_FRONT_COMPOUND, 18).split(b"\0", 1)[0])
         rear = _text(_stable(addr + _OFF_REAR_COMPOUND, 18).split(b"\0", 1)[0])
-        name = compound_name(front, rear)
-        if name and c_long.from_address(addr).value == slot:
-            out[slot] = name
+        wheels = _stable(addr + _OFF_WHEELS, 4 * sizeof(_Wheel))
+        wear = [c_double.from_buffer_copy(wheels, w * sizeof(_Wheel) + _OFF_WEAR).value for w in range(4)]
+        dents = sum(_stable(addr + _OFF_DENTS, 8))
+        model = _text(_stable(addr + _OFF_MODEL, 30).split(b"\0", 1)[0])
+        if c_long.from_address(addr).value != slot:
+            continue                             # the slot changed hands while it was read
+        ok = all(math.isfinite(w) and 0.0 <= w <= 1.5 for w in wear) and any(w > 0 for w in wear)
+        out[slot] = {"compound": compound_name(front, rear), "wear": [round(w, 4) for w in wear] if ok else None,
+                     "dents": dents if ok or model else None, "model": model or None}
     return out
+
+
+def _compounds(view: int) -> dict[int, str]:
+    """Every car's compound name, from the telemetry slots (_slots): {slot id: name}."""
+    return {k: v["compound"] for k, v in _slots(view).items() if v.get("compound")}
+
+
+# An item's body holds no "<" (one line each): no scan to the end of the text for every unclosed tag.
+_STREAM_ITEM = re.compile(r"<(\w+)\b([^<>]*?)(?:/>|>([^<]*)</\1>)")
+_CONTACT = re.compile(r"\((\d+)\) reported contact \((\d+(?:\.\d+)?)\)(?:[^()]*?with another vehicle[^()]*\((\d+)\))?", re.I)
+_DAMAGE = re.compile(r"\((\d+)\) reports? new (suspension|engine) damage", re.I)
+
+
+def parse_stream(text: str, et: float | None = None) -> list[dict]:
+    """The message stream's lines (the results lines the game added since its last scoring update),
+    as events by the car's slot number in brackets, never by the name (some online names are all
+    lower case), and the names dropped as each line is parsed:
+      {"kind": "contact", "car", "other" (None when not named), "force", "et"},
+      {"kind": "damage", "car", "part" ("suspension" or "engine"), "et"},
+      {"kind": "penalty", "car", "penalty" (lmu_source.PENALTY_KINDS, else None), "s" (stop-go
+       seconds), "et"} for a penalty given (a served line has no Penalty attribute: left out).
+    `et`: the scoring update's time, for a line with no time of its own (the same lines read twice
+    between two scoring updates are then told apart: stopwatch.FieldStops.stream dedupes them).
+    NOT YET SEEN LIVE: the lines are written as the game's results file has them."""
+    out: list[dict] = []
+
+    def when_of(attrs: dict) -> float | None:
+        try:
+            return float(attrs["et"]) if "et" in attrs else et
+        except ValueError:
+            return et
+
+    for m in _PENALTY_TAG.finditer(text or ""):
+        attrs = dict(_ATTR.findall(m.group(1)))
+        if "Penalty" not in attrs or not attrs.get("ID", "").isdigit():
+            continue
+        kind = PENALTY_KINDS.get(attrs["Penalty"].strip().lower())
+        try:
+            secs = float(attrs.get("Time") or 0) or None
+        except ValueError:
+            secs = None
+        out.append({"kind": "penalty", "car": int(attrs["ID"]), "penalty": kind,
+                    "s": secs if kind == "stop-go" else None, "et": when_of(attrs)})
+    items = [m for m in _STREAM_ITEM.finditer(text or "") if m.group(1) != "Penalty"]
+    pieces = [(dict(_ATTR.findall(m.group(2) or "")), m.group(3) or "") for m in items] if items \
+        else [({}, line) for line in (text or "").splitlines() if "<Penalty" not in line]
+    for attrs, body in pieces:
+        when = when_of(attrs)
+        for m in _CONTACT.finditer(body):
+            try:
+                force = float(m.group(2))
+            except ValueError:
+                continue
+            out.append({"kind": "contact", "car": int(m.group(1)), "other": int(m.group(3)) if m.group(3) else None,
+                        "force": force, "et": when})
+        for m in _DAMAGE.finditer(body):
+            out.append({"kind": "damage", "car": int(m.group(1)), "part": m.group(2).lower(), "et": when})
+    return out
+
+
+def safe_stream(text: str, et: float | None = None) -> list[dict]:
+    """parse_stream, never failing the poll: a line the parser cannot read gives no events at all
+    (the stream's format is not yet seen live)."""
+    try:
+        return parse_stream(text, et)
+    except Exception:                    # noqa: BLE001 (a snapshot without the stream, never none)
+        return []
 
 
 # -- helpers ------------------------------------------------------------------
@@ -493,6 +575,16 @@ def parse_standings(data) -> dict[int, str]:
         if number and isinstance(car.get("slotID"), int):
             out[car["slotID"]] = number
     return out
+
+
+def parse_standings_fields(data) -> list[str] | None:
+    """/rest/watch/standings -> the names of the fields it gives for each car (the names only, never
+    the values: no driver's name is kept), for the stops file's header: whether it carries fuel is
+    not assumed (stopwatch.py)."""
+    if not isinstance(data, list):
+        return None
+    keys = sorted({str(k)[:40] for car in data if isinstance(car, dict) for k in car})
+    return keys[:80] or None
 
 
 def parse_new_tyres(data) -> int | None:
@@ -814,6 +906,7 @@ class _WebApi(threading.Thread):
         ("menu_repair_text", "/rest/garage/PitMenu/receivePitMenu", parse_menu_repair_text, 1, 60.0),
         ("menu_estimate", "/rest/strategy/pitstop-estimate", parse_pit_estimate, 1, 20.0),
         ("numbers", "/rest/watch/standings", parse_standings, 6, None),
+        ("standings_fields", "/rest/watch/standings", parse_standings_fields, 6, None),
         # The two garage screens are asked for rarely: they are the game's own menu pages,
         # they are large, and what is wanted from them only changes at a pit stop.
         ("new_tyres", "/rest/garage/UIScreen/TireManagement", parse_new_tyres, 6, 120.0),
@@ -1012,8 +1105,9 @@ class LmuSource:
 
     # -- translation --------------------------------------------------------
     def _snapshot(self, scoring: _ScoringData, telem: _Telem | None,
-                  compounds: dict[int, str] | None = None) -> Snapshot:
-        compounds = compounds or {}
+                  compounds: dict[int, dict] | None = None) -> Snapshot:
+        # Each car's telemetry slot in short (_slots); a plain name is taken as the compound alone.
+        slots = {k: (v if isinstance(v, dict) else {"compound": v}) for k, v in (compounds or {}).items()}
         info = scoring.scoringInfo
         track = _text(info.mTrackName)
         length = info.mLapDist
@@ -1103,7 +1197,9 @@ class LmuSource:
                 in_pit=in_pit, last_lap_s=last, best_lap_s=_positive(v.mBestLapTime),
                 last_sectors=sectors, cur_sectors=cur, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start,
                 # The car's compound from its telemetry slot, when the game fills it (None: inferred).
-                compound=compounds.get(v.mID), compound_from="game" if compounds.get(v.mID) else None))
+                compound=(slots.get(v.mID) or {}).get("compound"),
+                compound_from="game" if (slots.get(v.mID) or {}).get("compound") else None,
+                pit_detail=self._pit_detail(v, slots.get(v.mID))))
 
             on_track = v.mID in self._started and not in_pit
             if on_track and speed > 60.0:
@@ -1127,7 +1223,8 @@ class LmuSource:
             if math.isfinite(v.mEstimatedLapTime) and v.mEstimatedLapTime > 0:
                 est.setdefault(class_name(_text(v.mVehicleClass)), []).append(v.mEstimatedLapTime)
         class_est = {k: sorted(x)[len(x) // 2] for k, x in est.items()}
-        for got in parse_penalties(getattr(scoring, "stream_text", ""), me.mID):
+        stream = getattr(scoring, "stream_text", "")
+        for got in parse_penalties(stream, me.mID):
             self._penalty = got
         if penalties == 0:
             self._penalty = None
@@ -1211,8 +1308,26 @@ class LmuSource:
                    "player_finished": me.mFinishStatus != 0,
                    "session": info.mSession, "game_phase": phase, "raining": info.mRaining,
                    "track_temp_c": info.mTrackTemp, "ambient_temp_c": info.mAmbientTemp,
-                   "wetness": info.mAvgPathWetness, **tyre_extra},
+                   "wetness": info.mAvgPathWetness,
+                   # Every car's stops (stopwatch.py): the message stream's contact, damage and penalty
+                   # lines by slot number (names dropped), and the standings' field names. NOT YET SEEN LIVE.
+                   "stream_events": safe_stream(stream, round(et, 2)) if stream else [],
+                   "standings_fields": api.get("standings_fields"), **tyre_extra},
             weather=self._weather(info))
+
+    @staticmethod
+    def _pit_detail(v: _VehScoring, slot: dict | None) -> dict:
+        """What the game shows of one car for its stops (model.CarSnap.pit_detail): the fuel share
+        (mFuelFraction, 0 to 255: "fuel or battery"), the pit state, the garage, the penalties still
+        to serve, a key for the driver (a salted hash: never the name), who drives it (mControl), and
+        from its telemetry slot the wear, dents and model. NOT YET SEEN LIVE for other cars: which of
+        these the game fills (the stops file's header records it)."""
+        slot = slot or {}
+        fuel = int(v.mFuelFraction)
+        return {"fuel": round(fuel / 255.0, 4), "pit_state": int(v.mPitState), "garage": bool(v.mInGarageStall),
+                "penalties": max(0, int(v.mNumPenalties)), "driver_key": driver_key(_text(v.mDriverName)),
+                "control": {0: "player", 1: "ai", 2: "online"}.get(int(v.mControl)), "slot": bool(slot),
+                "wear": slot.get("wear"), "dents": slot.get("dents"), "model": slot.get("model")}
 
     @staticmethod
     def _weather(info: _Scoring) -> Weather:
@@ -1362,7 +1477,12 @@ def _report() -> None:
               f"{info.mAvgPathWetness:.3f} / {info.mMaxPathWetness:.3f}  track {info.mTrackTemp:.1f} C  air "
               f"{info.mAmbientTemp:.1f} C  dark cloud {info.mDarkCloud:.2f}  cloud coverage {info.mCloudCoverage}  "
               f"wind ({info.mWind.x:.2f}, {info.mWind.y:.2f}, {info.mWind.z:.2f}) -> {None if w.wind_ms is None else round(w.wind_ms, 2)} (m/s?)")
-        named = sorted(compounds.items())
+        named = sorted((k, v.get("compound")) for k, v in compounds.items() if v.get("compound"))
+        worn = sum(1 for v in compounds.values() if v.get("wear"))
+        print(f"  other cars (stops): {worn} slots with wear, fuel shares "
+              f"{[c.pit_detail.get('fuel') for c in snap.cars[:6] if c.pit_detail]}  pit states "
+              f"{sorted({c.pit_detail.get('pit_state') for c in snap.cars if c.pit_detail})}  stream "
+              f"{snap.extra.get('stream_events')}  standings fields {snap.extra.get('standings_fields')}")
         print(f"  compounds: {len(named)} of {len(snap.cars)} cars name one {named[:8]}{' ...' if len(named) > 8 else ''}  "
               f"available {snap.extra.get('compounds_available')}  new offered {snap.extra.get('compounds_new_offered')}  "
               f"pit menu tyres {snap.extra.get('pit_menu_tyres', 'not read')} "

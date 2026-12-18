@@ -12,10 +12,15 @@ The fuel effect (seconds a lap per litre on board) is measured from the player's
 data can show it: within one set of tyres, fuel and tyre age only move apart when fuel goes in
 at a stop that keeps the tyres. Otherwise FUEL_S_PER_L is assumed (give or take FUEL_SE_ASSUMED).
 
-The other cars' stops (Stints, rival_stop). Each pit visit is timed: how long the car stood still
-in its box. A visit with no standing is a drive-through: not a stop (its stint and tyre age go
-on). A stand shorter than a tyre change (TYRES_KEPT_SHARE of it) is a stop that kept the tyres:
-it ends the stint (a fuel stop) but not the tyre age. When a car is next due in:
+The other cars' stops (Stints, rival_stop). Each pit visit is timed: the lane entry, how long the
+car stood still in its box, the lane exit, a full-course yellow at any time in it, a local yellow in
+the entry sector, a garage visit. A visit with no standing is a drive-through: not a stop (its stint
+and tyre age go on). Any other stop ends the stint (a new load of fuel); what it did to the tyres is
+the final verdict's (stopwatch.py: the visit is handed over at the lane exit, judged from the fuel,
+tyres, damage, swap and penalty evidence against the expected stand, and the tyre age is set from
+the final verdict three seconds later, and again if a revision changes it: apply_tyres). Without
+the session time (no timing at all) a stop is taken as one that changed the tyres, as before. When a
+car is next due in:
   - from its own stints (the middle of its stint lengths, the longer of two): "its stints"; a
     single stint shorter than EARLY_STINT_SHARE of the middle of the class's first stops (this
     session's once usable, else earlier races here's), or with neither known of the player's laps
@@ -57,8 +62,11 @@ worn-tyre lap against your new-tyre lap, k times, less the out-lap and the diffe
 stops) arranged so that the car ahead's fade sits in the gap. The cover is the same sum from the
 car behind's side: its fade, its fuel and its own stop against yours, judged at the cover's own
 lap with the uncertainty of both. A car behind counts as boxed for the reactive cover only once it
-has stood COVER_STAND_SHARE of a tyre change in its box (a drive-through, a stop-go or a splash is
-not one).
+has stood longer than its expected stand with no tyres for its likely fill (and any dent repair,
+swap or penalty seen) plus 0.6 of a four-tyre change (stopwatch.FieldStops.boxed_for_tyres; iRacing
+its own rule); after it leaves, only when its final verdict says tyres changed, seen or a strong
+guess (stopwatch.FieldStops.reacted). A drive-through, a stop-go, a splash or a fuel-only stop is
+never one.
 
 A locked undercut or cover is checked again on every update (engineer._recheck_locked): called
 off when its car has stood in its box first, or (an undercut) when the middle of its gain stays
@@ -73,6 +81,7 @@ from dataclasses import dataclass, field
 
 from .rejoin import RIVAL_SERVICE_S       # the assumed stand of a car with no stops seen
 from .rejoin import after_phrase, place_phrase
+from .stopwatch import other_car     # a slot handed to another car: the same test as FieldStops
 
 MIN_LAPS = 5               # clean laps on a set before its fade is shown
 OFFER_MIN_LAPS = 8         # ... and before an undercut is offered on it (5 laps gave the wrong sign)
@@ -91,8 +100,8 @@ FUEL_C_RANGE = (0.005, 0.08)   # a measured fuel effect outside this is noise: k
 TOP_LAPS = 30              # laps kept per stint for the fit (the most recent)
 CLASS_MIN_CARS = 2         # the class's stops say when a car is due once this many cars have them
 DRIVE_THROUGH_S = 1.0      # a pit visit standing less than this is a drive-through: not a stop
-TYRES_KEPT_SHARE = 0.9     # a stand shorter than this share of a tyre change kept the tyres
 TYRE_CHANGE_S = 18.0       # four tyres (plans.Assumptions.tyre_change_s)
+GARAGE_VISIT_S = 300.0     # a pit visit longer than this is a garage visit
 STAND_SE_ASSUMED = 10.0    # give or take, when assumed
 STAND_SE_MIN = 2.0         # the least uncertainty of a stand taken from stops seen
 ENTRY_MARGIN_S = 8.0       # a box lap is offered only with at least this long to its pit entry (read, press, turn in)
@@ -100,8 +109,6 @@ FRESH_MAX_SHARE = 0.15     # new tyres are taken as at most this share of a lap 
 REACH_MARGIN_S = 15.0      # the cover looks at class cars behind within one pit stop plus this
 UC_OFF_HOLD_S = 5.0        # a locked undercut whose gain (its middle) stays short of the gap this long is called off
 UC_OFF_SHOW_S = 8.0        # the call-off stays on the screens this long after the lock has gone back to the plan
-COVER_STAND_SHARE = TYRES_KEPT_SHARE   # a car behind counts as boxed for the cover once it has stood this
-                           # share of a tyre change in its box (not a drive-through, a stop-go or a splash)
 EARLY_STINT_SHARE = 0.75   # a car's only stint shorter than this share of the player's tank: an early stop, no guide
 HIST_DUE_SLACK_LAPS = 3    # a stop lap from earlier races only: its range is this many laps wider each way
 HIST_LAPS_SLACK = 1        # earlier races' stop laps later than the player's own range on a tank plus this
@@ -206,10 +213,19 @@ class CarStint:
     start: int = 0                            # laps completed when its tyres were new (tyre age 0)
     stops: list[int] = field(default_factory=list)    # laps it pitted at the end of (drive-throughs not)
     stands: list[float | None] = field(default_factory=list)   # each stop's time stood still (None: not seen)
-    kept: list[bool] = field(default_factory=list)    # each stop: the tyres were kept (a short stand)
+    # Each stop: the tyres were kept (True), changed (False), or not known yet / not known (None):
+    # from the final verdict (apply_tyres), in step with `stands`.
+    kept: list[bool | None] = field(default_factory=list)
     clean: list[tuple[int, float]] = field(default_factory=list)   # (tyre age, lap time) this stint
+    start0: int = 0                           # `start` as first seen (before any stop)
+    # Each stop's tyres: {"lap", "laps" (laps done at the exit), "tyres" ("pending", 4, 3, 2, 0, None =
+    # not known), "side"}; the tyre age is worked out again from them whenever one changes.
+    marks: list[dict] = field(default_factory=list)
+    age_known: bool = True                    # False: its last stop's tyres are not known ("age?")
+    number: str | None = None                 # its car number as first seen (a slot handed on: a new car)
+    cls: str | None = None                    # its class as first seen (likewise)
     _fit: tuple | None = None                 # (laps fitted, fuel effect, burn, result)
-    _visit: dict | None = None                # the pit visit under way: when it stood still
+    _visit: dict | None = None                # the pit visit under way: when it went in, stood still
 
     def lengths(self) -> list[int]:
         """Laps between pit stops (the first counted from the start only if the app saw it)."""
@@ -249,18 +265,55 @@ class Stints:
     def __init__(self):
         self.cars: dict[int, CarStint] = {}
         self.events: list[tuple[str, str, int]] = []
+        self.visits: list[tuple] = []            # (car, visit) finished, for stopwatch.FieldStops
         self._own: int | None = None
+        self._restore: dict[int, dict] = {}
+
+    def restore(self, saved: dict[int, dict]) -> None:
+        """Stops from a resumed stops file (stopwatch.FieldStops.restored_stints), applied to each car as
+        it is first seen with a matching number (another number: kept, and tried again when the slot's
+        number changes): its stops, stands and tyres, so its stints and tyre age carry on after an app
+        restart mid-race."""
+        self._restore.update(saved or {})
+
+    def _new(self, c) -> CarStint:
+        s = CarStint(laps=c.laps, in_pit=c.in_pit, first_laps=c.laps, start=0 if c.laps <= 1 else c.laps)
+        s.start0 = s.start
+        s.number = str(c.number) if getattr(c, "number", None) not in (None, "") else None
+        s.cls = str(c.cls) if getattr(c, "cls", None) not in (None, "") else None
+        # Kept until a car of its number is in the slot (as FieldStops._book): on LMU a car whose name
+        # has no number shows its slot id until the web API's standings come in.
+        r = self._restore.get(c.id)
+        if r is not None and str(r.get("number")) == str(c.number):
+            del self._restore[c.id]
+        else:
+            r = None
+        if r is not None and r.get("stops"):
+            s.first_laps = int(r.get("first_laps") or 0)
+            s.start = s.start0 = 0 if s.first_laps <= 1 else s.first_laps
+            s.stops = list(r["stops"])
+            s.stands = list(r.get("stands") or [None] * len(s.stops))
+            s.marks = [{"lap": lap, "laps": laps, "tyres": "pending" if tyres == "pending" else tyres, "side": side}
+                       for lap, laps, tyres, side in r.get("marks") or []]
+            _retyre(s)
+        return s
 
     def update(self, cars, fcy: bool, slow_kph: float, now_s: float | None = None,
-               tyre_change_s: float = TYRE_CHANGE_S, standing_kph: float = 5.0, own_id: int | None = None) -> None:
+               tyre_change_s: float = TYRE_CHANGE_S, standing_kph: float = 5.0, own_id: int | None = None,
+               yellow_sectors=None, sector_ends=None, step_s: float | None = None) -> None:
         """`own_id`: the player's car: its stops are not events for later races (they say when the
-        other cars stop); nor is a stop made under a full-course yellow (`fcy` at its pit entry)."""
+        other cars stop); nor is a stop made under a full-course yellow (`fcy` at its pit entry: a
+        yellow that comes out while it is in the lane leaves its stint lengths, but marks the visit).
+        `yellow_sectors` and `sector_ends`: for a local yellow in the sector a car went in from;
+        `step_s`: the game's scoring step (a stand is timed to it). `tyre_change_s` is not used any
+        more (the verdict's PitModel has it): kept for callers."""
         self._own = own_id
         for c in cars:
             s = self.cars.get(c.id)
+            if s is not None and other_car(s.number, s.cls, c):
+                s = None                         # the slot handed to another car (online): its own stints
             if s is None:
-                self.cars[c.id] = CarStint(laps=c.laps, in_pit=c.in_pit, first_laps=c.laps,
-                                           start=0 if c.laps <= 1 else c.laps)
+                self.cars[c.id] = self._new(c)
                 continue
             # As engineer._note_car_laps: a lap through the pits, under a full-course yellow, or with
             # the car nearly stopped on track (a spin) is not a pace lap; nor is the opening lap.
@@ -278,37 +331,49 @@ class Stints:
                 counted = lap >= 1 and (not s.stops or lap > s.stops[-1])
                 if counted:
                     s.stops.append(lap)
-                s._visit = {"counted": counted, "first": None, "last": None, "fcy": fcy}
-            elif c.in_pit and s._visit is not None and now_s is not None and c.speed_kph < standing_kph:
+                s._visit = {"lap": lap, "counted": counted, "first": None, "last": None, "fcy": fcy,
+                            "fcy_any": fcy, "in_s": now_s,
+                            "yellow": _yellow_at(c.lap_frac, yellow_sectors, sector_ends)}
+            elif c.in_pit and s._visit is not None:
                 v = s._visit
-                v["first"] = now_s if v["first"] is None else v["first"]
-                v["last"] = now_s
+                v["fcy_any"] = v.get("fcy_any") or fcy   # a yellow at any time in the visit (the record)
+                if now_s is not None and c.speed_kph < standing_kph:
+                    v["first"] = now_s if v["first"] is None else v["first"]
+                    v["last"] = now_s
             elif s.in_pit and not c.in_pit:
-                self._left(s, c, now_s, tyre_change_s)
+                self._left(s, c, now_s, step_s)
             s.in_pit = c.in_pit
 
-    def _left(self, s: CarStint, c, now_s: float | None, tyre_change_s: float) -> None:
-        """Back out of the pit lane: a drive-through (no standing) is not a stop; a short stand kept
-        the tyres (the stint ends, the tyre age goes on); otherwise new tyres, the out-lap age 1."""
-        v, s._visit = s._visit or {"counted": False, "first": None, "last": None}, None
+    def _left(self, s: CarStint, c, now_s: float | None, step_s: float | None = None) -> None:
+        """Back out of the pit lane: the visit is handed over (`visits`, for stopwatch.FieldStops). A
+        drive-through (no standing) is not a stop. Any other stop ends the stint; its tyres wait for
+        the final verdict (apply_tyres), unless there is no timing at all (then new tyres, as before)."""
+        partial = s._visit is None                  # first seen in the pit lane: not timed from its entry
+        v, s._visit = s._visit or {"lap": None, "counted": False, "first": None, "last": None, "fcy": False}, None
         stood = None
         if now_s is not None:
             stood = 0.0 if v["first"] is None else v["last"] - v["first"]
+        in_s = v.get("in_s")
+        drive = v["counted"] and stood is not None and stood < DRIVE_THROUGH_S
+        self.visits.append((c, {
+            "lap": v.get("lap"), "counted": v["counted"], "partial": partial, "in_s": in_s,
+            "box_s": v["first"], "box_out_s": v["last"], "out_s": now_s, "stood_s": stood, "step_s": step_s,
+            "fcy": bool(v.get("fcy_any") or v.get("fcy")), "yellow": bool(v.get("yellow")), "laps_out": c.laps,
+            "garage": bool(in_s is not None and now_s is not None and now_s - in_s > GARAGE_VISIT_S),
+            "drive_through": drive}))
         if not v["counted"]:
             return
-        if stood is not None and stood < DRIVE_THROUGH_S:
+        if drive:
             s.stops.pop()                        # a drive-through: its stint and tyres go on
             return
-        kept = stood is not None and stood < TYRES_KEPT_SHARE * tyre_change_s
         s.stands.append(None if stood is None else round(stood, 1))
-        s.kept.append(kept)
-        if not kept:
-            s.start = c.laps                     # new tyres: the out-lap is age 1
+        s.marks.append({"lap": v["lap"], "laps": c.laps, "tyres": 4 if now_s is None else "pending", "side": None})
+        _retyre(s)
         s.clean = []                             # a new load of fuel: the lap times start again
         cls = getattr(c, "cls", "")
         if c.id == getattr(self, "_own", None):
             return                               # the player's own stops: not when the other cars stop
-        if not v.get("fcy"):                     # a stop made cheap by a yellow says nothing of the stints
+        if not v.get("fcy"):                     # boxed under a yellow (at its entry): says nothing of the stints
             if len(s.stops) == 1 and s.first_laps <= 1:
                 self.events.append((cls, "first", s.stops[0]))
             elif len(s.stops) >= 2:
@@ -319,6 +384,54 @@ class Stints:
     def take_events(self) -> list[tuple[str, str, int]]:
         out, self.events = self.events, []
         return out
+
+    def take_visits(self) -> list[tuple]:
+        """The visits finished since the last call: [(car, visit), ...] (see _left)."""
+        out, self.visits = self.visits, []
+        return out
+
+    def apply_tyres(self, cid: int, lap: int | None, tyres, side: str | None = None) -> bool:
+        """A stop's tyres from its final verdict (or a later revision): 4 or 3 new (tyre age 0), 2 (the
+        age halved, the pair kept), 0 kept (the age goes on), None not known (age 0, flagged "age?":
+        age_known False). The age is worked out again over every stop. False: no such stop."""
+        s = self.cars.get(cid)
+        mark = next((m for m in reversed(s.marks) if m["lap"] == lap), None) if s else None
+        if mark is None:
+            return False
+        mark["tyres"], mark["side"] = tyres, side
+        _retyre(s)
+        return True
+
+
+def _retyre(s: CarStint) -> None:
+    """The tyre age (`start`), `kept` and `age_known` from each stop's tyres, in order."""
+    start, known, kept = s.start0, True, []
+    for m in s.marks:
+        t = m.get("tyres")
+        if t == "pending":
+            kept.append(None)
+        elif t in (3, 4):
+            start, known = m["laps"], True
+            kept.append(False)
+        elif t == 2:
+            start = m["laps"] - (m["laps"] - start) // 2      # half the age (the set is half new)
+            kept.append(False)
+        elif t == 0:
+            kept.append(True)
+        else:                                    # not known: taken as new (age 0), flagged
+            start, known = m["laps"], False
+            kept.append(None)
+    s.start, s.age_known, s.kept = start, known, kept
+
+
+def _yellow_at(frac: float, yellow_sectors, sector_ends) -> bool:
+    """A local yellow in the sector a car is in (lap fraction `frac`)."""
+    ys = list(yellow_sectors or [])
+    if not ys or all(ys):                        # none, or the whole track (a full-course yellow: not local)
+        return False
+    ends = sector_ends if sector_ends and len(sector_ends) >= 2 else (1 / 3, 2 / 3)
+    i = 0 if frac < ends[0] else 1 if frac < ends[1] else 2
+    return i < len(ys) and bool(ys[i])
 
 
 def class_stops(stints: Stints, ids) -> dict:

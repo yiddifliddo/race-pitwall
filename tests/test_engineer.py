@@ -1357,5 +1357,88 @@ class MissingOrBadCarDataTests(unittest.TestCase):
         self.assertEqual(state["player"]["lap"], 2)
 
 
+class StopsStateTests(unittest.TestCase):
+    """Every car's stops (stopwatch.py) through the Engineer: the state's summary, the stops file, the
+    other cars' pit lane samples, and the stops picked up again after an app restart mid-race."""
+
+    def test_every_cars_stops_in_the_state_and_the_file(self):
+        from race_engineer import stopwatch
+        from race_engineer.simulator import NAMES
+        with tempfile.TemporaryDirectory() as logs:
+            sim = Simulator(race_minutes=40, seed=3)
+            eng = Engineer(log_dir=logs)
+            while not sim.finished:
+                sim.step(1.0)
+                state = eng.update(sim.snapshot())
+            stops = state["stops"]
+            json.dumps(stops)                                       # sent to the screens as it is
+            self.assertIs(stops["fuel_visible"], True)               # the simulator shows every car's fuel
+            self.assertTrue(stops["seen"]["slots"]["wear"])
+            stopped = [r for r in stops["cars"].values() if r["last"]]
+            self.assertGreater(len(stopped), 5)
+            for r in stopped:
+                self.assertIn(r["last"]["kind"], ("service", "drive-through", "penalty", "garage"))
+                self.assertEqual(r["last"]["tyres_how"], "seen")     # the wear is in every car's slot
+            mine = stops["models"].get(sim.player.cls)
+            self.assertIsNotNone(mine)                               # every class's pit figures, every update
+            self.assertEqual(set(stops["models"]), {"Hypercar", "LMP2", "LMGT3"})
+            self.assertIn(mine["from"], ("game", "assumed"))
+            self.assertTrue(all("age_known" in r and "model" in r for r in stops["cars"].values()))
+            files = list(Path(logs).glob("*/*-stops.jsonl"))
+            self.assertEqual(len(files), 1)
+            text = files[0].read_text(encoding="utf-8")
+            rows = [json.loads(x) for x in text.splitlines()]
+            self.assertEqual(rows[0]["type"], "stops")
+            self.assertEqual(rows[0]["game"], "sim")
+            self.assertGreater(len([r for r in rows if r["type"] == "stop"]), 5)
+            for name in NAMES + ["You"]:
+                self.assertNotIn(name, text)
+            # The lap readers never take it for a lap log.
+            self.assertFalse(history._SAFE_FILE.match(files[0].name))
+            self.assertTrue(stopwatch.STOPS_FILE.match(files[0].name))
+            # The other cars' pit lane samples, tagged offline AI (kept for the learning to come).
+            got = [x for cls in ("Hypercar", "LMP2", "LMGT3") for x in eng.lanes.field_samples(cls, "field")]
+            self.assertTrue(got)
+            self.assertEqual({src for _, src in got}, {"ai"})
+
+    def test_resumed_after_an_app_restart_mid_race(self):
+        import time as _time
+        with tempfile.TemporaryDirectory() as logs:
+            sim = Simulator(race_minutes=40, seed=3)
+            base = _time.time() - 5000.0                         # the wall clock, following the race's clock
+            first = Engineer(log_dir=logs)
+            first.stopwatch._wall = lambda: base + sim.t
+            while sim.player.laps < 16:
+                sim.step(1.0)
+                first.update(sim.snapshot())
+            for _ in range(10):                                  # every verdict final
+                sim.step(1.0)
+                first.update(sim.snapshot())
+            done = {cid: list(st.stops) for cid, st in first.stints.cars.items() if st.stops and cid != sim.player.id}
+            self.assertTrue(done)
+            # The app restarts: a new Engineer, the same race going on.
+            again = Engineer(log_dir=logs)
+            again.stopwatch._wall = lambda: base + sim.t
+            sim.step(1.0)
+            state = again.update(sim.snapshot())
+            self.assertTrue(again.stopwatch.resumed_from)
+            self.assertTrue(state["stops"]["resumed"])
+            for cid, laps in done.items():
+                self.assertEqual(again.stints.cars[cid].stops, laps, cid)
+                self.assertEqual(again.stopwatch.cars[cid].n, first.stopwatch.cars[cid].n)
+            # The race paused for ten minutes before the restart (the session clock stopped, the wall
+            # clock did not): its start now works out ten minutes later; the field fits the file.
+            paused = Engineer(log_dir=logs)
+            paused.stopwatch._wall = lambda: base + 600.0 + sim.t
+            paused.update(sim.snapshot())
+            self.assertTrue(paused.stopwatch.resumed_from)
+            # A race of its own (a session that started 20 minutes before this file's: a pause only ever
+            # moves it later), the file written just now (well within 12 hours): a new file.
+            fresh = Engineer(log_dir=logs)
+            fresh.stopwatch._wall = lambda: base - 1200.0 + sim.t
+            fresh.update(sim.snapshot())
+            self.assertIsNone(fresh.stopwatch.resumed_from)
+
+
 if __name__ == "__main__":
     unittest.main()

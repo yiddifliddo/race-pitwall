@@ -236,7 +236,7 @@ class EngineerTests(unittest.TestCase):
         self.assertGreater(stop["lane_s"], 10)
         self.assertGreater(stop["fuel_added_l"], 10)
         self.assertIsNotNone(stop["expected_s"])
-        f = next(Path(d).rglob("*.jsonl"))
+        f = next(p for p in Path(d).rglob("*.jsonl") if not p.name.endswith(("-stops.jsonl", "-radio.jsonl")))  # the lap log
         saved = history.session(d, f.parent.name, f.name)["stops"]
         self.assertFalse(saved[0]["inferred"])
         self.assertEqual(saved[0]["lane_s"], stop["lane_s"])

@@ -46,6 +46,15 @@ class CarSnap:
     # Out of the race: "dnf", "dq" or the game's reason (iRacing's ReasonOutStr, e.g. "Disconnected");
     # None while running (or not known).
     out: str | None = None
+    # What the source shows of this car for timing and judging its pit stops (stopwatch.py), each key
+    # optional (absent or None = not known): "fuel" (0..1 of the tank; Le Mans Ultimate's
+    # mFuelFraction, "fuel or battery"), "wear" ([FL, FR, RL, RR], 1 = new: the car's telemetry
+    # slot, when the game fills it), "dents" (dent points, the slot again), "slot" (the slot was
+    # found and filled), "pit_state" (0 none, 1 request, 2 entering, 3 stopped, 4 exiting),
+    # "garage" (in its garage stall), "in_stall" (iRacing: in its pit stall), "penalties" (still to
+    # serve), "driver_key" (a short salted hash of the driver now: compared, never saved), "control"
+    # ("ai", "online" or "player"), "model" (the car's model). Never a name.
+    pit_detail: dict | None = None
 
 
 @dataclass

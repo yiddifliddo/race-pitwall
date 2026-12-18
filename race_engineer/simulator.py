@@ -13,6 +13,7 @@ import time
 from .model import CarSnap, Snapshot
 from .plans import Assumptions
 from .rejoin import RIVAL_SERVICE_S
+from .stopwatch import driver_key
 from .track import Track
 from .weather import Weather, compound_category
 
@@ -774,7 +775,14 @@ class Simulator:
                 last_sectors=c.last_sectors, pit_stops=c.pit_stops, lap_start_s=c.lap_start,
                 # Sectors 1 and 2 as each is done (none on the grid, before the first lap begins).
                 cur_sectors=tuple(c.cur_sectors[:2]) if c.laps >= 0 and c.cur_sectors else None,
-                compound=c.compound, compound_from="game"))
+                compound=c.compound, compound_from="game",
+                # What Le Mans Ultimate shows of every car for its stops, when its slots are filled
+                # (stopwatch.py): the fuel (or, with virtual energy, the energy) as a share of the tank,
+                # each wheel's wear (1 = new), the dents, and a key for the driver (never the name).
+                pit_detail={"fuel": round(c.energy / 100.0 if c.energy is not None else c.fuel / c.tank, 4),
+                            "wear": [round(t / 100.0, 4) for t in c.tread], "dents": c.damage, "slot": True,
+                            "garage": False, "driver_key": driver_key(c.driver),
+                            "control": "player" if c.is_player else "ai"}))
         flag = "finish" if self.finished else ("yellow" if any(yellow) else "green")
         p = self.player
         extra = {"sector_ends": list(SECTOR_ENDS[:2]), "game": "sim",

@@ -213,6 +213,31 @@ asks for a driver's live points, so the app uses shared memory only.
   number painted on the car. For a custom team the web API gives a different
   number (77 for the car named #397), so the web API's number is only used when
   the name has no number. If neither has one, the game's slot ID is shown.
+  The web API's numbers arrive a few seconds after the app starts, so until
+  then such a car shows its slot ID. After an app restart mid-race, its stops
+  in the resumed stops file wait for its real number rather than being lost.
+
+### Every car's stops
+
+What each car's stop was for (see
+[STRATEGY.md](STRATEGY.md#every-cars-stops)) is judged from these, read for
+every car on every poll:
+
+| What | From the game | Notes |
+|---|---|---|
+| Fuel | `mFuelFraction`, 0 to 255 (the SDK says "fuel or battery") | Taken as shown once any other car's reading moves; when none moves for 3 minutes it is taken as hidden on that server and each fill is estimated from the laps. |
+| Pit state | `mPitState`: 0 none, 1 request, 2 entering, 3 stopped, 4 exiting | When the game fills 3 for other cars, its span times the stand; otherwise the time the car stood still. |
+| Garage | `mInGarageStall` | A garage visit says nothing about the tyres. |
+| Penalties | `mNumPenalties` | A fall during the visit is a penalty served. |
+| Who drives it | `mControl`: player, AI or online | Tags the pit lane samples kept in the track file. |
+| Driver change | `mDriverName` | Turned at once into a short salted code held in memory only; the name is never kept or written. |
+| Tyre wear | The car's telemetry slot, `mWheel[].mWear` (1 = new) | A wheel rising by more than 0.005 was changed. |
+| Dents | The car's telemetry slot, `mDentSeverity` | A rise since the last stop is damage; a fall over the stop is a repair seen. |
+| Compound and model | The car's telemetry slot (`mFrontTireCompoundName`, `mRearTireCompoundName`, `mVehicleModel`) | A new compound at the stop is a tyre change. |
+| Contact, damage, penalties | The message stream in scoring (`scoringStream`) | Read by slot number in brackets ("(12)"); names are dropped as the lines are read. |
+| Standings field names | The web API's `/rest/watch/standings` | Only the field names are kept (no values), written into the stops file to learn which ones the game gives. Not used yet. |
+
+An empty telemetry slot gives no wear and no dents (not known), never zero.
 
 ### When the app starts fresh
 
@@ -487,6 +512,16 @@ seen in a second real race.**
 ### Not yet seen live
 
 These are still assumptions:
+
+- for other cars, offline and online: whether `mFuelFraction` moves (or is
+  hidden on some servers), whether their telemetry slots fill the wear, dents
+  and compound, whether `mPitState` 1 (request) and 3 (stopped) are set, and the
+  exact wording of the message stream's contact, damage and penalty lines (a
+  line the app cannot read is left out and never stops the game being read).
+  Each race's stops file says in its first line what the game gave, so the
+  first real races will show it. Whether a car's slot id is handed to another
+  car online after a driver leaves: the app starts that slot afresh when its
+  car number or class changes;
 
 - a lap-limited race, a standing start, finishing behind the leader or a lap
   down;

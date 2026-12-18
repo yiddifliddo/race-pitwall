@@ -711,12 +711,21 @@ you ahead after their stop, even at the low end of the gain, it offers plan U
 stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2 after the stops, ahead of
 #44."); when a car behind could do it to you, plan D covers it, and when one has
 stood in its box for tyres, "#12 has boxed. Cover: box this lap." (a
-drive-through is not a stop). None under a full-course yellow. A locked U or D
+drive-through, a splash or a stop for fuel only is not one). None under a full-course yellow. A locked U or D
 is checked again on every update; when it no longer holds the app goes back to
 a plan at once and says which ("Undercut on #44 off: they've boxed. Now plan B,
 box lap 24."). U and D are only ever offers to lock, never the recommended
 plan. See
 [the user manual](docs/USER-MANUAL.md#the-undercut-and-defending-one).
+
+Every car's pit stops are recorded as they happen: how long each stood, the pit
+lane it lost, and what the stop was for (fuel, four or two tyres or kept, a
+repair, a driver swap, a penalty), each marked seen, a strong guess or a guess
+with its reasons (iRacing: guesses only). A car's tyre age follows that answer,
+and a long stop for fuel and a repair no longer reads as new tyres. Each race
+gets a stops file with no driver names, picked up again if the app restarts
+mid-race. See
+[the user manual](docs/USER-MANUAL.md#every-cars-stops).
 
 ### Team races: driver swaps
 
@@ -987,9 +996,12 @@ help. A port already in use exits with code 3.
   (`<stamp>-radio.jsonl`) keeps every spoken call of the session: the words
   said and the figures they were made from (gaps, tread, temperatures, place,
   car numbers), when each was made and when it was said, nothing else (a
-  session left before a lap is done has only the radio log). Track
-  maps are kept in `tracks\`. The
-  `logs/` folder is in `.gitignore`, so lap logs and radio logs are not committed.
+  session left before a lap is done has only the radio log). Beside them,
+  each race's stops file (`<stamp>-stops.jsonl`) records every car's pit stops
+  by car number, class and car model (no driver names, and no code made from
+  one), and the track file keeps other cars' pit lane times marked AI or
+  online. Track maps are kept in `tracks\`. The
+  `logs/` folder is in `.gitignore`, so lap logs, radio logs and stops files are not committed.
 - **One exception is the optional Claude link.** When it has a key (or a
   sign-in), it sends a race summary to Anthropic's API when the race situation
   changes (see [the Claude link](#optional-the-claude-link)), at most once every
@@ -1138,7 +1150,7 @@ and not yet decided:
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
 | [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
-| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, not built yet (for 0.7.2): recording every car's pit stops, checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen. |
+| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, partly built (for 0.7.2): items 1 to 3 (recording every car's stops, the verdicts, the cover fix) are in; checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen are not yet. |
 | [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, not built yet (for 0.7.2): big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving. |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
@@ -1152,7 +1164,7 @@ and not yet decided:
   each stop. Not built; to be decided.
 - **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
   four. Offered, not yet decided. Today every plan changes four tyres at a time.
-- **Things not yet seen live with Le Mans Ultimate:** the track limits points, a tyre change at a real stop, a full-course yellow (the game
+- **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, a tyre change at a real stop, a full-course yellow (the game
   has no safety car), a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).

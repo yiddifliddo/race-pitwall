@@ -55,6 +55,36 @@ While the version starts with 0, anything can still change between versions.
   which has no start window. It is not a tab: a **Setup** link in the main
   page's top bar leads there before a session, and the black window names its
   address at start-up.
+- Every car's pit stops are now recorded as they happen: when each car went
+  into the pit lane, stood in its box and came out, how long it stood, the
+  pit lane it lost, and what the stop was for: fuel (and how much), tyres
+  (four, two or kept), a repair, a driver swap, a penalty served. Each answer
+  says how it is known: seen (the game showed it), a strong guess, or a
+  guess, with the reasons in plain words. A first answer comes as the car
+  leaves the pit lane and a final one 3 seconds later, once its fuel reading
+  after the stop is in. The Stops screen, the radio lines and the learning
+  that use this come in later steps of this version.
+- One stops file a race in the race's logs folder (`<date>-<time>-stops.jsonl`)
+  with a first line saying what the game shows for other cars (their fuel, the
+  tyre wear and dents, the pit states, the message lines), then one line a
+  stop. No driver names, and no code made from one, are written.
+- If the app is restarted during a race, it picks up the stops file of that
+  race and carries on: each car's stops and tyre age are not lost. This works
+  after an offline race has been paused for a while too, as long as the pause
+  was shorter than the race had run when the file was last written (a longer
+  one starts a new file), and a later race with the same settings never picks
+  up an earlier race's file. A line left half written when the app stopped is
+  closed off so the next one is kept. On Le Mans Ultimate, a car whose entry
+  name has no number shows the game's slot ID for a few seconds after the app
+  starts, until the game's standings give its real number; its stops are kept
+  until then and picked up as soon as the real number is in. A car's place
+  in the game's list that was handed to another car earlier in the race gives
+  back only the stops of the car that held it last.
+- A car leaving its garage at the start (or in the pit lane when the app
+  starts) is not recorded as a stop.
+- The other cars' pit lane times are kept in the track file beside your own,
+  marked as AI or online cars, for the learning to come. Your own stops still
+  set the pit lane figure.
 
 ### Changed
 
@@ -80,6 +110,56 @@ While the version starts with 0, anything can still change between versions.
   "Back to live screen".
 - The screens use the dark colour scheme for the browser's own controls (drop
   downs, tick boxes, scroll bars).
+- Whether another car changed tyres at a stop is now judged from what the
+  game shows: the tyre wear rising (or a new compound), and otherwise the time
+  it stood against its fuel fill, repair, driver swap and any penalty. Before,
+  any stand over 90% of a tyre change counted as new tyres, so a long stop for
+  fuel and a repair read as new tyres and the tyre age started again. Now a
+  stop with damage seen (a damage line or more dents) that is long enough to
+  be the repair says the tyres are not known. For now the app takes that car's
+  tyres as new and marks its tyre age as not known in the data
+  (`age_known`); showing it on a screen comes with the Stops screen.
+- Damage seen before a drive-through or a stop-go penalty is kept for the
+  car's next real stop: those visits repair nothing, so a later stop for fuel
+  and a repair is still read as one and not as new tyres.
+- When the game does not show a car's dents and it has had contact, four new
+  tyres for it is only ever a guess: the time could have been a repair.
+- A car's tyre age starts again only from the final answer about its stop,
+  and is put right if that answer changes.
+- With Le Mans Ultimate, the cover ("#12 has boxed. Cover: box this lap.") is
+  no longer offered on a car stopping for fuel only. In its box, it now counts
+  only once it has stood longer than its likely fuel fill (from its fuel
+  reading, else the laps since its last fill, else a full tank), plus any
+  repair of new dents, a driver swap or a penalty it is serving, plus most of
+  a tyre change; a car with damage reported but no dent count, or a car that
+  has had contact and whose dents the game does not show, waits for the answer
+  about its stop (so the cover is never offered and then taken back). Once
+  it is out again, only when the final answer about its stop says it took two
+  or four tyres (seen or a strong guess). A splash, a long fuel stop or a
+  stop-go no longer counts as the car reacting.
+- With iRacing, where fuel and tyres go on together and no other car's fuel or
+  tyres are shown, the cover still works on a guess: in its box once the car
+  has stood longer than its likely fuel plus most of what tyres would add, or,
+  when a long fill would hide the tyres, 90% of a tyre change as before; once
+  out again, when its stop was probably two or four tyres or, tyres not known,
+  it stood that long. So on iRacing any fuel stop but a short one still
+  counts as the car reacting, as in 0.7.1.
+- The same rule now decides a drive-through for the stop records and the tyre
+  age, so the two never disagree about whether a car stopped.
+- A car's place in the game's list handed to another car (another number, or
+  the same number in another class) starts afresh for both the stop records
+  and the tyre age, and a stop the old car had just made is finished with the
+  readings it had, never the new car's. If that happens before the fuel
+  reading after the stop is in, its fill is taken as estimated (the reading at
+  the lane exit can still be the one from before the stop), and its line in
+  the stops file is marked so that the learning to come can leave it out.
+- A message line from the game that the app cannot read is left out and never
+  stops the game being read.
+- The track file's pit lane part is now written by one piece of code that
+  keeps every list in it, so your own stop never wipes the other figures
+  there. A list it cannot read is written back as it was, and a track file it
+  cannot read at all is never written over. Old track files still read as
+  before.
 
 ### Security
 

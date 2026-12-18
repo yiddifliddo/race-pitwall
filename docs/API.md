@@ -1027,6 +1027,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `claude_status` | string | Claude link status text |
 | `next_stop` | object | One answer: the next stop to drive to |
 | `undercut` | object or null | Tyre fade, when the class cars around are due in, the undercut (plan U) and the cover (plan D); null once the race is over |
+| `stops` | object | Every car's pit stops so far, in short ([stops](#stops)). No driver names. |
 | `team` | object or null | Team races: who is driving, each driver's time, the swap rules; null with one driver |
 | `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
 | `server_time` | number | Unix time (seconds) of this update, added by the app |
@@ -1669,14 +1670,75 @@ still gain then: the cover is offered only when it holds at the low end),
 reactive cover that was on offer and no longer holds, "Cover on #12 off: it no
 longer keeps you ahead."; the voice says it only after the cover call), `plan_id`
 (`"D"` when the cover is offered). A car behind counts as boxed for the reactive
-cover only once it has stood in its box for a share of a tyre change (not a
-drive-through, a stop-go or a splash), and its pace and gap are as they were when
-it went in. The car shown stays until another is clearly worse. Under a
+cover only once it has stood in its box longer than its likely fuel fill, any
+repair of new dents, driver swap and penalty, plus 0.6 of a tyre change (a
+drive-through, a stop-go, a splash or a long fuel-only stop never counts; a damage
+line with no dent count, or contact with the car's dents not shown, waits for the
+verdict), or, once out again, when its
+stop's final verdict says two or four tyres, seen or a strong guess (until then,
+tyres seen changing, else the answer it had in its box); iRacing: past its likely fuel plus 0.6 of what tyres
+add, or 90% of a tyre change when the fill would hide them, and out again a guess
+counts ([stops](#stops)); its pace and gap are as they were when it went in. The car shown stays until another is clearly worse. Under a
 full-course yellow, or with iRacing's pits closed, `attack` and `defence` say so
 in `text` and nothing is offered.
 
 A locked U or D shows in `guide` with `key` `"undercut"` or `"cover"`; after its
 stop it becomes Run long.
+
+### stops
+
+Every car's pit stops (stopwatch.py). This is the data the Stops screen, its
+API and the radio lines of later 0.7.2 steps will use; nothing shows it yet.
+
+```json
+"stops": {
+  "rev": 14, "game": "lmu", "fuel_visible": true, "guesses_only": false,
+  "seen": {"slots": {"compound": true, "wear": true, "dents": true},
+           "pit_states": [1, 3], "lines": ["contact", "damage"]},
+  "resumed": false,
+  "models": {"LMGT3": {"base_s": 8.0, "fuel_tank_s": 45.5, "energy_tank_s": null,
+                       "tyres4_s": 18.0, "tyres2_s": null, "swap_s": 20.0,
+                       "swap_alongside": true, "burn_frac": 0.045,
+                       "from": "assumed", "concurrent": false}},
+  "cars": {
+    "12": {"number": "12", "cls": "LMGT3", "model": "Car A", "stops": 1, "from_lap": null,
+           "in_pit": false, "garage": false, "stood_s": null, "age_known": false,
+           "last": {"n": 1, "lap": 18, "stand_s": 51.2, "lane_loss_s": 29.8,
+                    "kind": "service", "status": "final",
+                    "tyres": null, "tyres_how": null, "side": null,
+                    "tyre_words": "TYRES?", "compound": "Medium",
+                    "fuel": 0.55, "fuel_how": "seen", "repair": "seen",
+                    "swap": false, "penalty": null, "fcy": false,
+                    "drive_through": false, "garage": false}}
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `rev` | Goes up by one each time a stop is added or its verdict changes |
+| `game` | `"lmu"`, `"iracing"` or `"sim"` |
+| `fuel_visible` | Whether the game shows other cars' fuel: true once one car's reading has moved, false when none moved for 3 minutes (a server that hides it: the fill is then estimated), null until known |
+| `guesses_only` | iRacing: every verdict is a guess (it gives no other car's fuel, wear or service) |
+| `seen` | What the game has filled for other cars this race: their telemetry slot's `compound`, `wear` and `dents`, the pit states seen (only 1, a request, and 3, stopped, are recorded), the message lines seen |
+| `resumed` | The app was restarted mid-race and picked up this race's stops file |
+| `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"game"` for your own class from your pit figures, else `"assumed"`), `concurrent` (iRacing: the service runs side by side) |
+| `cars` | Per car id (as a string), every car the app has seen stop or run: its `number`, `cls`, `model` (the car's model from its telemetry slot, or null; never a driver name), `stops` (the count; from the game's own count for a car first seen mid-race, then `from_lap` is the lap after the one the app first saw it on; null for a car seen from the start), `in_pit`, `garage` (the visit under way is in the garage), `stood_s` (in its box now), `age_known` (false: its last stop's tyres are not known, so its tyre age is taken from that stop as if new; null before it is followed), `last`. A slot taken over by another car (another number, or the same number in another class) starts afresh |
+| `last` | Its latest stop in short, or null: `n`, `lap`, `stand_s` (time stood with one scoring step, or the game's "stopped" state span), `lane_loss_s`, `kind` (`"service"`, `"drive-through"`, `"penalty"` (a stop-go and nothing else), `"garage"`), `status` (`"provisional"` at the lane exit, `"final"` 3 s later), `tyres` (4, 3, 2, 0 for kept, or null: not known), `tyres_how` (`"seen"`, `"strong"` or `"guess"`), `fuel_how` (`"seen"`, or `"estimated"` for the fuel worked out from laps), `side` (two tyres: `"front"`, `"rear"`, `"left"`, `"right"`), `tyre_words` (`"4 TYRES"`, `"2 TYRES FRONT"`, `"KEPT"`, `"TYRES?"`), `compound` (after the stop), `fuel` (share of a tank added), `repair` (`"seen"`: the dents went down; `"strong"` or `"guess"`), `swap`, `penalty` (the kind served), `fcy`, `drive_through`, `garage`. A visit first seen half-way (a car leaving its garage at the start) is not a stop and never shows here |
+
+The full record of each stop (with `why`, the reasons in plain words, and the
+evidence) goes to the race's stops file, `logs\<track>\<stamp>-stops.jsonl`:
+a first line `{"type": "stops", "version": 1, "game", "track", "class", "race_s",
+"max_laps", "session_start", "car_model", "app_version", "fuel_visible", "slots",
+"pit_states", "lines", "standings_fields"}`, a `"seen"` line whenever what the
+game shows changes, and a `"stop"` line for each stop once final. No driver names
+or codes made from them: only `driver_change` true or false. A stop line's
+`final_from_exit` is true when no reading was taken 3 s after the lane exit
+(the car's slot went to another car, or the car left or was back in the pit
+lane, before then). Its `fuel_after` is then null, because the reading at the
+exit can still be the one from before the stop, so the verdict's fill is the
+estimate (`fuel_how` `"estimated"`, or null with no estimate), and the
+pit-time learning (a later step) is to leave the stop out. Otherwise it is false.
 
 ### voice
 

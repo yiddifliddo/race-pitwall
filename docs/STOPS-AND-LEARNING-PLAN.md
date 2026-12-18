@@ -1,9 +1,10 @@
 # Stops, race recording and pit-time learning plan (for 0.7.2)
 
-**Plan, not built yet.** Written on 18 December 2026 for the project owner and
+**Plan, partly built.** Written on 18 December 2026 for the project owner and
 for whoever builds it. It folds in the owner's decisions after 0.7.1 and an
-adversarial review of the first draft. Nothing here is in the code yet. Where
-this plan names a line of today's code, it is to show where the new work joins.
+adversarial review of the first draft. Items 1 to 3 of the work list below are
+in the code (marked **Done**); the rest is not yet. Where this plan names a
+line of today's code, it is to show where the new work joins.
 
 The owner's decisions this plan follows:
 
@@ -372,7 +373,11 @@ class's tracks fixes that.)
 - A robust fit (three rounds, outliers beyond three MADs dropped). The fill
   rate is not fitted when the fills seen are too alike (spread under 0.3 of a
   tank).
-- Only seen or checked stops are learnt from. Never guesses.
+- Only seen or checked stops are learnt from. Never guesses. A stop line
+  with `final_from_exit` true is skipped: no reading was taken after the
+  lane exit (its slot went to another car, or the car left or was back in
+  the pit lane, within 3 s), so its fuel after is dropped and its fill is
+  only an estimate.
 - iRacing: service is believed to refuel and change tyres at the same time, so
   its stand is fitted as max(fuel, tyres) + base, from our own iRacing stops.
 
@@ -424,7 +429,11 @@ the books and the lap-log links from them.
 
 If the app restarts, or starts during a race, it resumes the race's stops file
 when a live race has the same session start (within 60 s) and track within
-12 hours. Cars first seen mid-race are marked as above.
+12 hours. Cars first seen mid-race are marked as above. A car's stops in the
+file are given back to it once the slot shows the same car number. On LMU a
+car whose entry name has no number shows its slot ID until the web API's
+standings arrive, so a stops entry that does not match yet is kept and tried
+again when the car's number changes.
 
 ### 8. Files
 
@@ -538,10 +547,26 @@ guesses only), docs/DEVELOPMENT.md (the test table).
 
 ## Work list, in order
 
-1. LaneBook loads, keeps and writes every list; `add_field`. Tests.
-2. `stopwatch.py`: visit fields in Stints, FieldStops, evidence, provisional
-   and final verdicts, the stops file with header, resume. Tests.
-3. The cover rule fix and the tyre-age hand-over from the final verdict.
+1. **Done.** LaneBook loads, keeps and writes every list; `add_field`. Tests.
+2. **Done.** `stopwatch.py`: visit fields in Stints, FieldStops, evidence,
+   provisional and final verdicts, the stops file with header, resume. Tests.
+   As built: the driver change is a salted short hash held in memory only
+   (a fresh salt each run); the stops file keeps only `driver_change` true or
+   false, so no name and no hash of one is ever written. The Engineer state
+   carries a summary per car under `stops` for the screen, API and radio to
+   come.
+3. **Done.** The cover rule fix and the tyre-age hand-over from the final
+   verdict. After review: the damage since a car's last stop is cleared only by
+   a final service or garage stop (a drive-through or stop-go keeps it for the
+   repair stop); four tyres is only a guess when the car's dents are not shown
+   and it had contact; one drive-through rule (Stints'); the cover in the box
+   counts a dent repair, a swap and a penalty, waits for the verdict with a
+   damage line, and goes by the final verdict once out; iRacing keeps a cover
+   on its own rule (guesses, 0.7.1's 90% when a long fill hides the tyres); a
+   visit first seen half-way is not a stop; a slot handed to another car starts
+   afresh; resume after a long pause of an offline race; `age_known` and the
+   car model in each car's row of `state["stops"]`, the pit figures of every
+   class each update.
 4. `results_xml.py`: folder finding, the pending list, safe reading, matching,
    extraction, yellow windows, the check block. Tests with scrubbed and
    made-up fixtures.
