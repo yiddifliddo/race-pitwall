@@ -21,7 +21,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
   (`text/html; charset=utf-8`).
 - Every answer carries `Cache-Control: no-store`.
 - There is no login and no CORS header. With `--lan`, anyone on the same network
-  can read the state, lock a plan, and switch or change the voice. Use `--lan` on a home
+  can read the state, lock a plan, ask Bernie, and switch or change the voice. Use `--lan` on a home
   network you trust. The exceptions are the Claude key and the update buttons:
   only this PC can add or remove the key ([POST /api/claude](#post-apiclaude))
   or press an update button ([POST /api/update](#post-apiupdate)).
@@ -43,12 +43,15 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/` |
 | GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, Claude link status | nothing (for you) |
 | GET | [`/api/claude`](#get-apiclaude) | The Claude link's status, and whether this client may add a key | `/` |
+| GET | [`/api/streamdeck`](#get-apistreamdeck) | What a Stream Deck start key runs, to this PC only | `/` |
 | GET | [`/api/summary`](#get-apisummary) | The compact race picture given to Claude | nothing (for you) |
 | GET | [`/api/laps`](#get-apilaps) | This session's lap log | nothing (for you) |
 | GET | [`/api/history`](#get-apihistory) | Every logged track and session | `/review` |
 | GET | [`/api/history/session`](#get-apihistorysession) | One logged session, lap by lap | `/review` |
 | POST | [`/api/select`](#post-apiselect) | Lock or unlock a plan | `/`, `/pit` |
 | POST | [`/api/key`](#post-apikey) | Do what a plan key does (Stream Deck, scripts) | none |
+| POST | [`/api/bernie`](#post-apibernie) | Ask Bernie: ask, lock the plan on offer, or switch it on or off | `/`, `/pit` |
+| GET | `/bernie.png` | The ASK BERNIE buttons' icon (a copy of `streamdeck/png/bernie.png`) | `/`, `/pit` |
 | POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed | `/pit` (on/off, test), `/` (voice, speed, test) |
 | POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/` |
 | GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/` |
@@ -142,9 +145,32 @@ main page shows the first one with `/pit` added.
 | `claude` | The Claude link status (same text as `claude_status` in the state) |
 | `keys` | The plan keys: `on` (watching the keyboard), `problem` (why not, else null), `game_only`, and `keys`, each action's key. The start window shows it. |
 | `update` | Since 0.7.0. Null while a session is live or a game runs (or with no updater), else `{"version", "kind", "mode", "state", "line", "latest", "ready", "notes_url"}` as in [GET /api/update](#get-apiupdate). |
+| `claude_key` | The "Key loaded" tick the start window shows: `{"state", "text"}`, `state` `"ok"` ("✓ Key loaded"), `"failing"` ("Key loaded, link failing": a key, and the last call failed), `"none"` ("No key") or `"off"` (`--no-claude`: "Claude off"; Claude's package missing: "Claude not installed", or "Claude not in this build"). Never any part of the key. |
+| `ask_bernie` | Ask Bernie switched on (`true`) or off |
 
 Nothing about updates is ever in [`/api/state`](#get-apistate): the pit screen
 and the review page never see it.
+
+### GET /api/streamdeck
+
+For the main page's Stream Deck panel: what a Stream Deck **System > Open** key
+should run to start the race engineer, and where the key icons are
+(`streamdeck.py`). From this PC (127.0.0.1, ::1):
+
+```json
+{"local": true, "path": "D:\\RaceEngineer\\RaceEngineer.exe", "kind": "exe",
+ "icons": "D:\\RaceEngineer\\streamdeck\\png", "icons_found": true,
+ "steps": ["In Stream Deck drag System > Open onto a key.", "Paste the path into App/File.",
+           "Set the icon from file: D:\\RaceEngineer\\streamdeck\\png\\start.png."]}
+```
+
+| Key | Meaning |
+|---|---|
+| `local` | `true` for this PC. Any other client (a tablet, another PC) gets `{"local": false}` and nothing else: a folder path can carry the Windows user name. |
+| `path` | `RaceEngineer.exe` in the download; from source `Start race engineer.bat` in the project folder, or `""` if it is not there |
+| `kind` | `"exe"` or `"bat"` |
+| `icons`, `icons_found` | The `streamdeck\png` folder, and whether it is there |
+| `steps` | The set-up, one step each; from source a fourth: tick **Start the race engineer when this window opens** in the start window |
 
 ### GET /api/claude
 
@@ -424,7 +450,16 @@ median clean lap), "in_lap_s", "out_lap_s", "out_lap_s1", "inferred", "why"
 (a list of reasons), "fuel_added_l", "energy_added_pct", "tyres"
 (["FL", ...]), "penalty_served"}`, plus from a recorded stop `"lane_s",
 "still_s", "compound_before", "compound_after", "driver_change", "contact"
-({"at_s", "force"} or null), "repaired", "expected_s", "plan", "menu_still_s"`.
+({"at_s", "force"} or null), "repaired", "expected_s", "plan", "menu_still_s"`,
+and, where the record has them, `"menu_base_s"`, `"menu_repair_in_s"`,
+`"menu_repair_set"`, `"damage_before"`, `"damage_after"`, `"repair_s"`, `"repair_from"`,
+`"estimates"`, `"predicted"`, `"out_place"`, `"out_class_place"` and
+`"lane_loss_s"` (as in `pit_log` below). When the stop repaired the car and the
+game's estimate held no repair, `why` says so by `menu_repair_set`: true "the
+pit menu's estimate (18 s) left out the repair (30 s)", false "repair chosen in
+the box (30 s)", null (not read, or an older record) "the pit menu's estimate
+(18 s) held no repair (30 s)"; the time stood is then weighed against the
+estimate with the repair.
 `inferred`: worked out from the laps (a log from before stops were recorded).
 
 `404 {"error": "not found"}` if the file does not exist or the names do not match
@@ -462,7 +497,9 @@ The same as pressing a plan key: `{"action": "plan_b"}`. Actions: `plan_a`,
 `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`, `plans` (read them out),
 `repeat` (the last call again), `voice` (on or off), `tyres` (the tyre report),
 `temps` (the track and air temperatures, and the change since the start),
-`pace`, `sectors`, `consistency` (below) and `gaps` (the gaps to the cars one place ahead and behind in your class, as they
+`pace`, `sectors`, `consistency` (below), `ask` (Ask Bernie, as the
+backtick key: see [POST /api/bernie](#post-apibernie); a second `ask` while a
+plan is on offer locks it) and `gaps` (the gaps to the cars one place ahead and behind in your class, as they
 are at that moment: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds.";
 "Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a
 lap ahead." a lap or more apart; "in class" with more than one class; in the
@@ -510,6 +547,27 @@ update with the car in the last second (`done` false). Its radio log line has
 | From another PC | `403` |
 | With an `Origin` header that is not this app's own page | `403` (another web site cannot press keys) |
 | No body, more than 200 bytes, not JSON, or an unknown action | `400` |
+
+### POST /api/bernie
+
+Ask Bernie (bernie.py): the pages' **ASK BERNIE** and **Lock this plan**
+buttons, and the main page's switch. From any page of this app, on this PC or
+another (a pit screen on a tablet with `--lan`); never from another web site:
+a request with an `Origin` header that does not name the address it was sent
+to is refused. At most 200 bytes.
+
+| Request | Answer |
+|---|---|
+| `{"action": "ask"}` | `200 {"ok": true, "done": true, "said": "We are checking.", "bernie": {...}}`: as the backtick key. A plan for boxing next lap is worked out (Claude's when a key is loaded, its last call failed or not, else the app's own sums; the app's own after "Claude didn't answer, here's my own sums." when Claude takes more than 20 s or its answer is unusable) and said, then "Press lock within 15 seconds to keep this plan." While checking, `done` false ("Checking already."); while a plan is on offer, it locks it as `lock` does; with no fresh data, "No data yet." |
+| `{"action": "lock"}` | `200 {"ok": true, "done": true, "said": "Bernie's plan locked. Box next lap.", ...}` ("Box this lap." once the car is on the lap of the stop): the plan on offer is locked like any plan (the state's `guide`, key `"ask"`, name "Bernie's plan") and the pit calls follow it |
+| `{"action": "lock"}` with no plan on offer (never asked, lapsed, locked already) | `409 {"ok": false, "error": "no plan on offer", "said": "No plan on offer.", "bernie": {...}}` |
+| `{"action": "lock"}` after the plan's box lap has gone by | `409 {"ok": false, "error": "that stop has gone by", "said": "That stop has gone by: ask again.", ...}`: nothing locked, and the engineer says so |
+| `{"action": ...}` while switched off | `409 {"ok": false, "error": "Ask Bernie is off", ...}` |
+| `{"on": false}` or `{"on": true}` | `200 {"ok": true, "bernie": {...}}`; saved in `settings.json` (`ask_bernie`, and the start window's tick) for the next start |
+| Another web site's `Origin` | `403` |
+| No body, more than 200 bytes, not JSON, or anything else | `400` |
+
+`bernie` is the state's [bernie](#bernie) block.
 
 ### POST /api/voice
 
@@ -879,7 +937,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
 | `traffic` | object | Faster cars behind (traffic.py): `on` (the spoken calls), `active` (a faster class is in the session), `cls` (yours), `faster_classes`, `order_from` (`"game"`, `"laps"` or `"names"`), `cars` (up to 6 faster cars within 8 s behind: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing"}`, nearest first), `nearest` (the nearest closing one, or null), `blue_flag`, `blue_count`, `quiet` (why nothing is said now: `"pit"`, `"start"`, `"yellow"`, `"finished"`, or null) and `last_call`. |
 | `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c`, `states` ("cold", "ok", "hot" each), `window_c` (`[low, high]` each) and `optimal_from` (`"game"` or `"usual"`)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`), `last_lap` (the last lap call: `{"lap", "words"}`), `incident_pending` (the `incident.n` whose radio call is waiting to be said, else null; the "Plans re-checked" call waits while it is that incident) and `incident_said` (the last incident n said, or dropped unsaid, else null). |
-| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
+| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"menu_repair_in_s"` (the repair the game's total held at the pit entry: 0 when it held none and the app added its own, as at Barcelona on 16 December 2026; null without a game estimate), `"menu_repair_set"` (the pit menu's DAMAGE item at the pit entry: true set to repair, false "Do Not Repair", null not read; it chooses the words in `why`), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
 | `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`). Null out of the pit lane. The pit screen shows "Out P14" from it. |
 | `track_limits` | object | Le Mans Ultimate's track limits points ([track_limits](#track_limits)); `known` false when the game does not say. Always there. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
@@ -894,10 +952,11 @@ the last call of the race.) A car that retired with the race still running shows
 | `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
 | `server_time` | number | Unix time (seconds) of this update, added by the app |
 | `voice` | object | Spoken-call switch, last line, which voice says the calls and how its helper is doing |
-| `claude` | object | The Claude link's status: [GET /api/claude](#get-apiclaude) without `can_set_key` (which depends on who asks). Also in the waiting state. |
+| `claude` | object | The Claude link's status: [GET /api/claude](#get-apiclaude) without `can_set_key` (which depends on who asks), and `tick`, the "Key loaded" tick as `claude_key` in [GET /api/health](#get-apihealth). Also in the waiting state. |
+| `bernie` | object | Ask Bernie ([bernie](#bernie)). Also in the waiting state. |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
 
-`session.track_rev`, `server_time`, `voice`, `claude` and `error` are added by `App`; a state made
+`session.track_rev`, `server_time`, `voice`, `claude`, `bernie` and `error` are added by `App`; a state made
 by calling `Engineer.update()` directly (as the tests do) does not have them.
 
 ### session
@@ -1193,14 +1252,24 @@ optional, left out when not known; the full list is in
 | `incident_points` | no | `PlayerCarMyIncidentCount`, points so far | no |
 | `tread_live` | absent (tread measured on track) | always false: tread is measured only in the pit stall | absent |
 
-**Not yet seen live.** Le Mans Ultimate's repair figure and DAMAGE item have
-not been seen with damage on the car (the DAMAGE item's settings come from a
-GT3 pit menu captured on 11 December 2026); iRacing's
+**Seen live once.** Le Mans Ultimate's `damage` was seen live at Barcelona on
+16 December 2026 (LMGT3): 0 to 1 in a spin on lap 1, 1 to 2 and 2 to 3 in
+contact on laps 3 and 6, down at the lap-15 stop that repaired it (51.0 s
+stood still). In that race the stop estimate the app read at the pit entry
+(`pit_menu_stop_s`, 18.2 s) held no repair; whether the DAMAGE item was set to
+repair at that moment is not known (the driver's screen showed 48.2 s with the
+repair).
+
+**Not yet seen live.** Le Mans Ultimate's repair figure (`pit_repair_s`) and
+DAMAGE item (`repair_set`) have not been seen as the app reads them with damage
+on the car (the DAMAGE item's settings come from a GT3 pit menu captured on 11
+December 2026); iRacing's
 `PitRepairLeft`, `PitOptRepairLeft` and `PlayerCarMyIncidentCount`, and the
 rules on incident points, are tested only on made-up readings. The menu's
 "Repair Body (30s)" text was seen live on 16 December 2026 (the estimate's
-`damage` part was not: whether the estimate's total holds the repair is not yet
-known, so both are handled, never counting it twice). The 11 s a point estimate
+`damage` part was not: whether the estimate's total holds the repair when the
+menu is set to repair is not yet known, so both are handled, never counting it
+twice). The 11 s a point estimate
 is the app's figure for when the game gives none and no stop has taught it
 better.
 
@@ -1343,6 +1412,22 @@ The locked plan, re-worked on every update; null when nothing is locked.
 | `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. When the crossover says box for other tyres and the locked plan stops later, the "Box for wets" plan is offered here at once. |
 | `save` | object or null | For a saving plan: `{fuel_target (L/lap), energy_target (%/lap or null), still_to_find_pct}` |
 | `drivers`, `drivers_note` | list or null, string or null | As in plans, for the locked plan; null with one driver |
+
+### bernie
+
+Ask Bernie: the switch, where an ask has got to, and the plan on offer.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `on` | bool | Switched on (the start window's tick, the main page's switch, `--ask-bernie`) |
+| `phase` | string | `"idle"`, `"checking"` (asked: being worked out, Claude perhaps asked) or `"offered"` (said, waiting for the lock) |
+| `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the button's "✓ Claude" |
+| `key` | object | The "Key loaded" tick, as `claude_key` in [GET /api/health](#get-apihealth) |
+| `plan` | object or null | The plan on offer: `box_lap`, `box_words` ("Box next lap", or "Box this lap" once the car is on that lap: worked out on the lap in progress), `fuel_l` (litres to add; null with a fuel ratio), `fuel_ratio`, `energy_to_pct`, `new_tyres`, `corners` (`["FL", "FR", "RL", "RR"]`, some or none), `compound` (`"dry"`, `"inter"`, `"wet"` when it changes, else null), `damage`, `repair`, `repair_s`, `stop_s` (the whole stop: `lane_s` + `stand_s` + the repair), `lane_s`, `stand_s`, `rejoin` (`{"place", "multi" (the place is in class), "lo", "hi", "t_s", "ahead": {"car", "gap_s"}, "behind": {...}}` or null), `stops_after`, `next_stop_lap`, `compare` (`{"name": "plan A", "delta_s", "est_time_cost_s"}`, + slower than the plan in force; a locked plan that is not A, B or C is "the locked plan, <name>", compared as it is followed now), `source` (`"claude"`, `"calculated"` or `"fallback"`), `headline` (the app's: its box words; Claude's: its own words, as it gave them) and `head`, the line both pages show: the box words first, then Claude's headline when it adds something, with Claude's own word on when to box taken out, so it never says "Box next lap" after the line ("Box this lap · Two lefts"). Null when nothing is on offer. |
+| `source` | string or null | Where the plan on offer came from |
+| `lock_left_s` | number or null | Seconds left to lock it; null while it is still being said |
+| `window_s` | number | The time to lock: 15 |
+| `last` | object or null | How the last offer ended: `{"what": "locked", "how", "source", "box_lap"}`, `{"what": "lapsed", "source", "box_lap"}` or `{"what": "missed", "how", "source", "box_lap"}` (a lock after the box lap had gone by: nothing locked) |
 
 ### pit_times
 

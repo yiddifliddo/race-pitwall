@@ -7,10 +7,11 @@ and in the box too (a repair chosen in the box changes the figures at once). gam
 it: the total without any repair in it (`base_s`: the fuel and energy, the tyres and a driver
 swap, as the game sums them) and the repair the game puts in it. The repair itself comes from the
 game when it gives one above 0: the estimate's `damage` part, or the pit menu's DAMAGE item when
-its text carries the seconds ("Repair Body (30s)"). In the race this was written from, the app
-counted 0 s of repair with 3 dents on the car (why is not known: the estimate it read held the
-energy alone, 18.2 s, and the menu may have read "Do Not Repair" at the pit entry); the stop stood
-51 s and the car came out ten places lower than said. So with dents on the car (a damage level
+its text carries the seconds ("Repair Body (30s)"), or, with neither, a total above its parts with
+dents on the car (game_stop). In the race this was written from, the app counted 0 s of repair with
+3 dents on the car (why is not known: the estimate it read at the pit entry was 18.2 s and held no
+repair, and the menu may have read "Do Not Repair" at that moment); the stop stood 51 s and the car
+came out ten places lower than said. So with dents on the car (a damage level
 above 0), a game figure of 0 or none, or the menu read as "Do Not Repair", is not taken as no
 repair: the app's own estimate is used, the dent level times a rate learnt per car class from
 earlier stops that repaired the car ((time stood still - the game's figure without the repair) /
@@ -50,6 +51,7 @@ import statistics
 import threading
 from pathlib import Path
 
+REPAIR_EXCESS_S = 1.0      # a total this far above its parts, dents on the car: the repair is in it (game_stop)
 REPAIR_S_PER_DENT = 11.0    # a dent point of damage, until stops that repaired the car say (one live stop: 32.8 s / 3)
 REPAIR_RATE_RANGE = (2.0, 40.0)    # a rate outside this, seconds a dent, is not learnt from
 REPAIR_KEEP = 8             # the latest rates learnt per class
@@ -88,7 +90,13 @@ def game_stop(extra: dict) -> dict | None:
     "pit_menu_stop_s", the total; "swap_alongside": whether a swap runs alongside the fuel).
 
     Whether the total holds the repair: it does when it is as big as the other parts summed with
-    the repair (the driver's screen: refuel 18.2 + repair 30.0 = total 48.2). The other parts are
+    the repair (the driver's screen: refuel 18.2 + repair 30.0 = total 48.2; the estimate the app
+    read at the pit entry in that race, 16 December 2026, was 18.2 s and held no repair, and whether
+    the menu was set to repair at that moment is not known). The repair here is the estimate's
+    `damage` part, else (none, or 0) the menu's text, as game_repair_s takes it. With neither, dents
+    on the car and the menu not read as "Do Not Repair", a total REPAIR_EXCESS_S or more above the
+    other parts holds that much repair (48.2 against 18.2: 30 s), so the app's own dent figure is not
+    added to it a second time. The other parts are
     the refuel, the tyres and a driver swap: the swap on top of the refuel, or alongside it (the
     longer of the two) when the game says so (`swap_alongside`); not known, alongside, unless the
     total is exactly the parts on top of each other (then the repair is not in it). With no parts at
@@ -101,21 +109,31 @@ def game_stop(extra: dict) -> dict | None:
         return None
     fuel, ve, tyres, damage, swap = (_num(est.get(k)) for k in ("fuel", "ve", "tires", "damage", "driverSwap"))
     refuel = max([x for x in (fuel, ve) if x is not None], default=None)
-    if damage is None and extra.get("repair_set") is not False:
-        damage = _num(extra.get("pit_menu_repair_s"))     # the menu's "Repair Body (30s)"
+    if (damage is None or damage <= 0) and extra.get("repair_set") is not False:
+        # The menu's "Repair Body (30s)", as game_repair_s takes it when the estimate's part is 0 or
+        # missing: a total that already holds it is then not given the repair a second time.
+        damage = _num(extra.get("pit_menu_repair_s"))
     in_total = 0.0
+    parts = not (refuel is None and tyres is None and swap is None)
+    side = None
+    if parts:
+        r, t, w = refuel or 0.0, tyres or 0.0, swap or 0.0
+        on_top, along = r + w + t, max(r, w) + t
+        known = extra.get("swap_alongside")
+        if not w or known is False or (known is None and abs(total - on_top) <= 0.3):
+            side = on_top
+        else:
+            side = along
     if damage is not None and damage > 0:
-        if refuel is None and tyres is None and swap is None:
+        if not parts:
             in_total = damage if total >= damage - 0.3 else 0.0
         else:
-            r, t, w = refuel or 0.0, tyres or 0.0, swap or 0.0
-            on_top, along = r + w + t, max(r, w) + t
-            known = extra.get("swap_alongside")
-            if not w or known is False or (known is None and abs(total - on_top) <= 0.3):
-                side = on_top
-            else:
-                side = along
             in_total = damage if total >= side + damage - 0.3 else 0.0
+    elif (parts and extra.get("repair_set") is not False and (_num(extra.get("damage")) or 0) > 0
+          and total - side >= REPAIR_EXCESS_S):
+        # Dents on the car, no repair seconds from the game, and a total above its parts: the
+        # repair is in the total (game_repair_s takes it as the game's repair, "total").
+        in_total = total - side
     return {"total_s": round(total, 1), "refuel_s": None if refuel is None else round(refuel, 1),
             "tyres_s": None if tyres is None else round(tyres, 1), "swap_s": None if swap is None else round(swap, 1),
             "repair_in_total_s": round(in_total, 1), "base_s": round(max(0.0, total - in_total), 1)}
@@ -123,8 +141,9 @@ def game_stop(extra: dict) -> dict | None:
 
 def game_repair_s(extra: dict) -> tuple[float | None, str | None]:
     """The repair the game says the next stop makes, above 0: (seconds, where from) -- "estimate" (the
-    pit estimate's damage part) or "menu" (the seconds in the DAMAGE item's text); (None, None) when it
-    gives none above 0, or the menu is set not to repair."""
+    pit estimate's damage part), "menu" (the seconds in the DAMAGE item's text) or "total" (neither,
+    but with dents on the car the estimate's total is above its parts by that much: game_stop);
+    (None, None) when it gives none above 0, or the menu is set not to repair."""
     if extra.get("repair_set") is False:
         return None, None
     est = extra.get("pit_menu_estimate") if isinstance(extra.get("pit_menu_estimate"), dict) else {}
@@ -136,6 +155,9 @@ def game_repair_s(extra: dict) -> tuple[float | None, str | None]:
     text = _num(extra.get("pit_menu_repair_s"))
     if text is not None and text > 0:
         return text, "menu"
+    gs = game_stop(extra)
+    if gs is not None and gs["repair_in_total_s"] > 0:
+        return gs["repair_in_total_s"], "total"
     return None, None
 
 

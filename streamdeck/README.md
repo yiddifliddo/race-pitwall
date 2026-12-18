@@ -1,7 +1,8 @@
 # Stream Deck icons
 
-One icon for each plan key. They're 144 x 144 PNGs, the size a Stream Deck key takes; the
-Stream Deck app scales them down for smaller keys.
+One icon for each plan key, one for a key that starts the race engineer, and one for Ask
+Bernie. They're 144 x 144 PNGs, the size a Stream Deck key takes; the Stream Deck app scales them
+down for smaller keys. The download has this `png` folder too, next to `RaceEngineer.exe`.
 
 The Hotkey column is the key each button should send with the race engineer's suggested keys,
 which a new install starts with. They were tested free in Le Mans Ultimate, in Windows and with
@@ -25,6 +26,8 @@ the overlays on the sim PC. If you changed a key in the start window, send yours
 | `png/sectors.png` | Sector times | Shift+X | Says the last lap's sectors against your best ones, and the ideal lap. |
 | `png/consistency.png` | Consistency | Shift+U | Says how far apart your last five clean laps were, and the sector that varies most. |
 | `png/limits.png` | Track limits now | Shift+8 | Says your track limits points and where the penalty comes (Le Mans Ultimate). |
+| `png/start.png` | Start the race engineer | none: a **System > Open** key | Opens the start window from source, or runs `RaceEngineer.exe` in the download (see below). |
+| `png/bernie.png` | Ask Bernie | `` ` `` (backtick, alone: the key named QuoteLeft, no modifiers) | "We are checking.", then one plan for boxing next lap (fuel or energy, tyres, repair, the stop time, where you rejoin, any more stops, against the plan in force), Claude's when a key is loaded. Press it again within 15 seconds of the plan being said to lock it. |
 
 The punctuation keys are named as on a US keyboard: on another layout, press the key that
 types that character. Keys you had saved before are kept; the start window's **Suggested keys**
@@ -42,6 +45,17 @@ Ctrl turn its on-screen display pages).
 The race engineer must be running on the same PC. By default the keys only work while the game
 is in front.
 
+## A key that starts the race engineer
+
+1. In the Stream Deck app, drag **System > Open** onto a key.
+2. Paste the path into its **App/File** box. The start window's **Stream Deck** box shows the
+   path for your install with a **Copy path** button: from source it is `Start race engineer.bat`
+   in the project folder; in the download it is `RaceEngineer.exe`, and the main page, opened on
+   the race PC, shows it with a **Copy** button (a tablet never sees it).
+3. Set the icon from file: `png/start.png`.
+4. From source, tick **Start the race engineer when this window opens** in the start window, so
+   one press starts everything. The download starts straight away.
+
 ## Changing the icons
 
 The icons are made by `tools/make_streamdeck_icons.py`, which writes `svg/` and draws `png/`
@@ -49,4 +63,7 @@ with Microsoft Edge:
 
 ```
 python tools/make_streamdeck_icons.py
+python tools/make_streamdeck_icons.py start bernie    # only these
 ```
+
+`start` and `bernie` are the app icon's headset (`tools/make_app_icon.py`) on an amber bar.

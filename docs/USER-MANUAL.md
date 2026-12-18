@@ -19,6 +19,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [Spoken pit calls](#spoken-pit-calls)
 - [Choosing the engineer's voice](#choosing-the-engineers-voice)
 - [How the plans work](#how-the-plans-work)
+- [Ask Bernie](#ask-bernie)
 - [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)
 - [Adding your Claude key](#adding-your-claude-key)
 - [Updates](#updates)
@@ -194,14 +195,24 @@ A window opens with all the settings in plain words:
   [The demo race](#the-demo-race-no-game-needed)). Leave it empty for no spin.
   A value that is not lap numbers is reported before the app starts: "Spin on
   lap must be lap numbers from 1, such as 12 or 12,30, or empty."
-- **Claude link:** on or off, and **Add or change the key...**, which opens the
-  same set-up as `Set up Claude link.bat`.
+- **Claude link:** on or off, **Ask Bernie** on or off (see
+  [Ask Bernie](#ask-bernie)), and **Add or change the key...**, which opens
+  the same set-up as `Set up Claude link.bat`. Beside it a green "✓ Key
+  loaded" or a grey "No key" (red "Key loaded, link failing" while the race
+  engineer runs and the key is not working, grey "Claude not installed" while
+  it runs without Claude's package); never the key itself.
 - **Keys and Stream Deck:** the keys while driving, and the **Suggested keys**
   button (see [Keys and a Stream Deck while driving](#keys-and-a-stream-deck-while-driving)).
+- **Stream Deck: one key to start the race engineer:** the path a Stream Deck
+  **System > Open** key should run on your PC (`Start race engineer.bat` in the
+  project folder), **Copy path**, **Open icons folder** (`streamdeck\png` in
+  Explorer) and the four steps (see
+  [A key that starts the race engineer](#a-key-that-starts-the-race-engineer)).
 
-The window is about 1,085 pixels tall, so on a screen 1,080 pixels high its
-bottom edge (the key status and what the app prints) can be cut off; use a
-taller screen or a smaller Windows display scale.
+The window is about 1,165 pixels tall at 100% display scale, so on a screen
+1,080 pixels high its bottom edge (the Stream Deck box, the key status and
+what the app prints) can be cut off; use a taller screen or a smaller Windows
+display scale.
 
 Press **Start**. The status line says what the race engineer is doing, for
 example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
@@ -419,6 +430,19 @@ When you lock a plan, a banner appears across the top:
   switch, when another plan has become clearly quicker.
 - **Unlock plan** clears the lock.
 
+### Ask Bernie (under the top bar)
+
+A strip with the big **ASK BERNIE** button and the BERNIE icon (see
+[Ask Bernie](#ask-bernie)). Under the button: "checking…" while the plan is
+worked out, then the plan itself (when to box, "Box next lap" or "Box this lap"
+once you have crossed the line, with Claude's headline after it, what to take, the stop time,
+where you come out and the stops after it) and an amber **Lock this plan
+(12 s)** button counting down. "✓ Claude" shows when Claude will work it out.
+The **Ask Bernie** switch on the right turns it on or off for this run and the
+next; off, the strip is greyed out and the button does nothing. After an offer
+it says how it ended: "Last plan locked: box lap 31", or "Last plan not
+locked: the plan in force stays".
+
 ### Track map and incidents (left)
 
 - The map is drawn from where the cars have been (see [The map](#the-map)).
@@ -478,7 +502,9 @@ When you lock a plan, a banner appears across the top:
     are 5% or more apart. "about" means the repair time is the app's estimate,
     not the game's own figure.
   - "the pit menu is set not to repair the damage" in place of the repair,
-    when that is how the game's pit menu is set.
+    when that is how the game's pit menu is set (iRacing; in Le Mans Ultimate
+    the dents are still counted: see
+    [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)).
   - On iRacing: "Incident on lap 12: tyre wear is measured at the stop", with
     the repair. iRacing measures the tread only in the pit stall.
   - "Damage · repair adds ... at the next stop" when the car is damaged with no
@@ -545,10 +571,25 @@ link stands, in plain words:
   install -U anthropic". The strategy panel shows the calculated plans
   meanwhile.
 
+Beside its title it shows whether a key is there: a green "✓ Key loaded", a
+red "Key loaded, link failing" when the key is there but the last call failed,
+"Claude not installed" (or "Claude not in this build") without Claude's
+package, or "No key". It never shows any part of the key.
+
 On the PC running the app it also has **Add key** (or **Change key**),
 **Remove saved key** and a link to get a key. See
 [Adding your Claude key](#adding-your-claude-key). On another PC or tablet it
 shows the status only.
+
+### Stream Deck (middle, this PC only)
+
+Under Updates, before a session starts, and only on the PC running the app: a
+tablet or another PC never sees it, as the path can carry your Windows user
+name. It shows what a Stream Deck **System > Open** key should run to start
+the race engineer (`RaceEngineer.exe` in the download, `Start race
+engineer.bat` from source), a **Copy** button and the steps. It hides while a
+session is on the screens. See
+[A key that starts the race engineer](#a-key-that-starts-the-race-engineer).
 
 ### Drivers (middle, team races only)
 
@@ -734,6 +775,12 @@ Each has a coloured edge: red under 2 laps, amber under 4, green otherwise.
 - The locked plan's button is white: "Locked: A · Run long ... tap to unlock".
 - **Voice: on / off** switches the spoken calls. **Test voice** says "Race
   engineer voice check. Box this lap." even when the voice is off.
+- **ASK BERNIE**, above the plan buttons, with the BERNIE icon: asks for one
+  plan for boxing next lap, as the backtick key does (see
+  [Ask Bernie](#ask-bernie)). It shows "checking…" while the plan is worked
+  out, then the plan, and **Lock this plan (12 s)** counting down; "✓ Claude"
+  when Claude will work it out. Greyed out, and doing nothing, when Ask Bernie
+  is switched off.
 - Under the buttons: "Last call: ..." the last thing the voice said.
 
 ## The review page
@@ -930,7 +977,7 @@ track and the cars around you:
 | "Rear left tread down to 69 percent. Front left 82, front right 85, rear right 78." | At the line, each time any tyre goes below 80, 70, 60 percent and so on: every corner has its own steps, so a second tyre going under 70 is said even when another is already under 60. Two at the same line make one call ("Rear left tread down to 69 percent. Rear right down to 79. Front left 83, front right 86."). A tyre just under a step is never rounded up to it: 69.8 is "69". If it could not be said in time (a long fight, a yellow), it comes again at the next line. New tyres start again from 80 (only the ones changed), and calls about the old set are dropped at the pit exit. On a 12-lap report line the report says the tread instead, and no second call is made. |
 | "Front left tread down to 44 percent. Front right 58, rear left 58, rear right 58. New tyres at the stop on lap 20." | At the line, when a tyre goes below 45 percent, with what the plan does about it: "New tyres at the stop on lap 20." (the plans change tyres that would go below 45 before the next stop), "The stop on lap 20 keeps these tyres." (only a few laps after it, or the set is needed later), "No new set left for the stop on lap 20.", "Plan new tyres for the stop on lap 20." (no wear rate measured yet), "No stop planned: they should last to the finish, at about 31 percent." (that tyre at its own wear; no stop is added only for the tyres), "They will not last to the finish: plan a stop for tyres." (they go past the 25 percent wear limit: the plans offer a tyre stop), or "Change them at the next stop." (no plan yet). Once a set. |
 | "Rear left tread 78 percent, lost 10 that lap. Front left 89, front right 91, rear right 85." | At the line, after a lap that took much more tread from one tyre than from the others (3 percent or more, and at least twice what the others took and what that tyre usually loses): a lock-up or a slide. A car that always wears one tyre faster does not hear it. Only between two laps in a row, neither through the pits, and not for a lap with a spin, contact or tyre hit in it (the incident call below says what that took). |
-| "Spin. Front left lost 8 percent, now 61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds. Plans re-estimated, Claude is checking them." | Once after each spin, contact or tyre hit, when it has settled (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). It starts "Spin." (the car stopped on track), "Contact." (the damage went up) or "Tyres took a hit." (a lump of tread alone). Then each tyre that lost 1 percent or more, the biggest loss first, with its tread now, then the other tyres' tread. If a tyre has just gone below 45 percent, what the plan does about it ("New tyres at the stop on lap 31."). Then the repair, when it adds 1 second or more: "Repair adds 24 seconds." (the game's figure) or "Repair adds about 25 seconds." (the app's estimate); nothing when the pit menu is set not to repair. Last, when there are plans: "Plans re-estimated, Claude is checking them." while Claude re-checks them, "Plans re-estimated, Claude has re-checked them." once it has answered, or just "Plans re-estimated." On iRacing: "Incident. Tyre wear is measured at the stop." ("Spin." or "Contact." when it was one), with the repair: no tyre loss is claimed. It goes ahead of every other radio call that is waiting. Dropped unsaid at the pit exit, with new tyres, or after 5 minutes. Not said with `--tyre-calls off`, or after the finish. |
+| "Spin. Front left lost 8 percent, now 61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds. Plans re-estimated, Claude is checking them." | Once after each spin, contact or tyre hit, when it has settled (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). It starts "Spin." (the car stopped on track), "Contact." (the damage went up) or "Tyres took a hit." (a lump of tread alone). Then each tyre that lost 1 percent or more, the biggest loss first, with its tread now, then the other tyres' tread. If a tyre has just gone below 45 percent, what the plan does about it ("New tyres at the stop on lap 31."). Then the repair, when it adds 1 second or more: "Repair adds 24 seconds." (the game's figure) or "Repair adds about 25 seconds." (the app's estimate); nothing when the pit menu is set not to repair (iRacing: in Le Mans Ultimate the dents are still counted). Last, when there are plans: "Plans re-estimated, Claude is checking them." while Claude re-checks them, "Plans re-estimated, Claude has re-checked them." once it has answered, or just "Plans re-estimated." On iRacing: "Incident. Tyre wear is measured at the stop." ("Spin." or "Contact." when it was one), with the repair: no tyre loss is claimed. It goes ahead of every other radio call that is waiting. Dropped unsaid at the pit exit, with new tyres, or after 5 minutes. Not said with `--tyre-calls off`, or after the finish. |
 | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the window." | Every 12 laps, and on the **Tyre report** key. A tyre out of its window is named instead: "Front right hot, 104." When the 12th lap is through the pits or under a yellow, or the report could not be said in time, it comes at the next line instead. |
 | "Track temperature down 6 degrees, now 24. Air 18, down 3." | The track has warmed or cooled by more than 5 degrees since it was last said (or the session began). |
 | "Car #7 is out, from P3 in class." ("Car #7 disqualified.") | Races only: a car of your class has retired (the game says so, or it has left the session). Cars of other classes are listed on the main page, not said, and so are cars already out when the app starts. |
@@ -1109,7 +1156,10 @@ One line per call: the lap, when it was made, when it was said, the data age
 became of it, and the words. Without `--all` it lists only the calls said with
 figures more than 2 seconds old (`--late 5` for 5 seconds), and it always ends
 with how many were said and dropped and why, then the pit stops ("rejoin
-predicted at half a lap: P7 ... came out P8"). If a call sounded wrong or late,
+predicted at half a lap: P7 ... came out P8"), then each Ask Bernie: the
+press, where the plan came from (`claude`, `calculated`, or `fallback` when
+Claude did not answer in time), its figures, and whether it was locked or
+lapsed. If a call sounded wrong or late,
 send the radio log with the lap log of that race when you report it, and say
 roughly when (the lap) it was.
 
@@ -1266,7 +1316,14 @@ Ultimate the app uses the game's own refuelling and tyre times.
 - **The time stood still at the next stop**, from a lap before it, is Le Mans
   Ultimate's own estimate for the pit menu as you have set it, with the repair.
   The game's total is refuel + tyres + repair; the repair comes from its
-  estimate, or from the pit menu's DAMAGE text ("Repair Body (30s)"). It is read
+  estimate, or from the pit menu's DAMAGE text ("Repair Body (30s)"). When the
+  game's estimate holds no repair, the app adds it, to the plans, the
+  stop, where you rejoin and the undercut and cover sums: at Barcelona on 16
+  December 2026 the estimate the app read at the pit entry was 18.2 s with no
+  repair in it, and the car stood 51.0 s with the repair. A total that already
+  holds the repair is not given it twice: with no repair seconds from the game,
+  a total a second or more above its refuel and tyre parts, with dents on the
+  car, is taken to hold that much repair. The estimate is read
   again all the time, in the pit lane and in the box too, so a repair or tyres
   you choose in the box change the figures at once. From the pit entry the time
   to stand is held: a figure that counts down while the crew works (iRacing's
@@ -1336,8 +1393,15 @@ said (see [The engineer's radio](#the-engineers-radio)).
   above 0; the pit menu's "Repair Body (30s)" counts). When the game gives a
   damage level but no time, or 0 with dents on the car, the app reckons about 11
   seconds a damage point (or what your repaired stops have shown), and says
-  "about". When the pit menu is set not to repair, nothing is added, and the
-  Tyres panel says "the pit menu is set not to repair the damage".
+  "about". In iRacing, when the pit menu is set not to repair, nothing is
+  added, and the Tyres panel says "the pit menu is set not to repair the
+  damage". **In Le Mans Ultimate the dents are still counted when the menu
+  reads "Do Not Repair"**: in the one race seen with damage the app read no
+  repair at the pit entry and the stop then stood 33 s longer, and the app
+  cannot yet tell a menu you set not to repair from one it read wrongly. So with
+  dents on the car every plan, the stop time, where you rejoin and the undercut
+  and cover sums include the repair (about 11 s a dent, or what your repaired
+  stops took), and the Tyres panel says "repair adds about 33 s".
 - **How long it shows.** The hit stays on screen while you are on the same
   tyres and, if it did damage, until the repair is made.
 - **The lap log** keeps the hit on its lap (see [The review page](#the-review-page)).
@@ -1372,11 +1436,16 @@ points and the car's speed (the repair time iRacing gives goes on the next stop)
 
 **What this cannot do yet.**
 
-- Le Mans Ultimate's damage level and repair time have **not been seen live
-  yet** with damage on the car. The damage level is read from the car's
-  telemetry, the repair time from the game's pit-stop estimate, and whether the
-  stop repairs from the pit menu's DAMAGE item. All three are tested on made-up
-  readings only.
+- Le Mans Ultimate's damage level **was seen live** at Barcelona on 16
+  December 2026 (LMGT3): it went 0 to 1 in a spin on lap 1, 1 to 2 and 2 to 3
+  in contact on laps 3 and 6, and the stop on lap 15 repaired it (51.0 s stood
+  still). The stop estimate the app read at the pit entry there was 18.2 s and
+  held no repair (whether the menu was set to repair at that moment is not
+  known; the driver's screen showed 48.2 s with the repair), so the app adds the
+  repair itself whenever the estimate holds none. The repair time in the game's pit-stop estimate and
+  the pit menu's DAMAGE item, as the app reads them with damage on the car, are
+  still tested on made-up readings only. Whether "spin" and "contact" were the
+  right words for what happened in that race is not known.
 - The 11 seconds a damage point is the app's figure until your repaired stops
   show better, used only when the game gives no repair time above 0. That is
   why it says "about".
@@ -1389,7 +1458,15 @@ points and the car's speed (the repair time iRacing gives goes on the next stop)
 Each stop you make is timed and kept: the time in the pit lane and stood still,
 the fuel and energy added, the tyres changed, a driver change, a penalty
 served, and in Le Mans Ultimate contact in the pit lane and damage repaired
-(from the game's last-impact time and body damage; not yet seen live). The
+(from the game's last-impact time and body damage: a repair was seen live at
+Barcelona on 16 December 2026; contact in the pit lane has not been seen live).
+When the game's estimate at the pit entry held no repair and the app added
+its own, the review page says so, by how the pit menu's DAMAGE item read at the
+pit entry: set to repair, "the pit menu's estimate (18 s) left out the repair
+(30 s)"; set to "Do Not Repair" (the repair chosen in the box), "repair chosen
+in the box (30 s)"; not read, "the pit menu's estimate (18 s) held no repair
+(30 s)". Either way the time stood is weighed against the estimate with the
+repair. The
 main page shows the last stop under the strategy headline, for example "Last
 stop, lap 30: 58.2 s in the pit lane, 36.0 s stood still (planned 71 s for the
 whole stop), 47.9 L, energy +96%, tyres all four." The review page lists every
@@ -1512,6 +1589,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
 | **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
 | **Shift+U** | Consistency: how far apart your last five clean laps were, fastest to slowest, and the sector that varies most | "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." With fewer than three clean laps: "Not enough clean laps yet." A sector can vary more than the whole lap when you make the time up in another sector. |
+| **`` ` ``** (backtick, on its own) | Ask Bernie: one plan for boxing next lap; press again within 15 seconds of it being said to lock it (see [Ask Bernie](#ask-bernie)) | "We are checking." then "Box next lap. Fuel, 42 litres. New tyres. Stop about 58 seconds. Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40. 8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan." |
 | **Shift+8** | Track limits now (Le Mans Ultimate): your track limits points and where the penalty comes | "Track limits, 2.5 of 4." With one point or less left: "Track limits, 3 of 4. Next one is a penalty." At the penalty: "Track limits, 4 of 4. Penalty reached." When the game does not say (iRacing, the demo race, track limits off): "Track limits not known." Not yet seen live. |
 
 If the plan a plan key locks is not on offer it says "No Plan C right now",
@@ -1538,6 +1616,12 @@ any of them.
   another layout `[`, `-`, `'` or `\` can be a different key, one the game may
   use: check them. A suggested key your layout cannot type (on a German
   keyboard `[` needs AltGr) is left without a key; set another.
+- **A UK keyboard set to a US layout in Windows.** The keys are where the US
+  layout puts them, not where the key caps say: the `'` keys (Shift+', Alt+',
+  Ctrl+') are on the key printed **@ '**, and the `\` keys (Shift+\, Ctrl+\,
+  Alt+\) are on the key printed **# ~**, left of Enter, not on the **\ |** key
+  next to the left Shift. The backtick key (`` ` ``, Ask Bernie's key) is the
+  top-left key under Esc.
 - **iRacing.** The suggested keys were chosen for Le Mans Ultimate and have not
   been tried in iRacing. iRacing's published keyboard template
   (iracing.com/keyboard-shortcuts) has Shift+[ as "increase driving view", so
@@ -1631,15 +1715,34 @@ any of them.
   example `{"keys": {"bind": {"undercut": "Ctrl+1", "repeat": "F9"}}}`. The
   actions are `plan_a`, `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`,
   `plans`, `repeat`, `voice`, `tyres`, `temps`, `gaps`, `pace`, `sectors`,
-  `consistency` and `limits`; set one to `""` for no key. A key that is not right is left
+  `consistency`, `limits` and `ask` (Ask Bernie); set one to `""` for no key. A key that is not right is left
   out. Start the app again after changing them.
 
 **A Stream Deck.** In the Stream Deck app, drag **System > Hotkey** onto a
 button and press the key in its **Hotkey** box, for example Shift+[ for Plan A.
 Label the button "Plan A" (or use the icons in the `streamdeck` folder). Do the
 same for the other actions; `streamdeck/README.md` lists the key each button
-sends with the suggested keys. The Stream Deck sends the key to the game
-window, and the race engineer hears it. Nothing else needs installing.
+sends with the suggested keys, and the README's
+[Icons and what they do](../README.md#icons-and-what-they-do) shows every icon.
+The Stream Deck sends the key to the game window, and the race engineer hears
+it. Nothing else needs installing. The download has the icons too, in
+`streamdeck\png` next to `RaceEngineer.exe`.
+
+#### A key that starts the race engineer
+
+One Stream Deck key can start everything:
+
+1. In Stream Deck drag **System > Open** onto a key.
+2. Paste the path into **App/File**. From source it is `Start race
+   engineer.bat` in the project folder: the start window's **Stream Deck** box
+   shows it, with **Copy path**. In the download it is `RaceEngineer.exe`: the
+   main page, opened on the race PC before a session, shows it in its
+   **Stream Deck** panel with **Copy**.
+3. Set the icon from file: `streamdeck\png\start.png` (**Open icons folder**
+   in the start window opens that folder).
+4. From source, tick **Start the race engineer when this window opens** in the
+   start window (bottom left), so one press starts everything. The download
+   starts straight away.
 
 **The plans read out.** In a race, with the voice on and no plan locked, the
 engineer reads the plans out **20 laps before the earliest stop**, and asks
@@ -1900,6 +2003,104 @@ menu: within 3 laps of the stop, if the menu's DRIVER does not match the plan, i
 says "Set DRIVER to Test Driver 2 in the pit menu."
 
 With one driver none of this shows, and nothing else changes.
+
+## Ask Bernie
+
+One press while driving, one plan: what to do if you box at the end of next
+lap.
+
+**Ask.** Press the backtick key `` ` `` on its own (the top-left key under
+Esc), a Stream Deck key that sends it (**System > Hotkey**, the key named
+QuoteLeft with no modifier, the BERNIE icon `streamdeck/png/bernie.png`), or
+the big **ASK BERNIE** button on the main page or the pit screen. The engineer
+says "We are checking." straight away, works the whole race out again as if you
+box at the end of next lap (this lap if the car cannot reach the next), and
+says one plan:
+
+- the fuel to add, or the virtual energy to fill to (with the fuel ratio on a
+  car that has one);
+- the tyres: all four, the fronts, the rears or the corners named, the compound
+  when it changes, or keep them;
+- whether to repair the damage, and how long the repair takes;
+- the stop time, about how long the stop costs: the pit lane, the stand and the
+  repair;
+- where you rejoin: your place (in class with more than one class), and the
+  cars just ahead and behind with their gaps;
+- whether another stop is needed, and on which lap;
+- how it compares with the plan in force (the locked plan, else the
+  recommended one). A locked plan that is not plan A, B or C (an earlier Ask
+  Bernie, the undercut, the cover) is compared as it is followed now: "8
+  seconds quicker than the locked plan, Bernie's plan."
+
+The box lap is said as it stands when the plan is said: once you have crossed
+the line into the lap of the stop, "Box this lap." If the lap of the stop goes
+by while the plan is being worked out (Claude can take up to 20 seconds), it is
+worked out again from the lap you are on; if that happens twice you hear "That
+stop has gone by: ask again."
+
+For example: "Box next lap. Fuel, 42 litres. New tyres. Repair, 25 seconds.
+Stop about 58 seconds. Rejoin P7: #12 2 seconds ahead, #33 1 second behind.
+One more stop, lap 40. 8 seconds quicker than plan B. Press lock within 15
+seconds to keep this plan." In the pit lane it says "In the pits: ask again on
+the out-lap.", and before the app has a fuel figure "Nothing to check yet: no
+fuel figure."
+
+**Who works it out.** With a Claude key loaded (see
+[Adding your Claude key](#adding-your-claude-key)), Claude does, even when
+its last call failed (it is tried again). It gets the
+whole race picture: fuel and energy with the use per lap, the tyres (wear on
+each corner, the compound, sets left, the cold out-lap, how much the pace drops
+as they wear), the damage and its repair time, your pace (last lap and the
+average of five) and that of the cars around, the gaps, where you would rejoin,
+the other cars' stops, the pit lane time, the weather with the track
+temperature and wetness trend, penalties and track limits, the drivers and
+their stint rules, and the time and laps left, with the app's own sums for the
+same stop. Its answer is checked before a word of it is said: no more litres
+than the room in the tank when you box, real corners, a stop no shorter than
+the pit lane (and the repair, when it repairs), a rejoin place no worse than
+the number of cars in the race (in your class with more than one class), and a
+next stop before the finish. Without a key, with `--no-claude`, or without
+Claude's package, the app's own planners work it out. If Claude has not
+answered within 20 seconds, or its answer is unusable or an error, you hear
+"Claude didn't answer, here's my own sums." and the app's own plan. Running
+out of the 20 seconds does not mark the link as failing. You never hear two
+plans.
+
+**Lock it.** After the plan the engineer says "Press lock within 15 seconds to
+keep this plan." The 15 seconds start once the plan has been said. Press the
+backtick key again, or **Lock this plan** on the main page or the pit screen
+(it counts the seconds down), and the engineer says "Bernie's plan locked. Box
+next lap." ("Box this lap." once you have crossed the line). A lock after the
+lap of the stop has gone by locks nothing: "That stop has gone by: ask again."
+It is locked like any other plan: the countdown banner, the pit screen and the
+box call follow it, and with Claude's plan they say Claude's fuel, tyres,
+repair and stop time (the pit screen "NEW FL RL · No repair", the main page's
+banner "New FL RL · No repair · about 48 s"). The tyres are the ones the plan
+said: "Keep these tyres." stays so even if the app's own plan would now fit
+wets at that stop, and Claude's "New wets." is the box call's and the screens'
+("NEW WETS") even if the app's own plan changes no tyres there. After the stop the rest of the race is planned
+as full stints, as with any locked plan. Unlock it as usual. If you do not lock
+it in time, the offer lapses without a word and the plan in force stays. A
+press while it is still checking is ignored; a press after a lapse asks again.
+
+**The ticks.** The start window's Claude box shows a green "✓ Key loaded" or a
+grey "No key" (red "Key loaded, link failing" when the key is there but the
+last call failed; grey "Claude not installed" when the race engineer runs from
+the project folder without Claude's package), and the main page's Claude panel
+the same. The ASK
+BERNIE button shows "✓ Claude" when Claude will work the plan out. No part of
+the key is ever shown.
+
+**Switching it off.** Ask Bernie is on unless you switch it off: untick
+**Ask Bernie** in the start window's Claude box, untick the **Ask Bernie**
+switch on the main page (kept in `settings.json` for the next start), or start
+with `--ask-bernie off`. Off, the key and the buttons do nothing, and the
+buttons are greyed out. The backtick key still reaches the game and Windows
+either way: the app only listens.
+
+**In the radio log** each Ask Bernie is written down: the press, where the plan
+came from, its figures, and the lock or the lapse (see
+[The radio log](#the-radio-log)).
 
 ## Weather, tyres and the crossover
 
@@ -2345,6 +2546,7 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
+| `--ask-bernie {on,off}` | as last switched on the main page or the start window, else `on` | Ask Bernie: the backtick key and the pages' ASK BERNIE button (see [Ask Bernie](#ask-bernie)). Off: they do nothing. | `--ask-bernie off` |
 | `--limits-calls {on,off}` | as saved in the start window, else `on` | With the voice on, Le Mans Ultimate: "Track limits, 3 of 4." when your track limits points go up (see [Track limits](#track-limits)). The other parts of the engineer's radio have their own `--...-calls` options (see [The engineer's radio](#the-engineers-radio)). | `--limits-calls off` |
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, the game's own volume goes down a little and comes back after (see [The game quieter during calls](#the-game-quieter-during-calls)). | `--duck-game off` |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. | `--duck-percent 20` |
@@ -2623,12 +2825,15 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   iRacing's rain figure is scaled. The thresholds are careful guesses. A shower
   that is about to stop can still bring a box call, because the app cannot see
   ahead.
-- **Spins, contact and damage are simulated only.** Le Mans Ultimate's damage
-  level was seen live once (3 dents, with the repair estimate wrongly 0; the
-  pit menu's "Repair Body (30s)" is now read); about 11 seconds a damage point
-  is the app's figure when the game gives none; iRacing cannot
-  show tyre loss on track, and its incident-point rules are tested only on
-  made-up readings (see
+- **Spins, contact and damage were seen live once, in Le Mans Ultimate.** At
+  Barcelona on 16 December 2026 (LMGT3) the app logged a spin on lap 1 (damage
+  0 to 1) and contact on laps 3 and 6 (1 to 2, 2 to 3), and the stop on lap 15
+  repaired the car: it stood 51.0 s against the 18.2 s estimate the app read at
+  the pit entry, which held no repair (whether the menu was set to repair then
+  is not known; the pit menu's "Repair Body (30s)" is now read and added). About 11 seconds a damage point is the app's figure when the
+  game gives none. In iRacing they are simulated only: it cannot show tyre loss
+  on track, and its incident-point rules are tested only on made-up readings
+  (see
   [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)).
 - **Track limits are not yet seen live.** The three figures Le Mans Ultimate
   publishes for them are read as its SDK describes them; the first session

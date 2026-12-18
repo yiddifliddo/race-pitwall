@@ -258,7 +258,7 @@ class HttpTests(unittest.TestCase):
             self.assertNotIn(word, text)
         self.app._wait("Waiting for Le Mans Ultimate or iRacing.")
         waiting = self.get("/api/state")
-        self.assertEqual(set(waiting), {"waiting", "server_time", "voice", "claude"})
+        self.assertEqual(set(waiting), {"waiting", "server_time", "voice", "claude", "bernie"})
 
 
 class GatedSource:

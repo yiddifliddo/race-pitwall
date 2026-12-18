@@ -138,7 +138,7 @@ GT3 has been seen live.
 | Virtual energy | A fraction from 0 to 1, shown as a percentage | Shown only once a value above zero has been seen in the session, so a car without virtual energy shows no energy figure. If a build ever reports a percentage instead, the app copes. |
 | Tyre wear | Wear per wheel: front left, front right, rear left, rear right | 1.0 means new; shown as tread left in %. A tyre with under 2% tread left (a puncture or a destroyed tyre) is shown as failed, and the voice says, for example, "The front left tyre has failed. Box this lap." |
 | Tyre compound | Front and rear compound names | Shown as one name, or "front / rear" when they differ. The kind (slicks, inters, wets) is worked out from the name ("Wet" is wets; Soft, Medium and Hard are slicks). |
-| Damage | `mDentSeverity` (added up over the car's eight parts, 0 to 16), `mLastImpactET` and `mLastImpactMagnitude` | A rise in the damage level starts a hit of your own (a spin, contact or tyre hit), and a fall means the damage was repaired. With no repair time from the web API, the repair is guessed at 5 seconds a damage point. The last impact marks contact in the pit lane in the pit log. **Not seen live with damage on the car yet.** |
+| Damage | `mDentSeverity` (added up over the car's eight parts, 0 to 16), `mLastImpactET` and `mLastImpactMagnitude` | A rise in the damage level starts a hit of your own (a spin, contact or tyre hit), and a fall means the damage was repaired. With no repair time above 0 from the web API, the repair is reckoned at about 11 seconds a damage point, or what your repaired stops in that class took. The last impact marks contact in the pit lane in the pit log. **The damage level was seen live** at Barcelona on 16 December 2026 (LMGT3): 0 to 1 in a spin, 1 to 2 and 2 to 3 in contact, and down at the stop that repaired it (see [Damage and the repair](#damage-and-the-repair)). The last impact has not been seen live. |
 
 Rates per lap (fuel, energy, wear) are worked out by the app from these
 figures, lap by lap. The rules for which laps count are in
@@ -363,20 +363,39 @@ extra requests):
   one with "repair" as repairing; anything else, or no such item, as not known.
 
 What the app does with them: the repair time goes on the first stop of every
-plan (see [STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)). With
-the menu set to "Do Not Repair" the repair counts as 0. If a hit took 2% or
-more off a tyre and the car has a damage level, a new set is then planned at
-the higher wear measured since the hit, as the car stays damaged.
-With a damage level but no repair time from the game, the app guesses 5
-seconds a damage point and says "about". A repair time of 0 is taken as "the
-damage is fixed" only once the menu has been read as set to repair, because the
+plan, on the stop counted down to and on the time to stand in the box, and so
+into where you rejoin and the undercut and cover sums (see
+[STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)). The repair is the
+game's figure when it is above 0 (the estimate's `damage` part, else the
+seconds in the DAMAGE text, "Repair Body (30s)"). When the game's estimate
+holds no repair in its total, the app adds it; a total that already holds
+it is not given it twice (with no repair seconds from the game, a total a
+second or more above its refuel, tyres and swap parts, with dents on the car,
+is taken to hold that much repair). With dents on the car and the game saying 0 or
+nothing, or the menu read as "Do Not Repair", the 0 is not trusted: the app
+counts about 11 seconds a damage point, or what your repaired stops in that
+class took, and says "about". If a hit took 2% or more off a tyre, the car has
+a damage level and the menu is set not to repair, a new set is planned at the higher wear measured since
+the hit, as the car stays damaged. A repair time of 0 is taken as "the damage
+is fixed" only once the menu has been read as set to repair, because the
 estimate also reads 0 when the menu is set not to repair.
 
-**Not seen live with damage on the car yet.** The `damage` part of the estimate
-has not been seen live with damage on the car, and the DAMAGE item's settings
-come from a GT3 pit menu captured on 11 December 2026. Whether the
-repair time matches what a real stop takes, and how the damage level moves in a
-crash, are unchecked.
+**Seen live once, at Barcelona on 16 December 2026** (LMGT3, from the app's lap
+log): the damage level went 0 to 1 in a spin on lap 1 (1.6% of tread off the
+rear right), 1 to 2 in contact on lap 3 and 2 to 3 in contact on lap 6. The
+stop on lap 15 repaired it: 76.8 s in the pit lane, 51.0 s stood still, 36.4 L
+and 45.6% energy added, no tyres. The stop estimate the app read at the pit
+entry was 18.2 s and held no repair; the car stood 51.0 s, 33 s longer. The
+driver's screen showed "Repair Body (30s)" and a total of 48.2 s, but whether
+the pit menu was set to repair at the moment the app read it is not known: the
+log does not record the menu's setting or the estimate's parts. The app's plan then had no repair in it (50 s
+for the whole stop: its assumed 32 s pit lane and 18 s of refuel), and the
+pit lane cost about 29.7 s. That stop is about 10.9 seconds a damage point.
+
+**Not yet seen live:** the estimate's `damage` part with damage on the car, the
+DAMAGE item's setting as read by the app with damage on the car (its settings
+come from a GT3 pit menu captured on 11 December 2026), whether the kinds the
+app gave (spin, contact) match what happened, and a crash in another class.
 
 ### Team races
 
@@ -408,8 +427,9 @@ carries on without it:
   default, 0 for unlimited);
 - the fuel ratio is not known, so stops are given in litres;
 - pit times fall back to the app's assumed figures;
-- the damage repair is guessed at 5 seconds a damage point, and whether the pit
-  menu repairs is not known;
+- the damage repair is reckoned at about 11 seconds a damage point, or what
+  your repaired stops in that class took, and whether the pit menu repairs is
+  not known;
 - car numbers come from the entry name, or the slot ID.
 
 `--no-web-api` switches the web API off completely: shared memory only.
@@ -477,8 +497,10 @@ These are still assumptions:
 - a full-course yellow (it should show as "Full course yellow"; the game has no safety car);
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
   game gives them), and gaps in a multi-class race;
-- a pit stop: refuelling and tyre-change detection, the stop-time estimate, the
-  32 s pit-lane figure, and the spoken box calls for it;
+- a tyre change at a stop, and the spoken box calls for a stop (a stop with
+  refuelling and a repair was seen at Barcelona on 16 December 2026: the fuel
+  and energy added were read, and the pit lane cost about 29.7 s against the
+  32 s assumed; see [Damage and the repair](#damage-and-the-repair));
 - the new-tyre count changing when a set is fitted, and whether the game adds
   the tyre-change time on top of refuelling as the app assumes;
 - a car without virtual energy (it should show no energy figure);
@@ -492,10 +514,12 @@ These are still assumptions:
   unit of `mWind`, whether other cars' compound names are filled in (offline and
   online), the pit menu's tyres with wets set, and every weather and crossover
   call built on them;
-- damage: how the damage level (`mDentSeverity`) moves in a spin or a crash, the
-  stop estimate's `damage` part and the pit menu's DAMAGE item with damage on
-  the car, and whether the repair time matches a real stop. Until then the
-  5 seconds a damage point the app uses without a game figure is a guess.
+- damage: the stop estimate's `damage` part and the pit menu's DAMAGE item as
+  the app reads them with damage on the car. (How the damage level moves in a
+  spin and in contact, and a stop that repaired it, were seen at Barcelona on
+  16 December 2026: see [Damage and the repair](#damage-and-the-repair). The
+  stop estimate the app read at the pit entry there held no repair; whether the
+  menu was set to repair then is not known.)
 
 ## Diagnostic printout
 

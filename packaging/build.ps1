@@ -173,6 +173,11 @@ Copy-Item (Join-Path $PSScriptRoot "READ ME.txt") $app
 Copy-Item (Join-Path $PSScriptRoot "Demo race (no game needed).bat") $app
 Copy-Item (Join-Path $PSScriptRoot "Set up Claude link.bat") $app    # runs RaceEngineer.exe --setup-claude
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $app "LICENSE.txt")   # MIT: the notice goes with every copy
+# The Stream Deck key icons (tools\make_streamdeck_icons.py draws them): start.png for a System > Open
+# key that runs RaceEngineer.exe, and one for each key action. Program files: on files.txt, so an
+# update brings new icons too.
+New-Item -ItemType Directory -Force (Join-Path $app "streamdeck") | Out-Null
+Copy-Item (Join-Path $root "streamdeck\png") (Join-Path $app "streamdeck\png") -Recurse
 # Credits and licences, in every build (with -NoVoice too: Python, PyInstaller and the Claude link's
 # packages are in RaceEngineer.exe): the Claude link's packages (Apache-2.0, MIT, BSD, PSF), the voice
 # and the speech engine (CC BY 4.0, Apache-2.0, GPL-3.0, MIT, BSD), ONNX Runtime's own

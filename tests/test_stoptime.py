@@ -26,7 +26,8 @@ from race_engineer.rejoin import player_in_pit  # noqa: E402
 from race_engineer.simulator import Simulator  # noqa: E402
 
 # The game's figures as the stop was set in the real race (the driver's screen: Refuel +18.2 s,
-# Repair 30.0 s, Total est. +48.2 s; the web API's estimate held the refuel only).
+# Repair 30.0 s, Total est. +48.2 s; the web API's estimate the app read at the pit entry was 18.2 s
+# and held no repair: whether the menu was set to repair at that moment is not known).
 BARCELONA = {"game": "lmu", "damage": 3, "repair_set": True, "pit_repair_s": 0.0, "pit_menu_stop_s": 18.2457,
              "pit_menu_estimate": {"total": 18.2457, "fuel": 18.2457, "tires": 0.0}, "pit_menu_repair_s": 30.0}
 
@@ -127,6 +128,42 @@ class GameFiguresTests(unittest.TestCase):
                                 "pit_menu_estimate": {"total": 48.2, "fuel": 18.2, "tires": 0.0, "driverSwap": 30.0}})
         self.assertEqual((o["base_s"], o["repair_in_total_s"]), (48.2, 0.0))
 
+    def test_a_damage_part_of_0_with_the_menu_saying_30(self):
+        # The estimate gives a damage part of 0 while the menu says "Repair Body (30s)": the repair is
+        # the menu's (game_repair_s), and whether the total holds it is judged with that 30 s.
+        left_out = {**BARCELONA, "pit_menu_estimate": {"total": 18.2457, "fuel": 18.2457, "tires": 0.0, "damage": 0.0}}
+        self.assertEqual(stoptime.game_repair_s(left_out), (30.0, "menu"))
+        gs = stoptime.game_stop(left_out)
+        self.assertEqual((gs["base_s"], gs["repair_in_total_s"]), (18.2, 0.0))          # 18.2 + 30 to stand
+        held = {**BARCELONA, "pit_menu_estimate": {"total": 48.2, "fuel": 18.2, "tires": 0.0, "damage": 0.0}}
+        gs = stoptime.game_stop(held)
+        self.assertEqual((gs["base_s"], gs["repair_in_total_s"]), (18.2, 30.0))         # not 48.2 + 30
+        # Set not to repair: the menu's seconds are not taken.
+        self.assertEqual(stoptime.game_stop({**held, "repair_set": False})["base_s"], 48.2)
+
+    def test_a_total_above_its_parts_holds_the_repair_when_no_seconds_are_given(self):
+        # Dents on the car, no repair seconds from the estimate or the menu's text, and a total 30 s
+        # above its parts (the driver's screen: 18.2 + 30 = 48.2): the 30 s is the repair in the
+        # total, not the app's 33 s for 3 dents on top of it (81.2 s stood).
+        x = {"game": "lmu", "damage": 3, "repair_set": True, "pit_menu_repair_s": None,
+             "pit_menu_estimate": {"total": 48.2, "fuel": 18.2, "tires": 0.0}}
+        gs = stoptime.game_stop(x)
+        self.assertEqual((gs["base_s"], gs["repair_in_total_s"]), (18.2, 30.0))
+        self.assertEqual(stoptime.game_repair_s(x), (30.0, "total"))
+        dmg = Engineer._damage_state(replace(Simulator(race_minutes=10, seed=1).snapshot(), extra=x))
+        self.assertEqual((dmg["repair_s"], dmg["repair_from"]), (30.0, "game"))
+        st, snap, eng, _ = lmu_race(x, until=one_lap_out)
+        self.assertEqual(st["pit_times"]["game_stand_s"], 48.2)                       # not 81.2
+        self.assertEqual(st["next_stop"]["take"]["stand_s"], 48.2)
+        # No dents, the menu set not to repair, or a total within a second of its parts: none in it.
+        for change in ({"damage": 0}, {"repair_set": False},
+                       {"pit_menu_estimate": {"total": 18.9, "fuel": 18.2, "tires": 0.0}}):
+            with self.subTest(change=change):
+                self.assertEqual(stoptime.game_stop({**x, **change})["repair_in_total_s"], 0.0)
+        # The Barcelona reading (18.2 s, its parts the same): nothing in it, the app's dent figure added.
+        self.assertEqual(stoptime.game_stop({**x, "pit_menu_estimate": {"total": 18.2457, "fuel": 18.2457,
+                                                                        "tires": 0.0}})["repair_in_total_s"], 0.0)
+
     def test_a_total_with_no_parts_is_not_given_the_repair_twice(self):
         held = stoptime.game_stop({"pit_menu_stop_s": 48.2, "pit_menu_repair_s": 30.0})
         self.assertEqual((held["base_s"], held["repair_in_total_s"]), (18.2, 30.0))     # 48.2 in all
@@ -146,6 +183,37 @@ class BarcelonaTests(unittest.TestCase):
         take = st["next_stop"]["take"]
         self.assertEqual((take["stand_s"], take["stand_from"], take["est_stop_s"]), (48.2, "game", 78))
         self.assertIsNotNone(take["rejoin"]["place"])
+
+    def test_the_repair_is_in_every_plan_the_stop_and_the_record(self):
+        # The game's estimate held no repair (18.2 s) with the menu set to repair: the app adds the menu's
+        # 30 s to the first stop of every plan, the stop counted down to and the time stood in the box,
+        # and the stop record says the estimate left it out. The dents go once the crew has worked 10 s.
+        t0 = {"t": None}
+        seen = []
+
+        def each(snap):
+            me = next(c for c in snap.cars if c.id == snap.player_id)
+            if me.in_pit and me.speed_kph < 3 and t0["t"] is None:
+                t0["t"] = snap.elapsed_s
+            done = t0["t"] is not None and snap.elapsed_s - t0["t"] >= 10.0
+            return {**BARCELONA, "damage": 0 if done else 3, "pit_menu_repair_s": None if done else 30.0}
+
+        def until(st, snap, eng):
+            if one_lap_out(st, snap, eng) and not seen:
+                seen.append([p["stops"][0] for p in st["plans"] if p["stops"]])
+                seen.append(dict(st["next_stop"]["take"]))
+            if st["pit_rejoin"] and st["pit_rejoin"]["phase"] == "standing":
+                seen.append(st["pit_rejoin"])
+            return bool(eng.pitstops.stops)
+
+        st, snap, eng, _ = lmu_race(None, each=each, until=until)
+        firsts, take, standing = seen[0], seen[1], seen[2:]
+        self.assertTrue(firsts and all(s.get("repair_s") == 30 for s in firsts), firsts)
+        self.assertEqual((take["stand_s"], take["est_stop_s"]), (48.2, 78))
+        self.assertTrue(standing and {(r["stand_s"], r["repair_s"]) for r in standing} == {(48.2, 30.0)}, standing)
+        stop = eng.pitstops.stops[0]
+        self.assertEqual((stop["menu_repair_in_s"], stop["repair_s"], stop["repaired"]), (0.0, 30.0, True))
+        self.assertIn("the pit menu's estimate (18 s) left out the repair (30 s)", stop["why"])
 
     def test_three_dents_and_the_game_saying_0_uses_the_learnt_repair(self):
         extra = {**BARCELONA, "pit_menu_repair_s": None}      # the menu gives no seconds; the estimate 0

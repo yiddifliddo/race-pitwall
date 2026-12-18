@@ -37,6 +37,7 @@ from .strategist import Strategist
 from .strategist import pick as strategist_pick
 from .tyres import TyreTracker
 from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
+from . import bernie
 from . import stoptime
 from . import team as teammod
 from . import undercut as uc
@@ -167,6 +168,8 @@ class Engineer:
         self._shown_plans: list[dict] = []       # what the screen last showed
         self._alt_seen: tuple[str, float] | None = None
         self._locked: dict | None = None
+        self._ask_ctx: dict | None = None        # the latest update's numbers, for Ask Bernie (ask_plan)
+        self._locked_cost: float | None = None   # the locked plan's race time as followed now (_guide), for Ask Bernie
         self._was_in_pit = False
         self._pit_take: dict | None = None
         self._last_take: dict | None = None
@@ -242,6 +245,78 @@ class Engineer:
         if chosen:
             self._select = chosen                 # the plan as the driver saw it when they tapped
         return chosen
+
+    # -- Ask Bernie (bernie.py) ---------------------------------------------
+    def ask_in_pit(self) -> bool:
+        """The car is in the pit lane at the latest update: nothing to ask about until the out-lap."""
+        return bool(((self._last_state or {}).get("player") or {}).get("in_pit"))
+
+    def ask_lap(self) -> int | None:
+        """The lap in progress at the latest update (completed laps + 1), or None before the first:
+        Ask Bernie says "Box this lap" or "Box next lap" against it."""
+        race = (self._ask_ctx or {}).get("race") or {}
+        lap = race.get("current_lap")
+        if lap is None:
+            lap = ((self._last_state or {}).get("player") or {}).get("lap")
+        return lap if isinstance(lap, int) and not isinstance(lap, bool) else None
+
+    def ask_plan(self) -> dict | None:
+        """Ask Bernie's own sums: the whole race again with the stop at the end of next lap (this lap
+        when the car cannot reach the next), from the latest update's live numbers, with the stop's
+        time (the pit lane loss, the stand and any repair) and where the car rejoins. None when there
+        is nothing to plan from. Call on the poll loop's thread, after update()."""
+        ctx = self._ask_ctx
+        st = self._last_state
+        if not ctx or not st:
+            return None
+        race = ctx["race"]
+
+        def follow(stop_lap: int, fresh: bool) -> dict | None:
+            return follow_plan(stop_lap=stop_lap, fresh_tyres=fresh, **race)
+
+        me = st.get("player") or {}
+        cars = st.get("cars") or []
+        field = len([c for c in cars if c.get("cls") == me.get("cls")]) if ctx["multi"] else len(cars)
+        return bernie.calc_plan(follow, race, plans=st.get("plans") or [],
+                                recommended=(st.get("call") or {}).get("recommended"),
+                                locked=self._locked, walk=self._walk, multi=ctx["multi"],
+                                locked_cost=self._locked_cost if self._locked else None, field=field or None)
+
+    def ask_payload(self, plan: dict) -> dict:
+        """Everything Claude needs to work Ask Bernie's plan out (bernie.SYSTEM): the race picture the
+        plan picker gets, and the fuel and energy, the tyres (wear per corner, compound, sets left, the
+        cold out-lap, the fade), the damage and its repair, the pace and the cars around, the stops,
+        the pit lane, the weather, penalties and track limits, the drivers, and the app's own plan."""
+        st = self._last_state or {}
+        uc_ = st.get("undercut") or {}
+        recent = [t for t in list(self.lap_times)[-5:] if t]     # a deque: no slicing
+        me = st.get("player") or {}
+        near = [{k: r.get(k) for k in ("number", "cls", "place", "class_place", "gap_laps", "gap_s", "int_s",
+                                       "last_lap_s", "best_lap_s", "pit_stops", "in_pit", "compound")}
+                for r in st.get("cars") or [] if r.get("cls") == me.get("cls")
+                and abs((r.get("class_place") or 0) - (me.get("class_place") or 0)) <= 4]
+        ask = plan["ask"]
+        stops = [{k: s.get(k) for k in ("lap", "add_l", "energy_to_pct", "fuel_ratio", "new_tyres", "compound",
+                                       "est_stop_s", "repair_s", "swap_to")} for s in plan.get("stops") or []]
+        return {
+            "box_lap": ask["box_lap"],
+            "race": self.summary(st) if st else None,
+            "calculated": {"stops": stops, "ask": {k: v for k, v in ask.items() if k not in ("source",)},
+                           "est_time_cost_s": plan.get("est_time_cost_s"), "tyre_risk": plan.get("tyre_risk"),
+                           "min_tread_pct": plan.get("min_tread_pct"), "drivers": plan.get("drivers")},
+            "current_plan": ask.get("compare"),
+            "plans": [{k: p.get(k) for k in ("id", "name", "stop_count", "est_time_cost_s", "tyre_risk")}
+                      | {"stop_laps": [s["lap"] for s in p.get("stops") or []]} for p in st.get("plans") or []],
+            "pace": {"last_lap_s": me.get("last_lap_s"), "avg5_s": round(sum(recent) / len(recent), 3) if recent else None,
+                     "best_lap_s": me.get("best_lap_s"), "avg_lap_s": me.get("avg_lap_s")},
+            "cars_around": near,
+            "tyre_fade": uc_.get("fade"), "rival_stops": uc_.get("rivals"),
+            "pit_times": st.get("pit_times"), "pit_window": st.get("pit_window"),
+            "damage": st.get("damage"), "penalty": st.get("penalty"), "track_limits": st.get("track_limits"),
+            "team": st.get("team"), "weather": self._weather_summary(st.get("weather")),
+            "time_left_s": (st.get("session") or {}).get("time_left_s"),
+            "laps_to_finish": me.get("laps_to_finish"), "race_laps": me.get("race_laps"),
+        }
 
     # -- main entry ---------------------------------------------------------
     def update(self, snap: Snapshot) -> dict:
@@ -588,6 +663,8 @@ class Engineer:
             # plan says otherwise (see above): the driving screen and the voice say this.
             state["call"]["headline"] = f"BOX FOR {(xo.get('to_word') or 'tyres').upper()}"
         del self.pit_events[:-200]               # (the server writes them to the radio log as they come)
+        # For Ask Bernie (ask_plan), worked out at a press from this update's numbers.
+        self._ask_ctx = None if over else {"race": race, "multi": len({c.cls for c in order}) > 1}
         self._last_state = state
         self.car_seen_at = time.monotonic()
         return state
@@ -611,7 +688,7 @@ class Engineer:
                limiting: str | None, over: bool = False) -> dict | None:
         """Countdown and pit instruction for the plan the driver locked, re-worked every update."""
         if over:
-            self._locked = self.orders = self._select = self._last_guide = None
+            self._locked = self.orders = self._select = self._last_guide = self._locked_cost = None
             return None
         if self._select is not None:
             chosen, self._select = self._select, None
@@ -640,6 +717,8 @@ class Engineer:
                                                 "stops", [])),
                     "reactive": bool(chosen.get("reactive")),     # a cover on a car seen boxing: kept to its lap
                     "due_lap": chosen.get("due_lap"),
+                    # Ask Bernie with Claude's figures: what the first stop takes (bernie.validate).
+                    "take_set": dict(chosen["take_set"]) if chosen.get("take_set") else None,
                 }
                 self._alt_seen = None
                 self._pit_take = None
@@ -651,6 +730,7 @@ class Engineer:
         lk = self._locked
         if lk is None:
             self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
+            self._locked_cost = None
             self._left_pit = False
             return None
 
@@ -692,9 +772,9 @@ class Engineer:
         if self._left_pit:                         # stop done: the rest of the race is full stints
             self._left_pit = False
             self._pit_take = self._last_take = self._last_until = None
-            if lk["key"] in ("now", "undercut", "cover") or (lk["key"] == "tyres" and not lk["for_tyres"]):
+            if lk["key"] in ("now", "undercut", "cover", bernie.PLAN_KEY) or (lk["key"] == "tyres" and not lk["for_tyres"]):
                 lk.update(key="long", name="Run long")
-            lk.update(fresh_tyres=False, note=None, accepted_gap_s=0.0)
+            lk.update(fresh_tyres=False, note=None, accepted_gap_s=0.0, take_set=None)
             after = follow(None)
             lk["stop_lap"] = after["stops"][0]["lap"] if after and after["stops"] else None
 
@@ -720,6 +800,8 @@ class Engineer:
 
         out.update(stop_count=live["stop_count"], tyre_risk=live["tyre_risk"],
                    drivers=live.get("drivers"), drivers_note=live.get("drivers_note"))
+        # What Ask Bernie compares with when the locked plan is not one of A, B, C (bernie.calc_plan).
+        self._locked_cost = live.get("est_time_cost_s")
         if not live["stops"]:
             out.update(phase="done", headline="No more stops",
                        sub="The fuel lasts, but the tyres go past the wear limit before the finish."
@@ -731,6 +813,12 @@ class Engineer:
             self.orders = {"stop_lap": None, "take": None, "fuel_target": lk["fuel_target"]}
         else:
             stop = live["stops"][0]
+            ts = lk.get("take_set")
+            if ts and ts.get("lap") == stop["lap"]:
+                # Ask Bernie with Claude's figures: the fill, the energy, the corners, the repair and the
+                # kind of tyre it gave (no change of kind unless it changes all four to another kind).
+                stop = bernie.take_stop(stop, ts, self.tyres.compound_names)
+                live = dict(live, stops=[stop] + live["stops"][1:])
             until = stop["lap"] - lap
             out.update(
                 phase="box" if until <= 0 else "run",

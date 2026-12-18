@@ -461,7 +461,8 @@ not with a stop timed by hand.
   (refuel, tyres) plus the repair. LMU's total is refuel + tyres + repair: when
   its estimate gives no repair part, the repair is the seconds in the pit menu's
   DAMAGE text ("Repair Body (30s)"), and a total that already holds it is not
-  counted twice; nor is a driver swap in the estimate taken for the repair (the
+  counted twice (with no seconds from either, a total a second or more above
+  its parts, with dents on the car, holds that much repair); nor is a driver swap in the estimate taken for the repair (the
   swap on top of the refuel, or alongside it when the game says so). It is read
   again every update, in the pit lane and in the box (the pit menu and the
   estimate every second there; the large garage screens keep their slow pace),
@@ -2147,9 +2148,16 @@ about either game.
 
 ### Limits
 
-- Le Mans Ultimate's repair time (the pit estimate's damage part) and its pit
-  menu DAMAGE item are read, but have **not yet been seen live with damage** on
-  the car.
+- Le Mans Ultimate's damage level, a spin and contact on your own car, and a
+  stop that repaired it **were seen live** at Barcelona on 16 December 2026
+  (LMGT3): damage 0 to 1 in a spin on lap 1, 1 to 2 and 2 to 3 in contact on
+  laps 3 and 6, and the stop on lap 15 stood 51.0 s against the game's stop
+  estimate of 18.2 s, as the app read it at the pit entry, with no repair in
+  it (whether the menu was set to repair then is not known), so the app adds
+  the repair whenever the estimate holds none. The repair time in the
+  pit estimate (its damage part) and the pit menu's DAMAGE item, as the app
+  reads them, have **not yet been seen live with damage** on the car, nor
+  whether the kind of hit (spin or contact) was right.
 - The 11 seconds a damage point is the app's figure (about 32.8 s for 3 dents
   in the Barcelona race), learnt per class from repaired stops, used only when
   the game gives no repair time above 0.

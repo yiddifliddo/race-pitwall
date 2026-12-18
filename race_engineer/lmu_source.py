@@ -37,8 +37,11 @@ matched the game's results file), except where marked:
   remaining (1.0 = new).
 - The map is world x against z, drawn with z up: Watkins Glen comes out clockwise,
   as it is driven, so it is not mirrored.
-- NOT yet seen live: a lap-limited race, a standing start, a full-course yellow, a pit
-  stop (refuelling, a tyre change), classes other than GT3, a car without virtual energy.
+- NOT yet seen live: a lap-limited race, a standing start, a full-course yellow, a tyre
+  change at a stop, classes other than GT3, a car without virtual energy. A pit stop with
+  refuelling and a repair was seen live on 16 December 2026 at Barcelona in an LMGT3 race:
+  76.8 s in the pit lane, 51.0 s stood still, 36.4 L and 45.6% energy added, the damage
+  repaired, no tyres (the lap log's stop record).
 - flag is "yellow" only under a full-course yellow, because that is what makes a pit stop
   cheap. (Le Mans Ultimate has no safety car: it neutralises a race with full-course
   yellows only.) Local yellows only light up `yellow_sectors`.
@@ -544,9 +547,12 @@ def parse_pit_estimate(data) -> dict | None:
     "tires", "damage", "driverSwap"}, each a number of seconds (a part it does not give is left
     out). None without a total. The stop time stood still is worked out from it in stoptime.py
     (game_stop): the total, and the repair it holds. Captured with no damage on the car:
-    {"fuel", "tires", "total", "ve"}; whether the total holds the repair when the menu is set to
-    repair is NOT YET SEEN LIVE, so both are handled (the repair is taken from the menu's DAMAGE
-    text, "Repair Body (30s)", when the estimate has no damage part)."""
+    {"fuel", "tires", "total", "ve"}. Seen live with damage once, at Barcelona on 16 December 2026
+    (LMU, LMGT3, 3 dents): the total the app read at the pit entry was 18.2 s and held no repair;
+    the stop repaired the car and stood 51.0 s, 33 s longer. Whether the menu was set to repair at
+    that moment is not known (the driver's screen showed "Repair Body (30s)" and 48.2 s in all).
+    Both are handled (the repair is taken from the menu's DAMAGE text, "Repair Body (30s)", when
+    the estimate has no damage part above 0, and a total that holds it is not given it twice)."""
     if not isinstance(data, dict):
         return None
     out = {}
@@ -1188,7 +1194,10 @@ class LmuSource:
                    # The kind and reason: NOT YET SEEN LIVE (the results file has them).
                    "penalties": penalties, "penalty_kind": pen_kind, "penalty_reason": pen_reason,
                    # The player's last contact and body damage (pitlog.py: contact in the pit lane, a
-                   # repair at the stop). NOT YET SEEN LIVE.
+                   # repair at the stop). The body damage was seen live at Barcelona on 16 December
+                   # 2026 (LMGT3): 0 to 1 in a spin on lap 1, 1 to 2 and 2 to 3 in contact on laps 3
+                   # and 6, down again at the lap-15 stop that repaired it. The last impact and
+                   # contact in the pit lane: NOT YET SEEN LIVE.
                    "blue_flag": me.mFlag == 6, "class_est_lap_s": class_est,
                    "impact_s": tele.get("impact_s"), "impact_force": tele.get("impact_force"),
                    "tyre_temps_c": tele.get("tyre_temps_c"), "tyre_carcass_c": tele.get("tyre_carcass_c"),

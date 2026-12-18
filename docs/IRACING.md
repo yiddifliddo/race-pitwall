@@ -275,7 +275,7 @@ the repair time goes on the plans and decides when the hit is over (see
 No tyre loss is claimed: the main screen says "Incident on lap 12: tyre wear is
 measured at the stop", and the radio "Incident. Tyre wear is measured at the
 stop." ("Spin." or "Contact." for those kinds), with the repair time if there
-is one. There is no damage level, so the 5 seconds a damage point estimate is
+is one. There is no damage level, so the 11 seconds a damage point estimate is
 never used here. **These rules are tested only on made-up readings**, and none
 of the three variables has been seen live.
 

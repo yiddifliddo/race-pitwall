@@ -63,6 +63,19 @@ class ComboTests(unittest.TestCase):
         self.assertEqual(key_words(plan_keys), "Shift left bracket, minus or B")
         self.assertEqual(key_words(["Ctrl+\\", "Alt+'"]), "Ctrl backslash or Alt quote")
 
+    def test_the_backtick_alone(self):
+        # Ask Bernie's key: the backtick (US VK_OEM_3, 0xC0) with no modifier, said "backtick".
+        mods, vk = keys.parse_combo("`")
+        self.assertEqual(mods, frozenset())
+        self.assertEqual(vk, keys._layout_vk("`")[0])
+        self.assertIn(vk, (0xC0, 0xDF))                                    # a US or a UK keyboard
+        self.assertEqual(keys.normal(" ` "), "`")
+        self.assertEqual(keys.normal(keys.format_combo(frozenset(), vk)), "`")
+        self.assertEqual(keys.spoken("`"), "backtick")
+        self.assertEqual(key_words(["`"]), "backtick")
+        self.assertEqual(keys.normal("Ctrl+`"), "Ctrl+`")
+        self.assertEqual(key_words(["Ctrl+`"]), "Ctrl backtick")
+
     def test_a_shifted_character_is_shift_and_its_key(self):
         self.assertEqual(keys.parse_combo("{"), (frozenset({"Shift"}), 0xDB))
         self.assertEqual(keys.normal("{"), "Shift+[")
@@ -173,7 +186,7 @@ class SuggestedKeysTests(unittest.TestCase):
             "plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "undercut": "Shift+'", "cover": "Ctrl+[",
             "unlock": "Alt+'", "plans": "Shift+\\", "repeat": "Ctrl+\\", "voice": "Alt+\\", "tyres": "Alt+8",
             "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D", "sectors": "Shift+X", "consistency": "Shift+U",
-            "limits": "Shift+8"})
+            "limits": "Shift+8", "ask": "`"})
         self.assertEqual(keys.problems(keys.SUGGESTED), [])
         self.assertEqual(len(set(keys.SUGGESTED.values())), len(keys.SUGGESTED))
         for action, combo in keys.SUGGESTED.items():
@@ -184,7 +197,8 @@ class SuggestedKeysTests(unittest.TestCase):
             *mods, base = combo.split("+")
             with self.subTest(action=action, combo=combo):
                 self.assertNotIn(base, LMU_KEYS)
-                self.assertTrue(mods)                                       # never the key alone
+                # Never the key alone, but Ask Bernie: the backtick, which no game here uses.
+                self.assertEqual(bool(mods), action != "ask")
                 self.assertNotIn("Win", mods)
         for old in ("Shift+A", "Shift+C", "Shift+P"):                       # throttle, cameras, pit request
             self.assertNotIn(old, keys.SUGGESTED.values())
@@ -195,6 +209,15 @@ class SuggestedKeysTests(unittest.TestCase):
             self.assertEqual(got["bind"], keys.SUGGESTED, settings)
             self.assertEqual(keys.problems(got["bind"]), [])
             self.assertTrue(all(got["bind"].values()))
+
+    def test_saved_keys_without_ask_bernie_get_the_backtick(self):
+        # Keys saved before Ask Bernie: every one kept, and the new action gets its suggested key.
+        saved = {a: c for a, c in keys.SUGGESTED.items() if a != "ask"}
+        saved["plan_a"] = "Shift+A"
+        got = keys.load({"keys": {"on": True, "bind": saved}})
+        self.assertEqual(got["bind"]["ask"], "`")
+        self.assertEqual(got["bind"]["plan_a"], "Shift+A")
+        self.assertEqual(keys.problems(got["bind"]), [])
 
     def test_saved_keys_are_kept(self):
         # A start window saves every action, "" for none: all of it is the driver's, none suggested.
@@ -282,8 +305,12 @@ class WatcherTests(unittest.TestCase):
             with self.subTest(action=action, combo=combo):
                 self.assertEqual(w.key_down(vk, mods), action)
                 w.key_up(vk)
-                self.assertIsNone(w.key_down(vk, frozenset()))          # the key alone: the game's, not ours
-                w.key_up(vk)
+                if mods:                                                # Ask Bernie's backtick is the key alone
+                    self.assertIsNone(w.key_down(vk, frozenset()))      # the key alone: the game's, not ours
+                    w.key_up(vk)
+                else:
+                    self.assertIsNone(w.key_down(vk, frozenset({"Shift"})))   # Shift+` (a tilde): not ours
+                    w.key_up(vk)
 
     def test_shift_a_in_the_game(self):
         w, _ = self.watcher()

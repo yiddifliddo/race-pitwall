@@ -86,6 +86,51 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(reasons({"expected_s": 60}, loss_s=75), ["lost 15 s more than planned"])
         self.assertEqual(reasons({"expected_s": 60}, loss_s=65), [])
 
+    def test_the_repair_the_estimate_left_out(self):
+        # The Barcelona race of 16 December 2026 (its figures copied in): the estimate at the pit
+        # entry 18.2 s, no repair in it; 3 dents repaired (the menu's "Repair Body (30s)"); stood 51.0 s.
+        # The menu's setting at the pit entry was not recorded then: neither the game nor the driver is blamed.
+        stop = {"repaired": True, "still_s": 51.0, "menu_still_s": 18.2457, "menu_base_s": 18.2,
+                "menu_repair_in_s": 0.0, "repair_s": 30.0}
+        self.assertEqual(reasons(stop), ["damage repaired", "the pit menu's estimate (18 s) held no repair (30 s)"])
+        # The menu read as set to repair at the pit entry: the estimate left the repair out.
+        self.assertEqual(reasons(dict(stop, menu_repair_set=True)),
+                         ["damage repaired", "the pit menu's estimate (18 s) left out the repair (30 s)"])
+        # "Do Not Repair" at the pit entry, the repair chosen in the box: the estimate was right for
+        # the menu as set. Still held against the estimate with the repair: 51.0 against 48.2 is not slow.
+        self.assertEqual(reasons(dict(stop, menu_repair_set=False)), ["damage repaired", "repair chosen in the box (30 s)"])
+        self.assertEqual(reasons(dict(stop, menu_repair_set=False, still_s=57.2))[-1],
+                         "stood 9 s longer than the pit menu's estimate with the repair")
+        # Held against the estimate with the repair (48.2 s): 9 s longer than that is still said.
+        self.assertEqual(reasons(dict(stop, still_s=57.2))[-1], "stood 9 s longer than the pit menu's estimate with the repair")
+        # A total that held the repair (48.2 = 18.2 + 30): nothing left out, nothing slow.
+        self.assertEqual(reasons(dict(stop, menu_still_s=48.2, menu_repair_in_s=30.0)), ["damage repaired"])
+        # The record as that race's log has it (no menu_repair_in_s, no repair_s): against the estimate alone.
+        old = {"repaired": True, "still_s": 51.0, "menu_still_s": 18.24565887451172}
+        self.assertEqual(reasons(old), ["damage repaired", "stood 33 s longer than the pit menu's estimate"])
+
+    def test_the_repair_left_out_live(self):
+        # The stop as the tracker sees it: the game's estimate without the repair, the app's 30 s.
+        from race_engineer import stoptime
+        tr = PitStopTracker()
+        extra = {"game": "lmu", "repair_set": True, "pit_menu_stop_s": 18.2457, "pit_menu_repair_s": 30.0,
+                 "pit_menu_estimate": {"total": 18.2457, "fuel": 18.2457, "tires": 0.0}}
+        live = {"game_stop": stoptime.game_stop(extra), "repair_s": 30.0, "repair_from": "game", "game_repair_s": 30.0}
+        t = 1716.6
+        tr.update(snap(t - 1, 48.5, 54.4, damage=3, **extra), car(False), 15, {"est_stop_s": 78}, live=live)
+        while t <= 1716.6 + 76.8:
+            still = 1730.0 <= t < 1781.0                                 # 51 s stood in the box
+            fixed = t >= 1760.0
+            tr.update(snap(t, 84.9 if fixed else 48.5, 100.0 if fixed else 54.4, damage=0 if fixed else 3, **extra),
+                      car(True, 0 if still else 60), 15, {"est_stop_s": 78}, live=live)
+            t += 0.5
+        tr.update(snap(t, 84.9, 100.0, damage=0, **extra), car(False), 15, {"est_stop_s": 78}, live=live)
+        st = tr.stops[-1]
+        self.assertEqual((st["menu_repair_in_s"], st["menu_base_s"], st["repair_s"]), (0.0, 18.2, 30.0))
+        self.assertIs(st["menu_repair_set"], True)                       # as read at the pit entry
+        self.assertAlmostEqual(st["still_s"], 51.0, delta=1)
+        self.assertEqual(st["why"], ["damage repaired", "the pit menu's estimate (18 s) left out the repair (30 s)"])
+
 
 def lap(n, t, pitted=False, fuel=50.0, energy=None, tread=None, s1=40.0, clean=True, **kw):
     return dict(lap=n, lap_time_s=t, pitted=pitted, clean=clean and not pitted, fuel_l=fuel, fuel_used_l=3.0,
@@ -141,6 +186,31 @@ class SavedTests(unittest.TestCase):
         self.assertFalse(a["inferred"])
         self.assertEqual((a["lane_s"], a["tyres"], a["plan"]), (55.0, ["FL"], "Run long"))
         self.assertEqual(a["why"], ["contact in the pit lane"])
+
+    def test_the_barcelona_stop_from_its_log(self):
+        # Laps 12 to 18 and the stop record of the Barcelona race of 16 December 2026, as its lap log
+        # has them (figures copied in; no real log is read): lap 15 the in-lap, 16 the out-lap.
+        rows = [lap(12, 105.825, fuel=56.03, energy=63.13), lap(13, 106.169, fuel=53.44, energy=60.09),
+                lap(14, 106.422, fuel=50.92, energy=57.14),
+                dict(lap(15, 113.4, True, 48.53, 54.39), lap_time_s=None, sectors_s=None),
+                dict(lap(16, 181.136, True, 82.38, 97.03), sectors_s=[104.762, 42.888, 33.486]),
+                lap(17, 107.663, fuel=79.86, energy=94.1), lap(18, 107.673, fuel=77.21, energy=90.97)]
+        rows[4]["stops"] = [{"n": 1, "lap": 15, "in_s": 1716.6, "out_s": 1793.4, "lane_s": 76.8, "still_s": 51.0,
+                             "fuel_added_l": 36.4, "energy_added_pct": 45.6, "tyres": [], "driver_change": False,
+                             "penalty_served": False, "contact": None, "repaired": True, "expected_s": 50,
+                             "plan": "Pit now", "menu_still_s": 18.24565887451172}]
+        s = session_stops(rows)[0]
+        self.assertEqual((s["laps"], s["lane_s"], s["still_s"], s["fuel_added_l"], s["energy_added_pct"]),
+                         ([15, 16], 76.8, 51.0, 36.4, 45.6))
+        self.assertFalse(s["inferred"])
+        self.assertEqual(s["why"], ["damage repaired", "stood 33 s longer than the pit menu's estimate"])
+        # The same stop recorded now: the repair the estimate did not hold is said, and is not "slow".
+        rows[4]["stops"][0].update(menu_base_s=18.2, menu_repair_in_s=0.0, repair_s=30.0)
+        self.assertEqual(session_stops(rows)[0]["why"],
+                         ["damage repaired", "the pit menu's estimate (18 s) held no repair (30 s)"])
+        rows[4]["stops"][0].update(menu_repair_set=True)                 # the menu read as set to repair
+        self.assertEqual(session_stops(rows)[0]["why"],
+                         ["damage repaired", "the pit menu's estimate (18 s) left out the repair (30 s)"])
 
     def test_history_session_has_stops(self):
         d = Path(tempfile.mkdtemp())

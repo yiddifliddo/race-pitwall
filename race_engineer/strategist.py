@@ -125,7 +125,11 @@ SCHEMA = {
 }
 
 
-URGENT_GAP_S = 5.0     # an incident's re-check (request) waits only this long after the last call started
+class AskError(Exception):
+    """Strategist.ask_once failed: the words say why, briefly (never the key)."""
+
+
+URGENT_GAP_S = 5.0    # an incident's re-check (request) waits only this long after the last call started
 TIE_S = 10.0           # estimates closer than this are a tie (the locked-plan guide uses the same 10 s)
 TYRE_GONE_PCT = 5.0    # a plan that runs a set down to this is running it until it fails
 
@@ -609,6 +613,68 @@ class Strategist:
                 self.state, self.credential, self.last_error = "no_key", None, None
             else:
                 self.state, self.last_error = "failed", claude_key.scrub(message, self._key)[:120]
+
+    def ask_once(self, system: str, schema: dict, payload: dict, timeout_s: float) -> dict:
+        """One question outside the plan picker (Ask Bernie, bernie.py): the same model, effort,
+        refusal fallback and structured output as the picker's calls, with this prompt and answer
+        shape, at most `timeout_s` a try. Returns the answer's JSON object; raises AskError (with
+        words fit for the radio log: never the key) when there is no link, the call fails, Claude
+        declines or the answer is not JSON. A failure marks the link as the picker's do (status),
+        except running out of `timeout_s`: the asker has given up on it, and the link is not failing."""
+        with self._lock:
+            client, sdk, gen = self._client, self._anthropic, self._gen
+        if not self.enabled or client is None or sdk is None:
+            raise AskError("no Claude link")
+        params = request_params(json.dumps(payload, sort_keys=True, default=str), self.effort)
+        params.update(system=system, output_config={"effort": self.effort,
+                                                    "format": {"type": "json_schema", "schema": schema}},
+                      timeout=timeout_s)
+        try:
+            response = client.beta.messages.create(**params)
+        except TypeError as exc:
+            no_credentials = "authentication" in str(exc).lower()
+            self._fail(gen, None if no_credentials else claude_key.TOO_OLD, stop=True)
+            raise AskError("no key" if no_credentials else "package too old") from None
+        except sdk.AuthenticationError:
+            self._fail(gen, "Anthropic did not accept the key", stop=True)
+            raise AskError("key not accepted") from None
+        except sdk.RateLimitError:
+            self._fail(gen, "Claude rate limited, retrying later")
+            raise AskError("rate limited") from None
+        except sdk.APIStatusError as exc:
+            message = claude_key.NO_CREDIT if claude_key.is_billing_error(exc) else f"Claude error {exc.status_code}"
+            self._fail(gen, message)
+            raise AskError(message) from None
+        except sdk.APIConnectionError as exc:
+            timeout = getattr(sdk, "APITimeoutError", None)
+            if timeout is not None and isinstance(exc, timeout):
+                # Ask Bernie's own short wait ran out: it has given up on this answer already, and a
+                # slow answer is not a broken link, so the link is not marked as failing for it.
+                raise AskError(f"no answer in {timeout_s:.0f} s") from None
+            self._fail(gen, "Claude unreachable (no internet?)")
+            raise AskError("unreachable") from None
+        except sdk.AnthropicError:
+            self._fail(gen, None, stop=True)
+            raise AskError("no key") from None
+        if response.stop_reason == "refusal":
+            raise AskError("Claude declined")
+        if response.stop_reason == "max_tokens":
+            raise AskError("the answer was cut off")
+        text = next((b.text for b in response.content if getattr(b, "type", None) == "text"), None)
+        if text is None:
+            raise AskError("no text in the answer")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise AskError("the answer was not JSON") from None
+        if not isinstance(data, dict):
+            raise AskError("the answer was not a JSON object")
+        with self._lock:
+            if gen == self._gen:
+                self.state, self.last_error = "ready", None
+                if self.credential is None:
+                    self.credential = CRED_SIGNIN
+        return data
 
     def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic,
              incident: int | None = None) -> None:

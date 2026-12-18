@@ -1,19 +1,25 @@
-"""Make the Stream Deck key icons for the plan keys (keys.py ACTIONS), one per action.
+"""Make the Stream Deck key icons for the plan keys (keys.py ACTIONS), one per action, and two more:
+START (a System > Open key that starts the race engineer) and BERNIE (Ask Bernie).
 
-Writes streamdeck/svg/<action>.svg (the source) and streamdeck/png/<action>.png (144 x 144, what a
+Writes streamdeck/svg/<name>.svg (the source) and streamdeck/png/<name>.png (144 x 144, what a
 Stream Deck key takes; the Stream Deck app scales it for smaller keys). The PNGs are drawn by
 Microsoft Edge in headless mode, which every Windows 10 and 11 PC has; with --svg-only, or without
 Edge, only the SVGs are written.
 
-    python tools/make_streamdeck_icons.py            # SVG and PNG
+    python tools/make_streamdeck_icons.py            # SVG and PNG, every icon
+    python tools/make_streamdeck_icons.py start bernie   # only these
     python tools/make_streamdeck_icons.py --svg-only
 
 Colours are the pit screen's: amber for the plans, blue for the strategy keys, green for the
-radio's reports. Standard library only.
+radio's reports. START and BERNIE are the app icon's headset (tools/make_app_icon.py), white with
+amber, on an amber bar: START with the icon's "((o))" signal, BERNIE with an amber question mark in
+its place. BERNIE's PNG is copied to race_engineer/web/bernie.png too: the ASK BERNIE buttons on the
+main and pit pages show it (server.py serves it as /bernie.png). Standard library only.
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import math
 import shutil
 import subprocess
@@ -23,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "streamdeck"
+WEB_BERNIE = ROOT / "race_engineer" / "web" / "bernie.png"     # the pages' ASK BERNIE buttons
 SIZE = 144
 
 BG, TEXT, DIM = "#0d0f12", "#e9ecf0", "#2a2f38"
@@ -43,6 +50,29 @@ def arc(cx: float, cy: float, r: float, a0: float, a1: float) -> str:
         t = math.radians(a)
         return f"{cx + r * math.sin(t):.1f} {cy - r * math.cos(t):.1f}"
     return f"M{at(a0)} A {r} {r} 0 {1 if a1 - a0 > 180 else 0} 1 {at(a1)}"
+
+
+def _app_icon():
+    """tools/make_app_icon.py, for its headset (loaded by path: the tools folder is not a package)."""
+    spec = importlib.util.spec_from_file_location("make_app_icon", Path(__file__).resolve().parent / "make_app_icon.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def headset(question: bool = False) -> str:
+    """The app icon's headset (its 256 master, without the tile) scaled into the key above the label.
+    question: an amber "?" between the ear cups instead of the "((o))" signal."""
+    icon = _app_icon()
+    p = dict(icon.MASTER, rim=0)
+    if question:
+        p.update(dot=(128, 148, 0), arcs=())
+    lines = icon.headset(256, p).splitlines()
+    body = "".join(line for line in lines[2:] if line != "</svg>")     # no <svg> and no tile
+    if question:
+        body += (f'<text x="128" y="154" text-anchor="middle" dominant-baseline="central" font-family="{FONT}" '
+                 f'font-weight="700" font-size="104" fill="{AMBER}">?</text>')
+    return f'<g transform="translate(13 -12) scale(0.46)">{body}</g>'
 
 
 SYMBOLS = {
@@ -144,6 +174,10 @@ SYMBOLS = {
                f'<rect x="40" y="20" width="76" height="50" fill="none" stroke="{TEXT}" stroke-width="4" '
                f'stroke-linejoin="round"/>'),
 }
+# START: a System > Open key that starts the race engineer (the app icon's headset).
+SYMBOLS["start"] = (AMBER, "START", headset())
+# BERNIE: Ask Bernie, the headset with a question.
+SYMBOLS["bernie"] = (AMBER, "BERNIE", headset(question=True))
 # Voice off, for a Stream Deck key with two states (on and off).
 SYMBOLS["voice_off"] = (RED, "VOICE OFF",
                         f'<path d="M30 46 L 48 46 L 70 26 L 70 94 L 48 74 L 30 74 Z" fill="{TEXT}" stroke="{TEXT}" '
@@ -186,20 +220,27 @@ def render(edge: str, svg_path: Path, png_path: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("names", nargs="*", help="only these icons (start bernie); default every one")
     ap.add_argument("--svg-only", action="store_true", help="write the SVGs only")
     args = ap.parse_args(argv)
+    unknown = [n for n in args.names if n not in SYMBOLS]
+    if unknown:
+        ap.error(f"no such icon: {', '.join(unknown)} (there are {', '.join(SYMBOLS)})")
+    names = args.names or list(SYMBOLS)
     (OUT / "svg").mkdir(parents=True, exist_ok=True)
     edge = None if args.svg_only else find_edge()
     if not args.svg_only and edge is None:
         print("Microsoft Edge was not found: writing the SVGs only.")
     if edge:
         (OUT / "png").mkdir(parents=True, exist_ok=True)
-    for name in SYMBOLS:
+    for name in names:
         s = OUT / "svg" / f"{name}.svg"
         s.write_text(svg(name), encoding="utf-8")
         if edge:
             render(edge, s, OUT / "png" / f"{name}.png")
-    print(f"{len(SYMBOLS)} icons in {OUT}")
+            if name == "bernie":
+                shutil.copyfile(OUT / "png" / "bernie.png", WEB_BERNIE)
+    print(f"{len(names)} icons in {OUT}")
     return 0
 
 

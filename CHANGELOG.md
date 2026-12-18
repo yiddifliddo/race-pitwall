@@ -11,6 +11,103 @@ While the version starts with 0, anything can still change between versions.
 ### Added
 
 - The race engineer has its own icon.
+- One Stream Deck key can start the race engineer: a **System > Open** key
+  with the new START icon (`streamdeck/png/start.png`). The start window's new
+  **Stream Deck** box shows the path to run on this install (`Start race
+  engineer.bat` from source, `RaceEngineer.exe` in the download) with **Copy
+  path**, **Open icons folder** and four short steps; the main page shows the
+  same path with a **Copy** button before a session, on the race PC only
+  (`GET /api/streamdeck` gives the path to this PC only, never to a tablet).
+- A BERNIE Stream Deck icon (`streamdeck/png/bernie.png`) for Ask Bernie.
+- Ask Bernie: press the backtick key `` ` `` on its own (a Stream Deck
+  **Hotkey** sends it as QuoteLeft, no modifiers) or the big ASK BERNIE button
+  on the main or pit page. The engineer says "We are checking." at once, works
+  the whole race out again as if you box next lap, and says one plan: fuel or
+  energy to take, which tyres, repair or not, the stop time with the repair and
+  the pit lane, where you rejoin with the cars and gaps either side, whether
+  another stop is needed and when, and how it compares with the plan in force
+  (a locked plan that is not A, B or C, such as an earlier Ask Bernie, the
+  undercut or the cover, as it is followed now). "Box next lap" becomes "Box
+  this lap" once you cross the line, in the plan, the lock and on the pages
+  (the pages lead with it, Claude's headline after it, without Claude's own
+  "Box next lap"); a
+  plan whose box lap goes by while it is worked out is worked out again, and a
+  lock after the box lap locks nothing ("That stop has gone by: ask again.").
+- Ask Bernie uses Claude when a key is loaded (a link whose last call failed is
+  tried again): Claude gets the fuel, energy, tyres, damage, pace, gaps, stops,
+  weather, penalties, track limits and driver rules, and its answer is checked
+  against this race before it is said (no more fuel than the room in the tank
+  at the stop, a place within the field, a stop no shorter than the pit lane
+  and the repair, a next stop before the finish). Without a key, or when Claude
+  does not answer within 20 seconds ("Claude didn't answer, here's my own
+  sums."), the app's own sums are said. Never both. Ask Bernie's own 20-second
+  wait running out does not mark the link as failing.
+- Ask Bernie's lock: "Press lock within 15 seconds to keep this plan." Press
+  the key again, or **Lock this plan** (with its countdown) on the main or pit
+  page, and the plan is locked like any other, so the pit calls follow it, and
+  with Claude's plan the pit screen and the main page's banner show its
+  corners, repair and stop time ("NEW FL RL · No repair"), and the tyres it
+  said: kept tyres stay kept even if the app's own plan fits wets there, and
+  Claude's "New wets." is said and shown ("NEW WETS") even if the app's own
+  plan changes no tyres there. Not locked in time,
+  it lapses without a word and the plan in force stays.
+- Ask Bernie can be switched off: the start window's **Ask Bernie** tick, the
+  main page's switch (kept in `settings.json`) or `--ask-bernie off`. Off, the
+  key and the buttons do nothing.
+- A "✓ Key loaded" tick: green in the start window's Claude box (grey "No key",
+  red "Key loaded, link failing", grey "Claude not installed" without Claude's
+  package), on the main page's Claude panel, and
+  "✓ Claude" on the ASK BERNIE button when Claude will answer. No part of the
+  key is ever shown.
+- The radio log records each Ask Bernie (the press, where the answer came from:
+  claude, calculated or fallback, a box lap gone by, and the lock, a lock
+  that missed or the lapse), and `tools/radio_log.py` lists them.
+- `POST /api/bernie` for the pages' ASK BERNIE and **Lock this plan** buttons
+  and the switch; `/api/health` has `claude_key` and `ask_bernie`.
+- The download has the Stream Deck icons in `streamdeck\png` next to
+  `RaceEngineer.exe` (updates bring new ones).
+- The README's "Icons and what they do": the app icon and every Stream Deck
+  icon, what each button does and its suggested key; the user manual says
+  where the `'`, `\` and backtick keys are on a UK keyboard set to a US layout.
+
+### Changed
+
+- With Claude's Ask Bernie plan locked, the box call says a change of only
+  some tyres and whether to repair ("New front left and rear left.", "No
+  repair.").
+- The start window's output box is shorter (10 lines, still growing with the
+  window) to make room for the Stream Deck box and the Ask Bernie key, so the
+  window is no taller than before (about 1,165 pixels at 100% display scale).
+- What has been seen live, from the lap log of a Le Mans Ultimate race at
+  Barcelona on 16 December 2026 (LMGT3): a spin on lap 1 (damage 0 to 1) and
+  contact on laps 3 and 6 (1 to 2, 2 to 3), and a stop on lap 15 that refuelled
+  (36.4 L, energy +45.6%) and repaired the car: 76.8 s in the pit lane, 51.0 s
+  stood still against the stop estimate of 18.2 s the app read at the pit
+  entry, which held no repair (whether the pit menu was set to repair at that
+  moment is not known). The README, the user manual, the packaged READ ME and
+  the developer notes say so; a tyre change at a stop, the spoken calls for a stop,
+  and the game's repair figures as the app reads them are still not seen live.
+
+### Fixed
+
+- A stop that repaired the car, where the game's estimate held no repair, no
+  longer reads as slow on the review page: it is held against the estimate
+  with the repair (at Barcelona it read "stood 33 s longer than the pit menu's
+  estimate") and says why by how the pit menu was set at the pit entry: "the
+  pit menu's estimate (18 s) left out the repair (30 s)" when set to repair,
+  "repair chosen in the box (30 s)" when set to "Do Not Repair", "the pit
+  menu's estimate (18 s) held no repair (30 s)" when not known. The stop
+  record keeps `menu_repair_in_s` and `menu_repair_set`.
+- A pit estimate that gives a repair part of 0 while the pit menu says
+  "Repair Body (30s)": the menu's 30 s is used to tell whether the total
+  already holds the repair, so it is never counted twice.
+- Le Mans Ultimate with dents on the car, no repair seconds from the game and
+  a stop estimate above its refuel and tyre parts (48.2 s against 18.2 s): that
+  30 s is taken as the repair in the total, not the app's own 33 s added on top
+  (81.2 s stood, a rejoin and plans that far out).
+- The README and the user manual no longer say nothing is added for a pit menu
+  set not to repair in Le Mans Ultimate: there the dents are still counted
+  (about 11 s a dent, not the old 5 s), and they say why.
 
 ## [0.7.0] - 2026-12-17
 

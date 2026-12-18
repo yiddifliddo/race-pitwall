@@ -570,6 +570,10 @@ class DocsTests(unittest.TestCase):
         manual, deck = self.text("docs/USER-MANUAL.md"), self.text("streamdeck/README.md")
         for action, combo in keys.SUGGESTED.items():
             with self.subTest(action=action):
+                if combo == "`":                     # Ask Bernie's backtick: written `` ` `` in Markdown
+                    self.assertIn("**`` ` ``** (backtick", manual)
+                    self.assertIn("| `` ` `` (backtick, alone", deck)
+                    continue
                 self.assertTrue(f"**{combo}**" in manual or f"**`{combo}`**" in manual, combo)
                 self.assertTrue(f"| {combo} |" in deck or f"| `{combo}` |" in deck, combo)
         self.assertIn("png/limits.png", deck)

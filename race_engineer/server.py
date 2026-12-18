@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import ducking, history, keys, netinfo, voice
+from . import bernie, ducking, history, keys, netinfo, streamdeck, voice
 from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
@@ -30,7 +30,10 @@ from .voice import INFO, Speaker
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
 # The race engineer's icon for the pages' tab (tools/make_app_icon.py draws it).
-ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favicon.png", "image/png")}
+ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favicon.png", "image/png"),
+         # The ASK BERNIE buttons' icon: a copy of streamdeck/png/bernie.png (tools/make_streamdeck_icons.py).
+         "/bernie.png": ("bernie.png", "image/png")}
+BERNIE_BODY_MAX = 200           # POST /api/bernie: {"action": "ask"} or {"on": false}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
 UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one short value
 NOT_HERE = "Add the key on the PC running the app"
@@ -86,7 +89,7 @@ class App:
                  settings_path: Path | None = None, strategist: Strategist | None = None,
                  key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True,
                  radio_calls: dict | None = None, tracks_dir: str | Path | None = None,
-                 ducking_setting: dict | None = None, ducker=None):
+                 ducking_setting: dict | None = None, ducker=None, ask_bernie: bool = True):
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -124,6 +127,8 @@ class App:
         self.restart = restart_after_finish
         self.period = 1.0 / hz
         self.strategist = strategist or Strategist(enabled=use_claude)
+        # Ask Bernie (bernie.py): the key, the pages' buttons and POST /api/bernie; on by default.
+        self.bernie = bernie.AskBernie(on=ask_bernie, strategist=self.strategist)
         self.lock = threading.Lock()
         self.state_json = b"{}"
         self.summary_json = b"{}"
@@ -164,6 +169,8 @@ class App:
             new_session()
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team, tracks_dir=getattr(self, "tracks_dir", None))
+        if getattr(self, "bernie", None) is not None:
+            self.bernie.reset()                  # nothing asked or on offer from the last session
         for part in (getattr(self, "radio", None), getattr(self, "calls", None)):
             forget = getattr(part, "forget", None)
             if forget is not None:               # the last session's calls still waiting: never said
@@ -206,7 +213,8 @@ class App:
             # The voice too, so it can be picked and tested on the main page before a game is running.
             self.state_json = json.dumps({"waiting": message, "server_time": time.time(),
                                           "voice": self.speaker.status(),
-                                          "claude": self.strategist.info()}).encode()
+                                          "claude": self.claude_state(),
+                                          "bernie": self.bernie_state()}).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -261,8 +269,10 @@ class App:
                     self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
                               tag=words.tag)
                 self.speaker.precache(self.traffic.phrases())
+                self._bernie_tick()                    # Ask Bernie: the plan worked out, said, lapsed
                 state["voice"] = self.speaker.status()
-                state["claude"] = self.strategist.info()
+                state["claude"] = self.claude_state()
+                state["bernie"] = self.bernie_state()
                 with self.lock:
                     self.state_json = json.dumps(state).encode()
                     self.summary_json = json.dumps(
@@ -400,6 +410,9 @@ class App:
         if ducker is not None:
             ducker.voice_event(getattr(line, "id", None), status)
         _voice_event(line, status, info)
+        b = getattr(self, "bernie", None)
+        if b is not None:
+            b.voice_event(getattr(line, "cid", None), status)    # the plan said: the 15 s to lock start
         calls = getattr(self, "calls", None)
         if calls is not None:
             try:
@@ -500,6 +513,8 @@ class App:
         """A key (or POST /api/key) asked for `action` (keys.ACTIONS). Does it and says so, briefly:
         "Plan B locked. Box lap 32." Returns (done, the words said)."""
         eng = self.engineer
+        if action == "ask":
+            return self.ask_bernie("key")
         if action == "repeat":
             last, at = self.speaker.last, self.speaker.last_worded_at
             words = last or "Nothing said yet."
@@ -599,6 +614,140 @@ class App:
         self._say(words, src="key", urgent=True)
         return done, words
 
+    # -- Ask Bernie (bernie.py) ------------------------------------------------------------------------
+    def claude_state(self) -> dict:
+        """The state's "claude": the link's status (strategist.info) and its "Key loaded" tick. Never the key."""
+        info = self.strategist.info()
+        return dict(info, tick=bernie.key_tick(info))
+
+    def bernie_state(self) -> dict:
+        """The state's "bernie": the switch, the phase, the plan on offer and its countdown, whether
+        Claude will answer, and the key's tick."""
+        return dict(self.bernie.state(self._ask_lap()), key=bernie.key_tick(self.strategist.info()))
+
+    def _ask_lap(self) -> int | None:
+        """The lap in progress (Engineer.ask_lap): Ask Bernie's box words are said against it."""
+        try:
+            return self.engineer.ask_lap()
+        except Exception:                            # noqa: BLE001 - no engineer yet, or no update
+            return None
+
+    def _bernie_log(self, what: str, **fields) -> None:
+        self.radio_log.event("bernie", None, what=what, **fields)
+
+    def ask_bernie(self, how: str = "key") -> tuple[bool, str]:
+        """The Ask Bernie key (or the page's big button): "We are checking." and a new check, or the
+        plan on offer locked. Off: nothing at all. A press while checking is ignored."""
+        b = self.bernie
+        if not b.on:
+            return False, bernie.OFF_WORDS                # off: the key does nothing, not even a word
+        if b.offered() is None and (self.waiting or not self._fresh()):
+            words = "No data yet."
+            self._say(words, src="bernie", urgent=True, tag="bernie")
+            return False, words
+        got = b.press()
+        for ev in b.take_events():                   # an offer that ran out before this press
+            self._bernie_log(**ev)
+        if got == "lock":
+            return self.lock_bernie(how)
+        if got == "ignored":
+            self._bernie_log("ignored", how=how)
+            return False, "Checking already."
+        if got != "ask":
+            return False, bernie.OFF_WORDS
+        self._bernie_log("ask", how=how, claude=b.claude_ready())
+        self._say(bernie.CHECKING_WORDS, src="bernie", urgent=True, tag="bernie")
+        return True, bernie.CHECKING_WORDS
+
+    def lock_bernie(self, how: str = "key") -> tuple[bool, str]:
+        """Lock the plan on offer (a second press of the key, or "Lock this plan"): the usual lock, so
+        the pit calls follow it. (False, why) when there is none open."""
+        plan = self.bernie.lock(how, self._ask_lap())
+        missed = False
+        for ev in self.bernie.take_events():
+            self._bernie_log(**ev)
+            missed = missed or ev.get("what") == "missed"
+        if plan is None:
+            if missed:                                   # its box lap went by: nothing locked
+                self._say(bernie.MISSED_WORDS, src="bernie", urgent=True, tag="bernie")
+                return False, bernie.MISSED_WORDS
+            return False, "No plan on offer."
+        self.engineer.select_plan(bernie.PLAN_ID, plan)
+        a = plan["ask"]
+        words = f"{bernie.LOCKED_WORDS} {a['box_words']}."      # as it stands now: "Box this lap" past the line
+        self._bernie_log("lock", how=how, source=a.get("source"), box_lap=a.get("box_lap"))
+        self._say(words, src="bernie", urgent=True, tag="bernie")
+        return True, words
+
+    def _bernie_tick(self) -> None:
+        """Once an update: Ask Bernie's plan worked out (Claude's, or the app's own), said once, and an
+        offer not locked in time lapsed without a word. All of it goes in the radio log."""
+        got = self.bernie.tick(self.engineer)
+        for ev in self.bernie.take_events():
+            self._bernie_log(**ev)
+        if not got:
+            return
+        plan = got.get("plan")
+        log = self.radio_log
+        if plan is None:
+            self._bernie_log("answer", source="none", why=got.get("why"))
+            self._say(got["words"], src="bernie", urgent=True, tag="bernie")
+            return
+        a = plan["ask"]
+        figures = {k: a.get(k) for k in ("box_lap", "fuel_l", "fuel_ratio", "energy_to_pct", "corners", "repair",
+                                         "repair_s", "stop_s", "lane_s", "stand_s", "stops_after", "next_stop_lap")}
+        figures["rejoin"] = (a.get("rejoin") or {}).get("place")
+        figures["vs_s"] = (a.get("compare") or {}).get("delta_s")
+        self._bernie_log("answer", source=got["source"], why=got.get("why"), **figures)
+        cid = log.new_id()
+        now = time.time()
+        log.event("made", cid, src="bernie", tag="bernie_plan", priority=2, words=got["words"], figures=figures,
+                  worded_at=now)
+        self.bernie.said(cid, True)               # before the voice can report it done
+        if not self._say(Call(got["words"], urgent=True, cid=cid, worded_at=now), src="bernie", urgent=True,
+                         tag="bernie_plan"):
+            self.bernie.said(cid, False)          # not said (the voice is off): the 15 s start now
+
+    def bernie_post(self, headers, read_body) -> tuple[int, dict]:
+        """POST /api/bernie: {"action": "ask"} (the big button: as the key), {"action": "lock"} (Lock this
+        plan) or {"on": true|false} (the switch, kept for the next start). From any page of this app (a
+        pit screen on a tablet too), never from another web site: an Origin header must name this
+        app's own address. At most 200 bytes."""
+        origin = headers.get("Origin")
+        if origin is not None and urlparse(origin).netloc.lower() != (headers.get("Host") or "").lower():
+            return 403, {"ok": False, "error": "not from another web site"}
+        try:
+            length = int(headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= BERNIE_BODY_MAX:
+            return 400, {"ok": False, "error": 'send {"action": "ask"}, {"action": "lock"} or {"on": true}'}
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if isinstance(body, dict) and set(body) == {"on"} and isinstance(body["on"], bool):
+            self.bernie.set_on(body["on"])
+            self._bernie_log("switch", on=body["on"])
+            try:
+                bernie.save_ask(self.settings_path, body["on"])
+            except OSError as exc:
+                print(f"Could not save the Ask Bernie choice in {self.settings_path}: {exc}")
+            return 200, {"ok": True, "bernie": self.bernie_state()}
+        action = body.get("action") if isinstance(body, dict) and set(body) == {"action"} else None
+        if action not in ("ask", "lock"):
+            return 400, {"ok": False, "error": 'send {"action": "ask"}, {"action": "lock"} or {"on": true}'}
+        if not self.bernie.on:
+            return 409, {"ok": False, "error": "Ask Bernie is off", "bernie": self.bernie_state()}
+        if action == "lock":
+            done, words = self.lock_bernie("button")
+            if not done:
+                error = "that stop has gone by" if words == bernie.MISSED_WORDS else "no plan on offer"
+                return 409, {"ok": False, "error": error, "said": words, "bernie": self.bernie_state()}
+        else:
+            done, words = self.ask_bernie("button")
+        return 200, {"ok": True, "done": done, "said": words, "bernie": self.bernie_state()}
+
     def _fresh(self) -> bool:
         """An update had the player's car just now (within GAPS_FRESH_S, or three updates): the keys
         that say live figures say nothing from an older one."""
@@ -688,6 +837,15 @@ class App:
             return 400, {"ok": False, "error": "action must be one of " + ", ".join(keys.ACTIONS)}
         done, words = self.key_action(action)
         return 200, {"ok": True, "done": done, "said": words}
+
+    def streamdeck_info(self, client_ip) -> dict:
+        """GET /api/streamdeck: for the main page's Stream Deck panel, what a "System > Open" key should
+        run (RaceEngineer.exe, or "Start race engineer.bat" from source) and where the key icons are.
+        Only to this PC: a tablet or another PC gets {"local": false} and no path (a folder path can
+        carry the Windows user name)."""
+        if not is_loopback(client_ip):
+            return {"local": False}
+        return {"local": True, **streamdeck.info()}
 
     def claude_info(self, client_ip) -> dict:
         """GET /api/claude: the Claude link's status, and whether this client may add a key. Never the key."""
@@ -784,9 +942,14 @@ def make_handler(app: App):
             if path == "/api/health":
                 return self._json({"ok": app.error is None, "error": app.error, "waiting": app.waiting,
                                    "claude": app.strategist.status, "keys": app.keys_status(),
-                                   "update": app.update_health()})
+                                   "update": app.update_health(),
+                                   # The start window's "Key loaded" tick and Ask Bernie's switch (never the key).
+                                   "claude_key": bernie.key_tick(app.strategist.info()),
+                                   "ask_bernie": app.bernie.on})
             if path == "/api/claude":                   # the Claude link's status (never the key)
                 return self._json(app.claude_info(self.client_address[0]))
+            if path == "/api/streamdeck":               # the Stream Deck start key: this PC only
+                return self._json(app.streamdeck_info(self.client_address[0]))
             if path == "/api/update":                   # updates: garage only (App.update_info)
                 return self._json(app.update_info(self.client_address[0]))
             self._json({"error": "not found"}, 404)
@@ -804,6 +967,9 @@ def make_handler(app: App):
             if path == "/api/update":                   # the Updates panel's buttons: App.update_post has the rules
                 status, reply = app.update_post(self.client_address[0], self.headers, self.rfile.read,
                                                 self.server.server_address[1])
+                return self._json(reply, status)
+            if path == "/api/bernie":                   # Ask Bernie's buttons and switch: App.bernie_post has the rules
+                status, reply = app.bernie_post(self.headers, self.rfile.read)
                 return self._json(reply, status)
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)

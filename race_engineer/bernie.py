@@ -1,0 +1,805 @@
+"""Ask Bernie: one press, one plan for boxing next lap, and 15 seconds to lock it.
+
+The driver presses the Ask Bernie key (the backtick, `, alone: keys.py), a Stream Deck key that
+sends it, or the ASK BERNIE button on the main or pit page. The engineer says "We are checking."
+at once, then works the whole race out again as if the car boxes at the end of next lap
+(Engineer.ask_plan, from the same live numbers as the plans: plans.follow_plan, the rejoin, the
+stop time) and says one plan:
+
+    Box next lap. Fuel, 42 litres. New tyres. Repair, 25 seconds. Stop about 58 seconds.
+    Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40.
+    8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan.
+
+Who works it out:
+    claude      a Claude key is loaded and the link is not switched off (--no-claude); a link whose
+                last call failed is tried again (claude_usable):
+                Claude gets the whole race picture (Engineer.ask_payload) and the app's own sums for
+                the same stop, and answers in a small JSON shape (SCHEMA), checked here (validate)
+                before a word of it is said.
+    calculated  no key, the link switched off or not working: the app's own sums.
+    fallback    Claude did not answer within CLAUDE_WAIT_S, or its answer was unusable or an error:
+                the app's own sums, said after FALLBACK_WORDS. Never both plans.
+
+The box lap is said as it stands when the plan is said and when it is locked ("Box this lap" once
+the car has crossed the line into the lap of the stop). A plan whose box lap went by while it was
+worked out (Claude can take 20 s) is worked out again once from the lap in progress; a lock after
+the box lap has gone by locks nothing (MISSED_WORDS).
+
+Then the offer: the 15 s (LOCK_WINDOW_S) start once the plan has been said (the voice reports the
+line finished, cut, dropped or failed; with the voice off, at once; never later than SAY_MAX_S after
+it was handed over). A second press of the key, the page's "Lock this plan" button or
+POST /api/bernie {"action": "lock"} within that time locks it through the usual lock
+(Engineer.select_plan "Q"): the pit calls then follow it (box next lap, the take). Not locked in
+time, the offer lapses without a word and the plan in force stays. A press while checking is
+ignored; a press after a lapse asks again.
+
+The switch (on by default): the start window's "Ask Bernie" tick, the main page's switch and
+`--ask-bernie on|off`, kept in settings.json ("ask_bernie", top level and the start window's).
+Off, the key and the buttons do nothing.
+
+key_tick() is the "Key loaded" tick the start window, the main page and the buttons show: never any
+part of the key itself.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import re
+import threading
+import time
+from pathlib import Path
+
+CHECKING_WORDS = "We are checking."
+LOCK_PROMPT = "Press lock within 15 seconds to keep this plan."
+FALLBACK_WORDS = "Claude didn't answer, here's my own sums."
+NO_PLAN_WORDS = "Nothing to check yet: no fuel figure."
+IN_PIT_WORDS = "In the pits: ask again on the out-lap."
+OFF_WORDS = "Ask Bernie is off."
+LOCKED_WORDS = "Bernie's plan locked."
+MISSED_WORDS = "That stop has gone by: ask again."
+CLAUDE_WAIT_S = 20.0      # Claude's answer, at most: then the app's own sums are said
+LOCK_WINDOW_S = 15.0      # the time to lock, from the end of the plan's words
+SAY_MAX_S = 60.0          # the window starts by now even if the voice never reports the line done
+PLAN_ID = "Q"             # the id the plan is locked by (Engineer.select_plan)
+PLAN_KEY = "ask"          # its key in the locked plan (after the stop it runs on as "Run long")
+PLAN_NAME = "Bernie's plan"
+WHEELS = ("FL", "FR", "RL", "RR")
+WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
+CAT_WORDS = {"dry": "slicks", "inter": "inters", "wet": "wets"}
+SETTING = "ask_bernie"    # settings.json
+
+# Claude's part: the same model and request as the plan picker (strategist.request_params), with this
+# prompt and answer shape. Structured outputs take no number ranges, so validate() checks them.
+SYSTEM = """You are the race engineer for one car in a race in a racing sim. The driver has just pressed
+"Ask Bernie": work the race strategy out again assuming the car boxes at the end of lap `box_lap` (next lap),
+and give one plan. The driver is driving and hears your plan read out, so it must be short and exact.
+
+The request is JSON: `race` is the live race picture (fuel and energy, use per lap, tyres per corner as
+front left, front right, rear left, rear right with wear per lap, the compound, tyre sets left, damage and the
+repair seconds a stop adds, pace now and the 5-lap average, the cars around with their gaps and stops, the
+weather and track temperature with its trend, penalties to serve, track limits, the team's drivers and stint
+rules, the time and laps left). `calculated` is the team software's own plan for the same stop: its litres,
+energy, tyre change, stop seconds (pit lane loss plus the stand plus any repair), where the car rejoins and the
+stops after it are correct arithmetic. Change them only where your judgement differs (for example a longer fill
+to save a later stop, only the most worn corners, or not repairing light damage). `current_plan` is the plan
+in force now, to compare against.
+
+Rules: fuel_l is litres to add (null when the car's fuel is set by a fuel ratio); never more than the room in
+the tank at the stop (`calculated.ask.space_l`). energy_to_pct is the virtual energy to fill to (null when the car has none). corners lists the tyres
+to change (empty to keep them). stop_s is the whole stop: pit lane loss, the stand and the repair if made.
+rejoin gives the place the car comes out in (at most `calculated.ask.field`) and the car numbers and gaps in
+seconds just ahead and behind. next_stop_lap is the lap of the stop after this one (by
+`calculated.ask.last_stop_lap`), or null if this is the last. vs_current_s is this plan's
+race time against the current plan in seconds (negative: quicker). headline is at most eight words and says
+"Box", never "Pit". This is a racing sim: there is no safety car in Le Mans Ultimate, only full-course yellows."""
+
+_NUM = {"anyOf": [{"type": "number"}, {"type": "null"}]}
+_INT = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+_STR = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "fuel_l": _NUM,
+        "energy_to_pct": _NUM,
+        "corners": {"type": "array", "items": {"type": "string", "enum": list(WHEELS)}},
+        "compound": _STR,
+        "repair": {"type": "boolean"},
+        "stop_s": {"type": "number"},
+        "rejoin": {
+            "type": "object",
+            "properties": {"place": _INT, "ahead": _STR, "ahead_gap_s": _NUM, "behind": _STR, "behind_gap_s": _NUM},
+            "required": ["place", "ahead", "ahead_gap_s", "behind", "behind_gap_s"],
+            "additionalProperties": False,
+        },
+        "next_stop_lap": _INT,
+        "vs_current_s": _NUM,
+        "headline": {"type": "string"},
+    },
+    "required": ["fuel_l", "energy_to_pct", "corners", "compound", "repair", "stop_s", "rejoin", "next_stop_lap",
+                 "vs_current_s", "headline"],
+    "additionalProperties": False,
+}
+
+
+# -- the "Key loaded" tick ---------------------------------------------------------------------------
+
+def key_tick(info: dict | None) -> dict:
+    """The Claude key's tick from strategist.info() (or /api/claude): {"state", "text"}, with state
+    "ok" (a key loaded and the link working: "✓ Key loaded"), "failing" (a key loaded, the last call
+    failed: "Key loaded, link failing"), "off" (--no-claude: "Claude off"; Claude's package missing:
+    "Claude not installed", or "Claude not in this build" in a build without it, whether or not a key
+    is saved) or "none" ("No key"). Never the key."""
+    info = info or {}
+    status, cred = info.get("status"), info.get("credential")
+    if status == "off":
+        return {"state": "off", "text": "Claude off"}
+    if status == "not_installed":
+        return {"state": "off", "text": "Claude not installed"}
+    if status == "not_included":
+        return {"state": "off", "text": "Claude not in this build"}
+    if cred and status == "ready":
+        return {"state": "ok", "text": "✓ Key loaded"}
+    if cred and status == "failed":
+        return {"state": "failing", "text": "Key loaded, link failing"}
+    return {"state": "none", "text": "No key"}
+
+
+def claude_usable(strategist) -> bool:
+    """Claude works Ask Bernie out: a key loaded and the link not switched off. A link whose last call
+    failed ("failed": a passing error, the plan picker's or an Ask Bernie of its own) is tried again,
+    with FALLBACK_WORDS if it fails again; a key Anthropic refused leaves no client (not available)."""
+    s = strategist
+    return bool(s is not None and getattr(s, "enabled", False) and getattr(s, "available", False)
+                and getattr(s, "credential", None) and getattr(s, "state", None) in ("ready", "failed"))
+
+
+# -- the switch, kept in settings.json ---------------------------------------------------------------
+
+def _settings(path) -> dict:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def saved_ask(path) -> bool | None:
+    """Ask Bernie switched on or off last time (the main page or the start window); None: never chosen."""
+    if path is None:
+        return None
+    data = _settings(path)
+    v = data.get(SETTING)
+    if isinstance(v, bool):
+        return v
+    v = (data.get("launcher") or {}).get(SETTING) if isinstance(data.get("launcher"), dict) else None
+    return v if isinstance(v, bool) else None
+
+
+def save_ask(path, on: bool) -> None:
+    """Keep the main page's choice for the next start; every other setting is left as it was."""
+    if path is None:
+        return
+    path = Path(path)
+    data = _settings(path)
+    data[SETTING] = bool(on)
+    if isinstance(data.get("launcher"), dict):   # the start window's tick follows it (launcher.py)
+        data["launcher"][SETTING] = bool(on)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# -- the calculated plan -----------------------------------------------------------------------------
+
+def _num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _side(s: dict | None) -> dict | None:
+    if not s:
+        return None
+    return {"car": f"#{s.get('number')}" if s.get("number") not in (None, "") else None, "gap_s": _num(s.get("gap_s"))}
+
+
+def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None, locked: dict | None,
+              walk=None, multi: bool = False, locked_cost: float | None = None,
+              field: int | None = None) -> dict | None:
+    """The app's own plan for boxing at the end of next lap: `follow(stop_lap, fresh_tyres)` is
+    plans.follow_plan on the live numbers (Engineer.ask_plan). Keeping the tyres and new ones are
+    both worked out; the quicker one that does not run a set past the wear limit is taken. None when
+    there is nothing to plan from (no burn figure yet, or the car cannot reach the stop).
+    `locked_cost`: the race time of the locked plan as it is followed now (Engineer._guide), the
+    comparison when the locked plan is not one of `plans` (an earlier Ask Bernie, the undercut, the
+    cover). `field`: the cars in the race (in the class, multi-class), the most a rejoin place can be."""
+    if not race.get("fuel_per_lap") or race.get("laps_to_finish") is None:
+        return None
+    cur = race["current_lap"]
+    sets = race.get("tyre_sets_left")
+    options = []
+    for lap in (cur + 1, cur):                   # next lap; this lap if the car cannot reach the next
+        for fresh in (False, True):
+            if fresh and sets is not None and sets <= 0:
+                continue
+            p = follow(lap, fresh)
+            if p and p.get("stops") and p["stops"][0]["lap"] == lap:
+                options.append(p)
+        if options:
+            break
+    if not options:
+        return None
+    best = min(options, key=lambda p: (bool(p.get("tyre_risk")), p["est_time_cost_s"]))
+    plan = dict(best, id=PLAN_ID, key=PLAN_KEY, name=PLAN_NAME, stops=[dict(s) for s in best["stops"]])
+    plan["fresh_tyres"] = bool(plan["stops"][0].get("new_tyres"))
+    plan["for_tyres"] = False
+    if walk is not None:
+        walk(plan["stops"], plan.get("save_pct") or 0.0)
+    costs = [p["est_time_cost_s"] for p in plans if _num(p.get("est_time_cost_s")) is not None]
+    plan["vs_best_s"] = round(plan["est_time_cost_s"] - min(costs), 1) if costs else 0.0
+    # The plan in force: the locked plan (by its key), else the recommended one.
+    cmp_cost, cmp_name = None, None
+    if locked:
+        cmp_plan = next((p for p in plans if p.get("key") == locked.get("key")), None)
+        if cmp_plan is not None:
+            cmp_cost, cmp_name = _num(cmp_plan.get("est_time_cost_s")), f"plan {cmp_plan['id']}"
+        else:                                    # not among A, B, C: the locked plan as followed now
+            cmp_cost = _num(locked_cost)
+            cmp_name = f"the locked plan, {locked.get('name') or ''}".rstrip(", ")
+    elif plans:
+        cmp_plan = next((p for p in plans if p.get("id") == recommended), None) or \
+            min(plans, key=lambda p: p["est_time_cost_s"])
+        cmp_cost, cmp_name = _num(cmp_plan.get("est_time_cost_s")), f"plan {cmp_plan['id']}"
+    delta = None if cmp_cost is None else round(plan["est_time_cost_s"] - cmp_cost, 1)
+    first = plan["stops"][0]
+    a = race.get("assume")
+    lane = _num(getattr(a, "pit_lane_loss_s", None)) or 0.0
+    repair = _num(first.get("repair_s")) or 0.0
+    stop_s = _num(first.get("est_stop_s")) or 0.0
+    r = first.get("rejoin") or None
+    # The room in the tank at the stop: the capacity less the fuel still in it at the box lap.
+    cap, fuel_now, in_laps = _num(race.get("capacity_l")), _num(race.get("fuel_l")), _num(first.get("in_laps"))
+    space = None
+    if cap and fuel_now is not None and in_laps is not None:
+        space = round(max(0.0, cap - max(0.0, fuel_now - in_laps * race["fuel_per_lap"])), 1)
+    left = _num(race.get("laps_to_finish"))
+    plan["ask"] = {
+        "box_lap": first["lap"], "box_words": box_words(first["lap"], cur),
+        "fuel_l": None if first.get("fuel_ratio") is not None else round(_num(first.get("add_l")) or 0.0, 1),
+        "fuel_ratio": first.get("fuel_ratio"), "energy_to_pct": first.get("energy_to_pct"),
+        "new_tyres": bool(first.get("new_tyres")), "corners": list(WHEELS) if first.get("new_tyres") else [],
+        "compound": first.get("compound") if first.get("compound_change") else None,
+        "damage": (race.get("repair_s") or 0.0) > 0, "repair": repair > 0, "repair_s": round(repair, 1),
+        "stop_s": round(stop_s, 1), "lane_s": round(lane, 1), "stand_s": round(max(0.0, stop_s - lane - repair), 1),
+        "rejoin": None if not r else {
+            "place": r.get("class_place") if multi else r.get("place"), "multi": multi,
+            "lo": r.get("class_lo") if multi else r.get("lo"), "hi": r.get("class_hi") if multi else r.get("hi"),
+            "t_s": r.get("t_s"), "ahead": _side(r.get("ahead")), "behind": _side(r.get("behind"))},
+        "stops_after": len(plan["stops"]) - 1,
+        "next_stop_lap": plan["stops"][1]["lap"] if len(plan["stops"]) > 1 else None,
+        "compare": None if cmp_name is None else {"name": cmp_name, "delta_s": delta,
+                                                  "est_time_cost_s": None if cmp_cost is None else round(cmp_cost, 1)},
+        "source": "calculated", "headline": f"{box_words(first['lap'], cur)}.",
+        # For checking Claude's answer (validate): the tank, the room in it at the stop, the cars
+        # in the race (or the class), the last lap a later stop can be on.
+        "capacity_l": cap, "space_l": space, "field": field if isinstance(field, int) and field > 0 else None,
+        "last_stop_lap": None if left is None else first["lap"] + max(1, math.ceil(left)),
+    }
+    return plan
+
+
+def box_words(lap: int, cur: int) -> str:
+    return "Box this lap" if lap <= cur else "Box next lap" if lap == cur + 1 else f"Box lap {lap}"
+
+
+# -- Claude's answer ---------------------------------------------------------------------------------
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
+
+
+def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
+    """Claude's answer checked against SCHEMA and the race, as the plan to say and lock: a copy of the
+    calculated plan with Claude's figures in it. Raises ValueError (in plain words) when any of it is
+    out of range: then the calculated plan is said instead. The ranges: litres no more than the room
+    in the tank at the stop (`space_l`, else the tank's capacity), a stop no shorter than the pit
+    lane loss (and the repair, when it repairs), a rejoin place no worse than the cars in the race (the
+    class, multi-class), and the next stop after this one and before the finish."""
+    if not isinstance(data, dict):
+        raise ValueError("not an object")
+    missing = [k for k in SCHEMA["required"] if k not in data]
+    if missing:
+        raise ValueError(f"missing {missing[0]}")
+    ask = calc["ask"]
+    capacity_l = capacity_l or ask.get("capacity_l")
+    room = ask.get("space_l") if ask.get("space_l") is not None else capacity_l
+    fuel = data["fuel_l"]
+    if fuel is not None:
+        if not _is_num(fuel) or fuel < 0 or (capacity_l and fuel > capacity_l + 0.5):
+            raise ValueError("fuel out of range")
+        if room is not None and fuel > room + 1.0:
+            raise ValueError(f"more fuel than the tank takes ({room:.0f} L of room at the stop)")
+    energy = data["energy_to_pct"]
+    if energy is not None and (not _is_num(energy) or not 0 <= energy <= 100):
+        raise ValueError("energy out of range")
+    corners = data["corners"]
+    if not isinstance(corners, list) or any(c not in WHEELS for c in corners) or len(set(corners)) != len(corners):
+        raise ValueError("corners must be FL, FR, RL, RR")
+    if not isinstance(data["repair"], bool):
+        raise ValueError("repair must be true or false")
+    stop_s = data["stop_s"]
+    least = (ask.get("lane_s") or 0.0) + ((ask.get("repair_s") or 0.0) if data["repair"] and ask.get("damage") else 0.0)
+    if not _is_num(stop_s) or not 0 < stop_s <= 900:
+        raise ValueError("stop time out of range")
+    if stop_s < least - 0.5:
+        raise ValueError(f"stop shorter than the pit lane{' and the repair' if least > (ask.get('lane_s') or 0.0) else ''}")
+    rj = data["rejoin"]
+    if not isinstance(rj, dict):
+        raise ValueError("rejoin must be an object")
+    place = rj.get("place")
+    if place is not None and (isinstance(place, bool) or not isinstance(place, int) or place < 1):
+        raise ValueError("rejoin place must be 1 or more")
+    if place is not None and ask.get("field") and place > ask["field"]:
+        raise ValueError(f"rejoin place past the {ask['field']} cars")
+    for k in ("ahead_gap_s", "behind_gap_s"):
+        if rj.get(k) is not None and (not _is_num(rj[k]) or not 0 <= rj[k] < 3600):
+            raise ValueError(f"{k} out of range")
+    for k in ("ahead", "behind"):
+        if rj.get(k) is not None and not isinstance(rj[k], str):
+            raise ValueError(f"{k} must be text")
+    nxt = data["next_stop_lap"]
+    if nxt is not None and (isinstance(nxt, bool) or not isinstance(nxt, int) or nxt <= ask["box_lap"]):
+        raise ValueError("next stop must come after this one")
+    if nxt is not None and ask.get("last_stop_lap") is not None and nxt > ask["last_stop_lap"]:
+        raise ValueError("next stop after the finish")
+    vs = data["vs_current_s"]
+    if vs is not None and (not _is_num(vs) or abs(vs) >= 3600):
+        raise ValueError("comparison out of range")
+    if not isinstance(data["headline"], str) or (data["compound"] is not None and not isinstance(data["compound"], str)):
+        raise ValueError("headline and compound must be text")
+
+    plan = copy.deepcopy(calc)
+    new = plan["ask"]
+    corners = [w for w in WHEELS if w in corners]
+    if new["fuel_ratio"] is None and fuel is not None:
+        new["fuel_l"] = round(float(fuel), 1)
+    if new["energy_to_pct"] is not None and energy is not None:
+        new["energy_to_pct"] = round(float(energy), 1)
+    new["corners"], new["new_tyres"] = corners, bool(corners)
+    compound = (data["compound"] or "").strip()[:20] or None
+    new["compound"] = compound.lower() if compound and compound.lower() in CAT_WORDS else new["compound"]
+    new["repair"] = bool(data["repair"]) and new["damage"]
+    new["stop_s"] = round(float(stop_s), 1)
+    new["stand_s"] = round(max(0.0, new["stop_s"] - new["lane_s"] - (new["repair_s"] if new["repair"] else 0.0)), 1)
+
+    def side(name, gap):
+        car = (rj.get(name) or "").strip()[:12] or None
+        if car and not car.startswith("#"):
+            car = "#" + car
+        return None if car is None and rj.get(gap) is None else {"car": car, "gap_s": rj.get(gap)}
+
+    old = new.get("rejoin") or {}
+    new["rejoin"] = None if place is None else {
+        "place": place, "multi": old.get("multi", False), "lo": place, "hi": place, "t_s": old.get("t_s"),
+        "ahead": side("ahead", "ahead_gap_s"), "behind": side("behind", "behind_gap_s")}
+    if nxt is None:
+        new["stops_after"], new["next_stop_lap"] = 0, None
+    else:
+        new["next_stop_lap"] = nxt
+        new["stops_after"] = max(1, new["stops_after"])
+    if new.get("compare") is not None:
+        new["compare"] = dict(new["compare"], delta_s=None if vs is None else round(float(vs), 1))
+    new["headline"] = data["headline"].strip()[:80] or new["headline"]
+    new["source"] = "claude"
+    # What the lock takes at the stop (Engineer._guide puts it on the plan's first stop).
+    first = plan["stops"][0]
+    # The kind of tyre, as said (tyre_words): a kind only with all four corners changed ("New wets."),
+    # else no change of kind at this stop, whatever the app's own plan had ("Keep these tyres.", "New
+    # fronts."), so the box call and the screens name the tyres the plan said.
+    kind = new["compound"] if len(corners) == 4 and new["compound"] in CAT_WORDS else None
+    # The stop's time too: the screens show the one said (est_stop_s, the whole stop as in the plans).
+    plan["take_set"] = {"lap": first["lap"], "new_tyres": new["new_tyres"], "corners": corners,
+                        "compound": kind, "compound_change": kind is not None,
+                        "repair": new["repair"] if new["damage"] else None, "est_stop_s": new["stop_s"]}
+    if new["fuel_ratio"] is None and new["fuel_l"] is not None:
+        plan["take_set"]["add_l"] = new["fuel_l"]
+    if new["energy_to_pct"] is not None:
+        plan["take_set"]["energy_to_pct"] = new["energy_to_pct"]
+    plan["stops"][0] = take_stop(first, plan["take_set"])   # (the game's name for a new kind: Engineer._guide)
+    plan["fresh_tyres"] = new["new_tyres"]
+    return plan
+
+
+def take_stop(stop: dict, take_set: dict, names: dict | None = None) -> dict:
+    """The locked plan's stop as followed now (Engineer._guide) with what Claude's plan takes there
+    (validate's take_set): its fill, energy, corners, repair and stop time, and the kind of tyre as
+    said: Claude's kind on four corners ("New wets."), else no change of kind at this stop, whatever
+    the plan as followed now fits there ("Keep these tyres." is not "New wets."). `names`: the game's
+    name for each kind (TyreTracker.compound_names), for a kind the plan did not fit itself."""
+    out = dict(stop, **{k: v for k, v in take_set.items()
+                        if k not in ("lap", "compound", "compound_change") and v is not None})
+    if "compound_change" in take_set:
+        kind = take_set.get("compound") if take_set["compound_change"] else None
+        if kind is None:
+            name = None
+        elif stop.get("compound_change") and stop.get("compound") == kind:
+            name = stop.get("compound_name")
+        else:
+            name = (names or {}).get(kind)
+        out.update(compound=kind, compound_change=kind is not None, compound_name=name)
+    return out
+
+
+# -- the words -----------------------------------------------------------------------------------------
+
+def _secs(x: float) -> str:
+    n = int(round(abs(x)))
+    return "under a second" if n < 1 else f"{n} second{'s' if n != 1 else ''}"
+
+
+def tyre_words(ask: dict) -> str:
+    corners = ask.get("corners") or []
+    if not corners:
+        return "Keep these tyres."
+    if ask.get("compound") in CAT_WORDS and len(corners) == 4:
+        return f"New {CAT_WORDS[ask['compound']]}."
+    if len(corners) == 4:
+        return "New tyres."
+    if set(corners) == {"FL", "FR"}:
+        return "New fronts."
+    if set(corners) == {"RL", "RR"}:
+        return "New rears."
+    names = [WHEEL_WORDS[c] for c in corners]
+    return "New " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]) + "."
+
+
+def plan_words(plan: dict) -> str:
+    """The plan as said: the box lap, the take, the repair, the stop, the rejoin, the stops after and
+    the comparison, in short sentences ("Box", never "Pit")."""
+    a = plan["ask"]
+    bits = [a["box_words"] + "."]
+    if a.get("energy_to_pct") is not None:
+        bits.append(f"Energy to {a['energy_to_pct']:.0f} percent.")
+    if a.get("fuel_ratio") is not None:
+        bits.append(f"Fuel ratio {a['fuel_ratio']:.2f}.")
+    elif a.get("fuel_l") is not None:
+        litres = int(round(a["fuel_l"]))
+        bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
+    bits.append(tyre_words(a))
+    if a.get("damage"):
+        bits.append(f"Repair, {_secs(a['repair_s'])}." if a.get("repair") else "No repair.")
+    bits.append(f"Stop about {_secs(a['stop_s'])}.")
+    r = a.get("rejoin")
+    if r and r.get("place") is not None:
+        lo, hi = r.get("lo") or r["place"], r.get("hi") or r["place"]
+        where = f"P{lo} to P{hi}" if hi - lo >= 2 else f"about P{r['place']}" if hi > lo else f"P{r['place']}"
+        line = f"Rejoin {where}{' in class' if r.get('multi') else ''}"
+        near = []
+        for key, word in (("ahead", "ahead"), ("behind", "behind")):
+            s = r.get(key)
+            if s and s.get("car") and s.get("gap_s") is not None:
+                near.append(f"{s['car']} {_secs(s['gap_s'])} {word}")
+        bits.append(line + (": " + ", ".join(near) if near else "") + ".")
+    n, nxt = a.get("stops_after") or 0, a.get("next_stop_lap")
+    if n <= 0:
+        bits.append("No more stops.")
+    elif n == 1:
+        bits.append(f"One more stop, lap {nxt}." if nxt else "One more stop.")
+    else:
+        bits.append(f"{n} more stops, the next lap {nxt}." if nxt else f"{n} more stops.")
+    c = a.get("compare")
+    if c and c.get("delta_s") is not None:
+        d = c["delta_s"]
+        line = f"About the same as {c['name']}." if abs(d) < 3 else \
+            f"{_secs(d)} {'quicker' if d < 0 else 'slower'} than {c['name']}."
+        bits.append(line[:1].upper() + line[1:])          # "Plan A", not "plan a" (capitalize() lowers the rest)
+    return " ".join(bits)
+
+
+# When to box, in Claude's headline: "Box next lap", "box at the end of this lap", "Box lap 12", "Box now"
+# (and "Pit ..." though it is asked for "Box"), then the same timing left after another word ("Box for
+# wets next lap").
+_BOX_WHEN = re.compile(r"\b(?:box|pit)(?:\s+(?:in|on|at))?\s+(?:(?:the\s+)?end\s+of\s+)?"
+                       r"(?:(?:this|next)\s+lap|lap\s+\d+|now)\b", re.I)
+_WHEN = re.compile(r"\s*\b(?:(?:at\s+)?(?:the\s+)?end\s+of\s+|on\s+)?(?:(?:this|next)\s+lap|lap\s+\d+)\b", re.I)
+
+
+def head_words(ask: dict) -> str:
+    """The plan's line on the pages: its box words first, the app's own, worked out on the lap in
+    progress ("Box this lap" once the line is crossed, as said and locked), then Claude's headline when
+    it adds something, with its own word on when to box taken out: it was worked out when Claude was
+    asked, and says "Box next lap" still after the line. "Box this lap · Two lefts, no repair"."""
+    box = ask.get("box_words") or ""
+    if ask.get("source") != "claude":
+        return box                                   # the app's headline is its box words
+    rest = _BOX_WHEN.sub(" ", ask.get("headline") or "")
+    if re.search(r"\b(?:box|pit)\b", rest, re.I):
+        rest = _WHEN.sub(" ", rest)
+    rest = re.sub(r"\s+([,.;:!?])", r"\1", re.sub(r"\s+", " ", rest))
+    rest = re.sub(r"^[\s,.;:!?\-–—]+|[\s,.;:!\-–—]+$", "", rest)
+    if not re.search(r"[A-Za-z0-9]", rest) or rest.lower() == box.lower():
+        return box
+    return f"{box} · {rest[:1].upper()}{rest[1:]}"
+
+
+def brief(plan: dict | None) -> dict | None:
+    """The offer as the pages show it: the plan's own figures, no more, and `head`, the line they
+    lead with (head_words)."""
+    if not plan:
+        return None
+    a = plan["ask"]
+    out = {k: a.get(k) for k in ("box_lap", "box_words", "fuel_l", "fuel_ratio", "energy_to_pct", "new_tyres",
+                                 "corners", "compound", "damage", "repair", "repair_s", "stop_s", "lane_s",
+                                 "stand_s", "rejoin", "stops_after", "next_stop_lap", "compare", "source",
+                                 "headline")}
+    out["head"] = head_words(a)
+    return out
+
+
+# -- the press, the check, the offer --------------------------------------------------------------------
+
+def _lap_of(engineer) -> int | None:
+    """The lap in progress at the engineer's latest update (Engineer.ask_lap), or None."""
+    try:
+        lap = engineer.ask_lap()
+    except Exception:                                # noqa: BLE001 - a test's engineer, or no update yet
+        return None
+    return lap if isinstance(lap, int) and not isinstance(lap, bool) else None
+
+
+def _on_lap(plan: dict, lap: int | None) -> dict:
+    """The plan with its box words worked out on `lap` (the lap in progress): "Box next lap" when it
+    was worked out becomes "Box this lap" once the car has crossed the line. The app's own headline
+    follows; Claude's is kept as its own words, and the pages lead with the box words (head_words)."""
+    if lap is None:
+        return plan
+    a = plan["ask"]
+    words = box_words(a["box_lap"], lap)
+    if words == a.get("box_words"):
+        return plan
+    new = dict(a, box_words=words)
+    if a.get("source") != "claude":
+        new["headline"] = f"{words}."
+    return dict(plan, ask=new)
+
+
+class AskBernie:
+    """The state of one ask: "idle", "checking" (worked out, Claude perhaps asked) or "offered" (said,
+    waiting for the lock). Safe to use from the keys' thread, the web server's and the poll loop's.
+    `clock` and `thread` are for the tests (a fake clock, a thread that runs at once or never)."""
+
+    def __init__(self, on: bool = True, strategist=None, *, clock=time.monotonic, thread=threading.Thread,
+                 wait_s: float = CLAUDE_WAIT_S, window_s: float = LOCK_WINDOW_S, say_max_s: float = SAY_MAX_S,
+                 system: str = SYSTEM, schema: dict = SCHEMA):
+        self.on = bool(on)
+        self.strategist = strategist
+        self.clock, self.thread = clock, thread
+        self.wait_s, self.window_s, self.say_max_s = wait_s, window_s, say_max_s
+        self.system, self.schema = system, schema
+        self.phase = "idle"
+        self._lock = threading.Lock()
+        self._job: dict | None = None
+        self._offer: dict | None = None
+        self._events: list[dict] = []            # for the radio log (server.py): lapse, recheck, missed
+        self.last: dict | None = None            # the last offer's end: {"what": "locked" | "lapsed" | "missed", ...}
+
+    # -- the switch, the reset ----------------------------------------------------------------------
+    def set_on(self, on: bool) -> None:
+        with self._lock:
+            self.on = bool(on)
+            if not self.on:
+                self.phase, self._job, self._offer = "idle", None, None
+
+    def reset(self) -> None:
+        """A new session: nothing asked, nothing on offer (a late Claude answer is dropped)."""
+        with self._lock:
+            self.phase, self._job, self._offer, self.last = "idle", None, None, None
+            self._events.clear()
+
+    def claude_ready(self) -> bool:
+        return claude_usable(self.strategist)
+
+    # -- presses ------------------------------------------------------------------------------------
+    def press(self) -> str:
+        """The key or the button: "ask" (a new check starts: say CHECKING_WORDS), "lock" (an offer is
+        open: lock it), "ignored" (checking already) or "off"."""
+        with self._lock:
+            if not self.on:
+                return "off"
+            now = self.clock()
+            if self.phase == "checking":
+                return "ignored"
+            if self.phase == "offered":
+                if not self._expired(now):
+                    return "lock"
+                self._lapse(now)
+            self.phase = "checking"
+            self._job = {"at": now, "calc": None, "claude": None, "claude_at": None, "answer": None, "error": None}
+            return "ask"
+
+    def lock(self, how: str = "key", lap: int | None = None) -> dict | None:
+        """Take the plan on offer for locking: the plan (for Engineer.select_plan), with its box words
+        as they stand on `lap` (the lap in progress), or None when none is open (never offered, lapsed
+        or locked already) or its box lap has gone by (an event "missed": say MISSED_WORDS)."""
+        with self._lock:
+            now = self.clock()
+            if self.phase != "offered" or self._offer is None:
+                return None
+            if self._expired(now):
+                self._lapse(now)
+                return None
+            offer = self._offer
+            self.phase, self._offer = "idle", None
+            box_lap = offer["plan"]["ask"]["box_lap"]
+            if lap is not None and box_lap < lap:
+                self.last = {"what": "missed", "how": how, "source": offer["source"], "box_lap": box_lap}
+                self._events.append({"what": "missed", "how": how, "source": offer["source"], "box_lap": box_lap,
+                                     "lap_now": lap})
+                return None
+            self.last = {"what": "locked", "how": how, "source": offer["source"], "box_lap": box_lap}
+            return _on_lap(offer["plan"], lap)
+
+    def missed(self) -> bool:
+        """The last lock found the plan's box lap gone by."""
+        with self._lock:
+            return bool(self.last and self.last.get("what") == "missed")
+
+    def offered(self) -> dict | None:
+        with self._lock:
+            return None if self._offer is None else self._offer["plan"]
+
+    # -- the poll loop ------------------------------------------------------------------------------
+    def tick(self, engineer) -> dict | None:
+        """Once an update (server.py, on the poll loop's thread, after Engineer.update): works the plan
+        out, asks Claude, waits for it, lapses an offer. Returns what to say, or None:
+        {"words", "source" ("claude", "calculated", "fallback", "none"), "plan", "why"}."""
+        now = self.clock()
+        with self._lock:
+            if self.phase == "offered":
+                if self._expired(now):
+                    self._lapse(now)
+                return None
+            if self.phase != "checking" or self._job is None:
+                return None
+            job = self._job
+            first = job["calc"] is None
+        lap = _lap_of(engineer)
+        if first:
+            try:
+                in_pit = bool(engineer.ask_in_pit())
+                calc = None if in_pit else engineer.ask_plan()
+            except Exception as exc:                 # noqa: BLE001 - never stop the poll loop
+                in_pit, calc = False, None
+                job["error"] = type(exc).__name__
+            if calc is None:
+                return self._finish(job, None, "none", why=IN_PIT_WORDS if in_pit else NO_PLAN_WORDS)
+            job["calc"] = calc
+            if not self.claude_ready():
+                return self._finish(job, calc, "calculated", lap=lap)
+            try:
+                payload = engineer.ask_payload(calc)
+            except Exception as exc:                 # noqa: BLE001
+                return self._finish(job, calc, "fallback", why=f"no race picture ({type(exc).__name__})", lap=lap)
+            with self._lock:
+                job["claude"], job["claude_at"] = "waiting", now
+            capacity = calc["ask"].get("capacity_l")
+            self.thread(target=self._ask_claude, args=(job, payload, calc, capacity), daemon=True,
+                        name="ask-bernie").start()
+        with self._lock:
+            state, answer, error = job["claude"], job["answer"], job["error"]
+        if state == "answered":
+            return self._finish(job, answer, "claude", lap=lap)
+        if state == "failed":
+            return self._finish(job, job["calc"], "fallback", why=error, lap=lap)
+        if state == "waiting" and now - job["claude_at"] > self.wait_s:
+            with self._lock:
+                job["claude"] = "late"
+            return self._finish(job, job["calc"], "fallback", why=f"no answer in {self.wait_s:.0f} s", lap=lap)
+        return None
+
+    def _ask_claude(self, job: dict, payload: dict, calc: dict, capacity) -> None:
+        try:
+            data = self.strategist.ask_once(self.system, self.schema, payload, timeout_s=self.wait_s)
+            plan = validate(data, calc, capacity_l=capacity)
+        except Exception as exc:                     # noqa: BLE001 - any failure: the app's own sums
+            why = str(exc) if exc.__class__.__name__ in ("AskError", "ValueError") else type(exc).__name__
+            with self._lock:
+                if job is self._job and job["claude"] == "waiting":
+                    job["claude"], job["error"] = "failed", why[:120]
+            return
+        with self._lock:
+            if job is self._job and job["claude"] == "waiting":
+                job["claude"], job["answer"] = "answered", plan
+
+    def _finish(self, job: dict, plan: dict | None, source: str, why: str | None = None,
+                lap: int | None = None) -> dict | None:
+        """The plan to say. `lap`: the lap in progress now. The box words are worked out on it ("Box
+        this lap" once the line is crossed); a box lap already gone by (the answer took past the end
+        of it) is worked out again once, from this lap, and then is not offered at all."""
+        now = self.clock()
+        with self._lock:
+            if job is not self._job:
+                return None                          # switched off or a new session meanwhile
+            self._job = None
+            if plan is not None and lap is not None and plan["ask"]["box_lap"] < lap:
+                gone = plan["ask"]["box_lap"]
+                self._events.append({"what": "recheck", "source": source, "box_lap": gone, "lap_now": lap})
+                if not job.get("again"):             # a new job: a late answer to the old one is dropped
+                    self._job = {"at": now, "calc": None, "claude": None, "claude_at": None, "answer": None,
+                                 "error": None, "again": True}
+                    return None
+                self.phase = "idle"
+                return {"words": MISSED_WORDS, "source": "none", "plan": None, "why": f"box lap {gone} went by"}
+            if plan is None:
+                self.phase = "idle"
+                return {"words": why or NO_PLAN_WORDS, "source": "none", "plan": None, "why": why}
+            plan = _on_lap(dict(plan, ask=dict(plan["ask"], source=source)), lap)
+            words = plan_words(plan) + " " + LOCK_PROMPT
+            if source == "fallback":
+                words = FALLBACK_WORDS + " " + words
+            self.phase = "offered"
+            self._offer = {"plan": plan, "source": source, "words": words, "cid": None, "handed_at": now,
+                           "window_from": None, "why": why}
+            return {"words": words, "source": source, "plan": plan, "why": why}
+
+    # -- the voice ----------------------------------------------------------------------------------
+    def said(self, cid, ok: bool) -> None:
+        """The plan's line was handed to the voice as call `cid` (ok False: not said, the voice is
+        off): the window starts when the voice is done with it, or now."""
+        with self._lock:
+            if self._offer is None:
+                return
+            self._offer["cid"] = cid
+            if not ok:
+                self._offer["window_from"] = self.clock()
+
+    def voice_event(self, cid, status: str) -> None:
+        """The voice's report on a line (server._voice_event): the plan's line finished, cut, dropped
+        or failed starts the 15 seconds."""
+        if status not in ("done", "interrupted", "dropped", "error"):
+            return
+        with self._lock:
+            o = self._offer
+            if o is not None and cid is not None and o["cid"] == cid and o["window_from"] is None:
+                o["window_from"] = self.clock()
+
+    # -- the window ---------------------------------------------------------------------------------
+    def _expired(self, now: float) -> bool:
+        o = self._offer
+        if o is None:
+            return True
+        start = o["window_from"]
+        if start is None:
+            if now - o["handed_at"] <= self.say_max_s:
+                return False                         # still being said
+            start = o["handed_at"] + self.say_max_s
+        return now - start > self.window_s
+
+    def _lapse(self, now: float) -> None:
+        o = self._offer
+        self.phase, self._offer = "idle", None
+        if o is not None:
+            self.last = {"what": "lapsed", "source": o["source"], "box_lap": o["plan"]["ask"]["box_lap"]}
+            self._events.append({"what": "lapse", "source": o["source"], "box_lap": o["plan"]["ask"]["box_lap"]})
+
+    def take_events(self) -> list[dict]:
+        with self._lock:
+            out, self._events = self._events, []
+            return out
+
+    def state(self, lap: int | None = None) -> dict:
+        """The pages' "bernie" block: the switch, the phase, whether Claude will answer, the plan on
+        offer (its box words as they stand on `lap`, the lap in progress) and the seconds left to lock
+        it (None while it is still being said)."""
+        with self._lock:
+            now = self.clock()
+            if self.phase == "offered" and self._expired(now):
+                self._lapse(now)
+            o = self._offer
+            left = None
+            if o is not None and o["window_from"] is not None:
+                left = max(0.0, self.window_s - (now - o["window_from"]))
+            return {"on": self.on, "phase": self.phase, "claude": self.claude_ready(),
+                    "plan": brief(_on_lap(o["plan"], lap)) if o else None, "source": o["source"] if o else None,
+                    "lock_left_s": None if left is None else round(left, 1),
+                    "window_s": self.window_s, "last": self.last}

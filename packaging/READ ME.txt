@@ -40,7 +40,8 @@ NEW IN THIS VERSION (0.7.0)
     reads the plans out, Ctrl+\ says the last call again, Alt+\ turns the
     voice on or off, Alt+8 the tyre report, Ctrl+' the temperatures, Shift+G
     the gaps (in the pit lane: where you come out), Shift+D the pace, Shift+X
-    the sectors, Shift+U the consistency, Shift+8 the track limits. A Stream
+    the sectors, Shift+U the consistency, Shift+8 the track limits, and the
+    backtick ` on its own asks Bernie (below). A Stream
     Deck Hotkey button can send them. Press the left Shift and Ctrl: the right ones turn Le Mans
     Ultimate's on-screen display pages. Before a stop the engineer
     reads the plans out and asks which one. Pit windows show the laps the
@@ -93,7 +94,36 @@ START
      The main screen also shows the address at the top.
   4. Keep the black window open while you race. Close it to stop.
 
+  - Ask Bernie: press the backtick key ` on its own (top left, under Esc), a
+    Stream Deck key with the BERNIE icon, or the big ASK BERNIE button on the
+    main or pit screen. The engineer says "We are checking.", works the race
+    out again as if you box next lap, and says one plan: fuel or energy,
+    tyres, repair or not, the stop time with the repair and the pit lane,
+    where you rejoin with the cars either side, any more stops, and how it
+    compares with the plan in force. With a Claude key loaded Claude works it
+    out; without one, or if Claude takes more than 20 seconds ("Claude didn't
+    answer, here's my own sums."), the app does. Then "Press lock within 15
+    seconds to keep this plan.": press the key again, or Lock this plan on
+    the screen, and the pit calls and both screens follow it ("Box this lap"
+    once you have crossed the line; after the lap of the stop nothing is
+    locked: "That stop has gone by: ask again."). Not locked in time,
+    nothing changes. The main page's Ask Bernie switch, or --ask-bernie off, turns
+    it off. The Claude panel shows "Key loaded" (never the key).
+
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
+
+STREAM DECK
+  One key can start the race engineer: in the Stream Deck app drag
+  System > Open onto a key, and put the full path of RaceEngineer.exe in its
+  App/File box. The main screen, opened on this PC, shows that path with a
+  Copy button (in its Stream Deck panel, before a session starts); tablets
+  never see it. For the key's picture choose Set from File and pick
+  streamdeck\png\start.png in this folder. The streamdeck\png folder has an
+  icon for every key action too (plan_a.png, gaps.png and the rest): use
+  them on System > Hotkey keys that send the race engineer's keys (listed
+  under NEW IN THIS VERSION above, and in the user manual). For Ask Bernie
+  use bernie.png on a Hotkey key that sends the backtick (QuoteLeft) with no
+  Shift, Ctrl or Alt.
 
 THE VOICE
   The calls are said by Piper, a British voice (VCTK speaker p254, a Surrey
@@ -133,8 +163,8 @@ THE CLAUDE LINK  (optional)
   Cost: each answer from Claude uses a little of your Console credit. The app
   asks at most once every 20 seconds, and only when the race changes (a lap, a
   flag, a car in your class pits, the rain); after a spin or contact that
-  changes the plans it asks again within about 5 seconds. Start with
-  --no-claude to switch it off.
+  changes the plans it asks again within about 5 seconds, and once for each
+  Ask Bernie. Start with --no-claude to switch it off.
   Privacy: the key is saved for your Windows user only (as ANTHROPIC_API_KEY,
   like setting it by hand). It is never shown, logged or written to a file.
   When the link is on, a summary of the race (laps, fuel, tyres, gaps, the
@@ -231,6 +261,7 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --duck-game off   leave the game's volume alone during calls
   --duck-percent 20 the game 20% quieter during calls (0 to 60, default 30)
   --keys off        no keys while driving (Shift+[ for Plan A and the rest)
+  --ask-bernie off  Ask Bernie's key and buttons do nothing
   --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
                     or game pit timing)
   --port 8767       use another port if 8765 is taken
@@ -259,10 +290,12 @@ WHAT TO SEND BACK
 
 KNOWN LIMITS
   Le Mans Ultimate: checked live in practice and one 45-minute race with no pit
-  stops. Not yet seen in the game: a real pit stop and its spoken calls, a
-  full-course yellow, other classes (Hypercar, LMP2, LMP3, GTE), a lap-limited
-  race. Where you come out, the undercut and driver swaps have only been tried
-  in the simulator; "est." means an estimate. Other cars' stops come from
+  stops, and one stop with fuel, energy and a repair at Barcelona on 16
+  December 2026 (LMGT3; 51.0 s stood still). Not yet seen in the game: a tyre
+  change at a stop, the spoken calls for a stop, a full-course yellow, other
+  classes (Hypercar, LMP2, LMP3, GTE), a lap-limited race. Where you come
+  out, the undercut and driver swaps have only been tried in the simulator;
+  "est." means an estimate. Other cars' stops come from
   their own stops, their class's, or your lap logs of earlier races at the
   track; with none of those an undercut is not offered. When cars may stop
   about the same time as you, the place is a range ("Rejoin P6 to P9."), and
@@ -279,9 +312,15 @@ KNOWN LIMITS
   off track can still be called as your fastest.
   The weather, rain tyres and the "Box for wets" calls have only been tried
   in the simulator: rain has not been driven in either game yet.
-  Spins, contact and damage have only been tried in the demo race. Le Mans
-  Ultimate's damage and repair figures have not been seen live yet. iRacing
-  sees a hit only from your incident points, and tyre loss only at the stop.
+  Le Mans Ultimate's spins, contact and damage were seen live once, at
+  Barcelona on 16 December 2026: a spin on lap 1 and contact on laps 3 and 6
+  (damage 0 to 1 to 2 to 3), repaired at the stop on lap 15. The stop
+  estimate the app read at the pit entry there (18.2 s) held no repair (whether
+  the pit menu was set to repair then is not known), so the app adds the
+  repair itself; the car stood 51.0 s. The repair figures the game gives with
+  damage on the car have not been seen as the app reads them yet. In iRacing
+  they have only been tried in the demo race: iRacing sees a hit only from
+  your incident points, and tyre loss only at the stop.
   Le Mans Ultimate's penalty kind and reason have not been seen live yet,
   nor its track limits points: the "-radio" log file records the game's
   figures each time they change, so please send it after a race with track

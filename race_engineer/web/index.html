@@ -134,6 +134,24 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
 .ucard .grow{min-width:260px}
 .ucard ul,#u-notes ul{margin:4px 0 0;padding-left:18px}
 #u-bar{display:none}
+/* Ask Bernie (bernie.py): one big button for one plan for boxing next lap, its plan and a Lock button
+   with the seconds left. Greyed when switched off; the switch stays so it can be put back on. */
+#bernie{display:none;flex:none;margin:10px 10px 0;padding:10px 14px;border-radius:10px;border:2px solid var(--line);
+  background:var(--panel);align-items:center;gap:10px 18px;flex-wrap:wrap}
+#bernie.show{display:flex}
+#bernie.checking{border-color:var(--purple)}
+#bernie.offered{border-color:var(--warn)}
+#bernie.off{opacity:.55}
+#bn-ask{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:750;padding:8px 18px;min-height:64px;
+  background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:10px;cursor:pointer;font-family:inherit}
+#bn-ask img{width:48px;height:48px;border-radius:8px}
+#bn-ask:disabled{cursor:not-allowed}
+#bn-ask small{display:block;font-size:13px;font-weight:600;color:var(--text2)}
+#bernie .bn-mid{flex:1;min-width:280px}
+#bn-head{font-size:20px;font-weight:700}
+#bn-lock{font-size:22px;font-weight:750;padding:10px 18px;min-height:56px;background:var(--warn);color:#2b1d00;
+  border:2px solid var(--warn);border-radius:10px;cursor:pointer;font-family:inherit;display:none}
+#bn-claude{display:none}
 @media (max-width:1000px){
   html,body{height:auto} main{display:block} .col{margin-bottom:10px} #map{height:60vw}
 }
@@ -169,6 +187,15 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
   <div class="g-mid"><div id="g-take"></div><div class="small" id="g-then"></div><div class="small" id="g-save"></div>
     <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
   <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button></div>
+</section>
+<section id="bernie" aria-live="polite">
+  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<small id="bn-sub"></small></span></button>
+  <div class="bn-mid"><div id="bn-head"></div><div class="small" id="bn-take"></div><div class="small" id="bn-out"></div><div class="small" id="bn-then"></div></div>
+  <button id="bn-lock" type="button">Lock this plan</button>
+  <div class="vrow" style="flex-direction:column;align-items:flex-end;gap:4px">
+    <span class="chip claude" id="bn-claude">&#10003; Claude</span>
+    <label class="small"><input type="checkbox" id="bn-on"> Ask Bernie</label>
+  </div>
 </section>
 <main>
   <div class="col">
@@ -228,7 +255,7 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
       <div class="small" id="v-note"></div>
     </section>
     <section class="panel fit" id="claude-panel" style="flex:none;display:none">
-      <h2>Claude link <span class="chip" id="c-chip">–</span></h2>
+      <h2>Claude link <span class="chip" id="c-chip">–</span><span class="small" id="c-tick"></span></h2>
       <div class="small" id="c-text"></div>
       <div class="vrow" id="c-actions" style="display:none;margin-top:4px">
         <button class="b" id="c-add">Add key</button>
@@ -257,6 +284,13 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
       </div>
       <div class="vrow" id="u-mode-row"><label class="small">New versions <select id="u-mode" aria-label="New versions"></select></label></div>
       <div class="small" id="u-msg"></div>
+    </section>
+    <section class="panel fit" id="sd-panel" style="flex:none;display:none">
+      <h2>Stream Deck <span class="small">one key starts the race engineer</span></h2>
+      <div class="vrow"><input id="sd-path" readonly spellcheck="false" aria-label="What the Stream Deck key runs">
+        <button class="b" id="sd-copy">Copy</button></div>
+      <ol class="small" id="sd-steps" style="margin:0;padding-left:18px"></ol>
+      <div class="small" id="sd-msg"></div>
     </section>
     <section class="panel fit" id="team-panel" style="flex:none;display:none">
       <h2>Drivers <span class="small" id="d-now"></span></h2>
@@ -749,8 +783,11 @@ function takeText(t, multi) {
   if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
   if (t.fuel_ratio != null) bits.push('Fuel ratio ' + num(t.fuel_ratio, 2) + ' (' + num(t.fuel_after_l, 0) + ' L)');
   if (t.compound_change && t.compound) bits.push('New ' + (CAT_WORD[t.compound] || 'tyres'));   // 'New wets'
+  // Ask Bernie's plan from Claude may change only some tyres ('New FL RL') and say whether to repair.
+  else if (t.new_tyres && t.corners && t.corners.length > 0 && t.corners.length < 4) bits.push('New ' + t.corners.join(' '));
   else if (t.new_tyres != null) bits.push(t.new_tyres ? 'New tyres' : 'Keep tyres');
-  bits.push('about ' + t.est_stop_s + ' s');
+  if (t.repair === true) bits.push('Repair'); else if (t.repair === false) bits.push('No repair');
+  bits.push('about ' + t.est_stop_s + ' s');     // with Claude's plan locked, the stop time Claude gave (as said)
   if (t.rejoin) bits.push(outText(t.rejoin, multi));
   return bits.join('  ·  ');
 }
@@ -957,6 +994,15 @@ function drawClaude(c) {
   $('c-actions').style.display = canAdd && $('c-form').style.display === 'none' ? '' : 'none';
   $('c-add').textContent = c.credential ? 'Change key' : 'Add key';
   $('c-remove').style.display = claudeCanSet && c.credential === 'saved key' ? '' : 'none';
+  if (c.tick) drawKeyTick(c.tick);
+}
+// The "Key loaded" tick (bernie.key_tick): whether a key is there and working, never the key.
+const KEY_TICK = { ok: 'var(--good)', failing: 'var(--crit)', none: 'var(--text2)', off: 'var(--text2)' };
+function drawKeyTick(t) {
+  const tick = $('c-tick');
+  tick.textContent = t && t.text ? t.text : '';
+  tick.style.color = t ? (KEY_TICK[t.state] || 'var(--text2)') : '';
+  tick.style.fontWeight = t && t.state !== 'none' ? '650' : '';
 }
 function postClaude(body) {
   claudeSending = true;
@@ -1103,6 +1149,94 @@ function pollUpdate() {
 }
 setInterval(pollUpdate, 5000); pollUpdate();
 
+// One Stream Deck key that starts the race engineer (GET /api/streamdeck): the path a "System > Open"
+// key runs (RaceEngineer.exe, or "Start race engineer.bat" from source), Copy, and the steps. The
+// server gives the path to this PC only; a tablet gets {"local": false} and the panel stays hidden.
+// Garage only, like Updates: hidden while a session is live. Server text goes in with textContent.
+let sdInfo = null;
+function drawStreamDeck() {
+  const show = !!sdInfo && sdInfo.local === true && typeof sdInfo.path === 'string' && !!sdInfo.path && !liveSession;
+  $('sd-panel').style.display = show ? '' : 'none';
+  if (!show) return;
+  if ($('sd-path').value !== sdInfo.path) $('sd-path').value = sdInfo.path;
+  noteList($('sd-steps'), sdInfo.steps);
+}
+$('sd-copy').addEventListener('click', () => {
+  const text = $('sd-path').value;
+  if (!text) return;
+  const done = () => { $('sd-msg').textContent = 'Copied: paste it into App/File.'; };
+  const byHand = () => {                        // no clipboard API: select it, and copy the old way
+    $('sd-path').select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    $('sd-msg').textContent = ok ? 'Copied: paste it into App/File.' : 'Selected: press Ctrl+C to copy it.';
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, byHand);
+  else byHand();
+});
+fetch('/api/streamdeck').then(r => r.json()).then(d => { sdInfo = d; drawStreamDeck(); }).catch(() => {});
+
+// Ask Bernie (POST /api/bernie): the big button asks (as the backtick key), "Lock this plan" locks the
+// plan on offer while its 15 seconds run, the tick switches it on or off. Server text goes in with
+// textContent.
+const BN_CAT = { dry: 'slicks', inter: 'inters', wet: 'wets' };
+let bernieHold = 0;
+function bernieTake(p) {
+  const bits = [];
+  if (p.energy_to_pct != null) bits.push('Energy to ' + Math.round(p.energy_to_pct) + '%');
+  if (p.fuel_ratio != null) bits.push('ratio ' + num(p.fuel_ratio, 2));
+  else if (p.fuel_l != null) bits.push(Math.round(p.fuel_l) <= 0 ? 'No fuel' : 'Fuel +' + num(p.fuel_l, 0) + ' L');
+  const c = p.corners || [];
+  bits.push(!c.length ? 'Keep tyres' : c.length === 4 ? 'New ' + (BN_CAT[p.compound] || 'tyres') : 'New ' + c.join(' '));
+  if (p.damage) bits.push(p.repair ? 'Repair ' + num(p.repair_s, 0) + ' s' : 'No repair');
+  if (p.stop_s != null) bits.push('Stop ' + num(p.stop_s, 0) + ' s');
+  return bits.join(' · ');
+}
+function bernieOut(p) {
+  const rj = p.rejoin;
+  if (!rj || rj.place == null) return '';
+  const near = [rj.ahead && [rj.ahead, 'ahead'], rj.behind && [rj.behind, 'behind']]
+    .filter(x => x && x[0].car && x[0].gap_s != null).map(([sd, w]) => sd.car + ' ' + num(sd.gap_s, 1) + ' s ' + w);
+  return 'Out ' + placeRange(rj.place, rj.lo, rj.hi) + (rj.multi ? ' in class' : '') + (near.length ? ' · ' + near.join(' · ') : '');
+}
+function bernieThen(p) {
+  const n = p.stops_after || 0, bits = [n <= 0 ? 'No more stops' : plural(n, 'more stop') + (p.next_stop_lap ? ', next lap ' + p.next_stop_lap : '')];
+  const c = p.compare;
+  if (c && c.delta_s != null) bits.push(Math.abs(c.delta_s) < 3 ? 'about the same as ' + c.name
+    : num(Math.abs(c.delta_s), 0) + ' s ' + (c.delta_s < 0 ? 'quicker' : 'slower') + ' than ' + c.name);
+  return bits.join(' · ');
+}
+function drawBernie(b) {
+  const box = $('bernie');
+  box.className = b ? 'show' + (!b.on ? ' off' : b.phase === 'checking' ? ' checking' : b.phase === 'offered' ? ' offered' : '') : '';
+  if (!b) return;
+  if (document.activeElement !== $('bn-on') && Date.now() > bernieHold) $('bn-on').checked = !!b.on;
+  $('bn-ask').disabled = !b.on;
+  $('bn-claude').style.display = b.on && b.claude ? '' : 'none';
+  const p = b.on ? b.plan : null, left = b.lock_left_s;
+  $('bn-sub').textContent = !b.on ? 'Off' : b.phase === 'checking' ? 'checking…'
+    : p ? (left == null ? 'saying the plan…' : 'press again to lock') : (b.claude ? 'Claude will work it out' : 'one plan for boxing next lap');
+  // The box words first, as said and locked ("Box this lap" once the line is crossed), then Claude's
+  // headline if it adds something: p.head (bernie.head_words), never Claude's own "Box next lap".
+  $('bn-head').textContent = p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (Claude)' : '') : '';
+  $('bn-take').textContent = p ? bernieTake(p) : '';
+  $('bn-out').textContent = p ? bernieOut(p) : '';
+  const last = b.on && b.last ? b.last : null;      // how the last offer ended: locked, or lapsed (the plan in force stayed)
+  $('bn-then').textContent = p ? bernieThen(p) : !last ? ''
+    : last.what === 'locked' ? 'Last plan locked: box lap ' + last.box_lap : 'Last plan not locked: the plan in force stays';
+  const lock = $('bn-lock');
+  lock.style.display = p && left != null && left > 0 ? '' : 'none';
+  lock.textContent = 'Lock this plan (' + Math.ceil(left || 0) + ' s)';
+}
+function postBernie(body) {
+  if (body.on !== undefined) bernieHold = Date.now() + 1500;
+  fetch('/api/bernie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(j => { if (j && j.bernie) drawBernie(j.bernie); }).catch(() => {});
+}
+$('bn-ask').addEventListener('click', () => postBernie({ action: 'ask' }));
+$('bn-lock').addEventListener('click', () => postBernie({ action: 'lock' }));
+$('bn-on').addEventListener('change', ev => postBernie({ on: ev.target.checked }));
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
@@ -1113,8 +1247,9 @@ async function tick() {
     drawVoice(s.voice);
     if (s.traffic && document.activeElement !== $('v-traffic') && Date.now() > voiceHold) $('v-traffic').checked = !!s.traffic.on;
     drawClaude(s.claude);
+    drawBernie(s.bernie);
     const live = !!(s.session && !s.waiting);    // a session on the screens: every update part hides at once
-    if (live !== liveSession) { liveSession = live; if (live) upd = null; drawUpdate(); }
+    if (live !== liveSession) { liveSession = live; if (live) upd = null; drawUpdate(); drawStreamDeck(); }
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
     stopped = s.error ? 'Data stopped: ' + s.error : '';

@@ -24,7 +24,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__, ducking, keys, updater
+from . import __version__, bernie, claude_key, ducking, keys, streamdeck, updater
 from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, load_settings, save_voice,
                     saved_voice)
 
@@ -48,6 +48,9 @@ DEFAULTS = {
     "lap_calls": True, "tyre_calls": True, "temp_calls": True, "out_calls": True, "pace_calls": True,
     "close_calls": True, "limits_calls": True,
     "claude": True, "web_api": True, "tyre_sets": 4,
+    # Ask Bernie (bernie.py): the backtick key works out one plan for boxing next lap. The main page's
+    # switch keeps the same "ask_bernie" (bernie.save_ask).
+    "ask_bernie": True,
     "drivers": "", "max_stint_min": "", "min_drive_min": "", "share": "",
     "sim_speed": 20.0, "sim_minutes": 120.0, "sim_weather": "", "sim_spin": "",
     "autostart": False,
@@ -142,6 +145,57 @@ def fill_suggested(bind_vars: dict) -> None:
             bind_vars[action].set(combo)
 
 
+def start_key_path() -> str:
+    """The Stream Deck box's path: what a "System > Open" key should run on this install (RaceEngineer.exe
+    in the download, "Start race engineer.bat" from source), or "" when it is not there."""
+    path = streamdeck.start_path(PACKAGED, root=ROOT)
+    return str(path) if path else ""
+
+
+def start_key_words() -> str:
+    """The Stream Deck box's numbered steps, one line (the window wraps it)."""
+    return streamdeck.steps_line(PACKAGED)
+
+
+def copy_path(widget, text: str) -> str:
+    """The "Copy path" button: `text` onto the clipboard (Tk's own). Returns the words to show."""
+    if not text:
+        return f"{streamdeck.START_BAT} is not in this folder."
+    widget.clipboard_clear()
+    widget.clipboard_append(text)
+    return "Copied: paste it into App/File."
+
+
+def open_icons(startfile=None) -> str:
+    """The "Open icons folder" button: streamdeck\\png in Explorer. Returns "" or what went wrong."""
+    return streamdeck.open_folder(streamdeck.icons_folder(root=ROOT), startfile)
+
+
+# The Claude box's "Key loaded" tick: its words and colour for each state (bernie.key_tick).
+KEY_TICK_COLOURS = {"ok": "#1a7f37", "failing": "#c62828", "none": "#777777", "off": "#777777"}
+
+
+def key_loaded(environ=None, store=None) -> bool:
+    """A Claude key is there for the race engineer: in this window's environment or saved for the
+    Windows user. Only whether there is one: the key itself is never shown or kept here."""
+    env = os.environ if environ is None else environ
+    if (env.get(claude_key.ENV_NAME) or "").strip():
+        return True
+    try:
+        return bool((store or claude_key.default_store()).read())
+    except Exception:                            # noqa: BLE001 - no registry, no key
+        return False
+
+
+def key_tick_words(h: dict | None, loaded: bool) -> tuple[str, str]:
+    """The tick beside "Add or change the key...": (words, state). From a running race engineer's
+    /api/health "claude_key" (which also knows a key that is failing), else whether one is loaded."""
+    tick = (h or {}).get("claude_key") if h else None
+    if isinstance(tick, dict) and tick.get("state") in KEY_TICK_COLOURS:
+        return str(tick.get("text") or ""), tick["state"]
+    return ("\u2713 Key loaded", "ok") if loaded else ("No key", "none")
+
+
 def keys_words(k: dict | None) -> str:
     """The start window's line about the keys, from /api/health's "keys"."""
     if not k:
@@ -208,6 +262,7 @@ def arguments(s: dict) -> list[str]:
             "--sector-calls", "on" if s["sector_calls"] else "off",
             "--plan-calls", "on" if s["plan_calls"] else "off",
             "--traffic-calls", "on" if s["traffic_calls"] else "off",
+            "--ask-bernie", "on" if s["ask_bernie"] else "off",
             "--duck-game", "on" if s["duck_game"] else "off",
             "--duck-percent", str(ducking.check_percent(s["duck_percent"])),
             *[x for key, opt, _text in RADIO_OPTIONS for x in (opt, "on" if s[key] else "off")],
@@ -509,8 +564,20 @@ def main() -> None:
 
     cf = frame("Claude link")
     tick(cf, 0, "Ask Claude to pick between the plans (needs a key)", v["claude"])
-    claude_btn = ttk.Button(cf, text="Add or change the key...")
-    claude_btn.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+    tick(cf, 1, "Ask Bernie: the ` key works out one plan for boxing next lap", v["ask_bernie"])
+    kr = ttk.Frame(cf)
+    kr.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+    claude_btn = ttk.Button(kr, text="Add or change the key...")
+    claude_btn.pack(side="left")
+    # Whether a key is loaded (never the key): green "✓ Key loaded", grey "No key", red when failing.
+    key_label = ttk.Label(kr, text="", font=("Segoe UI", 10, "bold"))
+    key_label.pack(side="left", padx=(10, 0))
+    loaded = {"key": key_loaded()}
+
+    def show_key_tick(h: dict | None) -> None:
+        words, state = key_tick_words(h, loaded["key"])
+        key_label.config(text=words, foreground=KEY_TICK_COLOURS[state])
+    show_key_tick(None)
     ttk.Checkbutton(left, text="Start the race engineer when this window opens",
                     variable=v["autostart"]).pack(anchor="w")
 
@@ -570,7 +637,32 @@ def main() -> None:
     # Wrapped: with every key set, "Keys working: ..." is longer than the window is wide.
     keys_state = ttk.Label(kf, text="", wraplength=520, justify="left")
     keys_state.grid(row=3 + per, column=0, columnspan=4, sticky="w")
-    out = tk.Text(right, height=20, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
+    # One Stream Deck key that starts everything (streamdeck.py): the path, Copy, the icons, the steps.
+    # Two rows, paid for by a shorter output box (10 lines; it still grows with the window): with the
+    # keys box's Ask Bernie row too, the window is no taller than before (about 1,165 px at 100%).
+    # "Copied" shows on the button itself; a problem goes in the note at the top.
+    sd = ttk.LabelFrame(right, text="Stream Deck: one key to start the race engineer", padding=(10, 2),
+                        style="Head.TLabelframe")
+    sd.pack(fill="x", pady=(0, 6))
+    sd.columnconfigure(0, weight=1)
+    sd_path = tk.StringVar(value=start_key_path() or f"{streamdeck.START_BAT} is not in this folder")
+    ttk.Entry(sd, textvariable=sd_path, state="readonly").grid(row=0, column=0, sticky="ew")
+    copy_btn = ttk.Button(sd, text="Copy path", width=11)
+    copy_btn.grid(row=0, column=1, padx=(6, 0))
+    ttk.Button(sd, text="Open icons folder", command=lambda: note.config(text=open_icons())).grid(
+        row=0, column=2, padx=(6, 0))
+    ttk.Label(sd, text=start_key_words(), foreground="#666", font=("Segoe UI", 9), wraplength=640,
+              justify="left").grid(row=1, column=0, columnspan=3, sticky="w", pady=(1, 0))
+
+    def copy_start_path() -> None:
+        words = copy_path(root, start_key_path())
+        if words.startswith("Copied"):
+            copy_btn.config(text="Copied")
+            timers["copied"] = root.after(2000, lambda: copy_btn.config(text="Copy path"))
+        else:
+            note.config(text=words)
+    copy_btn.config(command=copy_start_path)
+    out = tk.Text(right, height=10, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
     out.pack(fill="both", expand=True)
 
     def show(line: str) -> None:
@@ -642,6 +734,7 @@ def main() -> None:
             threading.Thread(target=lambda: last.__setitem__("health", health(port)), daemon=True).start()
         else:
             last["health"] = None
+            loaded["key"] = key_loaded()          # a key added with "Set up Claude link.bat" shows at once
         timers["health"] = root.after(2000, poll_health)
 
     def refresh() -> None:
@@ -670,6 +763,7 @@ def main() -> None:
             claude = f"   Claude link: {h['claude']}" if h and h.get("claude") else ""
             status.config(text=status_words(h) + claude)
             keys_state.config(text=keys_words(h.get("keys")) if h else "")
+            show_key_tick(h)
             changed = started_with and ({k: started_with.get(k) for k in DEFAULTS if k != "autostart"} !=
                                         {k: v2 for k, v2 in current().items() if k != "autostart"}
                                         or started_with.get("voice") != chosen_voice()
@@ -681,6 +775,7 @@ def main() -> None:
         else:
             status.config(text="Stopped")
             keys_state.config(text="")
+            show_key_tick(None)
             if note.cget("text").startswith("Settings changed"):
                 note.config(text="")
         timers["refresh"] = root.after(300, refresh)

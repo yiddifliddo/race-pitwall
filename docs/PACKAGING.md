@@ -194,7 +194,10 @@ The zip is named after the version only, so building again without a new
    project's `LICENSE` as `LICENSE.txt`, `packaging\THIRD-PARTY-NOTICES.txt` and
    `packaging\licences\` (in every build, `-NoVoice` too: Python, PyInstaller
    and the Claude link's packages are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
-   Python that built it as `licences\python-LICENSE.txt`, and the track maps
+   Python that built it as `licences\python-LICENSE.txt`, the Stream Deck key
+   icons from `streamdeck\png\` (with `start.png`, for a key that runs
+   `RaceEngineer.exe`; they are program files, so they go on `files.txt` and an
+   update brings new ones), and the track maps
    committed to the project in `tracks\` (`git ls-files`, so a known track has a map from the
    first lap; a map the build PC recorded but never committed is not shipped).
 8. Writes `version.txt`, for example `Race engineer 0.7.0, built 2026-12-17
@@ -225,6 +228,7 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `LICENSE.txt` | The project's MIT licence. |
 | `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, the Claude link's packages (anthropic 2.20.0 and what it uses), Python and PyInstaller. |
 | `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words), `python-LICENSE.txt`, one `<package>-<version>-licence.txt` for each Claude link package (its own licence files, word for word), and the CycloneDX lists of the Rust parts of pydantic-core and jiter. `build.ps1` copies the whole folder. |
+| `streamdeck\png\` | The Stream Deck key icons, 144 x 144: `start.png` for a **System > Open** key that runs `RaceEngineer.exe` (the main page shows the exe's path, on this PC only), `bernie.png`, and one for each key action. `tools\make_streamdeck_icons.py` draws them. |
 | `tracks\` | Track maps recorded so far. New maps are added here. |
 | `_internal\` | Python, its libraries, the Claude link's packages (with their `.dist-info` folders) and the web pages. Testers leave it alone. |
 | `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |

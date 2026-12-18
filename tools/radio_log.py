@@ -13,7 +13,10 @@ largest data age. Then each pit stop: the game's estimate at the pit entry and a
 pit lane, the place predicted at each point (one lap and half a lap before the pit entry, at it,
 stopped, leaving the box), and the place the car came out in. Then, from Le Mans Ultimate, each
 change of the game's raw track limits figures ("limits" lines: the steps, the steps a point and the
-steps a penalty, and the points and the penalty the app worked out from them). Standard library only.
+steps a penalty, and the points and the penalty the app worked out from them). Then each Ask Bernie
+("bernie" lines): the press, where the answer came from (claude, calculated, or fallback when Claude
+did not answer in time), its figures, and whether the plan was locked or lapsed (or its box lap went
+by first: worked out again, or a lock that missed). Standard library only.
 """
 from __future__ import annotations
 
@@ -69,6 +72,62 @@ def read_limits(path: Path) -> list[dict]:
                 continue
             if isinstance(row, dict) and row.get("event") == "limits":
                 out.append(row)
+    return out
+
+
+def read_bernie(path: Path) -> list[dict]:
+    """The "bernie" lines (Ask Bernie: the press, the answer, the lock or the lapse), in order."""
+    out = []
+    with path.open(encoding="utf-8") as f:
+        for raw in f:
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("event") == "bernie":
+                out.append(row)
+    return out
+
+
+def bernie_report(rows: list[dict]) -> list[str]:
+    """One line per step: "lap 12  21:04:05  ask (key, Claude)", "answer from claude: box lap 13, ...",
+    "locked (key)" or "lapsed: the plan in force stayed"."""
+    out = []
+    for row in rows:
+        lap = "-" if row.get("lap") is None else str(row["lap"])
+        head = f"lap {lap:>3}  {_clock(_when(row))}"
+        what = row.get("what")
+        if what == "ask":
+            out.append(f"{head}  ask ({row.get('how') or '-'}, {'Claude' if row.get('claude') else 'own sums'})")
+        elif what == "ignored":
+            out.append(f"{head}  pressed while checking: ignored ({row.get('how') or '-'})")
+        elif what == "answer":
+            src = row.get("source") or "-"
+            if src == "none":
+                out.append(f"{head}  no plan: {row.get('why') or '-'}")
+                continue
+            bits = [f"box lap {row.get('box_lap')}", f"stop {_secs(row.get('stop_s'))}"]
+            if row.get("repair_s"):
+                bits.append(f"repair {_secs(row.get('repair_s'))}" + ("" if row.get("repair", True) else " (not taken)"))
+            if row.get("rejoin") is not None:
+                bits.append(f"out P{row['rejoin']}")
+            bits.append(f"{row.get('stops_after', 0)} more stop(s)")
+            if row.get("vs_s") is not None:
+                bits.append(f"{row['vs_s']:+.1f} s against the plan in force")
+            why = f" ({row['why']})" if row.get("why") else ""
+            out.append(f"{head}  answer from {src}{why}: " + ", ".join(bits))
+        elif what == "lock":
+            out.append(f"{head}  locked ({row.get('how') or '-'}), box lap {row.get('box_lap')}, {row.get('source') or '-'}")
+        elif what == "lapse":
+            out.append(f"{head}  not locked in time: the plan in force stayed (box lap {row.get('box_lap')} lapsed)")
+        elif what == "recheck":
+            out.append(f"{head}  box lap {row.get('box_lap')} went by while checking ({row.get('source') or '-'}): "
+                       "worked out again")
+        elif what == "missed":
+            out.append(f"{head}  lock ({row.get('how') or '-'}) missed: box lap {row.get('box_lap')} had gone by, "
+                       "nothing locked")
+        elif what == "switch":
+            out.append(f"{head}  Ask Bernie switched {'on' if row.get('on') else 'off'}")
     return out
 
 
@@ -212,6 +271,12 @@ def main(argv: list[str] | None = None) -> int:
         print("")
         print("Track limits (the game's raw figures, each time they changed):")
         for text in limits_report(limits):
+            print(text)
+    asks = read_bernie(args.file)
+    if asks:
+        print("")
+        print("Ask Bernie:")
+        for text in bernie_report(asks):
             print(text)
     return 0
 

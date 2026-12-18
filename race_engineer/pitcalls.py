@@ -164,10 +164,17 @@ def take_words(take: dict | None) -> str:
     else:
         litres = _whole(take.get("add_l") or 0.0)
         bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
+    corners = take.get("corners")
     if take.get("compound_change") and take.get("compound"):
         bits.append(f"New {CAT_WORDS.get(take['compound'], 'tyres')}.")      # "New wets.", "New slicks."
+    elif isinstance(corners, list) and 0 < len(corners) < 4:
+        # Ask Bernie's plan from Claude may change only some tyres (bernie.validate).
+        names = [WHEEL_WORDS[c] for c in ("FL", "FR", "RL", "RR") if c in corners]
+        bits.append("New " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]) + ".")
     elif take.get("new_tyres") is not None:
         bits.append("New tyres." if take["new_tyres"] else "Keep these tyres.")
+    if take.get("repair") is not None:           # only Ask Bernie's plan from Claude says it
+        bits.append("Repair the damage." if take["repair"] else "No repair.")
     return " ".join(bits)
 
 

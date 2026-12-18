@@ -83,6 +83,22 @@ button.plan.locked{border-color:var(--text);background:var(--text);color:var(--b
 button.plan.locked .d{color:#3a414d}
 button.side{flex:none;text-align:center}
 button.side.on{border-color:var(--good)}
+/* Ask Bernie (bernie.py): the big button, the plan on offer and "Lock this plan" with the seconds left. */
+#bernie{flex:none;display:none;gap:1vw;align-items:stretch}
+#bernie.show{display:flex}
+#bn-ask{flex:none;display:flex;align-items:center;gap:.6em;font-weight:750;font-size:1.25em;text-align:left}
+#bn-ask img{width:2.4em;height:2.4em;border-radius:8px}
+#bn-ask small{display:block;font-size:.65em;font-weight:600;color:var(--text2)}
+#bn-ask .ck{color:#b9a2ff}
+#bernie.checking #bn-ask{border-color:#b9a2ff}
+#bernie.offered #bn-ask{border-color:var(--warn)}
+#bernie.off #bn-ask{opacity:.45;cursor:not-allowed}
+#bn-plan{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;padding:.3em .8em}
+#bn-head{font-weight:700;font-size:1.1em}
+#bn-take,#bn-out{color:var(--text2);font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bn-lock{flex:none;display:none;background:var(--warn);border-color:var(--warn);color:#2b1d00;font-weight:750;
+  font-size:1.25em;text-align:center}
 #said{flex:none;color:var(--text2);font-size:.85em;min-height:1.3em}
 #msg{display:none;background:var(--warn);color:#3a2800;padding:.1em .8em;border-radius:8px;font-weight:650}
 #msg.bad{background:var(--crit);color:#fff}
@@ -125,6 +141,11 @@ button.side.on{border-color:var(--good)}
     <span class="s" id="g-limits-s"></span></div>
 </div>
 
+<div id="bernie">
+  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<small id="bn-sub"></small></span></button>
+  <div id="bn-plan" style="display:none"><div id="bn-head"></div><div id="bn-take"></div><div id="bn-out"></div></div>
+  <button id="bn-lock" type="button">Lock this plan</button>
+</div>
 <div class="bottom" id="buttons"></div>
 <div id="said"></div>
 
@@ -153,7 +174,11 @@ function takeText(t) {
   }
   // A change of tyre kind at this stop (the lap-time crossover): 'NEW WETS', 'NEW SLICKS'.
   if (t.compound_change && t.compound) bits.push('NEW ' + (CAT_WORD[t.compound] || 'tyres').toUpperCase());
+  // Ask Bernie's plan from Claude may change only some tyres: 'NEW FL RL'.
+  else if (t.new_tyres && t.corners && t.corners.length > 0 && t.corners.length < 4) bits.push('NEW ' + t.corners.join(' '));
   else if (t.new_tyres != null) bits.push(t.new_tyres ? 'NEW TYRES' : 'Keep tyres');
+  // ... and say whether to repair the damage (only set then: true or false).
+  if (t.repair === true) bits.push('Repair'); else if (t.repair === false) bits.push('No repair');
   return bits.join('  ·  ');
 }
 const CAT_WORD = { dry: 'slicks', inter: 'inters', wet: 'wets' };
@@ -488,6 +513,54 @@ function drawButtons(s) {
   $('said').textContent = v.last ? 'Last call: ' + v.last : v.on ? 'Pit calls are spoken through the speakers of the PC running the app.' : '';
 }
 
+// Ask Bernie (POST /api/bernie): the big button asks, as the backtick key does; "Lock this plan" locks
+// the plan on offer while its 15 seconds run. Greyed and doing nothing when switched off.
+const BN_CAT = { dry: 'slicks', inter: 'inters', wet: 'wets' };
+let bernieOn = false;
+function bernieTake(p) {
+  const bits = [];
+  if (p.energy_to_pct != null) bits.push('Energy ' + Math.round(p.energy_to_pct) + '%');
+  if (p.fuel_ratio != null) bits.push('ratio ' + num(p.fuel_ratio, 2));
+  else if (p.fuel_l != null) bits.push(Math.round(p.fuel_l) <= 0 ? 'No fuel' : 'Fuel +' + num(p.fuel_l, 0) + ' L');
+  const c = p.corners || [];
+  bits.push(!c.length ? 'Keep tyres' : c.length === 4 ? 'New ' + (BN_CAT[p.compound] || 'tyres') : 'New ' + c.join(' '));
+  if (p.damage) bits.push(p.repair ? 'Repair ' + num(p.repair_s, 0) + ' s' : 'No repair');
+  if (p.stop_s != null) bits.push('Stop ' + num(p.stop_s, 0) + ' s');
+  return bits.join(' · ');
+}
+function bernieOut(p, s) {
+  const rj = p.rejoin;
+  if (!rj || rj.place == null) return '';
+  const near = [rj.ahead && [rj.ahead, 'ahead'], rj.behind && [rj.behind, 'behind']]
+    .filter(x => x && x[0].car && x[0].gap_s != null).map(([sd, w]) => sd.car + ' ' + num(sd.gap_s, 1) + ' s ' + w);
+  const n = p.stops_after || 0;
+  return 'Out ' + placeRange(rj.place, rj.lo, rj.hi) + (rj.multi ? ' in class' : '') + (near.length ? ' · ' + near.join(' · ') : '') +
+    ' · ' + (n <= 0 ? 'no more stops' : plural(n, 'more stop') + (p.next_stop_lap ? ', lap ' + p.next_stop_lap : ''));
+}
+function drawBernie(b, s) {
+  $('bernie').className = b ? 'show' + (!b.on ? ' off' : b.phase === 'checking' ? ' checking' : b.phase === 'offered' ? ' offered' : '') : '';
+  if (!b) return;
+  bernieOn = !!b.on;
+  const p = b.on ? b.plan : null, left = b.lock_left_s, sub = $('bn-sub');
+  sub.replaceChildren();
+  if (!b.on) sub.textContent = 'Off';
+  else if (b.phase === 'checking') sub.textContent = 'checking…';
+  else if (p) sub.textContent = left == null ? 'saying the plan…' : 'press again to lock';
+  else if (b.claude) sub.append(el('span', 'ck', '\u2713 Claude'));
+  else sub.textContent = 'box next lap?';
+  $('bn-plan').style.display = p ? '' : 'none';
+  // The box words first, as said and locked ("Box this lap" once the line is crossed), then Claude's
+  // headline if it adds something: p.head (bernie.head_words), never Claude's own "Box next lap".
+  $('bn-head').textContent = p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (Claude)' : '') : '';
+  $('bn-take').textContent = p ? bernieTake(p) : '';
+  $('bn-out').textContent = p ? bernieOut(p, s) : '';
+  const lock = $('bn-lock');
+  lock.style.display = p && left != null && left > 0 ? '' : 'none';
+  lock.textContent = 'Lock this plan (' + Math.ceil(left || 0) + ' s)';
+}
+$('bn-ask').addEventListener('click', () => { if (bernieOn) post('/api/bernie', { action: 'ask' }); });
+$('bn-lock').addEventListener('click', () => { if (bernieOn) post('/api/bernie', { action: 'lock' }); });
+
 function post(url, body) {
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(tick);
 }
@@ -499,6 +572,7 @@ async function tick() {
   try {
     const s = await (await fetch('/api/state')).json();
     if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); fitCall(); }
+    drawBernie(s.bernie, s);
     // An error in the app: what is on screen is the last good state, and it is not moving.
     msg.className = s.error ? 'bad' : ''; msg.textContent = s.error ? 'Data stopped: ' + s.error : s.waiting || '';
     msg.style.display = s.error || s.waiting ? 'inline-block' : 'none';

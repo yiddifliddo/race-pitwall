@@ -152,11 +152,12 @@ In words:
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
+| `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
 | `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
-| `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
+| `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate, and the backtick alone for Ask Bernie; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `ducking.py` | The game quieter while a call is said (its own volume in the Windows volume mixer), and put back; Core Audio through ctypes | `Ducker`, `CoreAudioMixer`, `make()`, `saved()`, `check_percent()`, `restore_leftover()`, `restore_after_stop()`, `is_game()` |
@@ -164,9 +165,10 @@ In words:
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
+| `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The three pages (plain HTML and script, no build step), and the icon they link | `index.html`, `pit.html`, `review.html`, `favicon.ico`, `favicon.png` |
+| `web/*.html` | The three pages (plain HTML and script, no build step), the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `review.html`, `favicon.ico`, `favicon.png`, `bernie.png` |
 
 ### run.py
 
@@ -257,11 +259,16 @@ agree. On top of the raw data it:
   no such part) and whether the pit menu's DAMAGE item is set to repair
   (`parse_pit_repair()`, as `extra["repair_set"]`: True, False for "Do Not
   Repair", None until read), and car numbers. Neither repair value has been
-  seen live with damage on the car yet.
+  seen live with damage on the car yet. In the one race seen with damage
+  (Barcelona, 16 December 2026, LMGT3) the stop estimate read at the pit entry
+  was 18.2 s and held no repair, and the car stood 51.0 s; whether the menu was
+  set to repair at that moment is not known.
   Each path is fetched at most once a round, and every value read from that path
   comes from the same answer;
 - passes on the damage from telemetry: `extra["damage"]` (the sum of
-  `mDentSeverity`, 0 to 16; read by `hits.py`, the Engineer and `pitlog.py`),
+  `mDentSeverity`, 0 to 16; read by `hits.py`, the Engineer and `pitlog.py`;
+  seen live at Barcelona on 16 December 2026: 0 to 1 in a spin, 1 to 2 and 2
+  to 3 in contact, down at the stop that repaired it),
   and `impact_s` and `impact_force` (`mLastImpactET`, `mLastImpactMagnitude`;
   read by `pitlog.py`);
 - reads the weather from scoring (`mRaining`, the minimum, average and maximum
@@ -432,7 +439,9 @@ Its parts:
   `REPAIR_S_PER_DENT` (11 s) a damage point (`"estimate"`); else 0. Le Mans
   Ultimate (`extra["game"] == "lmu"`) differs: the game's figure only above 0
   (`stoptime.game_repair_s`: the estimate's damage part, else the pit menu's
-  DAMAGE text); with dents and the game saying 0 or nothing, or "Do Not Repair",
+  DAMAGE text, else a total above its parts); with dents and the game saying 0
+  or nothing, or "Do Not Repair" (still counted: the README and the user manual
+  say why),
   the dent level times the rate a dent (`stoptime.RepairRates`, per class,
   learnt from repaired stops, else 11 s), with `per_dent_s`, `per_dent_from`
   and `game_repair_s` added. It goes to `build_plans(repair_s=)`. `_fresh_rate()`
@@ -808,7 +817,11 @@ Plain sums and two small books, standard library only. `game_stop()` reads Le
 Mans Ultimate's pit estimate (`extra["pit_menu_estimate"]`, else the total
 `pit_menu_stop_s`) and says how much of its total is a repair, so the repair is
 never counted twice; `game_repair_s()` gives the game's repair above 0 (the
-estimate's damage part, else the pit menu's DAMAGE text, "Repair Body (30s)").
+estimate's damage part, else the pit menu's DAMAGE text, "Repair Body (30s)",
+else, with dents on the car and the menu not read as "Do Not Repair", a total
+`REPAIR_EXCESS_S` (1 s) or more above its refuel, tyre and swap parts: that
+excess, `"total"`, so the app's own dent figure is not added to a total that
+already holds the repair).
 `RepairRates` learns the seconds a dent point takes per class from stops that
 repaired the car ((still_s - the game's figure without the repair) / dents),
 this session's first, then the saved lap logs of the same game and class (the
@@ -931,6 +944,110 @@ Chooses which plan to recommend.
   `not_installed`, `no_key`, `ready`, `failed`), `last_error`, `text()` and
   `startup_text()` give the plain words for the page and the console.
 
+### bernie.py
+
+Ask Bernie. `App.ask_bernie()` (server.py: the backtick key through
+`key_action("ask")`, and `POST /api/bernie {"action": "ask"}`) says
+`CHECKING_WORDS`, "We are checking.", at once and calls `AskBernie.press()`,
+which returns `"ask"` (a new check: phase `checking`), `"lock"` (a plan is on
+offer: `App.lock_bernie()`), `"ignored"` (checking already) or `"off"` (the
+switch is off: nothing is said). The rest happens on the polling thread:
+`App._bernie_tick()`, after the pit and radio calls of each update, calls
+`AskBernie.tick(engineer)`. Its first tick works the app's own plan out:
+`Engineer.ask_plan()` runs `plans.follow_plan()` on the latest update's live
+numbers (`Engineer._ask_ctx`, the same `race` dict the plans were built from)
+with the stop at the end of next lap (this lap when the car cannot reach the
+next), keeping the tyres and with new ones, and `calc_plan()` takes the quicker
+one that does not run a set past the wear limit, walks the stops for the rejoin
+(`Engineer._walk()`), and adds `plan["ask"]`: the box lap and words, the litres
+or the energy and ratio, the corners and compound, the damage, the repair, the
+stop time (`est_stop_s`: the pit lane loss, the stand and the repair) split
+into `lane_s` and `stand_s`, the rejoin with the cars and gaps either side, the
+stops after it and the comparison with the plan in force (the locked plan by
+its key, else the recommended one; a locked plan that is not A, B or C, such
+as an earlier Ask Bernie, the undercut or the cover, by its race time as
+`Engineer._guide()` follows it now, `Engineer._locked_cost`), and for
+`validate()` the room in the tank at the stop (`space_l`: the capacity less
+the fuel left after the first stop's `in_laps`), the cars in the race or class
+(`field`) and the last lap a later stop can be on. In the pit lane, or with no
+plan to make (no burn figure, the car cannot reach the stop), it says why and
+goes idle.
+
+When `claude_usable()` (the strategist on, a client, a credential and state
+`ready` or `failed`: a link whose last call failed is tried again, with
+`FALLBACK_WORDS` if it fails again), the tick starts a thread (`ask-bernie`) that calls
+`Strategist.ask_once(SYSTEM, SCHEMA, Engineer.ask_payload(plan), timeout_s=20)`:
+the same model (`strategist.MODEL`), effort, server-side refusal fallback and
+structured output as the plan picker's calls (`request_params()` with this
+prompt and answer shape), with a per-request timeout. The payload is the plan
+picker's race summary with the pace (the last lap and the average of the last
+five), the class cars within four places, the tyre fade, the rival stops, the
+pit timing and window, the damage, penalties, track limits, the team and its
+rules, the weather and the time and laps left, the app's own plan for the stop
+and the plan in force (with its race time). `validate()` checks the answer
+(every field there; fuel from 0 to the room in the tank at the stop, energy 0
+to 100, corners from FL, FR, RL, RR, a stop time from the pit lane loss (plus
+the repair when it repairs) to 900 s, a rejoin place from 1 to the field, gaps
+under an hour, a next stop after this one and by the finish) and makes a copy
+of the app's plan with Claude's figures, with `take_set` for the lock (with
+Claude's stop time as `est_stop_s`). A timeout of `ask_once()`'s own (the SDK's
+`APITimeoutError`) does not mark the link as failing: Ask Bernie has given up on
+it by then. Later ticks look for the
+answer: `answered` is said, `failed` (an `AskError`, a `ValueError` from
+`validate()`, anything else by its class name) or no answer after `wait_s`
+(20 s by the tick's own clock) gives the app's own plan after
+`FALLBACK_WORDS`. Only one of the two is ever said: a late answer finds its job
+gone and is dropped.
+
+`_finish()` makes the words (`plan_words()`, with "Box", never "Pit", then
+`LOCK_PROMPT`) and the offer (phase `offered`). The box words are worked out
+again on the lap in progress (`Engineer.ask_lap()`, `_on_lap()`): "Box next lap"
+becomes "Box this lap" once the line is crossed; so are the lock's words and the
+state's `bernie.plan`. The pages' line for the plan is `bernie.plan.head`
+(`head_words()`): the box words first, then Claude's headline when it adds
+something, with its own word on when to box ("Box next lap", worked out when
+Claude was asked) taken out, so the pages never say "Box next lap" while the
+voice and the lock say "Box this lap". A plan whose box lap went by before it was said (an
+event `recheck`) is worked out again once from the lap in progress, in a new
+job (a late answer to the old one is dropped); twice, `MISSED_WORDS` is said
+and nothing is offered. A lock after the box lap has gone by locks nothing (an
+event `missed`; `App.lock_bernie()` says `MISSED_WORDS`). `App._bernie_tick()` logs the
+answer, gives the line its call number before handing it to the voice
+(`AskBernie.said(cid, ok)`), and the voice's terminal report for that number
+(`done`, `interrupted`, `dropped`, `error`, through `App._voice_event()`) starts
+the 15 s (`LOCK_WINDOW_S`); with the voice off they start at once, and never
+later than `SAY_MAX_S` (60 s) after the line was handed over. A press or
+`POST /api/bernie {"action": "lock"}` in that time takes the plan (`lock()`)
+and `App.lock_bernie()` locks it through `Engineer.select_plan("Q", plan)` like
+any plan: the guide, the countdown and the box call follow it (key `"ask"`,
+name "Bernie's plan"; after the stop it runs on as "Run long"). A Claude plan's
+`take_set` (litres or energy, the corners, the kind of tyre, the repair, the
+stop time) is laid on the locked plan's first stop while its lap is the one
+locked (`bernie.take_stop()`), so the box call says Claude's take
+(`pitcalls.take_words()` names some corners and the repair) and both pages'
+`takeText()` show it ("NEW FL RL", "No repair", the main page's "about 48 s").
+The kind of tyre is the one said (`tyre_words()`): `compound_change` true with
+Claude's kind only when it changes all four corners to a kind it names, else
+false, whatever the plan as followed now fits at that stop, so "Keep these
+tyres." is never "New wets." at the box and Claude's wets are ("NEW WETS"); the
+game's name for a kind the plan did not fit comes from
+`TyreTracker.compound_names`. Not
+locked in time, the offer lapses (`_lapse()`, an event for the radio log) and
+nothing is said. Every step is a radio log line with no call (`"event":
+"bernie"`, `what` `ask`, `ignored`, `answer` with `source` and the figures,
+`recheck`, `lock`, `missed`, `lapse` or `switch`), listed by `tools/radio_log.py`.
+
+The switch: `AskBernie.on`, from `--ask-bernie`, else `saved_ask()` (the main
+page's `"ask_bernie"` in `settings.json`, else the start window's), else on.
+`POST /api/bernie {"on": ...}` sets it and `save_ask()` keeps it (top level, and
+in the start window's `"launcher"` entry when there is one). `key_tick()` is the
+"Key loaded" tick from `strategist.info()`: `ok`, `failing`, `none` or `off`
+(also for Claude's package missing, `not_installed` or `not_included`: "Claude
+not installed", "Claude not in this build", as the strategist drops the
+credential then), never any part of the key; the state's `claude.tick`, `bernie.key` and
+`/api/health`'s `claude_key` carry it. A new session (`App._new_engineer()`)
+resets it.
+
 ### claude_key.py
 
 Where the Claude key is kept and how a new one is checked. `RegistryStore`
@@ -987,6 +1104,22 @@ the race engineer's icon (`web/favicon.ico` on Windows, else `web/favicon.png`).
 .ico without a word and shows a blank icon, so `ico_ok()` checks the whole file first (every entry
 inside it, each a whole PNG or a bitmap); a missing, cut short or broken .ico falls back to the PNG,
 with neither Tk's own icon is left, and the window opens all the same.
+Under the keys box, the **Stream Deck** box (`streamdeck.py`): the path a Stream
+Deck **System > Open** key should run (`start_key_path()`: `Start race
+engineer.bat` from source, `RaceEngineer.exe` when frozen), **Copy path**
+(`copy_path()`, Tk's own clipboard; "Copied" shows on the button) and **Open
+icons folder** (`open_icons()`, `os.startfile` on `streamdeck\png`, which says
+so in the note when the folder is missing), with the steps on one wrapped line
+(`start_key_words()`). Its two rows, and the keys box's Ask Bernie row, are paid
+for by a shorter output box (10 lines, still growing with the window), so the
+window is no taller than before (about 1,165 px at 100% display scale).
+The Claude box has the **Ask Bernie** tick (`"ask_bernie"`, passed as
+`--ask-bernie on|off`) and the "Key loaded" tick beside **Add or change the
+key...**: `key_tick_words()` takes it from a running race engineer's
+`/api/health` `claude_key` (which knows a failing link, in red), else from
+`key_loaded()` (a key in the environment or saved for the Windows user: green
+"✓ Key loaded" or grey "No key"), looked up again when the race engineer is
+not running; it never shows the key.
 
 ### claude_setup.py
 
@@ -1168,7 +1301,14 @@ same moments are handed out by `take_events()` for the radio log.
 place, for the review page's "Rejoin: said / came out" column): the pitted laps in pairs, time
 lost against the median clean lap, a recorded stop if there is one, otherwise
 what went in from the laps either side; reasons compare a stop with one that
-did as much or more, and the out-lap's first sector with the other stops'.
+did as much or more, and the out-lap's first sector with the other stops'. A
+stop that repaired the car where the game's total held no repair
+(`menu_repair_in_s` 0, from `stoptime.game_stop` at the pit entry) is weighed
+against `menu_base_s` plus the app's repair, not the estimate alone
+(`reasons`), and worded by `menu_repair_set` (the DAMAGE item at the pit
+entry): True "the pit menu's estimate (18 s) left out the repair (30 s)", False
+"repair chosen in the box (30 s)", None "the pit menu's estimate (18 s) held no
+repair (30 s)".
 
 ### penalties.py
 
@@ -1561,7 +1701,10 @@ The same addresses are served at `/api/info` and shown on the main page.
 `App` owns the source, the Engineer, PitCalls, the Strategist and the Speaker,
 and runs the polling loop. `App.set_voice()` checks and applies a
 `POST /api/voice` body (all of it or none of it) and saves the voice chosen in
-`settings.json`. `App.claude_info()` and `App.claude_post()` are
+`settings.json`. `App.streamdeck_info()` is `GET /api/streamdeck`: the path a
+Stream Deck start key runs and the icons folder (`streamdeck.info()`) to a
+loopback client only; any other client gets `{"local": false}` and no path (a
+folder path can carry the Windows user name). `App.claude_info()` and `App.claude_post()` are
 `GET`/`POST /api/claude`: the post is taken only from a loopback address, as
 JSON, with no `Origin` or the app's own, at most 4 KB, with a key of the right
 shape, and the key never goes into an answer or the console; the strategist does
@@ -1578,6 +1721,10 @@ its number and its log (and makes one, logged as made, for a call that has
 none: traffic calls, the keys' reports, the voice test; a repeat is marked
 `repeat` with the repeated call's `worded_at`); `Speaker.on_event` sends each
 event to the log that made the line (`Line.owner`).
+`App.ask_bernie()`, `App.lock_bernie()`, `App._bernie_tick()` and
+`App.bernie_post()` (`POST /api/bernie`: any page of this app, an `Origin`
+naming the address it was sent to, at most 200 bytes) run Ask Bernie
+(bernie.py); the state carries `bernie` and `claude.tick`.
 `make_handler()` builds the request handler (the
 endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
@@ -1689,7 +1836,10 @@ engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the
   only, "Add key" with a password box that is emptied as the key is sent,
   "Remove saved key" and a link to get a key; server text goes in with
   `textContent`; hidden with `off` and `not_included`, where nothing can be
-  set up, so it takes no room from the Drivers panel under it). With weather:
+  set up, so it takes no room from the Drivers panel under it), and under the
+  Updates panel the Stream Deck panel (`GET /api/streamdeck`: on this PC only,
+  the path a **System > Open** key runs, a **Copy** button with a select-and-copy
+  fallback, and the steps; hidden on a tablet and while a session is live). With weather:
   the header's weather chip, the Weather panel (rain, track wetness and trend,
   temperatures and wind in mph, the ten-minute sparkline, the class's cars per
   kind of tyre, the car's compounds and pit menu), the kind of tyre in the
@@ -1715,6 +1865,13 @@ engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the
   re-checked, or a repair of 1 s or more still to come), and the tyre gauge
   shows all four corners (FL FR / RL RR, the hit ones in red) only after a hit
   that took 1% or more off a wheel.
+- Both: the ASK BERNIE strip (`/bernie.png`, a copy of
+  `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`): the
+  big button (`POST /api/bernie {"action": "ask"}`), "checking…", the plan on
+  offer from the state's `bernie.plan`, **Lock this plan** with the seconds
+  left (`lock_left_s`), "✓ Claude" when `bernie.claude`; greyed when off. The
+  main page adds the switch (`{"on": ...}`) and the Claude panel's "Key
+  loaded" tick (`claude.tick`). Server text goes in with `textContent`.
 - `review.html` (`/review`): logged laps per track and session, with a tread
   chart, each session's conditions, and per lap the rain, wetness, track
   temperature and tyre (wet laps tinted); the Note column names a lap's hit
@@ -1732,6 +1889,7 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
 | `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate (all its parts) and the pit menu's settings (tyres and the DAMAGE text included) every time, car numbers, new tyres and the car's compounds every sixth time (about 30 s), the pit timing until it has an answer. While the car is in the pit lane it also wakes every second for the pit menu and the estimate only (`FAST_PATHS`, so a repair chosen in the box shows at once); the full passes stay 5 s apart by the clock (`due()`), so the large garage screens are not read more often. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
+| `ask-bernie` | `AskBernie.tick()` (daemon) | One Ask Bernie question to Claude (`Strategist.ask_once()`, at most 20 s); its answer is taken only while that ask is still waiting. |
 | `updater` | `Updater.start()` from `serve()` (daemon), and the start window | Waits 20 s, then about once a minute: checks GitHub at most once a day (`latest.json`), and in "auto" mode (packaged only) downloads at idle priority, unpacks and self-tests the new version. Does nothing while a game runs or a session is live. |
 | `started` | `when_ready()` (daemon) | Waits for the first poll pass, then writes `update\started.json` on a trial start. |
 | Updater programs (processes) | `Updater` and `at_start()` | `update\new\RaceEngineer.exe --self-test` (no window, idle priority), and `--apply-update`, which swaps the files, starts the new version on trial and watches for `started.json`. |

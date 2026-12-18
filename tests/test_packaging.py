@@ -46,6 +46,26 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('Copy-Item (Join-Path $root "race_engineer") (Join-Path $src "race_engineer") -Recurse', build)
         self.assertLess(build.index("Push-Location $src"), build.index("-m PyInstaller run.py"))
 
+    def test_the_stream_deck_icons_go_in_the_zip(self):
+        build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+        self.assertIn('Copy-Item (Join-Path $root "streamdeck\\png") (Join-Path $app "streamdeck\\png") -Recurse', build)
+        # Copied before files.txt is written (release.py publish), so the icons are on it and updates bring them.
+        self.assertLess(build.index('(Join-Path $app "streamdeck\\png")'), build.index('"release.py"), "publish"'))
+        icons = sorted(p.name for p in (ROOT / "streamdeck" / "png").glob("*.png"))
+        for name in ("start.png", "bernie.png", "plan_a.png", "limits.png"):
+            self.assertIn(name, icons)
+        # Program files, not data: the updater may install them.
+        import sys
+        sys.path.insert(0, str(ROOT))
+        from race_engineer import updater
+        for name in icons:
+            self.assertFalse(updater.protected(f"streamdeck/png/{name}"), name)
+            self.assertEqual(updater.safe_rel(f"streamdeck/png/{name}"), f"streamdeck/png/{name}")
+        # The tester is told where they are.
+        text = " ".join((PACKAGING / "READ ME.txt").read_text(encoding="utf-8").split())
+        self.assertIn("streamdeck\\png", text)
+        self.assertIn("start.png", text)
+
 
 class ClaudeLinkPackagingTests(unittest.TestCase):
     """The Claude link goes into RaceEngineer.exe: Anthropic's package and what it imports, each

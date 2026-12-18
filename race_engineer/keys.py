@@ -1,6 +1,6 @@
 r"""Keys for the race engineer while driving: lock a plan, unlock it, read the plans out, say the last
-call again, the voice on or off, and the tyre, temperature, gaps, pace, sector, consistency and
-track limits reports.
+call again, the voice on or off, the tyre, temperature, gaps, pace, sector, consistency and
+track limits reports, and Ask Bernie.
 Any key a Stream Deck "Hotkey" button sends works the same.
 
 The suggested keys (SUGGESTED, December 2026) were tested on the sim PC in Le Mans Ultimate, in Windows
@@ -9,7 +9,7 @@ and with the overlays, and matched on a Stream Deck:
     Plan A Shift+[   Plan B Shift+-   Plan C Shift+B   Undercut Shift+'   Cover Ctrl+[   Unlock Alt+'
     Read the plans out Shift+\   Say the last call again Ctrl+\   Voice on or off Alt+\
     Tyre report Alt+8   Temperatures Ctrl+'   Gaps Shift+G   Pace Shift+D   Sectors Shift+X
-    Consistency Shift+U   Track limits Shift+8
+    Consistency Shift+U   Track limits Shift+8   Ask Bernie ` (the backtick, alone)
 
 Le Mans Ultimate ignores Shift, Ctrl and Alt: Shift+P is P to it (Pit Request), Shift+A is A
 (Throttle), Shift+C changes the camera, ] toggles the cursor, the comma and full stop are steering in
@@ -28,6 +28,14 @@ it is on a figure: iRacing's published template has no Shift+8, and Windows, Ste
 use none. The one doubt is iRacing's: there a figure alone can be a chat message (the sim PC's old
 iRacing controls send "Ok" on 8), and whether Shift+8 also sends it was not tried; 8 shares that
 doubt with Alt+8 rather than adding another figure.
+
+Ask Bernie, the backtick ` pressed alone (added December 2026): the one suggested key with no
+Shift, Ctrl or Alt. The key under Esc was checked free in Le Mans Ultimate (in neither keyboard map),
+iRacing (not in its published template; its chat is T), Windows, Discord, Steam, SimHub, the Stream
+Deck app and G HUB. On a US keyboard it is VK_OEM_3 (0xC0); on a UK one the same key is VK_OEM_8
+(0xDF), and _layout_vk finds it either way, so "`" reads back as "`" (said "backtick"). A Stream
+Deck Hotkey button sends it as the key named QuoteLeft (Backquote), with no modifier. A second press
+while the plan is on offer locks it (bernie.py).
 
 The keys are watched, never taken: every key still reaches the game and every other program
 (a low-level keyboard hook that passes each key on, not RegisterHotKey, which would stop
@@ -54,6 +62,7 @@ ACTIONS = {
     "plans": "Read the plans out", "repeat": "Say the last call again", "voice": "Voice on or off",
     "tyres": "Tyre report", "temps": "Track and air temperatures", "gaps": "Gaps now",
     "pace": "Pace", "sectors": "Sector times", "consistency": "Consistency", "limits": "Track limits now",
+    "ask": "Ask Bernie",
 }
 PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover": "D"}
 # The suggested keys, for every action: free in Le Mans Ultimate (none is on a key its controls use,
@@ -61,7 +70,7 @@ PLAN_IDS = {"plan_a": "A", "plan_b": "B", "plan_c": "C", "undercut": "U", "cover
 SUGGESTED = {"plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B", "undercut": "Shift+'",
              "cover": "Ctrl+[", "unlock": "Alt+'", "plans": "Shift+\\", "repeat": "Ctrl+\\",
              "voice": "Alt+\\", "tyres": "Alt+8", "temps": "Ctrl+'", "gaps": "Shift+G", "pace": "Shift+D",
-             "sectors": "Shift+X", "consistency": "Shift+U", "limits": "Shift+8"}
+             "sectors": "Shift+X", "consistency": "Shift+U", "limits": "Shift+8", "ask": "`"}
 DEFAULT_BIND = SUGGESTED          # a driver with no saved keys starts with the suggested ones
 DEFAULTS = {"on": True, "game_only": True, "bind": dict(DEFAULT_BIND)}
 # The games' programs: the keys only count while one of these is the window in front (game_only).

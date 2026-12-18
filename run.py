@@ -41,7 +41,7 @@ import os
 import sys
 from pathlib import Path
 
-from race_engineer import __version__, claude_key, ducking, keys, traffic, updater
+from race_engineer import __version__, bernie, claude_key, ducking, keys, traffic, updater
 from race_engineer.server import App, serve
 from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
                                  saved_voice, speaker_ids)
@@ -57,11 +57,11 @@ SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "
 SETUP_FLAG = "--setup-claude"
 # Every module of the race engineer: --self-test imports each (tests/test_run_update.py checks the
 # list against the folder). The download cannot list its own modules, so they are named here.
-MODULES = ("auto_source", "claude_key", "claude_setup", "compounds", "crossover", "ducking", "engineer", "fuel",
-           "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
+MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "ducking", "engineer",
+           "fuel", "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
            "lmu_source", "model", "netinfo", "penalties", "pitcalls", "pitlog", "plans", "racelength", "radio",
-           "radiolog", "rejoin", "sectors", "server", "simulator", "stoptime", "strategist", "team", "track",
-           "traffic", "tyres", "undercut", "updater", "voice", "voice_helper", "weather")
+           "radiolog", "rejoin", "sectors", "server", "simulator", "stoptime", "strategist", "streamdeck", "team",
+           "track", "traffic", "tyres", "undercut", "updater", "voice", "voice_helper", "weather")
 VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
 
 
@@ -197,6 +197,10 @@ def main() -> None:
     ap.add_argument("--plan-calls", choices=["on", "off"], default="on",
                     help="with the voice on, read the plans out once in a race when they are ready and none is "
                          "locked, and ask which one (default: on)")
+    ap.add_argument("--ask-bernie", choices=["on", "off"], default=None,
+                    help="Ask Bernie: the backtick key (or the pages' button) works out one plan for boxing next "
+                         "lap, Claude's when a key is loaded, and a second press locks it (default: as last "
+                         "switched on the main page or the start window, else on)")
     ap.add_argument("--traffic-calls", choices=["on", "off"], default=None,
                     help="with the voice on, say a faster class closing from behind (5, 3 and 1 seconds) and a "
                          "blue flag (default: as last switched on the main page, else on)")
@@ -302,7 +306,7 @@ def main() -> None:
               use_claude=not args.no_claude, restart_after_finish=args.source == "sim", voice=voice, team=rules,
               gap_calls=args.gap_calls == "on", sector_calls=args.sector_calls == "on",
               key_settings=key_choice(args), plan_calls=args.plan_calls == "on",
-              traffic_calls=traffic_choice(args),
+              traffic_calls=traffic_choice(args), ask_bernie=ask_choice(args),
               radio_calls={k: getattr(args, f"{k}_calls") == "on"
                            for k in ("lap", "tyre", "temp", "out", "pace", "close", "limits")},
               tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), **voice_choice(args, ap))
@@ -333,6 +337,14 @@ def traffic_choice(args) -> bool:
     if args.traffic_calls is not None:
         return args.traffic_calls == "on"
     saved = traffic.saved_traffic(settings_path())
+    return True if saved is None else saved
+
+
+def ask_choice(args) -> bool:
+    """Ask Bernie: --ask-bernie, else as last switched on the main page or the start window, else on."""
+    if getattr(args, "ask_bernie", None) is not None:
+        return args.ask_bernie == "on"
+    saved = bernie.saved_ask(settings_path())
     return True if saved is None else saved
 
 

@@ -46,6 +46,10 @@ class TempSettings(unittest.TestCase):
         patcher = mock.patch.object(launcher, "SETTINGS", self.path)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # The "Key loaded" tick: never the real registry or environment here.
+        patcher = mock.patch.object(launcher, "key_loaded", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class SettingsTests(TempSettings):
@@ -105,11 +109,18 @@ class ArgumentTests(unittest.TestCase):
     def test_defaults(self):
         args = launcher.arguments(dict(launcher.DEFAULTS))
         self.assertEqual(args, ["--source", "auto", "--port", "8765", "--lan", "--voice", "on", "--gap-calls", "on",
-                                "--sector-calls", "on", "--plan-calls", "on", "--traffic-calls", "on",
+                                "--sector-calls", "on", "--plan-calls", "on", "--traffic-calls", "on", "--ask-bernie", "on",
                                 "--duck-game", "on", "--duck-percent", "30", "--lap-calls", "on", "--tyre-calls", "on", "--temp-calls", "on", "--out-calls", "on", "--pace-calls", "on", "--close-calls", "on", "--limits-calls", "on", "--tyre-sets", "4"])
         app, serve = self.parse(args)
         self.assertEqual(serve.args[1:], ("0.0.0.0", 8765))
         self.assertTrue(app.kwargs["voice"])
+        self.assertTrue(app.kwargs["ask_bernie"])
+
+    def test_ask_bernie_off(self):
+        args = launcher.arguments(dict(launcher.DEFAULTS, ask_bernie=False))
+        self.assertEqual(args[args.index("--ask-bernie") + 1], "off")
+        app, _ = self.parse(args)
+        self.assertFalse(app.kwargs["ask_bernie"])
 
     def test_everything_switched(self):
         s = dict(launcher.DEFAULTS, source="sim", lan=False, port="8770", speak=False, gap_calls=False,
@@ -148,6 +159,36 @@ class StatusTests(unittest.TestCase):
                          "Waiting for Le Mans Ultimate.")
         self.assertEqual(launcher.status_words({"ok": True}), "Connected: reading the game")
         self.assertEqual(launcher.status_words({"error": "boom"}), "Problem: boom")
+
+
+class KeyTickTests(unittest.TestCase):
+    """The start window's "Key loaded" tick: whether a key is there, never the key itself."""
+    class Store:
+        def __init__(self, value=None, boom=False):
+            self.value, self.boom = value, boom
+
+        def read(self):
+            if self.boom:
+                raise OSError("no registry")
+            return self.value
+
+    def test_key_loaded(self):
+        fake = "sk-ant-test-0000-bbbbbbbbbbbbbbbbbbbb"
+        self.assertTrue(launcher.key_loaded({"ANTHROPIC_API_KEY": fake}, self.Store()))
+        self.assertTrue(launcher.key_loaded({}, self.Store(fake)))
+        self.assertFalse(launcher.key_loaded({"ANTHROPIC_API_KEY": "  "}, self.Store()))
+        self.assertFalse(launcher.key_loaded({}, self.Store(boom=True)))
+
+    def test_words_and_colours(self):
+        self.assertEqual(launcher.key_tick_words(None, True), ("\u2713 Key loaded", "ok"))
+        self.assertEqual(launcher.key_tick_words(None, False), ("No key", "none"))
+        # A running race engineer knows better: a key whose link is failing is red.
+        h = {"claude_key": {"state": "failing", "text": "Key loaded, link failing"}}
+        self.assertEqual(launcher.key_tick_words(h, True), ("Key loaded, link failing", "failing"))
+        self.assertEqual(launcher.KEY_TICK_COLOURS["ok"], "#1a7f37")       # green
+        self.assertEqual(launcher.KEY_TICK_COLOURS["none"], "#777777")     # grey
+        self.assertEqual(launcher.KEY_TICK_COLOURS["failing"], "#c62828")  # red
+        self.assertEqual(launcher.key_tick_words({"ok": True}, False), ("No key", "none"))   # an older app
 
 
 class EngineTests(unittest.TestCase):
@@ -288,12 +329,17 @@ class WindowTests(TempSettings):
             seen["whats_new_shown"] = any(w.winfo_class() == "TButton" and w.cget("text") == "What's new"
                                           and w.winfo_manager() for w in all_widgets(root))
             seen["updater_running"] = bool(new_updaters())
+            labels = [w.cget("text") for w in all_widgets(root) if w.winfo_class() in ("TLabel", "TCheckbutton")]
+            seen["no_key"] = "No key" in labels                            # key_loaded is False here
+            seen["ask_tick"] = any(str(t).startswith("Ask Bernie") for t in labels)
             close_window(root)
 
         with mock.patch("tkinter.Tk.mainloop", mainloop):
             launcher.main()
         gc.collect()                                 # the window's variables go here, on this thread
         self.assertTrue(seen["title"].startswith("Race engineer"))
+        self.assertTrue(seen["no_key"])
+        self.assertTrue(seen["ask_tick"])
         for combo in launcher.keys.SUGGESTED.values():
             self.assertIn(combo, seen["keys"])
         self.assertEqual(seen["filled"], sorted(launcher.keys.SUGGESTED.values()))
@@ -309,6 +355,57 @@ class WindowTests(TempSettings):
             time.sleep(0.05)
         self.assertFalse(new_updaters())
         self.assertFalse((Path(launcher.UPDATE_HOME) / "update").exists())
+
+    def test_the_stream_deck_box(self):
+        """The box shows the path to run, and its buttons copy it and open the icons folder: the
+        clipboard and Explorer are stand-ins here, never the real ones."""
+        try:
+            import tkinter
+            tkinter.Tk().destroy()
+        except Exception as exc:
+            self.skipTest(f"no Tk: {exc}")
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        opened = []
+        for p in (mock.patch.object(launcher, "UPDATE_HOME", Path(home.name)),
+                  mock.patch.dict(os.environ, {launcher.updater.NO_CHECK_ENV: "1"}),
+                  mock.patch.object(launcher.streamdeck.os, "startfile", opened.append, create=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        seen = {}
+
+        def mainloop(root):
+            root.withdraw()                          # never shown (see above)
+            root.update()
+            clip = []
+            root.clipboard_clear = lambda: clip.append("cleared")
+            root.clipboard_append = clip.append
+            box = next(w for w in all_widgets(root) if w.winfo_class() == "TLabelframe"
+                       and w.cget("text").startswith("Stream Deck"))
+            seen["path"] = [w.get() for w in all_widgets(box) if w.winfo_class() == "TEntry"]
+            seen["steps"] = [w.cget("text") for w in all_widgets(box) if w.winfo_class() == "TLabel"]
+            buttons = {w.cget("text"): w for w in all_widgets(box) if w.winfo_class() == "TButton"}
+            buttons["Copy path"].invoke()
+            seen["clip"] = clip
+            seen["copied"] = buttons["Copy path"].cget("text")
+            buttons["Open icons folder"].invoke()
+            # The box is in the right-hand column, under the keys box.
+            seen["under_keys"] = box.master.pack_slaves().index(box) == 1 + next(
+                i for i, w in enumerate(box.master.pack_slaves()) if w.winfo_class() == "TLabelframe"
+                and w.cget("text") == "Keys and Stream Deck")
+            close_window(root)
+
+        with mock.patch("tkinter.Tk.mainloop", mainloop):
+            launcher.main()
+        gc.collect()
+        bat = str(ROOT / "Start race engineer.bat")
+        self.assertEqual(seen["path"], [bat])
+        self.assertEqual(seen["clip"], ["cleared", bat])
+        self.assertEqual(seen["copied"], "Copied")
+        self.assertEqual(opened, [str(ROOT / "streamdeck" / "png")])
+        self.assertIn(launcher.start_key_words(), seen["steps"])
+        self.assertTrue(seen["under_keys"])
+        self.assertFalse(self.path.exists())          # nothing saved by the buttons
 
     def test_the_window_opens_without_its_icon(self):
         """No icon file (or a broken one): the window opens all the same, with Tk's own icon."""
@@ -437,6 +534,56 @@ class UpdateLineTests(unittest.TestCase):
             u = updater.Updater(d, "0.7.0", frozen=False, env={})
             self.assertEqual(u.kind, "source")
             self.assertEqual(u.mode(), "tell")          # "fetch for me" is told only from source
+
+
+class StartKeyTests(unittest.TestCase):
+    """The Stream Deck box's parts without a window: the path, the steps, Copy and the icons folder."""
+
+    def test_from_source_the_key_opens_the_start_window(self):
+        self.assertFalse(launcher.PACKAGED)
+        bat = ROOT / "Start race engineer.bat"
+        self.assertTrue(bat.is_file())
+        self.assertEqual(launcher.start_key_path(), str(bat))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(launcher, "ROOT", Path(d)):
+            self.assertEqual(launcher.start_key_path(), "")            # no .bat there: nothing to copy
+
+    def test_the_download_runs_race_engineer_exe(self):
+        exe = str(Path(tempfile.gettempdir()) / "RaceEngineer" / "RaceEngineer.exe")
+        with mock.patch.object(launcher, "PACKAGED", True), mock.patch.object(launcher.sys, "executable", exe):
+            self.assertEqual(launcher.start_key_path(), str(Path(exe).resolve()))
+            words = launcher.start_key_words()
+        self.assertNotIn("Tick", words)                                 # no start window in the download
+
+    def test_the_steps(self):
+        words = launcher.start_key_words()
+        for part in ("1 In Stream Deck drag System > Open onto a key.", "2 Paste the path into App/File.",
+                     "3 Set the icon from file: " + str(Path("streamdeck") / "png" / "start.png") + ".",
+                     "4 Tick 'Start the race engineer when this window opens'",
+                     "so one press starts everything."):
+            self.assertIn(part, words)
+        self.assertTrue((ROOT / "streamdeck" / "png" / "start.png").is_file())
+
+    def test_copy_uses_tks_own_clipboard(self):
+        widget = mock.Mock()
+        self.assertEqual(launcher.copy_path(widget, r"D:\RE\Start race engineer.bat"), "Copied: paste it into App/File.")
+        widget.clipboard_clear.assert_called_once_with()
+        widget.clipboard_append.assert_called_once_with(r"D:\RE\Start race engineer.bat")
+        widget = mock.Mock()
+        self.assertIn("is not in this folder", launcher.copy_path(widget, ""))
+        widget.clipboard_append.assert_not_called()
+
+    def test_open_icons_folder(self):
+        opened = []
+        self.assertEqual(launcher.open_icons(opened.append), "")
+        self.assertEqual(opened, [str(ROOT / "streamdeck" / "png")])
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(launcher, "ROOT", Path(d)):
+            opened.clear()
+            self.assertIn("No icons folder", launcher.open_icons(opened.append))
+            self.assertEqual(opened, [])                                # a missing folder is never opened
+
+        def fails(_path):
+            raise OSError(5, "Access is denied")
+        self.assertIn("Could not open", launcher.open_icons(fails))
 
 
 class FilesTests(unittest.TestCase):

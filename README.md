@@ -28,6 +28,7 @@ and troubleshooting, in plain words. This README is the project overview.
 - [Quick start for testers](#quick-start-for-testers)
 - [Run from source](#run-from-source)
 - [Using it](#using-it)
+- [Icons and what they do](#icons-and-what-they-do)
 - [Options](#options)
 - [Privacy and safety](#privacy-and-safety)
 - [Known issues](#known-issues)
@@ -57,13 +58,17 @@ and troubleshooting, in plain words. This README is the project overview.
   that takes a lump of tread, the app measures what each tyre lost and
   re-measures the wear rate from the laps after it (the lump never counts as
   wear). The damage repair goes onto the next stop in every plan: the game's
-  figure, or the app's guess of 5 s per damage point when the game gives none
-  (nothing when the pit menu is set not to repair). When the hit changes the
-  plans, Claude is asked to re-check them at once. iRacing measures tread only
-  in the pit stall, so there a hit is seen only from your incident points (your
-  speed tells a spin), its repair time goes on the stop, and no tyre loss is
-  claimed. Simulated only so far (`--demo-spin 12`); new in
-  0.6.0.
+  figure, or about 11 s per damage point when the game gives none (or what
+  your repaired stops in that class took). In iRacing nothing is added when
+  the pit menu is set not to repair; in Le Mans Ultimate the dents are still
+  counted when the menu reads "Do Not Repair", because in the one race seen
+  with damage the app read no repair and the stop stood 33 s longer. When the
+  hit changes the plans, Claude is asked to re-check them at once. iRacing
+  measures tread only in the pit stall, so there a hit is seen only from your
+  incident points (your speed tells a spin), its repair time goes on the stop,
+  and no tyre loss is claimed. Seen live once in Le Mans Ultimate (Barcelona,
+  16 December 2026, LMGT3: a spin, two contacts and a stop that repaired the
+  car); simulated only in iRacing (`--demo-spin 12`). New in 0.6.0.
 - **The hit on the radio and the screens:** one call once it has settled
   ("Spin. Front left lost 8 percent, now 61. ... Repair adds about 25 seconds.
   Plans re-estimated, Claude is checking them."; "about" when the repair time
@@ -144,7 +149,8 @@ and troubleshooting, in plain words. This README is the project overview.
   the plans out, `Ctrl+\` says the last call again, `Alt+\` turns the voice on
   or off, Alt+8 gives the tyre report, Ctrl+' the temperatures, Shift+G the
   gaps, Shift+D the pace, Shift+X the sector times, Shift+U the
-  consistency and Shift+8 the track limits, and the voice answers ("Plan B locked. Box lap 32."). They were
+  consistency, Shift+8 the track limits and the backtick `` ` `` alone asks
+  Bernie (see below), and the voice answers ("Plan B locked. Box lap 32."). They were
   tested free in Le Mans Ultimate, which ignores Shift, Ctrl and Alt (Shift+P
   is its pit request P), in Windows and with the overlays; they are not
   checked in iRacing, whose published keyboard template has Shift+[ as
@@ -163,6 +169,24 @@ and troubleshooting, in plain words. This README is the project overview.
   ready. Plan A, run long: 2 stops, box lap 13. ... Plan A recommended. Which
   plan? Shift left bracket, minus or B."), before each stop; when they are
   ready later than that, once. `--plan-calls off` stops it, `--keys off` the keys.
+- **Ask Bernie** (the backtick key `` ` `` pressed alone, a Stream Deck key or
+  the big ASK BERNIE button on the main and pit pages): the engineer says "We
+  are checking." at once, works the whole race out again as if you box next
+  lap, and says one plan: fuel or energy to take, which tyres, repair or not,
+  the stop time (the pit lane, the stand and any repair), where you rejoin with
+  the cars and gaps either side, whether another stop is needed and when, and
+  how it compares with the plan in force. With a Claude key loaded, Claude
+  works it out from the whole race picture; without one (or if Claude does not
+  answer within 20 seconds: "Claude didn't answer, here's my own sums.") the
+  app's own sums are said, never both. Then "Press lock within 15 seconds to
+  keep this plan.": press the key again, or **Lock this plan** with its
+  countdown on the pages, and the pit calls follow it ("Box this lap" once you
+  have crossed the line; a lock after the lap of the stop locks nothing: "That
+  stop has gone by: ask again."), and with Claude's plan the pit screen and
+  the main page show its corners, repair and stop time; let it run out and
+  nothing changes. On by default: the start window's **Ask Bernie** tick, the
+  main page's switch or `--ask-bernie off` turn it off. The start window and
+  the main page's Claude panel show "✓ Key loaded" (never the key itself).
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
   seconds ("Hypercar, 3 seconds."), and the blue flag, shown on the pit screen too.
 - **The engineer's radio:** over the line, the lap time with one of three in
@@ -237,8 +261,8 @@ As of 17 December 2026 (version 0.7.0, plus any changes listed under
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
-| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Simulated only, never seen live.** New in 0.6.0. Checked against the demo race's spin (`--demo-spin`) and stand-ins for both games. Le Mans Ultimate's repair figure was seen once in a real race (the pit menu's "Repair Body (30s)"; the app read 0 with 3 dents); with dents and no figure above 0 the app counts about 11 s a dent, or what your repaired stops in that class took. Whether the game's web API gives the menu's seconds has not been seen live. iRacing cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
-| Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. |
+| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Seen live once in Le Mans Ultimate**, at Barcelona on 16 December 2026 (LMGT3): a spin on lap 1 (damage 0 to 1, 1.6% of tread off the rear right), contact on laps 3 and 6 (damage 1 to 2, then 2 to 3), and the stop on lap 15 that repaired it (51.0 s stood still). The stop estimate the app read at the pit entry was 18.2 s and held no repair, and the car stood 33 s longer; whether the pit menu was set to repair at that moment is not known (the driver's screen showed 48.2 s with the repair). The app's plan in that race had no repair in it; since 0.7.0 the repair is added (the pit menu's "Repair Body (30s)", else about 11 s a dent, or what your repaired stops in that class took). Whether the kinds (spin or contact) were right, the game's web API giving the menu's seconds, and Claude's re-check have not been seen live. iRacing: never seen live; it cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
+| Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. A pit stop with refuelling and a repair was read live at Barcelona on 16 December 2026 (LMGT3): 76.8 s in the pit lane, 51.0 s stood still, 36.4 L and 45.6% energy added (the plan asked for 37.5 L and energy to 100%), no tyres. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
 | Figures the app works out (rates, race length, gaps, rivals) | Faults found in that race are fixed and covered by a replay test of it. **Not yet seen in a second real race.** |
@@ -305,8 +329,12 @@ a second real race:
   safety car, only full-course yellows);
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
   game gives them), and gaps in a multi-class race;
-- a pit stop: refuelling and tyre-change detection, the stop-time estimate, the
-  32 s pit-lane figure, and the spoken box calls for it;
+- a tyre change at a stop, and the spoken box calls for a stop (a stop with
+  refuelling and a repair was seen live at Barcelona on 16 December 2026: the
+  fuel and energy added were read, the pit lane cost about 29.7 s against the
+  32 s assumed, and the stop estimate the app read at the pit entry, 18.2 s,
+  held no repair, so the car stood 51.0 s; whether the menu was set to repair
+  at that moment is not known);
 - the new-tyre count changing when a set is fitted (so far it has only been read
   as a fixed number: 14 new at the start of practice, 2 in the race), and
   whether the game adds the tyre-change time on top of refuelling as the app
@@ -485,7 +513,13 @@ through a pipe. `--force` starts the set-up again from nothing.
 Without it, the strategy panel is labelled "Calculated" and recommends a plan by
 arithmetic. With it, Claude reads a summary of the race, picks one of the
 calculated plans, and writes a short reason for each. It never changes the
-numbers in the plans, and everything else works the same either way.
+numbers in the plans, and everything else works the same either way. With a
+key loaded, Ask Bernie's one plan for boxing next lap is Claude's too (the
+app's own sums when Claude does not answer within 20 seconds). The start
+window shows a green "✓ Key loaded" or a grey "No key" (red "Key loaded, link
+failing" when the key is there but the last call failed, grey "Claude not
+installed" without Claude's package), and never any part of the key. A failed
+link is tried again at the next Ask Bernie.
 
 It needs an API key from the Claude Console
 ([platform.claude.com](https://platform.claude.com/settings/keys)). The Console is
@@ -810,6 +844,48 @@ second with another `--port`.
 
 Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
+## Icons and what they do
+
+The race engineer's own icon, and every Stream Deck key icon in
+[`streamdeck/png`](streamdeck/png) (144 x 144; `tools/make_streamdeck_icons.py`
+draws them, and the download has the same folder next to `RaceEngineer.exe`).
+The key is the suggested key a new install starts with (`race_engineer/keys.py`
+`SUGGESTED`), written as on a US keyboard layout, as the app writes it. A
+Stream Deck **System > Hotkey** key sends it; on a UK keyboard see
+[the user manual](docs/USER-MANUAL.md#keys-and-a-stream-deck-while-driving) for
+where the `'`, `\` and backtick keys are.
+
+| Icon | Name | What the button does | Suggested key |
+|---|---|---|---|
+| <img src="packaging/icon/app-256.png" width="72" alt="Race engineer"> | The race engineer | The app's own icon: `RaceEngineer.exe`, the start window and the pages' tab. | None |
+| <img src="streamdeck/png/start.png" width="72" alt="START"> | Start | A Stream Deck **System > Open** key that starts the race engineer (see below). | None: the key opens a file |
+| <img src="streamdeck/png/bernie.png" width="72" alt="BERNIE"> | Ask Bernie | "We are checking.", then one plan for a box next lap (fuel or energy, tyres, repair, the stop time, where you rejoin, any more stops, against the plan in force), Claude's when a key is loaded. Press again within 15 seconds to lock it. | `` ` `` (backtick) pressed alone |
+| <img src="streamdeck/png/plan_a.png" width="72" alt="Plan A"> | Plan A | Locks Plan A. | `Shift+[` |
+| <img src="streamdeck/png/plan_b.png" width="72" alt="Plan B"> | Plan B | Locks Plan B. | `Shift+-` |
+| <img src="streamdeck/png/plan_c.png" width="72" alt="Plan C"> | Plan C | Locks Plan C. | `Shift+B` |
+| <img src="streamdeck/png/undercut.png" width="72" alt="Undercut"> | Undercut | Locks the undercut, when one is on offer. | `Shift+'` |
+| <img src="streamdeck/png/cover.png" width="72" alt="Cover"> | Cover | Locks the cover, when one is on offer. | `Ctrl+[` |
+| <img src="streamdeck/png/unlock.png" width="72" alt="Unlock the plan"> | Unlock the plan | Unlocks the locked plan. | `Alt+'` |
+| <img src="streamdeck/png/plans.png" width="72" alt="Read the plans out"> | Read the plans out | Reads the plans out, and which is locked. | `Shift+\` |
+| <img src="streamdeck/png/repeat.png" width="72" alt="Say the last call again"> | Say the last call again | Says the last call again. | `Ctrl+\` |
+| <img src="streamdeck/png/voice.png" width="72" alt="Voice on or off"> <img src="streamdeck/png/voice_off.png" width="72" alt="Voice off"> | Voice on or off | Turns the voice on or off. Use both icons for a two-state key. | `Alt+\` |
+| <img src="streamdeck/png/tyres.png" width="72" alt="Tyre report"> | Tyre report | Says the tyre report. | `Alt+8` |
+| <img src="streamdeck/png/temps.png" width="72" alt="Track and air temperatures"> | Track and air temperatures | Says the track and air temperatures. | `Ctrl+'` |
+| <img src="streamdeck/png/gaps.png" width="72" alt="Gaps now"> | Gaps now | Says the gaps to the cars ahead and behind, as they are now. | `Shift+G` |
+| <img src="streamdeck/png/pace.png" width="72" alt="Pace"> | Pace | Says your last lap, the last five average, your best lap and the pace against the car ahead. | `Shift+D` |
+| <img src="streamdeck/png/sectors.png" width="72" alt="Sector times"> | Sector times | Says the last lap's sectors against your best ones, and the ideal lap. | `Shift+X` |
+| <img src="streamdeck/png/consistency.png" width="72" alt="Consistency"> | Consistency | Says how far apart your last five clean laps were, and the sector that varies most. | `Shift+U` |
+| <img src="streamdeck/png/limits.png" width="72" alt="Track limits now"> | Track limits now | Says your track limits points and where the penalty comes (Le Mans Ultimate). | `Shift+8` |
+
+**One key that starts everything.** In the Stream Deck app drag **System >
+Open** onto a key, paste the path into its **App/File** box and set its icon
+from `streamdeck\png\start.png`. The path is shown, with a copy button, in the
+start window's **Stream Deck** box (from source: `Start race engineer.bat` in
+the project folder; tick **Start the race engineer when this window opens** so
+one press starts everything) and on the main page's **Stream Deck** panel
+before a session (the download: `RaceEngineer.exe`). The main page gives that
+path to this PC only: a tablet never sees it.
+
 ## Options
 
 From `python run.py --help` (version 0.7.0). The packaged `RaceEngineer.exe`
@@ -842,6 +918,7 @@ takes the same options.
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. |
 | `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
+| `--ask-bernie {on,off}` | as last switched on the main page or the start window, else `on` | Ask Bernie: the backtick key (or the pages' ASK BERNIE button) works out one plan for boxing next lap, Claude's when a key is loaded, and a second press within 15 seconds of it being said locks it. Off: the key and the buttons do nothing. |
 | `--limits-calls {on,off}` | as saved in the start window, else `on` | With the voice on, Le Mans Ultimate: say "Track limits, 3 of 4." when your track limits points go up ("Next one is a penalty." with one point or less left). |
 | `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving: the suggested keys (Plan A, B and C on Shift+[, Shift+- and Shift+B, the gaps on Shift+G and the rest; see the user manual) unless changed in the start window. Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |
@@ -1028,7 +1105,7 @@ and not yet decided:
   each stop. Not built; to be decided.
 - **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
   four. Offered, not yet decided. Today every plan changes four tyres at a time.
-- **Things not yet seen live with Le Mans Ultimate:** the track limits points, a real pit stop, a full-course yellow (the game
+- **Things not yet seen live with Le Mans Ultimate:** the track limits points, a tyre change at a real stop, a full-course yellow (the game
   has no safety car), a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).

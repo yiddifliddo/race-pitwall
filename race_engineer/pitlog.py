@@ -12,8 +12,10 @@ What was predicted, against what happened (`live`, from engineer.py each update)
 estimate of the stop (Le Mans Ultimate: total, refuel, tyres and the repair) at the pit entry and
 each time it changed in the pit lane ("estimates", with "menu_base_s": the game's total without a
 repair as held through the stop, stoptime.StandClock: tyres or a bigger fill chosen in the box raise
-it, the work being done does not lower it; the repair a dent point takes is learnt against it),
-the damage before and after, the
+it, the work being done does not lower it; the repair a dent point takes is learnt against it;
+"menu_repair_in_s": the repair the game's total held at the pit entry, 0 when it held none and
+the app added its own; "menu_repair_set": the pit menu's DAMAGE item at the pit entry, True set to
+repair, False "Do Not Repair", None not read), the damage before and after, the
 app's repair figure and where it came from, the rejoin predicted at each point (one lap and half a
 lap before the pit entry, then at the pit entry, once stopped and leaving the box: "predicted",
 each with the place, the class place, the seconds to it, the plan and whether it was locked), when
@@ -23,6 +25,16 @@ the car first and last stood in its box, and the place and class place at the pi
 Afterwards (`session_stops`, for the review page): the stops of a saved session, from those records,
 or worked out from the laps for a log written before they were kept (an old log: "inferred"). The
 time a stop lost is the in-lap and out-lap against two ordinary laps of that session.
+
+Why a stop was slow (`reasons`): a stop that repaired the car, where the game's estimate at the pit
+entry held no repair and the app added its own, says so and is held against the estimate with the
+repair, not the estimate alone. The words follow the pit menu's DAMAGE item as read at the pit
+entry (`menu_repair_set`): set to repair, "the pit menu's estimate (18 s) left out the repair (30
+s)"; set to "Do Not Repair" (the repair chosen in the box), "repair chosen in the box (30 s)"; not
+read (or a record from before it was kept), "the pit menu's estimate (18 s) held no repair (30 s)".
+At Barcelona on 16 December 2026 the car stood 51.0 s against an estimate of 18.2 s that held no
+repair (whether the menu was set to repair then is not known), and the 33 s was the repair of 3
+dents. A record from before menu_repair_in_s was kept is held against the estimate alone, as it was.
 """
 from __future__ import annotations
 
@@ -73,6 +85,12 @@ class PitStopTracker:
                 "expected_take": {k: (expect or {}).get(k) for k in ("add_l", "energy_to_pct", "new_tyres")},
                 "menu_still_s": x.get("pit_menu_stop_s"),
                 "menu_base_s": (live.get("game_stop") or {}).get("base_s"),
+                # The repair the game's total held at the pit entry (0: none, the app adds its own;
+                # None: no game estimate). At Barcelona it held none: 18.2 s with a 30 s repair to make.
+                "menu_repair_in_s": (live.get("game_stop") or {}).get("repair_in_total_s"),
+                # The pit menu's DAMAGE item at the pit entry: True set to repair, False "Do Not
+                # Repair", None not read (reasons() words a repair the estimate did not hold by it).
+                "menu_repair_set": x.get("repair_set") if isinstance(x.get("repair_set"), bool) else None,
                 "repair_s": live.get("repair_s"), "repair_from": live.get("repair_from"),
                 "estimates": [], "predicted": [dict(p) for p in (expect or {}).get("predicted") or []],
                 "locked": (expect or {}).get("locked"), "box_at_s": None, "box_left_s": None,
@@ -159,6 +177,7 @@ class PitStopTracker:
             "repaired": bool(dmg_before and dmg_after is not None and dmg_after < dmg_before),
             "expected_s": c["expected_s"], "plan": c["plan"], "expected_take": c["expected_take"],
             "menu_still_s": c["menu_still_s"], "menu_base_s": c.get("menu_base_s"),
+            "menu_repair_in_s": c.get("menu_repair_in_s"), "menu_repair_set": c.get("menu_repair_set"),
             "damage_before": dmg_before, "damage_after": dmg_after,
             "repair_s": c.get("repair_s"), "repair_from": c.get("repair_from"),
             "estimates": c.get("estimates") or [], "predicted": c.get("predicted") or [],
@@ -196,8 +215,24 @@ def reasons(stop: dict, loss_s: float | None = None, usual_loss_s: float | None 
     if stop.get("driver_change"):
         out.append("driver change")
     menu, still = stop.get("menu_still_s"), stop.get("still_s")
-    if menu and still is not None and still > menu + SLOW_STILL_S:
-        out.append(f"stood {still - menu:.0f} s longer than the pit menu's estimate")
+    # A repair the game's estimate did not hold (its total held none: menu_repair_in_s 0), which the
+    # app added: the stop is held against the estimate with the repair, as the app planned it. Only
+    # with the menu read as set to repair did the estimate leave it out; set to "Do Not Repair" at
+    # the pit entry the estimate was right for the menu as set, and the repair was chosen in the box.
+    # In the Barcelona race of 16 December 2026 the estimate read 18.2 s and held no repair, with 3
+    # dents to repair: the car stood 51.0 s, and "33 s longer than the pit menu's estimate" was the repair.
+    rep = stop.get("repair_s") or 0.0
+    if stop.get("repaired") and rep >= 1 and stop.get("menu_repair_in_s") == 0 and menu:
+        was_set = stop.get("menu_repair_set")
+        out.append(f"the pit menu's estimate ({menu:.0f} s) left out the repair ({rep:.0f} s)" if was_set is True
+                   else f"repair chosen in the box ({rep:.0f} s)" if was_set is False
+                   else f"the pit menu's estimate ({menu:.0f} s) held no repair ({rep:.0f} s)")
+        base = stop.get("menu_base_s") if stop.get("menu_base_s") is not None else menu
+        expect, against = base + rep, "the pit menu's estimate with the repair"
+    else:
+        expect, against = menu, "the pit menu's estimate"
+    if expect and still is not None and still > expect + SLOW_STILL_S:
+        out.append(f"stood {still - expect:.0f} s longer than {against}")
     exp = stop.get("expected_s")
     if loss_s is not None and exp and loss_s > exp + SLOW_LOSS_S:
         out.append(f"lost {loss_s - exp:.0f} s more than planned")
@@ -247,7 +282,8 @@ def session_stops(laps: list[dict]) -> list[dict]:
             stop.update({k: rec.get(k) for k in ("lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres",
                                                  "compound_before", "compound_after", "driver_change",
                                                  "penalty_served", "contact", "repaired", "expected_s", "plan",
-                                                 "menu_still_s", "damage_before", "damage_after", "repair_s",
+                                                 "menu_still_s", "menu_base_s", "menu_repair_in_s",
+                                                 "menu_repair_set", "damage_before", "damage_after", "repair_s",
                                                  "repair_from", "estimates", "out_place", "out_class_place",
                                                  "lane_loss_s")})
             # The rejoin predicted before the stop against where the car came out (the review page).
