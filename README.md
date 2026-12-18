@@ -252,7 +252,7 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 17 December 2026 (version 0.7.0, plus any changes listed under
+As of 18 December 2026 (version 0.7.1, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
@@ -349,8 +349,10 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.0, the latest. It updates itself from now on, with the game closed
-(see [Updates](docs/USER-MANUAL.md#updates)), and adds the "Rejoin P7." call,
+Use 0.7.1, the latest. It adds Ask Bernie, a Stream Deck key that starts
+the race engineer, its own icon and safer screens on your home network.
+0.7.0 and later update themselves, with the game closed
+(see [Updates](docs/USER-MANUAL.md#updates)); 0.7.0 added the "Rejoin P7." call,
 keys for the gaps, pace, sectors and consistency, a full set of suggested keys,
 the game a little quieter while the engineer speaks, and Le Mans Ultimate's
 track limits. Coming from 0.6.x, update by hand once: unzip it over the old
@@ -389,7 +391,7 @@ detail. To move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.7.0 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -834,7 +836,9 @@ are not said ("1.20" is "one point two"). The full rules are in
 Start with `--lan` (the packaged app does this by default). The start-up message
 prints the address to type on the other device, and the main page shows it at the
 top ("Other PCs: http://192.168.1.50:8765/pit"). Without `--lan` it says "This PC
-only". The address can change if your router gives the PC a new one.
+only". The address can change if your router gives the PC a new one. Open it by
+that address (or this PC's name): another name is refused unless the app was
+started with `--allow-host NAME`.
 
 Only one copy can use a port. If the app is already running, a second copy stops
 with a plain message instead of starting; close the first one, or start the
@@ -888,7 +892,7 @@ path to this PC only: a tablet never sees it.
 
 ## Options
 
-From `python run.py --help` (version 0.7.0). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.7.1). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -904,6 +908,7 @@ takes the same options.
 | `--port PORT` | `8765` | Port for the web pages. |
 | `--lan` | off from source, on packaged | Allow other devices on the network to connect. |
 | `--no-lan` | | This PC only. |
+| `--allow-host NAME` | | Another name the pages may be opened by (repeat for more). The app always answers to its IP addresses, `localhost` and this PC's own name (alone or with `.local`, `.lan`, `.home`, `.localdomain` or the network's DNS suffix); any other name is refused, so a web site cannot reach the app by pointing its own name at this PC. |
 | `--no-claude` | | Never call Claude; show calculated plans only. |
 | `--setup-claude` | | Add the Claude link's API key (typed hidden), checked with Anthropic and saved for your Windows user, then stop. With `--check`: only say what is set up. With `--remove`: delete the saved key. A running app picks the key up by itself. In the download, `Set up Claude link.bat` runs this. |
 | `--logs LOGS` | `logs` | Folder for lap-by-lap race logs. Packaged: next to the exe. |
@@ -991,6 +996,12 @@ help. A port already in use exits with code 3.
   a plan, and switch or change the voice. They cannot add or remove the Claude
   key. There is no password. Use it on a home network
   you trust and allow it through the firewall for private networks only.
+- **Other web sites cannot reach it.** The app answers only to an IP address,
+  `localhost` or this PC's own name (`--allow-host NAME` for another), so a web
+  site that points its own name at this PC (DNS rebinding) is refused; and a
+  post from another web site's page (lock, unlock, voice, Ask Bernie) is
+  refused (403). A post with an empty or unreadable body changes nothing. See
+  [docs/API.md](docs/API.md#security-names-origins-and-bodies).
 - **The spoken calls** are made on the PC. The Piper voice runs in its own
   helper process (`voice\RaceEngineerVoice.exe` packaged,
   `race_engineer\voice_helper.py` from source), which the app talks to through

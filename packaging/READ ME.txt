@@ -10,7 +10,19 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.7.0)
+NEW IN THIS VERSION (0.7.1)
+  - Ask Bernie: press the backtick key ` on its own (top left, under Esc),
+    a BERNIE Stream Deck key or the big ASK BERNIE button, and the engineer
+    works the race out again as if you box next lap. Lock the plan within
+    15 seconds to keep it (more under START below).
+  - One Stream Deck key can start the race engineer (STREAM DECK below).
+  - The race engineer has its own icon.
+  - Safer on your home network: the screens answer only to this PC's own
+    names and addresses, and another web site can no longer lock, unlock or
+    press anything.
+  - The pit-stop log says when the pit menu's estimate left the repair out.
+
+FROM 0.7.0
   - Updates: from now on the race engineer fetches a new version while the
     game is closed and puts it in the next time you start it. You can choose
     to be told only, or never checked.
@@ -91,7 +103,9 @@ START
         From another PC:  http://192.168.1.50:8765
         Pit screen there: http://192.168.1.50:8765/pit
      Type that address into a browser on the other PC (same home network).
-     The main screen also shows the address at the top.
+     The main screen also shows the address at the top. Open it by that
+     address: another name for the PC is refused ("does not answer to the
+     name ...") unless you add --allow-host NAME.
   4. Keep the black window open while you race. Close it to stop.
 
   - Ask Bernie: press the backtick key ` on its own (top left, under Esc), a
@@ -121,7 +135,7 @@ STREAM DECK
   streamdeck\png\start.png in this folder. The streamdeck\png folder has an
   icon for every key action too (plan_a.png, gaps.png and the rest): use
   them on System > Hotkey keys that send the race engineer's keys (listed
-  under NEW IN THIS VERSION above, and in the user manual). For Ask Bernie
+  under FROM 0.7.0 above, and in the user manual). For Ask Bernie
   use bernie.png on a Hotkey key that sends the backtick (QuoteLeft) with no
   Shift, Ctrl or Alt.
 
@@ -265,6 +279,7 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --no-web-api      Le Mans Ultimate: read shared memory only (no tyre count
                     or game pit timing)
   --port 8767       use another port if 8765 is taken
+  --allow-host race-pc.home.arpa   also answer to this name for the PC
   --drivers "Test Driver,Test Driver 2"   team race: the drivers, first one first
   --max-stint-min 120   team race: longest one driver may stay in the car
   --min-drive-min 90    team race: least each driver must drive

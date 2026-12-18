@@ -1,2 +1,2 @@
 """Race engineer for Le Mans Ultimate and iRacing."""
-__version__ = "0.7.0"
+__version__ = "0.7.1"

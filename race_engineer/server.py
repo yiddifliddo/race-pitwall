@@ -5,6 +5,7 @@ import ipaddress
 import json
 import math
 import os
+import re
 import socket
 import sys
 import threading
@@ -70,6 +71,179 @@ def allowed_origins(port: int) -> set[str]:
     return {f"http://localhost:{port}", f"http://127.0.0.1:{port}", f"http://[::1]:{port}"}
 
 
+# -- Which names the app answers to (DNS rebinding) and which pages may change it (cross-site posts) --------
+# A web page on another site cannot read this app's answers, but if its own domain name is made to point
+# at this PC (DNS rebinding), the browser thinks the app is part of that site. Every request therefore has
+# to name the app by an address or a name an outside web site cannot control: an IP address (rebinding
+# needs a domain name), localhost, this PC's own name, or a name given with --allow-host.
+PC_NAME_SUFFIXES = ("", ".local", ".lan", ".home", ".localdomain")
+SELECT_BODY_MAX = 200           # POST /api/select: {"id": "U", "target": 12, "box_lap": 30}
+VOICE_BODY_MAX = 200            # POST /api/voice: {"engine": "piper", "speaker": "p254", "speed": 0.85, ...}
+SELECT_FIELDS = {"id", "target", "box_lap"}
+HOST_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")   # one part of a host name (--allow-host)
+_own_names: frozenset[str] | None = None
+_own_names_lock = threading.Lock()
+
+
+def clean_name(name: str) -> str:
+    """A host name as compared here: lower case, with no dot at the end."""
+    return str(name).strip().lower().rstrip(".")
+
+
+def own_names() -> frozenset[str]:
+    """This PC's own name (socket.gethostname()), alone and with .local, .lan, .home, .localdomain and the
+    DNS suffix socket.getfqdn() gives. Worked out once (getfqdn can take a moment), and only when a
+    request names something other than an address or localhost."""
+    global _own_names
+    with _own_names_lock:
+        if _own_names is None:
+            names = set()
+            try:
+                base = clean_name(socket.gethostname())
+            except OSError:
+                base = ""
+            if base:
+                names.update(base + s for s in PC_NAME_SUFFIXES)
+                try:
+                    fqdn = clean_name(socket.getfqdn())
+                except OSError:
+                    fqdn = ""
+                if fqdn.startswith(base + ".") and len(fqdn) > len(base) + 1:
+                    names.add(fqdn)           # the PC's name with its network's DNS suffix
+            _own_names = frozenset(names)
+        return _own_names
+
+
+def split_host(value: str) -> tuple[str | None, int | None]:
+    """A Host header ("127.0.0.1:8765", "[::1]:8765", "race-pc") as (name, port). The name is cleaned
+    (clean_name), IPv6 without its brackets; the port is None when not given. (None, None) when it
+    cannot be read."""
+    v = str(value).strip()
+    if v.startswith("["):
+        end = v.find("]")
+        if end < 0:
+            return None, None
+        name, rest = v[1:end], v[end + 1:]
+        if rest and not rest.startswith(":"):
+            return None, None
+        port = rest[1:] if rest else None
+    elif v.count(":") > 1:                   # an IPv6 address with no brackets: no port
+        name, port = v, None
+    else:
+        name, sep, port = v.partition(":")
+        port = port if sep else None
+    if port is not None:
+        if not port.isdigit() or not 0 < int(port) < 65536:
+            return None, None
+        port = int(port)
+    name = clean_name(name)
+    return (name or None), (port if name else None)
+
+
+def is_ip_literal(name: str) -> bool:
+    """True only for a real IP address. Nothing is cut off before parsing, so 1.2.3.4%evil.com is not one.
+    An IPv6 scope is allowed only as a plain interface number or name (fe80::1%12, fe80::1%eth0)."""
+    try:
+        ip = ipaddress.ip_address(str(name))
+    except ValueError:
+        return False
+    scope = getattr(ip, "scope_id", None)
+    return scope is None or (scope.isascii() and scope.isalnum())
+
+
+def _loopback_name(name: str) -> bool:
+    return name == "localhost" or (is_ip_literal(name) and is_loopback(name))
+
+
+def name_allowed(name: str | None, extra=()) -> bool:
+    """A name the app answers to: localhost, any IP address (v4 or v6), this PC's own name (own_names),
+    or one given with --allow-host (`extra`, cleaned names)."""
+    if not name:
+        return False
+    name = clean_name(name)
+    if name == "localhost" or is_ip_literal(name) or name in extra:
+        return True
+    return name in own_names()
+
+
+def host_refusal(headers, extra=(), port: int = 8765) -> str | None:
+    """None when the request's Host header names the app by an allowed name (name_allowed), else the
+    plain words for the refusal. No Host header at all (an old HTTP/1.0 tool) is let through: a
+    browser always sends one, so a rebinding page cannot leave it out."""
+    hosts = headers.get_all("Host") if hasattr(headers, "get_all") else (
+        [headers["Host"]] if headers.get("Host") is not None else None)
+    if not hosts:
+        return None
+    name, _port = split_host(hosts[0]) if len(hosts) == 1 else (None, None)
+    if name_allowed(name, extra):
+        return None
+    shown = "".join(ch for ch in str(hosts[0])[:80] if ch.isprintable())
+    return (f'The race engineer does not answer to the name "{shown}".\n'
+            f"Open it by its address instead: http://localhost:{port} on this PC, or the address the start "
+            f"window shows (such as http://192.168.1.50:{port}) from a tablet or another PC.\n"
+            "To use another name for this PC, start the race engineer with --allow-host NAME.\n")
+
+
+def origin_allowed(headers, extra=()) -> bool:
+    """A post that changes something: with no Origin header (a script, curl, a Stream Deck plug-in) it
+    is let through; with one, it must be one of this app's own pages: http(s) on an allowed name, the
+    same name and port the request was sent to (localhost, 127.0.0.1 and ::1 count as one name)."""
+    origin = headers.get("Origin")
+    if origin is None:
+        return True
+    try:
+        u = urlparse(origin.strip())
+        oport = u.port
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
+        return False
+    oname = clean_name(u.hostname)
+    oport = oport or (443 if u.scheme == "https" else 80)
+    if not name_allowed(oname, extra):
+        return False
+    host = headers.get("Host")
+    if host is None:
+        return False                          # a browser always sends Host with Origin
+    hname, hport = split_host(host)
+    if hname is None:
+        return False
+    hport = hport or (443 if u.scheme == "https" else 80)
+    if oport != hport:
+        return False
+    return oname == hname or (_loopback_name(oname) and _loopback_name(hname))
+
+
+def read_json_body(headers, read_body, limit: int):
+    """The body of a post as a JSON object, or None: no Content-Length, empty, over `limit` bytes, not
+    JSON, or not an object. Never a default: a bad body is refused (400), it never does anything."""
+    try:
+        length = int(headers.get("Content-Length") or "")
+    except ValueError:
+        return None
+    if not 0 < length <= limit:
+        return None
+    try:
+        body = json.loads(read_body(length))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def allow_host_names(names) -> frozenset[str]:
+    """--allow-host NAME, as compared (clean_name). ValueError for something that is not a host name."""
+    out = set()
+    for raw in names or ():
+        name = clean_name(raw)
+        if not name or len(name) > 253 or not all(
+                HOST_LABEL.fullmatch(part) for part in name.split(".")):
+            # ASCII only: a browser sends a non-ASCII name in its xn-- form, so café.lan could never match
+            raise ValueError(f"{raw!r} is not a host name (letters a-z, digits, dashes and dots, such as "
+                             "race-pc.lan; give a non-ASCII name in its xn-- form)")
+        out.add(name)
+    return frozenset(out)
+
+
 def _voice_event(line, status: str, info: dict) -> None:
     """A voice's report on a line: to the radio log of the session that made it (Line.owner)."""
     owner = getattr(line, "owner", None)
@@ -89,7 +263,11 @@ class App:
                  settings_path: Path | None = None, strategist: Strategist | None = None,
                  key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True,
                  radio_calls: dict | None = None, tracks_dir: str | Path | None = None,
-                 ducking_setting: dict | None = None, ducker=None, ask_bernie: bool = True):
+                 ducking_setting: dict | None = None, ducker=None, ask_bernie: bool = True,
+                 allow_hosts=()):
+        # Names the pages and the API answer to besides the addresses, localhost and this PC's own
+        # name (--allow-host; name_allowed): any other name is refused (DNS rebinding).
+        self.allow_hosts = allow_host_names(allow_hosts)
         # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -893,6 +1071,11 @@ class App:
 
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
+        # A client that never finishes its request (a Content-Length longer than the body it sends, or a
+        # request line that never ends) has its connection closed after this many seconds instead of
+        # holding a thread for ever. Pages and tools send a whole request at once, so this never bites them.
+        timeout = 10
+
         def log_message(self, *args):          # stay quiet; the console is for the driver
             pass
 
@@ -907,7 +1090,26 @@ def make_handler(app: App):
         def _json(self, obj, status: int = 200) -> None:
             self._send(json.dumps(obj).encode(), "application/json", status)
 
+        def _refused_host(self) -> bool:
+            """Every request, pages and API alike: the Host header must name this app by an allowed
+            name (host_refusal), else 403 with plain words saying how to open it instead."""
+            port = app.port or self.server.server_address[1]
+            why = host_refusal(self.headers, getattr(app, "allow_hosts", ()), port)
+            if why is None:
+                return False
+            body = why.encode("utf-8")
+            self.send_response(403)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return True
+
         def do_GET(self):
+            if self._refused_host():
+                return
             url = urlparse(self.path)
             path = url.path
             if path in PAGES:
@@ -955,7 +1157,13 @@ def make_handler(app: App):
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
+            if self._refused_host():
+                return
             path = urlparse(self.path).path
+            # Every post changes something: one rule for all of them first (origin_allowed). The key,
+            # Claude and update posts then keep their own stricter rules (this PC only, own page only).
+            if not origin_allowed(self.headers, getattr(app, "allow_hosts", ())):
+                return self._json({"ok": False, "error": "not from another web site"}, 403)
             if path == "/api/claude":                   # add or remove the key: App.claude_post has the rules
                 status, reply = app.claude_post(self.client_address[0], self.headers, self.rfile.read,
                                                 self.server.server_address[1])
@@ -973,23 +1181,31 @@ def make_handler(app: App):
                 return self._json(reply, status)
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length)) if 0 < length <= 200 else {}
-            except (ValueError, UnicodeDecodeError):
-                body = None
+            # An empty, oversize, non-JSON or non-object body is refused (400) and changes nothing: it is
+            # never read as {} (which once unlocked the plan).
             if path == "/api/voice":                   # on/off, test, and which voice (App.set_voice)
-                status, reply = app.set_voice(body)
+                status, reply = app.set_voice(read_json_body(self.headers, self.rfile.read, VOICE_BODY_MAX))
                 return self._json(reply, status)
-            plan_id = body.get("id") if isinstance(body, dict) else "?"
+            body = read_json_body(self.headers, self.rfile.read, SELECT_BODY_MAX)
+            if body is None or "id" not in body:       # unlocking takes an explicit {"id": null}
+                return self._json({"ok": False, "error": 'send {"id": "A"} to lock a plan, or {"id": null} to unlock'},
+                                  400)
+            unknown = set(body) - SELECT_FIELDS
+            if unknown:
+                return self._json({"ok": False, "error": f"unknown field {sorted(unknown)[0]}"}, 400)
+            plan_id = body["id"]
             if plan_id not in ("A", "B", "C", "U", "D", None):     # U, D: the undercut and the cover
                 return self._json({"error": "id must be A, B, C, U, D or null"}, 400)
+            for field in ("target", "box_lap"):
+                v = body.get(field)
+                if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
+                    return self._json({"ok": False, "error": f"{field} must be a whole number or null"}, 400)
             # The reply says what happened: a plan that is not on offer is not locked (409), and
             # nothing changes; null unlocks. The undercut and the cover can name the car and the box
             # lap the page showed ("target": car id, "box_lap"): when the offer has moved on to
             # another car or lap since, nothing is locked (409) -- never a car the driver did not see.
             chosen = None
-            if plan_id in ("U", "D") and isinstance(body, dict) and \
+            if plan_id in ("U", "D") and \
                     (body.get("target") is not None or body.get("box_lap") is not None):
                 chosen = app.engineer.shown_plan(plan_id)
                 if chosen is not None:
@@ -1060,6 +1276,8 @@ def serve(app: App, host: str, port: int, *, updater=None, started=None) -> None
     app.port = port
     app.addresses = netinfo.lan_addresses() if app.lan else []
     app.updater = updater
+    # This PC's own names, looked up now in the background (getfqdn can take a moment), not at a request.
+    threading.Thread(target=own_names, name="own-names", daemon=True).start()
     app.start()
     if started is not None:
         when_ready(app, started)
@@ -1067,6 +1285,8 @@ def serve(app: App, host: str, port: int, *, updater=None, started=None) -> None
         updater.start()
     for line in netinfo.startup_lines(host, port, app.addresses, frozen=getattr(sys, "frozen", False)):
         print(line)
+    if getattr(app, "allow_hosts", None):
+        print("Also answers to: " + ", ".join(sorted(app.allow_hosts)) + " (--allow-host)")
     print(f"Claude link: {app.strategist.startup_text()}")
     print(f"Pit screen for driving: /pit   Spoken pit calls: {'on' if app.speaker.on else 'off'}")
     sp = app.speaker

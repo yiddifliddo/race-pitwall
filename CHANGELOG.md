@@ -8,6 +8,19 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-18
+
+- Ask Bernie: press the backtick key on its own (top left, under Esc) and the
+  engineer works the race out again as if you box next lap. Lock the plan
+  within 15 seconds to keep it; with a Claude key, Claude works it out.
+- One Stream Deck key can start the race engineer; the start window shows
+  the path to use, with a Copy button.
+- The race engineer has its own icon.
+- Safer on your home network: the screens answer only to this PC's own names
+  and addresses, and another web site can no longer lock, unlock or press
+  anything.
+- From 0.7.0 on, updates like this one come by themselves, with the game closed.
+
 ### Added
 
 - The race engineer has its own icon.
@@ -108,6 +121,34 @@ While the version starts with 0, anything can still change between versions.
 - The README and the user manual no longer say nothing is added for a pit menu
   set not to repair in Le Mans Ultimate: there the dents are still counted
   (about 11 s a dent, not the old 5 s), and they say why.
+
+### Security
+
+- Another web site can no longer unlock the plan. `POST /api/select` read an
+  empty body, or one over 200 bytes, as "unlock", and took posts from any web
+  page, so one blind post from a page open in any browser on the network
+  unlocked the locked plan. An empty, oversize, non-JSON or wrongly-typed body
+  is now refused (400) and the lock stays; unlocking takes an explicit
+  `{"id": null}`, as the main and pit pages send it.
+- Every post (lock, unlock, voice, Ask Bernie and its switch, the keys, the
+  Claude key, updates) is refused (403) when its `Origin` is another web site:
+  only the app's own pages, on this PC or a tablet at the address the app
+  prints, and tools that send no `Origin` (scripts, a Stream Deck plug-in) are
+  taken. `POST /api/voice` had no such check.
+- DNS rebinding is refused. The app now answers only to an IP address,
+  `localhost` or this PC's own name (alone or with `.local`, `.lan`, `.home`,
+  `.localdomain` or the network's DNS suffix); any other name gets a short
+  page saying to open it by its address. A web site that pointed its own name
+  at the PC could otherwise read the state and history, press Ask Bernie
+  (spending Claude credit) or switch it. New option `--allow-host NAME` lets
+  another name in. Only a real IP address passes as one (`1.2.3.4%evil.com`
+  does not), and `--allow-host` takes plain ASCII names only (a non-ASCII name
+  in its `xn--` form, as browsers send it), so a name that could never match
+  is refused at start-up instead of being taken without a word.
+- A client that sent less than the length it gave, or never finished its
+  request, held one of the server's threads for ever; any device on the
+  network could do it as often as it liked. A request now has 10 seconds to
+  arrive, then its connection is closed.
 
 ## [0.7.0] - 2026-12-17
 
@@ -1477,7 +1518,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.4.0...v0.5.0

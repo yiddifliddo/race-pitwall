@@ -130,8 +130,10 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.7.0, the latest. It updates itself from now
-on, with the game closed (see [Updates](#updates)), and adds the "Rejoin P7."
+**Which version has what.** Use 0.7.1, the latest. It adds Ask Bernie, a
+Stream Deck key that starts the race engineer, its own icon and safer screens
+on your home network. 0.7.0 and later update themselves, with the game closed
+(see [Updates](#updates)); 0.7.0 added the "Rejoin P7."
 call, keys for the gaps, pace, sectors and consistency, a full set of
 suggested keys, the game a little quieter while the engineer speaks, and Le
 Mans Ultimate's track limits. 0.6.0 added the engineer's
@@ -273,7 +275,7 @@ and Shift+B); keys you saved stay as they are.
    each map again from your first clean lap. To keep the voice you picked on
    the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.7.0 (...)`. SmartScreen and the firewall may ask
+   example `Race engineer 0.7.1 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
    Claude key you added before is kept: it is saved for your Windows user, not
    in the app's folder.
@@ -316,7 +318,7 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.7.0 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   From another PC:  http://192.168.1.50:8765
@@ -2500,7 +2502,7 @@ already on it, use **Go back** or download a good version by hand. If you would
 rather choose each version yourself, pick **Just tell me**.
 
 What is sent to GitHub: the requests for `latest.json` and the zips, with the
-version you have in the User-Agent (`RaceEngineer-updater/0.7.0`). GitHub sees
+version you have in the User-Agent (`RaceEngineer-updater/0.7.1`). GitHub sees
 your IP address, as with any download. Nothing about your races is sent.
 
 ### From source
@@ -2538,6 +2540,7 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--source {sim,lmu,iracing,auto}` | `auto` downloaded, `sim` from source | `auto`: whichever game is running. `lmu`: Le Mans Ultimate only. `iracing`: iRacing only (beta). `sim`: the demo race. | `--source lmu` |
 | `--lan` | on downloaded, off from source | Let a tablet or another PC open the screens. | `--lan` |
 | `--no-lan` | | This PC only. | `--no-lan` |
+| `--allow-host NAME` | | Another name the screens may be opened by, such as a name your router gives the PC (repeat it for more). The app always answers to its addresses, `localhost` and this PC's own name; any other name is refused (see [The screens say the name is refused](#the-screens-say-the-name-is-refused)). | `--allow-host race-pc.home.arpa` |
 | `--port PORT` | `8765` | The port in the address. Use another if 8765 is busy. | `--port 8767` |
 | `--voice {on,off}` | on with a game, off in the demo | Spoken pit calls on this PC. | `--voice off` |
 | `--voice-engine {auto,piper,windows}` | the page's last choice, else `auto` | Which voice says the calls. `piper`: the British Piper voice (the app stops with an error if it is not there). `windows`: Windows' own voice. `auto`: Piper when it is there, else Windows. | `--voice-engine windows` |
@@ -2666,6 +2669,31 @@ window was closed, or the PC went to sleep. Start the app again.
 - The address can change when the router gives the PC a new one. Read it again
   from the black window.
 
+### The screens say the name is refused
+
+The browser shows a short page such as "The race engineer does not answer to
+the name ...". The app only answers to an address (such as
+`http://192.168.1.50:8765`), `localhost`, or this PC's own name (alone or with
+`.local`, `.lan`, `.home`, `.localdomain` or your network's own ending). That
+keeps other web sites out: one could otherwise point its own name at your PC
+and work the screens from your browser.
+
+- Open the screens by the address the black window (or the start window)
+  shows, as in [Open the screens](#3-open-the-screens). On this PC,
+  `http://localhost:8765` always works.
+- A bookmark made with another name (one your router or a hosts file gives the
+  PC) stops working. Use the address, or start the app with
+  `--allow-host NAME` for that name (see [Options](#options)).
+- The start window (`Start race engineer.bat` when you run from the source
+  folder) has no place for `--allow-host`. Open the screens by the address it
+  shows, or start the app from a command window instead, for example
+  `python run.py --lan --allow-host race-pc.home.arpa`. The downloaded
+  `RaceEngineer.exe` takes the option in a shortcut's Target, as
+  [Options](#options) explains.
+- A button that does nothing on a page opened some other way (from a saved
+  file, or inside another site) is refused for the same reason: open the page
+  from the app's address.
+
 ### The port is busy
 
 ```text
@@ -2784,6 +2812,11 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   allowed: they can lock or unlock a plan, and switch or change the voice. There is no
   password. Use it on a home network you trust, allowed through the firewall for
   private networks only. `--no-lan` keeps it to this PC.
+- **Other web sites cannot work the screens.** The app answers only to an
+  address, `localhost` or this PC's own name (`--allow-host` for another), and
+  takes a lock, unlock, voice or Ask Bernie press only from its own pages or
+  from a tool that is not a web page (a script, a Stream Deck). A press with an
+  empty or unreadable message changes nothing.
 - **The spoken calls** are made on your PC: the Piper voice is a second program
   (`voice\RaceEngineerVoice.exe`) that the app starts and talks to directly, and
   Windows' own speech runs in a hidden window. Neither sends anything over the

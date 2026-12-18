@@ -153,6 +153,11 @@ def main() -> None:
     lan.add_argument("--lan", action="store_true", default=PACKAGED,
                      help="allow other devices on the network to connect" + (" (on by default)" if PACKAGED else ""))
     lan.add_argument("--no-lan", dest="lan", action="store_false", help="this PC only")
+    ap.add_argument("--allow-host", action="append", default=[], metavar="NAME",
+                    help="another name the pages may be opened by (repeat for more), such as race-pc.home.arpa. "
+                         "The app always answers to its IP addresses, localhost and this PC's own name (alone or "
+                         "with .local, .lan, .home, .localdomain or its network's DNS suffix); any other name is "
+                         "refused, so a web site cannot reach the app by pointing its own name at this PC")
     ap.add_argument("--no-claude", action="store_true",
                     help="never call Claude; show calculated plans only (to set the Claude link up instead, "
                          f"{claude_key.setup_hint(PACKAGED)} or add the key on the main page)")
@@ -247,6 +252,11 @@ def main() -> None:
     if updater.test_fail_start(__version__):
         print(f"Test build {__version__}: stopping at start on purpose ({updater.FAIL_START_ENV}=1).")
         raise SystemExit(1)
+    from race_engineer.server import allow_host_names
+    try:
+        allow_hosts = allow_host_names(args.allow_host)
+    except ValueError as exc:
+        ap.error(f"--allow-host {exc}")
     voice = args.voice == "on" if args.voice else args.source != "sim"
     from race_engineer.team import Rules, parse_names, parse_share
     try:
@@ -309,7 +319,8 @@ def main() -> None:
               traffic_calls=traffic_choice(args), ask_bernie=ask_choice(args),
               radio_calls={k: getattr(args, f"{k}_calls") == "on"
                            for k in ("lap", "tyre", "temp", "out", "pace", "close", "limits")},
-              tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), **voice_choice(args, ap))
+              tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), allow_hosts=allow_hosts,
+              **voice_choice(args, ap))
     # Updates: fetched and put in by the download; from source only "X is out" (updater.py). Never
     # while a game runs or a session is live; nothing at all with --no-update-check. (getattr: the
     # tests' stand-in Apps have neither.)

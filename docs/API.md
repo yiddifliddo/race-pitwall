@@ -25,6 +25,9 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
   network you trust. The exceptions are the Claude key and the update buttons:
   only this PC can add or remove the key ([POST /api/claude](#post-apiclaude))
   or press an update button ([POST /api/update](#post-apiupdate)).
+- See [Security: names, origins and bodies](#security-names-origins-and-bodies)
+  for what every request must carry: a `Host` the app answers to, and on a post
+  no `Origin` or this app's own.
 - Only `GET` and `POST` are handled (other methods get the standard library's
   `501` answer). An unknown path answers `404 {"error": "not found"}`.
 - The state is worked out about ten times a second by the app's polling loop.
@@ -56,6 +59,53 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/` |
 | GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/` |
 | POST | [`/api/update`](#post-apiupdate) | The update buttons and choices; this PC only, never while a game runs or a session is live | `/` |
+
+### Security: names, origins and bodies
+
+Three rules, checked by the server before anything else:
+
+1. **The name in the address (every request, pages and API).** The `Host`
+   header must name the app by an IP address (IPv4 or IPv6, any port, for
+   example `http://192.168.1.50:8765`), `localhost`, or this PC's own name
+   (as Windows gives it, any case), alone or followed by `.local`, `.lan`,
+   `.home`, `.localdomain` or the network's DNS suffix. Any other name gets
+   `403` with a short plain-text answer that names the name refused and says to
+   open the app by its address instead, as the start window shows it. This
+   stops DNS rebinding: a web site that points its own name at this PC could
+   otherwise read the state and the history, and pass the same-site test on
+   the posts. Another name of your own (a name your router gives the PC, for
+   example) can be let in with `--allow-host NAME` (repeat it for more). A
+   request with no `Host` header at all (an old HTTP/1.0 tool) is let through:
+   a browser always sends one. Only a real IP address counts as one: nothing is
+   cut off before it is read, so `1.2.3.4%evil.com` is refused, and an IPv6
+   scope is taken only as an interface number or name (`[fe80::1%12]`). A name
+   given with `--allow-host` must be plain ASCII letters, digits, dashes and
+   dots (a non-ASCII name in its `xn--` form, as browsers send it).
+2. **Who sends a post (every POST).** With no `Origin` header (a script, curl,
+   `Invoke-RestMethod`, a Stream Deck plug-in) the post is taken. With one, it
+   must be one of this app's own pages: `http` or `https`, a name allowed by
+   rule 1, and the same name and port the request was sent to (`localhost`,
+   `127.0.0.1` and `[::1]` count as one name). Anything else, `null` included,
+   gets `403 {"ok": false, "error": "not from another web site"}` and nothing
+   changes. A pit screen on a tablet, opened at the address the app prints,
+   sends its own address and is taken. `POST /api/claude`, `/api/key` and
+   `/api/update` keep their own stricter rules on top (this PC only, and an
+   `Origin` of `http://localhost`, `127.0.0.1` or `[::1]` on the app's port).
+3. **The body of a post.** An empty body, one over the limit (200 bytes for
+   `/api/select`, `/api/voice`, `/api/bernie` and `/api/key`), one that is not
+   JSON, or not a JSON object, is refused with `400` and changes nothing. It is
+   never read as a default. In particular unlocking takes an explicit
+   `{"id": null}`: in 0.7.0 and earlier an empty or oversize body to
+   `/api/select` unlocked the plan.
+
+A request has 10 seconds to arrive in full. A client that sends less body than
+its `Content-Length` says, or never finishes its request, has its connection
+closed with no answer and nothing done, so it cannot hold one of the server's
+threads for ever.
+
+A `Content-Type` is not required on `/api/select`, `/api/voice` and
+`/api/bernie` (`Invoke-RestMethod` and curl send a form type by default); the
+`Origin` rule is what keeps other web sites out.
 
 ### GET /api/state
 
@@ -481,15 +531,20 @@ send them.
 | `{"id": "U"}` with no undercut on offer (or any plan not on offer) | `409 {"ok": false, "locked": null, "error": "plan U is not on offer"}`: nothing changes |
 | `{"id": "U", "target": 4, "box_lap": 11}` when the undercut on offer is now on another car or lap | `409 {"ok": false, "locked": null, "error": "plan U has changed: now #93, box lap 11"}`: nothing changes |
 | `{"id": null}` | `200 {"ok": true, "locked": null}` |
-| `{"id": "Z"}`, or a body that is not a JSON object | `400 {"error": "id must be A, B, C, U, D or null"}` |
+| `{"id": "Z"}` (or `""`, a number, a list) | `400 {"error": "id must be A, B, C, U, D or null"}` |
+| No body, more than 200 bytes, not JSON, not a JSON object, or no `id` (`{}`) | `400 {"ok": false, "error": "send {\"id\": \"A\"} to lock a plan, or {\"id\": null} to unlock"}`: nothing changes |
+| A field other than `id`, `target` and `box_lap` | `400 {"ok": false, "error": "unknown field ..."}` |
+| `target` or `box_lap` that is not a whole number or null | `400 {"ok": false, "error": "target must be a whole number or null"}` |
+| Another web site's `Origin` | `403` (see [Security](#security-names-origins-and-bodies)) |
 
 Things to know:
 
 - The lock is taken by the next update, using the plan as it was last shown. A
   plan that is not on offer is not locked, and the answer says so (409). Read
   `guide` in the state to see what is locked.
-- A body that is empty or longer than 200 bytes is read as `{}`, which is the
-  same as `{"id": null}`: it unlocks.
+- Unlocking needs `"id": null` in the body. An empty body, one longer than 200
+  bytes or `{}` is refused (400) and the lock stays (in 0.7.0 and earlier such
+  a body unlocked).
 
 ### POST /api/key
 
@@ -599,6 +654,7 @@ changes:
 | `{"speed": 1}` | `200`, the status with `"speed": 1.0` |
 | `{"test": true}` | `200`, the status; the test line is queued |
 | An empty body, one longer than 200 bytes, or one that is not a JSON object | `400 {"error": "send on, test, engine, speaker or speed"}` |
+| Another web site's `Origin` | `403 {"ok": false, "error": "not from another web site"}`: nothing changes (see [Security](#security-names-origins-and-bodies)) |
 | An unknown field, for example `{"volume": 5}` | `400 {"error": "unknown field volume"}` |
 | `{"on": "yes"}` | `400 {"error": "on must be true or false"}` |
 | `{"test": false}` | `400 {"error": "test must be true"}` |

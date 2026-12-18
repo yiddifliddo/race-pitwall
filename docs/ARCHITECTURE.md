@@ -1726,7 +1726,26 @@ event to the log that made the line (`Line.owner`).
 naming the address it was sent to, at most 200 bytes) run Ask Bernie
 (bernie.py); the state carries `bernie` and `claude.tick`.
 `make_handler()` builds the request handler (the
-endpoints are listed in [API.md](API.md)). `serve()` binds the port, prints the
+endpoints are listed in [API.md](API.md)); its `timeout` of 10 seconds closes a
+connection whose request never arrives in full (a short body, an unfinished
+request line) instead of holding the thread for ever. Before any path is looked
+at, every request's `Host` header goes through `host_refusal()`: `name_allowed()`
+lets in IP addresses (`is_ip_literal()`: the whole name must parse, an IPv6
+scope only as a plain interface number or name; rebinding needs a domain name),
+`localhost`, this PC's own names
+(`own_names()`: `socket.gethostname()` alone or with `.local`, `.lan`, `.home`,
+`.localdomain`, and the `socket.getfqdn()` name; worked out once, in the
+background at `serve()`) and `App.allow_hosts` (`--allow-host`,
+`allow_host_names()`, each part checked against the ASCII `HOST_LABEL`); anything else gets a plain-text `403` saying how to
+open the app instead. Every `POST` then goes through `origin_allowed()`: no
+`Origin` is taken (scripts, Stream Deck plug-ins); an `Origin` must be http(s)
+on an allowed name with the same name and port as the `Host` (the loopback
+names count as one), else `403` before the route runs. `POST /api/select` and
+`/api/voice` read their body with `read_json_body()`: empty, over 200 bytes,
+not JSON or not an object is `None`, answered `400`; `/api/select` also needs
+the `id` key present (unlocking is `{"id": null}`, never a default), refuses
+unknown fields and takes `target` and `box_lap` only as whole numbers or null.
+`serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
 Windows voice, ...") and serves forever. On Windows the port is taken with
 `SO_EXCLUSIVEADDRUSE`, so a second copy on the same port fails with a plain
