@@ -15,9 +15,9 @@ While the version starts with 0, anything can still change between versions.
   tab is at least 64 px tall with at least 12 px between tabs and 16 px clear
   below the bar, and the bar stays at the top when the page scrolls. The
   screen you are on is filled in and underlined in white.
-- The Pit tab carries the pit call on Main, Stops and Review: "Pit · BOX" with
-  an amber outline to box this lap or next, "Pit · BOX NOW" in red to box now,
-  plain "Pit" otherwise. Always on. If the app stops answering, or its data
+- The Pit tab carries the pit call on Main, Stops, Review and the Setup page:
+  "Pit · BOX" with an amber outline to box this lap or next, "Pit · BOX NOW"
+  in red to box now, plain "Pit" otherwise. Always on. If the app stops answering, or its data
   stops, the cue goes back to plain "Pit" within about 3 seconds, so it never
   shows an old call.
 - If the app is not answering, a tab tap keeps the screen you have and shows
@@ -32,9 +32,46 @@ While the version starts with 0, anything can still change between versions.
   this version; rivals' stops will appear there once the app has recorded some.
 - `/tabs.css` and `/tabs.js`: the tabs' look and script, shared by all four
   screens.
+- The start window has everything the main page's set-up panels had. A
+  **Test voice** button on the Speed row says "Race engineer voice check. Box
+  this lap." in the chosen voice: through the running race engineer when it
+  is running, else from the window itself. A **Remove key** button beside
+  **Add or change the key...** removes the saved Claude key (the "Key loaded"
+  tick shows whether one is there). The Updates row now has **Check now**,
+  **Not this one** and **What's new**, and for a downloaded copy
+  **Download**, **Install and restart now**, **Go back** and "Fetch new
+  versions for me", each shown only when it can be used and none while a game
+  is running or a session is live. **Check now** and **Not this one** reach a
+  running race engineer too, so the Setup page agrees.
+- `/api/health` has `"live"`: whether a session is on the screens, by the
+  app's own check. The start window's Updates row goes by it, so the buttons
+  stay put straight after **Start**, before the race engineer has looked for
+  a game, instead of going for a moment as if a session were live.
+- With the race engineer running, a new voice, speaker or speed in the start
+  window, or the faster-cars tick, is used at once, as the main page's panel
+  did. Every other setting is still used at the next Start or Restart.
+- A Setup page (`/setup`) with the voice, the Claude link, updates and the
+  Stream Deck key, as they were on the main page. It is for the download,
+  which has no start window. It is not a tab: a **Setup** link in the main
+  page's top bar leads there before a session, and the black window names its
+  address at start-up.
 
 ### Changed
 
+- The main page no longer has the Voice, Claude link, Updates and Stream Deck
+  panels, nor the update cards under the top bar: they take room the race
+  needs. They are in the start window, and on the Setup page (`/setup`) for
+  the download. While no session is live, the top bar has a plain **Setup**
+  link. The main page shows no version and no update news at all: that is on
+  the Setup page and in the start window.
+- The ASK BERNIE button on the main page and the pit screen shows only what it
+  is doing under its name (Off, checking, saying the plan, press again to
+  lock), no longer "Claude will work it out", "one plan for boxing next lap"
+  or "box next lap?" while it waits. "✓ Claude" shows beside the button's name
+  on the pit screen, and beside the Ask Bernie switch on the main page, when
+  Claude will work the plan out.
+- The update messages in the console now point at the Setup page instead of
+  the main page.
 - The start window's screen buttons are now **Main screen**, **Pit screen**,
   **Stops** and **Review**, matching the tabs (**Past laps** is now
   **Review**).

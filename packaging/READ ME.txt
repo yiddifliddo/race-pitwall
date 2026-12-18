@@ -100,6 +100,7 @@ START
        networks, so another PC or tablet can open the screens.
   3. The black window shows where to open it, for example:
         On this PC:       http://localhost:8765
+        Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
         From another PC:  http://192.168.1.50:8765
         Pit screen there: http://192.168.1.50:8765/pit
      Type that address into a browser on the other PC (same home network).
@@ -122,16 +123,17 @@ START
     once you have crossed the line; after the lap of the stop nothing is
     locked: "That stop has gone by: ask again."). Not locked in time,
     nothing changes. The main page's Ask Bernie switch, or --ask-bernie off, turns
-    it off. The Claude panel shows "Key loaded" (never the key).
+    it off. The Claude panel on the Setup page shows "Key loaded" (never the
+    key).
 
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
 
 STREAM DECK
   One key can start the race engineer: in the Stream Deck app drag
   System > Open onto a key, and put the full path of RaceEngineer.exe in its
-  App/File box. The main screen, opened on this PC, shows that path with a
-  Copy button (in its Stream Deck panel, before a session starts); tablets
-  never see it. For the key's picture choose Set from File and pick
+  App/File box. The Setup page (http://localhost:8765/setup), opened on this
+  PC, shows that path with a Copy button (in its Stream Deck panel, before a
+  session starts); tablets never see it. For the key's picture choose Set from File and pick
   streamdeck\png\start.png in this folder. The streamdeck\png folder has an
   icon for every key action too (plan_a.png, gaps.png and the rest): use
   them on System > Hotkey keys that send the race engineer's keys (listed
@@ -143,9 +145,10 @@ THE VOICE
   The calls are said by Piper, a British voice (VCTK speaker p254, a Surrey
   male, a little slower than normal). It lives in the voice\ folder, which is
   most of this download's size (about 100 MB in all): keep that folder next to
-  RaceEngineer.exe. On the main page, under Tyres, the Voice panel picks
-  another speaker (two more British men, one woman, or the Windows voice) and
-  the speed (0.75, 0.85 or 1.0), and has a Test voice button. The choice is kept
+  RaceEngineer.exe. On the Setup page (http://localhost:8765/setup), the
+  Voice panel picks another speaker (two more British men, one woman, or the
+  Windows voice) and the speed (0.75, 0.85 or 1.0), and has a Test voice
+  button. The choice is kept
   for next time in settings.json. If the Piper voice cannot start, the Windows
   voice says the calls instead and the panel says why. A box call is never
   lost. The Voice panel shows as soon as the app starts, even while it is
@@ -170,8 +173,9 @@ THE CLAUDE LINK  (optional)
      credit first, or the key will not work.
   2. Double-click "Set up Claude link.bat". Paste the key and press Enter (it
      does not show). It is checked with Anthropic (free, no tokens) and saved.
-     Or, on this PC, open the main page, find the Claude link panel under the
-     Voice panel, click Add key, paste the key and press Save.
+     Or, on this PC, open the Setup page (http://localhost:8765/setup), find
+     the Claude link panel under the Voice panel, click Add key, paste the
+     key and press Save.
   3. Nothing to restart: a running race engineer picks the key up by itself
      within about 10 seconds. The panel then says "Ready (saved key)".
   Cost: each answer from Claude uses a little of your Console credit. The app
@@ -193,26 +197,29 @@ UPDATES
   next time you start the race engineer. Nothing is checked, downloaded or
   put in while Le Mans Ultimate or iRacing is running, and it never restarts
   by itself.
-  - The first time, a card at the top of the main page says so, with three
+  The update buttons are on the Setup page (http://localhost:8765/setup).
+  Before a session, the main page's top bar has a Setup link that opens it.
+  The main page itself shows no version and no update news.
+  - The first time, a card at the top of the Setup page says so, with three
     choices: Keep that, Just tell me (nothing downloads until you press
     Download; then it goes in the next time you start the race engineer, or
     press Install and restart now), or Never check. Change it any time in the Updates panel on
-    the main page, under the Claude link panel.
-  - When a new version is ready, the main page shows a grey "Update ready"
-    chip, and the black window says so once. It goes in the next time you
-    start the race engineer with no game running (this window closes and it
-    opens again by itself in a few seconds), or press Install and restart now.
+    the Setup page, under the Claude link panel.
+  - When a new version is ready, the Setup page says so, and the black window
+    says so once. It goes in the next time you start the race engineer with
+    no game running (this window closes and it opens again by itself in a few
+    seconds), or press Install and restart now.
   - If it cannot go in this time (a file still in use, or another program
     has the race engineer's port), the old version starts as normal and its
     black window says why. It tries again the next time you start it.
   - If the new version does not start on this PC, the old one comes back by
-    itself and the main page says why. Nothing is lost. Press Tell us to
+    itself and the Setup page says why. Nothing is lost. Press Tell us to
     send us what happened (you see the message before it is sent).
   - Go back (in the Updates panel) puts the version before back. Not this
     one skips a version: you are told about the next one.
-  - The chip, the cards and the Updates panel show only in the garage: never
-    while a game is running or a session is live, and never on the pit
-    screen.
+  - The cards and the Updates panel show only in the garage: never while a
+    game is running or a session is live, and never on the main page or the
+    pit screen.
   - Your settings.json, logs and track maps, your voice choice and your
     Claude key are never changed by an update.
   - Updates come only from this project's GitHub page, over HTTPS, and every
@@ -256,7 +263,9 @@ PAGES  (every page has four big tabs at the top: Main, Pit, Stops, Review)
   /pit     Pit: big pit screen for driving: tap a plan to lock it in
   /stops   Stops: rivals' pit stops (coming in this version)
   /review  Review: past laps, tyre wear and every pit stop
-  On Main, Stops and Review the Pit tab shows the pit call: amber BOX,
+  /setup   Setup (not a tab; the Setup link on Main opens it): the voice,
+           the Claude link, updates and the Stream Deck key
+  On Main, Stops, Review and Setup the Pit tab shows the pit call: amber BOX,
   red BOX NOW. It goes back to plain Pit if the app stops answering.
 
 OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)

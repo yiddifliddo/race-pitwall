@@ -4,7 +4,7 @@ this install, where the key icons are, and the steps to set it up.
 From source the key opens "Start race engineer.bat" (the start window; tick "Start the race engineer
 when this window opens" there so one press starts everything). The download has no start window: the
 key runs RaceEngineer.exe itself. The start window (launcher.py) shows this in its Stream Deck box, and
-the main page asks GET /api/streamdeck (server.py), which gives the path to this PC only, never to a
+the Setup page (/setup) asks GET /api/streamdeck (server.py), which gives the path to this PC only, never to a
 tablet or another PC on the network. Standard library only.
 """
 from __future__ import annotations

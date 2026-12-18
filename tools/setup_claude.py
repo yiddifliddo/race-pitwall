@@ -9,7 +9,7 @@
 The key is checked with Anthropic first (a free look-up, no tokens), then saved as your
 Windows user's ANTHROPIC_API_KEY, the same as setting it by hand in "Edit environment
 variables for your account". It is never printed, logged or written to a file here.
-The main page of the running app has the same "Add key" box (on the PC running the app).
+The Setup page (/setup) of the running app has the same "Add key" box (on the PC running the app).
 
 The work is done by race_engineer/claude_setup.py, which the download's
 RaceEngineer.exe --setup-claude uses too.

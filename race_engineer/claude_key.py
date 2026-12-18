@@ -7,7 +7,7 @@ The app also reads it from there at start-up, so it finds the key even when it i
 from a window opened before the key was saved. An app that is already running looks again
 every few seconds (strategist.Strategist.refresh), so a key saved by tools/setup_claude.py
 or the download's "Set up Claude link.bat" (RaceEngineer.exe --setup-claude) is picked up by
-itself; a key added on its main page is used at once.
+itself; a key added on its Setup page (/setup) or in the start window is used at once.
 
 Nothing here ever prints, logs or returns the key itself. The store and the check take their
 Windows and Anthropic parts as arguments, so the tests use fakes and never touch the real

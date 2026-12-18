@@ -37,8 +37,8 @@ The switch (on by default): the start window's "Ask Bernie" tick, the main page'
 `--ask-bernie on|off`, kept in settings.json ("ask_bernie", top level and the start window's).
 Off, the key and the buttons do nothing.
 
-key_tick() is the "Key loaded" tick the start window, the main page and the buttons show: never any
-part of the key itself.
+key_tick() is the "Key loaded" tick the start window and the Claude panel on the Setup page (/setup)
+show: never any part of the key itself.
 """
 from __future__ import annotations
 

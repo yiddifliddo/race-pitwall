@@ -48,14 +48,14 @@ it the Strategy panel is labelled "Calculated" and the app picks the plan itself
 
 - The packaged build (`RaceEngineer.exe`) has the Claude link built in since
   0.5.0 (see [PACKAGING.md](PACKAGING.md)). Until a key is added its start-up
-  message has the line "Claude link: no key - add one on the main page or
+  message has the line "Claude link: no key - add one on the Setup page or
   double-click "Set up Claude link.bat"", and the plans are calculated as
   without it. Testers need no account and no key.
 - Running from source, the link is only tried if the `anthropic` package is
   installed and API credentials are found. The credentials come from a Claude
   Console account, which is billed separately (see the
   [README](../README.md#optional-the-claude-link)). `python tools/setup_claude.py`
-  or the main page's Add key box sets it up. `--no-claude` switches the link off.
+  or the Setup page's Add key box (`/setup`) sets it up. `--no-claude` switches the link off.
 - When Claude declines a request (a refusal, even after the server-side
   fallback), or a call fails, the calculated pick is shown, as without the link.
 - The link has never been run with a real key against the real API (see the
@@ -1562,7 +1562,7 @@ page's Voice panel has the same button).
 The voice is Piper's British neural voice (en_GB-vctk-medium, VCTK speaker p254,
 a Surrey male, at speed 0.85) when it is installed (built into the packaged app;
 `python tools/setup_voice.py` from source), otherwise Windows' own voice. The
-main page's Voice panel picks Piper p254, p226, p232 or p228, or the Windows
+start window's Voice box, or the Setup page's Voice panel (`/setup`), picks Piper p254, p226, p232 or p228, or the Windows
 voice, and the speed (0.75, 0.85, 1.0); the choice is kept in `settings.json`
 for the next start, and `--voice-engine`, `--voice-speaker` and `--voice-speed`
 on the command line win over it. Piper runs in its own helper process. Whenever

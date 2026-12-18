@@ -28,7 +28,7 @@ exe. They do not need Python, a Claude account or an API key. All the strategy
 works without the Claude link. Since 0.5.0 the packaged build includes it
 (Anthropic's `anthropic` package and what it uses, inside `RaceEngineer.exe`),
 so a tester who has a key can add it with `Set up Claude link.bat` or on the
-main page, with nothing else to install.
+Setup page (`/setup`), with nothing else to install.
 
 The engineer's Piper voice is a **second program**, `voice\RaceEngineerVoice.exe`,
 another PyInstaller one-folder build with sherpa-onnx 1.13.8 (and so espeak-ng
@@ -228,7 +228,7 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `LICENSE.txt` | The project's MIT licence. |
 | `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, the Claude link's packages (anthropic 2.20.0 and what it uses), Python and PyInstaller. |
 | `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words), `python-LICENSE.txt`, one `<package>-<version>-licence.txt` for each Claude link package (its own licence files, word for word), and the CycloneDX lists of the Rust parts of pydantic-core and jiter. `build.ps1` copies the whole folder. |
-| `streamdeck\png\` | The Stream Deck key icons, 144 x 144: `start.png` for a **System > Open** key that runs `RaceEngineer.exe` (the main page shows the exe's path, on this PC only), `bernie.png`, and one for each key action. `tools\make_streamdeck_icons.py` draws them. |
+| `streamdeck\png\` | The Stream Deck key icons, 144 x 144: `start.png` for a **System > Open** key that runs `RaceEngineer.exe` (the Setup page, `/setup`, shows the exe's path, on this PC only), `bernie.png`, and one for each key action. `tools\make_streamdeck_icons.py` draws them. |
 | `tracks\` | Track maps recorded so far. New maps are added here. |
 | `_internal\` | Python, its libraries, the Claude link's packages (with their `.dist-info` folders) and the web pages. Testers leave it alone. |
 | `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |
@@ -253,7 +253,7 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
 | On an error | Python prints the error and exits | The window stays open with "Press Enter to close this window." so the tester can read it |
-| Claude link | Optional (`python tools/setup_claude.py` or `python run.py --setup-claude`, which install the package with pip if needed, or the main page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the main page's Add key box. With no key, calculated plans only |
+| Claude link | Optional (`python tools/setup_claude.py` or `python run.py --setup-claude`, which install the package with pip if needed, or the Setup page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the Setup page's Add key box (`/setup`). With no key, calculated plans only |
 | Start-up hint with no key | "run python tools/setup_claude.py" | "double-click "Set up Claude link.bat"" |
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
 | Start window | `Start race engineer.bat` or `Race Engineer.pyw` (settings, Start, Stop, Restart) | None: it starts straight away; options go in a shortcut |
@@ -485,7 +485,7 @@ Drivers who chose "Just tell me" never get a version without pressing Download.
 - **The black console window** with the addresses to open. Closing it stops the
   app.
 - **The Claude link line** at start-up: "Claude link: no key - add one on the
-  main page or double-click "Set up Claude link.bat"" until they add a key. It
+  Setup page or double-click "Set up Claude link.bat"" until they add a key. It
   is optional; the plans work without it.
 - **"Cannot open port 8765"** if a copy is already running. The message asks
   "Is the race engineer already running?" and says to close it or start with

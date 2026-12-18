@@ -1,7 +1,7 @@
 """Adding the Claude link's API key: the key store (a fake registry, never the real one), where the
 credentials come from, using a new key at once, the request sent to claude-opus-5-5 (a fake
 `anthropic` module, so the real package is not needed and nothing goes over the network),
-refusals, every rule of POST /api/claude, the main page's panel and tools/setup_claude.py.
+refusals, every rule of POST /api/claude, the Setup page's panel and tools/setup_claude.py.
 
 Every key here is an obvious fake. None of them may ever appear in a reply, an error or the console."""
 import contextlib
@@ -391,7 +391,7 @@ class CredentialTests(WithSdk):
         self.assertEqual((s.state, s.credential), ("no_key", None))
         self.assertTrue(s.available)
         self.assertEqual(s.text(), "No key yet")
-        self.assertEqual(s.startup_text(), "no key - add one on the main page or run python tools/setup_claude.py")
+        self.assertEqual(s.startup_text(), "no key - add one on the Setup page or run python tools/setup_claude.py")
         ask(s)
         self.assertEqual((s.state, s.credential), ("ready", CRED_SIGNIN))
         self.assertEqual(s.current(PLANS)["source"], "claude")
@@ -903,12 +903,12 @@ class StateTests(WithSdk):
         self.assertIn("tools/setup_claude.py", (ROOT / "run.py").read_text(encoding="utf-8"))
 
 
-# --- the main page -------------------------------------------------------------------------------
+# --- the Setup page (/setup; the start window has the same, and Main has none of it) ----------------
 
 class PageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.page = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
+        cls.page = (ROOT / "race_engineer" / "web" / "setup.html").read_text(encoding="utf-8")
         start = cls.page.index("function drawClaude")
         cls.script = cls.page[start:cls.page.index("fetch('/api/claude')", start) + 200]
 
@@ -920,9 +920,12 @@ class PageTests(unittest.TestCase):
         self.assertIn('target="_blank"', link)
         self.assertIn('rel="noopener noreferrer"', link)
 
-    def test_it_sits_under_the_voice_panel(self):
+    def test_it_sits_after_the_voice_panel_and_not_on_main(self):
         self.assertLess(self.page.index('id="voice-panel"'), self.page.index('id="claude-panel"'))
-        self.assertLess(self.page.index('id="claude-panel"'), self.page.index('id="team-panel"'))
+        self.assertLess(self.page.index('id="claude-panel"'), self.page.index('id="upd-panel"'))
+        main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
+        for gone in ('id="claude-panel"', 'id="c-key"', "/api/claude", "drawClaude"):
+            self.assertNotIn(gone, main)
 
     def test_server_text_goes_in_as_text(self):
         self.assertNotIn("innerHTML", self.page)
@@ -943,7 +946,7 @@ class PageTests(unittest.TestCase):
 
     def test_hidden_when_nothing_can_be_set_up(self):
         # --no-claude (off) and a build made without the package (not_included): the panel would
-        # only push the Drivers panel down the middle column. The download has the package built
+        # only take room on the page. The download has the package built
         # in, so there the status is no_key, ready or failed and the panel shows.
         self.assertIn("const CLAUDE_HIDDEN = ['off', 'not_included'];", self.page)
         draw = self.script[:self.script.index("function postClaude")]
@@ -1119,7 +1122,7 @@ class FrozenStrategistTests(WithSdk):
         s = Strategist(store=store, environ={})
         self.assertEqual(s.state, "no_key")                 # not "not_included": the panel shows
         self.assertTrue(s.info()["installed"])
-        self.assertEqual(s.startup_text(), 'no key - add one on the main page or double-click "Set up Claude link.bat"')
+        self.assertEqual(s.startup_text(), 'no key - add one on the Setup page or double-click "Set up Claude link.bat"')
         self.assertNotIn("python", s.startup_text())
         self.assertEqual(s.save_key(KEY), (200, "Key accepted and saved"))
         self.assertEqual(reg.values[ENV_NAME][0], KEY)

@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0f12">
+<title>Race engineer: setup</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+/* Setup (/setup): the voice, the Claude link, updates and the Stream Deck key, off the Main screen.
+   The start window has all of these too; the download has no start window, so it has them here.
+   Not a touch tab: Main's plain Setup chip and the start window lead here. */
+:root{
+  --bg:#0d0f12; --panel:#14171c; --panel2:#1c2027; --line:#2a2f38;
+  --text:#e9ecf0; --text2:#9aa4b1; --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:6px 16px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:22px;margin:0;font-weight:650}
+#offline{display:none;background:var(--crit);color:#fff;padding:2px 10px;border-radius:6px;font-weight:600}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:10px;padding:10px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
+.panel h2{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--text2);letter-spacing:.02em;display:flex;align-items:center;gap:8px}
+.small{color:var(--text2);font-size:13px}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);color:var(--text2)}
+.chip.good{background:var(--good);border-color:var(--good);color:#04260a}
+.chip.warn{background:var(--warn);border-color:var(--warn);color:#3a2800}
+.bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--text2);border-radius:2px}
+button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}
+.vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.vrow select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;margin-left:4px}
+.vrow input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;flex:1;min-width:140px}
+.vrow a{color:var(--text2)}
+/* The one-time update cards (garage only, like the panel): the first-run choice and what's new. */
+.ucard{display:none;flex:none;margin:10px 10px 0;padding:10px 14px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel);align-items:center;gap:8px 18px;flex-wrap:wrap}
+.ucard .grow{flex:1;min-width:260px}
+.ucard ul,#u-notes ul{margin:4px 0 0;padding-left:18px}
+#u-bar{display:none}
+</style>
+<link rel="stylesheet" href="/tabs.css">
+<script src="/tabs.js" defer></script>
+</head>
+<body>
+<nav class="tabs" aria-label="Screens">
+  <a class="tab" href="/">Main</a>
+  <a class="tab" href="/pit">Pit</a>
+  <a class="tab" href="/stops">Stops</a>
+  <a class="tab" href="/review">Review</a>
+</nav>
+<header>
+  <h1>Setup</h1>
+  <span class="small">The voice, the Claude link, updates and the Stream Deck key. Run from source, the start window has them too.</span>
+  <span id="offline">No data from the app</span>
+</header>
+<section class="ucard" id="upd-card">
+  <div class="grow" id="uc-text"></div>
+  <div class="vrow"><button class="b" data-choice="keep">Keep that</button><button class="b" data-choice="tell">Just tell me</button><button class="b" data-choice="off">Never check</button></div>
+</section>
+<section class="ucard" id="upd-news">
+  <div class="grow"><div id="un-head" style="font-weight:600"></div><ul class="small" id="un-notes"></ul></div>
+  <div class="vrow"><a class="small" id="un-link" target="_blank" rel="noopener noreferrer">Full notes</a>
+    <button class="b" id="un-tell">Tell us</button><button class="b" id="un-ok">OK</button></div>
+</section>
+<main>
+    <section class="panel" id="voice-panel" style="display:none">
+      <h2>Voice <span class="chip" id="v-on">–</span><span class="small" id="v-state"></span></h2>
+      <div class="vrow">
+        <label class="small">Voice <select id="v-voice" aria-label="Voice"></select></label>
+        <label class="small">Speed <select id="v-speed" aria-label="Speed"></select></label>
+        <button class="b" id="v-test">Test voice</button>
+      </div>
+      <label class="small"><input type="checkbox" id="v-traffic"> Faster cars behind (5, 3, 1 seconds) and blue flags</label>
+      <div class="small" id="v-note"></div>
+    </section>
+    <section class="panel" id="claude-panel" style="display:none">
+      <h2>Claude link <span class="chip" id="c-chip">–</span><span class="small" id="c-tick"></span></h2>
+      <div class="small" id="c-text"></div>
+      <div class="vrow" id="c-actions" style="display:none;margin-top:4px">
+        <button class="b" id="c-add">Add key</button>
+        <button class="b" id="c-remove" style="display:none">Remove saved key</button>
+        <a class="small" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key (Claude Console)</a>
+      </div>
+      <form class="vrow" id="c-form" style="display:none;margin-top:4px" autocomplete="off">
+        <input type="password" id="c-key" autocomplete="off" spellcheck="false" maxlength="300" aria-label="Claude API key" placeholder="Paste your API key">
+        <button class="b" type="submit">Save</button>
+        <button class="b" type="button" id="c-cancel">Cancel</button>
+      </form>
+      <div class="small" id="c-msg"></div>
+    </section>
+    <section class="panel" id="upd-panel" style="display:none">
+      <h2>Updates <span class="chip" id="u-chip">–</span><span class="small" id="u-version"></span></h2>
+      <div class="small" id="u-line"></div>
+      <a class="small" id="u-link" style="display:none;color:var(--text2)" target="_blank" rel="noopener noreferrer">Release page</a>
+      <div class="bar" id="u-bar"><i id="u-bar-i"></i></div>
+      <div class="small" id="u-notes"></div>
+      <div class="vrow" id="u-actions" style="margin-top:4px">
+        <button class="b" id="u-download">Download</button>
+        <button class="b" id="u-install">Install and restart now</button>
+        <button class="b" id="u-skip">Not this one</button>
+        <button class="b" id="u-check">Check now</button>
+        <button class="b" id="u-back">Go back</button>
+      </div>
+      <div class="vrow" id="u-mode-row"><label class="small">New versions <select id="u-mode" aria-label="New versions"></select></label></div>
+      <div class="small" id="u-msg"></div>
+    </section>
+    <section class="panel" id="sd-panel" style="display:none">
+      <h2>Stream Deck <span class="small">one key starts the race engineer</span></h2>
+      <div class="vrow"><input id="sd-path" readonly spellcheck="false" aria-label="What the Stream Deck key runs">
+        <button class="b" id="sd-copy">Copy</button></div>
+      <ol class="small" id="sd-steps" style="margin:0;padding-left:18px"></ol>
+      <div class="small" id="sd-msg"></div>
+    </section>
+    <div class="small" id="live-note" style="display:none;grid-column:1/-1">Updates and the Stream Deck key show in the garage only: they come back once no session is live.</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// The voice that says the calls: Piper (a neural British voice, VCTK speakers) or Windows' own,
+// and how fast. Switching it on and off stays on the pit screen. The choice is kept for the next start.
+const VOICES = [['piper:p254', 'Piper p254 · Surrey male'], ['piper:p226', 'Piper p226 · Surrey male'],
+                ['piper:p232', 'Piper p232 · Southern English male'], ['piper:p228', 'Piper p228 · Southern English female'],
+                ['windows:', 'Windows voice']];
+const SPEEDS = [[0.75, '0.75 · slower'], [0.85, '0.85 · normal'], [1, '1.0 · quicker']];
+let voiceHold = 0;   // just after a choice, an older state in flight must not put the old one back for a moment
+function options(sel, items, value) {
+  const have = items.map(i => String(i[0]));
+  if (!have.includes(String(value))) items = items.concat([[value, String(value)]]);
+  const key = items.map(i => i[0] + '=' + i[1]).join('|');
+  if (sel.dataset.key !== key) {
+    sel.replaceChildren(...items.map(([v, label]) => { const o = el('option', '', label); o.value = String(v); return o; }));
+    sel.dataset.key = key;
+  }
+  sel.value = String(value);
+}
+function drawVoice(v, fromPost) {
+  $('voice-panel').style.display = v ? '' : 'none';
+  if (!v || (!fromPost && Date.now() < voiceHold)) return;
+  $('v-on').className = 'chip' + (v.on ? ' good' : '');
+  $('v-on').textContent = v.on ? 'On' : 'Off';
+  const piper = (v.engines || []).includes('piper'), sel = $('v-voice'), spd = $('v-speed');
+  if (document.activeElement !== sel) {
+    const current = v.engine === 'piper' ? 'piper:' + v.speaker : 'windows:';
+    options(sel, VOICES.filter(([k]) => piper || !k.startsWith('piper:')), current);
+  }
+  if (document.activeElement !== spd) options(spd, SPEEDS, v.speed);
+  $('v-state').textContent = v.engine !== 'piper' ? '' : { ready: 'Piper loaded', starting: 'Piper loading…',
+    failed: 'Piper stopped', off: 'Piper loads when the voice is on' }[v.helper] || '';
+  const notes = [];
+  if (!v.on) notes.push('Switch the voice on from the pit screen.');
+  if (v.engine === 'piper' && v.fallback) notes.push('Using the Windows voice for now: ' + v.fallback + '.');
+  if (!piper && v.piper_problem) notes.push('Piper voice: ' + v.piper_problem + '.');
+  $('v-note').textContent = notes.join(' ');
+}
+function postVoice(body) {
+  voiceHold = Date.now() + 1500;
+  fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(v => { voiceHold = Date.now() + 500; if (v && v.engine) drawVoice(v, true); })
+    .catch(() => { voiceHold = 0; });
+}
+$('v-voice').addEventListener('change', ev => {
+  const [engine, speaker] = ev.target.value.split(':');
+  postVoice(engine === 'piper' ? { engine, speaker } : { engine });
+});
+$('v-speed').addEventListener('change', ev => postVoice({ speed: Number(ev.target.value) }));
+$('v-test').addEventListener('click', () => postVoice({ test: true }));
+$('v-traffic').addEventListener('change', ev => postVoice({ traffic: ev.target.checked }));
+
+// The optional Claude link: its status in plain words, and on the PC running the app (only there)
+// a box to add the API key (the start window's "Add or change the key..." does the same). The server checks the key with Anthropic before it saves it, and never
+// sends it back. Every piece of server text goes in with textContent.
+let claudeCanSet = false, claudeSending = false;
+const CLAUDE_CHIP = { ready: ['good', 'On'], failed: ['warn', 'Problem'], no_key: ['', 'No key'],
+                      not_installed: ['', 'Not set up'] };
+// Hidden when nothing can be done about it here: --no-claude (off), and a build made without
+// Claude's package (not included). The download has the package built in, so it shows there.
+// It would only take room from the panels beside it.
+const CLAUDE_HIDDEN = ['off', 'not_included'];
+function drawClaude(c) {
+  const show = !!c && !CLAUDE_HIDDEN.includes(c.status);
+  $('claude-panel').style.display = show ? '' : 'none';
+  if (!show) return;
+  const [cls, label] = CLAUDE_CHIP[c.status] || ['', '–'];
+  $('c-chip').className = 'chip' + (cls ? ' ' + cls : '');
+  $('c-chip').textContent = label;
+  let words = c.text || '';
+  if (!claudeCanSet && (c.status === 'no_key' || c.status === 'failed')) words += '. Add the key on the PC running the app.';
+  $('c-text').textContent = words;
+  const canAdd = claudeCanSet && ['no_key', 'ready', 'failed'].includes(c.status);
+  $('c-actions').style.display = canAdd && $('c-form').style.display === 'none' ? '' : 'none';
+  $('c-add').textContent = c.credential ? 'Change key' : 'Add key';
+  $('c-remove').style.display = claudeCanSet && c.credential === 'saved key' ? '' : 'none';
+  if (c.tick) drawKeyTick(c.tick);
+}
+// The "Key loaded" tick (bernie.key_tick): whether a key is there and working, never the key.
+const KEY_TICK = { ok: 'var(--good)', failing: 'var(--crit)', none: 'var(--text2)', off: 'var(--text2)' };
+function drawKeyTick(t) {
+  const tick = $('c-tick');
+  tick.textContent = t && t.text ? t.text : '';
+  tick.style.color = t ? (KEY_TICK[t.state] || 'var(--text2)') : '';
+  tick.style.fontWeight = t && t.state !== 'none' ? '650' : '';
+}
+function postClaude(body) {
+  claudeSending = true;
+  $('c-msg').textContent = body.key ? 'Checking the key with Anthropic…' : 'Removing the saved key…';
+  fetch('/api/claude', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(j => { $('c-msg').textContent = j.message || ''; if (j.ok) hideClaudeForm(); drawClaude(j); })
+    .catch(() => { $('c-msg').textContent = 'No answer from the app.'; })
+    .finally(() => { claudeSending = false; });
+}
+function hideClaudeForm() { $('c-key').value = ''; $('c-form').style.display = 'none'; }
+$('c-add').addEventListener('click', () => {
+  $('c-form').style.display = ''; $('c-actions').style.display = 'none'; $('c-msg').textContent = ''; $('c-key').focus();
+});
+$('c-cancel').addEventListener('click', () => { hideClaudeForm(); $('c-msg').textContent = ''; });
+$('c-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const key = $('c-key').value.trim();
+  $('c-key').value = '';                        // out of the page at once, whatever the answer
+  if (!key || claudeSending) return;
+  postClaude({ key });
+});
+$('c-remove').addEventListener('click', () => {
+  if (!claudeSending && confirm('Remove the saved Claude key from this PC?')) postClaude({ remove: true });
+});
+fetch('/api/claude').then(r => r.json()).then(c => { claudeCanSet = !!c.can_set_key; drawClaude(c); }).catch(() => {});
+
+// Updates (updater.py, GET and POST /api/update). Garage only: nothing shows while a game runs or a
+// session is live (the server hides it too). Main shows no version and no update news, only a plain
+// Setup chip that leads here; nothing on /pit or /review. The buttons work on the race PC only; a
+// tablet sees the status and "Install on the race PC". Every piece of server text goes in with
+// textContent; the only links are made here from the project's own GitHub address.
+const UPD_REPO = 'https://github.com/yiddifliddo/race-pitwall/';
+const UPD_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(-(test|rc)\d{1,4})?$/;
+const UPD_STATE = { off: 'Off', checking: 'Checking', downloading: 'Downloading', unpacking: 'Checking',
+  testing: 'Checking', ready: 'Ready', problem: 'Problem', error: 'Not checked',
+  available: 'New version', manual: 'New version', up_to_date: 'Up to date', idle: '–' };
+const UPD_MODES = { auto: 'Fetch new versions for me', tell: 'Just tell me', off: 'Never check' };
+let upd = null, updSending = false, liveSession = false, newsCard = null;
+const notesLink = v => UPD_VERSION.test(v || '') ? UPD_REPO + 'releases/tag/v' + v : null;
+function noteList(list, notes) { list.replaceChildren(...(notes || []).map(n => el('li', '', String(n)))); }
+function drawUpdateNews(u) {
+  // One card at a time, once: a rollback, then a Go back, then "Updated to". OK closes it for good.
+  let head = '', notes = [], link = null, tell = null, card = null;
+  if (u && u.rolled_back) {
+    const r = u.rolled_back;
+    card = 'rolled_back';
+    head = r.go_back ? `Going back to ${r.version} did not work, so you are still on ${r.from}.`
+      : `${r.version} did not start on this PC, so you are back on ${r.from}. Nothing was lost. It will not try ${r.version} again.`;
+    tell = typeof r.issue_url === 'string' && r.issue_url.startsWith(UPD_REPO + 'issues/new?') ? r.issue_url : null;
+  } else if (u && u.went_back) {
+    card = 'went_back';
+    head = `You are back on ${u.went_back.version}.`;
+  } else if (u && u.updated) {
+    card = 'updated';
+    head = `Updated to ${u.updated.version}.`;
+    notes = u.updated.notes || [];
+    link = notesLink(u.updated.version);
+  }
+  newsCard = card;
+  $('upd-news').style.display = card ? 'flex' : 'none';
+  if (!card) return;
+  $('un-head').textContent = head;
+  noteList($('un-notes'), notes);
+  $('un-link').style.display = link ? '' : 'none';
+  if (link) $('un-link').href = link;
+  $('un-tell').style.display = tell ? '' : 'none';
+  $('un-tell').dataset.url = tell || '';
+}
+function drawUpdate() {
+  const u = upd, show = !!u && !u.hidden && !liveSession && u.kind !== 'none';
+  const can = show && !!u.can_act;
+  $('upd-card').style.display = can && u.card ? 'flex' : 'none';
+  $('uc-text').textContent = can && u.card ? (u.card_text || '') : '';
+  drawUpdateNews(can ? u : null);
+  $('upd-panel').style.display = show ? '' : 'none';
+  if (!show) return;
+  $('u-chip').textContent = UPD_STATE[u.state] || '–';
+  $('u-version').textContent = 'This is ' + u.version;
+  let line = u.line || '';
+  if (!can && u.kind === 'packaged' && (u.state === 'ready' || u.state === 'available'))
+    line += (line ? ' ' : '') + 'Install on the race PC.';
+  $('u-line').textContent = line;
+  const page = (u.state === 'manual' || u.state === 'available') ? notesLink(u.latest) : null;
+  $('u-link').style.display = page ? '' : 'none';   // the release page, made here from the project's address
+  if (page) $('u-link').href = page;
+  const p = u.progress;
+  $('u-bar').style.display = p && p.total ? 'block' : 'none';
+  if (p && p.total) $('u-bar-i').style.width = Math.min(100, 100 * p.done / p.total).toFixed(1) + '%';
+  const box = $('u-notes');                     // the driver notes of every newer version, skipped ones too
+  box.replaceChildren();
+  for (const n of u.notes || []) {
+    const ul = el('ul');
+    noteList(ul, n.notes);
+    box.append(el('div', '', `What's new in ${n.version}:`), ul);
+  }
+  const c = u.can || {};
+  for (const [id, on] of [['u-download', c.download], ['u-install', c.install], ['u-skip', c.skip],
+                          ['u-check', c.check], ['u-back', c.go_back]]) $(id).style.display = can && on ? '' : 'none';
+  $('u-back').textContent = u.previous ? 'Go back to ' + u.previous : 'Go back';
+  $('u-actions').style.display = can ? '' : 'none';
+  const modes = u.kind === 'packaged' ? ['auto', 'tell', 'off'] : ['tell', 'off'];
+  const sel = $('u-mode');
+  if (sel.dataset.kind !== u.kind) {
+    sel.replaceChildren(...modes.map(m => { const o = el('option', '', UPD_MODES[m]); o.value = m; return o; }));
+    sel.dataset.kind = u.kind;
+  }
+  if (document.activeElement !== sel && !updSending) sel.value = modes.includes(u.mode) ? u.mode : 'tell';
+  $('u-mode-row').style.display = can && u.kind !== 'copy' ? '' : 'none';
+  if (u.source_note && !$('u-msg').textContent) $('u-msg').textContent = u.source_note;
+}
+function postUpdate(body) {
+  if (updSending) return;
+  updSending = true;
+  $('u-msg').textContent = '';
+  fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(j => { $('u-msg').textContent = j.message || ''; if (j.update) { upd = j.update; drawUpdate(); } })
+    .catch(() => { $('u-msg').textContent = 'No answer from the app.'; })
+    .finally(() => { updSending = false; });
+}
+$('u-download').addEventListener('click', () => postUpdate({ action: 'download' }));
+$('u-install').addEventListener('click', () => {
+  if (upd && upd.ready && confirm(`Install ${upd.ready} now? The race engineer closes and opens again in a few seconds.`))
+    postUpdate({ action: 'install' });
+});
+$('u-skip').addEventListener('click', () => postUpdate({ action: 'skip' }));
+$('u-check').addEventListener('click', () => postUpdate({ action: 'check' }));
+$('u-back').addEventListener('click', () => {
+  if (upd && upd.previous && confirm(`Go back to ${upd.previous}? The race engineer closes and opens again in a few seconds.`))
+    postUpdate({ action: 'go_back' });
+});
+$('u-mode').addEventListener('change', ev => postUpdate({ action: 'mode', mode: ev.target.value }));
+document.querySelectorAll('#upd-card [data-choice]').forEach(b =>
+  b.addEventListener('click', () => postUpdate({ action: 'card', choice: b.dataset.choice })));
+$('un-ok').addEventListener('click', () => { if (newsCard) postUpdate({ action: 'dismiss', card: newsCard }); });
+$('un-tell').addEventListener('click', () => {         // a pre-filled GitHub issue: the driver reads it and sends it
+  const url = $('un-tell').dataset.url;
+  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+});
+function pollUpdate() {
+  if (liveSession) { if (upd) { upd = null; drawUpdate(); } return; }
+  fetch('/api/update').then(r => r.json()).then(u => { if (!updSending && !liveSession) { upd = u; drawUpdate(); } }).catch(() => {});
+}
+setInterval(pollUpdate, 5000); pollUpdate();
+
+// One Stream Deck key that starts the race engineer (GET /api/streamdeck): the path a "System > Open"
+// key runs (RaceEngineer.exe, or "Start race engineer.bat" from source), Copy, and the steps. The
+// server gives the path to this PC only; a tablet gets {"local": false} and the panel stays hidden.
+// (The start window's Stream Deck box has the same, with "Open icons folder".)
+// Garage only, like Updates: hidden while a session is live. Server text goes in with textContent.
+let sdInfo = null;
+function drawStreamDeck() {
+  const show = !!sdInfo && sdInfo.local === true && typeof sdInfo.path === 'string' && !!sdInfo.path && !liveSession;
+  $('sd-panel').style.display = show ? '' : 'none';
+  if (!show) return;
+  if ($('sd-path').value !== sdInfo.path) $('sd-path').value = sdInfo.path;
+  noteList($('sd-steps'), sdInfo.steps);
+}
+$('sd-copy').addEventListener('click', () => {
+  const text = $('sd-path').value;
+  if (!text) return;
+  const done = () => { $('sd-msg').textContent = 'Copied: paste it into App/File.'; };
+  const byHand = () => {                        // no clipboard API: select it, and copy the old way
+    $('sd-path').select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    $('sd-msg').textContent = ok ? 'Copied: paste it into App/File.' : 'Selected: press Ctrl+C to copy it.';
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, byHand);
+  else byHand();
+});
+fetch('/api/streamdeck').then(r => r.json()).then(d => { sdInfo = d; drawStreamDeck(); }).catch(() => {});
+
+// The voice and the Claude link come from the state, once a second; a live session hides the Updates
+// and Stream Deck panels at once (garage only).
+let busy = false, fails = 0;
+async function tick() {
+  if (busy) return; busy = true;
+  try {
+    const s = await (await fetch('/api/state')).json();
+    if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
+    drawVoice(s.voice);
+    if (s.traffic && document.activeElement !== $('v-traffic') && Date.now() > voiceHold) $('v-traffic').checked = !!s.traffic.on;
+    drawClaude(s.claude);
+    const live = !!(s.session && !s.waiting);
+    if (live !== liveSession) { liveSession = live; if (live) upd = null; drawUpdate(); drawStreamDeck(); }
+    $('live-note').style.display = liveSession ? '' : 'none';
+    fails = 0;
+  } catch (e) { fails++; }
+  $('offline').style.display = fails > 3 ? 'inline-block' : 'none';
+  busy = false;
+}
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>

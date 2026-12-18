@@ -5,7 +5,7 @@ it is now the design as built for 0.7.0. The owner's decisions of 17 December
 2026 are folded in: no signing key, "Fetch new versions for me" on by default,
 and no built-in 0.6.0 file list. The updater is `race_engineer/updater.py`
 (tests: `tests/test_updater.py`), wired into run.py, server.py, launcher.py,
-the main page and build.ps1 (tests: `tests/test_update_wiring.py`,
+the Setup page (the main page until 0.7.1) and build.ps1 (tests: `tests/test_update_wiring.py`,
 `tests/test_release_tools.py`). See [What was built](#what-was-built) for what
 is done and what is not yet tried.
 
@@ -31,8 +31,24 @@ updates itself.
 
 **The download has no start window.** build.ps1 leaves tkinter out, so
 RaceEngineer.exe is the black console plus the web pages. The update screens
-for the download live on the main page (`/`) and in the console. The Tk start
-window (launcher.py) is only for people who run from source.
+for the download live on the Setup page (`/setup`) and in the console. The Tk
+start window (launcher.py) is only for people who run from source.
+
+**Moved after 0.7.1 (not yet released).** In 0.7.0 and 0.7.1 the cards, the
+grey "Update ready" chip and the Updates panel below were on the main page
+(`/`). The cards and the panel moved, as they were, to the Setup page
+(`/setup`), so the main page keeps its room for the race. The "Update ready"
+chip is gone: the Setup page's Updates panel says when a version is ready. The
+main page keeps, before a session only, a plain **Setup** link
+in its top bar, and shows no version and no update news at all (the owner:
+no version on the start-up screen). The
+start window got the same buttons as the panel (`launcher.update_view()`), so
+a source install can check, skip and open the release page there (its Check
+now and Not this one are passed on to a running race engineer, whose own
+Updater keeps a source check in memory only); it also knows the packaged buttons, for when the
+download gets a start window. The console line now says "press Install and
+restart now on the Setup page (/setup)". Where this section says "main page"
+below, read "Setup page" from then on.
 
 **First start of 0.7.0.** Updates are on from the start ("Fetch new versions
 for me"). A card at the top of the main page says so, once:

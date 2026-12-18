@@ -48,6 +48,12 @@ class StartupTextTests(unittest.TestCase):
         self.assertIn("--lan", text)
         self.assertNotIn("From another PC", text)
 
+    def test_the_setup_page_is_named(self):
+        # The download has no start window: the console line is one way to find the voice, key and updates.
+        for host in ("127.0.0.1", "0.0.0.0"):
+            text = "\n".join(netinfo.startup_lines(host, 8765, ["192.168.1.50"]))
+            self.assertIn("Setup page:       http://localhost:8765/setup", text)
+
     def test_no_address_found_says_what_to_do(self):
         text = "\n".join(netinfo.startup_lines("0.0.0.0", 8765, []))
         self.assertIn("ipconfig", text)

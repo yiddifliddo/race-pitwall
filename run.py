@@ -19,7 +19,7 @@
     python run.py --race-minutes 60 --weather "rain-at:10,dry-at:30"
                                      a simulated race with rain from minute 10 to minute 30
     python run.py --demo-spin 12     a simulated race in which your car spins on lap 12
-    python tools/setup_claude.py     set up the optional Claude link (or add the key on the main page)
+    python tools/setup_claude.py     set up the optional Claude link (or add the key on the Setup page)
     python run.py --setup-claude     the same (with --check or --remove too)
     python run.py --no-update-check  no check for a new version this time
     python run.py --self-test        check this copy can start (every part loads, the pages are
@@ -34,6 +34,7 @@ it starts with no game running. Run from source, it only says a new version is o
 
 Pages: /  the main screen     /pit  the big pit screen for driving     /stops  rivals' stops
        /review  past laps         (four touch tabs at the top of every page move between them)
+       /setup  the voice, the Claude key, updates and the Stream Deck key (the Setup link on Main)
 """
 from __future__ import annotations
 
@@ -161,7 +162,7 @@ def main() -> None:
                          "refused, so a web site cannot reach the app by pointing its own name at this PC")
     ap.add_argument("--no-claude", action="store_true",
                     help="never call Claude; show calculated plans only (to set the Claude link up instead, "
-                         f"{claude_key.setup_hint(PACKAGED)} or add the key on the main page)")
+                         f"{claude_key.setup_hint(PACKAGED)} or add the key on the Setup page, /setup)")
     ap.add_argument("--setup-claude", action="store_true",
                     help="add the Claude link's API key (typed hidden), checked with Anthropic and saved for your "
                          "Windows user, then stop; with --check only say what is set up, with --remove delete "
@@ -177,7 +178,7 @@ def main() -> None:
     ap.add_argument("--voice-engine", choices=["auto", "piper", "windows"], default=None,
                     help="which voice says the calls: piper = the Piper neural British voice (VCTK), windows = "
                          "Windows' own voice, auto = Piper when it is installed, else Windows (default: the "
-                         "choice last made on the main page, else auto)")
+                         "choice last made in the start window or on the Setup page, else auto)")
     ap.add_argument("--voice-speaker", default=None, metavar="pNNN",
                     help=f"the Piper voice's VCTK speaker, e.g. p254 Surrey male, p226 Surrey male, p232 Southern "
                          f"English male, p228 Southern English female (default: the page's last choice, else "
@@ -209,7 +210,7 @@ def main() -> None:
                          "switched on the main page or the start window, else on)")
     ap.add_argument("--traffic-calls", choices=["on", "off"], default=None,
                     help="with the voice on, say a faster class closing from behind (5, 3 and 1 seconds) and a "
-                         "blue flag (default: as last switched on the main page, else on)")
+                         "blue flag (default: as last switched in the start window or on the Setup page, else on)")
     for opt, what in (("--lap-calls", "over the line, the lap time, the average of the last five laps and the gaps "
                                       "ahead and behind with what was gained or lost (it carries the gap call)"),
                       ("--tyre-calls", "cold tyres after a stop, when they reach the window, and a tyre report "
@@ -242,8 +243,8 @@ def main() -> None:
     team.add_argument("--share", default=None, metavar='"2,1,1"',
                       help="how to share the driving, in --drivers order (default: equally)")
     ap.add_argument("--no-update-check", action="store_true",
-                    help="do not check for a new version this time (the Updates panel on the main page "
-                         "chooses for good: fetch new versions, just tell me, or never check)")
+                    help="do not check for a new version this time (the start window, or the Setup page in "
+                         "the download, chooses for good: fetch new versions, just tell me, or never check)")
     ap.add_argument("--self-test", action="store_true",
                     help="check this copy can start: every part loads, the pages are there and the voice "
                          "program answers; then stop (exit code 0 if so)")
@@ -345,7 +346,7 @@ def console_update_line(upd, line: str) -> str:
 
 
 def traffic_choice(args) -> bool:
-    """The traffic calls: --traffic-calls, else as last switched on the main page, else on."""
+    """The traffic calls: --traffic-calls, else as last switched in the start window or on /setup, else on."""
     if args.traffic_calls is not None:
         return args.traffic_calls == "on"
     saved = traffic.saved_traffic(settings_path())
@@ -376,7 +377,7 @@ def ducking_choice(args, ap) -> dict:
 
 
 def settings_path() -> Path:
-    """settings.json, next to the logs folder: the voice chosen on the main page is kept there."""
+    """settings.json, next to the logs folder: the voice chosen in the start window or on /setup is kept there."""
     return HOME / "settings.json"
 
 
@@ -391,7 +392,7 @@ def key_choice(args) -> dict:
 
 def voice_choice(args, ap) -> dict:
     """The voice to start with: an option given on the command line wins, then the choice last made
-    on the main page (settings.json), then the defaults (Piper p254 at 0.85 when it is installed)."""
+    in the start window or on /setup (settings.json), then the defaults (Piper p254 at 0.85 when it is installed)."""
     saved = saved_voice(settings_path())
     command, why = find_piper(HOME, PACKAGED)
     engine = args.voice_engine or saved.get("engine", "auto")

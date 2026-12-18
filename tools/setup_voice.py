@@ -177,7 +177,7 @@ def main() -> None:
     if not args.keep_downloads:
         shutil.rmtree(DOWNLOADS, ignore_errors=True)
     print("Done. The race engineer now uses the Piper voice (p254, speed 0.85) unless told otherwise:")
-    print("  python run.py --voice on      or pick another voice on the main page.")
+    print("  python run.py --voice on      or pick another voice in the start window.")
 
 
 if __name__ == "__main__":

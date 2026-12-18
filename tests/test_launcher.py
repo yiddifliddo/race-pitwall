@@ -6,6 +6,7 @@ Settings are written to a temporary folder, never the real settings.json."""
 import gc
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -159,6 +160,17 @@ class StatusTests(unittest.TestCase):
                          "Waiting for Le Mans Ultimate.")
         self.assertEqual(launcher.status_words({"ok": True}), "Connected: reading the game")
         self.assertEqual(launcher.status_words({"error": "boom"}), "Problem: boom")
+
+    def test_session_live_goes_by_the_apps_own_flag(self):
+        """The first answer after Start (nothing waiting yet, no session either) is not a live session:
+        only /api/health's "live" says so."""
+        self.assertFalse(launcher.session_live(None))
+        self.assertFalse(launcher.session_live({"ok": True, "waiting": None, "error": None, "live": False}))
+        self.assertFalse(launcher.session_live({"ok": True, "waiting": None, "error": None}))
+        self.assertFalse(launcher.session_live({"ok": False, "error": "boom", "live": False}))
+        # A round that failed mid-session: the app still hides its updates, so the window agrees.
+        self.assertTrue(launcher.session_live({"ok": False, "error": "boom", "waiting": None, "live": True}))
+        self.assertTrue(launcher.session_live({"ok": True, "waiting": None, "error": None, "live": True}))
 
 
 class KeyTickTests(unittest.TestCase):
@@ -605,6 +617,710 @@ class StartKeyTests(unittest.TestCase):
         def fails(_path):
             raise OSError(5, "Access is denied")
         self.assertIn("Could not open", launcher.open_icons(fails))
+
+
+# -- the set-up moved off the Main screen: updates, Test voice, the live voice, the key ------------
+
+def status(**over) -> dict:
+    """An Updater.status() as the race engineer gives it, for a downloaded copy with nothing new."""
+    st = {"version": "0.7.1", "kind": "packaged", "mode": "auto", "card": False, "card_text": None,
+          "state": "up_to_date", "line": "Up to date", "latest": "0.7.1", "ready": None, "progress": None,
+          "notes": [], "notes_url": None, "previous": None, "checked_at": 1.0, "updated": None,
+          "rolled_back": None, "went_back": None, "game": False, "test_source": False, "source_note": None,
+          "can": {"download": False, "install": False, "skip": False, "check": True, "go_back": False}}
+    st.update(over)
+    return st
+
+
+NOTES = "https://github.com/yiddifliddo/race-pitwall/releases/tag/v{}".format
+
+
+class UpdateViewTests(unittest.TestCase):
+    """What the window's update row shows (update_view): the same choices as /setup's Updates panel."""
+
+    def test_the_choices_for_each_install(self):
+        self.assertEqual(list(launcher.update_modes("source").values()), ["Just tell me", "Never check"])
+        self.assertEqual(list(launcher.update_modes("packaged").values()),
+                         ["Fetch new versions for me", "Just tell me", "Never check"])
+        self.assertEqual(launcher.update_modes("source"), launcher.UPDATE_MODES)
+
+    def test_nothing_for_no_status_or_an_updater_copy(self):
+        for st in (None, status(kind="copy")):
+            view = launcher.update_view(st)
+            self.assertEqual((view["line"], view["buttons"], view["card"]), ("", [], None))
+
+    def test_from_source_a_new_version_is_told_about(self):
+        st = status(kind="source", mode="tell", state="available", latest="0.7.2",
+                    line="Race engineer 0.7.2 is out. Stop the race engineer, then git pull ...",
+                    notes=[{"version": "0.7.2", "notes": ["Touch tabs"]}], notes_url=NOTES("0.7.2"),
+                    can={"download": False, "install": False, "skip": True, "check": True, "go_back": False})
+        view = launcher.update_view(st, NOTES)
+        self.assertEqual(view["buttons"], ["check", "skip"])          # never Download or Install from source
+        self.assertEqual(view["notes_url"], NOTES("0.7.2"))
+        self.assertTrue(view["line"].startswith("Race engineer 0.7.2 is out."))
+
+    def test_a_downloaded_copy_has_every_button_it_can_use(self):
+        st = status(state="ready", ready="0.7.2", previous="0.7.0", line="0.7.2 is ready: used next time you start.",
+                    can={"download": False, "install": True, "skip": True, "check": True, "go_back": True})
+        view = launcher.update_view(st, NOTES)
+        self.assertEqual(view["buttons"], ["check", "skip", "install", "go_back"])
+        self.assertEqual(view["go_back"], "Go back to 0.7.0")
+        st = status(state="available", latest="0.7.2", can={"download": True, "skip": True, "check": True})
+        self.assertEqual(launcher.update_view(st)["buttons"], ["check", "skip", "download"])
+        self.assertEqual(dict(launcher.UPDATE_BUTTONS)["install"], "Install and restart now")
+
+    def test_no_button_while_a_game_runs(self):
+        st = status(game=True, state="ready", ready="0.7.2",
+                    can={"download": True, "install": True, "skip": True, "check": True, "go_back": True})
+        view = launcher.update_view(st)
+        self.assertEqual(view["buttons"], [])
+        self.assertEqual(view["line"], launcher.UPDATE_GAME_LINE)
+
+    def test_the_one_time_cards(self):
+        view = launcher.update_view(status(card=True, card_text=launcher.updater.CARD_TEXT))
+        self.assertEqual(view["card"], "first_run")
+        self.assertTrue(view["line"].startswith(launcher.updater.CARD_TEXT))
+        view = launcher.update_view(status(updated={"version": "0.7.2", "notes": ["Touch tabs"]}), NOTES)
+        self.assertEqual((view["card"], view["notes_url"]), ("updated", NOTES("0.7.2")))
+        self.assertEqual(view["line"], "Updated to 0.7.2. What's new: Touch tabs")
+        self.assertEqual(launcher.update_view(status(went_back={"version": "0.7.0"}))["line"], "You are back on 0.7.0.")
+        issue = launcher.updater.issue_url("0.7.2", "0.7.1", "did not start")
+        view = launcher.update_view(status(rolled_back={"version": "0.7.2", "from": "0.7.1", "issue_url": issue}))
+        self.assertEqual(view["card"], "rolled_back")
+        self.assertEqual(view["tell_url"], issue)
+        self.assertIn("so you are back on 0.7.1", view["line"])
+        # A Tell us address that is not the project's own new-issue page is never offered.
+        view = launcher.update_view(status(rolled_back={"version": "0.7.2", "from": "0.7.1",
+                                                        "issue_url": "https://example.com/x"}))
+        self.assertIsNone(view["tell_url"])
+        # A card says so while a game runs, with no buttons.
+        view = launcher.update_view(status(game=True, went_back={"version": "0.7.0"}))
+        self.assertEqual(view["line"], "You are back on 0.7.0. " + launcher.UPDATE_GAME_LINE)
+
+
+class StubUpdater:
+    """Stands in for updater.Updater in the window: records every call, never the network."""
+    kind, state, calls, made, refuse = "packaged", status(), [], [], set()
+
+    def __init__(self, home, version, *, frozen, settings_path=None, say=print, argv=(), exit_app=None, **_kw):
+        StubUpdater.made.append({"argv": list(argv), "exit_app": exit_app})
+        self.source = mock.Mock(notes_url=NOTES)
+
+    def mode(self):
+        return "auto"
+
+    def status(self):
+        return StubUpdater.state
+
+    def gate(self):
+        return bool(StubUpdater.state.get("game"))
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def latest(self):
+        return None
+
+    def __getattr__(self, name):                       # check_now, skip, download, install_now, go_back, ...
+        if name in ("check_now", "skip", "download", "install_now", "go_back", "set_mode", "dismiss"):
+            ok = name not in StubUpdater.refuse
+            return lambda *a: (StubUpdater.calls.append((name, *a)), (ok, f"{name} {'done' if ok else 'refused'}"))[1]
+        raise AttributeError(name)
+
+
+class UpdateActionTests(unittest.TestCase):
+    def setUp(self):
+        StubUpdater.calls = []
+
+    def test_each_button_calls_the_updater(self):
+        upd = StubUpdater(None, "0.7.1", frozen=True)
+        for action, method in (("check", "check_now"), ("skip", "skip"), ("download", "download"),
+                               ("install", "install_now"), ("go_back", "go_back")):
+            self.assertEqual(launcher.update_action(upd, action), f"{method} done")
+        self.assertEqual([c[0] for c in StubUpdater.calls], ["check_now", "skip", "download", "install_now", "go_back"])
+        self.assertEqual(launcher.update_action(upd, "nonsense"), "")
+
+    def test_ok_closes_the_card(self):
+        upd = StubUpdater(None, "0.7.1", frozen=True)
+        launcher.update_action(upd, "ok", card="first_run", mode="tell")    # the choice in the box, kept
+        launcher.update_action(upd, "ok", card="updated")
+        self.assertEqual(StubUpdater.calls, [("set_mode", "tell"), ("dismiss", "updated")])
+        self.assertEqual(launcher.update_action(upd, "ok"), "")
+
+    def test_a_real_source_updater_refuses_check_while_a_game_runs(self):
+        """Only Check now is tried against the game gate here: a source Updater refuses Install because it
+        is not the download, before it gets to the gate. The window's own gate for Install and Go back
+        (status() asked again at the press) is in SetupWindowTests."""
+        with tempfile.TemporaryDirectory() as d:
+            upd = launcher.updater.Updater(d, "0.7.1", frozen=False, env={}, gate=lambda: True,
+                                           settings_path=Path(d) / "settings.json")
+            self.assertEqual(upd.kind, "source")
+            self.assertEqual(launcher.update_do(upd, "check"), (False, launcher.updater.CLOSE_GAME))
+            self.assertEqual(launcher.update_action(upd, "install"),
+                             "Updates go in only in the downloaded race engineer.")
+            self.assertFalse((Path(d) / "update").exists())               # a source folder is never written
+
+    def test_update_do_says_whether_it_did(self):
+        upd = StubUpdater(None, "0.7.1", frozen=True)
+        self.assertEqual(launcher.update_do(upd, "install"), (True, "install_now done"))
+        StubUpdater.refuse = {"install_now"}
+        try:
+            self.assertEqual(launcher.update_do(upd, "install"), (False, "install_now refused"))
+        finally:
+            StubUpdater.refuse = set()
+        self.assertEqual(launcher.update_do(upd, "nonsense"), (False, ""))
+        self.assertEqual(launcher.update_do(upd, "ok"), (False, ""))
+
+    def test_check_and_skip_are_passed_on_to_a_running_race_engineer(self):
+        self.assertEqual(launcher.update_relay("check", None), {"action": "check"})
+        self.assertEqual(launcher.update_relay("skip", status(latest="0.7.2")), {"action": "skip", "version": "0.7.2"})
+        self.assertEqual(launcher.update_relay("skip", status(latest=None, ready="0.7.3")),
+                         {"action": "skip", "version": "0.7.3"})
+        self.assertEqual(launcher.update_relay("skip", status(latest="<b>x</b>")), {"action": "skip"})
+        self.assertEqual(launcher.update_relay("skip", None), {"action": "skip"})
+        for action in ("download", "install", "go_back", "ok"):
+            self.assertIsNone(launcher.update_relay(action, status()))
+
+    def test_a_failing_updater_never_stops_the_window(self):
+        upd = mock.Mock()
+        upd.check_now.side_effect = RuntimeError("boom")
+        self.assertEqual(launcher.update_action(upd, "check"), "Update problem: RuntimeError")
+
+
+class ApiPostTests(unittest.TestCase):
+    """The window's posts to the running race engineer: this PC, JSON, no Origin header."""
+
+    def test_the_request(self):
+        seen = {}
+
+        class Answer:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"ok": true, "engine": "piper"}'
+
+        def urlopen(req, timeout):
+            seen.update(url=req.full_url, method=req.get_method(), body=req.data, headers=dict(req.header_items()),
+                        timeout=timeout)
+            return Answer()
+        answer = launcher.api_post(8765, "/api/voice", {"speed": 1.0}, urlopen=urlopen)
+        self.assertEqual(answer, {"ok": True, "engine": "piper"})
+        self.assertEqual(seen["url"], "http://127.0.0.1:8765/api/voice")
+        self.assertEqual(seen["method"], "POST")
+        self.assertEqual(json.loads(seen["body"]), {"speed": 1.0})
+        self.assertEqual(seen["headers"].get("Content-type"), "application/json")
+        self.assertNotIn("Origin", seen["headers"])
+
+    def test_an_error_answer_and_no_answer(self):
+        import io
+        import urllib.error
+
+        def refused(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 400, "Bad", {}, io.BytesIO(b'{"error": "speed must be"}'))
+        self.assertEqual(launcher.api_post(8765, "/api/voice", {}, urlopen=refused), {"error": "speed must be"})
+
+        def down(req, timeout):
+            raise ConnectionRefusedError(10061, "refused")
+        self.assertIsNone(launcher.api_post(8765, "/api/voice", {}, urlopen=down))
+
+        import http.client
+
+        def broken(req, timeout):                       # not an OSError: it must not escape either
+            raise http.client.IncompleteRead(b"{")
+        self.assertIsNone(launcher.api_post(8765, "/api/voice", {}, urlopen=broken))
+
+        def bad_line(req, timeout):
+            raise http.client.BadStatusLine("nonsense")
+        self.assertIsNone(launcher.api_post(8765, "/api/voice", {}, urlopen=bad_line))
+
+    def test_over_http_to_a_real_race_engineer_server(self):
+        """POST /api/voice from the window reaches a real server on a test port: no Origin header is taken
+        from a program on this PC (a stand-in App, never the voice)."""
+        from race_engineer import server
+        got = []
+
+        class App:
+            port, allow_hosts, error, waiting = PORT - 1, (), None, None
+
+            def set_voice(self, body):
+                got.append(body)
+                return 200, {"ok": True, "speed": body.get("speed")}
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", PORT - 1), server.make_handler(App()))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            self.assertEqual(launcher.api_post(PORT - 1, "/api/voice", {"speed": 1.0}), {"ok": True, "speed": 1.0})
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        self.assertEqual(got, [{"speed": 1.0}])
+
+
+class LiveVoiceTests(unittest.TestCase):
+    def test_only_what_changed_and_auto_as_it_starts(self):
+        before = {"engine": "auto", "speaker": "p254", "speed": 0.85, "traffic": True}
+        self.assertEqual(launcher.live_voice_body(before, before, piper=True), {})
+        self.assertEqual(launcher.live_voice_body({**before, "speed": 1.0}, before, piper=True), {"speed": 1.0})
+        self.assertEqual(launcher.live_voice_body({**before, "speaker": "p228", "traffic": False}, before, piper=True),
+                         {"speaker": "p228", "traffic": False})
+        windows = {**before, "engine": "windows"}
+        self.assertEqual(launcher.live_voice_body(windows, before, piper=True), {"engine": "windows"})
+        self.assertEqual(launcher.live_voice_body(before, windows, piper=True), {"engine": "piper"})
+        self.assertEqual(launcher.live_voice_body(before, windows, piper=False), {"engine": "windows"})
+
+
+class FakeSpeaker:
+    """Stands in for voice.Speaker in the window's Test voice: never a sound, never a process."""
+    made = []
+
+    def __init__(self, on=True, *, engine="windows", speaker="p254", speed=0.85, piper_command=None, piper_reason=""):
+        self.args = {"on": on, "engine": engine, "speaker": speaker, "speed": speed, "piper": piper_command}
+        self.engine = "piper" if engine == "auto" and piper_command else ("windows" if engine == "auto" else engine)
+        self.available, self.said, self.closed, self.warmed = True, [], False, False
+        self.piper = mock.Mock(state="off")
+        FakeSpeaker.made.append(self)
+
+    def warm(self):
+        self.warmed = True
+        self.piper.state = "ready"
+
+    def say(self, text, urgent=True, even_if_off=False):
+        self.said.append(text)
+        return True
+
+    def free(self):
+        return True
+
+    def close(self):
+        self.closed = True
+
+
+class TestVoiceTests(unittest.TestCase):
+    def setUp(self):
+        FakeSpeaker.made = []
+
+    def test_the_chosen_voice_says_the_test_line(self):
+        cmd = ["helper.exe", "--voice-dir", "x"]
+        with mock.patch.object(launcher, "find_piper", return_value=(cmd, "")):
+            words = launcher.say_test({"engine": "piper", "speaker": "p228", "speed": 1.0}, make_speaker=FakeSpeaker,
+                                      sleep=lambda s: None)
+        self.assertEqual(words, "Voice tested.")
+        sp = FakeSpeaker.made[0]
+        self.assertEqual(sp.args, {"on": True, "engine": "piper", "speaker": "p228", "speed": 1.0, "piper": cmd})
+        self.assertTrue(sp.warmed)                         # Piper loaded first, so Piper says it
+        self.assertEqual(sp.said, [launcher.TEST_LINE])
+        self.assertEqual(launcher.TEST_LINE, "Race engineer voice check. Box this lap.")
+        self.assertTrue(sp.closed)
+
+    def test_piper_missing_is_said_by_windows(self):
+        with mock.patch.object(launcher, "find_piper", return_value=(None, "not set up")):
+            words = launcher.say_test({"engine": "piper"}, make_speaker=FakeSpeaker, sleep=lambda s: None)
+        self.assertIn("not set up", words)
+        self.assertEqual(FakeSpeaker.made[0].args["engine"], "windows")
+        self.assertTrue(FakeSpeaker.made[0].closed)
+
+    def test_no_voice_at_all(self):
+        def none(**kw):
+            sp = FakeSpeaker(**kw)
+            sp.available = False
+            return sp
+        with mock.patch.object(launcher, "find_piper", return_value=(None, "")):
+            self.assertEqual(launcher.say_test({}, make_speaker=none), "No voice on this PC to test.")
+        self.assertEqual(FakeSpeaker.made[0].said, [])
+        self.assertTrue(FakeSpeaker.made[0].closed)
+
+    def test_a_voice_that_cannot_be_made_is_said_in_words(self):
+        def cannot(**kw):
+            raise ValueError("speed must be from 0.6 to 1.3")
+        with mock.patch.object(launcher, "find_piper", return_value=(None, "")):
+            self.assertEqual(launcher.say_test({"speed": 9}, make_speaker=cannot), "Test voice failed: ValueError")
+
+        def say_breaks(**kw):
+            sp = FakeSpeaker(**kw)
+            sp.say = mock.Mock(side_effect=OSError("no audio"))
+            return sp
+        with mock.patch.object(launcher, "find_piper", return_value=(None, "")):
+            self.assertEqual(launcher.say_test({}, make_speaker=say_breaks), "Test voice failed: OSError")
+        self.assertTrue(FakeSpeaker.made[-1].closed)       # closed all the same
+
+    def test_the_real_voice_code_in_a_dry_run(self):
+        """voice.Speaker itself with the Windows voice: in a dry run (RACE_ENGINEER_VOICE_DRYRUN) nothing is
+        played; the line goes to a WAV file in that folder. Skipped without a dry-run folder: never a sound."""
+        dry = os.environ.get("RACE_ENGINEER_VOICE_DRYRUN")
+        if not dry or sys.platform != "win32":
+            self.skipTest("no RACE_ENGINEER_VOICE_DRYRUN folder: never a real sound")
+        out = Path(tempfile.mkdtemp(prefix="launcher-test-voice-"))    # its own folder, never the shared one
+        try:
+            with mock.patch.object(launcher, "find_piper", return_value=(None, "not here")), \
+                    mock.patch.dict(os.environ, {"RACE_ENGINEER_VOICE_DRYRUN": str(out)}):
+                words = launcher.say_test({"engine": "windows", "speaker": "p254", "speed": 0.85})
+            self.assertTrue(words.startswith("Voice tested"), words)
+            self.assertTrue(list(out.glob("windows-*.wav")))                # written to the folder, not played
+        finally:
+            for _ in range(20):                                         # the voice helper may still hold the file
+                shutil.rmtree(out, ignore_errors=True)
+                if not out.exists():
+                    break
+                time.sleep(0.25)
+
+
+class RemoveKeyTests(unittest.TestCase):
+    KEY = "sk-ant-test-0000-cccccccccccccccccccc"
+
+    class Store:
+        def __init__(self, value):
+            self.value, self.removed = value, 0
+
+        def read(self):
+            return self.value
+
+        def remove(self):
+            self.removed += 1
+            had, self.value = self.value, None
+            return bool(had)
+
+    def test_stopped_it_goes_from_the_store_and_this_windows_copy(self):
+        store, env = self.Store(self.KEY), {"ANTHROPIC_API_KEY": self.KEY}
+        self.assertEqual(launcher.remove_key(None, environ=env, store=store), "Saved key removed.")
+        self.assertEqual((store.removed, env), (1, {}))
+        self.assertEqual(launcher.remove_key(None, environ=env, store=store), "There was no saved key.")
+
+    def test_a_key_set_by_hand_in_the_environment_is_left(self):
+        store, env = self.Store(self.KEY), {"ANTHROPIC_API_KEY": "sk-ant-test-0000-dddddddddddddddddddd"}
+        launcher.remove_key(None, environ=env, store=store)
+        self.assertIn("ANTHROPIC_API_KEY", env)
+
+    def test_running_it_goes_through_the_race_engineer(self):
+        store, env, posts = self.Store(self.KEY), {"ANTHROPIC_API_KEY": self.KEY}, []
+
+        def post(port, path, body):
+            posts.append((port, path, body))
+            return {"ok": True, "message": "Saved key removed"}
+        self.assertEqual(launcher.remove_key(8765, environ=env, store=store, post=post), "Saved key removed.")
+        self.assertEqual(posts, [(8765, "/api/claude", {"remove": True})])
+        self.assertEqual(store.removed, 0)                 # the race engineer removed it
+        self.assertEqual(env, {})
+        # No answer from it: straight from the store.
+        store = self.Store(self.KEY)
+        self.assertEqual(launcher.remove_key(8765, environ={}, store=store, post=lambda *a: None), "Saved key removed.")
+        self.assertEqual(store.removed, 1)
+
+
+class FakeEngine:
+    """A race engineer that is 'running' without a process."""
+
+    starts: list = []
+
+    def __init__(self, *a, **kw):
+        self.lines, self.cmd, self._running = __import__("queue").Queue(), None, False
+
+    @property
+    def running(self):
+        return self._running
+
+    def start(self, cmd, cwd=None):
+        self.cmd, self._running = cmd, True
+        FakeEngine.starts.append(list(cmd))
+
+    def stop(self, wait_s=5.0):
+        self._running = False
+
+
+def pump(root, until, seconds=5.0):
+    """Let the window run its timers and threads until `until()` (or the time is up)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not until():
+        root.update()
+        time.sleep(0.02)
+    return until()
+
+
+class SetupWindowTests(TempSettings):
+    """The start window does what Main's set-up panels did: Test voice, the voice live in a running race
+    engineer, Remove key, and the update row. Never a sound, the network, the registry or a real game check."""
+
+    def setUp(self):
+        super().setUp()
+        try:
+            import tkinter
+            tkinter.Tk().destroy()
+        except Exception as exc:
+            self.skipTest(f"no Tk: {exc}")
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        StubUpdater.calls, StubUpdater.made, StubUpdater.state, StubUpdater.refuse = [], [], status(), set()
+        FakeEngine.starts = []
+        self.posts, self.tests, self.answer = [], [], {"ok": True}
+        for p in (mock.patch.object(launcher, "UPDATE_HOME", Path(home.name)),
+                  mock.patch.object(launcher.updater, "Updater", StubUpdater),
+                  mock.patch.object(launcher, "Engine", FakeEngine),
+                  mock.patch.object(launcher, "port_busy", return_value=False),
+                  mock.patch.object(launcher, "health", return_value=None),
+                  mock.patch.object(launcher, "piper_ready", return_value=False),
+                  mock.patch.object(launcher, "UPDATE_POLL_S", 0.3),     # every 15 s in use; quicker here
+                  mock.patch.object(launcher, "api_post", side_effect=self.post),
+                  mock.patch.object(launcher, "say_test", side_effect=lambda c: (self.tests.append(c), "Voice tested.")[1])):
+            p.start()
+            self.addCleanup(p.stop)
+        launcher.save({**launcher.DEFAULTS, "port": PORT, "source": "sim"}, self.path)
+
+    def post(self, port, path, body):
+        self.posts.append((port, path, body))
+        return self.answer
+
+    def run_window(self, drive):
+        seen = {}
+
+        def mainloop(root):
+            root.withdraw()                          # never shown (see WindowTests)
+            root.update()
+            try:
+                drive(root, seen)
+            finally:
+                close_window(root)
+        with mock.patch("tkinter.Tk.mainloop", mainloop):
+            launcher.main()
+        gc.collect()
+        return seen
+
+    @staticmethod
+    def button(root, words):
+        return next(w for w in all_widgets(root) if w.winfo_class() == "TButton" and w.cget("text") == words)
+
+    @staticmethod
+    def shown(root):
+        return [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TButton" and w.winfo_manager()]
+
+    def test_test_voice_with_the_race_engineer_stopped(self):
+        def drive(root, seen):
+            test = self.button(root, "Test voice")
+            test.invoke()
+            seen["testing"] = test.cget("text")
+            seen["said"] = pump(root, lambda: bool(self.tests))
+            seen["back"] = pump(root, lambda: test.instate(["!disabled"]) and test.cget("text") == "Test voice")
+        seen = self.run_window(drive)
+        self.assertEqual(seen["testing"], "Testing...")
+        self.assertTrue(seen["said"])
+        self.assertTrue(seen["back"])
+        self.assertEqual(self.tests, [{"engine": "auto", "speaker": "p254", "speed": 0.85}])
+        self.assertEqual(self.posts, [])                    # nothing running: nothing posted
+
+    def test_the_voice_goes_live_to_a_running_race_engineer(self):
+        def drive(root, seen):
+            self.button(root, "Start").invoke()
+            speed = next(w for w in all_widgets(root) if w.winfo_class() == "TScale")
+            speed.set(1.0)
+            seen["sent"] = pump(root, lambda: bool(self.posts))
+            pump(root, lambda: False, 0.6)                 # its answer back on the window's thread
+            traffic = next(w for w in all_widgets(root) if w.winfo_class() == "TCheckbutton"
+                           and w.cget("text").startswith("Faster cars behind"))
+            traffic.invoke()
+            pump(root, lambda: len(self.posts) >= 2)
+            pump(root, lambda: False, 0.5)                 # the answers back on the window's thread
+            seen["note"] = next(w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                                and str(w.cget("foreground")) == "#b35c00")
+            self.button(root, "Test voice").invoke()
+            pump(root, lambda: any(body == {"test": True} for _, _, body in self.posts))
+        seen = self.run_window(drive)
+        self.assertTrue(seen["sent"])
+        # Each change is sent on its own worker thread, so only their order of sending is fixed: the speed
+        # (possibly more than once while the slider settles), then the tick, then the test line last.
+        bodies = [body for port, path, body in self.posts]
+        self.assertTrue(all(port == PORT and path == "/api/voice" for port, path, _ in self.posts), self.posts)
+        self.assertIn({"speed": 1.0}, bodies)
+        self.assertIn({"traffic": False}, bodies)
+        self.assertEqual(bodies[-1], {"test": True})
+        self.assertLess(bodies.index({"speed": 1.0}), bodies.index({"traffic": False}))
+        self.assertEqual(self.tests, [])                    # the running race engineer said it, not the window
+        self.assertNotIn("Restart", seen["note"])           # used at once: no Restart asked for
+
+    def test_remove_key(self):
+        removed = []
+
+        def drive(root, seen):
+            with mock.patch("tkinter.messagebox.askyesno", return_value=True), \
+                    mock.patch.object(launcher, "remove_key", side_effect=lambda port: (removed.append(port),
+                                                                                        "Saved key removed.")[1]):
+                self.button(root, "Remove key").invoke()
+                pump(root, lambda: bool(removed))
+                pump(root, lambda: False, 0.3)
+        self.run_window(drive)
+        self.assertEqual(removed, [None])                   # stopped: straight from the store
+
+    def test_the_update_row_follows_the_updater(self):
+        StubUpdater.state = status(state="ready", ready="0.7.2", previous="0.7.0",
+                                   line="0.7.2 is ready: used next time you start.",
+                                   can={"download": False, "install": True, "skip": True, "check": True,
+                                        "go_back": True})
+
+        def drive(root, seen):
+            pump(root, lambda: "Install and restart now" in self.shown(root))
+            seen["buttons"] = [t for t in self.shown(root) if t in dict(launcher.UPDATE_BUTTONS).values()
+                               or t.startswith("Go back")]
+            combos = [w for w in all_widgets(root) if w.winfo_class() == "TCombobox"]
+            seen["modes"] = any(tuple(w.cget("values")) == tuple(launcher.UPDATE_MODES_PACKAGED.values())
+                                for w in combos)
+            self.button(root, "Check now").invoke()
+            with mock.patch("tkinter.messagebox.askokcancel", return_value=True):
+                self.button(root, "Install and restart now").invoke()
+            # A game starts: every button goes.
+            StubUpdater.state = status(game=True, state="ready", ready="0.7.2",
+                                       can={"install": True, "check": True, "skip": True})
+            pump(root, lambda: "Check now" not in self.shown(root), 4.0)
+            seen["game"] = [t for t in self.shown(root) if t in dict(launcher.UPDATE_BUTTONS).values()]
+        seen = self.run_window(drive)
+        self.assertEqual(seen["buttons"], ["Check now", "Not this one", "Install and restart now", "Go back to 0.7.0"])
+        self.assertTrue(seen["modes"])
+        self.assertEqual([c[0] for c in StubUpdater.calls], ["check_now", "install_now"])
+        self.assertEqual(seen["game"], [])
+        # Install and Go back hand over to the updater's program, which closes this window (exit_app).
+        self.assertTrue(callable(StubUpdater.made[0]["exit_app"]))
+
+    def test_install_refused_while_a_game_runs_stops_nothing(self):
+        StubUpdater.state = status(state="ready", ready="0.7.2", can={"install": True, "check": True})
+
+        def drive(root, seen):
+            self.button(root, "Start").invoke()
+            pump(root, lambda: "Install and restart now" in self.shown(root))
+            StubUpdater.state = {**StubUpdater.state, "game": True}   # the game starts before the press
+            with mock.patch("tkinter.messagebox.askokcancel", return_value=True) as ask:
+                self.button(root, "Install and restart now").invoke()
+            seen["asked"] = ask.called
+            seen["running"] = next(w for w in all_widgets(root) if w.winfo_class() == "TButton"
+                                   and w.cget("text") in ("Stop", "Start")).cget("text")
+        seen = self.run_window(drive)
+        self.assertFalse(seen["asked"])
+        self.assertEqual(seen["running"], "Stop")            # the race engineer was left running
+        self.assertEqual(StubUpdater.calls, [])
+
+
+    def start_and_wait_for_install(self, root):
+        self.button(root, "Start").invoke()
+        pump(root, lambda: "Install and restart now" in self.shown(root))
+
+    def start_button(self, root):
+        return next(w for w in all_widgets(root) if w.winfo_class() == "TButton"
+                    and w.cget("text") in ("Stop", "Start")).cget("text")
+
+    def test_install_refused_by_the_updater_starts_the_race_engineer_again(self):
+        StubUpdater.state = status(state="ready", ready="0.7.2", can={"install": True, "check": True})
+        StubUpdater.refuse = {"install_now"}            # e.g. "The updater is busy", or the launch failed
+
+        def drive(root, seen):
+            self.start_and_wait_for_install(root)
+            with mock.patch("tkinter.messagebox.askokcancel", return_value=True) as ask:
+                self.button(root, "Install and restart now").invoke()
+            seen["asked"] = ask.called
+            seen["running"] = self.start_button(root)
+        seen = self.run_window(drive)
+        self.assertTrue(seen["asked"])
+        self.assertEqual(StubUpdater.calls, [("install_now",)])
+        self.assertEqual(len(FakeEngine.starts), 2)          # stopped for the hand-over, then started again
+        self.assertEqual(FakeEngine.starts[0], FakeEngine.starts[1])
+        self.assertEqual(seen["running"], "Stop")
+
+    def test_install_no_longer_possible_stops_nothing(self):
+        StubUpdater.state = status(state="ready", ready="0.7.2", can={"install": True, "check": True})
+
+        def drive(root, seen):
+            self.start_and_wait_for_install(root)
+            # Since the last poll, the updater went busy (or the ready version went): asked again at the press.
+            StubUpdater.state = status(state="checking", line="Checking for a new version.", ready="0.7.2",
+                                       can={"install": False, "check": False})
+            with mock.patch("tkinter.messagebox.askokcancel", return_value=True) as ask:
+                self.button(root, "Install and restart now").invoke()
+            seen["asked"] = ask.called
+            seen["running"] = self.start_button(root)
+        seen = self.run_window(drive)
+        self.assertFalse(seen["asked"])
+        self.assertEqual(StubUpdater.calls, [])
+        self.assertEqual(len(FakeEngine.starts), 1)
+        self.assertEqual(seen["running"], "Stop")
+
+    def test_check_and_skip_reach_the_running_race_engineer(self):
+        StubUpdater.state = status(state="available", latest="0.7.2",
+                                   can={"skip": True, "check": True})
+
+        def drive(root, seen):
+            self.button(root, "Start").invoke()
+            pump(root, lambda: "Not this one" in self.shown(root))
+            self.button(root, "Check now").invoke()
+            self.button(root, "Not this one").invoke()
+            pump(root, lambda: len([p for p in self.posts if p[1] == "/api/update"]) >= 2)
+        self.run_window(drive)
+        self.assertEqual([p for p in self.posts if p[1] == "/api/update"],
+                         [(PORT, "/api/update", {"action": "check"}),
+                          (PORT, "/api/update", {"action": "skip", "version": "0.7.2"})])
+        self.assertEqual([c[0] for c in StubUpdater.calls], ["check_now", "skip"])
+
+    def test_no_update_buttons_while_a_session_is_live(self):
+        StubUpdater.state = status(state="available", latest="0.7.2", can={"skip": True, "check": True})
+
+        def drive(root, seen):
+            pump(root, lambda: "Check now" in self.shown(root))
+            with mock.patch.object(launcher, "health",
+                                   return_value={"ok": True, "waiting": None, "error": None, "live": True}):
+                self.button(root, "Start").invoke()
+                pump(root, lambda: "Check now" not in self.shown(root), 6.0)
+                seen["shown"] = [t for t in self.shown(root) if t in dict(launcher.UPDATE_BUTTONS).values()]
+                seen["line"] = any(w.winfo_class() == "TLabel" and w.cget("text") == launcher.UPDATE_LIVE_LINE
+                                   for w in all_widgets(root))
+        seen = self.run_window(drive)
+        self.assertEqual(seen["shown"], [])
+        self.assertTrue(seen["line"])
+
+    def test_the_first_answer_after_start_is_not_a_live_session(self):
+        """Straight after Start the race engineer has not polled yet: "waiting" is empty but "live" is
+        false, so the update buttons stay and the live line never shows."""
+        StubUpdater.state = status(state="available", latest="0.7.2", can={"skip": True, "check": True})
+
+        def drive(root, seen):
+            pump(root, lambda: "Check now" in self.shown(root))
+            with mock.patch.object(launcher, "health",
+                                   return_value={"ok": True, "waiting": None, "error": None, "live": False}) as h:
+                self.button(root, "Start").invoke()
+                pump(root, lambda: h.call_count >= 2, 6.0)
+                pump(root, lambda: False, 0.5)
+                seen["asked"] = h.call_count
+                seen["shown"] = "Check now" in self.shown(root)
+                seen["line"] = any(w.winfo_class() == "TLabel" and w.cget("text") == launcher.UPDATE_LIVE_LINE
+                                   for w in all_widgets(root))
+        seen = self.run_window(drive)
+        self.assertGreaterEqual(seen["asked"], 2)
+        self.assertTrue(seen["shown"])
+        self.assertFalse(seen["line"])
+
+    def test_a_refused_voice_stays_in_the_note(self):
+        self.answer = {"error": "Piper voice not available"}
+
+        def drive(root, seen):
+            self.button(root, "Start").invoke()
+            speed = next(w for w in all_widgets(root) if w.winfo_class() == "TScale")
+            speed.set(1.0)
+            pump(root, lambda: bool(self.posts))
+            pump(root, lambda: False, 1.0)                  # several refreshes after the answer
+            seen["note"] = next(w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                                and str(w.cget("foreground")) == "#b35c00")
+        seen = self.run_window(drive)
+        self.assertTrue(seen["note"].startswith(launcher.VOICE_REFUSED + ": Piper voice not available"), seen["note"])
+
+    def test_test_voice_comes_back_when_its_thread_fails(self):
+        def drive(root, seen):
+            with mock.patch.object(launcher, "say_test", side_effect=RuntimeError("boom")):
+                test = self.button(root, "Test voice")
+                test.invoke()
+                seen["back"] = pump(root, lambda: test.instate(["!disabled"]) and test.cget("text") == "Test voice")
+            seen["note"] = next(w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                                and str(w.cget("foreground")) == "#b35c00")
+        seen = self.run_window(drive)
+        self.assertTrue(seen["back"])
+        self.assertEqual(seen["note"], "Test voice failed: RuntimeError")
 
 
 class FilesTests(unittest.TestCase):

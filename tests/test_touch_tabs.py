@@ -437,6 +437,12 @@ class ScriptTests(unittest.TestCase):
         self.assertLess(tick.index("await fetch('/api/state')"), tick.index("window.tabsCall(s)"))
         self.assertIn("window.tabsCall(s)", stops)
         self.assertIn("fetch('/api/state'", stops)
+        # The Setup page polls the state once a second too: the same call, straight after it arrives.
+        setup = read("setup.html")
+        tick = setup[setup.index("async function tick"):setup.index("setInterval(tick, 1000)")]
+        self.assertIn("if (window.tabsCall) window.tabsCall(s);", tick)
+        self.assertLess(tick.index("await fetch('/api/state')"), tick.index("window.tabsCall(s)"))
+        self.assertLess(tick.index("window.tabsCall(s)"), tick.index("drawVoice(s.voice)"))
         self.assertNotIn("/api/state", review)
         self.assertIn("if (herePath === '/review') {", self.js)
         self.assertIn("}, 1000);", self.js)

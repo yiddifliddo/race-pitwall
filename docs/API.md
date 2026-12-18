@@ -52,13 +52,14 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | `/pit` | Big driving screen (the Pit tab) | browser |
 | GET | `/stops` | Rivals' stops (the Stops tab); for now a page saying it is coming | browser |
 | GET | `/review` | Past laps page (the Review tab) | browser |
-| GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the four pages | `/`, `/pit`, `/stops`, `/review` |
-| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`) |
+| GET | `/setup` | The Setup page: voice, Claude link, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
+| GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the pages | `/`, `/pit`, `/stops`, `/review`, `/setup` |
+| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`), `/setup` (once a second: the voice, the Claude link, whether a session is live, and the Pit tab's BOX cue) |
 | GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
 | GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/`; every page's tabs, to check the app answers before moving |
-| GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, Claude link status | nothing (for you) |
-| GET | [`/api/claude`](#get-apiclaude) | The Claude link's status, and whether this client may add a key | `/` |
-| GET | [`/api/streamdeck`](#get-apistreamdeck) | What a Stream Deck start key runs, to this PC only | `/` |
+| GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, whether a session is live, Claude link status | the start window (its status line and "Key loaded" tick, to know the race engineer is running, and `live` for its Updates row) |
+| GET | [`/api/claude`](#get-apiclaude) | The Claude link's status, and whether this client may add a key | `/setup` |
+| GET | [`/api/streamdeck`](#get-apistreamdeck) | What a Stream Deck start key runs, to this PC only | `/setup` |
 | GET | [`/api/summary`](#get-apisummary) | The compact race picture given to Claude | nothing (for you) |
 | GET | [`/api/laps`](#get-apilaps) | This session's lap log | nothing (for you) |
 | GET | [`/api/history`](#get-apihistory) | Every logged track and session | `/review` |
@@ -67,10 +68,10 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/key`](#post-apikey) | Do what a plan key does (Stream Deck, scripts) | none |
 | POST | [`/api/bernie`](#post-apibernie) | Ask Bernie: ask, lock the plan on offer, or switch it on or off | `/`, `/pit` |
 | GET | `/bernie.png` | The ASK BERNIE buttons' icon (a copy of `streamdeck/png/bernie.png`) | `/`, `/pit` |
-| POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed | `/pit` (on/off, test), `/` (voice, speed, test) |
-| POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/` |
-| GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/` |
-| POST | [`/api/update`](#post-apiupdate) | The update buttons and choices; this PC only, never while a game runs or a session is live | `/` |
+| POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed, the faster-cars calls | `/pit` (on/off, test), `/setup` (voice, speed, traffic, test), the start window (voice, speaker, speed, traffic and test while the race engineer runs) |
+| POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/setup`, the start window (remove, while the race engineer runs) |
+| GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/setup` (the main page shows no version and no update news) |
+| POST | [`/api/update`](#post-apiupdate) | The update buttons and choices; this PC only, never while a game runs or a session is live | `/setup`, the start window (`check` and `skip`, passed on while the race engineer runs) |
 
 ### Security: names, origins and bodies
 
@@ -94,7 +95,8 @@ Three rules, checked by the server before anything else:
    given with `--allow-host` must be plain ASCII letters, digits, dashes and
    dots (a non-ASCII name in its `xn--` form, as browsers send it).
 2. **Who sends a post (every POST).** With no `Origin` header (a script, curl,
-   `Invoke-RestMethod`, a Stream Deck plug-in) the post is taken. With one, it
+   `Invoke-RestMethod`, a Stream Deck plug-in, the start window) the post is
+   taken. With one, it
    must be one of this app's own pages: `http` or `https`, a name allowed by
    rule 1, and the same name and port the request was sent to (`localhost`,
    `127.0.0.1` and `[::1]` count as one name). Anything else, `null` included,
@@ -199,7 +201,7 @@ and says "App not answering: staying on this screen".
 ### GET /api/health
 
 ```json
-{"ok": true, "error": null, "waiting": null, "claude": "Claude link switched off",
+{"ok": true, "error": null, "waiting": null, "live": true, "claude": "Claude link switched off",
  "keys": {"on": true, "problem": null, "game_only": true, "keys": {"plan_a": "Shift+[", "plan_b": "Shift+-", "plan_c": "Shift+B"}}}
 ```
 
@@ -208,10 +210,11 @@ and says "App not answering: staying on this screen".
 | `ok` | `false` when the last update raised an unexpected error |
 | `error` | That error as `"Type: message"`, else null |
 | `waiting` | The waiting message while the source has nothing to show, else null |
+| `live` | `true` while a session is on the screens (a game's, or the demo race) and not waiting: the app's own check, the same one that hides the updates. `false` before the app's first round, when `waiting` is still null too, so a null `waiting` alone does not mean a live session. The start window's Updates row goes by it. |
 | `claude` | The Claude link status (same text as `claude_status` in the state) |
 | `keys` | The plan keys: `on` (watching the keyboard), `problem` (why not, else null), `game_only`, and `keys`, each action's key. The start window shows it. |
 | `update` | Since 0.7.0. Null while a session is live or a game runs (or with no updater), else `{"version", "kind", "mode", "state", "line", "latest", "ready", "notes_url"}` as in [GET /api/update](#get-apiupdate). |
-| `claude_key` | The "Key loaded" tick the start window shows: `{"state", "text"}`, `state` `"ok"` ("✓ Key loaded"), `"failing"` ("Key loaded, link failing": a key, and the last call failed), `"none"` ("No key") or `"off"` (`--no-claude`: "Claude off"; Claude's package missing: "Claude not installed", or "Claude not in this build"). Never any part of the key. |
+| `claude_key` | The "Key loaded" tick the start window shows: `{"state", "text"}`, `state` `"ok"` ("✓ Key loaded"), `"failing"` ("Key loaded, link failing": a key, and the last call failed), `"none"` ("No key") or `"off"` (`--no-claude`: "Claude off"; Claude's package missing: "Claude not installed", or "Claude not in this build"). Never any part of the key. The Setup page's Claude panel shows the same tick (from `/api/claude`'s `tick`). |
 | `ask_bernie` | Ask Bernie switched on (`true`) or off |
 
 Nothing about updates is ever in [`/api/state`](#get-apistate): the pit screen
@@ -219,7 +222,7 @@ and the review page never see it.
 
 ### GET /api/streamdeck
 
-For the main page's Stream Deck panel: what a Stream Deck **System > Open** key
+For the Setup page's Stream Deck panel (`/setup`): what a Stream Deck **System > Open** key
 should run to start the race engineer, and where the key icons are
 (`streamdeck.py`). From this PC (127.0.0.1, ::1):
 
@@ -265,7 +268,7 @@ The packaged app (0.5.0 and later), with the package built in and no key yet:
 | `status` | `"off"` (`--no-claude`), `"not_included"` (a packaged app built without the package; the download has it since 0.5.0), `"not_installed"` (from source), `"no_key"`, `"ready"` or `"failed"` |
 | `model` | The model asked, `"claude-opus-5-5"` |
 | `last_error` | Why the last call failed (with `"failed"`), else null, for example `"Claude unreachable (no internet?)"`, `"Claude declined to answer; showing the calculated plan"`, `"No credit on the Claude Console account - add some at platform.claude.com"` (a 402) or `"Claude's package is too old: run python -m pip install -U anthropic"` |
-| `text` | The plain words the main page shows: "No key yet", "Ready (saved key)", "Last call failed: ..." and so on. With `"off"` ("Off (--no-claude)") and `"not_included"` the page hides its panel. |
+| `text` | The plain words the Setup page shows: "No key yet", "Ready (saved key)", "Last call failed: ..." and so on. With `"off"` ("Off (--no-claude)") and `"not_included"` the page hides its panel. |
 | `can_set_key` | True only when the request came from this PC (127.0.0.1 or ::1): the page then offers the Add key box |
 
 With `"no_key"` the package may still find an `ant auth login` sign-in at the
@@ -318,8 +321,12 @@ nothing about it.
 
 ### GET /api/update
 
-Since 0.7.0. The updater's state (`race_engineer/updater.py`), for the main
-page's Updates panel, the "Update ready" chip and the cards. Anyone may read it.
+Since 0.7.0. The updater's state (`race_engineer/updater.py`), for the Setup
+page's Updates panel and cards (`/setup`). The main page does not read it: it
+shows no version and no update news. Anyone may read it. The start window has
+its own `Updater` and does not read this; it passes its **Check now** and
+**Not this one** on with [POST /api/update](#post-apiupdate) while the race
+engineer runs, so the two agree.
 
 While a session is live (on the screens and not waiting, the demo race
 included) or a game is running, the answer is only
@@ -651,7 +658,7 @@ object with any of these fields, together or alone:
 | `test` | `true` | Says "Race engineer voice check. Box this lap." (an urgent line) even if the voice is off, after any change in the same body. |
 | `engine` | `"piper"` or `"windows"` | Which voice says the calls. `"piper"` only when the Piper voice is installed (it is in the state's `voice.engines`). |
 | `speaker` | `"p254"`, `"p226"`, `"p232"` or `"p228"` | The Piper voice's VCTK speaker (or the one the app is using now, if it was started with another `--voice-speaker`). |
-| `speed` | a number from `0.6` to `1.3` | How fast the voice speaks; rounded to 2 places. The page offers 0.75, 0.85 and 1.0. |
+| `speed` | a number from `0.6` to `1.3` | How fast the voice speaks; rounded to 2 places. The Setup page offers 0.75, 0.85 and 1.0; the start window's slider sends any value in the range. |
 | `traffic` | `true` or `false` | Switches the faster-cars-behind and blue flag calls (traffic.py). Saved in `settings.json` (`traffic_calls`, and the start window's tick) for the next start. The reply has `"traffic"`. |
 
 `engine`, `speaker` and `speed` take effect at once, and are saved in
@@ -1493,7 +1500,7 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 |---|---|---|
 | `on` | bool | Switched on (the start window's tick, the main page's switch, `--ask-bernie`) |
 | `phase` | string | `"idle"`, `"checking"` (asked: being worked out, Claude perhaps asked) or `"offered"` (said, waiting for the lock) |
-| `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the button's "✓ Claude" |
+| `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the main page's "✓ Claude" beside the Ask Bernie switch, and the pit screen's beside the ASK BERNIE button's name (never under it, where only the state words go). |
 | `key` | object | The "Key loaded" tick, as `claude_key` in [GET /api/health](#get-apihealth) |
 | `plan` | object or null | The plan on offer: `box_lap`, `box_words` ("Box next lap", or "Box this lap" once the car is on that lap: worked out on the lap in progress), `fuel_l` (litres to add; null with a fuel ratio), `fuel_ratio`, `energy_to_pct`, `new_tyres`, `corners` (`["FL", "FR", "RL", "RR"]`, some or none), `compound` (`"dry"`, `"inter"`, `"wet"` when it changes, else null), `damage`, `repair`, `repair_s`, `stop_s` (the whole stop: `lane_s` + `stand_s` + the repair), `lane_s`, `stand_s`, `rejoin` (`{"place", "multi" (the place is in class), "lo", "hi", "t_s", "ahead": {"car", "gap_s"}, "behind": {...}}` or null), `stops_after`, `next_stop_lap`, `compare` (`{"name": "plan A", "delta_s", "est_time_cost_s"}`, + slower than the plan in force; a locked plan that is not A, B or C is "the locked plan, <name>", compared as it is followed now), `source` (`"claude"`, `"calculated"` or `"fallback"`), `headline` (the app's: its box words; Claude's: its own words, as it gave them) and `head`, the line both pages show: the box words first, then Claude's headline when it adds something, with Claude's own word on when to box taken out, so it never says "Box next lap" after the line ("Box this lap · Two lefts"). Null when nothing is on offer. |
 | `source` | string or null | Where the plan on offer came from |

@@ -132,16 +132,20 @@ class PageTests(unittest.TestCase):
     def setUpClass(cls):
         cls.main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
         cls.pit = (ROOT / "race_engineer" / "web" / "pit.html").read_text(encoding="utf-8")
+        cls.setup = (ROOT / "race_engineer" / "web" / "setup.html").read_text(encoding="utf-8")
 
-    def test_the_main_page_panel(self):
+    def test_the_setup_page_panel(self):
         for part in ('id="sd-panel"', 'id="sd-path"', 'id="sd-copy"', 'id="sd-steps"', "fetch('/api/streamdeck')",
                      "sdInfo.local === true", "!liveSession", "navigator.clipboard.writeText(text)"):
-            self.assertIn(part, self.main)
+            self.assertIn(part, self.setup)
         # Hidden until the server says this is the race PC, and again while a session is live.
-        opening = self.main[self.main.index('id="sd-panel"'):]
+        opening = self.setup[self.setup.index('id="sd-panel"'):]
         self.assertIn("display:none", opening[:opening.index(">")])
-        self.assertIn("drawUpdate(); drawStreamDeck();", self.main)
-        self.assertNotIn("/api/streamdeck", self.pit)
+        self.assertIn("drawUpdate(); drawStreamDeck();", self.setup)
+        # Not on the Main screen (the start window has its own Stream Deck box), nor on the pit screen.
+        for page in (self.main, self.pit):
+            self.assertNotIn("/api/streamdeck", page)
+            self.assertNotIn('id="sd-panel"', page)
 
 
 class ReadmeTests(unittest.TestCase):

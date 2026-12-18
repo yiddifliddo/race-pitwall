@@ -46,7 +46,8 @@ def lan_addresses() -> list[str]:
 
 def startup_lines(host: str, port: int, addresses: list[str], frozen: bool = False) -> list[str]:
     """What the console says about where to open the app."""
-    lines = ["Race engineer is running.", f"  On this PC:       http://localhost:{port}"]
+    lines = ["Race engineer is running.", f"  On this PC:       http://localhost:{port}",
+             f"  Setup page:       http://localhost:{port}/setup   (voice, Claude key, updates, Stream Deck)"]
     if host == "127.0.0.1":
         lines.append("  Other PCs:        not allowed. Start with --lan to use another PC or tablet.")
         return lines

@@ -91,7 +91,10 @@ button.side.on{border-color:var(--good)}
 #bn-ask{flex:none;display:flex;align-items:center;gap:.6em;font-weight:750;font-size:1.25em;text-align:left}
 #bn-ask img{width:2.4em;height:2.4em;border-radius:8px}
 #bn-ask small{display:block;font-size:.65em;font-weight:600;color:var(--text2)}
-#bn-ask .ck{color:#b9a2ff}
+#bn-ask small:empty{display:none}     /* only the state words under ASK BERNIE, never an idle line */
+/* "✓ Claude" beside ASK BERNIE while Claude works the plan out (a key loaded), as on Main. */
+#bn-claude{display:none;margin-left:.4em;padding:.05em .5em;border:1px solid #b9a2ff;border-radius:999px;
+  color:#b9a2ff;font-size:.55em;font-weight:650;vertical-align:middle}
 #bernie.checking #bn-ask{border-color:#b9a2ff}
 #bernie.offered #bn-ask{border-color:var(--warn)}
 #bernie.off #bn-ask{opacity:.45;cursor:not-allowed}
@@ -151,7 +154,7 @@ button.side.on{border-color:var(--good)}
 </div>
 
 <div id="bernie">
-  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<small id="bn-sub"></small></span></button>
+  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<span id="bn-claude">&#10003; Claude</span><small id="bn-sub"></small></span></button>
   <div id="bn-plan" style="display:none"><div id="bn-head"></div><div id="bn-take"></div><div id="bn-out"></div></div>
   <button id="bn-lock" type="button">Lock this plan</button>
 </div>
@@ -550,13 +553,11 @@ function drawBernie(b, s) {
   $('bernie').className = b ? 'show' + (!b.on ? ' off' : b.phase === 'checking' ? ' checking' : b.phase === 'offered' ? ' offered' : '') : '';
   if (!b) return;
   bernieOn = !!b.on;
-  const p = b.on ? b.plan : null, left = b.lock_left_s, sub = $('bn-sub');
-  sub.replaceChildren();
-  if (!b.on) sub.textContent = 'Off';
-  else if (b.phase === 'checking') sub.textContent = 'checking…';
-  else if (p) sub.textContent = left == null ? 'saying the plan…' : 'press again to lock';
-  else if (b.claude) sub.append(el('span', 'ck', '\u2713 Claude'));
-  else sub.textContent = 'box next lap?';
+  const p = b.on ? b.plan : null, left = b.lock_left_s;
+  $('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';
+  // Only the state words under ASK BERNIE; nothing while it waits to be pressed (empty: hidden by the CSS).
+  $('bn-sub').textContent = !b.on ? 'Off' : b.phase === 'checking' ? 'checking…'
+    : p ? (left == null ? 'saying the plan…' : 'press again to lock') : '';
   $('bn-plan').style.display = p ? '' : 'none';
   // The box words first, as said and locked ("Box this lap" once the line is crossed), then Claude's
   // headline if it adds something: p.head (bernie.head_words), never Claude's own "Box next lap".

@@ -961,8 +961,35 @@ class PageTests(unittest.TestCase):
             self.assertIn("drawBernie(s.bernie", page)
         self.assertIn('id="bn-on"', self.main)                            # the switch
         self.assertIn("{ on: ev.target.checked }", self.main)
-        self.assertIn('id="c-tick"', self.main)                           # "✓ Key loaded" in the Claude panel
+        setup = (ROOT / "race_engineer" / "web" / "setup.html").read_text(encoding="utf-8")
+        self.assertIn('id="c-tick"', setup)                               # "✓ Key loaded" in /setup's Claude panel
         self.assertIn("Claude", self.pit[self.pit.index("function drawBernie"):])
+
+    def test_claude_shows_beside_the_button_never_under_it(self):
+        # "✓ Claude" while Claude works the plan out: beside the switch on Main, beside the button's name on
+        # Pit (a chip of its own, never in #bn-sub, which has only the state words).
+        self.assertIn('<span class="chip claude" id="bn-claude">&#10003; Claude</span>', self.main)
+        self.assertIn("$('bn-claude').style.display = b.on && b.claude ? '' : 'none';", self.main)
+        self.assertIn('<span>ASK BERNIE<span id="bn-claude">&#10003; Claude</span><small id="bn-sub"></small></span>',
+                      self.pit)
+        self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.pit)
+        self.assertIn("#bn-claude{display:none;", self.pit)
+
+    def test_no_idle_line_under_the_button(self):
+        # Under ASK BERNIE only the state words (Off, checking, saying the plan, press again to lock);
+        # nothing while it waits to be pressed, and the empty line takes no room.
+        for page in (self.main, self.pit):
+            draw = page[page.index("function drawBernie"):]
+            draw = draw[:draw.index("\n}\n")]
+            for gone in ("Claude will work it out", "one plan for boxing next lap", "box next lap?", "\\u2713 Claude",
+                         "'ck'"):
+                self.assertNotIn(gone, draw)
+                self.assertNotIn(gone, page[page.index("<body>"):].split("<script>")[0])
+            self.assertIn("$('bn-sub').textContent = !b.on ? 'Off' : b.phase === 'checking' ? 'checking…'\n"
+                          "    : p ? (left == null ? 'saying the plan…' : 'press again to lock') : '';", draw)
+            self.assertIn("#bn-ask small:empty{display:none}", page)
+        # Main's button keeps the height it has with a line of words, so the bar never jumps when they come.
+        self.assertIn("padding:8px 18px;min-height:74px;", self.main)
 
     def test_the_take_shows_claudes_corners_and_repair(self):
         # Locked with Claude's take: a change of some tyres, the repair or not, its stop time.

@@ -12,13 +12,13 @@ package reads it itself); else the key saved for the Windows user (claude_key.py
 read from the registry at start-up, so it is found even when the app is started from
 a window opened before the key was saved); else whatever the package finds by itself,
 such as an `ant auth login` browser sign-in. They are looked up at start-up, when a
-key is added or removed on the main page (checked, saved and used at once: save_key),
+key is added or removed on the Setup page (/setup) or in the start window (checked, saved and used at once: save_key),
 and every WATCH_S seconds while the app runs (refresh): a key saved, changed or removed
 by "Set up Claude link.bat" / tools/setup_claude.py, or Claude's package installed, is
 picked up by itself, with no restart.
 
 The download (RaceEngineer.exe, FROZEN) has the package built in. "not_included" is only for
-a build made without it: then there is nothing to set up, and the main page hides the panel.
+a build made without it: then there is nothing to set up, and the Setup page (/setup) hides the panel.
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ WATCH_S = 10.0       # how often the running app looks for a newly saved key or 
 # model Anthropic recommends for it, inside the same call.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
-# Where the credentials came from, as GET /api/claude and the main page say it. Never the key.
+# Where the credentials came from, as GET /api/claude and the Setup page (/setup) say it. Never the key.
 CRED_ENV = "key in this app's environment"
 CRED_SAVED = "saved key"
 CRED_SIGNIN = "Claude sign-in"
@@ -462,7 +462,7 @@ class Strategist:
         }.get(self.state) or (self.last_error or "Claude link not working")
 
     def text(self) -> str:
-        """The plain words the main page's Claude link panel shows."""
+        """The plain words the Setup page's Claude link panel shows."""
         if self.state == "ready":
             return f"Ready ({self.credential})" if self.credential else "Ready"
         if self.state == "failed":
@@ -481,7 +481,7 @@ class Strategist:
         if self.state == "not_installed":
             return f"package not installed - {claude_key.INSTALL_HINT}"
         if self.state == "no_key":
-            return f"no key - add one on the main page or {claude_key.setup_hint(FROZEN)}"
+            return f"no key - add one on the Setup page or {claude_key.setup_hint(FROZEN)}"
         if self.state == "ready":
             return f"ready ({self.credential})"
         return f"not working: {self.last_error}"

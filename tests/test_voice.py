@@ -1118,13 +1118,19 @@ class ApiTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
-    def test_the_main_page_has_the_voice_and_speed_pickers(self):
-        page = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
-        for text in ('id="v-voice"', 'id="v-speed"', "/api/voice", "Piper p254 · Surrey male",
-                     "Piper p226 · Surrey male", "Piper p232 · Southern English male",
+    def test_the_setup_page_has_the_voice_and_speed_pickers(self):
+        page = (ROOT / "race_engineer" / "web" / "setup.html").read_text(encoding="utf-8")
+        for text in ('id="v-voice"', 'id="v-speed"', 'id="v-test"', 'id="v-traffic"', "/api/voice",
+                     "Piper p254 · Surrey male", "Piper p226 · Surrey male", "Piper p232 · Southern English male",
                      "Piper p228 · Southern English female", "Windows voice", "0.75", "0.85", "1.0",
-                     "Using the Windows voice for now"):
+                     "Using the Windows voice for now", "postVoice({ test: true })"):
             self.assertIn(text, page)
+
+    def test_the_main_page_has_no_voice_panel(self):
+        # The voice is set up in the start window (and on /setup), not on the Main screen.
+        page = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
+        for text in ('id="voice-panel"', "v-voice", "v-speed", "v-test", "v-traffic", "/api/voice", "drawVoice"):
+            self.assertNotIn(text, page)
 
     def test_the_pit_screen_gets_nothing_new(self):
         page = (ROOT / "race_engineer" / "web" / "pit.html").read_text(encoding="utf-8")

@@ -332,16 +332,16 @@ class Traffic:
         return tuple(out)
 
 
-# -- the saved choice (the main page's switch) ---------------------------------------------------------
+# -- the saved choice (the Setup page's switch, /setup, or the start window's tick) -------------------
 
 def saved_traffic(path: Path | None) -> bool | None:
-    """The traffic calls switched on or off on the main page last time (None: never chosen)."""
+    """The traffic calls switched on or off on the Setup page (/setup) or in the start window last time (None: never chosen)."""
     v = load_settings(path).get("traffic_calls")
     return v if isinstance(v, bool) else None
 
 
 def save_traffic(path: Path | None, on: bool) -> None:
-    """Keep the main page's choice for the next start; every other setting is left as it was."""
+    """Keep the Setup page's (or the start window's) choice for the next start; every other setting is left as it was."""
     if path is None:
         return
     path = Path(path)

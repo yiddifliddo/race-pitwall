@@ -18,6 +18,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [The pit screen](#the-pit-screen)
 - [The stops page](#the-stops-page)
 - [The review page](#the-review-page)
+- [The Setup page](#the-setup-page)
 - [Spoken pit calls](#spoken-pit-calls)
 - [Choosing the engineer's voice](#choosing-the-engineers-voice)
 - [How the plans work](#how-the-plans-work)
@@ -178,15 +179,22 @@ code. It needs Python and nothing else.
 
 **The start window (easiest).** Instead of typing a command, double-click
 **`Start race engineer.bat`** in the project folder (or `Race Engineer.pyw`).
-A window opens with all the settings in plain words:
+A window opens with all the settings in plain words. It is also where the
+set-up lives (the voice, the Claude key, updates and the Stream Deck key):
+the main screen keeps its room for the race.
 
 - **Game:** Le Mans Ultimate or iRacing (whichever is running), one of them, or
   the demo race; whether other PCs and tablets can connect (for the pit screen
   on a tablet); the port; and whether to read Le Mans Ultimate's web API.
-- **Voice:** speak the calls or not, the gap calls, the best-sector calls, which
-  voice, the speaker and the speed. These are the same choices as the main
-  page's Voice panel, and the two always agree. Under them, **Game quieter
-  while the engineer speaks, by 30%** (0 to 60; see [The game quieter during
+- **Voice:** speak the calls or not, the gap calls, the best-sector calls, the
+  faster-cars-behind and blue-flag calls, which voice, the speaker and the
+  speed, and **Test voice** on the Speed row: it says "Race engineer voice
+  check. Box this lap." in the voice you picked (through the running race
+  engineer while it runs, else from the window). These are the same choices
+  as the Setup page's Voice panel (`/setup`), and the two always agree. With
+  the race engineer running, a new voice, speaker or speed, or the faster-cars
+  tick, is used at once; no Restart. Under them, **Game quieter while the
+  engineer speaks, by 30%** (0 to 60; see [The game quieter during
   calls](#the-game-quieter-during-calls)).
 - **Engineer calls:** a tick for each part of the engineer's radio (see [The
   engineer's radio](#the-engineers-radio)): over the line, tyres, track
@@ -200,11 +208,14 @@ A window opens with all the settings in plain words:
   A value that is not lap numbers is reported before the app starts: "Spin on
   lap must be lap numbers from 1, such as 12 or 12,30, or empty."
 - **Claude link:** on or off, **Ask Bernie** on or off (see
-  [Ask Bernie](#ask-bernie)), and **Add or change the key...**, which opens
-  the same set-up as `Set up Claude link.bat`. Beside it a green "✓ Key
-  loaded" or a grey "No key" (red "Key loaded, link failing" while the race
-  engineer runs and the key is not working, grey "Claude not installed" while
-  it runs without Claude's package); never the key itself.
+  [Ask Bernie](#ask-bernie)), **Add or change the key...**, which opens the
+  same set-up as `Set up Claude link.bat`, and **Remove key**, which asks
+  first, then removes the key saved for your Windows user (through the running
+  race engineer when it runs, so it stops using it at once). Beside them a
+  green "✓ Key loaded" or a grey "No key" (red "Key loaded, link failing"
+  while the race engineer runs and the key is not working, grey "Claude not
+  installed" while it runs without Claude's package); never the key itself.
+  While it runs, the status line also says "Claude link: ..." in words.
 - **Keys and Stream Deck:** the keys while driving, and the **Suggested keys**
   button (see [Keys and a Stream Deck while driving](#keys-and-a-stream-deck-while-driving)).
 - **Stream Deck: one key to start the race engineer:** the path a Stream Deck
@@ -223,10 +234,28 @@ example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
 box below shows what it prints (including the address to type on a tablet). The
 **Main screen**, **Pit screen**, **Stops** and **Review** buttons open the
 screens, the same four as the tabs at the top of every page. If
-you change a setting while it runs, the window says "Settings changed: press
-Restart to use them". Closing the window stops the race engineer. Your settings
-are kept for next time, and you can tick **Start the race engineer when this
-window opens**.
+you change a setting while it runs (other than the voice, speaker, speed and
+faster-cars tick, which it uses at once), the window says "Settings changed:
+press Restart to use them". Closing the window stops the race engineer. Your
+settings are kept for next time, and you can tick **Start the race engineer
+when this window opens**.
+
+**Updates, in the start window.** Under the screen buttons: **Updates** with
+the choice (**Just tell me** or **Never check**), then only the buttons that
+can be used now: **Check now**, **Not this one** (that version is not offered
+again) and **What's new** (the release page). Run from source, a new version
+is only told about ("Race engineer 0.7.2 is out. Stop the race engineer, then
+git pull, or download the new source zip."); nothing is ever downloaded into
+the project folder. The line under the row says where things stand. Nothing is
+checked while a game is running, and the buttons go while one is: "A game is
+running: nothing is checked or put in until it is closed." They go while a
+session is live too: "A session is live: nothing is checked or put in until it
+ends." With the race engineer running, **Check now** and **Not this one**
+reach it too, so the main screen's note and the Setup page agree. (The window also
+knows the downloaded app's buttons, **Download**, **Install and restart now**,
+**Go back** and **Fetch new versions for me**, for when the download gets a
+start window; for now the download has them on its Setup page: see
+[Updates](#updates).)
 
 From the command line instead, the app starts the demo race unless you give
 `--source`, and allows only this PC unless you give `--lan`. Run it from the project folder: its logs
@@ -276,7 +305,7 @@ and Shift+B); keys you saved stay as they are.
    and, if you want your past laps on the review page, its `logs` folder into
    the new folder, next to `RaceEngineer.exe`. Without `tracks` the app records
    each map again from your first clean lap. To keep the voice you picked on
-   the main page, copy `settings.json` across too.
+   the Setup page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
    example `Race engineer 0.7.1 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
@@ -324,10 +353,11 @@ The black window says where to open the screens, for example:
 Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
+  Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
   From another PC:  http://192.168.1.50:8765
   Pit screen there: http://192.168.1.50:8765/pit
   If the other PC cannot connect, allow this program through Windows Firewall for private networks.
-Claude link: no key - add one on the main page or double-click "Set up Claude link.bat"
+Claude link: no key - add one on the Setup page or double-click "Set up Claude link.bat"
 Pit screen for driving: /pit   Spoken pit calls: on
 Voice: Piper p254 (Surrey male), speed 0.85
 ```
@@ -365,6 +395,10 @@ top (see [Moving between screens](#moving-between-screens)):
 
 A good set-up is the pit screen on a tablet or spare monitor you can see while
 driving, and the main screen wherever you like.
+
+The voice, the Claude key, updates and the Stream Deck key are set up in the
+start window (from source) or on the Setup page, `/setup`, which is not a tab
+(see [The Setup page](#the-setup-page)).
 
 ### 4. Drive one clean lap
 
@@ -409,7 +443,7 @@ no menus, no swipes and nothing to hover over.
   scrolls.
 - Tapping the tab you are on does nothing. A quick second tap while the screen
   is changing is ignored.
-- **The pit call on the Pit tab.** On Main, Stops and Review, the Pit tab shows
+- **The pit call on the Pit tab.** On Main, Stops, Review and Setup, the Pit tab shows
   the pit call, so tapping away from the pit screen never loses it:
   - "Pit · BOX" with an amber outline: box this lap or next lap;
   - "Pit · BOX NOW" in red: box now (a failed tyre, a penalty to serve, the
@@ -464,7 +498,16 @@ Address `/`. It updates four times a second.
   say.
 - Messages: what the app is waiting for (amber), "Data stopped: ..." or "No data
   from the app" (red; see [Troubleshooting](#troubleshooting)).
+- **Setup**, before a session starts: a tap opens the
+  [Setup page](#the-setup-page) (`/setup`), with the voice, the Claude key,
+  updates and the Stream Deck key. It hides while a session is live. The main
+  screen shows no version and no update news: see [Updates](#updates).
 - "Other PCs: ..." the address to use on another device, or "This PC only".
+
+The main screen has no set-up panels: the voice, the Claude key, updates and
+the Stream Deck key are in the start window (see
+[Running from source instead](#running-from-source-instead)) and on the
+[Setup page](#the-setup-page), which the **Setup** link in the top bar opens.
 
 The tabs to the other screens are in the bar above the top bar (see
 [Moving between screens](#moving-between-screens)).
@@ -490,11 +533,15 @@ When you lock a plan, a banner appears across the top:
 ### Ask Bernie (under the top bar)
 
 A strip with the big **ASK BERNIE** button and the BERNIE icon (see
-[Ask Bernie](#ask-bernie)). Under the button: "checking…" while the plan is
-worked out, then the plan itself (when to box, "Box next lap" or "Box this lap"
+[Ask Bernie](#ask-bernie)). Under its name the button says only what it is
+doing: "checking…" while the plan is worked out, "saying the plan…", "press
+again to lock", or "Off"; nothing while it waits to be pressed. Beside it the
+plan itself (when to box, "Box next lap" or "Box this lap"
 once you have crossed the line, with Claude's headline after it, what to take, the stop time,
 where you come out and the stops after it) and an amber **Lock this plan
-(12 s)** button counting down. "✓ Claude" shows when Claude will work it out.
+(12 s)** button counting down. On the right, "✓ Claude" shows above the
+switch when Claude will work the plan out (on the pit screen it shows beside
+the button's name).
 The **Ask Bernie** switch on the right turns it on or off for this run and the
 next; off, the strip is greyed out and the button does nothing. After an offer
 it says how it ended: "Last plan locked: box lap 31", or "Last plan not
@@ -592,61 +639,6 @@ only with `--weather`). See
   on wets".
 - The compounds your car has, and what the game's pit menu is set to:
   "Compounds: Medium, Wet · pit menu set to Wet".
-
-### Voice (middle)
-
-Under Tyres (and Weather, when it shows). It is there from the moment the app starts, also while it is still
-waiting for a game, so you can pick and test the voice before you drive:
-
-- **On** or **Off**: whether the calls are spoken. It is switched on the pit
-  screen, not here.
-- Whether the Piper voice is ready: "Piper loaded", "Piper loading…", "Piper
-  stopped", or "Piper loads when the voice is on".
-- **Voice**: Piper p254, p226, p232 or p228, or the Windows voice. **Speed**:
-  0.75, 0.85 or 1.0. **Test voice** says "Race engineer voice check. Box this
-  lap." in the voice chosen.
-- A note when something is not right, for example "Using the Windows voice for
-  now: the voice helper is loading."
-
-See [Choosing the engineer's voice](#choosing-the-engineers-voice).
-
-### Claude link (middle)
-
-Under Voice. A small panel for the optional Claude link (in the download since
-0.5.0, and from source). The panel is hidden when the app was started with
-`--no-claude`, since there is nothing to set up then. Otherwise it says how the
-link stands, in plain words:
-
-- "Claude's package not installed: run python tools/setup_claude.py" (from
-  source only: the download has it built in).
-- "No key yet".
-- "Ready (saved key)", or "Ready (key in this app's environment)" or "Ready
-  (Claude sign-in)".
-- "Last call failed: ..." with the reason, for example "Claude unreachable (no
-  internet?)", "No credit on the Claude Console account - add some at
-  platform.claude.com" or "Claude's package is too old: run python -m pip
-  install -U anthropic". The strategy panel shows the calculated plans
-  meanwhile.
-
-Beside its title it shows whether a key is there: a green "✓ Key loaded", a
-red "Key loaded, link failing" when the key is there but the last call failed,
-"Claude not installed" (or "Claude not in this build") without Claude's
-package, or "No key". It never shows any part of the key.
-
-On the PC running the app it also has **Add key** (or **Change key**),
-**Remove saved key** and a link to get a key. See
-[Adding your Claude key](#adding-your-claude-key). On another PC or tablet it
-shows the status only.
-
-### Stream Deck (middle, this PC only)
-
-Under Updates, before a session starts, and only on the PC running the app: a
-tablet or another PC never sees it, as the path can carry your Windows user
-name. It shows what a Stream Deck **System > Open** key should run to start
-the race engineer (`RaceEngineer.exe` in the download, `Start race
-engineer.bat` from source), a **Copy** button and the steps. It hides while a
-session is on the screens. See
-[A key that starts the race engineer](#a-key-that-starts-the-race-engineer).
 
 ### Drivers (middle, team races only)
 
@@ -837,7 +829,7 @@ Each has a coloured edge: red under 2 laps, amber under 4, green otherwise.
   plan for boxing next lap, as the backtick key does (see
   [Ask Bernie](#ask-bernie)). It shows "checking…" while the plan is worked
   out, then the plan, and **Lock this plan (12 s)** counting down; "✓ Claude"
-  when Claude will work it out. Greyed out, and doing nothing, when Ask Bernie
+  beside its name when Claude will work it out. Greyed out, and doing nothing, when Ask Bernie
   is switched off.
 - Under the buttons: "Last call: ..." the last thing the voice said.
 
@@ -891,6 +883,83 @@ count as dry.
 The logs are in the `logs` folder next to `RaceEngineer.exe` (from source: in
 the folder you started it from). They hold your own lap data only, no driver
 names.
+
+## The Setup page
+
+Address `/setup`. It is not a tab: the **Setup** link in the main screen's top
+bar opens it (before a session starts), and the black window gives its
+address when the race engineer starts
+("Setup page: http://localhost:8765/setup"). It has what used to be on the
+main screen for setting up:
+the voice, the Claude link, updates and the Stream Deck key. It is there
+mainly for the downloaded app, which has no start window yet; run from source,
+the start window has all of it too (see
+[Running from source instead](#running-from-source-instead)), and the two
+always agree. Updates and the Stream Deck key show only before a session
+starts: "Updates and the Stream Deck key show in the garage only: they come
+back once no session is live."
+
+### Voice
+
+It is there from the moment the app starts, also while it is still waiting for a
+game, so you can pick and test the voice before you drive:
+
+- **On** or **Off**: whether the calls are spoken. It is switched on the pit
+  screen, not here.
+- Whether the Piper voice is ready: "Piper loaded", "Piper loading…", "Piper
+  stopped", or "Piper loads when the voice is on".
+- **Voice**: Piper p254, p226, p232 or p228, or the Windows voice. **Speed**:
+  0.75, 0.85 or 1.0. **Test voice** says "Race engineer voice check. Box this
+  lap." in the voice chosen.
+- **Faster cars behind (5, 3, 1 seconds) and blue flags**: the traffic calls
+  on or off (see [Faster cars behind, and blue flags](#faster-cars-behind-and-blue-flags)).
+- A note when something is not right, for example "Using the Windows voice for
+  now: the voice helper is loading."
+
+See [Choosing the engineer's voice](#choosing-the-engineers-voice).
+
+### Claude link
+
+A small panel for the optional Claude link (in the download since
+0.5.0, and from source). The panel is hidden when the app was started with
+`--no-claude`, since there is nothing to set up then. Otherwise it says how the
+link stands, in plain words:
+
+- "Claude's package not installed: run python tools/setup_claude.py" (from
+  source only: the download has it built in).
+- "No key yet".
+- "Ready (saved key)", or "Ready (key in this app's environment)" or "Ready
+  (Claude sign-in)".
+- "Last call failed: ..." with the reason, for example "Claude unreachable (no
+  internet?)", "No credit on the Claude Console account - add some at
+  platform.claude.com" or "Claude's package is too old: run python -m pip
+  install -U anthropic". The strategy panel shows the calculated plans
+  meanwhile.
+
+Beside its title it shows whether a key is there: a green "✓ Key loaded", a
+red "Key loaded, link failing" when the key is there but the last call failed,
+"Claude not installed" (or "Claude not in this build") without Claude's
+package, or "No key". It never shows any part of the key.
+
+On the PC running the app it also has **Add key** (or **Change key**),
+**Remove saved key** and a link to get a key. See
+[Adding your Claude key](#adding-your-claude-key). On another PC or tablet it
+shows the status only.
+
+### Updates
+
+The Updates panel and the one-time cards (the first time, and after an update):
+see [Updates](#updates).
+
+### Stream Deck (this PC only)
+
+Before a session starts, and only on the PC running the app: a
+tablet or another PC never sees it, as the path can carry your Windows user
+name. It shows what a Stream Deck **System > Open** key should run to start
+the race engineer (`RaceEngineer.exe` in the download, `Start race
+engineer.bat` from source), a **Copy** button and the steps. It hides while a
+session is on the screens. See
+[A key that starts the race engineer](#a-key-that-starts-the-race-engineer).
 
 ## Spoken pit calls
 
@@ -1025,8 +1094,9 @@ is catching you from behind:
 - The pit screen shows the nearest car closing ("Hypercar #7 3.1 s behind") and
   **BLUE FLAG** in a blue box under the big call, whether or not the calls are
   spoken.
-- Switch them with the tick on the main page's Voice panel, the start window's
-  "Faster cars behind" tick, or `--traffic-calls on/off`. The choice is kept.
+- Switch them with the start window's "Faster cars behind" tick (used at once
+  while the race engineer runs), the tick on the Setup page's Voice panel, or
+  `--traffic-calls on/off`. The choice is kept.
 
 ### The engineer's radio
 
@@ -1150,9 +1220,9 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
   with `--voice on` the gap and sector calls fall behind the screen. Use
   `--speed 1`, or switch them off, to hear the calls in step.
 - The **Voice** button on the pit screen switches it until the app is closed.
-  The main screen's Voice panel shows whether it is on.
-- **Test voice** on the pit screen, or on the main screen's Voice panel, checks
-  your sound.
+  The Setup page's Voice panel shows whether it is on.
+- **Test voice** on the pit screen, in the start window or on the Setup page's
+  Voice panel checks your sound.
 
 ### The game quieter during calls
 
@@ -1243,7 +1313,8 @@ follow while driving.
 
 ### Picking the voice and speed
 
-On the main screen's **Voice** panel (under Tyres):
+In the start window's **Voice** box (from source), or on the Setup page's
+**Voice** panel (`/setup`; in the download, which has no start window yet):
 
 | Voice | What it is |
 |---|---|
@@ -1253,13 +1324,17 @@ On the main screen's **Voice** panel (under Tyres):
 | Piper p228 · Southern English female | |
 | Windows voice | Windows' own voice, the one the app used before. |
 
-**Speed**: 0.75 (slower), 0.85 (the default) or 1.0 (the voice's own speed).
-The speed works for the Windows voice too.
+**Speed**: 0.75 (slower), 0.85 (the default) or 1.0 (the voice's own speed) on
+the Setup page; the start window has a slider from 0.6 to 1.3. The speed works
+for the Windows voice too.
 
-A choice takes effect at once. Press **Test voice** to hear it ("Race engineer
-voice check. Box this lap."). The choice is kept for the next start in
-`settings.json`, next to the `logs` folder (next to `RaceEngineer.exe`; from
-source, in the folder you start it from).
+A choice takes effect at once, also in a race engineer that is already running
+(the start window sends it there). Press **Test voice** to hear it ("Race
+engineer voice check. Box this lap."): with the race engineer stopped, the
+start window says it itself, waiting for the Piper voice to load first. The
+choice is kept for the next start in `settings.json`, next to the `logs`
+folder (next to `RaceEngineer.exe`; from source, in the folder you start it
+from).
 
 The Piper voices are only offered when the Piper voice is there. The panel
 shows as soon as the app starts, also while it waits for a game. To fix the
@@ -1271,7 +1346,7 @@ given when you start the app wins over the choice saved from the page.
 
 The Piper voice runs as a separate program next to the app. If it cannot say a
 call, that call is said in the Windows voice instead, so **a box call is never
-lost**. The Voice panel then says why, for example "Using the Windows voice for
+lost**. The Setup page's Voice panel then says why, for example "Using the Windows voice for
 now: the voice helper is loading." This happens when:
 
 - the Piper voice is not there: the `voice` folder is missing from the
@@ -1803,8 +1878,8 @@ One Stream Deck key can start everything:
 2. Paste the path into **App/File**. From source it is `Start race
    engineer.bat` in the project folder: the start window's **Stream Deck** box
    shows it, with **Copy path**. In the download it is `RaceEngineer.exe`: the
-   main page, opened on the race PC before a session, shows it in its
-   **Stream Deck** panel with **Copy**.
+   Setup page (`/setup`), opened on the race PC before a session, shows it in
+   its **Stream Deck** panel with **Copy**.
 3. Set the icon from file: `streamdeck\png\start.png` (**Open icons folder**
    in the start window opens that folder).
 4. From source, tick **Start the race engineer when this window opens** in the
@@ -2153,10 +2228,10 @@ press while it is still checking is ignored; a press after a lapse asks again.
 **The ticks.** The start window's Claude box shows a green "✓ Key loaded" or a
 grey "No key" (red "Key loaded, link failing" when the key is there but the
 last call failed; grey "Claude not installed" when the race engineer runs from
-the project folder without Claude's package), and the main page's Claude panel
-the same. The ASK
-BERNIE button shows "✓ Claude" when Claude will work the plan out. No part of
-the key is ever shown.
+the project folder without Claude's package), and the Setup page's Claude panel
+the same. On the main screen, "✓ Claude" shows above the Ask Bernie switch
+when Claude will work the plan out, and on the pit screen beside the ASK
+BERNIE button's name (under its name it shows only what it is doing). No part of the key is ever shown.
 
 **Switching it off.** Ask Bernie is on unless you switch it off: untick
 **Ask Bernie** in the start window's Claude box, untick the **Ask Bernie**
@@ -2393,9 +2468,10 @@ the app with `--no-claude` to stop it asking.
   anything:** a race engineer that is already running picks the key up by itself
   within about 10 seconds, and the Claude link panel then says "Ready (saved
   key)". (The same from PowerShell in the project folder:
-  `python tools/setup_claude.py`.)
-- **The main screen.** Open the main screen **on the PC running the app**
-  (`http://localhost:8765`). In the Claude link panel, press **Add key**, paste
+  `python tools/setup_claude.py`.) The start window's **Add or change the
+  key...** button opens the same thing.
+- **The Setup page.** Open the Setup page **on the PC running the app**
+  (`http://localhost:8765/setup`). In the Claude link panel, press **Add key**, paste
   the key and press **Save**. It is checked and used straight away: "Key
   accepted and saved". Another PC or tablet cannot add a key. (From source, the
   package must be installed first: the set-up file does that, or
@@ -2431,7 +2507,8 @@ or tyre hit what it took (the tread lost from each tyre, the damage, and each
 plan's stops before it), and the car's damage and repair time whenever it is
 damaged. Nothing is sent without a key.
 
-**Removing it.** Press **Remove saved key** on the main screen. Or, from a
+**Removing it.** Press **Remove key** in the start window (it asks first),
+or **Remove saved key** on the Setup page. Or, from a
 command prompt in the download's folder, run
 `RaceEngineer.exe --setup-claude --remove` (from source:
 `python tools/setup_claude.py --remove`). A race engineer that is running
@@ -2450,7 +2527,7 @@ in the background. It never restarts by itself.
 
 ### The first time
 
-A card at the top of the main page says:
+A card at the top of the Setup page (`/setup`) says, until it is answered:
 
 ```text
 Updates are on: new versions download while the game is closed and go in next time you start the race engineer.
@@ -2460,7 +2537,7 @@ Updates are on: new versions download while the game is closed and go in next ti
 It shows once, and not at all if `settings.json` already says `"tell"` or
 `"off"`. Your choice is saved in `settings.json` next to
 `RaceEngineer.exe` (`{"update": {"mode": "auto"}}`, `"tell"` or `"off"`), and
-can be changed any time in the Updates panel.
+can be changed any time in the Updates panel on the Setup page.
 
 | Choice | What happens |
 |---|---|
@@ -2472,9 +2549,9 @@ can be changed any time in the Updates panel.
 
 ### The Updates panel
 
-On the main page, under the Claude link panel, in the garage only (hidden while
-a game is running or a session is live, and never on the pit screen or the
-review page):
+On the Setup page (`/setup`), after the Claude link panel, in the garage only
+(hidden while a game is running or a session is live; never on the main
+screen, the pit screen or the review page):
 
 - the state (Up to date, New version, Downloading, Ready, Problem) and one
   line about it, with a bar while it downloads, and a **Release page** link
@@ -2489,15 +2566,20 @@ review page):
 The buttons work on the race PC only. A tablet or another PC sees the state and
 "Install on the race PC".
 
-When a version is ready, a grey **Update ready** chip shows in the top bar,
-and the black window says so once.
+If a download keeps failing (antivirus blocking it, the folder not writable,
+the disk full and so on), the panel's state is Problem with the reason.
+
+When a version is ready, the Setup page says so, and the black window
+says so once: "Race engineer 0.7.2 is ready. It goes in the next time you
+start the race engineer, or press Install and restart now on the Setup page
+(/setup)."
 
 ### How it goes in
 
 The next time you start `RaceEngineer.exe` with no game running, the black
 window says "Installing X: this window closes and the race engineer opens
 again in a few seconds." The new version is put in, started once on trial, and
-kept if it starts within 90 seconds. The main page then says "Updated to X"
+kept if it starts within 90 seconds. The Setup page then says "Updated to X"
 with what is new.
 
 If a game is running when you start it, the update waits for the next start:
@@ -2510,7 +2592,7 @@ the race engineer. If the new version's files were damaged or removed (by
 Windows Security, say), they are thrown away and fetched again.
 
 If the new version does not start on this PC, the old one comes back by
-itself and the main page says why: "X did not start on this PC, so you are
+itself and the Setup page says why: "X did not start on this PC, so you are
 back on Y. Nothing was lost. It will not try X again." **Tell us** opens a
 GitHub issue with the versions and the reason already written; you read it and
 send it yourself (it needs a GitHub account). Nothing is sent by the app.
@@ -2578,8 +2660,9 @@ only, so a run from source checks once each time it starts. The choices are
 Just tell me and Never check, and when a new version is out the
 black window and the start window say "Race engineer X is out. Stop the race
 engineer, then git pull, or download the new source zip. Your settings.json
-and logs stay in this folder." The start window has a **What's new** button
-for it.
+and logs stay in this folder." The start window has **Check now**, **Not this
+one** and **What's new** for it, and the choice (**Just tell me** or **Never
+check**); see [Running from source instead](#running-from-source-instead).
 
 ### Windows Security
 
@@ -2608,9 +2691,9 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--allow-host NAME` | | Another name the screens may be opened by, such as a name your router gives the PC (repeat it for more). The app always answers to its addresses, `localhost` and this PC's own name; any other name is refused (see [The screens say the name is refused](#the-screens-say-the-name-is-refused)). | `--allow-host race-pc.home.arpa` |
 | `--port PORT` | `8765` | The port in the address. Use another if 8765 is busy. | `--port 8767` |
 | `--voice {on,off}` | on with a game, off in the demo | Spoken pit calls on this PC. | `--voice off` |
-| `--voice-engine {auto,piper,windows}` | the page's last choice, else `auto` | Which voice says the calls. `piper`: the British Piper voice (the app stops with an error if it is not there). `windows`: Windows' own voice. `auto`: Piper when it is there, else Windows. | `--voice-engine windows` |
-| `--voice-speaker pNNN` | the page's last choice, else `p254` | The Piper speaker: `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). The voice's other VCTK speakers work here too. | `--voice-speaker p228` |
-| `--voice-speed SPEED` | the page's last choice, else `0.85` | How fast the voice speaks, from 0.6 to 1.3; 1 is the voice's own speed. | `--voice-speed 1` |
+| `--voice-engine {auto,piper,windows}` | the last choice in the start window or on the Setup page, else `auto` | Which voice says the calls. `piper`: the British Piper voice (the app stops with an error if it is not there). `windows`: Windows' own voice. `auto`: Piper when it is there, else Windows. | `--voice-engine windows` |
+| `--voice-speaker pNNN` | the last choice in the start window or on the Setup page, else `p254` | The Piper speaker: `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). The voice's other VCTK speakers work here too. | `--voice-speaker p228` |
+| `--voice-speed SPEED` | the last choice in the start window or on the Setup page, else `0.85` | How fast the voice speaks, from 0.6 to 1.3; 1 is the voice's own speed. | `--voice-speed 1` |
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
@@ -2790,8 +2873,8 @@ next time.
 - Check the pit screen's Voice button says "on", and try **Test voice**.
 - It is off by default in the demo race; start it with `--voice on`.
 - It works on Windows only.
-- The Voice panel on the main screen says which voice is in use, and why when it
-  is not the one picked.
+- The Voice panel on the Setup page (`/setup`) says which voice is in use, and
+  why when it is not the one picked.
 
 ### The game's volume
 
@@ -2836,9 +2919,10 @@ next time.
 
 That is the Windows voice. It says the calls whenever the Piper voice cannot
 (see [When the Windows voice says the calls instead](#when-the-windows-voice-says-the-calls-instead)).
-Look at the main screen's Voice panel: the note under the pickers says why.
+Look at the Setup page's Voice panel (`/setup`): the note under the pickers
+says why.
 
-- **"Windows voice" is picked** in the Voice panel, or the app was started with
+- **"Windows voice" is picked** in the Voice panel or the start window, or the app was started with
   `--voice-engine windows`. Pick a Piper voice.
 - **No Piper voices in the picker**, with "Piper voice: the Piper voice is not
   in this build" or "... files are missing": the `voice` folder is not next to
@@ -2886,8 +2970,8 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   (`voice\RaceEngineerVoice.exe`) that the app starts and talks to directly, and
   Windows' own speech runs in a hidden window. Neither sends anything over the
   internet, and nothing pops up over the game.
-- **settings.json** keeps only your settings: the voice and speed picked on the
-  main screen, the plan keys, the update choice, and the start window's choices
+- **settings.json** keeps only your settings: the voice and speed picked in the
+  start window or on the Setup page, the plan keys, the update choice, and the start window's choices
   (from source). It stays on this PC.
 - **The optional Claude link** (in the download and from source) sends a race
   summary to Anthropic once you have added a key; nothing without one. Since

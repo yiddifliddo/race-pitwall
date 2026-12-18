@@ -280,12 +280,21 @@ class WeatherPageTests(unittest.TestCase):
         self.assertGreater(self.laps[-1]["wetness"], 0.1)
 
 
+def code_only(page: str) -> str:
+    """A page without its comments (HTML, CSS and JavaScript), for what it can actually show."""
+    page = re.sub(r"<!--.*?-->", "", page, flags=re.S)
+    page = re.sub(r"/\*.*?\*/", "", page, flags=re.S)
+    return re.sub(r"(?m)(^|\s)//[^\n]*", r"\1", page)
+
+
 class UpdatePageTests(unittest.TestCase):
-    """Updates are on the main page only, in the garage only, and never put server text in as HTML."""
+    """Updates are on the Setup page (/setup) and in the start window; Main shows no version and no update
+    news at all, only the plain Setup chip. Garage only, and never server text put in as HTML."""
 
     @classmethod
     def setUpClass(cls):
         cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        cls.setup = (WEB / "setup.html").read_text(encoding="utf-8")
         cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
         cls.review = (WEB / "review.html").read_text(encoding="utf-8")
 
@@ -294,45 +303,117 @@ class UpdatePageTests(unittest.TestCase):
             for words in ("/api/update", "Update ready", "upd-", "Updated to"):
                 self.assertNotIn(words, page)
 
-    def test_the_main_page_has_every_update_part(self):
-        for part in ('id="h-upd"', 'id="upd-card"', 'id="upd-news"', 'id="upd-panel"', 'id="u-mode"',
+    def test_the_setup_page_has_every_update_part(self):
+        for part in ('id="upd-card"', 'id="upd-news"', 'id="upd-panel"', 'id="u-mode"',
                      'data-choice="keep"', 'data-choice="tell"', 'data-choice="off"', 'id="un-tell"',
-                     "Keep that", "Just tell me", "Never check", "'Update ready'", "Updated to ", 'id="u-link"'):
-            self.assertIn(part, self.main)
-        # The Updates panel sits under the Claude link panel.
-        self.assertLess(self.main.index('id="claude-panel"'), self.main.index('id="upd-panel"'))
+                     "Keep that", "Just tell me", "Never check", "Updated to ", 'id="u-link"',
+                     'id="u-download"', 'id="u-install"', 'id="u-skip"', 'id="u-check"', 'id="u-back"'):
+            self.assertIn(part, self.setup)
+        # The Updates panel comes after the Claude link panel.
+        self.assertLess(self.setup.index('id="claude-panel"'), self.setup.index('id="upd-panel"'))
+
+    def test_main_has_no_version_and_no_update_news(self):
+        # The owner: no version on the start-up screen. Update news is on /setup and in the start window.
+        for gone in ('id="upd-card"', 'id="upd-news"', 'id="upd-panel"', 'id="u-mode"', 'id="u-install"',
+                     "data-choice=", "postUpdate", "u-msg", "h-upd", "updHint", "pollUpdate", "drawUpdate",
+                     "UPD_VERSION", "/api/update", "Updated to", "Update undone", "Update problem",
+                     "Updates are on", "Back on ", " ready: ", " out: ", "u.latest", "u.ready"):
+            self.assertNotIn(gone, self.main)
+        code = code_only(self.main)
+        self.assertNotIn("version", code.lower())
+        self.assertNotRegex(code, r"\d+\.\d+\.\d+")      # no version number written into the page either
+        # The plain Setup chip stays: no version, no news, just the way in.
+        self.assertIn('<a class="chip" id="h-setup" href="/setup" title="The voice, the Claude link, updates and '
+                      'the Stream Deck key">Setup</a>', self.main)
 
     def test_hidden_while_a_session_is_live(self):
-        self.assertIn("const live = !!(s.session && !s.waiting);", self.main)
-        self.assertIn("show = !!u && !u.hidden && !liveSession", self.main)
-        self.assertIn("if (liveSession) { if (upd) { upd = null; drawUpdate(); } return; }", self.main)
+        for page in (self.main, self.setup):
+            self.assertIn("const live = !!(s.session && !s.waiting);", page)
+        self.assertIn("if (liveSession) { if (upd) { upd = null; drawUpdate(); } return; }", self.setup)
+        self.assertIn("show = !!u && !u.hidden && !liveSession", self.setup)
 
     def test_no_server_text_as_html_and_only_the_projects_own_links(self):
-        self.assertNotIn("innerHTML", self.main)
-        self.assertNotIn("insertAdjacentHTML", self.main)
-        self.assertNotIn("document.write", self.main)
-        self.assertIn("startsWith(UPD_REPO + 'issues/new?')", self.main)
-        self.assertIn("const UPD_REPO = 'https://github.com/yiddifliddo/race-pitwall/';", self.main)
-        self.assertIn("'noopener,noreferrer'", self.main)
+        for page in (self.main, self.setup):
+            self.assertNotIn("innerHTML", page)
+            self.assertNotIn("insertAdjacentHTML", page)
+            self.assertNotIn("document.write", page)
+        self.assertIn("startsWith(UPD_REPO + 'issues/new?')", self.setup)
+        self.assertIn("const UPD_REPO = 'https://github.com/yiddifliddo/race-pitwall/';", self.setup)
+        self.assertIn("'noopener,noreferrer'", self.setup)
 
-    def test_header_chip_short_and_release_page_link(self):
-        # A short chip, so the header stays on one line at 1280 px; the version is in its title.
-        self.assertIn("$('h-upd').textContent = show && u.ready ? 'Update ready' : '';", self.main)
-        self.assertNotIn("'Update ready: ' + u.ready", self.main)
+    def test_the_setup_page_keeps_the_panels_rules(self):
         # "manual" (cannot be fetched for you) and "available" link to the release page, built from the
         # project's own address, never from server text.
-        self.assertIn("(u.state === 'manual' || u.state === 'available') ? notesLink(u.latest) : null", self.main)
+        self.assertIn("(u.state === 'manual' || u.state === 'available') ? notesLink(u.latest) : null", self.setup)
         self.assertIn('id="u-link" style="display:none;color:var(--text2)" target="_blank" rel="noopener noreferrer"',
-                      self.main)
+                      self.setup)
         # "Install on the race PC." only for the download: a source run is updated with git pull.
         self.assertIn("if (!can && u.kind === 'packaged' && (u.state === 'ready' || u.state === 'available'))",
-                      self.main)
+                      self.setup)
         # "Paused" is never shown: the whole panel hides while a game runs.
-        self.assertNotIn("paused: 'Paused'", self.main)
+        self.assertNotIn("paused: 'Paused'", self.setup)
+        self.assertNotIn("h-upd", self.setup)
 
     def test_install_and_go_back_ask_first(self):
-        self.assertRegex(self.main, r"confirm\(`Install \$\{upd\.ready\} now\?")
-        self.assertRegex(self.main, r"confirm\(`Go back to \$\{upd\.previous\}\?")
+        self.assertRegex(self.setup, r"confirm\(`Install \$\{upd\.ready\} now\?")
+        self.assertRegex(self.setup, r"confirm\(`Go back to \$\{upd\.previous\}\?")
+
+
+class SetupPageTests(unittest.TestCase):
+    """The set-up (voice, Claude link, updates, Stream Deck) is off the Main screen: in the start window,
+    and on /setup for the download, which has no start window."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        cls.setup = (WEB / "setup.html").read_text(encoding="utf-8")
+
+    def test_main_always_links_to_the_setup_page(self):
+        # The download has no start window: Main's top bar always has a plain Setup link before a session
+        # (no version, no update news), and hides it once a session is live.
+        self.assertIn('<a class="chip" id="h-setup" href="/setup"', self.main)
+        self.assertIn(">Setup</a>", self.main)
+        head = self.main[self.main.index("<header>"):self.main.index("</header>")]
+        self.assertIn('id="h-setup"', head)
+        self.assertNotIn("h-upd", head)
+        self.assertNotIn('id="h-setup" href="/setup" style="display:none"', self.main)
+        self.assertIn("function drawSetupChip() { $('h-setup').style.display = liveSession ? 'none' : ''; }",
+                      self.main)
+        # It follows the session at once: hidden when it goes live, back when it ends.
+        self.assertIn("if (live !== liveSession) { liveSession = live; drawSetupChip(); }", self.main)
+
+    def test_main_has_no_set_up_panels(self):
+        for gone in ('id="voice-panel"', 'id="claude-panel"', 'id="upd-panel"', 'id="sd-panel"', 'id="upd-card"',
+                     'id="upd-news"', 'id="v-test"', 'id="c-add"', 'id="u-install"', 'id="sd-copy"',
+                     'id="c-tick"', "drawVoice", "drawClaude", "drawStreamDeck", "/api/voice", "/api/claude",
+                     "/api/streamdeck", ".ucard"):
+            self.assertNotIn(gone, self.main)
+        # What stays on Main for racing: the panels, Ask Bernie and its switch, the plan guide.
+        for kept in ('id="team-panel"', 'id="weather-panel"', 'id="bernie"', 'id="bn-on"', 'id="guide"'):
+            self.assertIn(kept, self.main)
+
+    def test_every_id_the_script_uses_is_on_the_page(self):
+        # A panel moved off a page must take its script with it: a $('id') left behind throws, and on
+        # Main that would stop the whole tick.
+        for name, page in (("index.html", self.main), ("setup.html", self.setup)):
+            ids = set(re.findall(r'\bid="([^"]+)"', page))
+            used = set(re.findall(r"\$\('([^']+)'\)", page))
+            self.assertTrue(used, name)
+            self.assertEqual(sorted(used - ids), [], name)
+
+    def test_the_setup_page_has_them_all(self):
+        for part in ('id="voice-panel"', 'id="claude-panel"', 'id="upd-panel"', 'id="sd-panel"', 'id="v-test"',
+                     'id="c-add"', 'id="u-install"', 'id="sd-copy"', "fetch('/api/state')", "<title>Race engineer: setup",
+                     '<link rel="icon" href="/favicon.ico">', '<link rel="stylesheet" href="/tabs.css">'):
+            self.assertIn(part, self.setup)
+        # The four touch tabs, none of them current (Setup is not a tab).
+        nav = self.setup[self.setup.index('<nav class="tabs"'):self.setup.index("</nav>")]
+        self.assertEqual(nav.count('class="tab"'), 4)
+        self.assertNotIn("aria-current", nav)
+
+    def test_served_at_setup(self):
+        self.assertEqual(server.PAGES["/setup"], "setup.html")
+        self.assertNotIn("/setup.html", server.PAGES)
 
 
 if __name__ == "__main__":

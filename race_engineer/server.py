@@ -30,7 +30,7 @@ from .voice import INFO, Speaker
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html",
-         "/stops": "stops.html"}
+         "/stops": "stops.html", "/setup": "setup.html"}
 # The touch tabs at the top of every page: their look and their script, the same file for all four pages.
 STATIC = {"/tabs.css": ("tabs.css", "text/css; charset=utf-8"),
           "/tabs.js": ("tabs.js", "text/javascript; charset=utf-8")}
@@ -277,7 +277,7 @@ class App:
         # Names the pages and the API answer to besides the addresses, localhost and this PC's own
         # name (--allow-host; name_allowed): any other name is refused (DNS rebinding).
         self.allow_hosts = allow_host_names(allow_hosts)
-        # Spoken pit calls on this PC; the pit page can switch them on and off, the main page picks
+        # Spoken pit calls on this PC; the pit page can switch them on and off, the start window (and /setup) picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
         # Keys that pick the plan (the suggested Shift+[, Shift+- and Shift+B, a Stream Deck's Hotkey
@@ -397,7 +397,7 @@ class App:
                 if part is not None:
                     part.log = self.radio_log
         with self.lock:
-            # The voice too, so it can be picked and tested on the main page before a game is running.
+            # The voice too, so it can be picked and tested on /setup before a game is running.
             self.state_json = json.dumps({"waiting": message, "server_time": time.time(),
                                           "voice": self.speaker.status(),
                                           "claude": self.claude_state(),
@@ -481,8 +481,9 @@ class App:
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
 
     def session_live(self) -> bool:
-        """A session is on the screens (a game's, or the demo race): the update cards, chip and panel
-        stay hidden, and /api/update says only that it is hidden."""
+        """A session is on the screens (a game's, or the demo race): the update cards and panel
+        (/setup) and the start window's update buttons stay hidden, and /api/update says only that it is
+        hidden. /api/health "live"."""
         return self._live and self.waiting is None
 
     def live_game(self) -> bool:
@@ -998,7 +999,7 @@ class App:
         elif body.get("on"):
             self.speaker.warm()
         if body.get("test") is True:
-            self._say("Race engineer voice check. Box this lap.", src="voice test", urgent=True, even_if_off=True)
+            self._say(voice.TEST_LINE, src="voice test", urgent=True, even_if_off=True)
         return 200, {"ok": True, **self.speaker.status(), "traffic": self.traffic_calls}
 
     def key_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
@@ -1026,7 +1027,7 @@ class App:
         return 200, {"ok": True, "done": done, "said": words}
 
     def streamdeck_info(self, client_ip) -> dict:
-        """GET /api/streamdeck: for the main page's Stream Deck panel, what a "System > Open" key should
+        """GET /api/streamdeck: for the Setup page's Stream Deck panel, what a "System > Open" key should
         run (RaceEngineer.exe, or "Start race engineer.bat" from source) and where the key icons are.
         Only to this PC: a tablet or another PC gets {"local": false} and no path (a folder path can
         carry the Windows user name)."""
@@ -1158,6 +1159,9 @@ def make_handler(app: App):
                                    "urls": [f"http://{a}:{port}" for a in app.addresses]})
             if path == "/api/health":
                 return self._json({"ok": app.error is None, "error": app.error, "waiting": app.waiting,
+                                   # A session on the screens (App.session_live): the start window's
+                                   # update row goes by this, not by "waiting" (empty before the first round).
+                                   "live": app.session_live(),
                                    "claude": app.strategist.status, "keys": app.keys_status(),
                                    "update": app.update_health(),
                                    # The start window's "Key loaded" tick and Ask Bernie's switch (never the key).
@@ -1187,7 +1191,7 @@ def make_handler(app: App):
                 status, reply = app.key_post(self.client_address[0], self.headers, self.rfile.read,
                                              self.server.server_address[1])
                 return self._json(reply, status)
-            if path == "/api/update":                   # the Updates panel's buttons: App.update_post has the rules
+            if path == "/api/update":                   # /setup's Updates buttons: App.update_post has the rules
                 status, reply = app.update_post(self.client_address[0], self.headers, self.rfile.read,
                                                 self.server.server_address[1])
                 return self._json(reply, status)

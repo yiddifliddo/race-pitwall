@@ -241,6 +241,17 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 403)
         cm.exception.close()
 
+    def test_health_says_live_only_with_a_session_on_the_screens(self):
+        """/api/health "live" is the app's own check (App.session_live): false before the first round
+        (when "waiting" is still empty), true with a session, false again while waiting for a game."""
+        h = self.get("/api/health")
+        self.assertIsNone(h["waiting"])
+        self.assertIs(h["live"], False)
+        self.app._live = True
+        self.assertIs(self.get("/api/health")["live"], True)
+        self.app._wait("Waiting for Le Mans Ultimate or iRacing.")
+        self.assertIs(self.get("/api/health")["live"], False)
+
     def test_health_has_update_and_state_has_none(self):
         self.assertEqual(self.get("/api/health")["update"]["latest"], "0.7.1")
         # The waiting state, and the state of a live session (a few updates of the demo race).

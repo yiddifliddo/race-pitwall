@@ -58,10 +58,13 @@ from pathlib import Path
 
 DRYRUN_ENV = "RACE_ENGINEER_VOICE_DRYRUN"
 VOICE_NAME = "en_GB-vctk-medium"
-# The VCTK speakers offered on the main page (any VCTK id in the voice works from the command line).
+# The VCTK speakers offered in the start window and on /setup (any VCTK id in the voice works from the
+# command line).
 SPEAKERS = {"p254": "Surrey male", "p226": "Surrey male", "p232": "Southern English male",
             "p228": "Southern English female"}
-SPEEDS = (0.75, 0.85, 1.0)            # offered on the page
+SPEEDS = (0.75, 0.85, 1.0)            # offered on /setup
+# What "Test voice" says (POST /api/voice {"test": true}, the pit screen, /setup and the start window).
+TEST_LINE = "Race engineer voice check. Box this lap."
 SPEED_MIN, SPEED_MAX = 0.6, 1.3
 DEFAULT_SPEAKER, DEFAULT_SPEED = "p254", 0.85
 ENGINES = ("piper", "windows")

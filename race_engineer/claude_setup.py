@@ -14,8 +14,8 @@ account". --check only says what is set up (changes nothing). --remove deletes t
 From source, a missing package is installed with pip (or updated, if it is too old). The
 download has the package built in and never runs pip.
 
-The key is never printed, logged or written to a file here. The main page of the running app
-has the same "Add key" box (on the PC running the app). Exit code 0 when it worked (with
+The key is never printed, logged or written to a file here. The Setup page (/setup) of the running
+app has the same "Add key" box (on the PC running the app). Exit code 0 when it worked (with
 --check: when the link is ready), 1 when not.
 """
 from __future__ import annotations
@@ -198,5 +198,5 @@ def main(argv=None, *, frozen=None, prog=None, run=subprocess.run, ask=getpass.g
         return 1
     out("Anthropic accepted the key, and it is saved for your Windows user.")
     out("A race engineer that is already running picks it up by itself within about 10 seconds:")
-    out("its main page then says \"Claude link: Ready (saved key)\". Nothing to restart.")
+    out("its Setup page then says \"Claude link: Ready (saved key)\". Nothing to restart.")
     return 0

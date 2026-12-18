@@ -6,7 +6,8 @@ out, and how it reaches the screens and the speakers.
 It is one Python process using the standard library only. It reads telemetry
 from a source (live Le Mans Ultimate, live iRacing, whichever of the two is
 running, or the built-in simulator), turns each reading into
-one "state" for the screens, and serves that state and three web pages over HTTP.
+one "state" for the screens, and serves that state and five web pages over HTTP
+(the four screens and the Setup page).
 The engineer's Piper voice runs in a second process of its own, the voice
 helper, which the app talks to through a pipe; the app never loads the speech
 engine itself.
@@ -169,7 +170,7 @@ In words:
 | `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The four pages (plain HTML and script, no build step), the touch tabs' look and script that all four link, the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `stops.html`, `review.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png` |
+| `web/*.html` | The four screens and the Setup page (plain HTML and script, no build step), the touch tabs' look and script that all five link, the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png` |
 
 ### run.py
 
@@ -187,7 +188,7 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
 simulator (`--voice on|off` overrides). `voice_choice()` settles the voice: an
 option given on the command line (`--voice-engine`, `--voice-speaker`,
-`--voice-speed`) wins, then the choice saved from the main page in
+`--voice-speed`) wins, then the choice saved from the start window or the Setup page in
 `settings.json` (next to the logs folder: `HOME`), then the defaults (`auto`,
 `p254`, `0.85`). `voice.find_piper()` finds the helper (packaged:
 `voice\RaceEngineerVoice.exe`; from source: `.venv-voice\Scripts\python.exe`
@@ -1085,7 +1086,7 @@ no `anthropic`). `--no-claude` switches the link off.
 The start window (`Start race engineer.bat` / `Race Engineer.pyw`), tkinter
 only. The pure parts are separate from the window, so the tests use them without
 a screen: `load()`/`save()` keep its settings in `settings.json` under
-`"launcher"` (the voice stays the `"voice"` entry the main page saves, through
+`"launcher"` (the voice stays the `"voice"` entry the Setup page saves, through
 `voice.save_voice()`, so the two agree); `check()` gives plain-words problems;
 `arguments()` builds `run.py`'s options (the Demo race box's "Spin on lap",
 `sim_spin`, becomes `--demo-spin` for the demo race only; `check()` tests it
@@ -1096,11 +1097,70 @@ with no console window (`python.exe -u`, even when the window runs under
 `taskkill /T`, so the Piper voice helper it started stops too. The window
 checks `/api/health` every 2 seconds for its status line, refuses to start on a
 port already in use, and says "press Restart" when the settings differ from
-those it started with. Its Updates box has its own `updater.Updater` for the
-checkout (tell only: "Just tell me" or "Never check"): when a new version is
-out it shows "Race engineer X is out. Stop the race engineer, then git pull,
-or download the new source zip. ..." and a **What's new** button for the
-release page. Its thread stops with the window. `set_icon()` gives the window
+those it started with.
+
+It does everything the main page's set-up panels did, which moved off the
+main page (to it, and to `/setup` for the download, which has no start
+window: `build.ps1` leaves tkinter out). The pure parts, tested without a
+screen:
+
+- **Live voice.** `running_port()` is the port while the race engineer
+  process this window started is running (it does not wait for `/api/health`).
+  A change to the voice, speaker, speed or the faster-cars tick is sent 0.5 s
+  after the last one (a debounce) by `api_post()` (`POST` to `127.0.0.1` with
+  no `Origin`, which the server takes as a script on this PC; an `HTTPError`'s
+  JSON body is still read; `OSError`, `ValueError` and
+  `http.client.HTTPException` give `None`) with `live_voice_body()`
+  (only the keys that changed; `auto` becomes `piper` or `windows`, as the
+  page has no `auto`). An answer with `ok` updates the started-with settings,
+  so no "press Restart" for those; otherwise the note says why it was not
+  taken and that it is used at Restart, and that note (`VOICE_REFUSED`) is not
+  replaced by "Settings changed" until a voice is taken or it restarts. Speak
+  on/off and every other setting still wait for Restart. The worker thread
+  catches everything, so a waiting **Test voice** always comes back.
+- **Test voice.** Running: `POST /api/voice {"test": true}` (after any change
+  waiting in the debounce). Stopped: `say_test()` on a thread makes its own
+  `voice.Speaker` (`find_piper()`, the chosen speaker and speed), waits up to
+  15 s for Piper to be ready, says `voice.TEST_LINE` with `say(...,
+  urgent=True)`, waits up to 20 s for `free()`, and closes it. It never raises:
+  a voice that cannot be made gives "Test voice failed: ..." (and the thread
+  catches anything else), so the button always comes back. With
+  `RACE_ENGINEER_VOICE_DRYRUN` it writes WAVs instead of playing, as the app
+  does.
+- **Remove key.** `remove_key()`: running, `POST /api/claude {"remove": true}`
+  (the server clears the saved key and its own environment copy); stopped,
+  the key store's `remove()` (`claude_key.default_store()`). Either way the window's own `ANTHROPIC_API_KEY` is
+  dropped if it is the saved key, so the "Key loaded" tick and the next Start
+  agree. It asks first with a yes/no box.
+- **Updates.** Its own `updater.Updater` (`argv` and `exit_app` given, so a
+  packaged hand-over closes the window). `status()` looks for a running game,
+  so it is asked on a worker thread (the answer comes back through the
+  window's queue) every `UPDATE_POLL_S` (15 s) and straight after a press, and
+  not at all while the race engineer's `/api/health` says `"live": true`
+  (`session_live()`: the app's own `App.session_live()`, never a guess from an
+  empty `waiting`, which is also empty before the app's first round): the
+  buttons go then and the line is `UPDATE_LIVE_LINE`. The answer goes through
+  `update_view()`: the line, the buttons that `status()["can"]` allows, in
+  `UPDATE_BUTTONS` order (Check now, Not this one, Download, Install and
+  restart now, Go back), the card to show (`first_run`, `updated`,
+  `rolled_back`, `went_back`, with **OK** calling `update_action(...,
+  "ok")`: `set_mode()` for the first-run card, else `dismiss()`), **What's
+  new** (the release page) and **Tell us** (only an address under
+  `updater.ISSUES_URL`). While a game runs there are no buttons and the line
+  says so; the Updater refuses anyway (`gate()`). `update_modes(kind)`:
+  tell/off from source, plus "Fetch new versions for me" (`auto`) when
+  packaged. **Install and restart now** and **Go back** ask `status()` again
+  at the press and go on only with no game and with `can["install"]` (or
+  `can["go_back"]`: something ready and the updater not busy), so nothing is
+  stopped for nothing; then ask, then stop the race engineer before the
+  Updater hands over (`update_do()` gives whether it did). If the Updater
+  refuses after all, the race engineer is started again with the same command
+  and settings (`start_again()`). **Check now** and **Not this one** are also
+  sent to a running race engineer (`update_relay()`: `POST /api/update`
+  `{"action": "check"}` or `{"action": "skip", "version": ...}`), because from
+  source each Updater keeps its check in memory only, and `/setup` would
+  otherwise go on saying the version is out. Its thread stops
+  with the window. `set_icon()` gives the window
 the race engineer's icon (`web/favicon.ico` on Windows, else `web/favicon.png`). Tk takes any
 .ico without a word and shows a blank icon, so `ico_ok()` checks the whole file first (every entry
 inside it, each a whole PNG or a bitmap); a missing, cut short or broken .ico falls back to the PNG,
@@ -1691,6 +1751,7 @@ lines, for example:
 ```text
 Race engineer is running.
   On this PC:       http://localhost:8765
+  Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
   From another PC:  http://192.168.1.50:8765
   Pit screen there: http://192.168.1.50:8765/pit
 ```
@@ -1751,7 +1812,7 @@ files, API, the host refusal and the standard library's error pages alike):
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
 `Content-Security-Policy: frame-ancestors 'none'`, so no answer is read as
 another type and no other site can frame a page. The pages are `PAGES`
-(`/stops` included); `/tabs.css` and `/tabs.js` come from the small `STATIC`
+(`/stops` and `/setup` included); `/tabs.css` and `/tabs.js` come from the small `STATIC`
 map next to `ICONS`, with their own types; nothing else in `web/` is sent.
 `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
@@ -1846,7 +1907,7 @@ are in [AUTO-UPDATE-PLAN.md](AUTO-UPDATE-PLAN.md).
 
 ### web/
 
-Four static pages, each with its own small script and no build step. Each links the race
+Five static pages (the four screens and `setup.html`), each with its own small script and no build step. Each links the race
 engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the server sends at
 `/favicon.ico` and `/favicon.png` (`server.ICONS`); `tools/make_app_icon.py` draws both.
 
@@ -1871,7 +1932,7 @@ the page stays and shows "App not answering: staying on this screen" for 3 s. On
 addresses are ever opened; no `innerHTML`, no key handlers, no query strings. `window.tabsCall(state)`
 sets the Pit tab's BOX cue from the state (`box`: box this lap or next, amber; `now`: the pit
 screen's red states, "BOX NOW"), following `pit.html`'s `drawCall`, and no cue for a state with
-`error` (the data stopped, the last state frozen); Main calls it as soon as each `/api/state` poll
+`error` (the data stopped, the last state frozen); Main and Setup call it as soon as each `/api/state` poll
 arrives, before drawing, the Stops placeholder once a second, and on Review `tabs.js` polls
 `/api/state` itself once a second. With no state for 3 s (the pages swallow failed polls) a
 1-second check, `window.tabsStale`, puts the tab back to plain "Pit", so a call never sticks. Pit
@@ -1883,19 +1944,12 @@ never shows the cue in its own tab.
   race, plan cards you tap to lock (each with where its next stop comes out,
   "out P14 (P5 in class) est.", and its swaps), the undercut and cover cards
   (U, D) with the undercut reason and tyre-fade line, the locked-plan banner,
-  timing, incidents, the address for other PCs, and the Voice panel (on or
-  off, the helper's state, the voice and speed pickers and "Test voice", which
-  `POST /api/voice`; the pickers are not redrawn while in use or for about
-  1.5 s after a choice, so an older state cannot flick them back), and under it
-  the Claude link panel (the status in plain words; on the PC running the app
-  only, "Add key" with a password box that is emptied as the key is sent,
-  "Remove saved key" and a link to get a key; server text goes in with
-  `textContent`; hidden with `off` and `not_included`, where nothing can be
-  set up, so it takes no room from the Drivers panel under it), and under the
-  Updates panel the Stream Deck panel (`GET /api/streamdeck`: on this PC only,
-  the path a **System > Open** key runs, a **Copy** button with a select-and-copy
-  fallback, and the steps; hidden on a tablet and while a session is live). With weather:
-  the header's weather chip, the Weather panel (rain, track wetness and trend,
+  timing, incidents and the address for other PCs. No set-up panels: the
+  header's `#h-setup` ("Setup") is a plain link to `/setup` that is always
+  there while no session is live (`drawSetupChip()`, from `liveSession` in the
+  state; hidden once live). Main shows no version and no update news, and
+  never reads `/api/update`: that is on `/setup` and in the start window.
+  With weather: the header's weather chip, the Weather panel (rain, track wetness and trend,
   temperatures and wind in mph, the ten-minute sparkline, the class's cars per
   kind of tyre, the car's compounds and pit menu), the kind of tyre in the
   Tyres header, the crossover line and its sum in the Strategy panel, and the
@@ -1909,6 +1963,24 @@ never shows the cue in its own tab.
   `tyres.rate_since_hit` is not null; a line under the Strategy headline
   (`#s-incident`) says Claude is re-checking, has re-checked, or that the plans
   were re-estimated; a plan's first stop shows "repair +25 s".
+- `setup.html` (`/setup`): the set-up panels that were on the main page, moved
+  as they were, with the tabs bar (no tab is current: it is not a tab) and a
+  note that the start window has them too. The first-run and after-update
+  cards (`#upd-card`) and the what's-new box (`#upd-news`) at the top, then the
+  Voice panel (on or off, the helper's state, the voice and speed pickers, the
+  faster-cars tick and "Test voice", which `POST /api/voice`; the pickers are
+  not redrawn while in use or for about 1.5 s after a choice, so an older
+  state cannot flick them back), the Claude link panel (the status in plain
+  words; on the PC running the app only, "Add key" with a password box that is
+  emptied as the key is sent, "Remove saved key" and a link to get a key;
+  server text goes in with `textContent`; hidden with `off` and
+  `not_included`), the Updates panel (`GET`/`POST /api/update`; Install and Go
+  back ask first) and the Stream Deck panel (`GET /api/streamdeck`: on this PC
+  only, the path a **System > Open** key runs, a **Copy** button with a
+  select-and-copy fallback, and the steps; hidden on a tablet). Updates and the
+  Stream Deck hide while a session is live, with a one-line note saying so. It
+  polls `/api/state` once a second and hands each state to `tabsCall`, so its
+  Pit tab carries the pit call too.
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
   "BOX FOR WETS" with the evidence, what to take ("NEW WETS") and "Out P14" for
   the stop, shrunk to fit the box), one short weather chip in the top bar, a
@@ -1922,11 +1994,15 @@ never shows the cue in its own tab.
   that took 1% or more off a wheel.
 - Both: the ASK BERNIE strip (`/bernie.png`, a copy of
   `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`): the
-  big button (`POST /api/bernie {"action": "ask"}`), "checking…", the plan on
+  big button (`POST /api/bernie {"action": "ask"}`), the plan on
   offer from the state's `bernie.plan`, **Lock this plan** with the seconds
-  left (`lock_left_s`), "✓ Claude" when `bernie.claude`; greyed when off. The
-  main page adds the switch (`{"on": ...}`) and the Claude panel's "Key
-  loaded" tick (`claude.tick`). Server text goes in with `textContent`.
+  left (`lock_left_s`); greyed when off. Under the button's name (`#bn-sub`)
+  only what it is doing: "Off", "checking…", "saying the plan…" or "press
+  again to lock", and nothing while it waits (`small:empty` is hidden; the
+  button keeps its height, 74 px on Main, so nothing jumps). "✓ Claude" shows
+  when `bernie.claude`: on the pit screen beside the button's name
+  (`#bn-claude`), and on the main page beside the switch (`{"on": ...}`) it
+  adds. Server text goes in with `textContent`.
 - `stops.html` (`/stops`): for now a placeholder in the house style, with the tabs, saying the
   Stops screen is coming and that rivals' stops appear there once the app has recorded some.
 - `review.html` (`/review`): logged laps per track and session, with a tread
@@ -2006,9 +2082,10 @@ update.
 - Problems reaching the game's web API are swallowed in its own thread; the app
   carries on with shared memory alone and assumed pit timing.
 - Claude errors set the strategist status text (and `claude.last_error`, shown
-  on the main page as "Last call failed: ...") and the calculated pick is shown.
+  on the Setup page as "Last call failed: ...") and the calculated pick is shown.
   A key Anthropic stops accepting, or no credentials at all, stops the calls
-  until a key is added on the main page or the app restarts.
+  until a key is added (the Setup page, the start window or the set-up file)
+  or the app restarts.
 
 ## Design rules
 

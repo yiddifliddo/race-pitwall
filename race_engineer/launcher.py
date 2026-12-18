@@ -5,14 +5,30 @@ The window runs `run.py` as a separate process with the chosen options, shows wh
 and checks /api/health every 2 seconds for the status line. Closing the window stops it.
 
 Settings are kept in settings.json next to run.py, under "launcher". The voice (engine, speaker,
-speed) is the same "voice" entry the main page saves, so the window and the page always agree.
-New versions are only told about here ("X is out", with What's new), once a day at most and never
-while a game runs (updater.py, tell only: a checkout is never changed by the updater).
-Standard library only (tkinter); the pure parts (defaults, checks, the command line) are
-separate from the window so the tests can use them without a screen.
+speed) is the same "voice" entry /setup saves, so the window and the page always agree.
+
+The set-up lives here, not on the Main screen: the voice (with Test voice), the Claude link's key
+(add, change, remove, and the "Key loaded" tick), updates and the Stream Deck key. With the race
+engineer running, a new voice, speaker or speed and the faster-cars tick go to it at once (POST
+/api/voice on this PC, as /setup does); every other setting is used at the next Start or Restart.
+
+Updates: the same Updater as the race engineer (updater.py), with the same once-a-day check, game
+gate and choice, and its buttons: Check now, Not this one and What's new; for a downloaded copy also
+Download, Install and restart now, Go back and "Fetch new versions for me". From source a new version
+is only told about (a checkout is never changed by the updater). Nothing is checked or put in while
+a game runs, and every button is off then and while the race engineer reports a live session. The
+window asks its Updater every UPDATE_POLL_S seconds on a worker thread, and Check now and Not this one
+are passed on to a running race engineer (POST /api/update), so /setup agrees. A live session is
+/api/health's "live" (session_live), never a guess from an empty "waiting".
+(The download itself has no start window yet: tkinter is left out of its build, so it has the same
+controls on its Setup page, /setup.)
+Standard library only (tkinter); the pure parts (defaults, checks, the command line, what the update
+row shows, the posts to a running race engineer) are separate from the window so the tests can use
+them without a screen.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import queue
@@ -20,22 +36,34 @@ import socket
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
 
 from . import __version__, bernie, claude_key, ducking, keys, streamdeck, updater
-from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, load_settings, save_voice,
-                    saved_voice)
+from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, TEST_LINE, Speaker, find_piper,
+                    load_settings, save_voice, saved_voice)
 
 PACKAGED = getattr(sys, "frozen", False)
 ROOT = Path(sys.executable).parent if PACKAGED else Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "settings.json"
 UPDATE_HOME = ROOT              # the updater's folder (update\state.json): tell only, from source
 KEY = "launcher"
-# The start window's update choice (settings.json "update" "mode"). From source a new version is only
-# ever told about: "Stop the race engineer, then git pull, or download the new source zip."
-UPDATE_MODES = {"tell": "Just tell me", "off": "Never check"}    # the words the main page uses
+# The start window's update choice (settings.json "update" "mode"), in /setup's words. From source a new
+# version is only ever told about: "Stop the race engineer, then git pull, or download the new source zip."
+UPDATE_MODES = {"tell": "Just tell me", "off": "Never check"}
+# A downloaded copy may also fetch new versions by itself (the default there).
+UPDATE_MODES_PACKAGED = {"auto": "Fetch new versions for me", **UPDATE_MODES}
+# The update row's buttons, in order: the Updater's status() "can" key, and the words on the button. Each
+# shows only when status() says it can be done now, and none while a game runs.
+UPDATE_BUTTONS = (("check", "Check now"), ("skip", "Not this one"), ("download", "Download"),
+                  ("install", "Install and restart now"), ("go_back", "Go back"))
+UPDATE_GAME_LINE = "A game is running: nothing is checked or put in until it is closed."
+UPDATE_LIVE_LINE = "A session is live: nothing is checked or put in until it ends."
+UPDATE_POLL_S = 15.0            # how often the window asks its Updater (off the window's thread); and after a press
+VOICE_REFUSED = "The running race engineer did not take the voice"
 
 GAMES = {"auto": "Le Mans Ultimate or iRacing (whichever is running)", "lmu": "Le Mans Ultimate",
          "iracing": "iRacing", "sim": "Demo race (simulator)"}
@@ -199,6 +227,208 @@ def key_tick_words(h: dict | None, loaded: bool) -> tuple[str, str]:
     return ("\u2713 Key loaded", "ok") if loaded else ("No key", "none")
 
 
+# -- updates ---------------------------------------------------------------------------------------
+
+def update_modes(kind: str) -> dict:
+    """The update choices for this install (updater.install_kind): "Fetch new versions for me" only
+    for a downloaded copy, which is the only one the updater changes."""
+    return UPDATE_MODES_PACKAGED if kind == "packaged" else UPDATE_MODES
+
+
+def update_view(st: dict | None, notes_url=None) -> dict:
+    """What the window's update row shows for Updater.status() `st`: the line, the buttons (UPDATE_BUTTONS
+    keys, in order), the "Go back to X" words, the one-time card to close with OK ("first_run", "updated",
+    "rolled_back" or "went_back"), the release page for What's new and the pre-filled issue for Tell us.
+    `notes_url(version)` builds a release page address (the Updater's source). While a game runs there
+    are no buttons at all; the updater refuses then too."""
+    view = {"line": "", "buttons": [], "go_back": "Go back", "card": None, "notes_url": None, "tell_url": None}
+    if not st or st.get("kind") == "copy":
+        return view
+    can = st.get("can") or {}
+    line = str(st.get("line") or "")
+    card = None
+    rolled = st.get("rolled_back")
+    if isinstance(rolled, dict):
+        card = "rolled_back"
+        v, old = rolled.get("version", "?"), rolled.get("from", "?")
+        line = (f"Going back to {v} did not work, so you are still on {old}." if rolled.get("go_back")
+                else updater.ROLLED_BACK.format(v=v, old=old))
+        url = rolled.get("issue_url")
+        if isinstance(url, str) and url.startswith(updater.ISSUES_URL + "?"):
+            view["tell_url"] = url
+    elif isinstance(st.get("went_back"), dict):
+        card, line = "went_back", updater.WENT_BACK.format(v=st["went_back"].get("version", "?"))
+    elif isinstance(st.get("updated"), dict):
+        card = "updated"
+        v = st["updated"].get("version", "")
+        notes = [str(n) for n in st["updated"].get("notes") or []]
+        line = updater.UPDATED.format(v=v) + (" What's new: " + " ".join(notes) if notes else "")
+        if notes_url and updater.valid_version(v, test=True):
+            view["notes_url"] = notes_url(v)
+    elif st.get("card"):
+        card, line = "first_run", str(st.get("card_text") or updater.CARD_TEXT) + " Choose below, or OK to keep it."
+    view["card"], view["line"] = card, line
+    if not view["notes_url"] and st.get("notes") and st.get("notes_url"):
+        view["notes_url"] = st["notes_url"]          # the newest version's release page: its notes and the rest
+    if st.get("game"):
+        view["line"] = (line + " " if card else "") + UPDATE_GAME_LINE
+        return view
+    view["buttons"] = [k for k, _words in UPDATE_BUTTONS if can.get(k)]
+    if st.get("previous"):
+        view["go_back"] = f"Go back to {st['previous']}"
+    return view
+
+
+def update_do(upd, action: str, *, card: str | None = None, mode: str | None = None) -> tuple[bool, str]:
+    """One press in the update row: the Updater does it; (whether it did, what it says). Install and Go
+    back hand over to the updater's own program, which closes the window first (the window stops the
+    race engineer before it asks, and starts it again if the Updater then refuses). The Updater refuses
+    whatever it must while a game runs."""
+    if action == "ok":                               # close the one-time card
+        if card == "first_run":
+            return upd.set_mode(mode or upd.mode())
+        if card:
+            return upd.dismiss(card)
+        return False, ""
+    do = {"check": upd.check_now, "skip": upd.skip, "download": upd.download, "install": upd.install_now,
+          "go_back": upd.go_back}.get(action)
+    if do is None:
+        return False, ""
+    try:
+        ok, words = do()
+    except Exception as exc:                         # noqa: BLE001 - the window carries on
+        return False, f"Update problem: {type(exc).__name__}"
+    return bool(ok), words
+
+
+def update_action(upd, action: str, *, card: str | None = None, mode: str | None = None) -> str:
+    """update_do's words only."""
+    return update_do(upd, action, card=card, mode=mode)[1]
+
+
+def update_relay(action: str, st: dict | None) -> dict | None:
+    """What a running race engineer's own Updater is sent (POST /api/update) after Check now or Not this
+    one in the window, so the two agree: from source each keeps its check in memory only, so a skip here
+    would otherwise not reach /setup until the next Start. None: nothing to send."""
+    if action == "check":
+        return {"action": "check"}
+    if action == "skip":
+        v = (st or {}).get("latest") or (st or {}).get("ready")
+        return {"action": "skip", "version": v} if updater.valid_version(v, test=True) else {"action": "skip"}
+    return None
+
+
+# -- the running race engineer's API (this PC only) -----------------------------------------------
+
+def api_post(port: int, path: str, body: dict, *, urlopen=None, timeout: float = 3.0) -> dict | None:
+    """POST `body` as JSON to the race engineer running on this PC (127.0.0.1). No Origin header: the
+    server takes a post with none from a program on this PC, as from /setup's own buttons. Its answer
+    (an error answer too), or None when it does not answer."""
+    req = urllib.request.Request(f"http://127.0.0.1:{int(port)}{path}", data=json.dumps(body).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with (urlopen or urllib.request.urlopen)(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            answer = json.loads(exc.read().decode("utf-8"))
+        except (OSError, ValueError, http.client.HTTPException):
+            answer = None
+        return answer if isinstance(answer, dict) else {"error": f"HTTP {exc.code}"}
+    except (OSError, ValueError, http.client.HTTPException):   # IncompleteRead, BadStatusLine: no answer
+        return None
+
+
+def piper_ready() -> bool:
+    """The Piper voice is installed for this copy ("auto" then means Piper, as at Start)."""
+    return find_piper(ROOT, PACKAGED)[0] is not None
+
+
+def live_voice_body(now: dict, before: dict, *, piper: bool) -> dict:
+    """What a running race engineer needs (POST /api/voice) to use the window's voice choice now: only
+    what changed since `before`. `now` and `before`: {"engine", "speaker", "speed", "traffic"}. "auto"
+    goes as the voice it means here (`piper`: the Piper voice is installed), as it does at Start."""
+    body = {}
+    if now.get("engine") != before.get("engine"):
+        engine = now.get("engine", "auto")
+        body["engine"] = ("piper" if piper else "windows") if engine == "auto" else engine
+    for key in ("speaker", "speed", "traffic"):
+        if key in now and now[key] != before.get(key):
+            body[key] = now[key]
+    return body
+
+
+def say_test(choice: dict, *, home: Path | None = None, packaged: bool | None = None, make_speaker=None,
+             ready_s: float = 15.0, said_s: float = 20.0, clock=time.monotonic, sleep=time.sleep) -> str:
+    """Test voice with the race engineer stopped: the chosen voice (choice: engine, speaker, speed) says
+    TEST_LINE on this PC through the voice's own code (voice.Speaker: the Piper helper, or Windows' own
+    voice). It waits for Piper to load first (else the line would go to the Windows voice while it
+    loads), then for the line to be said, then closes the voice. RACE_ENGINEER_VOICE_DRYRUN is honoured
+    as everywhere: nothing is played then. Runs on its own thread; returns the words to show, and never
+    raises (a voice that cannot be made says so in the words), so the button always comes back."""
+    speaker = None
+    try:
+        command, why = find_piper(ROOT if home is None else home, PACKAGED if packaged is None else packaged)
+        engine, note = choice.get("engine", "auto"), ""
+        if engine == "piper" and command is None:
+            engine, note = "windows", f" The Piper voice is not here ({why}), so the Windows voice said it."
+        speaker = (make_speaker or Speaker)(on=True, engine=engine, speaker=choice.get("speaker", DEFAULT_SPEAKER),
+                                            speed=choice.get("speed", DEFAULT_SPEED), piper_command=command,
+                                            piper_reason=why)
+        if not speaker.available:
+            return "No voice on this PC to test."
+        if speaker.engine == "piper":
+            speaker.warm()
+            deadline = clock() + ready_s
+            while speaker.piper.state not in ("ready", "failed", "missing") and clock() < deadline:
+                sleep(0.1)
+            if speaker.piper.state != "ready":
+                note = " The Piper voice did not load in time, so the Windows voice said it."
+        if not speaker.say(TEST_LINE, urgent=True):
+            return "The voice did not take the line."
+        deadline = clock() + said_s
+        while not speaker.free() and clock() < deadline:
+            sleep(0.1)
+    except Exception as exc:                         # noqa: BLE001 - the window carries on
+        return f"Test voice failed: {type(exc).__name__}"
+    finally:
+        if speaker is not None:
+            try:
+                speaker.close()
+            except Exception:                        # noqa: BLE001 - closing a broken voice
+                pass
+    return "Voice tested." + note
+
+
+def remove_key(port: int | None = None, *, environ=None, store=None, post=None) -> str:
+    """The window's "Remove key": the Windows user's saved Claude key goes. Through the running race
+    engineer when there is one (it stops using the key at once, as /setup's button), else straight from
+    the store. A copy this window inherited at log-in goes from its environment too, or the next Start
+    would hand it on. Only ever compared, never shown or kept."""
+    env = os.environ if environ is None else environ
+    store = store or claude_key.default_store()
+    try:
+        saved = store.read()
+    except Exception:                                # noqa: BLE001 - no registry: nothing saved
+        saved = None
+    words = None
+    if port:
+        answer = (post or api_post)(port, "/api/claude", {"remove": True})
+        if isinstance(answer, dict) and answer.get("message"):
+            words = str(answer["message"])
+    if words is None:
+        try:
+            removed = store.remove()
+        except claude_key.NotSupported as exc:
+            return str(exc)
+        except OSError:
+            return "Could not remove the saved key (Windows refused) - try again"
+        words = "Saved key removed" if removed else "There was no saved key"
+    if saved and (env.get(claude_key.ENV_NAME) or "").strip() == saved:
+        env.pop(claude_key.ENV_NAME, None)
+    return words + "."
+
+
 def keys_words(k: dict | None) -> str:
     """The start window's line about the keys, from /api/health's "keys"."""
     if not k:
@@ -320,6 +550,14 @@ def health(port: int) -> dict | None:
             return json.loads(r.read().decode("utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def session_live(h: dict | None) -> bool:
+    """Whether the running race engineer has a session on its screens, from /api/health's "live" (the
+    app's own check). Not guessed from "waiting": that is still empty before its first round, which
+    once hid the update buttons for a moment after every Start. An error with "live" still true (a
+    round that failed mid-session) is still live: the app keeps its updates hidden then too."""
+    return bool(h and h.get("live") is True)
 
 
 def status_words(h: dict | None) -> str:
@@ -450,10 +688,16 @@ def main() -> None:
     ks = load_keys()
     voice = saved_voice(SETTINGS)  # read at call time, so the tests can point SETTINGS elsewhere
     engine = Engine()
-    # New versions: told only (a checkout is never changed by the updater). The same once-a-day
-    # check, game gate and choice as the race engineer itself; its line goes under the page buttons.
+    # Updates: the same once-a-day check, game gate and choice as the race engineer itself; its line and
+    # buttons go under the page buttons. From source a new version is only told about. Install and Go
+    # back (a downloaded copy only) close this window once the updater's own program has started.
     upd_lines: queue.Queue[str] = queue.Queue()
-    upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, settings_path=SETTINGS, say=upd_lines.put)
+    closing = threading.Event()
+    upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, settings_path=SETTINGS, say=upd_lines.put,
+                          argv=sys.argv[1:], exit_app=closing.set)
+    # Answers from the running race engineer and the voice test, handed to the window's own thread.
+    answers: queue.Queue = queue.Queue()
+    piper = piper_ready()
 
     root = tk.Tk()
     set_icon(root)
@@ -478,6 +722,7 @@ def main() -> None:
                                    f"{SPEAKERS.get(voice.get('speaker', DEFAULT_SPEAKER), '')}".strip())
     v_speed = tk.DoubleVar(value=voice.get("speed", DEFAULT_SPEED))
     started_with: dict = {}
+    last_cmd: list[str] = []                     # the command the running race engineer was started with
 
     def current() -> dict:
         out = {}
@@ -547,6 +792,9 @@ def main() -> None:
                                                                                          expand=True)
     speed_label.pack(side="left", padx=(6, 0))
     speed_label.config(text=f"{v_speed.get():.2f}")
+    # Test voice, on the speed row (no taller window): the running race engineer says it, else this window.
+    test_btn = ttk.Button(sp, text="Test voice")
+    test_btn.pack(side="left", padx=(8, 0))
     row(vf, 7, "Speed", sp)
 
     rf = frame("Race")
@@ -572,6 +820,8 @@ def main() -> None:
     kr.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
     claude_btn = ttk.Button(kr, text="Add or change the key...")
     claude_btn.pack(side="left")
+    remove_btn = ttk.Button(kr, text="Remove key")
+    remove_btn.pack(side="left", padx=(6, 0))
     # Whether a key is loaded (never the key): green "✓ Key loaded", grey "No key", red when failing.
     key_label = ttk.Label(kr, text="", font=("Segoe UI", 10, "bold"))
     key_label.pack(side="left", padx=(10, 0))
@@ -603,17 +853,25 @@ def main() -> None:
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))
         page_btns.append(b)
+    # Updates: the choice, then only the buttons that can be used now (update_view), then its line.
     uf = ttk.Frame(right)
     uf.pack(anchor="w", pady=(0, 4))
     ttk.Label(uf, text="Updates").pack(side="left")
-    upd_mode = tk.StringVar(value=UPDATE_MODES["off" if upd.mode() == "off" else "tell"])
-    ttk.Combobox(uf, textvariable=upd_mode, values=list(UPDATE_MODES.values()), state="readonly",
-                 width=34).pack(side="left", padx=(6, 8))
-    upd_mode.trace_add("write", lambda *_: upd.set_mode(
-        next(code for code, label in UPDATE_MODES.items() if label == upd_mode.get())))
+    modes = update_modes(upd.kind)
+    upd_mode = tk.StringVar(value=modes.get(upd.mode(), modes["tell"]))
+    ttk.Combobox(uf, textvariable=upd_mode, values=list(modes.values()), state="readonly",
+                 width=26).pack(side="left", padx=(6, 8))
+
+    def mode_code() -> str:
+        return next((code for code, label in modes.items() if label == upd_mode.get()), "tell")
+    upd_mode.trace_add("write", lambda *_: upd.set_mode(mode_code()))
+    upd_btns = {key: ttk.Button(uf, text=words) for key, words in UPDATE_BUTTONS}
     whats_new = ttk.Button(uf, text="What's new")                # shown once a new version is out
+    tell_btn = ttk.Button(uf, text="Tell us")                    # a version that did not start: a pre-filled issue
+    ok_btn = ttk.Button(uf, text="OK")                           # closes a one-time card
     upd_text = ttk.Label(right, text="", foreground="#1f5f99", wraplength=640, justify="left")
     upd_text.pack(anchor="w", pady=(0, 6))
+    upd_view: dict = {"view": update_view(None), "shown": None, "said_at": 0.0, "status": None}
     ef = ttk.LabelFrame(right, text="Engineer calls (spoken when the voice is on)", padding=(10, 6),
                         style="Head.TLabelframe")
     ef.pack(fill="x", pady=(0, 8))
@@ -699,9 +957,19 @@ def main() -> None:
         cmd = command(cur)
         show("> " + " ".join(f'"{a}"' if " " in a else a for a in cmd[1:]))
         engine.start(cmd)
+        last_cmd[:] = cmd
         started_with.clear()
         started_with.update(cur, voice=chosen_voice(), keys=chosen_keys())
         note.config(text="")
+        refresh()
+
+    def start_again(cmd: list[str], was: dict) -> None:
+        """The race engineer back as it was (the same command and settings), after an Install or Go back
+        the Updater refused once it had been stopped."""
+        engine.start(cmd)
+        last_cmd[:] = cmd
+        started_with.clear()
+        started_with.update(was)
         refresh()
 
     def stop() -> None:
@@ -716,6 +984,177 @@ def main() -> None:
     def toggle() -> None:
         stop() if engine.running else start()
 
+    def running_port() -> int | None:
+        return int(started_with["port"]) if engine.running and started_with else None
+
+    # -- the voice: live in a running race engineer, and Test voice --------------------------------
+    def voice_now() -> dict:
+        return {**chosen_voice(), "traffic": bool(v["traffic_calls"].get())}
+
+    def voice_sent() -> dict:
+        return {**started_with.get("voice", {}), "traffic": bool(started_with.get("traffic_calls"))}
+
+    def send_voice(then_test: bool = False) -> None:
+        """A new voice, speaker or speed, or the faster-cars tick, to the running race engineer now (as
+        /setup does); with then_test, Test voice after it. Off the window's thread."""
+        port, now = running_port(), voice_now()
+        if port is None:
+            return
+        body = live_voice_body(now, voice_sent(), piper=piper)
+
+        def work():
+            tested_words = "The race engineer did not answer the voice test."
+            try:
+                answer = api_post(port, "/api/voice", body) if body else {"ok": True}
+                answers.put(("voice", now, answer))
+                if then_test:
+                    tested = api_post(port, "/api/voice", {"test": True})
+                    if isinstance(tested, dict) and tested.get("ok"):
+                        tested_words = ""
+            except Exception as exc:                    # noqa: BLE001 - Test voice must always come back
+                tested_words = f"Test voice failed: {type(exc).__name__}"
+            finally:
+                if then_test:
+                    answers.put(("tested", tested_words, None))
+        threading.Thread(target=work, daemon=True).start()
+
+    def voice_changed(*_) -> None:
+        if timers.get("voice"):
+            root.after_cancel(timers.pop("voice"))
+        if running_port() is not None:                  # the speed slider moves in steps: once it rests
+            timers["voice"] = root.after(500, lambda: (timers.pop("voice", None), send_voice()))
+    for var in (v_engine, v_speaker, v_speed, v["traffic_calls"]):
+        var.trace_add("write", voice_changed)
+
+    def tell(words: str) -> None:
+        """A short answer in the note at the top, gone after 8 seconds unless something else replaced it."""
+        note.config(text=words)
+        if timers.get("note"):
+            root.after_cancel(timers.pop("note"))
+        timers["note"] = root.after(8000, lambda: (timers.pop("note", None),
+                                                   note.cget("text") == words and note.config(text="")))
+
+    def test_voice() -> None:
+        test_btn.config(text="Testing...")
+        test_btn.state(["disabled"])
+        if running_port() is not None:                  # the running race engineer says it, in its voice
+            if timers.get("voice"):
+                root.after_cancel(timers.pop("voice"))
+            send_voice(then_test=True)
+            return
+        choice = chosen_voice()
+
+        def work():
+            try:
+                words = say_test(choice)
+            except Exception as exc:                    # noqa: BLE001 - say_test never should; the button comes back
+                words = f"Test voice failed: {type(exc).__name__}"
+            answers.put(("tested", words, None))
+        threading.Thread(target=work, daemon=True).start()
+
+    def remove_saved_key() -> None:
+        from tkinter import messagebox
+        if not messagebox.askyesno("Remove the Claude key", "Remove the saved Claude key from this PC?",
+                                   parent=root):
+            return
+        port = running_port()
+        threading.Thread(target=lambda: answers.put(("removed", remove_key(port), None)), daemon=True).start()
+
+    # -- updates: the row's buttons -----------------------------------------------------------------
+    def say_update(words: str) -> None:
+        if words:
+            upd_text.config(text=words)
+            upd_view["said_at"] = time.monotonic()
+
+    def update_press(action: str) -> None:
+        from tkinter import messagebox
+        view = upd_view["view"]
+        was = None
+        if action in ("install", "go_back"):
+            # Asked again now, not from the last poll: never stop the race engineer for nothing (a game
+            # running, nothing ready any more, the updater busy).
+            try:
+                st = upd.status() or {}
+            except Exception:                            # noqa: BLE001 - the window carries on
+                st = {}
+            if st.get("game"):
+                say_update(updater.CLOSE_GAME)
+                return
+            if not (st.get("can") or {}).get(action):
+                say_update(str(st.get("line") or "") or "Nothing to do now.")
+                poll_update(now=True)
+                return
+            target = st.get("ready") if action == "install" else st.get("previous")
+            what = f"Install {target} now?" if action == "install" else f"Go back to {target}?"
+            if not messagebox.askokcancel("Updates", what + " The race engineer stops and this window closes; "
+                                          "the updater then starts the race engineer again by itself.", parent=root):
+                return
+            if engine.running:
+                was = (list(last_cmd), dict(started_with))
+                stop()
+        ok, words = update_do(upd, action, card=view.get("card"), mode=mode_code())
+        if not ok and was is not None and was[0]:        # refused after all: the race engineer back as it was
+            start_again(*was)
+        port = running_port()
+        relay = update_relay(action, upd_view.get("status")) if ok else None
+        if relay and port is not None:                   # its own Updater agrees (/setup)
+            threading.Thread(target=lambda: api_post(port, "/api/update", relay), daemon=True).start()
+        say_update(words)
+        poll_update(now=True)
+
+    for key, b in upd_btns.items():
+        b.config(command=lambda k=key: update_press(k))
+    ok_btn.config(command=lambda: update_press("ok"))
+
+    def open_link(key: str) -> None:
+        url = upd_view["view"].get(key)
+        if url:
+            webbrowser.open(url)
+    whats_new.config(command=lambda: open_link("notes_url"))
+    tell_btn.config(command=lambda: open_link("tell_url"))
+
+    def show_update(view: dict) -> None:
+        """Pack the row's buttons for this view, in order, only when the set changes."""
+        want = [upd_btns[k] for k in view["buttons"]] + ([whats_new] if view.get("notes_url") else []) \
+            + ([tell_btn] if view.get("tell_url") else []) + ([ok_btn] if view.get("card") else [])
+        upd_btns["go_back"].config(text=view["go_back"])
+        if upd_view["shown"] != want:
+            for b in [*upd_btns.values(), whats_new, tell_btn, ok_btn]:
+                b.pack_forget()
+            for b in want:
+                b.pack(side="left", padx=(0, 6))
+            upd_view["shown"] = want
+        if time.monotonic() - upd_view["said_at"] > 8:     # a button's answer stays a few seconds
+            upd_text.config(text=view["line"])
+
+    upd_poll = {"at": None, "busy": False}
+
+    def poll_update(now: bool = False) -> None:
+        """Ask the Updater for its status on a worker thread (it looks for a running game), every
+        UPDATE_POLL_S and straight after a press; the answer comes back through `answers`. Not at all
+        while the race engineer reports a live session: the buttons go and its line says why."""
+        live = bool(engine.running and session_live(last["health"]))
+        if live != (upd_view["view"].get("line") == UPDATE_LIVE_LINE):
+            now = True                                     # a session began or ended: the row follows at once
+        if upd_poll["busy"] or (not now and upd_poll["at"] is not None
+                                and time.monotonic() - upd_poll["at"] < UPDATE_POLL_S):
+            return
+        upd_poll["at"] = time.monotonic()
+        if live:
+            upd_view["status"] = None
+            upd_view["view"] = {**update_view(None), "line": UPDATE_LIVE_LINE}
+            show_update(upd_view["view"])
+            return
+        upd_poll["busy"] = True
+
+        def work():
+            try:
+                st = upd.status()
+            except Exception:                              # noqa: BLE001 - the window carries on
+                st = None
+            answers.put(("update", st, None))
+        threading.Thread(target=work, daemon=True).start()
+
     def add_key() -> None:
         bat = ROOT / "Set up Claude link.bat"
         if bat.exists() and sys.platform == "win32":
@@ -727,6 +1166,8 @@ def main() -> None:
     start_btn.config(command=toggle)
     restart_btn.config(command=restart)
     claude_btn.config(command=add_key)
+    remove_btn.config(command=remove_saved_key)
+    test_btn.config(command=test_voice)
 
     last = {"health": None}
     timers: dict = {}
@@ -738,6 +1179,7 @@ def main() -> None:
         else:
             last["health"] = None
             loaded["key"] = key_loaded()          # a key added with "Set up Claude link.bat" shows at once
+        poll_update()
         timers["health"] = root.after(2000, poll_health)
 
     def refresh() -> None:
@@ -751,11 +1193,39 @@ def main() -> None:
                 line = upd_lines.get_nowait()
             except queue.Empty:
                 break
-            upd_text.config(text=line)
-            url = upd.source.notes_url(upd.latest() or "")
-            if url:
-                whats_new.config(command=lambda u=url: webbrowser.open(u))
-                whats_new.pack(side="left")
+            upd_text.config(text=line)                   # the updater's own line ("X is out ...")
+            upd_view["said_at"] = time.monotonic()
+        while True:
+            try:
+                kind, what, answer = answers.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "voice":                          # sent live: no Restart needed for it
+                if isinstance(answer, dict) and answer.get("ok") and started_with:
+                    started_with["voice"] = {k: what[k] for k in ("engine", "speaker", "speed")}
+                    started_with["traffic_calls"] = what["traffic"]
+                    if note.cget("text").startswith(VOICE_REFUSED):
+                        note.config(text="")
+                elif answer is not None and started_with:
+                    # Kept (not replaced by "Settings changed") until the voice is taken or it restarts.
+                    note.config(text=f"{VOICE_REFUSED}: {answer.get('error') or 'no answer'}. "
+                                     "It is used at Restart.")
+            elif kind == "update":                       # the Updater's status, from poll_update's thread
+                upd_poll["busy"] = False
+                upd_view["status"] = what
+                upd_view["view"] = update_view(what, upd.source.notes_url)
+                show_update(upd_view["view"])
+            elif kind == "tested":
+                test_btn.config(text="Test voice")
+                test_btn.state(["!disabled"])
+                if what and what != "Voice tested.":
+                    tell(what)
+            elif kind == "removed":
+                loaded["key"] = key_loaded()
+                tell(what)
+        if closing.is_set():                             # Install or Go back: the updater's program has it now
+            on_close()
+            return
         running = engine.running
         start_btn.config(text="Stop" if running else "Start")
         restart_btn.state(["!disabled"] if running else ["disabled"])
@@ -771,7 +1241,7 @@ def main() -> None:
                                         {k: v2 for k, v2 in current().items() if k != "autostart"}
                                         or started_with.get("voice") != chosen_voice()
                                         or started_with.get("keys") != chosen_keys())
-            if changed and not note.cget("text").startswith("Something"):
+            if changed and not note.cget("text").startswith(("Something", VOICE_REFUSED)):
                 note.config(text="Settings changed: press Restart to use them.")
             elif not changed and note.cget("text").startswith("Settings changed"):
                 note.config(text="")

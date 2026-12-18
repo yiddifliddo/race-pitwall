@@ -110,8 +110,9 @@ and troubleshooting, in plain words. This README is the project overview.
   sector line.
 - **A British voice for the engineer:** Piper's neural voice en_GB-vctk-medium,
   run on the PC's own processor (no internet), speaker p254 (a Surrey male) at
-  speed 0.85 by default. The main page picks one of four speakers or the
-  Windows voice, and the speed. Windows' own voice takes over any call the
+  speed 0.85 by default. The start window (or, for the download, the Setup
+  page at `/setup`) picks one of four speakers or the Windows voice, and the
+  speed, with a **Test voice** button. Windows' own voice takes over any call the
   Piper voice cannot say, so a box call is never lost.
 - **The game quieter while the engineer speaks** (Windows): as a call starts,
   Le Mans Ultimate or iRacing goes 30% quieter in the Windows volume mixer
@@ -189,8 +190,11 @@ and troubleshooting, in plain words. This README is the project overview.
   stop has gone by: ask again."), and with Claude's plan the pit screen and
   the main page show its corners, repair and stop time; let it run out and
   nothing changes. On by default: the start window's **Ask Bernie** tick, the
-  main page's switch or `--ask-bernie off` turn it off. The start window and
-  the main page's Claude panel show "✓ Key loaded" (never the key itself).
+  main page's switch or `--ask-bernie off` turn it off. The button says only
+  what it is doing under its name ("checking…", "press again to lock"), no
+  idle line; "✓ Claude" beside it on the pit screen (beside the switch on the
+  main page) when Claude will work the plan out. The start window and the Setup page's Claude panel show "✓ Key
+  loaded" (never the key itself).
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
   seconds ("Hypercar, 3 seconds."), and the blue flag, shown on the pit screen too.
 - **The engineer's radio:** over the line, the lap time with one of three in
@@ -248,7 +252,10 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Updates** (the download, new in 0.7.0): new versions download while the
   game is closed and go in the next time you start it, with a self-test, a
   trial start and the old version back by itself if the new one does not start.
-  Or "Just tell me", or "Never check". From source it only tells you. See
+  Or "Just tell me", or "Never check". From source it only tells you. The
+  buttons are on the Setup page (`/setup`) and, from source, in the start
+  window; before a session the main page's top bar has a plain **Setup** link
+  there. The main page shows no version and no update news. See
   [Updates](docs/USER-MANUAL.md#updates).
 - **Python standard library only.** The app needs no third-party packages. The
   Piper voice is a separate helper program with its own Python environment
@@ -277,7 +284,7 @@ As of 18 December 2026 (version 0.7.1, plus any changes listed under
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. |
 | Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. |
-| Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the main page. The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
+| Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the Setup page (`/setup`). The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
 Everything below is about Le Mans Ultimate. For iRacing, nothing has been seen
 live yet; the list to check is in
@@ -400,10 +407,11 @@ detail. To move from an older version, see
    Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
+     Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
      From another PC:  http://192.168.1.50:8765
      Pit screen there: http://192.168.1.50:8765/pit
      If the other PC cannot connect, allow this program through Windows Firewall for private networks.
-   Claude link: no key - add one on the main page or double-click "Set up Claude link.bat"
+   Claude link: no key - add one on the Setup page or double-click "Set up Claude link.bat"
    Pit screen for driving: /pit   Spoken pit calls: on
    Voice: Piper p254 (Surrey male), speed 0.85
    ```
@@ -430,8 +438,9 @@ calculated plans and says why. Without a key, nothing changes.
 2. Double-click **`Set up Claude link.bat`** in the unzipped folder (it runs
    `RaceEngineer.exe --setup-claude`). Paste the key and press Enter; it does
    not show. It is checked with Anthropic (free, no tokens) and saved for your
-   Windows user. Or open the main page on the PC running the app, and in the
-   **Claude link** panel click **Add key**.
+   Windows user. Or open the Setup page on the PC running the app
+   (`http://localhost:8765/setup`), and in the **Claude link** panel click
+   **Add key**.
 3. Nothing to restart: a running app picks the key up within about 10 seconds,
    and the panel says "Ready (saved key)".
 
@@ -471,12 +480,17 @@ That runs the simulated race at 20x speed, on this PC only. Open
 `Race Engineer.pyw`) in the project folder. It opens a window with every
 setting: the game (Le Mans Ultimate, iRacing, either, or the demo race), other
 PCs and tablets on or off, the port, the voice (on or off, the gap and sector
-calls, Piper or Windows, the speaker and speed), tyre sets, team drivers and
-stint rules, the demo race's speed, length, weather and the laps to spin on, and the Claude link (on
-or off, and a button to add the key). Press **Start**; buttons open the main
+calls, the faster-cars calls, Piper or Windows, the speaker and speed, and
+**Test voice**), tyre sets, team drivers and stint rules, the demo race's
+speed, length, weather and the laps to spin on, the Claude link (on or off,
+**Add or change the key...** and **Remove key**, with a "Key loaded" tick),
+updates (**Check now**, **Not this one**, **What's new** and the choice) and
+the Stream Deck key. Press **Start**; buttons open the main
 screen, the pit screen and past laps. The window shows what the race engineer
-prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). Change a
-setting while it runs and the window says to press **Restart**. Closing the
+prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). A new
+voice, speaker or speed, or the faster-cars tick, goes to the running race
+engineer at once; change any other setting while it runs and the window says
+to press **Restart**. Closing the
 window stops the race engineer. The settings are kept for next time in
 `settings.json`, and can start it as soon as the window opens. (From source only
 for now; the download still starts straight away.) Run it from the project folder: from source, `logs\`
@@ -544,17 +558,17 @@ it is too old. It says where to get a key, asks for it (what you paste is hidden
 checks it with Anthropic (a free look-up that uses no tokens) and saves it for
 your Windows user. **Nothing to restart:** an app that is already running picks
 up the saved key (and a newly installed package) by itself within about 10
-seconds, and its main page then says "Ready (saved key)". An app started later
+seconds, and its Setup page then says "Ready (saved key)". An app started later
 finds the key too. `python tools/setup_claude.py --check` only says what is set
 up, and `--remove` deletes the saved key. A running app stops using a removed
 key by itself within about 10 seconds.
 
-**Or on the main page.** With the package installed, the **Claude link** panel
-on the main page (under the Voice panel) has an **Add key** button. Paste the
+**Or on the Setup page.** With the package installed, the **Claude link** panel
+on the Setup page (`/setup`, under the Voice panel) has an **Add key** button. Paste the
 key and press Save. It is checked and saved the same way, and used at once: no
 restart. The box is only offered on the PC running the app (open
-`http://localhost:8765`); other PCs and tablets see the status only. A saved
-key can be removed there too.
+`http://localhost:8765/setup`); other PCs and tablets see the status only. A saved
+key can be removed there too, or with the start window's **Remove key**.
 
 Either way the key is kept as your Windows user's `ANTHROPIC_API_KEY`
 environment variable, the same as setting it by hand. The app never shows it,
@@ -573,7 +587,7 @@ Console account" after the first call.
   (`ant auth login`) instead of a key. The app then tries that sign-in at its
   first call.
 
-The main page's panel and the start-up line say how it stands: "No key yet",
+The Setup page's panel and the start-up line say how it stands: "No key yet",
 "Ready (saved key)", "Claude's package not installed: run python
 tools/setup_claude.py", or "Last call failed: ..." with the reason. Once a call
 succeeds, the strategy panel says "Claude" instead of "Calculated". It has not
@@ -607,13 +621,14 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Main screen: map, fuel and energy, tyres, the weather, the Voice panel, plans, timing and gaps (with each car's tyres). |
+| `/` | Main screen: map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. One short weather chip in the top bar. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
+| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. For the download, which has no start window yet. |
 
 Every page has the same bar of four touch tabs at the top, **Main**, **Pit**, **Stops** and
-**Review**, one tap each (`/tabs.css` and `/tabs.js`). On Main, Stops and Review the Pit tab
+**Review**, one tap each (`/tabs.css` and `/tabs.js`). On Main, Stops, Review and Setup the Pit tab
 carries the pit call: "Pit · BOX" with an amber outline to box this lap or next, "Pit · BOX NOW"
 in red to box now; it goes back to plain "Pit" within about 3 seconds if the app stops answering.
 If the app is not answering, a tap keeps the screen you have and says so for 3 seconds. Phones
@@ -827,15 +842,17 @@ the rest of the run, said once in the console, and the voice carries on.
 The calls are said by Piper's British voice en_GB-vctk-medium, made on the PC's
 own processor by a separate helper program (no internet). The default is VCTK
 speaker p254, a Surrey male, at speed 0.85 (a little slower than the voice's
-own speed). The main page's **Voice** panel, under Tyres, picks Piper p254 or
+own speed). The start window's **Voice** box, or the Setup page's **Voice**
+panel (`/setup`), picks Piper p254 or
 p226 (Surrey male), p232 (Southern English male), p228 (Southern English
-female) or the Windows voice, and the speed (0.75, 0.85 or 1.0), and has its own
-"Test voice" button. The choice is saved in `settings.json`, next to the logs
+female) or the Windows voice, and the speed, and has its own
+"Test voice" button. With the race engineer running, the start window sends a
+new choice to it at once. The choice is saved in `settings.json`, next to the logs
 folder, for the next start; `--voice-engine`, `--voice-speaker` and
 `--voice-speed` given on the command line win over it.
 
 If the Piper voice is missing, still loading, has stopped, or cannot say a
-line, that line is said in Windows' own voice and the Voice panel says why. The
+line, that line is said in Windows' own voice and the Setup page's Voice panel says why. The
 helper is started again at most once a minute. Only one voice talks at a time,
 and the calls keep their order.
 
@@ -902,8 +919,8 @@ Open** onto a key, paste the path into its **App/File** box and set its icon
 from `streamdeck\png\start.png`. The path is shown, with a copy button, in the
 start window's **Stream Deck** box (from source: `Start race engineer.bat` in
 the project folder; tick **Start the race engineer when this window opens** so
-one press starts everything) and on the main page's **Stream Deck** panel
-before a session (the download: `RaceEngineer.exe`). The main page gives that
+one press starts everything) and on the Setup page's **Stream Deck** panel
+(`/setup`) before a session (the download: `RaceEngineer.exe`). The Setup page gives that
 path to this PC only: a tablet never sees it.
 
 ## Options
@@ -931,9 +948,9 @@ takes the same options.
 | `--tracks TRACKS` | `tracks` | Folder for track maps recorded from the live game, and each track's pit lane as measured from your stops. Packaged: next to the exe. |
 | `--no-web-api` | | Le Mans Ultimate: read shared memory only, never ask the game's web API (no tyre count or pit timing). Also applies inside `--source auto`. iRacing has no web API, so it changes nothing there. |
 | `--voice {on,off}` | on with a live game, off in the simulator | Speak pit calls through this PC's speakers. |
-| `--voice-engine {auto,piper,windows}` | the main page's last choice, else `auto` | `piper`: the Piper British voice (VCTK); the app stops with an error if it is not installed. `windows`: Windows' own voice. `auto`: Piper when it is installed, else Windows. |
-| `--voice-speaker pNNN` | the main page's last choice, else `p254` | The Piper voice's VCTK speaker, for example `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). It must be one the voice has. |
-| `--voice-speed SPEED` | the main page's last choice, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
+| `--voice-engine {auto,piper,windows}` | the last choice in the start window or on the Setup page, else `auto` | `piper`: the Piper British voice (VCTK); the app stops with an error if it is not installed. `windows`: Windows' own voice. `auto`: Piper when it is installed, else Windows. |
+| `--voice-speaker pNNN` | the last choice in the start window or on the Setup page, else `p254` | The Piper voice's VCTK speaker, for example `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). It must be one the voice has. |
+| `--voice-speed SPEED` | the last choice in the start window or on the Setup page, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
 | `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
@@ -1033,7 +1050,7 @@ help. A port already in use exits with code 3.
   volume. `game-volume.json`, there only part way through a call, holds the
   game's process number and name and its volume, nothing else, and is in
   `.gitignore`.
-- **`settings.json`** holds only the voice chosen on the main page, the update
+- **`settings.json`** holds only the voice chosen in the start window or on the Setup page, the update
   choice, and the start window's settings and keys. It is in `.gitignore`.
   The updater's own working files are in `update\` next to the app (and in
   `.gitignore`).

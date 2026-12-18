@@ -148,8 +148,8 @@ BUSY = ("The race engineer's port is in use by another program, so {v} could not
         "time you start the race engineer.")
 CUT_SHORT = "An update was cut short. The race engineer put {v} back."
 READY_LINE = ("Race engineer {v} is ready. It goes in the next time you start the race engineer, or press "
-              "Install on the main page.")
-OUT_TELL = "Race engineer {v} is out. Press Download in the Updates panel on the main page to fetch it."
+              "Install and restart now on the Setup page (/setup).")
+OUT_TELL = "Race engineer {v} is out. Press Download on the Setup page (/setup) to fetch it."
 OUT_SOURCE = ("Race engineer {v} is out. Stop the race engineer, then git pull, or download the new source zip. "
               "Your settings.json and logs stay in this folder.")
 MANUAL = "{v} is out. Download it from the release page: this one cannot be fetched for you."
@@ -2362,7 +2362,7 @@ class Updater:
         self._stop.set()
         self._wake.set()
 
-    # -- actions (the Updates panel's buttons; loopback only, the server checks) --
+    # -- actions (the Updates buttons on /setup, loopback only, the server checks; and the start window's) --
     def check_now(self) -> tuple[bool, str]:
         if self.kind == "copy":
             return False, "Updates are off for this copy."
