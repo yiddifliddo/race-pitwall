@@ -280,5 +280,60 @@ class WeatherPageTests(unittest.TestCase):
         self.assertGreater(self.laps[-1]["wetness"], 0.1)
 
 
+class UpdatePageTests(unittest.TestCase):
+    """Updates are on the main page only, in the garage only, and never put server text in as HTML."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
+        cls.review = (WEB / "review.html").read_text(encoding="utf-8")
+
+    def test_nothing_about_updates_on_the_pit_screen_or_the_review(self):
+        for page in (self.pit, self.review):
+            for words in ("/api/update", "Update ready", "upd-", "Updated to"):
+                self.assertNotIn(words, page)
+
+    def test_the_main_page_has_every_update_part(self):
+        for part in ('id="h-upd"', 'id="upd-card"', 'id="upd-news"', 'id="upd-panel"', 'id="u-mode"',
+                     'data-choice="keep"', 'data-choice="tell"', 'data-choice="off"', 'id="un-tell"',
+                     "Keep that", "Just tell me", "Never check", "'Update ready'", "Updated to ", 'id="u-link"'):
+            self.assertIn(part, self.main)
+        # The Updates panel sits under the Claude link panel.
+        self.assertLess(self.main.index('id="claude-panel"'), self.main.index('id="upd-panel"'))
+
+    def test_hidden_while_a_session_is_live(self):
+        self.assertIn("const live = !!(s.session && !s.waiting);", self.main)
+        self.assertIn("show = !!u && !u.hidden && !liveSession", self.main)
+        self.assertIn("if (liveSession) { if (upd) { upd = null; drawUpdate(); } return; }", self.main)
+
+    def test_no_server_text_as_html_and_only_the_projects_own_links(self):
+        self.assertNotIn("innerHTML", self.main)
+        self.assertNotIn("insertAdjacentHTML", self.main)
+        self.assertNotIn("document.write", self.main)
+        self.assertIn("startsWith(UPD_REPO + 'issues/new?')", self.main)
+        self.assertIn("const UPD_REPO = 'https://github.com/yiddifliddo/race-pitwall/';", self.main)
+        self.assertIn("'noopener,noreferrer'", self.main)
+
+    def test_header_chip_short_and_release_page_link(self):
+        # A short chip, so the header stays on one line at 1280 px; the version is in its title.
+        self.assertIn("$('h-upd').textContent = show && u.ready ? 'Update ready' : '';", self.main)
+        self.assertNotIn("'Update ready: ' + u.ready", self.main)
+        # "manual" (cannot be fetched for you) and "available" link to the release page, built from the
+        # project's own address, never from server text.
+        self.assertIn("(u.state === 'manual' || u.state === 'available') ? notesLink(u.latest) : null", self.main)
+        self.assertIn('id="u-link" style="display:none;color:var(--text2)" target="_blank" rel="noopener noreferrer"',
+                      self.main)
+        # "Install on the race PC." only for the download: a source run is updated with git pull.
+        self.assertIn("if (!can && u.kind === 'packaged' && (u.state === 'ready' || u.state === 'available'))",
+                      self.main)
+        # "Paused" is never shown: the whole panel hides while a game runs.
+        self.assertNotIn("paused: 'Paused'", self.main)
+
+    def test_install_and_go_back_ask_first(self):
+        self.assertRegex(self.main, r"confirm\(`Install \$\{upd\.ready\} now\?")
+        self.assertRegex(self.main, r"confirm\(`Go back to \$\{upd\.previous\}\?")
+
+
 if __name__ == "__main__":
     unittest.main()

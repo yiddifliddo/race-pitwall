@@ -112,7 +112,7 @@ and troubleshooting, in plain words. This README is the project overview.
   together keep it down, so it never pumps. Change the game's volume yourself during a call and yours is kept. Off,
   or 0 to 60%, in the start window or with `--duck-game` and `--duck-percent`.
   If the app stops part way through a call, the next start puts the volume
-  back. New after 0.6.0.
+  back. New in 0.7.0.
 - **Spoken gaps and fastest sectors** (both games and the simulator): in a race,
   once a lap, the gaps to the cars just ahead and behind in your class when more
   than 1 second ("Gap ahead 2.4 seconds. Gap behind 1.8 seconds."); in any
@@ -215,6 +215,11 @@ and troubleshooting, in plain words. This README is the project overview.
   game, with rain if you ask for it (`--weather "rain-at:20,dry-at:45"`).
 - **Works from another PC or tablet** on the same home network (`--lan`); the
   address to type is printed at start-up and shown on the main page.
+- **Updates** (the download, new in 0.7.0): new versions download while the
+  game is closed and go in the next time you start it, with a self-test, a
+  trial start and the old version back by itself if the new one does not start.
+  Or "Just tell me", or "Never check". From source it only tells you. See
+  [Updates](docs/USER-MANUAL.md#updates).
 - **Python standard library only.** The app needs no third-party packages. The
   Piper voice is a separate helper program with its own Python environment
   (from source: `python tools/setup_voice.py`, optional). The optional Claude
@@ -223,12 +228,12 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 16 December 2026 (version 0.6.0, plus any changes listed under
+As of 17 December 2026 (version 0.7.0, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1296 automated tests pass (17 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1599 automated tests pass (17 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -316,7 +321,14 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.6.0, the latest. It adds the engineer's radio (lap times, tyres,
+Use 0.7.0, the latest. It updates itself from now on, with the game closed
+(see [Updates](docs/USER-MANUAL.md#updates)), and adds the "Rejoin P7." call,
+keys for the gaps, pace, sectors and consistency, a full set of suggested keys,
+the game a little quieter while the engineer speaks, and Le Mans Ultimate's
+track limits. Coming from 0.6.x, update by hand once: unzip it over the old
+folder, or into a new one (see
+[Updating to a new version](docs/USER-MANUAL.md#updating-to-a-new-version)).
+0.6.0 added the engineer's radio (lap times, tyres,
 temperatures, retirements), tyre wear for each corner, traffic calls,
 penalties, a pit-stop log, keys to lock a plan while driving, the weather and
 every car's tyres with the "Box for wets" calls, and a re-check of the plans
@@ -331,8 +343,8 @@ detail. To move from an older version, see
 
 1. Download `RaceEngineer-<version>.zip` from this project's GitHub
    [Releases](https://github.com/yiddifliddo/race-pitwall/releases) page.
-2. Unzip it somewhere you own, for example Desktop or Documents (not Program
-   Files). The zip is about 100 MB, most of it the engineer's voice in the
+2. Unzip it somewhere you own, for example Documents or `C:\RaceEngineer` (not
+   Program Files or a OneDrive folder, where it cannot update itself). The zip is about 100 MB, most of it the engineer's voice in the
    `voice` folder; keep that folder next to `RaceEngineer.exe`.
 3. Le Mans Ultimate: in the game, make sure "Enable external plugins" is on.
    iRacing needs no setting.
@@ -349,7 +361,7 @@ detail. To move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.6.0 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.7.0 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -797,7 +809,7 @@ Speeds are in mph. Fuel is in litres, virtual energy and tyre tread in percent.
 
 ## Options
 
-From `python run.py --help` (version 0.6.0). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.7.0). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -833,8 +845,14 @@ takes the same options.
 | `--max-stint-min MIN` | | Team races: the longest one driver may stay in the car, in minutes. |
 | `--min-drive-min MIN` | | Team races: the least each driver must drive in the race, in minutes. |
 | `--share "2,1,1"` | equal | Team races: how to share the driving, in `--drivers` order. |
+| `--no-update-check` | | Do not check for a new version this run (the same as `RACE_ENGINEER_NO_UPDATE_CHECK=1`). From source the app only ever tells you about one. |
+| `--self-test` | | Check this copy can start: every module imports, the pages are there and (packaged) the voice program answers `--version`. Prints "Self-test passed" and exits 0, or the problems and exits 1. The updater runs it on a new version before using it. |
 | `--version` | | Show the version and exit. |
 | `-h`, `--help` | | Show the help and exit. |
+
+`--apply-update` is the updater's own (it runs from `update\new` or
+`update\previous`, never from the folder it changes) and is not listed in the
+help. A port already in use exits with code 3.
 
 ## Privacy and safety
 
@@ -854,7 +872,7 @@ takes the same options.
   session left before a lap is done has only the radio log). Track
   maps are kept in `tracks\`. The
   `logs/` folder is in `.gitignore`, so lap logs and radio logs are not committed.
-- **The one exception is the optional Claude link.** When it has a key (or a
+- **One exception is the optional Claude link.** When it has a key (or a
   sign-in), it sends a race summary to Anthropic's API when the race situation
   changes (see [the Claude link](#optional-the-claude-link)), at most once every
   20 seconds: time left, flags and yellow sectors, your position, fuel, energy
@@ -867,6 +885,22 @@ takes the same options.
   and repair time while it is damaged. Nothing
   is sent without a key. The packaged build includes the link since 0.5.0.
   `--no-claude` switches it off.
+- **Updates (since 0.7.0).** The downloaded app asks GitHub for
+  `https://github.com/yiddifliddo/race-pitwall/releases/latest/download/latest.json`
+  at most once a day, never while a game runs, with
+  `RaceEngineer-updater/<version>` as the User-Agent and nothing else about you;
+  when there is a new version it downloads its zips from the same release.
+  Addresses are built from this repository and a checked version, redirects
+  are followed only to GitHub's own hosts, and every zip and file is checked
+  (size and SHA-256) before it is used. The releases are not signed, so
+  updates are only as safe as this GitHub account (two-factor sign-in on), and
+  a new version's self-test runs its code as soon as it is downloaded. A bad
+  release can be pulled and blocked; a copy that already has it downloaded
+  drops it at its next daily check, and one already on it goes back by hand
+  (Go back). `settings.json`, `logs` and recorded
+  maps are never touched. Choose "Never check" or start with
+  `--no-update-check` to stop it; from source it only tells you. See
+  [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md).
 - **The Claude key** is kept as your Windows user's `ANTHROPIC_API_KEY`
   environment variable (in the registry under your user, as Windows keeps it),
   never in the project folder. The app never shows it, logs it or sends it to a
@@ -892,8 +926,10 @@ takes the same options.
   volume. `game-volume.json`, there only part way through a call, holds the
   game's process number and name and its volume, nothing else, and is in
   `.gitignore`.
-- **`settings.json`** holds only the voice chosen on the main page and the
-  start window's settings and keys. It is in `.gitignore`.
+- **`settings.json`** holds only the voice chosen on the main page, the update
+  choice, and the start window's settings and keys. It is in `.gitignore`.
+  The updater's own working files are in `update\` next to the app (and in
+  `.gitignore`).
 
 ## Known issues
 
@@ -977,7 +1013,7 @@ and not yet decided:
 | [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md) | The Le Mans Ultimate reader, what has been checked live, and the freeze investigation. |
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
-| [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | The plan for updates in 0.7.0: checked only with no game running, a signed release, settings and logs kept, and a way back. |
+| [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
 ## Roadmap
@@ -1002,9 +1038,9 @@ and not yet decided:
 - **More from the game's web API:** Le Mans Ultimate's
   weather forecast is left out on purpose: its points have no times and give
   only a chance of rain.
-- **Updates from inside the app (0.7.0):** a check in the start window, one
-  button to fetch a signed update, the swap at the next start, and a way back
-  if it fails. Never during a race. See
+- **Updates, after 0.7.0:** try a real update from 0.7.0 to the next version
+  on a tester's PC (built and tested so far with a fake release on this PC
+  only). Signed releases are left for later. See
   [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md).
 - **Code signing** for the packaged build, so Windows stops warning about it. See
   [docs/PACKAGING.md](docs/PACKAGING.md).

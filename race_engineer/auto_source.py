@@ -22,6 +22,9 @@ from .model import Snapshot, SourceNotReady
 WAITING = "Waiting for Le Mans Ultimate or iRacing. Start one, then join a session."
 LMU_MAP = "LMU_Data"
 IRACING_MAP = "Local\\IRSDKMemMapFileName"
+# Where LMU's map keeps the game's window handle: SharedMemoryGeneric's 16 event words (64 bytes),
+# gameVersion and FFBTorque (4 bytes each), then ApplicationStateV01.mAppWindow (lmu_source.py).
+LMU_WINDOW_AT = 72
 
 _FILE_MAP_READ = 0x0004
 _k32 = None
@@ -65,6 +68,26 @@ def peek(map_name: str, n: int = 0) -> bytes | None:
 
 def lmu_running(map_name: str = LMU_MAP) -> bool:
     return peek(map_name) is not None
+
+
+def lmu_window_alive(map_name: str = LMU_MAP) -> bool:
+    """LMU's map is there and the game window it names (SharedMemoryGeneric.appInfo.mAppWindow) is
+    open. The map outlives the game while another program keeps it open, but the window it names is
+    then closed (lmu_source.read_raw checks the same). The updater's game gate uses this, and
+    tools/fake_game_map.py writes a live window into its stand-in map so the gate closes."""
+    size = ctypes.sizeof(c_void_p)
+    head = peek(map_name, LMU_WINDOW_AT + size)
+    if not head or len(head) < LMU_WINDOW_AT + size:
+        return False
+    hwnd = int.from_bytes(head[LMU_WINDOW_AT:LMU_WINDOW_AT + size], "little")
+    if not hwnd:
+        return False
+    try:
+        user32 = ctypes.WinDLL("user32")
+        user32.IsWindow.argtypes = [c_void_p]
+        return bool(user32.IsWindow(hwnd))
+    except (OSError, AttributeError):
+        return False
 
 
 def iracing_running(map_name: str = IRACING_MAP) -> bool:

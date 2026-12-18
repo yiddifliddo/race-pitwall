@@ -1,13 +1,23 @@
-# Builds the tester package: dist\RaceEngineer-<version>.zip
+# Builds the tester package and the release files (docs\PACKAGING.md):
+#   dist\RaceEngineer-<version>.zip            everything, for new testers
+#   dist\RaceEngineer-<version>-app.zip        everything except voice\ (what the updater fetches)
+#   dist\RaceEngineer-voice-<id8>.zip          voice\ only (fetched only when the voice id changed)
+#   dist\latest.json, dist\SHA256SUMS.txt      what the updater reads; sums for checking by hand
+# and, inside dist\RaceEngineer, files.txt (every program file's SHA-256, size and path) and
+# voice\voice-id.txt (a hash of the voice build's inputs). packaging\release.py writes these.
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1            (runs the tests first)
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -SkipTests
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -NoVoice   (no Piper voice: Windows voice only)
+#   ... -Version 0.7.0-test2 -UpdateTestRoot dist\update-test   (a test build, and a fake release folder
+#       ready for tools\fake_release.py; -Version defaults to race_engineer\__init__.py's version)
+#   ... -Blocked 0.7.1 -ManualOnly                (latest.json: versions no one is offered; tell only)
 # Needs Python 3.13 and PyInstaller on the build PC only (python -m pip install --user pyinstaller),
 # and, for the Claude link built into RaceEngineer.exe, Anthropic's package at the version the notices
 # credit (python -m pip install anthropic==2.20.0; packaging\claude_packages.py has every pin).
 # The Piper voice also needs the project's .venv-voice and voices\ (python tools\setup_voice.py, run
 # here if they are missing). Testers need nothing installed: they unzip and double-click RaceEngineer.exe.
-param([switch]$SkipTests, [switch]$NoVoice)
+param([switch]$SkipTests, [switch]$NoVoice, [string]$Version = "", [string]$UpdateTestRoot = "",
+      [string]$Blocked = "", [switch]$ManualOnly)
 $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -15,7 +25,13 @@ $python = Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"
 if (-not (Test-Path $python)) { $python = (Get-Command python -ErrorAction Stop).Source }
 Set-Location $root
 
-$version = (Select-String -Path "race_engineer\__init__.py" -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+if (-not $Version) {
+    $Version = (Select-String -Path "race_engineer\__init__.py" -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+}
+if ($Version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}(-(test|rc)\d{1,4})?$') {
+    throw "-Version must be X.Y.Z (a release) or X.Y.Z-testN / X.Y.Z-rcN (a test build), not $Version"
+}
+$version = $Version
 Write-Host "Building Race engineer $version with $python"
 
 & $python -m PyInstaller --version *> $null
@@ -52,6 +68,18 @@ $dist = Join-Path $root "dist"
 $app = Join-Path $dist "RaceEngineer"
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 
+# The program is built from a copy of run.py and race_engineer\ in build\src, with -Version written into
+# its __init__.py, so a test build (0.7.0-test2) knows its own version and the source is never changed.
+$src = Join-Path $work "src"
+if (Test-Path $src) { Remove-Item $src -Recurse -Force }
+New-Item -ItemType Directory -Force $src | Out-Null
+Copy-Item (Join-Path $root "run.py") $src
+Copy-Item (Join-Path $root "race_engineer") (Join-Path $src "race_engineer") -Recurse
+Get-ChildItem $src -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+$init = Join-Path $src "race_engineer\__init__.py"
+$initText = [IO.File]::ReadAllText($init) -replace '__version__ = "[^"]*"', "__version__ = `"$version`""
+[IO.File]::WriteAllText($init, $initText)
+
 # The race engineer: standard library only, apart from the optional Claude link (Anthropic's package
 # and what it imports). The speech engine is never packed into it. anthropic loads parts of itself
 # lazily, so all of it goes in; httpx2 and httpcore2 read their own version from their metadata, and
@@ -59,9 +87,10 @@ if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 # HTTPS uses Windows' own certificate store (truststore), so no certificate bundle is needed.
 # anthropic._vendor is its aiohttp transport: aiohttp is not installed, so it is left out. pydantic's
 # mypy plugins are for type-checking only, and would pull in setuptools (through tomli).
+Push-Location $src
 & $python -m PyInstaller run.py --name RaceEngineer --onedir --console --noconfirm --clean `
     --workpath $work --specpath $work --distpath $dist `
-    --add-data "$root\race_engineer\web;race_engineer\web" `
+    --add-data "$src\race_engineer\web;race_engineer\web" `
     --collect-submodules race_engineer `
     --collect-submodules anthropic --exclude-module anthropic._vendor `
     --hidden-import truststore._windows `
@@ -73,7 +102,8 @@ if (Test-Path $app) { Remove-Item $app -Recurse -Force }
     --exclude-module tkinter --exclude-module unittest --exclude-module pydoc --exclude-module aiohttp `
     --exclude-module pydantic.mypy --exclude-module pydantic.v1.mypy --exclude-module setuptools `
     --exclude-module sherpa_onnx --exclude-module onnx --exclude-module numpy
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "PyInstaller failed." }
+Pop-Location
 & $python (Join-Path $PSScriptRoot "claude_packages.py") packed (Join-Path $work "RaceEngineer\Analysis-00.toc")
 if ($LASTEXITCODE -ne 0) { throw "The Claude link's packages are not all inside RaceEngineer.exe (above)." }
 
@@ -118,6 +148,21 @@ if (-not $NoVoice) {
     if (-not ($said | Select-String -SimpleMatch '"engine": "sherpa-onnx 1.13.8"')) {
         throw "The voice helper does not run sherpa-onnx 1.13.8: the wrong copy was packed."
     }
+    # The updater's self-test asks it --version (the engine loads, no voice, nothing said).
+    $answer = & (Join-Path $voiceApp "RaceEngineerVoice.exe") --version
+    if ($LASTEXITCODE -ne 0 -or -not ($answer | Select-String -SimpleMatch "sherpa-onnx 1.13.8")) {
+        throw "The voice helper did not answer --version."
+    }
+
+    # voice\voice-id.txt: a hash of what the voice program is built from, so an update whose voice is
+    # unchanged fetches only the app zip (PyInstaller's output differs byte by byte between builds).
+    $sherpaVersion = & $voicePython -I -c "import importlib.metadata as m; print(m.version('sherpa-onnx'))"
+    $voicePyVersion = & $voicePython -I -c "import sys; print(sys.version)"
+    $pyiVersion = & $python -m PyInstaller --version
+    & $python (Join-Path $PSScriptRoot "release.py") voice-id --helper (Join-Path $root "race_engineer\voice_helper.py") `
+        --voice (Join-Path $root "race_engineer\voice.py") --model $voiceSrc --sherpa "$sherpaVersion" `
+        --python "$voicePyVersion" --pyinstaller "$pyiVersion" --out (Join-Path $voiceApp "voice-id.txt")
+    if ($LASTEXITCODE -ne 0) { throw "Could not write voice\voice-id.txt." }
 }
 
 # What the tester sees next to the exe.
@@ -137,7 +182,25 @@ New-Item -ItemType Directory -Force (Join-Path $app "tracks") | Out-Null
 Copy-Item "tracks\*.json" (Join-Path $app "tracks")      # maps already recorded, so the first lap has a map
 Set-Content -Path (Join-Path $app "version.txt") -Value "Race engineer $version, built $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -Encoding ascii
 
+# The release files (packaging\release.py): files.txt in the app folder (path, size and SHA-256 of every
+# program file, never settings.json, logs\ or update\; shipped maps are listed as tracks/<name>.json,
+# and the updater only adds one where no file of that name is, so a driver's recorded map always
+# wins), then RaceEngineer-<version>.zip (everything), RaceEngineer-<version>-app.zip (no voice\),
+# RaceEngineer-voice-<id8>.zip (voice\ only), latest.json (version, date, the driver notes from the
+# CHANGELOG, the release page link, blocked, manual_only, each zip's name, size and SHA-256, the voice
+# id) and SHA256SUMS.txt. -UpdateTestRoot copies all of them into a folder for tools\fake_release.py
+# (the same files a GitHub release has).
+Get-ChildItem $dist -File | Where-Object { $_.Name -like "RaceEngineer-*.zip" -or $_.Name -in @("latest.json", "SHA256SUMS.txt") } |
+    Remove-Item -Force
+$release = @((Join-Path $PSScriptRoot "release.py"), "publish", "--app", $app, "--dist", $dist, "--version", $version,
+             "--changelog", (Join-Path $root "CHANGELOG.md"))
+if ($Blocked) { $release += @("--blocked", $Blocked) }
+if ($ManualOnly) { $release += "--manual-only" }
+if ($UpdateTestRoot) {
+    $testRoot = if ([IO.Path]::IsPathRooted($UpdateTestRoot)) { $UpdateTestRoot } else { Join-Path $root $UpdateTestRoot }
+    $release += @("--update-test-root", [IO.Path]::GetFullPath($testRoot))
+}
+& $python @release
+if ($LASTEXITCODE -ne 0) { throw "The release files could not be made (above)." }
 $zip = Join-Path $dist "RaceEngineer-$version.zip"
-if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path $app -DestinationPath $zip
-Write-Host ("Done: {0} ({1:N1} MB)" -f $zip, ((Get-Item $zip).Length / 1MB))
+Write-Host ("Done: {0} ({1:N1} MB), {2}-app.zip, latest.json and SHA256SUMS.txt" -f $zip, ((Get-Item $zip).Length / 1MB), "RaceEngineer-$version")

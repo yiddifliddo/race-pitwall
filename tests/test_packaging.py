@@ -41,7 +41,10 @@ class PackagingTests(unittest.TestCase):
     def test_the_build_packs_every_module_and_the_web_pages(self):
         build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
         self.assertIn("--collect-submodules race_engineer", build)
-        self.assertIn(r'--add-data "$root\race_engineer\web;race_engineer\web"', build)
+        # From the copy in build\src that carries -Version (the source tree is never changed).
+        self.assertIn(r'--add-data "$src\race_engineer\web;race_engineer\web"', build)
+        self.assertIn('Copy-Item (Join-Path $root "race_engineer") (Join-Path $src "race_engineer") -Recurse', build)
+        self.assertLess(build.index("Push-Location $src"), build.index("-m PyInstaller run.py"))
 
 
 class ClaudeLinkPackagingTests(unittest.TestCase):
@@ -344,12 +347,73 @@ class VoicePackagingTests(unittest.TestCase):
     def test_no_personal_paths_in_what_ships(self):
         for path in [PACKAGING / "build.ps1", PACKAGING / "THIRD-PARTY-NOTICES.txt", PACKAGING / "READ ME.txt",
                      PACKAGING / "pyi_run.py", ROOT / "tools" / "setup_voice.py", ROOT / "tools" / "voice_convert.py",
-                     PACKAGING / "claude_packages.py", PACKAGING / "Set up Claude link.bat",
+                     PACKAGING / "claude_packages.py", PACKAGING / "Set up Claude link.bat", PACKAGING / "release.py",
+                     ROOT / "tools" / "fake_release.py", ROOT / "tools" / "check_release.py",
+                     ROOT / "tools" / "fake_game_map.py", ROOT / "race_engineer" / "updater.py",
                      PACKAGING / "Demo race (no game needed).bat", ROOT / "race_engineer" / "claude_setup.py",
                      *sorted((PACKAGING / "licences").iterdir())]:
             text = path.read_text(encoding="utf-8")
             self.assertNotRegex(text, r"[A-Za-z]:\\Users\\", path.name)
             self.assertNotRegex(text, r"192\.168\.2\.", path.name)
+
+
+class ReleaseFilesTests(unittest.TestCase):
+    """What build.ps1 makes for updates, and the words that go with a version."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+        cls.changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        cls.readme = (PACKAGING / "READ ME.txt").read_text(encoding="utf-8")
+        init = (ROOT / "race_engineer" / "__init__.py").read_text(encoding="utf-8")
+        cls.version = re.search(r'__version__ = "(.+)"', init).group(1)
+
+    def test_the_build_makes_every_release_file(self):
+        for words in ("[string]$Version", "[string]$UpdateTestRoot", "[switch]$SkipTests", "[switch]$NoVoice",
+                      "release.py", "voice-id", "publish", "--update-test-root", "--blocked", "--manual-only"):
+            self.assertIn(words, self.build)
+        # -Version is checked the updater's way, and stamped into the copy that is packed.
+        self.assertIn(r"'^\d{1,4}\.\d{1,4}\.\d{1,4}(-(test|rc)\d{1,4})?$'", self.build)
+        self.assertIn("__version__", self.build)
+        # Old release files go before new ones are made, and the zip is no longer Compress-Archive's.
+        self.assertIn("latest.json", self.build)
+        self.assertIn("SHA256SUMS.txt", self.build)
+        self.assertNotIn("Compress-Archive", self.build)
+        # The voice id is made from the voice build's inputs, after the voice program answers --version.
+        voice_id = self.build.index('"release.py") voice-id')
+        self.assertLess(self.build.index('"RaceEngineerVoice.exe") --version'), voice_id)
+        self.assertIn("voice-id.txt", self.build)
+
+    def test_the_version_is_the_same_everywhere(self):
+        self.assertRegex(self.version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        self.assertIn(f"## [{self.version}] - ", self.changelog)
+        self.assertIn(f"NEW IN THIS VERSION ({self.version})", self.readme)
+        # A fresh, empty [Unreleased] above it.
+        head = self.changelog[self.changelog.index("## [Unreleased]"):self.changelog.index(f"## [{self.version}]")]
+        self.assertEqual(head.split(), ["##", "[Unreleased]"])
+        self.assertIn(f"[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v{self.version}...HEAD",
+                      self.changelog)
+
+    def test_the_driver_notes_are_plain_and_three_to_six(self):
+        spec = importlib.util.spec_from_file_location("release_notes", PACKAGING / "release.py")
+        release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(release)
+        notes = release.driver_notes(self.changelog, self.version)
+        self.assertTrue(3 <= len(notes) <= 6, notes)
+        release.check_notes(notes, self.version)
+        for note in notes:
+            self.assertNotRegex(note, r"\.(py|json|txt|ps1|md)\b", note)
+            self.assertNotIn("`", note)
+            self.assertNotIn("km/h", note)
+
+    def test_the_read_me_tells_the_tester_about_updates(self):
+        for heading in ("UPDATES", "UPDATING FROM 0.6.x BY HAND", "ANTIVIRUS"):
+            self.assertRegex(self.readme, rf"\n{re.escape(heading)}")
+        text = " ".join(self.readme.split())
+        for words in ("Updates are on: new versions download while the game is closed and go in next time you "
+                      "start the race engineer.", "Keep that", "Just tell me", "Never check", "--no-update-check",
+                      "settings.json", "Program Files", "OneDrive", "Windows Security"):
+            self.assertIn(words, text)
 
 
 if __name__ == "__main__":

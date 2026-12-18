@@ -13,6 +13,8 @@ Release. Back to the [README](../README.md).
 - [How the packaged app differs from running from source](#how-the-packaged-app-differs-from-running-from-source)
 - [Bumping the version](#bumping-the-version)
 - [Publishing a GitHub Release](#publishing-a-github-release)
+- [Trying an update before publishing](#trying-an-update-before-publishing)
+- [Blocking a bad release](#blocking-a-bad-release)
 - [What testers will see](#what-testers-will-see)
 - [Antivirus false positives](#antivirus-false-positives)
 - [Code signing (future)](#code-signing-future)
@@ -101,13 +103,26 @@ folder):
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -NoVoice
 ```
 
+For updates (0.7.0), more options:
+
+| Option | What it does |
+|---|---|
+| `-Version 0.7.1-test1` | Build as another version (default: `__version__`). `X.Y.Z` for a release, `X.Y.Z-testN` or `X.Y.Z-rcN` for a test build. The version is written into a copy of the code in `build\src`; the source is never changed. A test build takes the driver notes of its release (or "Test build X.") and is the only kind that honours `RACE_ENGINEER_TEST_FAIL_START`. |
+| `-UpdateTestRoot dist\update-test` | Also copy every release file into this folder, for `tools\fake_release.py`. |
+| `-Blocked "0.7.1,0.7.2"` | Versions the updater must never put in (see [Blocking a bad release](#blocking-a-bad-release)). |
+| `-ManualOnly` | This release cannot be fetched for you: the updater tells drivers to download it by hand. |
+
 The output is:
 
 | Path | What it is |
 |---|---|
 | `dist\RaceEngineer\` | The unzipped app, ready to try on this PC. |
-| `dist\RaceEngineer-<version>.zip` | The zip to hand out. About 100 MB with the voice (104,310,854 bytes for 0.6.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
-| `build\` | PyInstaller's working files and spec files, and `voice-check\`, the dry-run WAV from the voice program's check. |
+| `dist\RaceEngineer-<version>.zip` | The zip to hand out (everything). About 100 MB with the voice (104,310,854 bytes for 0.6.0; the voice model alone is 73 MB), about 17 MB with `-NoVoice`. The Claude link's packages add about 9 MB. The build itself takes under a minute without the tests. |
+| `dist\RaceEngineer-<version>-app.zip` | Everything but `voice\`: what an update downloads when the voice has not changed. |
+| `dist\RaceEngineer-voice-<id8>.zip` | `voice\` only, named after the first 8 characters of the voice id (not in `-NoVoice` builds). |
+| `dist\latest.json` | What the updater reads first: schema 1, the version, the date, the 3 to 6 driver notes from the CHANGELOG, the release page link, `blocked`, `manual_only`, and each zip's name, size and SHA-256 (and the voice id). |
+| `dist\SHA256SUMS.txt` | The SHA-256 of the three zips and `latest.json`, for anyone checking by hand. |
+| `build\` | PyInstaller's working files and spec files, `src\` (the copy that is packed), and `voice-check\`, the dry-run WAV from the voice program's check. |
 
 The zip is named after the version only, so building again without a new
 `__version__` replaces the zip of that version (see
@@ -118,7 +133,8 @@ The zip is named after the version only, so building again without a new
 ## What build.ps1 does, step by step
 
 1. Finds Python (see [Prerequisites](#prerequisites)) and reads the version from
-   `__version__` in `race_engineer\__init__.py`.
+   `__version__` in `race_engineer\__init__.py`, unless `-Version` is given
+   (checked: `X.Y.Z`, `X.Y.Z-testN` or `X.Y.Z-rcN`).
 2. Checks that PyInstaller is installed, and stops with the install command if
    not. Runs `packaging\claude_packages.py check`: it stops if the Claude link's
    packages are missing, not the pinned versions, or too old for the app's
@@ -129,8 +145,10 @@ The zip is named after the version only, so building again without a new
    (`python -m unittest discover -s tests`) as a separate process. It shows the
    last lines of the report and stops without building if any test fails. The
    full report is kept in `%TEMP%\race-engineer-tests.txt`.
-4. Deletes any old `dist\RaceEngineer\` folder.
-5. Runs PyInstaller on `run.py`: name `RaceEngineer`, one folder, console window,
+4. Deletes any old `dist\RaceEngineer\` folder, and copies `run.py` and
+   `race_engineer\` into `build\src\` with the version written into its
+   `__init__.py`.
+5. Runs PyInstaller on that copy of `run.py`: name `RaceEngineer`, one folder, console window,
    a clean build. It adds the web pages from `race_engineer\web\`, collects every
    module of the `race_engineer` package, and packs the Claude link: every
    module of `anthropic` (it loads parts of itself lazily), and the metadata
@@ -157,6 +175,12 @@ The zip is named after the version only, so building again without a new
    - moves it to `dist\RaceEngineer\voice\`, deletes sherpa-onnx's C API DLLs
      and `.lib` files (not used), and copies the converted voice into
      `voice\en_GB-vctk-medium\`;
+   - asks it `--version`, which must say `sherpa-onnx 1.13.8` (the updater's
+     self-test asks the same), then writes `voice\voice-id.txt` with
+     `packaging\release.py voice-id`: a SHA-256 of `voice_helper.py`,
+     `voice.py`, every file of the converted voice, and the sherpa-onnx, Python
+     and PyInstaller versions. An update with the same voice id keeps the
+     installed voice and downloads only the app zip;
    - checks it: pipes one line ("Box this lap. Fuel, sixty-four litres.") to
      `RaceEngineerVoice.exe` with `RACE_ENGINEER_VOICE_DRYRUN` set to
      `build\voice-check\`, so the line is written to a WAV file and never played.
@@ -170,10 +194,17 @@ The zip is named after the version only, so building again without a new
    and the Claude link's packages are in `RaceEngineer.exe`), Python's own `LICENSE.txt` from the
    Python that built it as `licences\python-LICENSE.txt`, and the track maps
    from `tracks\*.json` (so a known track has a map from the first lap).
-8. Writes `version.txt`, for example `Race engineer 0.6.0, built 2026-12-16
+8. Writes `version.txt`, for example `Race engineer 0.7.0, built 2026-12-17
    18:48`.
-9. Zips `dist\RaceEngineer\` into `dist\RaceEngineer-<version>.zip`, replacing
-   any old zip of the same version, and prints its size.
+9. Runs `packaging\release.py publish` (after deleting old release files from
+   `dist\`): writes `files.txt` in the app folder (the path, size and SHA-256
+   of every program file; never `settings.json`, `logs\` or `update\`; shipped
+   maps as `tracks/<name>.json`, which the updater only adds where no file of
+   that name is), then the three zips (each with everything under
+   `RaceEngineer/`), `latest.json` (checked with the updater's own
+   `parse_manifest()`) and `SHA256SUMS.txt`, and prints the sizes. For a
+   release it stops if the CHANGELOG's driver notes for the version are not 3 to
+   6 plain lines of at most 300 characters with no file names or code.
 
 ## What is in the zip
 
@@ -186,6 +217,8 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `Set up Claude link.bat` | Runs `RaceEngineer.exe --setup-claude` and waits for a key press: asks for the Claude API key (hidden), checks it with Anthropic and saves it for the Windows user. No Python needed. (The project folder's own `Set up Claude link.bat` is different: it runs `tools\setup_claude.py` with the PC's Python.) |
 | `READ ME.txt` | Short instructions for testers. |
 | `version.txt` | Version and build time. Ask testers to send it back. |
+| `files.txt` | Every program file's SHA-256, size and path, for the updater. The first line names the version. |
+| `voice\voice-id.txt` | The voice id (not in `-NoVoice` builds). |
 | `LICENSE.txt` | The project's MIT licence. |
 | `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, the Claude link's packages (anthropic 2.20.0 and what it uses), Python and PyInstaller. |
 | `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words), `python-LICENSE.txt`, one `<package>-<version>-licence.txt` for each Claude link package (its own licence files, word for word), and the CycloneDX lists of the Rust parts of pydantic-core and jiter. `build.ps1` copies the whole folder. |
@@ -194,8 +227,10 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |
 | `voice\en_GB-vctk-medium\` | The voice: `en_GB-vctk-medium.onnx` (73 MB, converted for sherpa-onnx), `en_GB-vctk-medium.onnx.json`, `tokens.txt`, `MODEL_CARD` (shipped as Piper publishes it), `SOURCE.txt` (the original files and their checksums) and `espeak-ng-data\` (the English part only, under 1 MB). |
 
-A `logs\` folder appears next to the exe after the first logged lap, and
-`settings.json` once a voice or speed is picked on the main page.
+A `logs\` folder appears next to the exe after the first logged lap,
+`settings.json` once a voice or speed or the update choice is picked on the main
+page, and `update\` once the updater has checked (its state, downloads, the new
+version and the one before).
 
 ## How the packaged app differs from running from source
 
@@ -223,7 +258,13 @@ defaults. Every option can still be given on the command line or in a shortcut.
    version is set; the start-up message, `--version`, `version.txt` and the zip
    name all take it from there.
 2. Move the notes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md) into a
-   new section with the version and date.
+   new section with the version and date (`## [0.7.0] - 2026-12-17`), leave an
+   empty `## [Unreleased]` above it, and update the links at the bottom. Start
+   the new section with 3 to 6 plain lines for drivers (`- ` lines before the
+   first `###`): what changes for them, no file names, no code. They become
+   `latest.json`'s notes, shown in the Updates panel and on the "Updated to"
+   card. Change "NEW IN THIS VERSION" in `packaging\READ ME.txt` too; the tests
+   check all three agree.
 3. Run `packaging\build.ps1` (with the tests).
 4. Try `dist\RaceEngineer\RaceEngineer.exe --version`, and the demo `.bat`, on
    the build PC.
@@ -289,25 +330,115 @@ On the GitHub website:
 5. Paste that version's section from [CHANGELOG.md](../CHANGELOG.md) as the
    release notes. Add one line saying testers need no Python, and no API key
    unless they want the optional Claude link.
-6. Upload `dist\RaceEngineer-0.6.0.zip` as an asset.
+6. Upload all five release files as assets: `RaceEngineer-0.7.0.zip`,
+   `RaceEngineer-0.7.0-app.zip`, `RaceEngineer-voice-<id8>.zip`, `latest.json`
+   and `SHA256SUMS.txt` (four, with no voice zip, for a `-NoVoice` build). The
+   updater needs `latest.json` and the zips it names; it finds them by name in
+   the release tagged `v0.7.0`.
 7. Leave **Set as a pre-release** unticked and keep **Set as the latest release**
-   ticked, then publish. Every tester build since 0.5.0 goes out this way, so
-   GitHub's "latest" link (and, from 0.7.0, the update check) finds it. Pre-release
-   is only for a trial build that testers should not be offered.
+   ticked, then publish. Every tester build since 0.5.0 goes out this way. The
+   update check reads `releases/latest/download/latest.json`, which follows
+   GitHub's "latest" release only: a pre-release is never offered, and a real
+   release published as a pre-release would never reach anyone. Never use
+   `--prerelease` for a real release.
 
 If you use the GitHub CLI (`gh`), the same thing is (with the notes saved to a
 file first):
 
 ```powershell
-gh release create v0.6.0 dist\RaceEngineer-0.6.0.zip --title "Race engineer 0.6.0 (test build)" --notes-file notes.md --latest
+gh release create v0.7.0 dist\RaceEngineer-0.7.0.zip dist\RaceEngineer-0.7.0-app.zip dist\RaceEngineer-voice-<id8>.zip dist\latest.json dist\SHA256SUMS.txt --title "Race engineer 0.7.0 (test build)" --notes-file notes.md --latest
 ```
 
-It helps to publish the zip's SHA-256 checksum in the release notes, so testers
-can check they got the right file:
+Then check what was published, the way the updater will see it (with no game
+running):
 
 ```powershell
-Get-FileHash dist\RaceEngineer-0.6.0.zip -Algorithm SHA256
+python tools\check_release.py --version 0.7.0
 ```
+
+It fetches `latest.json` and every asset from GitHub and checks each zip's size
+and SHA-256 against `latest.json` and `SHA256SUMS.txt`, and every file in the
+app and voice zips against `files.txt`. If it finds a problem, take the release
+out of "latest" (edit it, tick pre-release, or delete it) before anyone fetches
+it, fix it, and publish again.
+
+`SHA256SUMS.txt` is there for testers who check by hand:
+
+```powershell
+Get-FileHash dist\RaceEngineer-0.7.0.zip -Algorithm SHA256
+```
+
+Releases are not signed (see [AUTO-UPDATE-PLAN.md](AUTO-UPDATE-PLAN.md)): a
+release is only as safe as the GitHub account that publishes it. Keep two-factor
+sign-in on, and never publish from a PC you do not trust.
+
+## Trying an update before publishing
+
+On this PC, with a fake release (no game running, and never on port 8765):
+
+1. Build the version to update *from* as a test build and unzip it to a
+   temporary folder:
+   `packaging\build.ps1 -SkipTests -Version 0.7.0-test1`, then unzip
+   `dist\RaceEngineer-0.7.0-test1.zip` straight away (the next build deletes
+   it).
+2. Build the version to update *to*, with a fake release folder:
+   `packaging\build.ps1 -SkipTests -Version 0.7.0-test2 -UpdateTestRoot dist\update-test`.
+3. Serve it: `python tools\fake_release.py dist\update-test` (on
+   `http://127.0.0.1:8799`; `--drop-at`, `--drop-once`, `--bad-hash`, `--slow`
+   and `--off` make it go wrong on purpose).
+4. Start the unzipped test1 with
+   `RACE_ENGINEER_UPDATE_URL=http://127.0.0.1:8799/latest.json` (honoured only
+   for 127.0.0.1, ::1 and localhost), `--port 8770` and
+   `--keys off --duck-game off --no-lan --voice off --no-claude`.
+   It checks about 20 seconds after it starts, fetches test2, and installs it at
+   the next start. `python tools\check_release.py --url http://127.0.0.1:8799/latest.json`
+   checks the fake release the same way as a real one. The Updates panel is
+   hidden during the demo race, so to press its buttons start with
+   `--source auto` and no game running.
+5. Close the race engineer you use, and its start window, first: while the
+   fake map is there, every race engineer on this PC sees a game.
+   `python tools\fake_game_map.py lmu` (or `iracing`) makes the game's shared
+   memory, so the gate closes with no game: the download pauses and nothing
+   goes in. It refuses if the game's own is there. When it ends it marks the
+   game closed, so a race engineer started with `--source auto`, or the start
+   window, that opened the map meanwhile stops seeing a game.
+6. To try the rollback, start test1 with `RACE_ENGINEER_TEST_FAIL_START=1` set
+   once test2 is ready. test2's trial start stops at once (a "-test" build
+   stops with it; a release ignores it) and test1 comes back. The updater
+   starts test1 again without the switch, so it runs as normal.
+
+**The rc dry run** (before the first real release with updates): build
+`-Version 0.7.0-rc1` and publish it **as a pre-release** (`gh release create
+v0.7.0-rc1 ... --prerelease`), so GitHub's "latest" link never offers it.
+Download its `latest.json` and zips from the release page into a folder, serve
+that folder with `tools\fake_release.py` and point the override there (the
+override never points at GitHub itself): this tries what GitHub really serves.
+Then publish the real release (not a pre-release) and run
+`tools\check_release.py --version 0.7.0`. Delete the rc release and its tag
+afterwards. Not done yet for 0.7.0.
+
+## Blocking a bad release
+
+If a published release is bad (it does not start on some PCs, or worse):
+
+1. Mark the release before it as **Set as the latest release** again, and
+   replace that release's `latest.json` with one that lists the bad version in
+   `blocked` (add `"blocked": ["0.7.1"]` by hand, then put its new SHA-256 in
+   that release's `SHA256SUMS.txt`). Nobody is offered the bad version again.
+   A copy that has it downloaded but not yet in throws it away at its next
+   daily check, which can be up to a day away; a start before then still puts
+   it in, because the start-up hand-over does not check first. Bear in mind
+   that its self-test has already run its code on every PC that fetched it.
+   Copies already on it stay on it until the fix, or until the driver presses
+   Go back.
+2. Publish the fixed release with the bad version in `blocked` too:
+   `packaging\build.ps1 -Blocked "0.7.1"`. Copies on the bad version are
+   offered the fix like any new version.
+3. If the fix cannot be fetched for you (for example the updater itself is
+   broken), build it with `-ManualOnly`: the updater then tells drivers to
+   download it by hand.
+
+Drivers who chose "Just tell me" never get a version without pressing Download.
 
 ## What testers will see
 

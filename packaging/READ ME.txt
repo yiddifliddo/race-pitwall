@@ -10,22 +10,22 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.6.0)
-  - The engineer's radio. With the voice on, the engineer talks between the
-    pit calls: your lap time at the line every lap (the gaps or your average
-    follow on a straight), cold tyres and the tyre window, a tyre report every
-    12 laps, the track temperature, cars of your class retiring, and your pace
-    against the car ahead. One call at a time, on the straights, and quiet
-    with a car close or in a pack. New best sectors are said as they end.
-  - Tyre wear for each corner: each tyre is called as it goes below 80, 70,
-    60 percent and so on. When any tyre would go below 45 percent before the
-    next stop or the finish, that stop takes four new tyres (with five laps
-    or more to go and a set to spare), and the radio says so.
-  - Traffic calls in multi-class races: "Hypercar behind, 5 seconds.", then
-    3 and 1 second, and "Blue flag."
-  - Penalties: said as soon as the game gives one ("Drive-through penalty
-    for speeding. Box this lap to serve it."), reminded each lap until it is
-    served, and shown in red on the pit screen.
+NEW IN THIS VERSION (0.7.0)
+  - Updates: from now on the race engineer fetches a new version while the
+    game is closed and puts it in the next time you start it. You can choose
+    to be told only, or never checked.
+  - Where you come out after a stop is a call of its own, "Rejoin P7.", said
+    when the voice is free with the place of that moment, and "Out P14." from
+    the pit box if it moves.
+  - New keys say the gaps, your pace, your sector times and your consistency
+    at once, and a new install starts with a full set of suggested keys that
+    are free in Le Mans Ultimate.
+  - The game goes a little quieter while the engineer speaks, then comes back
+    to your own volume.
+  - Le Mans Ultimate's track limits points are shown and called: "Track
+    limits, 3 of 4."
+  In more detail:
+
   - Track limits (Le Mans Ultimate, not yet seen live): your track limits
     points, "Track limits 2.5 / 4" with a black-and-white flag on the pit
     screen and the main page. Grey, amber one point before the penalty, red
@@ -78,7 +78,8 @@ NEEDS
   iRacing: no setting needed.
 
 START
-  1. Unzip this folder somewhere you own (Desktop or Documents, not Program Files).
+  1. Unzip this folder somewhere you own (Documents or C:\RaceEngineer, not
+     Program Files or a OneDrive folder, so it can update itself).
   2. Double-click RaceEngineer.exe. Start it before or after the game.
      - "Windows protected your PC": click More info, then Run anyway.
        (The test build is not signed.)
@@ -143,6 +144,69 @@ THE CLAUDE LINK  (optional)
   --remove (delete the saved key) from a command prompt. A running race
   engineer stops using a removed key by itself within about 10 seconds.
 
+UPDATES
+  Updates are on: new versions download while the game is closed and go in
+  next time you start the race engineer. Nothing is checked, downloaded or
+  put in while Le Mans Ultimate or iRacing is running, and it never restarts
+  by itself.
+  - The first time, a card at the top of the main page says so, with three
+    choices: Keep that, Just tell me (nothing downloads until you press
+    Download; then it goes in the next time you start the race engineer, or
+    press Install and restart now), or Never check. Change it any time in the Updates panel on
+    the main page, under the Claude link panel.
+  - When a new version is ready, the main page shows a grey "Update ready"
+    chip, and the black window says so once. It goes in the next time you
+    start the race engineer with no game running (this window closes and it
+    opens again by itself in a few seconds), or press Install and restart now.
+  - If it cannot go in this time (a file still in use, or another program
+    has the race engineer's port), the old version starts as normal and its
+    black window says why. It tries again the next time you start it.
+  - If the new version does not start on this PC, the old one comes back by
+    itself and the main page says why. Nothing is lost. Press Tell us to
+    send us what happened (you see the message before it is sent).
+  - Go back (in the Updates panel) puts the version before back. Not this
+    one skips a version: you are told about the next one.
+  - The chip, the cards and the Updates panel show only in the garage: never
+    while a game is running or a session is live, and never on the pit
+    screen.
+  - Your settings.json, logs and track maps, your voice choice and your
+    Claude key are never changed by an update.
+  - Updates come only from this project's GitHub page, over HTTPS, and every
+    file is checked before it is used. The buttons work on this PC only: a
+    tablet shows the status.
+  - The releases are not signed, so updates are only as safe as the
+    project's GitHub account (it has two-factor sign-in). The checks catch a
+    damaged download, not a harmful release. A new version's self-test runs
+    its code once, as soon as it is downloaded. If you would rather choose
+    each version yourself, pick Just tell me.
+  - Keep the folder somewhere you own, such as Documents or C:\RaceEngineer:
+    not Program Files or a OneDrive folder, where the race engineer cannot
+    update itself.
+  - Start with --no-update-check to skip the check for one run.
+  - If a power cut ever stops an update part way and RaceEngineer.exe is
+    missing, double-click update\new\RaceEngineer.exe (or
+    update\previous\RaceEngineer.exe): it puts the folder right.
+
+UPDATING FROM 0.6.x BY HAND  (once: 0.6.0 cannot update itself)
+  Either: unzip RaceEngineer-0.7.0.zip to the same place as before, so its
+  RaceEngineer folder lands on the old one, and say Yes to Replace the files.
+  The zip has no settings.json and no logs folder, so yours stay as they are.
+  Or: unzip it somewhere new, then copy settings.json, the logs folder and the
+  tracks folder across from the old folder.
+  Keys: if you never saved keys, Plan A, B and C move to the suggested set
+  (Shift+[, Shift+- and Shift+B). Keys you saved stay as they are.
+  From 0.7.0 on, updates come by themselves (see UPDATES).
+
+ANTIVIRUS
+  The test build is not signed, so Windows may ask once ("Windows protected
+  your PC": More info, then Run anyway). A new version is checked by the race
+  engineer before it is used, while the game is closed, so Windows Security
+  scans it then and not during a race. If Windows Security blocks or removes
+  the new version, nothing switches: the Updates panel says "Windows Security
+  blocked the new version" and you stay on the version you have. If it keeps
+  doing that, add the race engineer folder to Windows Security's exclusions,
+  or download the new version by hand.
+
 PAGES
   /        full screen: map, fuel, tyres, plans, timing
   /pit     big pit screen for driving: tap a plan to lock it in
@@ -175,6 +239,8 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --min-drive-min 90    team race: least each driver must drive
   --no-claude       never call Claude: calculated plans only
   --setup-claude    add the Claude key (what "Set up Claude link.bat" runs)
+  --no-update-check do not check for a new version this time
+  --self-test       check this copy can start, then stop
   --version         show the version
   --source sim --demo-spin 12   demo race: your car spins on lap 12
   --source sim --weather "rain-at:20,dry-at:45"   demo race: rain from

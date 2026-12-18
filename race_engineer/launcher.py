@@ -6,6 +6,8 @@ and checks /api/health every 2 seconds for the status line. Closing the window s
 
 Settings are kept in settings.json next to run.py, under "launcher". The voice (engine, speaker,
 speed) is the same "voice" entry the main page saves, so the window and the page always agree.
+New versions are only told about here ("X is out", with What's new), once a day at most and never
+while a game runs (updater.py, tell only: a checkout is never changed by the updater).
 Standard library only (tkinter); the pure parts (defaults, checks, the command line) are
 separate from the window so the tests can use them without a screen.
 """
@@ -22,14 +24,18 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__, ducking, keys
+from . import __version__, ducking, keys, updater
 from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, load_settings, save_voice,
                     saved_voice)
 
 PACKAGED = getattr(sys, "frozen", False)
 ROOT = Path(sys.executable).parent if PACKAGED else Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "settings.json"
+UPDATE_HOME = ROOT              # the updater's folder (update\state.json): tell only, from source
 KEY = "launcher"
+# The start window's update choice (settings.json "update" "mode"). From source a new version is only
+# ever told about: "Stop the race engineer, then git pull, or download the new source zip."
+UPDATE_MODES = {"tell": "Just tell me", "off": "Never check"}    # the words the main page uses
 
 GAMES = {"auto": "Le Mans Ultimate or iRacing (whichever is running)", "lmu": "Le Mans Ultimate",
          "iracing": "iRacing", "sim": "Demo race (simulator)"}
@@ -329,6 +335,10 @@ def main() -> None:
     ks = load_keys()
     voice = saved_voice(SETTINGS)  # read at call time, so the tests can point SETTINGS elsewhere
     engine = Engine()
+    # New versions: told only (a checkout is never changed by the updater). The same once-a-day
+    # check, game gate and choice as the race engineer itself; its line goes under the page buttons.
+    upd_lines: queue.Queue[str] = queue.Queue()
+    upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, settings_path=SETTINGS, say=upd_lines.put)
 
     root = tk.Tk()
     root.title(f"Race engineer {__version__}")
@@ -465,6 +475,17 @@ def main() -> None:
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))
         page_btns.append(b)
+    uf = ttk.Frame(right)
+    uf.pack(anchor="w", pady=(0, 4))
+    ttk.Label(uf, text="Updates").pack(side="left")
+    upd_mode = tk.StringVar(value=UPDATE_MODES["off" if upd.mode() == "off" else "tell"])
+    ttk.Combobox(uf, textvariable=upd_mode, values=list(UPDATE_MODES.values()), state="readonly",
+                 width=34).pack(side="left", padx=(6, 8))
+    upd_mode.trace_add("write", lambda *_: upd.set_mode(
+        next(code for code, label in UPDATE_MODES.items() if label == upd_mode.get())))
+    whats_new = ttk.Button(uf, text="What's new")                # shown once a new version is out
+    upd_text = ttk.Label(right, text="", foreground="#1f5f99", wraplength=640, justify="left")
+    upd_text.pack(anchor="w", pady=(0, 6))
     ef = ttk.LabelFrame(right, text="Engineer calls (spoken when the voice is on)", padding=(10, 6),
                         style="Head.TLabelframe")
     ef.pack(fill="x", pady=(0, 8))
@@ -571,6 +592,16 @@ def main() -> None:
                 show(engine.lines.get_nowait())
             except queue.Empty:
                 break
+        while True:
+            try:
+                line = upd_lines.get_nowait()
+            except queue.Empty:
+                break
+            upd_text.config(text=line)
+            url = upd.source.notes_url(upd.latest() or "")
+            if url:
+                whats_new.config(command=lambda u=url: webbrowser.open(u))
+                whats_new.pack(side="left")
         running = engine.running
         start_btn.config(text="Stop" if running else "Start")
         restart_btn.state(["!disabled"] if running else ["disabled"])
@@ -599,6 +630,7 @@ def main() -> None:
     def on_close() -> None:
         save_all()                               # saves only when every setting is fine
         engine.stop()
+        upd.stop()
         for t in timers.values():
             root.after_cancel(t)
         root.destroy()
@@ -609,7 +641,11 @@ def main() -> None:
     poll_health()
     if s["autostart"]:
         root.after(300, start)
-    root.mainloop()
+    upd.start()
+    try:
+        root.mainloop()
+    finally:
+        upd.stop()                               # the check thread never outlives the window
 
 
 if __name__ == "__main__":

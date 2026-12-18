@@ -21,32 +21,91 @@
     python run.py --demo-spin 12     a simulated race in which your car spins on lap 12
     python tools/setup_claude.py     set up the optional Claude link (or add the key on the main page)
     python run.py --setup-claude     the same (with --check or --remove too)
+    python run.py --no-update-check  no check for a new version this time
+    python run.py --self-test        check this copy can start (every part loads, the pages are
+                                     there, the voice program answers), then stop: exit code 0 if so
 
 The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
 track maps in the folder it is in. RaceEngineer.exe --source sim runs the demo race.
 RaceEngineer.exe --setup-claude adds the Claude link's key ("Set up Claude link.bat" runs it):
-the package is built in, so nothing is installed.
+the package is built in, so nothing is installed. The packaged app updates itself
+(race_engineer/updater.py): a new version is fetched while no game runs and goes in the next time
+it starts with no game running. Run from source, it only says a new version is out.
 
 Pages: /  the full screen     /pit  the big pit screen for driving     /review  past laps
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
-from race_engineer import __version__, claude_key, ducking, keys, traffic
+from race_engineer import __version__, claude_key, ducking, keys, traffic, updater
 from race_engineer.server import App, serve
 from race_engineer.voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKER_ID, SPEED_MAX, SPEED_MIN, find_piper,
                                  saved_voice, speaker_ids)
 
 PACKAGED = getattr(sys, "frozen", False)          # running as RaceEngineer.exe, not from source
 HOME = Path(sys.executable).parent if PACKAGED else Path(".")
+# The updater's folder: the download's own folder, or this checkout (tell only: never changed).
+UPDATE_HOME = HOME if PACKAGED else Path(__file__).resolve().parent
 SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "live iRacing",
            "auto": "live Le Mans Ultimate or iRacing, whichever is running"}
 
 
 SETUP_FLAG = "--setup-claude"
+# Every module of the race engineer: --self-test imports each (tests/test_run_update.py checks the
+# list against the folder). The download cannot list its own modules, so they are named here.
+MODULES = ("auto_source", "claude_key", "claude_setup", "compounds", "crossover", "ducking", "engineer", "fuel",
+           "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
+           "lmu_source", "model", "netinfo", "penalties", "pitcalls", "pitlog", "plans", "racelength", "radio",
+           "radiolog", "rejoin", "sectors", "server", "simulator", "stoptime", "strategist", "team", "track",
+           "traffic", "tyres", "undercut", "updater", "voice", "voice_helper", "weather")
+VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
+
+
+def self_test(home: Path | None = None, *, packaged: bool | None = None, run=None) -> int:
+    """--self-test: every module imports, the web pages are there, and the voice program (if this copy
+    has one) answers --version. Prints what failed; 0 if nothing did, else 1. The updater runs it on a
+    new version, with no window and at idle priority, before it is ever used: antivirus scans the new
+    files then, not at race time."""
+    import importlib
+    import subprocess
+    home = HOME if home is None else Path(home)
+    packaged = PACKAGED if packaged is None else packaged
+    problems = []
+    for name in MODULES:
+        try:
+            importlib.import_module(f"race_engineer.{name}")
+        except Exception as exc:                  # noqa: BLE001 - every problem is reported
+            problems.append(f"race_engineer.{name} does not load ({type(exc).__name__}: {exc})")
+    if packaged:
+        try:
+            importlib.import_module("anthropic")  # the Claude link is built into the download
+        except Exception as exc:                  # noqa: BLE001
+            problems.append(f"the Claude link's package does not load ({type(exc).__name__})")
+    from race_engineer import server
+    for page in sorted(set(server.PAGES.values())):
+        try:
+            if "<html" not in (server.WEB / page).read_text(encoding="utf-8").lower():
+                problems.append(f"the page {page} is not right")
+        except OSError as exc:
+            problems.append(f"the page {page} cannot be read ({exc.strerror or exc})")
+    exe = home / VOICE_EXE
+    if packaged and exe.is_file():
+        run = run or subprocess.run
+        try:
+            done = run([str(exe), "--version"], capture_output=True, text=True, timeout=120,
+                       stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if done.returncode != 0 or "sherpa-onnx" not in (done.stdout or ""):
+                problems.append(f"the voice program did not answer (exit code {done.returncode})")
+        except (OSError, subprocess.SubprocessError) as exc:
+            problems.append(f"the voice program did not start ({type(exc).__name__})")
+    for p in problems:
+        print(f"Self-test: {p}")
+    print(f"Self-test {'failed' if problems else 'passed'}: race engineer {__version__}")
+    return 1 if problems else 0
 
 
 def setup_claude(argv: list[str]) -> int:
@@ -61,9 +120,15 @@ def setup_claude(argv: list[str]) -> int:
 
 
 def main() -> None:
-    sys.stdout.reconfigure(line_buffering=True)    # the address lines appear at once, even in a log file
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)    # the address lines appear at once, even in a log file
     if SETUP_FLAG in sys.argv[1:]:
         raise SystemExit(setup_claude(sys.argv[1:]))
+    if updater.APPLY_FLAG in sys.argv[1:]:        # the updater's own run, from update\new (never from source)
+        raise SystemExit(updater.apply_main(sys.argv[1:], exe=sys.executable, version=__version__,
+                                            pause=lambda: _pause("\nPress Enter to close this window.")))
+    if updater.SELF_TEST_FLAG in sys.argv[1:]:
+        raise SystemExit(self_test())
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", choices=list(SOURCES), default="auto" if PACKAGED else "sim",
                     help="sim = the demo race, lmu = Le Mans Ultimate, iracing = iRacing, auto = whichever "
@@ -166,8 +231,18 @@ def main() -> None:
                       help="least each driver must drive in the race, in minutes")
     team.add_argument("--share", default=None, metavar='"2,1,1"',
                       help="how to share the driving, in --drivers order (default: equally)")
+    ap.add_argument("--no-update-check", action="store_true",
+                    help="do not check for a new version this time (the Updates panel on the main page "
+                         "chooses for good: fetch new versions, just tell me, or never check)")
+    ap.add_argument("--self-test", action="store_true",
+                    help="check this copy can start: every part loads, the pages are there and the voice "
+                         "program answers; then stop (exit code 0 if so)")
+    ap.add_argument(updater.APPLY_FLAG, action="store_true", help=argparse.SUPPRESS)   # the updater's own run
     ap.add_argument("--version", action="version", version=f"Race engineer {__version__}")
     args = ap.parse_args()
+    if updater.test_fail_start(__version__):
+        print(f"Test build {__version__}: stopping at start on purpose ({updater.FAIL_START_ENV}=1).")
+        raise SystemExit(1)
     voice = args.voice == "on" if args.voice else args.source != "sim"
     from race_engineer.team import Rules, parse_names, parse_share
     try:
@@ -231,7 +306,26 @@ def main() -> None:
               radio_calls={k: getattr(args, f"{k}_calls") == "on"
                            for k in ("lap", "tyre", "temp", "out", "pace", "close", "limits")},
               tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), **voice_choice(args, ap))
-    serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port)
+    # Updates: fetched and put in by the download; from source only "X is out" (updater.py). Never
+    # while a game runs or a session is live; nothing at all with --no-update-check. (getattr: the
+    # tests' stand-in Apps have neither.)
+    upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, argv=sys.argv[1:],
+                          settings_path=settings_path(), live_game=getattr(app, "live_game", None),
+                          no_check=args.no_update_check, exit_app=getattr(app, "exit_app", None))
+    upd.say = lambda line: print(console_update_line(upd, line))
+    serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port, updater=upd,
+          started=lambda: updater.mark_started(UPDATE_HOME, __version__))
+
+
+def console_update_line(upd, line: str) -> str:
+    """The updater's line for the console. From source, "X is out" gets the release page after it
+    (the start window has a What's new button instead)."""
+    latest = upd.latest() or ""
+    if upd.kind == "source" and latest and line == updater.OUT_SOURCE.format(v=latest):
+        url = upd.source.notes_url(latest)
+        if url:
+            return f"{line}\nWhat's new: {url}"
+    return line
 
 
 def traffic_choice(args) -> bool:
@@ -297,6 +391,8 @@ def voice_choice(args, ap) -> dict:
 
 
 def _pause(message: str) -> None:
+    if os.environ.get(updater.TRIAL_ENV) == "1":  # a new version's trial start: fail at once, nobody waits
+        return
     try:
         input(message)
     except (EOFError, KeyboardInterrupt):        # started from a script with no keyboard: just close
@@ -304,10 +400,33 @@ def _pause(message: str) -> None:
 
 
 def run_packaged() -> None:
-    """Double-clicked: keep the window open on an error, or the tester never sees what went wrong."""
-    if SETUP_FLAG in sys.argv[1:]:
-        main()                                    # "Set up Claude link.bat" pauses itself at the end
-        return
+    """Double-clicked: keep the window open on an error, or the tester never sees what went wrong.
+    First the updater (updater.at_start): an update cut short is put right, a ready update is handed
+    to update\\new\\RaceEngineer.exe --apply-update (this window then closes), or the folder is
+    tidied after a good update. With a game running, or another race engineer from this folder
+    running, it starts as normal and the update waits. If the updater itself goes wrong here, the
+    window says so and waits, then the race engineer starts as it is."""
+    argv = sys.argv[1:]
+    if SETUP_FLAG in argv or updater.APPLY_FLAG in argv or updater.SELF_TEST_FLAG in argv:
+        main()                                    # no pause: "Set up Claude link.bat" pauses itself,
+        return                                    # and the updater reads the exit code
+    try:
+        plan = updater.at_start(argv, HOME, __version__, frozen=True, settings_path=settings_path())
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        _pause("\nThe update check at start went wrong (details above). Press Enter to start the race engineer.")
+        plan = updater.StartPlan()                # the version in the folder runs as it is,
+        try:                                      # holding the folder's lock, so no swap starts under it
+            updater.hold_folder(HOME)
+        except Exception:
+            pass
+    for line in plan.lines:
+        print(line)
+    if plan.action == "exit":
+        if plan.code:
+            _pause("\nPress Enter to close this window.")
+        raise SystemExit(plan.code)
     try:
         main()
     except SystemExit as exc:

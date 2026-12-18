@@ -130,11 +130,11 @@ In words:
 
 | Module | Owns | Main names |
 |---|---|---|
-| `run.py` | Command line, packaged-build defaults, choosing the source | `main()`, `run_packaged()` |
+| `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
 | `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
-| `auto_source.py` | `--source auto`: whichever game is running | `AutoSource`, `make_auto()` |
+| `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
 | `simulator.py` | A made-up multiclass race | `Simulator` |
 | `track.py` | The simulator's made-up circuit | `Track` |
 | `engineer.py` | Turning snapshots into the state | `Engineer` |
@@ -164,7 +164,8 @@ In words:
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
-| `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()` |
+| `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
+| `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
 | `web/*.html` | The three pages (plain HTML and script, no build step) | `index.html`, `pit.html`, `review.html` |
 
 ### run.py
@@ -205,6 +206,29 @@ with an error for a live game. So does `--demo-spin LAP[,LAP]` (parsed by
 `simulator.parse_spins()`, passed as `player_spins`): a bad value, or the option
 with a live game, stops at start-up with exit code 2. Only the simulator starts a new race after the finish. `--tyre-sets 0` means unlimited. Each game's reader is imported
 only in its own branch, so one game's code is never loaded for another.
+
+Updates (0.7.0, `updater.py`). `run_packaged()` first calls `updater.at_start()`
+(unless it is the updater's own `--apply-update`, a `--self-test` or
+`--setup-claude` run): it holds the folder's lock, finishes or undoes a swap
+that was cut short, and with an update ready, updates not off and no game
+running, starts `update\new\RaceEngineer.exe --apply-update` and exits (the
+console says "Installing X: ..."). `main()` then makes an `Updater` (packaged:
+the exe's folder; from source: the checkout, tell only) and gives it to
+`serve()` with `started=updater.mark_started`. `--no-update-check` turns it off
+for the run, `--self-test` (`self_test()`) imports every module in `MODULES`,
+reads the pages and (packaged) asks the voice program `--version`, and
+`RACE_ENGINEER_TRIAL=1` (the updater's trial start) skips the "Press Enter"
+pauses until `mark_started()` has written started.json (it then takes the
+marker out of the process's environment). After an update that did not stay
+in, the apply program starts the old version with `RACE_ENGINEER_UPDATE_HELD`
+set to the reason: `at_start()` prints it and does not hand over again on that
+start. A "-test" build stops at once with `RACE_ENGINEER_TEST_FAIL_START=1`,
+to try the rollback. The apply program leaves that switch out when it starts
+the old version again (`held_env()`), so the old version runs as normal. If
+`at_start()` itself raises, `run_packaged()` prints the error, waits for Enter,
+holds the folder's lock (`hold_folder()`) and starts the race engineer as it is.
+The apply program gets `_pause()` too: it waits for Enter only when no race
+engineer could be started at the end.
 
 ### model.py
 
@@ -303,6 +327,13 @@ has gone or has nothing to show while the other has. Each reader is made once an
 kept. Its `session_id` is `(game, the reader's session_id)`, so a switch starts a
 new session; its `outline_rev` is a plain number that goes up whenever the game
 or the reader's own `outline_rev` changes.
+
+The same checks close the updater's game gate (`updater.game_running()`), with
+the process list first. Le Mans Ultimate's map can outlive the game while
+another program keeps it open, so for the gate it counts only while the window
+handle in it (`SharedMemoryGeneric.appInfo.mAppWindow`, at `LMU_WINDOW_AT`) is
+an open window (`lmu_window_alive()`, `user32.IsWindow`), or when no process
+list can be read.
 
 ### simulator.py and track.py
 
@@ -947,7 +978,11 @@ with no console window (`python.exe -u`, even when the window runs under
 `taskkill /T`, so the Piper voice helper it started stops too. The window
 checks `/api/health` every 2 seconds for its status line, refuses to start on a
 port already in use, and says "press Restart" when the settings differ from
-those it started with.
+those it started with. Its Updates box has its own `updater.Updater` for the
+checkout (tell only: "Just tell me" or "Never check"): when a new version is
+out it shows "Race engineer X is out. Stop the race engineer, then git pull,
+or download the new source zip. ..." and a **What's new** button for the
+release page. Its thread stops with the window.
 
 ### claude_setup.py
 
@@ -1545,7 +1580,91 @@ start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
 Windows voice, ...") and serves forever. On Windows the port is taken with
 `SO_EXCLUSIVEADDRUSE`, so a second copy on the same port fails with a plain
 message ("Cannot open port 8765 ... Is the race engineer already running?")
-instead of silently sharing the port.
+instead of silently sharing the port, and exits with code 3
+(`updater.EXIT_PORT_BUSY`), so a trial start of a new version that finds the
+port taken is not counted as a failed version.
+
+Updates in the server: `serve()` sets `App.updater` before `App.start()` and
+starts the updater's thread after it. `App.update_info()` and
+`App.update_post()` are `GET`/`POST /api/update`: the post takes the same rules
+as the Claude key (loopback, JSON, own `Origin`, at most 1 KB, known fields
+only) and is refused with 409 while `App.update_hidden()` (a live session, the
+demo race included, or the updater's game gate). `App.update_health()` is the
+`"update"` part of `/api/health`; nothing about updates goes into the state.
+`App.live_game()` (a live session that is not the simulator) is what the
+updater's gate is given. `when_ready()` calls `started` once `App.first_pass`
+is set (the polling loop has been round once), so `update\started.json` means
+the port is bound, `App.start()` has run and a poll pass is done.
+
+### updater.py
+
+Updates, from 0.7.0. Standard library only; the design and its safety record
+are in [AUTO-UPDATE-PLAN.md](AUTO-UPDATE-PLAN.md).
+
+- **Kinds.** `install_kind()`: `packaged` (the download with a `files.txt`: may
+  update itself), `source` (from source, a git checkout or a download with no
+  `files.txt`: tells only) and `copy` (`update\new`, `update\previous`: never
+  changed). Modes `auto`, `tell` and `off` are kept in `settings.json`
+  (`"update": {"mode"}`); `--no-update-check` or
+  `RACE_ENGINEER_NO_UPDATE_CHECK=1` is off for the run.
+- **The gate.** `game_running()`: a game in the process list, iRacing's map
+  saying it is connected, Le Mans Ultimate's map naming an open window, or the
+  app's own live session. While it is closed nothing is checked, downloaded,
+  unpacked or installed; a download pauses before each 256 KB.
+- **Where from.** `Source`: `latest.json` from the latest release of the fixed
+  repository; zip addresses built from the repository and a checked version,
+  never read from the file. HTTPS only, redirects only to `github.com` and
+  `*.githubusercontent.com` (`url_allowed()`). `RACE_ENGINEER_UPDATE_URL` is
+  honoured only for 127.0.0.1, ::1 and localhost (a fake release).
+- **What is checked.** `parse_manifest()` (schema, versions, names, sizes,
+  SHA-256, voice id, notes); `download()` (Range to carry on, size and SHA-256
+  at the end); `unpack()` (zip-slip, reserved names, size caps, then every file
+  against `files.txt`); `conflicts()` and `folder_problem()` (Program Files,
+  OneDrive, writable, path length, disk space); then the new copy's own
+  `--self-test`. A failed fetch backs off per version (`fetch_failed` in
+  state.json: 5 minutes after a cut-off, growing; 1 h, 6 h, 24 h after
+  anything else); Download skips the wait.
+- **The swap.** `at_start()` at the next start hands over to
+  `update\new\RaceEngineer.exe --apply-update` (`apply_main()`), which waits
+  for the old copy, takes the folder lock (`FolderLock`, a named mutex), and
+  `Swap` moves the old files to `update\previous` and the new ones in, with
+  `journal.json` written before each step so a crash or power cut is finished
+  or undone at the next start. The new version starts on trial
+  (`RACE_ENGINEER_TRIAL=1`) and must write `started.json` within 90 s; if it does
+  not (or exits other than with code 3), the old files go back and the old
+  version starts. `update\previous` (Go back's copy) is set aside as
+  `update\previous.old` during a swap and put back if it is undone. `_undo()`
+  marks its stages in the journal (`undo_removed`, `undo_moved`), so it is safe
+  to run again. `start_after()` makes sure a race engineer opens at the end
+  (the start that handed over said it would): after `installed` only if the
+  trial start of this run is not up (the result's `running`; a swap finished
+  from an earlier run's `started.json` starts it with `child_env()`), and
+  after `nothing` (no journal left: another start put it right first) an
+  ordinary start too, and after anything else (stuck too) the version in the
+  folder with `RACE_ENGINEER_UPDATE_HELD`, so no second hand-over on that
+  start, not even to a repair. The updater's own copy, started by hand with a
+  journal there, does the same; like a start from the main folder it first
+  asks the game gate, and while a game runs and the folder holds one whole
+  version it changes nothing and starts nothing (`FIX_LATER`, with its window
+  kept open so the line can be read). A damaged `update\new` (`NotUsable`) is thrown away and
+  fetched again. A journal that cannot be read (`read_journal()`) is put aside
+  as `update\journal.bad` when the race engineer's program is there, and that
+  start runs as it is. With no source copy to hand over to, `at_start()`
+  repairs in place only what moves no program file (`Swap.in_place_safe()`:
+  finishing from `started.json`, or an undo with nothing left to move), as
+  that process's own exe and DLLs are in use; otherwise it tells the driver
+  (`REPAIR_BY_HAND`). The tidy-up after a good start (`cleanup()`) waits for a
+  start with no game running.
+  `child_env()` leaves both one-start markers out of every later start. Settings, logs, recorded maps and `update\` itself are never
+  moved (`protected()`); a shipped map is added only where none is, and
+  `plan()` checks each map that will be copied against `files.txt` first, as
+  it does every other file.
+- **The thread.** `Updater` checks at most once a day, fetches in `auto` mode,
+  and gives `status()` and the actions to `/api/update`. state.json and
+  pending.json record where they came from (`Source.key`: `"github"` or the
+  loopback address), and work staged from another source is not used. From
+  source the state is kept in memory, so nothing is written into the folder. `Launch` starts the
+  programs (tests use a stand-in).
 
 ### web/
 
@@ -1607,6 +1726,9 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | Polling loop | `App.start()` (daemon) | Polls the source and runs the update above, about ten times a second. |
 | `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate (all its parts) and the pit menu's settings (tyres and the DAMAGE text included) every time, car numbers, new tyres and the car's compounds every sixth time (about 30 s), the pit timing until it has an answer. While the car is in the pit lane it also wakes every second for the pit menu and the estimate only (`FAST_PATHS`, so a repair chosen in the box shows at once); the full passes stay 5 s apart by the clock (`due()`), so the large garage screens are not read more often. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
+| `updater` | `Updater.start()` from `serve()` (daemon), and the start window | Waits 20 s, then about once a minute: checks GitHub at most once a day (`latest.json`), and in "auto" mode (packaged only) downloads at idle priority, unpacks and self-tests the new version. Does nothing while a game runs or a session is live. |
+| `started` | `when_ready()` (daemon) | Waits for the first poll pass, then writes `update\started.json` on a trial start. |
+| Updater programs (processes) | `Updater` and `at_start()` | `update\new\RaceEngineer.exe --self-test` (no window, idle priority), and `--apply-update`, which swaps the files, starts the new version on trial and watches for `started.json`. |
 | Piper voice helper (process) | `App.start()` when the voice is on and Piper is chosen, `POST /api/voice` choosing Piper or switching the voice on, or the first line said while it is not running (at most once a minute after a failure) | `voice_helper.py` (packaged: `voice\RaceEngineerVoice.exe`), no window. Loads the voice once and says lines sent as JSON on its stdin; answers on its stdout. Inside it: a reader of stdin, and the `Announcer` thread that makes and plays each line. Exits when its stdin closes. |
 | `piper-out`, `piper-err`, `piper-watch` | `PiperVoice.start()` (daemon) | Read the helper's answers and its error output; check its timeouts every 0.5 s. |
 | Windows voice (process) | the first line the Windows voice says (chosen, or a fallback) | A hidden `powershell.exe` process using System.Speech `SpeakAsync`; reads `say`, `stop` and `rate` commands on its stdin and prints `done <id>`. |

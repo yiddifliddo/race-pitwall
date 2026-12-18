@@ -8,8 +8,113 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+- Updates: from now on the race engineer fetches a new version while the game
+  is closed and puts it in the next time you start it. You can choose to be
+  told only, or never checked.
+- Where you come out after a stop is a call of its own, "Rejoin P7.", said
+  when the voice is free with the place of that moment, and "Out P14." from
+  the pit box if it moves.
+- New keys say the gaps, your pace, your sector times and your consistency at
+  once, and a new install starts with a full set of suggested keys that are
+  free in Le Mans Ultimate.
+- The game goes a little quieter while the engineer speaks, then comes back
+  to your own volume.
+- Le Mans Ultimate's track limits points are shown and called: "Track limits,
+  3 of 4."
+
 ### Added
 
+- **Updates for the download (`race_engineer/updater.py`).** The packaged app
+  checks GitHub at most once a day, fetches a new version while no game runs,
+  and puts it in the next time it is started with no game running; if the new
+  version does not start, the old one comes back by itself. Never while Le
+  Mans Ultimate or iRacing runs: no check, download, unpack or install.
+  Nothing about updates shows while a session is on the screens (the demo
+  race too). The design and its safety record are in
+  `docs/AUTO-UPDATE-PLAN.md`.
+  - Three choices, kept in `settings.json` (`"update": {"mode": "auto" |
+    "tell" | "off"}`): "Fetch new versions for me" (the default), "Just tell
+    me" and "Never check". A card on the main page says updates are on, once,
+    with [Keep that] [Just tell me] [Never check]. `--no-update-check` turns
+    them off for one run.
+  - The main page, in the garage only: a grey "Update ready" chip, and an
+    Updates panel under the Claude link panel (the status, the driver notes of
+    every newer version, Download, Install and restart now, Not this one,
+    Check now, Go back to X, a Release page link, and the choice). "Updated
+    to X" and a rollback
+    card with [Tell us] (a pre-filled GitHub issue the driver reads and sends
+    themselves). The buttons work on the race PC only; a tablet sees the
+    status and "Install on the race PC". Nothing on `/pit` or `/review`, and
+    nothing about updates in `/api/state`.
+  - `GET /api/update` (status) and `POST /api/update` (the buttons: this PC
+    only, JSON only, from the app's own page only), and `"update"` in
+    `/api/health`.
+  - No signing key. HTTPS only, every address built from the project's own
+    GitHub repository and a checked version, redirects only to GitHub's own
+    hosts, and the size and SHA-256 of each zip (in `latest.json`) and of
+    every file (in the new `files.txt`) checked. So updates are only as safe
+    as the project's GitHub account. The new version runs a self-test
+    (`--self-test`) as soon as it is downloaded, then a trial start
+    (`RACE_ENGINEER_TRIAL=1`, 90 seconds) when it goes in, with a journal so
+    a crash or power cut part way is finished or undone at the next start
+    (and an undo cut short is safe to run again).
+  - A busy port, a file in use or a damaged new copy never loops: the old
+    version the updater starts again runs as normal and says why
+    (`RACE_ENGINEER_UPDATE_HELD`, that start only), and a damaged copy is
+    fetched again. A failed download waits before it is tried again (5
+    minutes after a cut-off, growing; 1 hour, 6 hours, then a day after
+    anything else), and Download tries at once. Go back's copy is kept when
+    an update does not stay in.
+  - A race engineer always opens after a swap or a repair if one can: a swap
+    finished from an earlier trial's `started.json` (by `--recover`, by the
+    updater's own copy, or by Go back) starts it as normal, and a repair that
+    is stuck starts the version in the folder with `RACE_ENGINEER_UPDATE_HELD`,
+    which then never hands over to the repair again. A journal that cannot be
+    read is put aside as `update\journal.bad` and the race engineer starts as
+    it is. With nothing to start, the updater's window waits for Enter so its
+    line can be read. A repair is never done inside the race engineer when it
+    would move or remove that program's own files (in use): the driver is told
+    what to do instead. If the updater goes wrong at start, the window says
+    so, waits for Enter, then the race engineer starts as it is.
+  - `update\new\RaceEngineer.exe` (or `update\previous`) started by hand
+    after an update was cut short waits too while a game runs and the folder
+    holds a whole version: nothing is moved and nothing starts, and its window
+    says it is put right at the next start with no game running. A repair
+    that finds nothing left to put right starts the race engineer as normal,
+    with no "The update did not go in this time."
+  - The tidy-up after an update (the downloaded zips and the unpacked copy,
+    about 100 MB) waits for a start with no game running.
+  - A shipped track map is checked against `files.txt` again just before it
+    is copied in, like every other file.
+  - The Updates panel lists no "What's new" for a version that did not start
+    on this PC, and the "Updates are on" card is not shown when
+    `settings.json` already says "tell" or "off".
+  - Settings, logs, recorded track maps, the voice choice and the Claude key
+    are never moved or changed. Shipped track maps new in a release are added
+    only where no file of that name is.
+  - From source (and a git checkout): told only, never changed, and nothing
+    is written into the folder (the last check is kept in memory). The console
+    and the start window say "Race engineer X is out. Stop the race engineer,
+    then git pull, or download the new source zip. Your settings.json and
+    logs stay in this folder.", with What's new in the start window.
+  - The release: `build.ps1` writes `files.txt` and `voice\voice-id.txt` and
+    makes `RaceEngineer-X.Y.Z-app.zip`, `RaceEngineer-voice-<id8>.zip`,
+    `latest.json` and `SHA256SUMS.txt` beside the full zip
+    (`packaging/release.py`); `-Version` and `-UpdateTestRoot` make a test
+    build and a fake release folder. `tools/fake_release.py` serves one on
+    this PC, `tools/fake_game_map.py` makes a game's shared memory so the
+    gate closes with no game (it marks the game closed when it ends, so a
+    program that opened the map meanwhile stops seeing one), and
+    `tools/check_release.py` checks a published release asset by asset.
+  - Tried end to end with real test builds on one PC, loopback only
+    (docs/AUTO-UPDATE-PLAN.md, "The packaged test"). After a test build is
+    made to fail at its trial start (`RACE_ENGINEER_TEST_FAIL_START=1`), the
+    old version is started again without that switch, so it runs.
+  - `run.py`: exit code 3 when the port is in use (not a failed update), no
+    "Press Enter" pause on a trial start, `--self-test`, and the voice
+    program answers `--version`.
 - **Track limits (Le Mans Ultimate).** The game's own track limits points,
   read from its shared memory (`mTrackLimitsSteps` in your car's telemetry,
   `mTrackLimitsStepsPerPoint` and `mTrackLimitsStepsPerPenalty` in the
@@ -1271,7 +1376,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.3.0...v0.4.0

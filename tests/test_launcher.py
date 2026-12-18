@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -155,7 +156,9 @@ class EngineTests(unittest.TestCase):
         self.addCleanup(logs.cleanup)
         before = real_logs()
         eng = launcher.Engine(state_path=Path(logs.name) / "game-volume.json")
-        eng.start(launcher.command(s) + ["--logs", logs.name])
+        # No update check (never the network, and no update\ folder in the checkout).
+        with mock.patch.dict(os.environ, {launcher.updater.NO_CHECK_ENV: "1"}):
+            eng.start(launcher.command(s) + ["--logs", logs.name] + ["--no-update-check"])
         self.addCleanup(eng.stop)
         h, lines, deadline = None, [], time.monotonic() + 30
         while time.monotonic() < deadline and h is None:
@@ -235,6 +238,17 @@ class WindowTests(TempSettings):
             tkinter.Tk().destroy()
         except Exception as exc:                     # no screen (a build server): nothing to show
             self.skipTest(f"no Tk: {exc}")
+        # The window's update check: a temporary folder, and off (never the network).
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        for p in (mock.patch.object(launcher, "UPDATE_HOME", Path(home.name)),
+                  mock.patch.dict(os.environ, {launcher.updater.NO_CHECK_ENV: "1"})):
+            p.start()
+            self.addCleanup(p.stop)
+        before = {t for t in threading.enumerate() if t.name == "updater"}
+
+        def new_updaters():
+            return [t for t in threading.enumerate() if t.name == "updater" and t.is_alive() and t not in before]
         seen = {}
 
         def mainloop(root):
@@ -258,6 +272,13 @@ class WindowTests(TempSettings):
             hint = next(w for w in all_widgets(root) if w.winfo_class() == "TLabel"
                         and w.cget("text") == launcher.KEYS_HINT)
             seen["hint_beside_button"] = hint.master is button.master
+            # The update choice (tell only from source) and no "What's new" until a version is out.
+            combos = [w for w in all_widgets(root) if w.winfo_class() == "TCombobox"]
+            seen["update_choice"] = any(tuple(w.cget("values")) == tuple(launcher.UPDATE_MODES.values())
+                                        for w in combos)
+            seen["whats_new_shown"] = any(w.winfo_class() == "TButton" and w.cget("text") == "What's new"
+                                          and w.winfo_manager() for w in all_widgets(root))
+            seen["updater_running"] = bool(new_updaters())
             root.destroy()
 
         with mock.patch("tkinter.Tk.mainloop", mainloop):
@@ -269,6 +290,27 @@ class WindowTests(TempSettings):
         self.assertTrue(seen["hint_beside_button"])
         self.assertGreater(seen["widgets"], 1)
         self.assertFalse(self.path.exists())          # nothing saved just by opening it
+        self.assertTrue(seen["update_choice"])
+        self.assertFalse(seen["whats_new_shown"])
+        self.assertTrue(seen["updater_running"])
+        # Its check thread ends with the window: nothing is checked once it is closed.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and new_updaters():
+            time.sleep(0.05)
+        self.assertFalse(new_updaters())
+        self.assertFalse((Path(launcher.UPDATE_HOME) / "update").exists())
+
+
+class UpdateLineTests(unittest.TestCase):
+    def test_the_source_line_is_tell_only(self):
+        from race_engineer import updater
+        line = updater.OUT_SOURCE.format(v="0.7.1")
+        self.assertEqual(line, "Race engineer 0.7.1 is out. Stop the race engineer, then git pull, or download "
+                               "the new source zip. Your settings.json and logs stay in this folder.")
+        with tempfile.TemporaryDirectory() as d:
+            u = updater.Updater(d, "0.7.0", frozen=False, env={})
+            self.assertEqual(u.kind, "source")
+            self.assertEqual(u.mode(), "tell")          # "fetch for me" is told only from source
 
 
 class FilesTests(unittest.TestCase):

@@ -21,6 +21,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [How the plans work](#how-the-plans-work)
 - [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)
 - [Adding your Claude key](#adding-your-claude-key)
+- [Updates](#updates)
 - [Options](#options)
 - [iRacing notes](#iracing-notes)
 - [Troubleshooting](#troubleshooting)
@@ -67,7 +68,8 @@ gaps to the cars just ahead and behind in your class once a lap, when more than
 31.42.").
 
 All the working-out is done on your PC. You do not need an account, an API key
-or an internet connection. (There is an optional link to Claude that only adds a
+or an internet connection (it uses one, with the game closed, to look for new
+versions: see [Updates](#updates)). (There is an optional link to Claude that only adds a
 written opinion on which plan to pick. It is built into the download since
 0.5.0 but does nothing until you add your own key, and nothing else in this
 manual needs it: see [Adding your Claude key](#adding-your-claude-key).)
@@ -86,7 +88,10 @@ is a beta**: it has not been checked in the real sim yet (see
   sends anything that changes the game. `--no-web-api` turns this off.
 - With iRacing it never sends the SDK messages that change things in the sim.
 - It never needs an account or an API key, and sends nothing over the internet
-  (the optional Claude link aside, and only once you have added a key).
+  (the optional Claude link aside, and only once you have added a key). Since
+  0.7.0 the downloaded app asks GitHub for new versions, with the game closed
+  (see [Updates](#updates)); that sends nothing about you or your races, and
+  **Never check** stops it.
 - It never changes your pit menu. When the app wants a setting changed (a fuel
   ratio, the next driver), it tells you, and you set it in the game.
 - The one thing it changes on your PC is the game's own volume in the Windows
@@ -124,7 +129,11 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.6.0, the latest. It adds the engineer's
+**Which version has what.** Use 0.7.0, the latest. It updates itself from now
+on, with the game closed (see [Updates](#updates)), and adds the "Rejoin P7."
+call, keys for the gaps, pace, sectors and consistency, a full set of
+suggested keys, the game a little quieter while the engineer speaks, and Le
+Mans Ultimate's track limits. 0.6.0 added the engineer's
 radio, tyre wear for each corner, traffic calls, penalties, a pit-stop log,
 keys to lock a plan while driving, the weather and every car's tyres with the
 "Box for wets" calls, and a re-check of the plans after a spin or contact.
@@ -229,11 +238,20 @@ or with `--force` to start it again from nothing.
 
 New versions are listed on the
 [Releases page](https://github.com/yiddifliddo/race-pitwall/releases). The
-[CHANGELOG](../CHANGELOG.md) says what each one changes. Update between
-sessions, not during a race: the app starts its working-out again from nothing
-when it restarts.
+[CHANGELOG](../CHANGELOG.md) says what each one changes.
 
-**The downloaded app:**
+**The downloaded app, 0.7.0 and later:** it updates itself, with the game
+closed. See [Updates](#updates).
+
+**From 0.6.x to 0.7.0, once, by hand** (0.6.0 cannot update itself): close the
+old app's black window, then either unzip `RaceEngineer-0.7.0.zip` to the same
+place as before, so its `RaceEngineer` folder lands on the old one, and say Yes
+to Replace the files (the zip has no `settings.json` and no `logs` folder, so
+yours stay as they are), or follow the steps below into a new folder. If you
+never saved keys, Plan A, B and C move to the suggested set (Shift+[, Shift+-
+and Shift+B); keys you saved stay as they are.
+
+**The downloaded app, into a new folder:**
 
 1. Close the old app's black window. Only one copy can use port 8765 at a time.
 2. Download the new `RaceEngineer-<version>.zip` and unzip it into a **new**
@@ -244,7 +262,7 @@ when it restarts.
    each map again from your first clean lap. To keep the voice you picked on
    the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.6.0 (...)`. SmartScreen and the firewall may ask
+   example `Race engineer 0.7.0 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
    Claude key you added before is kept: it is saved for your Windows user, not
    in the app's folder.
@@ -252,8 +270,11 @@ when it restarts.
 
 When the new copy works, you can delete the old folder.
 
-**From source:** stop the app (press Ctrl+C in its window, or close it), get the
-new code, and start it again:
+**From source:** the app never changes its own files. When a new version is
+out, its window and the start window say so: "Race engineer 0.7.1 is out. Stop
+the race engineer, then git pull, or download the new source zip. Your
+settings.json and logs stay in this folder." Stop the app (press Ctrl+C in its
+window, or close it), get the new code, and start it again:
 
 ```powershell
 git pull
@@ -284,7 +305,7 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.6.0 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.7.0 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   From another PC:  http://192.168.1.50:8765
@@ -2150,6 +2171,156 @@ stops using the removed key by itself within about 10 seconds, unless
 `ANTHROPIC_API_KEY` is set in its own window. `--check` instead of `--remove`
 says what is set up without changing anything.
 
+## Updates
+
+New in 0.7.0. The downloaded app fetches a new version while the game is
+closed and puts it in the next time you start the race engineer. Nothing is
+checked, downloaded, unpacked or put in while Le Mans Ultimate or iRacing is
+running. Nothing about updates shows while a session is on the screens (the
+demo race too), though during the demo race a new version may still download
+in the background. It never restarts by itself.
+
+### The first time
+
+A card at the top of the main page says:
+
+```text
+Updates are on: new versions download while the game is closed and go in next time you start the race engineer.
+[Keep that] [Just tell me] [Never check]
+```
+
+It shows once, and not at all if `settings.json` already says `"tell"` or
+`"off"`. Your choice is saved in `settings.json` next to
+`RaceEngineer.exe` (`{"update": {"mode": "auto"}}`, `"tell"` or `"off"`), and
+can be changed any time in the Updates panel.
+
+| Choice | What happens |
+|---|---|
+| Fetch new versions for me (Keep that) | The default. It checks GitHub at most once a day, about 20 seconds after it starts, downloads a new version at low priority, checks it, and has it ready for the next start. |
+| Just tell me | It checks, and says when a new version is out, with what is new. Nothing is downloaded until you press Download. Once it is downloaded, it goes in the next time you start the race engineer, or straight away if you press Install and restart now. |
+| Never check | It never asks GitHub for anything, unless you press **Check now**. |
+
+`--no-update-check` turns updates off for one run, whatever is saved.
+
+### The Updates panel
+
+On the main page, under the Claude link panel, in the garage only (hidden while
+a game is running or a session is live, and never on the pit screen or the
+review page):
+
+- the state (Up to date, New version, Downloading, Ready, Problem) and one
+  line about it, with a bar while it downloads, and a **Release page** link
+  when a new version is out;
+- what is new in each newer version: three to six plain lines (not for a
+  version that did not start on this PC);
+- **Download**, **Install and restart now**, **Not this one** (skip a version:
+  you are told about the next one), **Check now**, and **Go back to X** (puts
+  the version before back, once you have updated);
+- the choice above.
+
+The buttons work on the race PC only. A tablet or another PC sees the state and
+"Install on the race PC".
+
+When a version is ready, a grey **Update ready** chip shows in the top bar,
+and the black window says so once.
+
+### How it goes in
+
+The next time you start `RaceEngineer.exe` with no game running, the black
+window says "Installing X: this window closes and the race engineer opens
+again in a few seconds." The new version is put in, started once on trial, and
+kept if it starts within 90 seconds. The main page then says "Updated to X"
+with what is new.
+
+If a game is running when you start it, the update waits for the next start:
+"A game is running, so X goes in next time you start the race engineer."
+
+If it cannot go in this time, for example because a file is still in use or
+another program has the race engineer's port, the old version starts as
+normal and its black window says why. It tries again the next time you start
+the race engineer. If the new version's files were damaged or removed (by
+Windows Security, say), they are thrown away and fetched again.
+
+If the new version does not start on this PC, the old one comes back by
+itself and the main page says why: "X did not start on this PC, so you are
+back on Y. Nothing was lost. It will not try X again." **Tell us** opens a
+GitHub issue with the versions and the reason already written; you read it and
+send it yourself (it needs a GitHub account). Nothing is sent by the app.
+
+If the power goes off part way through, the next start finishes the update or
+puts the old version back. If a game is running at that start and the folder
+still holds one whole version, it starts as normal and puts things right the
+next time you start it with no game running. Either way the race engineer
+opens again by itself. If `RaceEngineer.exe` itself is missing, double-click
+`update\new\RaceEngineer.exe` (or `update\previous\RaceEngineer.exe`): it
+puts the folder right and starts the race engineer. (If `RaceEngineer.exe` is
+there and a game is running, that copy waits too and its window says so.) If
+the black window says it cannot be put right, it says what to do: download the
+race engineer again, unzip it to a new folder and copy `settings.json`, `logs`
+and `tracks` across.
+After an update, the downloaded files (about 100 MB) are tidied away at the
+next start with no game running.
+
+### What is kept
+
+`settings.json`, `logs`, your recorded track maps, the voice you picked and
+the Claude key are never moved or changed. A track map that ships with a new
+version is added only where no file of that name is. The voice (most of the
+download) is fetched only when it has changed, so most updates are small.
+
+### Where to keep the folder
+
+Somewhere you own, such as Documents or `C:\RaceEngineer`. In Program Files, in a
+OneDrive folder, on a full disk or in a very long path, the race engineer
+cannot update itself and the Updates panel says what to do.
+
+### Safety
+
+Updates come only from this project's GitHub page, over HTTPS. The addresses
+are built from the project's own repository and a checked version number,
+never taken from a downloaded file, and a download sent anywhere but GitHub's
+own servers is stopped. Every zip's size and SHA-256 are checked against
+`latest.json`, and every file inside against `files.txt`, before anything is
+used.
+
+Be clear about what that does not cover. The releases are not signed, so
+updates are only as safe as the project's GitHub account, which has two-factor
+sign-in. The checks catch a damaged download, not a harmful release published
+from that account. And the self-test runs the new version's own code once, with
+no window, as soon as it is downloaded: with **Fetch new versions for me**, a
+new release runs on your PC within about a day of being published, before you
+start it yourself.
+
+If a bad release is ever published, it is pulled: the version before is marked
+Latest again and lists the bad one as blocked. A race engineer that has not
+fetched it yet never gets it. One that has it downloaded but not yet in drops it
+at its next daily check, so a start before then can still put it in. If you are
+already on it, use **Go back** or download a good version by hand. If you would
+rather choose each version yourself, pick **Just tell me**.
+
+What is sent to GitHub: the requests for `latest.json` and the zips, with the
+version you have in the User-Agent (`RaceEngineer-updater/0.7.0`). GitHub sees
+your IP address, as with any download. Nothing about your races is sent.
+
+### From source
+
+From source (and a git checkout) the app never changes its own files, and
+writes nothing into the folder for updates: the last check is kept in memory
+only, so a run from source checks once each time it starts. The choices are
+Just tell me and Never check, and when a new version is out the
+black window and the start window say "Race engineer X is out. Stop the race
+engineer, then git pull, or download the new source zip. Your settings.json
+and logs stay in this folder." The start window has a **What's new** button
+for it.
+
+### Windows Security
+
+A new version is checked while the game is closed, so Windows Security scans
+it then, not during a race. If it blocks or removes the new version, nothing
+switches and the Updates panel says "Windows Security blocked the new
+version". If it keeps doing that, add the race engineer folder to Windows
+Security's exclusions, or download the new version by hand.
+
 ## Options
 
 Add options after `RaceEngineer.exe`, or after `python run.py` from source. For
@@ -2193,6 +2364,8 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--follow-calls`, `--no-follow-calls` | on with `--weather` | Demo race only (new in 0.6.0): whether your simulated car boxes when the screen calls a change of tyres. | `--no-follow-calls` |
 | `--no-claude` | | Never use the optional Claude link. To set it up instead, see [Adding your Claude key](#adding-your-claude-key). | `--no-claude` |
 | `--setup-claude` | | Add the Claude link's key, then stop (what `Set up Claude link.bat` runs). With `--check`: say what is set up. With `--remove`: delete the saved key. | `--setup-claude --check` |
+| `--no-update-check` | | Do not check for a new version this time (new in 0.7.0). See [Updates](#updates). | `--no-update-check` |
+| `--self-test` | | Check this copy can start (every part loads, the pages are there, the voice program answers), then stop. The updater runs it on a new version before using it. | `--self-test` |
 | `--version` | | Show the version and stop. | `--version` |
 | `-h`, `--help` | | List the options and stop. | `--help` |
 
@@ -2300,7 +2473,9 @@ Is the race engineer already running? Close it, or start this one with --port 87
 
 Usually the app is already running in another window: use that one, or close
 it. Or start this one with another port, for example `--port 8767`, and put
-that port in the address (`http://localhost:8767`).
+that port in the address (`http://localhost:8767`). The app stops with exit
+code 3 then, so an update being tried is not counted as failed: it goes in
+next time.
 
 ### The map
 
@@ -2395,6 +2570,14 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   names) are kept in `logs`, with each session's radio log beside its lap log
   (the words of each call and the figures it was made from, nothing else), and
   track maps in `tracks`. Nothing is sent anywhere.
+- **Updates** (the download, 0.7.0 and later): with the game closed it asks
+  GitHub for `latest.json` and, when there is a new version, the zips. The
+  requests carry the version you have and nothing else; GitHub sees your IP
+  address, as with any download. Every file is checked (size and SHA-256)
+  before it is used. The releases are not signed, so updates are only as safe
+  as the project's GitHub account: see [Updates](#updates).
+  **Never check** or `--no-update-check` stops it. From source it only tells
+  you.
 - **On your network, anyone can open the screens** while other devices are
   allowed: they can lock or unlock a plan, and switch or change the voice. There is no
   password. Use it on a home network you trust, allowed through the firewall for
@@ -2404,8 +2587,8 @@ Look at the main screen's Voice panel: the note under the pickers says why.
   Windows' own speech runs in a hidden window. Neither sends anything over the
   internet, and nothing pops up over the game.
 - **settings.json** keeps only your settings: the voice and speed picked on the
-  main screen, the plan keys, and the start window's choices (from source). It
-  stays on this PC.
+  main screen, the plan keys, the update choice, and the start window's choices
+  (from source). It stays on this PC.
 - **The optional Claude link** (in the download and from source) sends a race
   summary to Anthropic once you have added a key; nothing without one. Since
   0.6.0 the summary also has the weather and your class's tyres by car

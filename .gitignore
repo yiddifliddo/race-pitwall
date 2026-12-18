@@ -17,6 +17,9 @@ voices/
 settings.json
 settings.tmp
 
+# The updater's own folder (race_engineer/updater.py): last check, downloads, the version before
+update/
+
 # The game's volume before a call lowered it (ducking.py), there only part way through a call
 game-volume.json
 game-volume.tmp-duck

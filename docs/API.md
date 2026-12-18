@@ -22,8 +22,9 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 - Every answer carries `Cache-Control: no-store`.
 - There is no login and no CORS header. With `--lan`, anyone on the same network
   can read the state, lock a plan, and switch or change the voice. Use `--lan` on a home
-  network you trust. The one exception is the Claude key: only this PC can add or
-  remove it ([POST /api/claude](#post-apiclaude)).
+  network you trust. The exceptions are the Claude key and the update buttons:
+  only this PC can add or remove the key ([POST /api/claude](#post-apiclaude))
+  or press an update button ([POST /api/update](#post-apiupdate)).
 - Only `GET` and `POST` are handled (other methods get the standard library's
   `501` answer). An unknown path answers `404 {"error": "not found"}`.
 - The state is worked out about ten times a second by the app's polling loop.
@@ -50,6 +51,8 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/key`](#post-apikey) | Do what a plan key does (Stream Deck, scripts) | none |
 | POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed | `/pit` (on/off, test), `/` (voice, speed, test) |
 | POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/` |
+| GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/` |
+| POST | [`/api/update`](#post-apiupdate) | The update buttons and choices; this PC only, never while a game runs or a session is live | `/` |
 
 ### GET /api/state
 
@@ -138,6 +141,10 @@ main page shows the first one with `/pit` added.
 | `waiting` | The waiting message while the source has nothing to show, else null |
 | `claude` | The Claude link status (same text as `claude_status` in the state) |
 | `keys` | The plan keys: `on` (watching the keyboard), `problem` (why not, else null), `game_only`, and `keys`, each action's key. The start window shows it. |
+| `update` | Since 0.7.0. Null while a session is live or a game runs (or with no updater), else `{"version", "kind", "mode", "state", "line", "latest", "ready", "notes_url"}` as in [GET /api/update](#get-apiupdate). |
+
+Nothing about updates is ever in [`/api/state`](#get-apistate): the pit screen
+and the review page never see it.
 
 ### GET /api/claude
 
@@ -216,6 +223,79 @@ Every answer is `{"ok": ..., "message": "...", ...}` with the rest of
 [GET /api/claude](#get-apiclaude) after it, so the page can redraw. The key is
 never in an answer, an error message or a log line; the app's console prints
 nothing about it.
+
+### GET /api/update
+
+Since 0.7.0. The updater's state (`race_engineer/updater.py`), for the main
+page's Updates panel, the "Update ready" chip and the cards. Anyone may read it.
+
+While a session is live (on the screens and not waiting, the demo race
+included) or a game is running, the answer is only
+`{"hidden": true, "can_act": ...}`: the page shows nothing about updates then.
+With no updater (a test app) it is `{"hidden": true, "kind": "none", "can_act": ...}`.
+
+Otherwise:
+
+```json
+{"hidden": false, "can_act": true, "version": "0.7.0", "kind": "packaged", "mode": "auto",
+ "card": false, "card_text": null, "state": "ready", "line": "0.7.1 is ready: used next time you start.",
+ "latest": "0.7.1", "ready": "0.7.1", "progress": null,
+ "notes": [{"version": "0.7.1", "notes": ["...", "...", "..."]}],
+ "notes_url": "https://github.com/yiddifliddo/race-pitwall/releases/tag/v0.7.1",
+ "previous": null, "checked_at": 1797500000.0, "updated": null, "rolled_back": null, "went_back": null,
+ "game": false, "test_source": false, "source_note": null,
+ "can": {"download": false, "install": true, "skip": true, "check": true, "go_back": false}}
+```
+
+| Key | Meaning |
+|---|---|
+| `can_act` | This client may press the buttons: true on this PC (a loopback address), false from a tablet or another PC |
+| `version` | The version running |
+| `kind` | `"packaged"` (the download: can update itself), `"source"` (from source or a git checkout, or a download with no `files.txt`: tells only), `"copy"` (one of the updater's own copies: does nothing) |
+| `mode` | `"auto"`, `"tell"` or `"off"`, as saved in `settings.json` (`"update": {"mode"}`); `"off"` for this run with `--no-update-check`; never `"auto"` from source |
+| `card`, `card_text` | Whether to show the first-run card, and its words ("Updates are on: ...") |
+| `state` | `off`, `checking`, `downloading`, `unpacking`, `testing`, `ready`, `problem`, `error` (could not check), `available`, `manual` (a release that must be fetched by hand), `up_to_date`, `idle` |
+| `line` | One line about the state, for the panel |
+| `latest`, `ready` | The newest version seen; the version unpacked, checked and ready for the next start, else null |
+| `progress` | `{"done", "total"}` in bytes while downloading, else null |
+| `notes` | The driver notes of every newer version, newest first |
+| `notes_url` | The release page of `latest`, built from the project's own address |
+| `previous` | The version Go back would put back, else null |
+| `updated`, `rolled_back`, `went_back` | For the one-time cards after a start, else null: `updated` is `{"version", "from", "notes"}`, `went_back` is `{"version", "from"}`, `rolled_back` is `{"version", "from", "reason", "issue_url"}` (`issue_url`: a pre-filled GitHub issue the driver reads and sends themselves) |
+| `can` | Which buttons work now |
+
+### POST /api/update
+
+Since 0.7.0. The update buttons. Body: `{"action": ...}` with one more field
+where the action takes one:
+
+| Action | Field | Does |
+|---|---|---|
+| `check` | | Check GitHub now |
+| `download` | | Fetch, check and ready the new version (Just tell me) |
+| `install` | | Install and restart now: hands over to the updater and the app closes |
+| `skip` | `version` (optional) | Not this one: skip a version (the latest if left out) |
+| `mode` | `mode`: `auto`, `tell` or `off` | The choice, saved in `settings.json` |
+| `card` | `choice`: `keep`, `tell` or `off` | The first-run card's buttons |
+| `dismiss` | `card`: `updated`, `rolled_back` or `went_back` | OK on a card: not shown again |
+| `go_back` | | Go back to the version before: hands over and the app closes |
+
+The same rules as the Claude key, checked in this order:
+
+| Rule | Otherwise |
+|---|---|
+| The request comes from this PC (127.0.0.1, ::1) | `403`, "Install on the race PC: ..." |
+| `Content-Type: application/json` | `415` |
+| No `Origin`, or the app's own (`http://localhost:<port>`, `http://127.0.0.1:<port>`, `http://[::1]:<port>`) | `403` |
+| A `Content-Length` of at most 1024 bytes | `411` (none), `413` (more) |
+| A JSON object with a known `action`, its field (text) and nothing else | `400` |
+| An updater is running | `404` |
+| No session live and no game running | `409`, "Close the game first: updates never go in while a game is running." |
+
+Then `200` when the updater did it, `409` with its words when it would not (for
+example "There is nothing new to download."), `500` if it failed. Every answer
+is `{"ok": ..., "message": "...", "update": {...}}` with
+[GET /api/update](#get-apiupdate) in `update`, so the page can redraw.
 
 ### GET /api/summary
 

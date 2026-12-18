@@ -24,12 +24,21 @@ from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
 from .team import Rules
 from .traffic import Traffic, save_traffic
+from .updater import CLOSE_GAME, EXIT_PORT_BUSY
 from .voice import INFO, Speaker
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
+UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one short value
 NOT_HERE = "Add the key on the PC running the app"
+UPDATE_NOT_HERE = "Install on the race PC: updates are only changed on the PC running the race engineer."
+# POST /api/update: each action and the Updater method behind it (with the body field it takes, if any).
+UPDATE_ACTIONS = {"check": ("check_now", None), "download": ("download", None), "install": ("install_now", None),
+                  "skip": ("skip", "version"), "mode": ("set_mode", "mode"), "card": ("card", "choice"),
+                  "dismiss": ("dismiss", "card"), "go_back": ("go_back", None)}
+# /api/health "update": the short form, for the start window and scripts.
+UPDATE_HEALTH = ("version", "kind", "mode", "state", "line", "latest", "ready", "notes_url")
 GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with the car older than this
 # The keys whose answer is worked out at the press from the latest update (as the gaps key):
 # the pace, the sector times, the consistency and the track limits (radio.Radio.lap_report), and
@@ -123,6 +132,12 @@ class App:
         self.waiting: str | None = None
         self.lan, self.port, self.addresses = False, None, []   # filled in by serve()
         self.keys: keys.KeyWatcher | None = None
+        # Updates (updater.py): the Updater serve() is given, for /api/update. None: no updates here.
+        self.updater = None
+        # Set once the poll loop has been round once (a good update or "waiting for a game"): a new
+        # version on its trial start says it is up only then (updater.mark_started, via serve()).
+        self.first_pass = threading.Event()
+        self._live = False                       # the last poll had a session (False while waiting)
         self._start_session()
 
     def _start_session(self) -> None:
@@ -175,6 +190,7 @@ class App:
 
     def _wait(self, message: str) -> None:
         self.waiting, self.error = message, None
+        self._live = False
         log = getattr(self, "radio_log", None)
         if log is not None and log.is_live:
             # The game went away: the radio log is closed (nothing is written while the app waits).
@@ -252,6 +268,7 @@ class App:
                         default=str).encode()
                     self.laps_json = json.dumps(self.engineer.lap_log).encode()
                 self.error = self.waiting = None
+                self._live = True
                 if snap.finished and self.restart:
                     finished_at = finished_at or started
                     if started - finished_at > 20:
@@ -261,7 +278,100 @@ class App:
                 self._wait(str(exc))
             except Exception as exc:          # keep serving the last good state, marked as stopped
                 self._show_error(exc)
+            self.first_pass.set()             # round once: a trial start may now say it is up
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
+
+    def session_live(self) -> bool:
+        """A session is on the screens (a game's, or the demo race): the update cards, chip and panel
+        stay hidden, and /api/update says only that it is hidden."""
+        return self._live and self.waiting is None
+
+    def live_game(self) -> bool:
+        """Connected to a live game (not the demo race): part of the updater's game gate, so nothing
+        is checked, fetched or installed during it."""
+        return self.session_live() and not type(self.source).__module__.endswith("simulator")
+
+    def exit_app(self) -> None:
+        """Close this race engineer straight away (Install now and Go back hand over to the updater,
+        which waits for this process to end). The game's volume goes back and the radio log closes."""
+        try:
+            self.close()
+        finally:
+            os._exit(0)
+
+    def update_hidden(self) -> bool:
+        """Updates are garage-only: hidden while a session is live or a game runs."""
+        if self.session_live():
+            return True
+        try:
+            return bool(self.updater.gate())
+        except Exception:                        # noqa: BLE001 - unknown: hide
+            return True
+
+    def update_info(self, client_ip) -> dict:
+        """GET /api/update: the Updater's status, and whether this client may press its buttons
+        (this PC only). While a session is live or a game runs: only {"hidden": true}."""
+        can = is_loopback(client_ip)
+        if self.updater is None:
+            return {"hidden": True, "kind": "none", "can_act": can}
+        if self.update_hidden():
+            return {"hidden": True, "can_act": can}
+        return {**self.updater.status(), "hidden": False, "can_act": can}
+
+    def update_health(self) -> dict | None:
+        """/api/health "update": the short status, or None while hidden or with no updater."""
+        if self.updater is None or self.update_hidden():
+            return None
+        st = self.updater.status()
+        return {k: st.get(k) for k in UPDATE_HEALTH}
+
+    def update_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
+        """POST /api/update {"action": "check" | "download" | "install" | "skip" | "mode" | "card" |
+        "dismiss" | "go_back", plus "mode", "choice", "card" or "version" where the action takes one}.
+        The same rules as the Claude key: this PC only, JSON only, from this app's own page only, at
+        most 1 KB. Refused while a session is live or a game runs."""
+        def reply(status: int, message: str, ok: bool = False) -> tuple[int, dict]:
+            return status, {"ok": ok, "message": message, "update": self.update_info(client_ip)}
+
+        if not is_loopback(client_ip):
+            return reply(403, UPDATE_NOT_HERE)
+        ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return reply(415, "Send JSON (Content-Type: application/json)")
+        origin = headers.get("Origin")
+        if origin is not None and origin not in allowed_origins(port):
+            return reply(403, "Updates are only changed from the race engineer's own page")
+        try:
+            length = int(headers.get("Content-Length") or "")
+        except ValueError:
+            return reply(411, "Content-Length needed")
+        if length < 0 or length > UPDATE_BODY_MAX:
+            return reply(413, "Too much data")
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        action = body.get("action") if isinstance(body, dict) else None
+        if action not in UPDATE_ACTIONS:
+            return reply(400, "action must be one of " + ", ".join(UPDATE_ACTIONS))
+        method, field = UPDATE_ACTIONS[action]
+        extra = set(body) - {"action"} - ({field} if field else set())
+        if extra:
+            return reply(400, f"unknown field {sorted(extra)[0]}")
+        value = body.get(field) if field else None
+        if field and field != "version" and not isinstance(value, str):
+            return reply(400, f"{action} needs {field}")
+        if field == "version" and value is not None and not isinstance(value, str):
+            return reply(400, "version must be text")
+        if self.updater is None:
+            return reply(404, "Updates are not available here")
+        if self.update_hidden():
+            return reply(409, CLOSE_GAME)
+        try:
+            ok, message = getattr(self.updater, method)(*([value] if field else []))
+        except Exception as exc:                 # noqa: BLE001 - the updater must never stop the app
+            return reply(500, f"Something went wrong ({type(exc).__name__})")
+        return reply(200 if ok else 409, message, ok=ok)
 
     def _log_limits(self) -> None:
         """The game's raw track limits figures, each time one changes (limits.py), as "limits" lines
@@ -665,9 +775,12 @@ def make_handler(app: App):
                                    "urls": [f"http://{a}:{port}" for a in app.addresses]})
             if path == "/api/health":
                 return self._json({"ok": app.error is None, "error": app.error, "waiting": app.waiting,
-                                   "claude": app.strategist.status, "keys": app.keys_status()})
+                                   "claude": app.strategist.status, "keys": app.keys_status(),
+                                   "update": app.update_health()})
             if path == "/api/claude":                   # the Claude link's status (never the key)
                 return self._json(app.claude_info(self.client_address[0]))
+            if path == "/api/update":                   # updates: garage only (App.update_info)
+                return self._json(app.update_info(self.client_address[0]))
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
@@ -679,6 +792,10 @@ def make_handler(app: App):
             if path == "/api/key":                      # a Stream Deck or a script: App.key_post has the rules
                 status, reply = app.key_post(self.client_address[0], self.headers, self.rfile.read,
                                              self.server.server_address[1])
+                return self._json(reply, status)
+            if path == "/api/update":                   # the Updates panel's buttons: App.update_post has the rules
+                status, reply = app.update_post(self.client_address[0], self.headers, self.rfile.read,
+                                                self.server.server_address[1])
                 return self._json(reply, status)
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)
@@ -739,18 +856,41 @@ def keys_line(status: dict, settings: dict | None) -> str:
     return f"Keys: {shown}" + (" (only while the game is in front)" if status.get("game_only") else "")
 
 
-def serve(app: App, host: str, port: int) -> None:
+def when_ready(app: App, callback, timeout: float | None = None) -> threading.Thread:
+    """Call `callback` once the app's poll loop has been round once (App.first_pass), in a thread of
+    its own so the server is never held up. serve() uses it for updater.mark_started."""
+    def wait() -> None:
+        if app.first_pass.wait(timeout):
+            try:
+                callback()
+            except Exception:                    # noqa: BLE001 - never stop the app over it
+                traceback.print_exc()
+    t = threading.Thread(target=wait, name="first-pass", daemon=True)
+    t.start()
+    return t
+
+
+def serve(app: App, host: str, port: int, *, updater=None, started=None) -> None:
+    """Open the port and serve the pages. A port already in use exits with code 3 (EXIT_PORT_BUSY):
+    the updater's trial start tells that apart from a new version that does not start.
+    `updater`: the Updater for /api/update, started once the app is. `started`: called once the port
+    is bound, App.start() has run and the poll loop has been round once (updater.mark_started)."""
     try:
         httpd = _Server((host, port), make_handler(app))
     except OSError as exc:
         print(f"Cannot open port {port}: {exc.strerror or exc}.")
         print(f"Is the race engineer already running? Close it, or start this one with --port {port + 2}.")
-        raise SystemExit(1)
+        raise SystemExit(EXIT_PORT_BUSY)
     httpd.daemon_threads = True
     app.lan = host != "127.0.0.1"
     app.port = port
     app.addresses = netinfo.lan_addresses() if app.lan else []
+    app.updater = updater
     app.start()
+    if started is not None:
+        when_ready(app, started)
+    if updater is not None:
+        updater.start()
     for line in netinfo.startup_lines(host, port, app.addresses, frozen=getattr(sys, "frozen", False)):
         print(line)
     print(f"Claude link: {app.strategist.startup_text()}")
@@ -775,3 +915,4 @@ def serve(app: App, host: str, port: int) -> None:
         pass
     finally:
         app.close()
+        httpd.server_close()

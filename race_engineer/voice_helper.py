@@ -21,6 +21,8 @@ stdin, one JSON object a line:
                                 start at once when said; made one at a time, between lines
     {"drop_info": true}         an urgent call is being said by the other voice: stop the info line
     {"quit": true}              (or close stdin)
+--version: prints {"helper": "RaceEngineerVoice", "engine": "sherpa-onnx 1.13.8"} and exits 0
+(the speech engine is loaded, the voice is not); exit code 2 if the engine does not load.
 stdout, one JSON object a line:
     {"ready": true, "voice": ..., "load_s": ..., ...}       once the voice is loaded
     {"id": 7, "status": "queued" | "playing" | "done" | "interrupted" | "dropped" | "error", ...}
@@ -290,7 +292,22 @@ def serve(stdin, emit, player, *, clock=time.monotonic) -> int:
     return 0
 
 
+def version_line() -> dict:
+    """--version: the speech engine loads (its DLLs too) and says its version; no voice is loaded and
+    nothing is said. The updater's self-test of a new version runs it, so antivirus scans the voice
+    program then, not at race time."""
+    import sherpa_onnx
+    return {"helper": "RaceEngineerVoice", "engine": f"sherpa-onnx {getattr(sherpa_onnx, '__version__', 'unknown')}"}
+
+
 def main(argv: list[str] | None = None) -> int:
+    if "--version" in (sys.argv[1:] if argv is None else argv):
+        try:
+            print(json.dumps(version_line()))
+        except Exception as exc:                  # noqa: BLE001 - the self-test reads the exit code
+            print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}))
+            return 2
+        return 0
     ap = argparse.ArgumentParser(description="The race engineer's Piper voice helper.")
     ap.add_argument("--voice-dir", required=True, type=Path)
     ap.add_argument("--threads", type=int, default=THREADS)
