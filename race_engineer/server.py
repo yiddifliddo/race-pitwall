@@ -29,6 +29,8 @@ from .voice import INFO, Speaker
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
+# The race engineer's icon for the pages' tab (tools/make_app_icon.py draws it).
+ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favicon.png", "image/png")}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
 UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one short value
 NOT_HERE = "Add the key on the PC running the app"
@@ -752,6 +754,12 @@ def make_handler(app: App):
             path = url.path
             if path in PAGES:
                 return self._send((WEB / PAGES[path]).read_bytes(), "text/html; charset=utf-8")
+            if path in ICONS:
+                name, ctype = ICONS[path]
+                try:
+                    return self._send((WEB / name).read_bytes(), ctype)
+                except OSError:
+                    return self._json({"error": "not found"}, 404)
             if path == "/api/state":
                 with app.lock:
                     return self._send(app.state_json, "application/json")

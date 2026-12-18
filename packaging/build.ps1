@@ -87,9 +87,12 @@ $initText = [IO.File]::ReadAllText($init) -replace '__version__ = "[^"]*"', "__v
 # HTTPS uses Windows' own certificate store (truststore), so no certificate bundle is needed.
 # anthropic._vendor is its aiohttp transport: aiohttp is not installed, so it is left out. pydantic's
 # mypy plugins are for type-checking only, and would pull in setuptools (through tomli).
+# Its icon is packaging\icon\app.ico (tools\make_app_icon.py draws it; the pages' favicon is in web\).
+$icon = Join-Path $root "packaging\icon\app.ico"
+if (-not (Test-Path $icon)) { throw "The icon is missing: run python tools\make_app_icon.py" }
 Push-Location $src
 & $python -m PyInstaller run.py --name RaceEngineer --onedir --console --noconfirm --clean `
-    --workpath $work --specpath $work --distpath $dist `
+    --workpath $work --specpath $work --distpath $dist --icon $icon `
     --add-data "$src\race_engineer\web;race_engineer\web" `
     --collect-submodules race_engineer `
     --collect-submodules anthropic --exclude-module anthropic._vendor `

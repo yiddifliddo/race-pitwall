@@ -1,8 +1,9 @@
 """The start window (race_engineer/launcher.py): its settings, the checks, the run.py command line
 it builds (which run.py must accept), starting and stopping a real race engineer (the demo race,
-voice off, on a test port), and opening the window itself without a person.
+voice off, on a test port), opening the window itself without a person, and its icon.
 
 Settings are written to a temporary folder, never the real settings.json."""
+import gc
 import json
 import os
 import sys
@@ -27,6 +28,14 @@ def real_logs() -> set:
     """Every file in the project's own logs folder (no test may add one)."""
     folder = ROOT / "logs"
     return {str(f) for f in folder.rglob("*") if f.is_file()} if folder.is_dir() else set()
+
+
+def close_window(root):
+    """Close a window the test opened: its timers first (else a later Tk call runs one whose
+    command is gone), then the window."""
+    for after_id in root.tk.splitlist(root.tk.call("after", "info")):
+        root.after_cancel(after_id)
+    root.destroy()
 
 
 class TempSettings(unittest.TestCase):
@@ -279,10 +288,11 @@ class WindowTests(TempSettings):
             seen["whats_new_shown"] = any(w.winfo_class() == "TButton" and w.cget("text") == "What's new"
                                           and w.winfo_manager() for w in all_widgets(root))
             seen["updater_running"] = bool(new_updaters())
-            root.destroy()
+            close_window(root)
 
         with mock.patch("tkinter.Tk.mainloop", mainloop):
             launcher.main()
+        gc.collect()                                 # the window's variables go here, on this thread
         self.assertTrue(seen["title"].startswith("Race engineer"))
         for combo in launcher.keys.SUGGESTED.values():
             self.assertIn(combo, seen["keys"])
@@ -299,6 +309,122 @@ class WindowTests(TempSettings):
             time.sleep(0.05)
         self.assertFalse(new_updaters())
         self.assertFalse((Path(launcher.UPDATE_HOME) / "update").exists())
+
+    def test_the_window_opens_without_its_icon(self):
+        """No icon file (or a broken one): the window opens all the same, with Tk's own icon."""
+        try:
+            import tkinter
+            tkinter.Tk().destroy()
+        except Exception as exc:
+            self.skipTest(f"no Tk: {exc}")
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        for p in (mock.patch.object(launcher, "UPDATE_HOME", Path(home.name)),
+                  mock.patch.object(launcher, "ICON_DIR", Path(home.name) / "no-icons"),
+                  mock.patch.dict(os.environ, {launcher.updater.NO_CHECK_ENV: "1"})):
+            p.start()
+            self.addCleanup(p.stop)
+        seen = {}
+        real_set_icon = launcher.set_icon
+
+        def set_icon(root, folder=None):
+            seen["icon"] = real_set_icon(root, folder)
+            return seen["icon"]
+
+        def mainloop(root):
+            root.withdraw()                          # never shown (see above)
+            root.update()
+            seen["title"] = root.title()
+            close_window(root)
+
+        with mock.patch("tkinter.Tk.mainloop", mainloop), mock.patch.object(launcher, "set_icon", set_icon):
+            launcher.main()
+        gc.collect()
+        self.assertIs(seen["icon"], False)
+        self.assertTrue(seen["title"].startswith("Race engineer"))
+
+
+class IconTests(unittest.TestCase):
+    """launcher.set_icon: the race engineer's own icon when it is there, never a failure when not."""
+
+    def setUp(self):
+        try:
+            import tkinter
+            self.root = tkinter.Tk()
+        except Exception as exc:
+            self.skipTest(f"no Tk: {exc}")
+        self.root.withdraw()                         # never shown: it would take the focus from a game
+        self.addCleanup(self.root.destroy)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.folder = Path(d.name)
+
+    def test_the_icon_is_set_from_the_web_folder(self):
+        self.assertEqual(launcher.ICON_DIR, ROOT / "race_engineer" / "web")
+        self.assertTrue((launcher.ICON_DIR / "favicon.ico").is_file())
+        self.assertTrue((launcher.ICON_DIR / "favicon.png").is_file())
+        self.assertIs(launcher.set_icon(self.root), True)
+
+    def test_the_png_is_used_without_the_ico(self):
+        (self.folder / "favicon.png").write_bytes((launcher.ICON_DIR / "favicon.png").read_bytes())
+        self.assertIs(launcher.set_icon(self.root, self.folder), True)
+
+    def test_a_missing_folder_is_no_failure(self):
+        self.assertIs(launcher.set_icon(self.root, self.folder / "gone"), False)
+
+    def test_broken_files_are_no_failure(self):
+        (self.folder / "favicon.ico").write_bytes(b"not an icon")
+        (self.folder / "favicon.png").write_bytes(b"not a picture")
+        self.assertIs(launcher.set_icon(self.root, self.folder), False)
+        (self.folder / "favicon.ico").unlink()
+        self.assertIs(launcher.set_icon(self.root, self.folder), False)
+        # A broken .ico with a good PNG: the PNG.
+        (self.folder / "favicon.ico").write_bytes(b"not an icon")
+        (self.folder / "favicon.png").write_bytes((launcher.ICON_DIR / "favicon.png").read_bytes())
+        self.assertIs(launcher.set_icon(self.root, self.folder), True)
+
+    @unittest.skipUnless(sys.platform == "win32", "the .ico is used on Windows only")
+    def test_a_cut_short_ico_falls_back_to_the_png(self):
+        """An .ico with a good header but cut short, or garbage after it, is passed over for the PNG
+        (Tk would take it without a word and show a blank icon)."""
+        import tkinter
+        whole = (launcher.ICON_DIR / "favicon.ico").read_bytes()
+        (self.folder / "favicon.png").write_bytes((launcher.ICON_DIR / "favicon.png").read_bytes())
+        for broken in (whole[:40], whole[:-1], b"\0\0\1\0" + b"\xff" * 200):
+            root = tkinter.Tk()
+            root.withdraw()
+            try:
+                (self.folder / "favicon.ico").write_bytes(broken)
+                self.assertIs(launcher.set_icon(root, self.folder), True)
+                self.assertTrue(hasattr(root, "race_engineer_icon"), "the PNG was not used")
+            finally:
+                root.destroy()
+        # The whole file: the .ico itself, not the PNG.
+        (self.folder / "favicon.ico").write_bytes(whole)
+        self.assertIs(launcher.set_icon(self.root, self.folder), True)
+        self.assertFalse(hasattr(self.root, "race_engineer_icon"))
+
+
+class IcoCheckTests(unittest.TestCase):
+    """launcher.ico_ok: the whole .ico is looked at, not only its first 4 bytes."""
+
+    def test_the_shipped_favicon_is_whole(self):
+        self.assertTrue(launcher.ico_ok((launcher.ICON_DIR / "favicon.ico").read_bytes()))
+
+    def test_broken_files(self):
+        whole = (launcher.ICON_DIR / "favicon.ico").read_bytes()
+        count = int.from_bytes(whole[4:6], "little")
+        for data in (b"", b"\0\0\1\0", b"\0\0\1\0\0\0", whole[:40], whole[:6 + 16 * count], whole[:-1],
+                     b"\0\0\1\0" + b"\xff" * 200, b"\0\0\2\0" + whole[4:], b"not an icon"):
+            self.assertFalse(launcher.ico_ok(data), data[:24])
+
+    def test_a_bitmap_entry_is_accepted(self):
+        import struct
+        bmp = struct.pack("<IiiHHIIiiII", 40, 16, 32, 1, 32, 0, 0, 0, 0, 0, 0) + b"\0" * (16 * 16 * 4 + 16 * 4)
+        ico = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", 16, 16, 0, 0, 1, 32, len(bmp), 22) + bmp
+        self.assertTrue(launcher.ico_ok(ico))
+        self.assertFalse(launcher.ico_ok(ico[:22] + b"\xff" + ico[23:]))   # no BITMAPINFOHEADER there
+        self.assertFalse(launcher.ico_ok(ico[:-1]))                         # cut short
 
 
 class UpdateLineTests(unittest.TestCase):

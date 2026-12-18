@@ -8,6 +8,10 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- The race engineer has its own icon.
+
 ## [0.7.0] - 2026-12-17
 
 - Updates: from now on the race engineer fetches a new version while the game

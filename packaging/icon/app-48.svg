@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+<rect x="0" y="0" width="48" height="48" rx="10" fill="#0d0f12"/>
+<rect x="0.5" y="0.5" width="47" height="47" rx="9.5" fill="none" stroke="#3a414c" stroke-width="1"/>
+<path d="M8 27.65 L8 21 A16 16 0 0 1 40 21 L40 27.65" fill="none" stroke="#e9ecf0" stroke-width="4"/>
+<path d="M8 38 Q9 43 16 43" fill="none" stroke="#e9ecf0" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="3" y="21" width="10" height="19" rx="3" fill="#e9ecf0"/>
+<rect x="5" y="24" width="3" height="3" fill="#3a414c"/>
+<rect x="8" y="27" width="3" height="3" fill="#3a414c"/>
+<rect x="5" y="30" width="3" height="3" fill="#3a414c"/>
+<rect x="8" y="33" width="3" height="3" fill="#3a414c"/>
+<rect x="35" y="21" width="10" height="19" rx="3" fill="#e9ecf0"/>
+<rect x="37" y="24" width="3" height="3" fill="#3a414c"/>
+<rect x="40" y="27" width="3" height="3" fill="#3a414c"/>
+<rect x="37" y="30" width="3" height="3" fill="#3a414c"/>
+<rect x="40" y="33" width="3" height="3" fill="#3a414c"/>
+<rect x="15" y="40" width="10" height="5" rx="2.5" fill="#fbb315"/>
+<circle cx="24" cy="25.5" r="3.2" fill="#fbb315"/>
+<path d="M18.65 19.55 A8 8 0 0 0 18.65 31.45 M29.35 19.55 A8 8 0 0 1 29.35 31.45" fill="none" stroke="#fbb315" stroke-width="3" stroke-linecap="round"/>
+</svg>

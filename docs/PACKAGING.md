@@ -11,6 +11,7 @@ Release. Back to the [README](../README.md).
 - [What build.ps1 does, step by step](#what-buildps1-does-step-by-step)
 - [What is in the zip](#what-is-in-the-zip)
 - [How the packaged app differs from running from source](#how-the-packaged-app-differs-from-running-from-source)
+- [The icon](#the-icon)
 - [Bumping the version](#bumping-the-version)
 - [Publishing a GitHub Release](#publishing-a-github-release)
 - [Trying an update before publishing](#trying-an-update-before-publishing)
@@ -149,7 +150,8 @@ The zip is named after the version only, so building again without a new
    `race_engineer\` into `build\src\` with the version written into its
    `__init__.py`.
 5. Runs PyInstaller on that copy of `run.py`: name `RaceEngineer`, one folder, console window,
-   a clean build. It adds the web pages from `race_engineer\web\`, collects every
+   a clean build, with `packaging\icon\app.ico` as the program's icon (it stops if the icon is
+   missing). It adds the web pages from `race_engineer\web\`, collects every
    module of the `race_engineer` package, and packs the Claude link: every
    module of `anthropic` (it loads parts of itself lazily), and the metadata
    (`.dist-info`, with its licence files) of every pinned package, because
@@ -252,6 +254,32 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
 | Start window | `Start race engineer.bat` or `Race Engineer.pyw` (settings, Start, Stop, Restart) | None: it starts straight away; options go in a shortcut |
 | Version | `--version` | `--version` and `version.txt` |
+
+## The icon
+
+The race engineer's icon is a radio headset with a boom mic and an amber "((o))" signal, white on
+the pit screen's dark tile. In the big sizes each ear cup has a chequered flag and the headband's
+last third is dim, as a stint gauge. `tools/make_app_icon.py` (standard library and headless Edge,
+like `tools/make_streamdeck_icons.py`) draws it:
+
+| File | What it is |
+|---|---|
+| `packaging\icon\app.svg` | The 256 master (drawn at 256 and 128). |
+| `packaging\icon\app-<size>.svg` | One for each small size, on its own pixel grid so the lines land on whole pixels: 64, 48, 40 and 32 drawn, 24, 20 and 16 pixel by pixel. Written by the tool from its numbers and grids: change the tool, not these. |
+| `packaging\icon\app.ico` | 16, 20, 24, 32, 40, 48, 64 and 256, PNG-compressed: `RaceEngineer.exe`'s icon (`build.ps1` passes `--icon`). Windows uses 16, 20 and 24 for the title bar at 100, 125 and 150% scaling, and 24 to 48 for the taskbar (it has no 30 or 36, so at 125 and 150% Windows scales the next size). |
+| `packaging\icon\app-256.png` | The master as a picture. |
+| `race_engineer\web\favicon.ico`, `favicon.png` | 16 to 64, and 64: the pages' tab icon (`/favicon.ico`, `/favicon.png`) and the start window's. They go into the build with the pages. |
+
+To change it, edit the numbers or grids in `tools/make_app_icon.py`, then, with no game running:
+
+```powershell
+python tools\make_app_icon.py                    # the SVGs, the PNGs and both .ico files
+python tools\make_app_icon.py --sheet icon.png   # and a preview of every size on dark and light
+python tools\make_app_icon.py --out somewhere    # a trial run: everything into another folder
+```
+
+`tests/test_app_icon.py` checks the files match the tool, that Windows loads the .ico, and that the
+build, the pages and the server use it.
 
 ## Bumping the version
 

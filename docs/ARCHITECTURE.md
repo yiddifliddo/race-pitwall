@@ -166,7 +166,7 @@ In words:
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The three pages (plain HTML and script, no build step) | `index.html`, `pit.html`, `review.html` |
+| `web/*.html` | The three pages (plain HTML and script, no build step), and the icon they link | `index.html`, `pit.html`, `review.html`, `favicon.ico`, `favicon.png` |
 
 ### run.py
 
@@ -982,7 +982,11 @@ those it started with. Its Updates box has its own `updater.Updater` for the
 checkout (tell only: "Just tell me" or "Never check"): when a new version is
 out it shows "Race engineer X is out. Stop the race engineer, then git pull,
 or download the new source zip. ..." and a **What's new** button for the
-release page. Its thread stops with the window.
+release page. Its thread stops with the window. `set_icon()` gives the window
+the race engineer's icon (`web/favicon.ico` on Windows, else `web/favicon.png`). Tk takes any
+.ico without a word and shows a blank icon, so `ico_ok()` checks the whole file first (every entry
+inside it, each a whole PNG or a bitmap); a missing, cut short or broken .ico falls back to the PNG,
+with neither Tk's own icon is left, and the window opens all the same.
 
 ### claude_setup.py
 
@@ -1668,7 +1672,9 @@ are in [AUTO-UPDATE-PLAN.md](AUTO-UPDATE-PLAN.md).
 
 ### web/
 
-Three static pages, each with its own small script and no build step:
+Three static pages, each with its own small script and no build step. Each links the race
+engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the server sends at
+`/favicon.ico` and `/favicon.png` (`server.ICONS`); `tools/make_app_icon.py` draws both:
 
 - `index.html` (`/`): map with cars and incidents, fuel and energy (with the
   fuel-ratio line for a fuel-ratio car), tyres, the Drivers panel in a team

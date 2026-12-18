@@ -65,6 +65,8 @@ RADIO_OPTIONS = (
     ("limits_calls", "--limits-calls", "Track limits points going up (Le Mans Ultimate)"),
 )
 CREATE_NO_WINDOW = 0x08000000
+# The race engineer's own icon (tools/make_app_icon.py draws it), next to the pages that use it too.
+ICON_DIR = Path(__file__).resolve().parent / "web"
 
 
 # -- settings ------------------------------------------------------------------------------------
@@ -327,6 +329,61 @@ class Engine:
 
 # -- the window ----------------------------------------------------------------------------------
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_END = b"IEND\xaeB`\x82"     # the IEND chunk with its CRC: the last 8 bytes of every whole PNG
+
+
+def ico_ok(data: bytes) -> bool:
+    """A whole .ico file: the header, at least one entry, every entry inside the file, and each
+    picture a whole PNG (signature to IEND) or a bitmap (a 40-byte BITMAPINFOHEADER). Tk takes any
+    file without a word and shows a blank icon, so the launcher looks at all of it first."""
+    import struct
+    if len(data) < 6:
+        return False
+    reserved, kind, count = struct.unpack("<HHH", data[:6])
+    if reserved != 0 or kind != 1 or count == 0 or len(data) < 6 + 16 * count:
+        return False
+    for i in range(count):
+        size, offset = struct.unpack("<II", data[14 + 16 * i:22 + 16 * i])
+        if size == 0 or offset < 6 + 16 * count or offset + size > len(data):
+            return False
+        blob = data[offset:offset + size]
+        if blob.startswith(PNG_SIGNATURE):
+            if size < 8 + 25 + 12 or blob[12:16] != b"IHDR" or not blob.endswith(PNG_END):
+                return False
+        elif size < 40 or struct.unpack("<I", blob[:4])[0] != 40:
+            return False
+    return True
+
+
+def set_icon(root, folder: Path | None = None) -> bool:
+    """The window's icon in its title bar and on the taskbar: favicon.ico on Windows (every size in
+    it, so Windows picks the one it needs), else favicon.png. A missing, cut short or unreadable
+    file leaves Tk's own icon (or, for the .ico, the PNG): the window opens all the same. True when
+    the race engineer's icon was set."""
+    import tkinter as tk
+    folder = Path(folder or ICON_DIR)
+    ico, png = folder / "favicon.ico", folder / "favicon.png"
+    if sys.platform == "win32" and ico.is_file():
+        try:
+            # Tk takes any file without a word (and shows a blank icon), so look at all of it first.
+            if not ico_ok(ico.read_bytes()):
+                raise OSError("not a whole icon file")
+            root.iconbitmap(default=str(ico))
+            return True
+        except (tk.TclError, OSError):
+            pass                                 # unreadable: try the PNG
+    if png.is_file():
+        try:
+            picture = tk.PhotoImage(master=root, file=str(png))
+            root.iconphoto(True, picture)
+            root.race_engineer_icon = picture    # held, or Tk forgets the picture
+            return True
+        except (tk.TclError, OSError):
+            pass
+    return False
+
+
 def main() -> None:
     import tkinter as tk
     from tkinter import ttk
@@ -341,6 +398,7 @@ def main() -> None:
     upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, settings_path=SETTINGS, say=upd_lines.put)
 
     root = tk.Tk()
+    set_icon(root)
     root.title(f"Race engineer {__version__}")
     root.minsize(980, 680)
     style = ttk.Style(root)

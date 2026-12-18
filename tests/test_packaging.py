@@ -388,9 +388,13 @@ class ReleaseFilesTests(unittest.TestCase):
         self.assertRegex(self.version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
         self.assertIn(f"## [{self.version}] - ", self.changelog)
         self.assertIn(f"NEW IN THIS VERSION ({self.version})", self.readme)
-        # A fresh, empty [Unreleased] above it.
+        # [Unreleased] straight above it: empty after a release, then only the changes made since
+        # (### headings and their lines), never another version.
         head = self.changelog[self.changelog.index("## [Unreleased]"):self.changelog.index(f"## [{self.version}]")]
-        self.assertEqual(head.split(), ["##", "[Unreleased]"])
+        self.assertEqual(head.split()[:2], ["##", "[Unreleased]"])
+        self.assertNotRegex(head[len("## [Unreleased]"):], r"(?m)^## ")
+        for line in head.splitlines()[1:]:
+            self.assertRegex(line, r"^(|### (Added|Changed|Fixed|Removed|Deprecated|Security)|- .*|  .*)$")
         self.assertIn(f"[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v{self.version}...HEAD",
                       self.changelog)
 

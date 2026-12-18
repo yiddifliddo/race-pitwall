@@ -569,6 +569,9 @@ call and plan for drivers.
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. One short weather chip in the top bar. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
 
+The pages, the start window and `RaceEngineer.exe` carry the race engineer's own icon: a radio headset
+with an amber signal. `python tools/make_app_icon.py` draws it again ([docs/PACKAGING.md](docs/PACKAGING.md#the-icon)).
+
 ### Plans
 
 The app works out up to three plans from your measured fuel, energy and tyre
