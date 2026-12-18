@@ -1,11 +1,16 @@
 # Touch tabs on every screen plan (for 0.7.2)
 
-**Plan, not built yet.** Written on 18 December 2026 for the project owner and
-for whoever builds it. It follows the owner's decision that every screen gets
+**Stage 1 built for 0.7.2** (work list steps 1 to 6, and the docs): the bar on
+every page, `tabs.css`, `tabs.js`, the placeholder `stops.html`, the BOX cue
+(always on, as the owner chose), the start window's four buttons, and the
+safety headers. The tests are in `tests/test_touch_tabs.py` (named
+`test_tabs.py` below). The manual checks on real devices are still to do, and
+the cockpit device is still an open question, so the 64 px floor stays. The
+plan as first written follows. Written on 18 December 2026 for the project
+owner and for whoever builds it. It follows the owner's decision that every screen gets
 a fixed bar of big, well-spaced touch tabs (Main, Pit, Stops, Review), one tap
 each, usable while driving. It folds in an adversarial review of the first
-draft (see [What the review changed](#what-the-review-changed)). Nothing here
-is in the code yet.
+draft (see [What the review changed](#what-the-review-changed)).
 
 The Stops screen itself is in
 [STOPS-AND-LEARNING-PLAN.md](STOPS-AND-LEARNING-PLAN.md).
@@ -45,9 +50,10 @@ this screen" for 3 seconds.
 
 **Phones on their side.** On a phone held in landscape, the bar would take too
 much of the short screen, so the tabs move to a narrow rail on the left. The
-tabs sit at the top of the rail with fixed heights, leaving an empty strip at
-its foot beside the pit screen's Ask Bernie and Lock buttons. Tablets, desktop
-windows and monitors always get the top bar.
+tabs sit at the top of the rail with fixed heights, and the content starts
+40 px clear of the rail, so a tap that misses a tab never lands on the pit
+screen's Ask Bernie or Lock buttons beside it. Tablets, desktop windows and
+monitors always get the top bar.
 
 **Team link notice** (when the team link ships, see
 [TEAM-LINK-PLAN.md](TEAM-LINK-PLAN.md)). A pending join request shows as a slim
@@ -134,15 +140,18 @@ on an iPad), at the cost of some pit-call height.
   (max-width: 999px) and (pointer: coarse)`. So tablets 1024 px and wider,
   desktop windows and a tablet whose on-screen keyboard shrinks the view never
   get it.
-- Width `clamp(96px, 12vw, 128px)`, with a 16 px gutter to the content.
+- Width `clamp(96px, 12vw, 128px)`, with a 40 px gutter to the content.
 - Tabs top-aligned with fixed heights `clamp(64px, calc((100vh - 48px) / 5),
   80px)`, with a second declaration in `dvh` for browsers that know it (`vh` is
   the fallback for older Safari and Android browsers). Gap 10 px.
-- That leaves an empty strip at least about 90 px tall at the foot of the rail,
-  beside Pit's Ask Bernie and Lock rows.
+- That leaves a strip of about 66 to 78 px at the foot of the rail on a phone
+  360 to 390 px tall, less than Pit's Lock row, so on most phones the lower
+  tabs sit level with Ask Bernie and Lock. Measured at 740 x 360: the tabs end
+  at x 87, and Pit's content starts at x 136.
 - The content is pushed right with `html body { padding-left: calc(var(--rail-w)
-  + 16px) }`, a selector that beats every page's own body padding, with the
-  link order as a second safeguard.
+  + 40px) }`, 48 px from the tabs' edge (about a finger's width), so a tap that
+  misses a tab to the right lands on nothing. The selector beats every page's
+  own body padding, with the link order as a second safeguard.
 
 ### Look of each state
 
@@ -225,10 +234,14 @@ tabs.css:
 - the rail padding rule uses `html body`;
 - a `vh` declaration before the `dvh` one;
 - a rule for `[aria-current="page"]`;
-- in rail mode, the four tabs and gaps take at most 80% of a 390 px height.
+- in rail mode, the four tabs and gaps take at most 80% of a 390 px height,
+  and the content starts at least 40 px right of the rail;
+- "Review" fits its tab at the common upright widths (2 px side padding from
+  360 to 419 px wide).
 
 tabs.js: no `innerHTML`; no `keydown` or `keyup`; a `pageshow` handler;
-`/api/info` with an AbortController; `tabsCall` defined; no `location.search`.
+`/api/info` with an AbortController; `tabsCall` defined; the cue cleared to
+plain "Pit" after 3 s with no state (`tabsStale`); no `location.search`.
 
 Server: `GET /stops`, `/tabs.css` and `/tabs.js` answer 200 with
 `text/html`, `text/css` and `text/javascript` plus `nosniff`; `/pit?x=1`

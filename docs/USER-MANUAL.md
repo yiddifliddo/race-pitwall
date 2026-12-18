@@ -13,8 +13,10 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [What it never does](#what-it-never-does)
 - [Install](#install)
 - [Your first race](#your-first-race)
+- [Moving between screens](#moving-between-screens)
 - [The main screen](#the-main-screen)
 - [The pit screen](#the-pit-screen)
+- [The stops page](#the-stops-page)
 - [The review page](#the-review-page)
 - [Spoken pit calls](#spoken-pit-calls)
 - [Choosing the engineer's voice](#choosing-the-engineers-voice)
@@ -219,7 +221,8 @@ display scale.
 Press **Start**. The status line says what the race engineer is doing, for
 example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
 box below shows what it prints (including the address to type on a tablet). The
-**Main screen**, **Pit screen** and **Past laps** buttons open the pages. If
+**Main screen**, **Pit screen**, **Stops** and **Review** buttons open the
+screens, the same four as the tabs at the top of every page. If
 you change a setting while it runs, the window says "Settings changed: press
 Restart to use them". Closing the window stops the race engineer. Your settings
 are kept for next time, and you can tick **Start the race engineer when this
@@ -350,13 +353,15 @@ the address at the top right ("Other PCs: http://192.168.1.50:8765/pit"), so you
 can read it off later. The address can change if your router gives the PC a new
 one.
 
-There are three pages:
+There are four screens, each one tap away from the others with the tabs at the
+top (see [Moving between screens](#moving-between-screens)):
 
-| Address | What it is |
-|---|---|
-| `/` | The main screen: map, fuel, tyres, plans, timing. |
-| `/pit` | The pit screen: one big instruction for driving, and big buttons. |
-| `/review` | Past laps and tyre wear. |
+| Address | Tab | What it is |
+|---|---|---|
+| `/` | Main | The main screen: map, fuel, tyres, plans, timing. |
+| `/pit` | Pit | The pit screen: one big instruction for driving, and big buttons. |
+| `/stops` | Stops | Rivals' pit stops. Coming in this version: for now the page says so. |
+| `/review` | Review | Past laps and tyre wear. |
 
 A good set-up is the pit screen on a tablet or spare monitor you can see while
 driving, and the main screen wherever you like.
@@ -390,6 +395,54 @@ up: in the demo race the repair is the game's own figure, so it reads "repair
 adds 15 s" (no "about"), and the front right's 2% is listed too. See
 [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit).
 
+## Moving between screens
+
+Every screen has the same bar of four big tabs at the top: **Main**, **Pit**,
+**Stops** and **Review**, in that order. One tap moves to that screen. There are
+no menus, no swipes and nothing to hover over.
+
+- The screen you are on is filled in, with a white border and a white line
+  along its foot. The others are dark grey with light grey writing.
+- Each tab is at least 64 px tall (more on a tall screen, up to 80 px), with
+  at least 12 px between tabs and 16 px clear under the bar, so a gloved finger
+  at speed hits the one you meant. The bar stays at the top when a page
+  scrolls.
+- Tapping the tab you are on does nothing. A quick second tap while the screen
+  is changing is ignored.
+- **The pit call on the Pit tab.** On Main, Stops and Review, the Pit tab shows
+  the pit call, so tapping away from the pit screen never loses it:
+  - "Pit · BOX" with an amber outline: box this lap or next lap;
+  - "Pit · BOX NOW" in red: box now (a failed tyre, a penalty to serve, the
+    car cannot do another lap, or the other tyres are quicker by more than the
+    stop costs);
+  - plain "Pit" otherwise. On a narrow screen it shows just "BOX" or "BOX NOW".
+
+  It is on all the time; the pit screen itself never shows it in its tab,
+  because its big call already says it. If the app stops answering (or its
+  data stops), the cue goes back to plain "Pit" within about 3 seconds, so an
+  old call never stays on the tab.
+- **When the app is not answering** (it has stopped or is restarting), a tab
+  tap keeps the screen you have instead of the browser's error page, and a red
+  line under the bar says "App not answering: staying on this screen" for 3
+  seconds. Tap again once the app is back.
+- **Phones held on their side** get the tabs as a narrow rail down the left
+  instead, so the short screen keeps its height for the call. The tabs sit at
+  the top of the rail. On a taller phone that leaves an empty strip at its
+  foot; on most phones the lower tabs sit level with the pit screen's Ask
+  Bernie and Lock buttons, so the screen's content starts 40 px clear of the
+  rail, about a finger's width: a tap that misses a tab lands on nothing.
+  Tablets, desktop windows and monitors always get the bar along the top.
+- With a keyboard, Tab moves between the tabs (a dashed white outline shows
+  which) and Enter opens one.
+
+**Check the size on your own screen.** 64 px is about 12 mm on a full-size
+iPad, 10 to 11 mm on a phone and about 17 mm on a 24-inch 1080p monitor. Open
+the pit screen on the device that sits in your cockpit and measure a tab's
+height with a ruler: about 15 mm or more is comfortable with gloves on. If it is
+less, tell us on the project's GitHub page what the device is, and the minimum
+can go up (about 78 px on an iPad), at the cost of a little height for the big
+call.
+
 ## The main screen
 
 Address `/`. It updates four times a second.
@@ -412,7 +465,9 @@ Address `/`. It updates four times a second.
 - Messages: what the app is waiting for (amber), "Data stopped: ..." or "No data
   from the app" (red; see [Troubleshooting](#troubleshooting)).
 - "Other PCs: ..." the address to use on another device, or "This PC only".
-- Links to the pit screen and the review page.
+
+The tabs to the other screens are in the bar above the top bar (see
+[Moving between screens](#moving-between-screens)).
 
 ### The locked-plan banner
 
@@ -686,8 +741,9 @@ portrait.
 ### The top bar
 
 Lap, time left, your class place and class ("P5 Hypercar"), the flag, one short
-weather chip, any message ("Waiting ...", "Data stopped ...", "No data from the
-app"), and a link back to the full screen.
+weather chip, and any message ("Waiting ...", "Data stopped ...", "No data from
+the app"). The tabs to the other screens are in the bar above it; the Pit tab is
+the one filled in.
 
 The weather chip is the only weather on the pit screen: "Dry", "Light rain ·
 track 40% ↑" (the percentage is always how wet the track is, the arrow means
@@ -785,10 +841,19 @@ Each has a coloured edge: red under 2 laps, amber under 4, green otherwise.
   is switched off.
 - Under the buttons: "Last call: ..." the last thing the voice said.
 
+## The stops page
+
+Address `/stops`, the **Stops** tab. It will show rivals' pit stops once the
+app has recorded some. In this version so far it says the Stops screen is
+coming; the tabs work there as everywhere, and the Pit tab still shows the pit
+call.
+
 ## The review page
 
 Address `/review`. Every lap you drive is logged on your PC, per track and per
-session, the demo race included.
+session, the demo race included. The tabs are at the top as on every screen,
+and the Pit tab shows the pit call while a race runs, so you can look back at a
+lap without missing a box call.
 
 - Buttons for each track you have driven.
 - Averages for the track over clean laps: laps logged, best lap, fuel and energy

@@ -175,7 +175,8 @@ class ServerSecurityTests(unittest.TestCase):
 
     # -- the Host header -----------------------------------------------------------------------------
     def test_a_rebinding_name_is_refused_on_every_get(self):
-        for path in ("/", "/pit", "/review", "/api/state", "/api/history", "/api/health", "/favicon.png"):
+        for path in ("/", "/pit", "/review", "/stops", "/tabs.css", "/tabs.js", "/api/state", "/api/history",
+                     "/api/health", "/favicon.png"):
             with self.subTest(path=path):
                 status, raw, ctype = self.request("GET", path, host=f"{REBIND}:{self.port}")
                 self.assertEqual(status, 403)

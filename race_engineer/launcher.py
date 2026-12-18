@@ -68,6 +68,9 @@ RADIO_OPTIONS = (
     ("limits_calls", "--limits-calls", "Track limits points going up (Le Mans Ultimate)"),
 )
 CREATE_NO_WINDOW = 0x08000000
+# The start window's screen buttons: the same four screens, in the same order, as the touch tabs at the
+# top of every page (web/tabs.css). Words on the button, the page's address.
+PAGE_BUTTONS = (("Main screen", "/"), ("Pit screen", "/pit"), ("Stops", "/stops"), ("Review", "/review"))
 # The race engineer's own icon (tools/make_app_icon.py draws it), next to the pages that use it too.
 ICON_DIR = Path(__file__).resolve().parent / "web"
 
@@ -595,7 +598,7 @@ def main() -> None:
     pages = ttk.Frame(right)
     pages.pack(anchor="w", pady=(0, 8))
     page_btns = []
-    for text, path in (("Main screen", "/"), ("Pit screen", "/pit"), ("Past laps", "/review")):
+    for text, path in PAGE_BUTTONS:
         b = ttk.Button(pages, text=text,
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))

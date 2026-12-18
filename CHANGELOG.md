@@ -8,6 +8,52 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- Touch tabs on every screen: a bar of four big tabs at the top, **Main**,
+  **Pit**, **Stops** and **Review**, one tap each, usable while driving. Each
+  tab is at least 64 px tall with at least 12 px between tabs and 16 px clear
+  below the bar, and the bar stays at the top when the page scrolls. The
+  screen you are on is filled in and underlined in white.
+- The Pit tab carries the pit call on Main, Stops and Review: "Pit · BOX" with
+  an amber outline to box this lap or next, "Pit · BOX NOW" in red to box now,
+  plain "Pit" otherwise. Always on. If the app stops answering, or its data
+  stops, the cue goes back to plain "Pit" within about 3 seconds, so it never
+  shows an old call.
+- If the app is not answering, a tab tap keeps the screen you have and shows
+  "App not answering: staying on this screen" for 3 seconds, instead of the
+  browser's error page.
+- Phones held on their side get the tabs as a narrow rail down the left, the
+  tabs at its top. The screen's content starts 40 px clear of the rail, so a
+  tap that misses a tab lands on nothing, never on the pit screen's Ask Bernie
+  or Lock buttons, which can sit level with the lower tabs on most phones.
+  Tablets, desktop windows and monitors always get the top bar.
+- A Stops screen (`/stops`). For now it says the Stops screen is coming in
+  this version; rivals' stops will appear there once the app has recorded some.
+- `/tabs.css` and `/tabs.js`: the tabs' look and script, shared by all four
+  screens.
+
+### Changed
+
+- The start window's screen buttons are now **Main screen**, **Pit screen**,
+  **Stops** and **Review**, matching the tabs (**Past laps** is now
+  **Review**).
+- The tabs replace the old links: the main page's "Pit screen" and "Review
+  laps and tyre wear", the pit screen's "Full screen" and the review page's
+  "Back to live screen".
+- The screens use the dark colour scheme for the browser's own controls (drop
+  downs, tick boxes, scroll bars).
+
+### Security
+
+- Every answer from the app now says `X-Content-Type-Options: nosniff`, so a
+  browser never reads a file as a type other than the one sent. Before, only
+  the refusal of an unknown name did.
+- Every answer also says `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'`, so no other web site can
+  show the screens inside its own page and lay its own buttons over the plan
+  buttons. This is groundwork for the team link.
+
 ## [0.7.1] - 2026-12-18
 
 - Ask Bernie: press the backtick key on its own (top left, under Esc) and the

@@ -281,6 +281,23 @@ class KeySettingsTests(TempSettings):
         self.assertEqual(launcher.keys_words(None), "")
 
 
+class ScreenButtonTests(unittest.TestCase):
+    """The start window's screen buttons match the touch tabs on every page (web/tabs.css)."""
+
+    def test_the_four_buttons_match_the_tabs(self):
+        import re
+        self.assertEqual(launcher.PAGE_BUTTONS, (("Main screen", "/"), ("Pit screen", "/pit"),
+                                                 ("Stops", "/stops"), ("Review", "/review")))
+        page = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
+        nav = page[page.index('<nav class="tabs"'):page.index("</nav>")]
+        tabs = re.findall(r'<a class="tab" href="([^"]+)"[^>]*>([^<]+)</a>', nav)
+        self.assertEqual([path for _, path in launcher.PAGE_BUTTONS], [href for href, _ in tabs])
+        # The same words as the tabs ("Main screen" for the Main tab, "Pit screen" for Pit).
+        for (words, _), (_, tab) in zip(launcher.PAGE_BUTTONS, tabs):
+            self.assertTrue(words.startswith(tab), (words, tab))
+        self.assertNotIn("Past laps", [words for words, _ in launcher.PAGE_BUTTONS])
+
+
 class WindowTests(TempSettings):
     def test_the_window_opens_and_closes(self):
         try:
@@ -332,6 +349,8 @@ class WindowTests(TempSettings):
             labels = [w.cget("text") for w in all_widgets(root) if w.winfo_class() in ("TLabel", "TCheckbutton")]
             seen["no_key"] = "No key" in labels                            # key_loaded is False here
             seen["ask_tick"] = any(str(t).startswith("Ask Bernie") for t in labels)
+            buttons = [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TButton"]
+            seen["screens"] = [t for t in buttons if t in dict(launcher.PAGE_BUTTONS)]
             close_window(root)
 
         with mock.patch("tkinter.Tk.mainloop", mainloop):
@@ -340,6 +359,8 @@ class WindowTests(TempSettings):
         self.assertTrue(seen["title"].startswith("Race engineer"))
         self.assertTrue(seen["no_key"])
         self.assertTrue(seen["ask_tick"])
+        # The four screen buttons, in the touch tabs' order.
+        self.assertEqual(seen["screens"], ["Main screen", "Pit screen", "Stops", "Review"])
         for combo in launcher.keys.SUGGESTED.values():
             self.assertIn(combo, seen["keys"])
         self.assertEqual(seen["filled"], sorted(launcher.keys.SUGGESTED.values()))

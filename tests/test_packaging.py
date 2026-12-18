@@ -45,6 +45,19 @@ class PackagingTests(unittest.TestCase):
         self.assertIn(r'--add-data "$src\race_engineer\web;race_engineer\web"', build)
         self.assertIn('Copy-Item (Join-Path $root "race_engineer") (Join-Path $src "race_engineer") -Recurse', build)
         self.assertLess(build.index("Push-Location $src"), build.index("-m PyInstaller run.py"))
+        # The whole web folder goes in, so the touch tabs' files and the Stops page ship with the pages.
+        web = ROOT / "race_engineer" / "web"
+        for name in ("index.html", "pit.html", "review.html", "stops.html", "tabs.css", "tabs.js"):
+            self.assertTrue((web / name).is_file(), name)
+        self.assertNotIn("Exclude", build[build.index('Copy-Item (Join-Path $root "race_engineer")'):][:200])
+        # Program files, not data: an update brings them like the other pages.
+        import sys
+        sys.path.insert(0, str(ROOT))
+        from race_engineer import updater
+        for name in ("stops.html", "tabs.css", "tabs.js"):
+            rel = f"_internal/race_engineer/web/{name}"
+            self.assertEqual(updater.safe_rel(rel), rel)
+            self.assertFalse(updater.protected(rel), name)
 
     def test_the_stream_deck_icons_go_in_the_zip(self):
         build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")

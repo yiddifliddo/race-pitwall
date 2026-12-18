@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0f12">
 <title>Race engineer: review</title>
 <link rel="icon" href="/favicon.ico">
 <style>
@@ -14,7 +15,6 @@
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
 header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line)}
 header h1{font-size:18px;margin:0;font-weight:600}
-header a{margin-left:auto;color:var(--text2);text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
 main{padding:14px 16px;max-width:1200px;margin:0 auto}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
@@ -40,9 +40,17 @@ tr.wet td{background:rgba(59,158,255,.10)}
 .wrap{position:relative}
 .small{color:var(--text2);font-size:12px}
 </style>
+<link rel="stylesheet" href="/tabs.css">
+<script src="/tabs.js" defer></script>
 </head>
 <body>
-<header><h1>Review: laps and tyre wear by track</h1><a href="/">Back to live screen</a></header>
+<nav class="tabs" aria-label="Screens">
+  <a class="tab" href="/">Main</a>
+  <a class="tab" href="/pit">Pit</a>
+  <a class="tab" href="/stops">Stops</a>
+  <a class="tab" href="/review" aria-current="page">Review</a>
+</nav>
+<header><h1>Review: laps and tyre wear by track</h1></header>
 <main>
   <div class="row" id="tracks"></div>
   <div id="empty" class="panel" style="display:none">No laps saved yet. Laps are logged automatically as you drive.</div>

@@ -32,7 +32,8 @@ the package is built in, so nothing is installed. The packaged app updates itsel
 (race_engineer/updater.py): a new version is fetched while no game runs and goes in the next time
 it starts with no game running. Run from source, it only says a new version is out.
 
-Pages: /  the full screen     /pit  the big pit screen for driving     /review  past laps
+Pages: /  the main screen     /pit  the big pit screen for driving     /stops  rivals' stops
+       /review  past laps         (four touch tabs at the top of every page move between them)
 """
 from __future__ import annotations
 

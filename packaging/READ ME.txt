@@ -251,10 +251,13 @@ ANTIVIRUS
   doing that, add the race engineer folder to Windows Security's exclusions,
   or download the new version by hand.
 
-PAGES
-  /        full screen: map, fuel, tyres, plans, timing
-  /pit     big pit screen for driving: tap a plan to lock it in
-  /review  past laps, tyre wear and every pit stop
+PAGES  (every page has four big tabs at the top: Main, Pit, Stops, Review)
+  /        Main: map, fuel, tyres, plans, timing
+  /pit     Pit: big pit screen for driving: tap a plan to lock it in
+  /stops   Stops: rivals' pit stops (coming in this version)
+  /review  Review: past laps, tyre wear and every pit stop
+  On Main, Stops and Review the Pit tab shows the pit call: amber BOX,
+  red BOX NOW. It goes back to plain Pit if the app stops answering.
 
 OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --source lmu      Le Mans Ultimate only

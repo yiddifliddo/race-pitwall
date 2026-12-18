@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0f12">
 <title>Race engineer</title>
 <link rel="icon" href="/favicon.ico">
 <style>
@@ -19,7 +20,6 @@ body{background:var(--bg);color:var(--text);font:14px/1.35 system-ui,"Segoe UI",
 header{display:flex;align-items:center;gap:18px;padding:8px 14px;border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
 header .big{font-size:20px;font-weight:600}
 header .lbl{color:var(--text2);font-size:12px;margin-right:6px}
-header a{color:var(--text2);margin-left:auto;text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
 /* Track limits (Le Mans Ultimate): the black-and-white flag and "2.5 / 4", grey, amber one point
    before the penalty, red at the last step before it. Hidden when the game does not say. No words
    beside it (the flag says it, the tooltip spells it out): the top bar stays on one row at 1280 px. */
@@ -156,8 +156,16 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
   html,body{height:auto} main{display:block} .col{margin-bottom:10px} #map{height:60vw}
 }
 </style>
+<link rel="stylesheet" href="/tabs.css">
+<script src="/tabs.js" defer></script>
 </head>
 <body>
+<nav class="tabs" aria-label="Screens">
+  <a class="tab" href="/" aria-current="page">Main</a>
+  <a class="tab" href="/pit">Pit</a>
+  <a class="tab" href="/stops">Stops</a>
+  <a class="tab" href="/review">Review</a>
+</nav>
 <header>
   <span><span class="lbl">Track</span><span id="h-track">–</span></span>
   <span><span class="lbl">Time left</span><span class="big" id="h-time">–</span></span>
@@ -170,8 +178,6 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
   <span id="waiting"></span>
   <span class="chip" id="h-upd" style="display:none"></span>
   <span id="remote" class="lbl" style="margin-left:auto"></span>
-  <a href="/pit" style="margin-left:0">Pit screen</a>
-  <a href="/review" style="margin-left:0">Review laps and tyre wear</a>
 </header>
 <section class="ucard" id="upd-card">
   <div class="grow" id="uc-text"></div>
@@ -1243,6 +1249,7 @@ async function tick() {
   let stopped = '';                             // an error in the app: the last good state, not moving
   try {
     const s = await (await fetch('/api/state')).json();
+    if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     drawVoice(s.voice);
     if (s.traffic && document.activeElement !== $('v-traffic') && Date.now() > voiceHold) $('v-traffic').checked = !!s.traffic.on;

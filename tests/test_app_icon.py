@@ -167,7 +167,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn("--icon $icon", call)
 
     def test_every_page_links_the_icon(self):
-        for page in ("index.html", "pit.html", "review.html"):
+        for page in ("index.html", "pit.html", "review.html", "stops.html"):
             text = (WEB / page).read_text(encoding="utf-8")
             head = text[:text.index("</head>")]
             self.assertIn('<link rel="icon" href="/favicon.ico">', head, page)

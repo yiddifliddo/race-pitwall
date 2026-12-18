@@ -1,0 +1,73 @@
+/* The touch tabs: Main, Pit, Stops and Review, one tap each, at the top of every page.
+   Linked AFTER each page's own <style>, so these rules win over a page's body padding.
+   Plan: docs/TOUCH-TABS-PLAN.md. Sizes are floors for a gloved finger at speed: every tab is at least
+   64 CSS px tall, with at least 12 px between tabs and 16 px clear below the bar. */
+:root{color-scheme:dark}
+
+/* The bar: full width, stuck to the top, on the page's own background. A page with side or top
+   padding (Pit) declares --page-pad-x and --page-pad-top, and the bar reaches past them to the edges. */
+.tabs{
+  --tab-gap:clamp(12px,1.6vw,24px);
+  position:sticky;top:0;z-index:50;flex:none;
+  display:flex;gap:var(--tab-gap);padding:8px var(--tab-gap);
+  margin:calc(-1 * var(--page-pad-top, 0px)) calc(-1 * var(--page-pad-x, 0px)) 16px;
+  background:var(--bg,#0d0f12);border-bottom:1px solid var(--line,#2a2f38);
+}
+.tab{
+  flex:1;min-width:0;display:flex;align-items:center;justify-content:center;justify-content:safe center;
+  height:clamp(64px,8vh,80px);min-height:64px;padding:0 8px;
+  background:var(--panel,#14171c);color:#9aa4b1;border:2px solid var(--line,#2a2f38);border-radius:12px;
+  font-family:system-ui,"Segoe UI",Roboto,sans-serif;font-size:clamp(20px,calc(2.2vw + 6px),30px);
+  font-weight:750;line-height:1;text-decoration:none;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+/* The screen you are on: lighter panel, white border and words, and a 6 px white underline inside.
+   No signal colour, and not the white fill that marks a locked plan. */
+.tab[aria-current="page"]{background:var(--panel2,#1c2027);border-color:#fff;color:#fff;font-weight:800;
+  box-shadow:inset 0 -6px 0 #fff}
+/* Pressed: darker and a touch smaller, at once (no transitions, no hover). */
+.tab:active{background:#0a0c0f;transform:scale(.98)}
+/* Keyboard focus: dashed white, so it never looks like the current tab or a class colour. */
+.tab:focus-visible{outline:4px dashed #fff;outline-offset:3px}
+.tabs.going{cursor:progress}
+
+/* The pit call on the Pit tab, on Main, Stops and Review only (tabs.js): amber BOX, red BOX NOW. */
+.tab.box{border-color:var(--warn,#fbb315);color:var(--warn,#fbb315)}
+.tab.now{background:var(--crit,#dc3c3d);border-color:var(--crit,#dc3c3d);color:#fff}
+/* Too narrow for "Pit · BOX NOW" four across: the cue alone, the colour says the rest, on two lines
+   if it must ("BOX" over "NOW"). */
+@media (max-width:899px){
+  .tab .tab-pre{display:none}
+  .tab.box,.tab.now{white-space:normal;text-align:center;line-height:1.05}
+}
+
+/* "App not answering: staying on this screen" (tabs.js), a line just under the bar for 3 seconds. */
+.tabs-note{position:absolute;left:0;right:0;top:100%;padding:8px var(--tab-gap);
+  background:var(--crit,#dc3c3d);color:#fff;font:700 18px/1.2 system-ui,"Segoe UI",Roboto,sans-serif;text-align:center}
+
+/* Narrow phones (360 to 419 px wide, most phones upright): the 20 px "Review" needs nearly all of
+   its tab, so the side padding goes and the letters close up a touch. Centred overflow would cut
+   both ends ("eviev"), so it must fit. */
+@media (max-width:419px){ .tab{padding:0 2px;letter-spacing:-.02em} }
+/* Very narrow phones: "Review" still fits four across at 320 px. */
+@media (max-width:359px){ .tab{font-size:17px;padding:0 1px;letter-spacing:-.02em} }
+
+/* Phones on their side only (a coarse pointer, under 1000 px wide, under 561 px tall): a rail down
+   the left instead of a bar, its tabs at the top with fixed heights. On a phone 360 to 412 px tall
+   the lower tabs sit level with Pit's Ask Bernie and Lock rows, so the content starts 40 px right of
+   the rail (48 px from the tabs' edge, about a finger's width): a tap that misses Review to the right
+   lands on nothing, never on Lock. Tablets, desktop windows and monitors, and a tablet whose
+   on-screen keyboard shrinks the view, always keep the top bar. */
+@media (orientation:landscape) and (max-height:560px) and (max-width:999px) and (pointer:coarse){
+  :root{--rail-w:clamp(96px,12vw,128px)}
+  .tabs{position:fixed;top:0;bottom:0;left:0;width:var(--rail-w);margin:0;padding:8px;
+    flex-direction:column;justify-content:flex-start;gap:10px;border-bottom:0;border-right:1px solid var(--line,#2a2f38)}
+  .tab{flex:none;height:clamp(64px,calc((100vh - 48px) / 5),80px);height:clamp(64px,calc((100dvh - 48px) / 5),80px);
+    font-size:18px;padding:0 4px;white-space:normal;text-align:center;line-height:1.1}
+  .tab .tab-pre{display:none}
+  /* "html body" beats every page's own body padding, whatever order the rules come in. */
+  html body{padding-left:calc(var(--rail-w) + 40px)}
+  .tabs-note{position:fixed;top:8px;left:calc(var(--rail-w) + 40px);right:8px;border-radius:8px}
+}

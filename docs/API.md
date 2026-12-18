@@ -17,9 +17,19 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 
 ## General rules
 
-- All answers are JSON (`application/json`) except the three pages
-  (`text/html; charset=utf-8`).
-- Every answer carries `Cache-Control: no-store`.
+- All answers are JSON (`application/json`) except the four pages
+  (`text/html; charset=utf-8`), the touch tabs' files (`/tabs.css` as
+  `text/css; charset=utf-8`, `/tabs.js` as `text/javascript; charset=utf-8`),
+  the icons (`image/x-icon`, `image/png`), the host refusal
+  (`text/plain; charset=utf-8`) and the standard library's error pages, such
+  as a 501 for an unknown method (`text/html`).
+- Every answer carries `Cache-Control: no-store`, so after an update a page
+  never mixes with an old `tabs.css` or `tabs.js`.
+- Every answer, refusals and error pages included, carries
+  `X-Content-Type-Options: nosniff` (the browser never reads it as another
+  type), `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors
+  'none'` (no other web site can show a page inside its own and lay its own
+  buttons over the plan buttons).
 - There is no login and no CORS header. With `--lan`, anyone on the same network
   can read the state, lock a plan, ask Bernie, and switch or change the voice. Use `--lan` on a home
   network you trust. The exceptions are the Claude key and the update buttons:
@@ -38,12 +48,14 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 
 | Method | Path | Purpose | Used by |
 |---|---|---|---|
-| GET | `/`, `/index.html` | Full screen page | browser |
-| GET | `/pit` | Big driving screen | browser |
-| GET | `/review` | Past laps page | browser |
-| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit` |
+| GET | `/`, `/index.html` | Main screen (the Main tab) | browser |
+| GET | `/pit` | Big driving screen (the Pit tab) | browser |
+| GET | `/stops` | Rivals' stops (the Stops tab); for now a page saying it is coming | browser |
+| GET | `/review` | Past laps page (the Review tab) | browser |
+| GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the four pages | `/`, `/pit`, `/stops`, `/review` |
+| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`) |
 | GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
-| GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/` |
+| GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/`; every page's tabs, to check the app answers before moving |
 | GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, Claude link status | nothing (for you) |
 | GET | [`/api/claude`](#get-apiclaude) | The Claude link's status, and whether this client may add a key | `/` |
 | GET | [`/api/streamdeck`](#get-apistreamdeck) | What a Stream Deck start key runs, to this PC only | `/` |
@@ -179,6 +191,10 @@ page draws nothing until there are two points.
 With `--lan`, `urls` lists `http://<address>:<port>` for each address another
 device could use, best first, for example `["http://192.168.1.50:8765"]`. The
 main page shows the first one with `/pit` added.
+
+The touch tabs (`tabs.js`) also ask for it on every tab tap, with an 800 ms
+time-out, before moving to the other screen: with no answer the screen stays
+and says "App not answering: staying on this screen".
 
 ### GET /api/health
 

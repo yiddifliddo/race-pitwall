@@ -100,6 +100,10 @@ and troubleshooting, in plain words. This README is the project overview.
   `--min-drive-min`), shares the driving, and shows each driver's time.
 - **Pit screen for driving** (`/pit`): one big instruction you can read at a
   glance, with large buttons to lock a plan.
+- **Touch tabs on every screen:** a bar of four big tabs at the top (Main, Pit,
+  Stops, Review), one tap each, at least 64 px tall, usable while driving. On
+  the other screens the Pit tab carries the pit call: amber "BOX" to box this
+  lap or next, red "BOX NOW" to box now.
 - **Spoken pit calls** through the speakers or headset of the PC running the app,
   always with "box" wording, figures said the British way ("Fuel ratio nought
   point nine five.", "Rejoin P fourteen."). A pit call cuts in over a gap or
@@ -232,6 +236,8 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Review page** (`/review`): every logged lap, per track and per session, with
   fuel, energy, tyre wear and the conditions (rain, wetness, track temperature,
   tyre kind).
+- **Stops page** (`/stops`): rivals' pit stops. Coming in this version; for
+  now the page says so.
 - **Earlier sessions:** until a session has laps of its own, the plans start
   from earlier sessions at the same track and class in similar conditions
   (same kind of tyre, same wetness band).
@@ -601,9 +607,19 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Full screen: map, fuel and energy, tyres, the weather, the Voice panel, plans, timing and gaps (with each car's tyres). Links to the other two pages top right. |
+| `/` | Main screen: map, fuel and energy, tyres, the weather, the Voice panel, plans, timing and gaps (with each car's tyres). |
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. One short weather chip in the top bar. |
+| `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
+
+Every page has the same bar of four touch tabs at the top, **Main**, **Pit**, **Stops** and
+**Review**, one tap each (`/tabs.css` and `/tabs.js`). On Main, Stops and Review the Pit tab
+carries the pit call: "Pit · BOX" with an amber outline to box this lap or next, "Pit · BOX NOW"
+in red to box now; it goes back to plain "Pit" within about 3 seconds if the app stops answering.
+If the app is not answering, a tap keeps the screen you have and says so for 3 seconds. Phones
+held on their side get the tabs as a narrow rail down the left, with the content 40 px clear of
+it. See
+[Moving between screens](docs/USER-MANUAL.md#moving-between-screens).
 
 The pages, the start window and `RaceEngineer.exe` carry the race engineer's own icon: a radio headset
 with an amber signal. `python tools/make_app_icon.py` draws it again ([docs/PACKAGING.md](docs/PACKAGING.md#the-icon)).

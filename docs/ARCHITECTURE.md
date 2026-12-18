@@ -58,8 +58,9 @@ flowchart LR
     HIST -- "earlier sessions in<br/>matching conditions" --> ENG
     NET["netinfo.py<br/>LAN addresses"] --> HTTP
 
-    HTTP --> MAIN["/ full screen"]
+    HTTP --> MAIN["/ main screen"]
     HTTP --> PIT["/pit driving screen"]
+    HTTP --> STOPS["/stops rivals' stops"]
     HTTP --> REV["/review past laps"]
     PIT -- "POST /api/select, /api/voice" --> HTTP
     MAIN -- "POST /api/select, /api/voice" --> HTTP
@@ -168,7 +169,7 @@ In words:
 | `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The three pages (plain HTML and script, no build step), the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `review.html`, `favicon.ico`, `favicon.png`, `bernie.png` |
+| `web/*.html` | The four pages (plain HTML and script, no build step), the touch tabs' look and script that all four link, the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `stops.html`, `review.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png` |
 
 ### run.py
 
@@ -1745,6 +1746,13 @@ names count as one), else `403` before the route runs. `POST /api/select` and
 not JSON or not an object is `None`, answered `400`; `/api/select` also needs
 the `id` key present (unlocking is `{"id": null}`, never a default), refuses
 unknown fields and takes `target` and `box_lap` only as whole numbers or null.
+The handler's `end_headers()` adds `SAFETY_HEADERS` to every answer (pages,
+files, API, the host refusal and the standard library's error pages alike):
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
+`Content-Security-Policy: frame-ancestors 'none'`, so no answer is read as
+another type and no other site can frame a page. The pages are `PAGES`
+(`/stops` included); `/tabs.css` and `/tabs.js` come from the small `STATIC`
+map next to `ICONS`, with their own types; nothing else in `web/` is sent.
 `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
 Windows voice, ...") and serves forever. On Windows the port is taken with
@@ -1838,9 +1846,37 @@ are in [AUTO-UPDATE-PLAN.md](AUTO-UPDATE-PLAN.md).
 
 ### web/
 
-Three static pages, each with its own small script and no build step. Each links the race
+Four static pages, each with its own small script and no build step. Each links the race
 engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the server sends at
-`/favicon.ico` and `/favicon.png` (`server.ICONS`); `tools/make_app_icon.py` draws both:
+`/favicon.ico` and `/favicon.png` (`server.ICONS`); `tools/make_app_icon.py` draws both.
+
+**The touch tabs** (`tabs.css`, `tabs.js`; plan in
+[TOUCH-TABS-PLAN.md](TOUCH-TABS-PLAN.md)). Every page starts its `<body>` with the same
+`<nav class="tabs" aria-label="Screens">` block of four links, Main (`/`), Pit (`/pit`), Stops
+(`/stops`) and Review (`/review`), the page's own carrying `aria-current="page"`. In `<head>`,
+`/tabs.css` is linked after the page's own `<style>` (so it wins over Pit's body padding) and
+`/tabs.js` is loaded with `defer`. `tabs.css`: a sticky top bar (`z-index: 50`), tabs
+`clamp(64px, 8vh, 80px)` tall, gaps `clamp(12px, 1.6vw, 24px)`, 16 px clear below, labels
+`clamp(20px, calc(2.2vw + 6px), 30px)` (2 px side padding and -.02em from 360 to 419 px wide, so
+"Review" fits; 17 px under 360 px wide; `justify-content: safe center`); the current tab white-bordered
+and underlined; `:active` only, no `:hover`; a dashed white focus outline; `color-scheme: dark`.
+A page with body padding declares `--page-pad-x` and `--page-pad-top` (Pit), and the bar's
+negative margins reach the edges. Phones on their side (landscape, at most 560 px tall, under
+1000 px wide, a coarse pointer) get a left rail instead, its tabs top-aligned with fixed heights
+(`vh`, then `dvh`) and the content pushed right by `html body { padding-left }`, 40 px clear of the
+rail, because on most phones the lower tabs sit level with Pit's Ask Bernie and Lock rows. `tabs.js`: one
+navigation per tap (a "going" latch cleared on `pageshow` and after 3 s), nothing on the current
+tab, and before moving `GET /api/info` with an 800 ms `AbortController` time-out: with no answer
+the page stays and shows "App not answering: staying on this screen" for 3 s. Only the four fixed
+addresses are ever opened; no `innerHTML`, no key handlers, no query strings. `window.tabsCall(state)`
+sets the Pit tab's BOX cue from the state (`box`: box this lap or next, amber; `now`: the pit
+screen's red states, "BOX NOW"), following `pit.html`'s `drawCall`, and no cue for a state with
+`error` (the data stopped, the last state frozen); Main calls it as soon as each `/api/state` poll
+arrives, before drawing, the Stops placeholder once a second, and on Review `tabs.js` polls
+`/api/state` itself once a second. With no state for 3 s (the pages swallow failed polls) a
+1-second check, `window.tabsStale`, puts the tab back to plain "Pit", so a call never sticks. Pit
+never shows the cue in its own tab.
+
 
 - `index.html` (`/`): map with cars and incidents, fuel and energy (with the
   fuel-ratio line for a fuel-ratio car), tyres, the Drivers panel in a team
@@ -1891,6 +1927,8 @@ engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the
   left (`lock_left_s`), "✓ Claude" when `bernie.claude`; greyed when off. The
   main page adds the switch (`{"on": ...}`) and the Claude panel's "Key
   loaded" tick (`claude.tick`). Server text goes in with `textContent`.
+- `stops.html` (`/stops`): for now a placeholder in the house style, with the tabs, saying the
+  Stops screen is coming and that rivals' stops appear there once the app has recorded some.
 - `review.html` (`/review`): logged laps per track and session, with a tread
   chart, each session's conditions, and per lap the rain, wetness, track
   temperature and tyre (wet laps tinted); the Note column names a lap's hit

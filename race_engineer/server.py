@@ -29,7 +29,16 @@ from .updater import CLOSE_GAME, EXIT_PORT_BUSY
 from .voice import INFO, Speaker
 
 WEB = Path(__file__).parent / "web"
-PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html"}
+PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html",
+         "/stops": "stops.html"}
+# The touch tabs at the top of every page: their look and their script, the same file for all four pages.
+STATIC = {"/tabs.css": ("tabs.css", "text/css; charset=utf-8"),
+          "/tabs.js": ("tabs.js", "text/javascript; charset=utf-8")}
+# Sent with every answer, pages, files, API and refusals alike: never guess another type than the one
+# sent (nosniff), and never be shown inside another site's frame (so no other page can lay its own
+# buttons over the plan buttons, or later the team link's Approve card).
+SAFETY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
+                  ("Content-Security-Policy", "frame-ancestors 'none'"))
 # The race engineer's icon for the pages' tab (tools/make_app_icon.py draws it).
 ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favicon.png", "image/png"),
          # The ASK BERNIE buttons' icon: a copy of streamdeck/png/bernie.png (tools/make_streamdeck_icons.py).
@@ -1079,6 +1088,13 @@ def make_handler(app: App):
         def log_message(self, *args):          # stay quiet; the console is for the driver
             pass
 
+        def end_headers(self) -> None:
+            # Every answer ends its headers here (_send, the host refusal, and the standard error
+            # pages alike), so the safety headers can never be left off one.
+            for name, value in SAFETY_HEADERS:
+                self.send_header(name, value)
+            super().end_headers()
+
         def _send(self, body: bytes, ctype: str, status: int = 200) -> None:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
@@ -1102,8 +1118,7 @@ def make_handler(app: App):
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
+            self.end_headers()                   # with the safety headers (end_headers)
             self.wfile.write(body)
             return True
 
@@ -1114,8 +1129,8 @@ def make_handler(app: App):
             path = url.path
             if path in PAGES:
                 return self._send((WEB / PAGES[path]).read_bytes(), "text/html; charset=utf-8")
-            if path in ICONS:
-                name, ctype = ICONS[path]
+            if path in ICONS or path in STATIC:
+                name, ctype = ICONS.get(path) or STATIC[path]
                 try:
                     return self._send((WEB / name).read_bytes(), ctype)
                 except OSError:
