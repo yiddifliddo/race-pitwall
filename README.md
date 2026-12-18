@@ -1105,6 +1105,9 @@ and not yet decided:
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
 | [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
+| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, not built yet (for 0.7.2): recording every car's pit stops, checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen. |
+| [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, not built yet (for 0.7.2): big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving. |
+| [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
 ## Roadmap
