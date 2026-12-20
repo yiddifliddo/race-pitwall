@@ -252,7 +252,7 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 18 December 2026 (version 0.7.1, plus any changes listed under
+As of 20 December 2026 (version 0.7.2, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
@@ -349,7 +349,8 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.1, the latest. It adds Ask Bernie, a Stream Deck key that starts
+Use 0.7.2, the latest. It fixes the screens going blank at the start of a
+session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a Stream Deck key that starts
 the race engineer, its own icon and safer screens on your home network.
 0.7.0 and later update themselves, with the game closed
 (see [Updates](docs/USER-MANUAL.md#updates)); 0.7.0 added the "Rejoin P7." call,
@@ -391,7 +392,7 @@ detail. To move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.7.2 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      From another PC:  http://192.168.1.50:8765
@@ -892,7 +893,7 @@ path to this PC only: a tablet never sees it.
 
 ## Options
 
-From `python run.py --help` (version 0.7.1). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.7.2). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |

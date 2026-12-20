@@ -130,7 +130,8 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.7.1, the latest. It adds Ask Bernie, a
+**Which version has what.** Use 0.7.2, the latest. It fixes the screens going
+blank at the start of a session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a
 Stream Deck key that starts the race engineer, its own icon and safer screens
 on your home network. 0.7.0 and later update themselves, with the game closed
 (see [Updates](#updates)); 0.7.0 added the "Rejoin P7."
@@ -275,7 +276,7 @@ and Shift+B); keys you saved stay as they are.
    each map again from your first clean lap. To keep the voice you picked on
    the main page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.7.1 (...)`. SmartScreen and the firewall may ask
+   example `Race engineer 0.7.2 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
    Claude key you added before is kept: it is saved for your Windows user, not
    in the app's folder.
@@ -284,7 +285,7 @@ and Shift+B); keys you saved stay as they are.
 When the new copy works, you can delete the old folder.
 
 **From source:** the app never changes its own files. When a new version is
-out, its window and the start window say so: "Race engineer 0.7.1 is out. Stop
+out, its window and the start window say so: "Race engineer 0.7.2 is out. Stop
 the race engineer, then git pull, or download the new source zip. Your
 settings.json and logs stay in this folder." Stop the app (press Ctrl+C in its
 window, or close it), get the new code, and start it again:
@@ -318,7 +319,7 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.7.2 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   From another PC:  http://192.168.1.50:8765
@@ -2502,7 +2503,7 @@ already on it, use **Go back** or download a good version by hand. If you would
 rather choose each version yourself, pick **Just tell me**.
 
 What is sent to GitHub: the requests for `latest.json` and the zips, with the
-version you have in the User-Agent (`RaceEngineer-updater/0.7.1`). GitHub sees
+version you have in the User-Agent (`RaceEngineer-updater/0.7.2`). GitHub sees
 your IP address, as with any download. Nothing about your races is sent.
 
 ### From source
@@ -2649,7 +2650,10 @@ The full lists are in
 
 The app hit an error while working things out. The last picture stays on screen
 but stops moving, and the app keeps trying. The black window prints the error
-once. Please send the error text and roughly when it happened.
+once, and the details are saved to `errors.log` in the app's `logs` folder (the
+red line says so). Please send that file, or the error text, and roughly when
+it happened. The file holds the time, the version, the track and where in the
+code it happened; it never holds a driver's or team's name.
 
 "No data from the app" means the page cannot reach the app at all: the black
 window was closed, or the PC went to sleep. Start the app again.

@@ -1252,7 +1252,7 @@ async function tick() {
     if (live !== liveSession) { liveSession = live; if (live) upd = null; drawUpdate(); drawStreamDeck(); }
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
-    stopped = s.error ? 'Data stopped: ' + s.error : '';
+    stopped = s.error ? 'Data stopped: ' + s.error + (s.error_log ? ' (details saved in the logs folder: ' + s.error_log + ')' : '') : '';
     fails = 0;
   } catch (e) { fails++; }
   $('offline').textContent = stopped || 'No data from the app';

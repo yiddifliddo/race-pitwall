@@ -10,7 +10,18 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.7.1)
+NEW IN THIS VERSION (0.7.2)
+  - Fixed: the screens going blank with a red "Data stopped" line at the
+    start of a session, most often when the game moves from practice to
+    qualifying.
+  - It happened with your car in the garage before anyone in your class
+    had set a lap. The screens now work from the first second of every
+    session.
+  - If "Data stopped" ever shows again, the details are saved to a file
+    in the logs folder, ready to send.
+  - This update comes by itself, with the game closed.
+
+FROM 0.7.1
   - Ask Bernie: press the backtick key ` on its own (top left, under Esc),
     a BERNIE Stream Deck key or the big ASK BERNIE button, and the engineer
     works the race out again as if you box next lap. Lock the plan within

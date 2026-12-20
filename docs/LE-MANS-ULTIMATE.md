@@ -593,8 +593,9 @@ one of the games is found.
 
 If the screens say **"Data stopped: "** and an error, the app hit an error while
 working out the state. The last picture stays on screen but no longer moves,
-the app keeps trying, and the black window prints the error once. Report the
-error text and roughly when it happened.
+the app keeps trying, and the black window prints the error once. The details
+are also saved to `errors.log` in the `logs` folder. Report that file, or the
+error text, and roughly when it happened.
 
 ### Nothing on another PC or tablet
 

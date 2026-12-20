@@ -8,6 +8,32 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-20
+
+- Fixed: the screens going blank with a red "Data stopped" line at the start
+  of a session, most often when the game moves from practice to qualifying.
+- It happened with your car in the garage before anyone in your class had set
+  a lap. The screens now work from the first second of every session.
+- If "Data stopped" ever shows again, the details are saved to a file in the
+  logs folder, ready to send.
+- This update comes by itself, with the game closed.
+
+### Fixed
+
+- The screens no longer go blank with "Data stopped: TypeError ... 'float' and
+  'NoneType'" at the start of a session. It happened when a session began with
+  your car in the garage and nobody in your class with a lap time yet, most
+  often when the game moved from practice to qualifying: the app tried to work
+  out where you would rejoin from a lap time it did not have, and every update
+  failed until a car in your class set a lap or you left the pits. It now gives
+  no rejoin place until there is a lap time to work from. Versions 0.7.0 and
+  0.7.1 had this fault.
+- When the screens say "Data stopped", the details are now saved to
+  `errors.log` in the logs folder and the red line says so. Before, they were
+  only printed in the black window and were lost when it closed. The file holds
+  the time, the version, the track and where in the code it happened: no
+  driver or team names.
+
 ## [0.7.1] - 2026-12-18
 
 - Ask Bernie: press the backtick key on its own (top left, under Esc) and the
@@ -1518,7 +1544,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.5.0...v0.6.0
