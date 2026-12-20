@@ -1066,7 +1066,12 @@ help. A port already in use exits with code 3.
   and car models only (names and chat are dropped as the file is read), and
   `pending-results.json` lists the races still waiting for theirs (and the
   stamps of those already checked, so none is checked twice). The game's
-  results files are only ever read. Track maps are kept in `tracks\`. The
+  results files are only ever read. For finding faults, `logs\` also holds
+  `app.log` (every line the app printed, with the time; your network
+  addresses, your own folder's name and your PC's name are left out),
+  `errors.log` (where in the code an error happened) and, for each error, an
+  `error-data-<time>.json` with the game's figures for the last three updates
+  before it, every driver, team and car name taken out. Track maps are kept in `tracks\`. The
   `logs/` folder is in `.gitignore`, so lap logs, radio logs, stops files and
   results checks are not committed.
 - **One exception is the optional Claude link.** When it has a key (or a

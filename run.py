@@ -59,7 +59,7 @@ SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "
 SETUP_FLAG = "--setup-claude"
 # Every module of the race engineer: --self-test imports each (tests/test_run_update.py checks the
 # list against the folder). The download cannot list its own modules, so they are named here.
-MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "ducking", "engineer",
+MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "debuglog", "ducking", "engineer",
            "fuel", "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
            "lmu_source", "model", "netinfo", "penalties", "pitcalls", "pitlog", "plans", "racelength", "radio",
            "radiolog", "rejoin", "results_xml", "sectors", "server", "simulator", "stoptime", "stopwatch", "strategist",
@@ -331,7 +331,7 @@ def main() -> None:
                           no_check=args.no_update_check, exit_app=getattr(app, "exit_app", None))
     upd.say = lambda line: print(console_update_line(upd, line))
     serve(app, "0.0.0.0" if args.lan else "127.0.0.1", args.port, updater=upd,
-          started=lambda: updater.mark_started(UPDATE_HOME, __version__))
+          started=lambda: updater.mark_started(UPDATE_HOME, __version__), console_log=True)
 
 
 def console_update_line(upd, line: str) -> str:

@@ -10,6 +10,17 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- For finding faults: everything the app prints is now also saved, with the
+  time, to `app.log` in the logs folder (the black window's lines were lost
+  when it closed). Your network addresses, your own folder's name and your
+  PC's name are left out of it; it is kept to about 2 MB.
+- When the screens say "Data stopped", the game's figures for the last three
+  updates before the error are saved beside `errors.log` as
+  `error-data-<date>-<time>.json`, so the fault can be run again
+  (`python tools/replay_error.py <file>`). Every driver is "Driver 1",
+  "Driver 2" and so on by car; team names, car names and anything else that
+  can name a person are taken out before it is written. The newest five are
+  kept.
 - The session is named on the screens and in the logs: "Practice",
   "Qualifying", "Warm-up", "Race" or "Test day", beside the track on Main, at
   the left of the Pit screen's top bar, and in a new Session column on the

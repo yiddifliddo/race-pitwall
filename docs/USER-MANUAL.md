@@ -3190,6 +3190,22 @@ red line says so). Please send that file, or the error text, and roughly when
 it happened. The file holds the time, the version, the track and where in the
 code it happened; it never holds a driver's or team's name.
 
+Two more files in the `logs` folder help find a fault, and are worth sending
+with it:
+
+- **`app.log`**: everything the black window (or the start window's log) said,
+  each line with the time. The window's own lines are lost when it closes; this
+  file is not. Your home network's addresses, your own folder's name and your
+  PC's name are left out of it. It is kept to about 2 MB.
+- **`error-data-<date>-<time>.json`**: the game's figures for the last three
+  updates before a "Data stopped" error, so the fault can be run again. Every
+  driver is "Driver 1", "Driver 2" and so on by car, and team names, car names
+  and anything else that can name a person are taken out before it is written.
+  The newest five are kept.
+
+Nothing is sent anywhere: the files stay on your PC until you choose to send
+one.
+
 "No data from the app" means the page cannot reach the app at all: the black
 window was closed, or the PC went to sleep. Start the app again.
 
@@ -3362,6 +3378,11 @@ says why.
   (`<stamp>-results.json`) sits beside them, by car number, class and model
   only, and `pending-results.json` lists the races still waiting for their
   file. The results folder, if you set it, is kept in `settings.json` only.
+  For finding faults, `logs` also holds `app.log` (what the black window said,
+  without your network addresses, your folder's name or your PC's name),
+  `errors.log` (where in the code an error happened) and, for each error, an
+  `error-data` file of the game's figures with every driver, team and car name
+  taken out (see [Troubleshooting](#troubleshooting)).
   Nothing is sent anywhere.
 - **Updates** (the download, 0.7.0 and later): with the game closed it asks
   GitHub for `latest.json` and, when there is a new version, the zips. The

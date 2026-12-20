@@ -1,6 +1,7 @@
 """Web server for the second screen. Standard library only, so the rig needs nothing but Python."""
 from __future__ import annotations
 
+import collections
 import ipaddress
 import json
 import math
@@ -15,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, bernie, ducking, history, keys, netinfo, results_xml, streamdeck, voice
+from . import __version__, bernie, debuglog, ducking, history, keys, netinfo, results_xml, streamdeck, voice
 from .engineer import Engineer
 from .model import SourceNotReady, session_kind
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
@@ -342,12 +343,16 @@ class App:
         self.results = results_xml.Watcher(Path(log_dir) if log_dir else None, settings_path,
                                            gate=lambda: game_running(self.live_game), busy=self.session_live)
         self._over_at: float | None = None       # when the race's flag was first seen (monotonic)
+        # The last few snapshots the source gave: saved, names removed, beside errors.log when the
+        # loop catches an error, so the fault can be run again (debuglog.save_error_data).
+        self._recent: collections.deque = collections.deque(maxlen=debuglog.ERROR_DATA_SNAPS)
         self._start_session()
 
     def _start_session(self) -> None:
         self.source = self.make_source()
         try:
             snap = self.source.poll()
+            self._recent.append(snap)
         except SourceNotReady as exc:              # live game not running yet: keep waiting
             snap = None
             self._wait(str(exc))
@@ -441,6 +446,7 @@ class App:
             started = time.monotonic()
             try:
                 snap = self.source.poll()
+                self._recent.append(snap)
                 qk = getattr(self, "_queued_key", None)
                 if qk and qk[3]:                       # back in the session: the next leaving counts again
                     self._queued_key = qk[:3] + (False,)
@@ -726,6 +732,10 @@ class App:
                 lines.append(f"  {Path(f.filename).name}:{f.lineno} in {f.name}: {f.line}")
             folder = Path(self.log_dir)
             folder.mkdir(parents=True, exist_ok=True)
+            # The game's data for the last few updates, names removed, so the fault can be run again.
+            data = debuglog.save_error_data(folder, list(getattr(self, "_recent", ())), lines[1], __version__)
+            if data:
+                lines.append(f"  data: {data}")
             path = folder / ERRORS_FILE
             old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
             if len(old.encode("utf-8")) > ERRORS_MAX_BYTES:
@@ -1413,11 +1423,15 @@ def when_ready(app: App, callback, timeout: float | None = None) -> threading.Th
     return t
 
 
-def serve(app: App, host: str, port: int, *, updater=None, started=None) -> None:
+def serve(app: App, host: str, port: int, *, updater=None, started=None, console_log: bool = False) -> None:
     """Open the port and serve the pages. A port already in use exits with code 3 (EXIT_PORT_BUSY):
     the updater's trial start tells that apart from a new version that does not start.
     `updater`: the Updater for /api/update, started once the app is. `started`: called once the port
-    is bound, App.start() has run and the poll loop has been round once (updater.mark_started)."""
+    is bound, App.start() has run and the poll loop has been round once (updater.mark_started).
+    `console_log`: also save every line printed from here on to app.log in the log folder
+    (debuglog.py); run.py asks for it, the tests do not."""
+    if console_log:
+        debuglog.start_console(getattr(app, "log_dir", None), __version__)
     try:
         httpd = _Server((host, port), make_handler(app))
     except OSError as exc:
