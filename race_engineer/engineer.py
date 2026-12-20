@@ -1746,7 +1746,13 @@ class Engineer:
             # Counted at the line of the stop's lap, as on the way to the stop (and as the other
             # cars' own stops are): the drive from the pit entry to that line is added to the time.
             line = math.floor(x_in) + (1 if x_in % 1.0 >= 0.5 else 0)
-            x0, lost0 = float(line), got["out_in_s"] + (line - x_in) * ref_lap
+            # No lap time to go by yet (ref_lap None): the drive to the line cannot be timed, so it is
+            # left out, and below there is no field either, so no place is given. The real case:
+            # Watkins Glen, 18 December, the change from practice to qualifying. Every car was put in
+            # its garage with its lap times wiped and the car's tyres read "Wet" there, so no saved lap
+            # matched: this sum multiplied by nothing, every update failed, and the screens stayed
+            # blank ("Data stopped") until a car of the class set a lap.
+            x0, lost0 = float(line), got["out_in_s"] + ((line - x_in) * ref_lap if ref_lap else 0.0)
             r = field.rejoin(lost0, x0, ref_lap) if field else None
             if r is not None:
                 r["t_s"] = round(got["out_in_s"], 1)

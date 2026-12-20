@@ -2927,7 +2927,10 @@ The full lists are in
 
 The app hit an error while working things out. The last picture stays on screen
 but stops moving, and the app keeps trying. The black window prints the error
-once. Please send the error text and roughly when it happened.
+once, and the details are saved to `errors.log` in the app's `logs` folder (the
+red line says so). Please send that file, or the error text, and roughly when
+it happened. The file holds the time, the version, the track and where in the
+code it happened; it never holds a driver's or team's name.
 
 "No data from the app" means the page cannot reach the app at all: the black
 window was closed, or the PC went to sleep. Start the app again.

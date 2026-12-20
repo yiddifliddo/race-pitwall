@@ -207,6 +207,22 @@ While the version starts with 0, anything can still change between versions.
   cannot read at all is never written over. Old track files still read as
   before.
 
+### Fixed
+
+- The screens no longer go blank with "Data stopped: TypeError ... 'float' and
+  'NoneType'" at the start of a session. It happened when a session began with
+  your car in the garage and nobody in your class with a lap time yet, most
+  often when the game moved from practice to qualifying: the app tried to work
+  out where you would rejoin from a lap time it did not have, and every update
+  failed until a car in your class set a lap or you left the pits. It now gives
+  no rejoin place until there is a lap time to work from. Versions 0.7.0 and
+  0.7.1 had this fault.
+- When the screens say "Data stopped", the details are now saved to
+  `errors.log` in the logs folder and the red line says so. Before, they were
+  only printed in the black window and were lost when it closed. The file holds
+  the time, the version, the track and where in the code it happened: no
+  driver or team names.
+
 ### Security
 
 - Every answer from the app now says `X-Content-Type-Options: nosniff`, so a

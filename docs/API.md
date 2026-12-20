@@ -1075,6 +1075,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `claude` | object | The Claude link's status: [GET /api/claude](#get-apiclaude) without `can_set_key` (which depends on who asks), and `tick`, the "Key loaded" tick as `claude_key` in [GET /api/health](#get-apihealth). Also in the waiting state. |
 | `bernie` | object | Ask Bernie ([bernie](#bernie)). Also in the waiting state. |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
+| `error_log` | string or null | With `error`: the name of the file in the log folder that holds the error's details (`errors.log`), or null when none was written |
 
 `session.track_rev`, `server_time`, `voice`, `claude`, `bernie` and `error` are added by `App`; a state made
 by calling `Engineer.update()` directly (as the tests do) does not have them.

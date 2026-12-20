@@ -584,7 +584,7 @@ async function tick() {
     if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); fitCall(); }
     drawBernie(s.bernie, s);
     // An error in the app: what is on screen is the last good state, and it is not moving.
-    msg.className = s.error ? 'bad' : ''; msg.textContent = s.error ? 'Data stopped: ' + s.error : s.waiting || '';
+    msg.className = s.error ? 'bad' : ''; msg.textContent = s.error ? 'Data stopped: ' + s.error + (s.error_log ? ' (details saved in the logs folder: ' + s.error_log + ')' : '') : s.waiting || '';
     msg.style.display = s.error || s.waiting ? 'inline-block' : 'none';
     fails = 0;
   } catch (e) {

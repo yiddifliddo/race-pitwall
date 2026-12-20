@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import bernie, ducking, history, keys, netinfo, results_xml, streamdeck, voice
+from . import __version__, bernie, ducking, history, keys, netinfo, results_xml, streamdeck, voice
 from .engineer import Engineer
 from .model import SourceNotReady
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
@@ -56,6 +56,8 @@ UPDATE_ACTIONS = {"check": ("check_now", None), "download": ("download", None), 
 # /api/health "update": the short form, for the start window and scripts.
 UPDATE_HEALTH = ("version", "kind", "mode", "state", "line", "latest", "ready", "notes_url")
 RESULTS_AFTER_S = 60.0          # the flag this long ago: the race goes on the results files' pending list
+ERRORS_FILE = "errors.log"      # in the log folder: the details of each error the poll loop caught
+ERRORS_MAX_BYTES = 200_000      # ... kept small: past this the older half is dropped
 GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with the car older than this
 # The keys whose answer is worked out at the press from the latest update (as the gaps key):
 # the pace, the sector times, the consistency and the track limits (radio.Radio.lap_report), and
@@ -325,6 +327,7 @@ class App:
         self.laps_json = b"[]"
         self.error: str | None = None
         self._last_printed: str | None = None     # the last error written to the console
+        self._error_kept: str | None = None       # ... and the file its details went to (errors.log), if any
         self.waiting: str | None = None
         self.lan, self.port, self.addresses = False, None, []   # filled in by serve()
         self.keys: keys.KeyWatcher | None = None
@@ -687,14 +690,50 @@ class App:
         if error != self._last_printed:       # once per distinct error, so the console is not flooded
             self._last_printed = error
             traceback.print_exc()
+            self._error_kept = self._keep_error(exc)
         self.error = error
         with self.lock:
             try:
                 last = json.loads(self.state_json)
                 last["error"] = error         # the pages show "Data stopped" while this is set
+                last["error_log"] = getattr(self, "_error_kept", None)   # ... and where its details are
                 self.state_json = json.dumps(last).encode()
             except ValueError:
                 pass
+
+    def _keep_error(self, exc: Exception) -> str | None:
+        """An error the poll loop caught, written to errors.log in the log folder: the time, the
+        version, the track and session, and where in the code it was raised. Returns the file's name
+        for the pages, None when nothing was written (no log folder, or it could not be written).
+
+        Why: on 18 December the app went dark for a whole qualifying session and the only copy of
+        the details was in a window that had been closed, so the fault had to be hunted for by hand.
+        File names only, never whole paths (a path would name the user's folder), and nothing from
+        the game's data: no driver or team is ever written here. Kept small: past ERRORS_MAX_BYTES
+        the older half is dropped."""
+        if not self.log_dir:
+            return None
+        try:
+            sid = getattr(getattr(self, "source", None), "session_id", None)
+            key = sid[0] if isinstance(sid, tuple) and sid and isinstance(sid[0], tuple) else ()
+            track = key[0] if len(key) > 0 and isinstance(key[0], str) else "?"
+            session = key[1] if len(key) > 1 and isinstance(key[1], int) else "?"
+            lines = [f"--- {time.strftime('%Y-%m-%d %H:%M:%S')}  version {__version__}  "
+                     f"source {type(getattr(self, 'source', None)).__name__}  track {track}  session {session}",
+                     f"{type(exc).__name__}: {exc}"]
+            for f in traceback.extract_tb(exc.__traceback__):
+                lines.append(f"  {Path(f.filename).name}:{f.lineno} in {f.name}: {f.line}")
+            folder = Path(self.log_dir)
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / ERRORS_FILE
+            old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+            if len(old.encode("utf-8")) > ERRORS_MAX_BYTES:
+                old = old[len(old) // 2:]
+                old = old[old.find("\n--- ") + 1:] if "\n--- " in old else ""
+            path.write_text(old + "\n".join(lines) + "\n", encoding="utf-8")
+            return ERRORS_FILE
+        except Exception:                        # noqa: BLE001 - keeping the note must never stop the loop
+            return None
 
     def _duck_note(self, what: str, **fields) -> None:
         """The ducker's news (its own thread): to the radio log, as a line with no call
