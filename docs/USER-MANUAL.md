@@ -137,7 +137,8 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.7.1, the latest. It adds Ask Bernie, a
+**Which version has what.** Use 0.7.2, the latest. It fixes the screens going
+blank at the start of a session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a
 Stream Deck key that starts the race engineer, its own icon and safer screens
 on your home network. 0.7.0 and later update themselves, with the game closed
 (see [Updates](#updates)); 0.7.0 added the "Rejoin P7."
@@ -315,7 +316,7 @@ and Shift+B); keys you saved stay as they are.
    each map again from your first clean lap. To keep the voice you picked on
    the Setup page, copy `settings.json` across too.
 4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.7.1 (...)`. SmartScreen and the firewall may ask
+   example `Race engineer 0.7.2 (...)`. SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
    Claude key you added before is kept: it is saved for your Windows user, not
    in the app's folder.
@@ -324,7 +325,7 @@ and Shift+B); keys you saved stay as they are.
 When the new copy works, you can delete the old folder.
 
 **From source:** the app never changes its own files. When a new version is
-out, its window and the start window say so: "Race engineer 0.7.1 is out. Stop
+out, its window and the start window say so: "Race engineer 0.7.2 is out. Stop
 the race engineer, then git pull, or download the new source zip. Your
 settings.json and logs stay in this folder." Stop the app (press Ctrl+C in its
 window, or close it), get the new code, and start it again:
@@ -358,7 +359,7 @@ Keep the black window open while you race. Close it to stop the app.
 The black window says where to open the screens, for example:
 
 ```text
-Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
+Race engineer 0.7.2 (live Le Mans Ultimate or iRacing, whichever is running)
 Race engineer is running.
   On this PC:       http://localhost:8765
   Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
@@ -2436,7 +2437,7 @@ so after a restart that car's stint counts from its last recorded stop.
 
 For now this feeds the cover (above) and each car's tyre age. The Stops screen,
 the radio lines and learning each track's pit times from it come later in
-0.7.2.
+0.7.3.
 
 ### Checked against the game's results
 
@@ -2483,7 +2484,7 @@ before the stop. Stops made while the whole field was slow (measured from the
 lap times: Le Mans Ultimate has no full-course yellow of its own and the file
 has no yellow marker, but a pile-up everyone slowed for, or a league's own
 full-course yellow run by hand, shows up this way) are kept out of the pit
-lane figures. The learning from these comes in a later step of 0.7.2.
+lane figures. The learning from these comes in a later step of 0.7.3.
 
 The check is written beside the race's stops file as
 `<date>-<time>-results.json`, a short line is added to the stops file, and the
@@ -3032,7 +3033,7 @@ already on it, use **Go back** or download a good version by hand. If you would
 rather choose each version yourself, pick **Just tell me**.
 
 What is sent to GitHub: the requests for `latest.json` and the zips, with the
-version you have in the User-Agent (`RaceEngineer-updater/0.7.1`). GitHub sees
+version you have in the User-Agent (`RaceEngineer-updater/0.7.2`). GitHub sees
 your IP address, as with any download. Nothing about your races is sent.
 
 ### From source

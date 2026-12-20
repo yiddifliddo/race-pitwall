@@ -283,7 +283,7 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 18 December 2026 (version 0.7.1, plus any changes listed under
+As of 20 December 2026 (version 0.7.2, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
@@ -383,7 +383,8 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.1, the latest. It adds Ask Bernie, a Stream Deck key that starts
+Use 0.7.2, the latest. It fixes the screens going blank at the start of a
+session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a Stream Deck key that starts
 the race engineer, its own icon and safer screens on your home network.
 0.7.0 and later update themselves, with the game closed
 (see [Updates](docs/USER-MANUAL.md#updates)); 0.7.0 added the "Rejoin P7." call,
@@ -425,7 +426,7 @@ detail. To move from an older version, see
 5. The black window shows where to open the app, for example:
 
    ```text
-   Race engineer 0.7.1 (live Le Mans Ultimate or iRacing, whichever is running)
+   Race engineer 0.7.2 (live Le Mans Ultimate or iRacing, whichever is running)
    Race engineer is running.
      On this PC:       http://localhost:8765
      Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
@@ -990,7 +991,7 @@ path to this PC only: a tablet never sees it.
 
 ## Options
 
-From `python run.py --help` (version 0.7.1). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.7.2). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -1227,8 +1228,8 @@ and not yet decided:
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
 | [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
-| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, partly built (for 0.7.2): items 1 to 3 (recording every car's stops, the verdicts, the cover fix) are in; checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen are not yet. |
-| [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.2: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
+| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, partly built (for 0.7.3): items 1 to 3 (recording every car's stops, the verdicts, the cover fix) are in; checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen are not yet. |
+| [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.3: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 

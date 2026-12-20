@@ -1315,7 +1315,7 @@ class OutcomeTests(unittest.TestCase):
     no lock called off that would have held; the place out exactly the place said in 16 of 18
     locks: the other 2 are one race (with both histories) where cars on plans of their own made an
     early stop on the player's lap, which nothing could foresee (3 places better than said), and
-    the call said "if the cars ahead stay out" (a car of the class had stopped early). Since 0.7.2
+    the call said "if the cars ahead stay out" (a car of the class had stopped early). Since 0.7.3
     (stopwatch.py) one more cover is offered, seed 7, of the same kind: 2 places better than said,
     with the same words."""
     RACES = ([("U", s, "match", False) for s in range(1, 13)] + [("U", s, "early", False) for s in (1, 3, 9, 11)]
@@ -1363,7 +1363,7 @@ class OutcomeTests(unittest.TestCase):
         # the class had stopped early by then (laps 9 and 12), so the call said so: "Out P25 if the
         # cars ahead stay out" (24 cars ahead a stop would put behind), a range that holds P22. Before:
         # 2 to 3 places off allowed in it and in seed 3, and every place out within its range only.
-        # Seed 7 is the same kind of race: since 0.7.2 (the stand judged against the car's own fill,
+        # Seed 7 is the same kind of race: since 0.7.3 (the stand judged against the car's own fill,
         # stopwatch.py) its cover is offered on lap 11, said "if the cars ahead stay out" with 15
         # cars not known, and the car came out 2 places better than said.
         rows = [(p["mode"], p["seed"], p["hist"], p["out_lo"], p["out"], p["out_hi"], p["unknown"], p["real_out"])

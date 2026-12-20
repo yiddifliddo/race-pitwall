@@ -467,7 +467,7 @@ def _agreed(values: list[float]) -> tuple[float, bool] | None:
 LANE_LISTS = ("loss_s", "to_box_s")          # the player's own measurements, plain seconds
 # Other samples of the pit lane's loss, each tagged with where it came from (`src`): other cars'
 # live visits ("field_s"), drive-throughs ("drive_through_s") and the game's results files
-# ("results_s"). Kept for pitbook.py (0.7.2): recorded now, not yet used for the figure.
+# ("results_s"). Kept for pitbook.py (0.7.3): recorded now, not yet used for the figure.
 FIELD_LISTS = {"field": "field_s", "drive_through": "drive_through_s", "results": "results_s"}
 FIELD_KEEP = 20                                  # the latest samples kept per list and class
 LANE_SOURCES = ("ai", "online", "own")          # offline AI, online, or the player's own car

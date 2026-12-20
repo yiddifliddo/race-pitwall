@@ -487,7 +487,7 @@ ARCHITECTURE, API and USER-MANUAL.
 
 **Phase 0: groundwork** (useful on its own)
 
-- Framing headers on every response. (Done in 0.7.2 with the touch tabs:
+- Framing headers on every response. (Done in 0.7.3 with the touch tabs:
   `server.SAFETY_HEADERS`, sent by the handler's `end_headers()`.)
 - `GET` and `POST /api/teamlink` with the update buttons' rules.
 - `Engineer.lock_ver` and `lock_by`; `App.select` as the one path.

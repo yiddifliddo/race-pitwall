@@ -1,4 +1,4 @@
-# Stops, race recording and pit-time learning plan (for 0.7.2)
+# Stops, race recording and pit-time learning plan (for 0.7.3)
 
 **Plan, partly built.** Written on 18 December 2026 for the project owner and
 for whoever builds it. It folds in the owner's decisions after 0.7.1 and an

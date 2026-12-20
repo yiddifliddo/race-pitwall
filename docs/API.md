@@ -1742,7 +1742,7 @@ stop it becomes Run long.
 
 Every car's pit stops (stopwatch.py), and the latest check of a race's stops
 against Le Mans Ultimate's results file (results_xml.py). This is the data the
-Stops screen, its API and the radio lines of later 0.7.2 steps will use;
+Stops screen, its API and the radio lines of later 0.7.3 steps will use;
 nothing shows it yet.
 
 ```json

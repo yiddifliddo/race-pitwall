@@ -1,13 +1,13 @@
-# Touch tabs on every screen plan (for 0.7.2)
+# Touch tabs on every screen plan (for 0.7.3)
 
-**Stage 1 built for 0.7.2** (work list steps 1 to 6, and the docs): the bar on
+**Stage 1 built for 0.7.3** (work list steps 1 to 6, and the docs): the bar on
 every page, `tabs.css`, `tabs.js`, the placeholder `stops.html`, the BOX cue
 (always on, as the owner chose), the start window's four buttons, and the
 safety headers. The tests are in `tests/test_touch_tabs.py` (named
 `test_tabs.py` below). The manual checks on real devices are still to do, and
 the cockpit device is still an open question, so the 64 px floor stays.
 
-**Also built for 0.7.2, after a real race on 18 December 2026:** Main fitted to
+**Also built for 0.7.3, after a real race on 18 December 2026:** Main fitted to
 one screen (all at once, or a window at a time with arrows, and a Screen choice
 in the top bar), Ask Bernie moved into Main's first column, and Pit made to
 fit a short screen. That is written up in
@@ -233,7 +233,7 @@ confirm this instead.
 
 ## Main on one screen, and Pit on a short screen
 
-Built for 0.7.2, after stage 1, from a real race on 18 December 2026. The
+Built for 0.7.3, after stage 1, from a real race on 18 December 2026. The
 driver's screen was a 1080p projector at 200% Windows scaling: 960 x 540 CSS
 px. Main had a phone layout for any window under 1000 px wide, so it stacked
 every panel and was five screens tall. Pit's gauges had 56 px of height for
@@ -596,7 +596,7 @@ Each has a recommended answer; the plan is written to the recommendation.
    uncluttered.*
 5. **Ship order.** The bar first with a placeholder Stops page, or wait for the
    real Stops screen? *Recommended: build the bar first, ship both together in
-   0.7.2.*
+   0.7.3.*
 6. **Start-window buttons.** Rename to "Main screen", "Pit screen", "Stops",
    "Review"? *Recommended: yes.*
 7. **Mouse-only desktops.** 64 px everywhere, or a slimmer 56 px bar on
