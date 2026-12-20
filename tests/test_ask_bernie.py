@@ -667,6 +667,34 @@ class ClaudeTests(WithSdk):
         self.assertEqual(got["source"], "fallback")
         self.assertTrue(got["words"].startswith(bernie.FALLBACK_WORDS))
 
+    def test_a_headline_about_a_yellow_is_not_said_where_the_game_has_none(self):
+        # The headline is read out. Le Mans Ultimate (the race picture's full_course_yellow is None)
+        # has no full-course yellow: a headline that counts on a yellow, with or without the word
+        # "cheap", or on a caution, is not said; the app's own plan is. iRacing has one (False or
+        # True): there the same headline is Claude's to say.
+        class Game(FakeEngineer):
+            def __init__(self, plan, fcy):
+                super().__init__(plan)
+                self.fcy = fcy
+
+            def ask_payload(self, plan):
+                return dict(super().ask_payload(plan), race={"fuel_l": 20.0, "full_course_yellow": self.fcy})
+        for headline in ("Box now under the yellow", "Box now, caution is out", "Box under the safety car",
+                         "Box now: yellow saves 15 seconds"):
+            with self.subTest(headline=headline):
+                self.sdk.reply = reply(dict(GOOD, headline=headline))
+                self.eng = Game(calc(), None)
+                got = self.run_once(self.bernie())
+                self.assertEqual(got["source"], "fallback")
+                self.assertTrue(got["words"].startswith(bernie.FALLBACK_WORDS), got["words"])
+                self.assertNotIn("yellow", got["words"].lower())
+                self.assertNotIn("caution", got["words"].lower())
+                self.eng = Game(calc(), False)
+                self.assertEqual(self.run_once(self.bernie())["source"], "claude")
+        self.sdk.reply = reply(GOOD)                                          # a plain headline: Claude's, in any game
+        self.eng = Game(calc(), None)
+        self.assertEqual(self.run_once(self.bernie())["source"], "claude")
+
     def test_invalid_json_gives_the_calculated_plan(self):
         for bad in ("Box next lap, I think", {"fuel_l": 50}, dict(GOOD, fuel_l=-4), dict(GOOD, stop_s=0),
                     dict(GOOD, corners=["XX"]), dict(GOOD, next_stop_lap=5), dict(GOOD, fuel_l=400)):
@@ -969,7 +997,10 @@ class PageTests(unittest.TestCase):
         # "✓ Claude" while Claude works the plan out: beside the switch on Main, beside the button's name on
         # Pit (a chip of its own, never in #bn-sub, which has only the state words).
         self.assertIn('<span class="chip claude" id="bn-claude">&#10003; Claude</span>', self.main)
-        self.assertIn("$('bn-claude').style.display = b.on && b.claude ? '' : 'none';", self.main)
+        # A real display value on both pages: each page's stylesheet hides the chip (#bn-claude{display:none}),
+        # so clearing its own style ('', as Main did) never showed it.
+        self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.main)
+        self.assertIn("#bn-claude{display:none}", self.main)
         self.assertIn('<span>ASK BERNIE<span id="bn-claude">&#10003; Claude</span><small id="bn-sub"></small></span>',
                       self.pit)
         self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.pit)

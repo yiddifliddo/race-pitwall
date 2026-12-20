@@ -434,6 +434,64 @@ class FieldStopsTests(unittest.TestCase):
             self.assertEqual(got["verdict"]["kind"], "partial")
             self.assertFalse(list(Path(d).iterdir()))                    # nothing written
 
+    def half_seen(self, stand=30, **after):
+        """Car 12 from the start; after lap 5 it is on the track in one update (at 0 mph: the game a
+        moment behind) and standing in its box in the next, `stand` s; then out and on."""
+        seq = [[gt3(laps=lap), other(laps=lap, fuel=0.6 - 0.02 * lap)] for lap in range(0, 6)]
+        seq += [[gt3(laps=5, frac=0.02, speed=0.0), other(laps=5)]]
+        seq += [[gt3(laps=5, frac=0.02, in_pit=True, speed=0.0, state=3), other(laps=5)] for _ in range(stand)]
+        seq += [[gt3(laps=5, frac=0.03, in_pit=True, speed=60.0, **after), other(laps=5)] for _ in range(12)]
+        seq += [[gt3(laps=5, frac=0.06 + 0.01 * i, **after), other(laps=5)] for i in range(6)]
+        return seq
+
+    def test_a_car_first_seen_standing_in_its_box_is_not_a_timed_stop(self):
+        # Barcelona, 18 December 2026: a saved race resumed with the car in its box. The first update
+        # said "not in the pits", the second "in the pits" at 0 mph, and it was written down as a stop
+        # (in_s the same as box_s, a 13 s pit lane). It did not drive in then: not timed from its entry,
+        # so not a stop to learn from, not in the list and not in the file. Its stint ends all the same.
+        with tempfile.TemporaryDirectory() as d:
+            race = Race()
+            race.field.start({"game": "lmu", "track": "T"}, path_fn=lambda: Path(d) / "20261218-120000-stops.jsonl")
+            race.run(self.half_seen(fuel=0.95, wear=[1.0] * 4))
+            self.assertIsNone(race.field.last_stop(12))
+            self.assertEqual((race.field.stops, race.field.cars[12].n), ([], 0))
+            self.assertFalse(list(Path(d).iterdir()))                    # nothing written
+            v = race.field.cars[12].last_visit
+            self.assertEqual((v["partial"], v["counted"], v["lap"], v["drive_through"], v["second_visit"]),
+                             (True, True, 5, False, False))
+            self.assertEqual((v["stand_s"], v["stand_from"], v["lane_s"]), (None, None, None))
+            self.assertEqual((v["verdict"]["kind"], v["verdict"]["status"], v["verdict"]["tyres"]), ("partial", "final", None))
+            self.assertIn("first seen standing in its box", v["verdict"]["why"][0])
+            self.assertIsNone(race.field.state(self.half_seen()[0])["cars"]["12"]["last"])
+            self.assertEqual(race.field.take_finals(), [])               # no verdict to come
+            # What went into the car is not known: its next fill is not estimated from its laps.
+            self.assertIsNone(race.field.cars[12].last_fill_lap)
+            # Its stint ends there (it left its box), its tyres not known ("age?"), nothing learnt.
+            st = race.stints.cars[12]
+            self.assertEqual((st.stops, st.unseen, st.stands, st.kept, st.start, st.age_known),
+                             ([5], {5}, [None], [None], 5, False))
+            self.assertEqual((st.lengths(), st.first_stop(), race.stints.take_events()), ([], None, []))
+
+    def test_the_stop_after_one_first_seen_in_the_box_is_an_ordinary_stop(self):
+        race = Race()
+        race.run(self.half_seen())
+        seq = [[gt3(laps=lap, fuel=0.9 - 0.08 * (lap - 5)), other(laps=lap, fuel=0.5)] for lap in range(6, 15)]
+        seq += [[gt3(laps=14, frac=0.98, in_pit=True, speed=60.0, fuel=0.1), other(laps=14)] for _ in range(9)]
+        seq += [[gt3(laps=15, frac=0.0, in_pit=True, speed=0.0, fuel=0.1, state=3), other(laps=15)]]
+        seq += [[gt3(laps=15, frac=0.0, in_pit=True, speed=0.0, fuel=0.95, wear=[1.0] * 4, state=3), other(laps=15)]
+                for _ in range(30)]
+        seq += [[gt3(laps=15, frac=0.01, in_pit=True, speed=60.0, fuel=0.95, wear=[1.0] * 4), other(laps=15)] for _ in range(10)]
+        seq += [[gt3(laps=15, frac=0.05 + 0.01 * i, fuel=0.95, wear=[1.0] * 4), other(laps=15)] for i in range(6)]
+        race.run(seq)
+        r = race.field.last_stop(12)
+        self.assertEqual((r["n"], r["lap"], r["partial"], r["counted"], r["fill_est"]), (1, 15, False, True, None))
+        self.assertEqual((r["verdict"]["tyres"], r["verdict"]["tyres_how"]), (4, "seen"))
+        st = race.stints.cars[12]
+        # The stint from the box to this stop is a stint (10 laps); the one that ended in the box is not.
+        self.assertEqual((st.stops, st.lengths(), st.between(), st.first_stop(), st.age_known, st.start),
+                         ([5, 15], [10], [10], None, True, 15))
+        self.assertIn(("LMGT3", "lengths", 10), race.stints.take_events())
+
     def test_a_slot_handed_to_another_car(self):
         # Online, a slot's id used again by another car after a driver left: a book and stints of its own.
         race = Race()

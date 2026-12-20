@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_engineer as te  # noqa: E402
 
 from race_engineer.engineer import REPAIR_S_PER_DENT, Engineer  # noqa: E402
-from race_engineer.hits import HIT_PCT, MAX_OPEN_S, SETTLE_S, HitTracker  # noqa: E402
+from race_engineer.hits import (HIT_PCT, IMPACT_NEAR_S, MAX_OPEN_S, SETTLE_S,  # noqa: E402
+                                HitTracker)
 from race_engineer.plans import build_plans, follow_plan  # noqa: E402
 from race_engineer.strategist import Strategist  # noqa: E402
 from race_engineer.tyres import TyreTracker  # noqa: E402
@@ -234,6 +235,150 @@ def lap_of(t: TyreTracker, lap: int, wear, start):
 
 def r2(rates):
     return [None if r is None else round(r, 2) for r in rates]
+
+
+NO_IMPACT = {"damage": 0, "impact_s": None, "impact_force": None}    # as Le Mans Ultimate's reader gives it
+
+
+class DamageWithNothingHitTests(unittest.TestCase):
+    """Barcelona, 18 December 2026: after a pit stop the game's dent reading went from 0 to 1 with no
+    tread lost and nothing touched. The app said "Contact. Repair adds about 12 seconds." A rise in
+    the damage is contact only when the game recorded an impact with it (extra["impact_s"],
+    extra["impact_force"]); else, with no tread lost, its kind is "damage"."""
+
+    def test_one_dent_with_no_impact_and_no_tread_lost_is_damage(self):
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra["damage"] = 1
+        c.step(1)
+        st = c.h.state()
+        self.assertEqual((st["open"], st["kind"], st["impact"], st["minor"]), (True, "damage", False, True))
+        c.step(SETTLE_S + 2)
+        rec = c.closed[0]
+        self.assertEqual(rec["kind"], "damage")
+        self.assertIs(rec["impact"], False)
+        self.assertTrue(rec["minor"])
+        self.assertEqual(rec["lost_pct"], [0.0] * 4)
+        self.assertEqual((rec["damage_before"], rec["damage_after"]), (0, 1))
+        # It still describes the car until the repair: the plans carry it.
+        self.assertTrue(c.h.current)
+        self.assertEqual(c.h.state()["kind"], "damage")
+
+    def test_an_impact_long_before_is_not_what_did_it(self):
+        c = Car(extra=dict(NO_IMPACT, impact_s=100.0, impact_force=4000.0)).step(20)     # two minutes ago
+        c.extra["damage"] = 1
+        c.step(SETTLE_S + 2)
+        self.assertEqual((c.closed[0]["kind"], c.closed[0]["impact"]), ("damage", False))
+
+    def test_an_impact_just_before_the_rise_is_contact(self):
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra.update(damage=1, impact_s=c.t - IMPACT_NEAR_S + 1.0, impact_force=3000.0)
+        c.step(SETTLE_S + 2)
+        rec = c.closed[0]
+        self.assertEqual((rec["kind"], rec["impact"], rec["minor"]), ("contact", True, False))
+
+    def test_an_impact_of_any_size_is_an_impact(self):
+        # The game gives only its LAST impact, read ten times a second. A real hit followed within a
+        # tenth of a second by a scrape along the wall leaves only the scrape to read (size 20 here,
+        # the big first hit written over): with a floor on the size it read "Body damage", "no
+        # contact seen", and the banner dropped after a minute. So does a light tap.
+        for force in (20.0, 40.0, 0.5, 4000.0, None):
+            c = Car(extra=NO_IMPACT).step(20)
+            c.extra.update(damage=1, impact_s=c.t, impact_force=force)
+            c.step(SETTLE_S + 2)
+            rec = c.closed[0]
+            self.assertEqual((rec["kind"], rec["impact"], rec["minor"]), ("contact", True, False), force)
+        # The scrapes go on after the dent: each a new last impact, each small.
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra.update(damage=1, impact_s=c.t, impact_force=20.0)
+        for _ in range(4):
+            c.step(DT)
+            c.extra.update(impact_s=c.t, impact_force=20.0)
+        c.step(SETTLE_S + 2)
+        self.assertEqual((c.closed[0]["kind"], c.closed[0]["impact"]), ("contact", True))
+
+    def test_an_impact_reported_while_it_is_open_makes_it_contact(self):
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra["damage"] = 1
+        c.step(2)
+        self.assertEqual(c.h.state()["kind"], "damage")
+        c.extra.update(impact_s=c.t, impact_force=2500.0)
+        c.step(SETTLE_S + 2)
+        self.assertEqual((c.closed[0]["kind"], c.closed[0]["minor"]), ("contact", False))
+
+    def test_tread_lost_with_the_dent_is_still_contact(self):
+        # Something took a lump of tread and dented the car: not a reading that moved by itself.
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra["damage"] = 1
+        c.step(2, lump=(3, 0, 0, 0))
+        c.step(SETTLE_S + 2)
+        rec = c.closed[0]
+        self.assertEqual((rec["kind"], rec["impact"], rec["minor"]), ("contact", False, False))
+        # A little over a percent, seen only after the damage rose: the same.
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra["damage"] = 1
+        c.step(1).step(2, lump=(0, 1.4, 0, 0)).step(SETTLE_S + 2)
+        self.assertEqual(c.closed[0]["kind"], "contact")
+
+    def test_two_points_with_nothing_hit_is_damage_but_not_minor(self):
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra["damage"] = 2
+        c.step(SETTLE_S + 2)
+        self.assertEqual((c.closed[0]["kind"], c.closed[0]["minor"]), ("damage", False))
+
+    def test_one_point_on_a_car_that_already_has_damage_is_not_minor(self):
+        # Real contact takes the damage from 0 to 3: "contact", and the driving screen holds its
+        # warning until the 33 s repair. Later the reading goes 3 to 4 with nothing hit. The new
+        # record replaces the old one; marked minor, "repair +44 s" was dropped from the driving
+        # screen a minute later with 4 points of real damage still to repair.
+        c = Car(extra=NO_IMPACT).step(20)
+        c.extra.update(damage=3, impact_s=c.t, impact_force=4000.0)
+        c.step(SETTLE_S + 2)
+        first = c.closed[0]
+        self.assertEqual((first["kind"], first["minor"], first["damage_after"]), ("contact", False, 3))
+        c.step(60)
+        c.extra["damage"] = 4
+        c.step(SETTLE_S + 2)
+        rec = c.closed[1]
+        self.assertEqual((rec["kind"], rec["impact"], rec["damage_before"], rec["damage_after"]), ("damage", False, 3, 4))
+        self.assertFalse(rec["minor"])
+        self.assertEqual((c.h.state()["n"], c.h.state()["minor"]), (rec["n"], False))
+
+    def test_a_stop_on_track_is_still_a_spin(self):
+        c = Car(extra=NO_IMPACT).step(20)
+        c.speed = 10.0
+        c.extra["damage"] = 1
+        c.step(4)
+        c.speed = 150.0
+        c.step(SETTLE_S + 2)
+        self.assertEqual((c.closed[0]["kind"], c.closed[0]["minor"]), ("spin", False))
+
+    def test_a_source_with_no_impact_reading_calls_it_contact_as_before(self):
+        c = Car(extra={"damage": 0}).step(20)                # no "impact_s" key at all: not known
+        c.extra["damage"] = 1
+        c.step(SETTLE_S + 2)
+        rec = c.closed[0]
+        self.assertEqual((rec["kind"], rec["impact"], rec["minor"]), ("contact", None, False))
+
+    def test_the_engineer_still_plans_the_repair_and_asks_claude(self):
+        strat = FakeStrategist()
+        s = te.Stint(Engineer(strategist=strat, log_dir=None), tread=(90.0,) * 4,
+                     extra=dict(NO_IMPACT, game="lmu", repair_set=True))
+        for _ in range(4):
+            s.lap()
+        s.part(0.3)
+        s.extra["damage"] = 1
+        s.lap(start=0.3)
+        state = s.line()
+        inc = state["incident"]
+        self.assertEqual((inc["kind"], inc["minor"], inc["impact"], inc["open"]), ("damage", True, False, False))
+        self.assertEqual(state["damage"]["level"], 1)
+        self.assertEqual(state["damage"]["repair_s"], REPAIR_S_PER_DENT)             # about 11 s a point
+        first = next(p for p in state["plans"] if p["stops"])["stops"][0]
+        self.assertEqual(first["repair_s"], REPAIR_S_PER_DENT)                       # in the stop's seconds
+        self.assertEqual(len(strat.asked), 1)
+        self.assertIn("damage on lap 5", strat.asked[0][0])
+        self.assertIn("no tread lost to speak of", strat.asked[0][0])
+        self.assertEqual(s.eng.lap_log[-1]["incident"]["kind"], "damage")
 
 
 class AfterHitRateTests(unittest.TestCase):

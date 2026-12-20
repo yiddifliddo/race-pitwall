@@ -73,7 +73,9 @@ class Snapshot:
     finished: bool = False
     tyre_tread_pct: list[float] | None = None   # FL, FR, RL, RR; 100 = new
     tyre_compound: str | None = None
-    # Also read from extra when a source gives them: "sector_ends", "full_course_yellow",
+    # Also read from extra when a source gives them: "sector_ends", "full_course_yellow" (True or
+    # False from a game that has one, iRacing; None or absent from a game that has none, Le Mans
+    # Ultimate and the simulator: see full_course_yellow below),
     # "no_racing", "session" (10 and up = a race), and "lap_invalid" (the game says the
     # player's lap in progress will not count: Le Mans Ultimate only). For the tyres:
     # "compounds_available" (the game's names for the player's car, e.g. ["Medium", "Wet"]),
@@ -94,3 +96,46 @@ class Snapshot:
     extra: dict = field(default_factory=dict)
     # The weather and the track's wetness (weather.py). None when the source gives none.
     weather: Weather | None = None
+
+
+def full_course_yellow(snap) -> bool:
+    """The game has slowed the whole field: a full-course yellow (in iRacing, a caution behind the
+    pace car). Only then is a pit stop cheap, a lap no pace lap and an undercut pointless.
+
+    Only the source can say so (extra["full_course_yellow"] True), and only a source whose game
+    really slows the field does: iRacing. It is never worked out from the yellow flag or the sector
+    lights. Le Mans Ultimate has no safety car and no working full-course yellow, only local yellow
+    flags that do not slow the field; up to 0.7.1 a yellow in all three of its sectors at once was
+    taken for one, so stops were called cheap and the undercut and cover calls were switched off
+    while every car was still at racing speed. There, three lit sectors are three local yellows."""
+    return (getattr(snap, "extra", None) or {}).get("full_course_yellow") is True
+
+
+def session_kind(extra) -> str:
+    """What kind of session this is, in a word for the screens and the logs: "Practice",
+    "Qualifying", "Warm-up", "Race" or "Test day". From the source's extra["session"], the number
+    Le Mans Ultimate gives (0 test day, 1 to 4 practice, 5 to 8 qualifying, 9 warm-up, 10 and up
+    race); iRacing's session type is put into the same numbers by its source. A source that does
+    not say is the simulator's race.
+
+    Why it is shown and logged: on 18 December the app failed for a whole qualifying session, and
+    nothing on the screens or in the logs said which session a file or a fault belonged to."""
+    n = (extra or {}).get("session", 10)
+    if isinstance(n, bool) or not isinstance(n, int):
+        return "Race"
+    if n >= 10:
+        return "Race"
+    if n == 9:
+        return "Warm-up"
+    if n >= 5:
+        return "Qualifying"
+    if n >= 1:
+        return "Practice"
+    return "Test day"
+
+
+def has_full_course_yellow(snap) -> bool:
+    """The game has full-course yellows at all: its source gives extra["full_course_yellow"] as
+    True or False (iRacing). None or absent: it has none (Le Mans Ultimate, the simulator), and
+    the screens and the prompts never name one."""
+    return isinstance((getattr(snap, "extra", None) or {}).get("full_course_yellow"), bool)

@@ -70,10 +70,17 @@ class PathTests(unittest.TestCase):
 
     def test_the_steps(self):
         self.assertEqual(streamdeck.steps(False), [
-            "In Stream Deck drag System > Open onto a key.", "Paste the path into App/File.",
+            "In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, use Open.",
+            "Paste the path into App/File.",
             f"Set the icon from file: {Path('streamdeck') / 'png' / 'start.png'}.",
             "Tick 'Start the race engineer when this window opens' (bottom left) so one press starts everything."])
-        self.assertTrue(streamdeck.steps_line(False).startswith("1 In Stream Deck drag System > Open onto a key. 2 "))
+        self.assertTrue(streamdeck.steps_line(False).startswith(
+            "1 In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, use Open. 2 "))
+        # Newer Stream Deck software has "Open Application" beside "Open": its Long Press and Bring to
+        # front options do nothing for a .bat file, so the first step names the one to use, in the
+        # download's steps too.
+        for packaged in (False, True):
+            self.assertIn("use Open.", streamdeck.steps(packaged)[0])
         info = streamdeck.info(False)
         self.assertEqual(info["path"], str(ROOT / streamdeck.START_BAT))
         self.assertTrue(info["icons_found"])

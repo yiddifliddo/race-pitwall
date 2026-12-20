@@ -41,7 +41,10 @@ The range of the place (Field.rejoin's lo and hi): each car's stop lap is a rang
 lo to hi: Rival.stop_lo_s, stop_hi_s) and its stand has a spread (Rival.stand_se). A car is
 counted surely ahead (or behind) only when it is so at both ends, RANGE_SLACK_S included; the
 others make the range ("Rejoin P6 to P9."). A stop begun by then counts whole at either end (a car
-still standing in its box is behind by the time it has still to lose). The place itself: a car
+still standing in its box is behind by the time it has still to lose). The player's own stop is not
+sure to the second either (own_cost_se: a pit lane loss that is only assumed, never measured at this
+track, a time to stand that is a guess): a car within that many seconds of where the player comes
+out could be either side too, so the range is wider until the lane is measured. The place itself: a car
 whose stop lap is a spread of the stops seen (its own stints, the class's; not a bound such as a
 tank or earlier races) counts by the share of those laps that leave it ahead, so the place is the
 expected one (at Barcelona five cars that had stopped on lap 16 could stop again on laps 32 to 35;
@@ -78,6 +81,18 @@ The time to stand is the game's live estimate with the repair (engineer.py), lat
 lane (stoptime.StandClock): a repair chosen in the box changes it at once, and a figure that
 counts down as the crew works does not make the stop look shorter. The engineer counts it at the line of the stop's lap, as before
 the stop and as the other cars' stops are, so the place does not jump at the pit entry.
+
+A pit visit whose entry was not seen (`entry_seen` False, for the player and for any other car): the
+car was first seen already in the pit lane, or standing still in its box in the very update it was
+first seen there (the app started, or the game resumed a saved race, with the car in its box; a tow
+or a reset to the pits), or first seen in the lane when it had been watched on the track for under
+ENTRY_WATCH_S before (the same start, with the car rolling down the lane: the game says "not in
+the pits" for the first update). One test says which visits these are (entry_seen below), shared by
+the engineer, undercut.Stints and pitlog.py so the three agree. "Went in" is then only when it was
+first seen, and where it was then is its box (or part-way down the lane), not the pit entry. The drive in is over and is never charged: from then the stop costs the time
+still to stand and the pit lane after the box. That part of the lane is its loss less what the drive
+in loses, and the drive in loses the time it takes (stoptime.LaneBook's `to_box_s`) less the time the
+same road takes at racing pace (`entry_to_box_s`); with no drive in measured yet, half the lane.
 """
 from __future__ import annotations
 
@@ -87,6 +102,16 @@ RIVAL_SERVICE_S = 30.0     # assumed time a car in the pit lane now stands in it
 RANGE_SLACK_S = 0.5        # a car this close to where the player comes out could be either side of it
 PARKED_S = 120.0           # in the pits this much longer than a stop: parked, not stopping
 STANDING_KPH = 5.0         # slower than this in the pit lane: standing in the box
+ENTRY_WATCH_S = 2.0        # a car watched on the track for less than this before it is seen in the pit lane
+                           # was not seen to drive in (entry_seen)
+# How sure the player's own stop cost is, in seconds either way, by where the pit lane's loss came
+# from (engineer._pit_times): the range of the place counts a car that close as either side of the
+# player. "assumed" is one figure for every track (32 s; Barcelona's lane cost 29 s, and with 31 cars
+# inside 72 s every 2.3 s was a place); "seen" is the middle of three or more other cars' visits this
+# session, to the whole second; "measured once" is one stop of the player's own, which a slow in-lap
+# or out-lap may have stretched. Two stops that agree ("measured") or the game's own figure: 0.
+LANE_SE_S = {"assumed": 6.0, "seen": 2.0, "measured once": 2.0}
+STAND_SE_ASSUMED_S = 10.0  # ... and the time to stand when it is a flat guess (no pit menu estimate, no plan)
 
 
 @dataclass(frozen=True)
@@ -121,18 +146,57 @@ class Rival:
     tank: bool = False
 
 
+def entry_seen(speed_kph: float, watched_s: float | None = None, standing_kph: float = STANDING_KPH) -> bool:
+    """A car on the track in one update is in the pit lane in the next: was it seen to drive in? The
+    one test for the three that follow a car into the pits (engineer._note_pit_lane, undercut.Stints,
+    pitlog.PitStopTracker), so they agree on which visits are timed from the pit entry.
+
+    No, when it is standing still already (`speed_kph` under `standing_kph`): no car is on the track
+    one update and stopped in its box the next. At Barcelona the game resumed a saved race with the
+    car in its box and said "not in the pits" for the first update.
+    No, when it had been watched on the track for under ENTRY_WATCH_S (`watched_s`: from the first
+    update it was seen on the track to the last before this one; None: not timed, so not judged). The
+    same start with the car rolling down the lane, part-way to its box or on its way out: one update
+    "on track", then "in the pits" at 37 mph. Where it went in is then not known, and charging the
+    whole pit lane again from there was the Barcelona fault over again (80 s where 58 s were left).
+    Yes otherwise."""
+    if speed_kph < standing_kph:
+        return False
+    return watched_s is None or watched_s >= ENTRY_WATCH_S
+
+
 def pit_lane_car(*, now_s: float, went_in_s: float, x_in: float, x_now: float, stop_s: float,
                  standing: bool, stood: tuple[float, float] | None = None,
-                 stand_s: float = RIVAL_SERVICE_S, after_s: float | None = 0.0) -> tuple[float, float | None, bool]:
+                 stand_s: float = RIVAL_SERVICE_S, after_s: float | None = 0.0,
+                 entry_seen: bool = True) -> tuple[float, float | None, bool]:
     """A car in the pit lane now: (x, out_in_s, parked) for Rival. It went in at `went_in_s`
     with `x_in` laps of time done, and a stop costs it `stop_s` in all (pit lane and `stand_s`
     standing). Still `standing` in its box when that time is up, the stop costs at least as long
     as it has taken so far plus `after_s`, the pit lane still to come after the box (None: the
     lane's loss, `stop_s` - `stand_s`, less this car's own drive to its box). Driving out again
-    after standing from stood[0] to stood[1], it keeps any time it stood beyond `stand_s`."""
+    after standing from stood[0] to stood[1], it keeps any time it stood beyond `stand_s`.
+
+    `entry_seen` False (see the module notes): `went_in_s` and `x_in` are when and where it was first
+    seen, and `after_s` is the pit lane's loss after the box (a number). The drive in is not charged.
+    From then the stop costs `after_s` and the time still to stand: all of `stand_s` when it was
+    seen to drive up to its box and stop; half of it when it was first seen standing (how long it
+    had stood by then is not known: any part of the stop could be done). Driving out: the time it
+    was seen to stand, and `after_s`. Seen moving and never standing (before its box or past it is
+    not known): `after_s` and half of `stand_s`. Before, such a car was charged the whole lane and
+    the whole stand from the moment it was first seen, as if it had just driven in."""
     since = now_s - went_in_s
     if since > stop_s + PARKED_S:
         return x_now, None, True
+    if not entry_seen:
+        after = after_s or 0.0
+        if not stood:
+            cost = after + stand_s / 2.0
+        else:
+            drove = stood[0] - went_in_s          # seen driving to its box (0: first seen standing in it)
+            left = stand_s if drove > 0.0 else stand_s / 2.0
+            done = stood[1] - stood[0]
+            cost = drove + (max(left, done) if standing else done) + after
+        return x_in, cost - since, False
     if after_s is None:
         after_s = max(0.0, (stop_s - stand_s) - (stood[0] - went_in_s)) if stood else 0.0
     if standing:
@@ -144,8 +208,23 @@ def pit_lane_car(*, now_s: float, went_in_s: float, x_in: float, x_now: float, s
     return x_in, cost - since, False
 
 
+def after_box_unseen(lane_s: float, to_box_s: float | None, entry_to_box_s: float | None = None) -> float:
+    """The pit lane's loss from the box on, for a car counted from its box (its pit entry was not
+    seen: the module notes): the whole loss less what the drive in loses, which is the time the
+    drive in takes (`to_box_s`) less the time the same road takes at racing pace (`entry_to_box_s`;
+    None, or longer than the drive in, which cannot be: taken as 0). With no drive in measured,
+    half the lane. Worked by hand: a 32 s lane, 21 s from the pit entry to the box over road that
+    takes 5 s at racing pace: the drive in loses 16 s, so 16 s are still to lose after the box (the
+    32 - 21 = 11 s of a car counted from the pit entry would be 5 s short)."""
+    if to_box_s is None:
+        return lane_s / 2.0
+    raced = entry_to_box_s if entry_to_box_s is not None and 0.0 <= entry_to_box_s <= to_box_s else 0.0
+    return max(0.0, lane_s - (to_box_s - raced))
+
+
 def player_in_pit(*, now_s: float, went_in_s: float, lane_s: float, stand_s: float, standing: bool,
-                  stood: tuple[float, float] | None, to_box_s: float | None) -> dict:
+                  stood: tuple[float, float] | None, to_box_s: float | None, entry_seen: bool = True,
+                  entry_to_box_s: float | None = None) -> dict:
     """The player's own stop under way, for any stop (planned, locked or not): what it costs in
     all, and `out_in_s` for Field.rejoin (seconds from now until the car is where it went in, as
     it would have been without the stop). `lane_s`: the pit lane's loss; `stand_s`: the time to
@@ -159,8 +238,35 @@ def player_in_pit(*, now_s: float, went_in_s: float, lane_s: float, stand_s: flo
     `stand_s` (more if the drive in has taken longer than usual); standing, the time since the pit
     entry, the lane still to come after the box, and what is left of `stand_s` -- never less than
     the lane and the time stood so far; driving out, the same with the standing over. Phases: "to
-    the box", "standing", "leaving"."""
+    the box", "standing", "leaving".
+
+    `entry_seen` False: the car was first seen already in the pit lane, or standing in its box (the
+    app was started, or the game resumed a saved race, with the car in its box), so `went_in_s` is
+    when it was first seen, not its pit entry, and `stand_s` is what the game says is left from
+    then. The drive in is over and was never timed: it is not charged again. From then the stop
+    costs only the standing still to come and the lane after the box. The car is counted from where
+    it was first seen (its box), so that part of the lane is the whole loss less what the drive in
+    loses: `to_box_s` less `entry_to_box_s`, the time the road from the pit entry to the box takes
+    at racing pace (None, or longer than the drive in itself, which cannot be: left out). With no
+    drive in measured: half the lane.
+    At Barcelona the app was started with the car standing in its box, 17 s in the lead of a field
+    of 31 all within 72 s: the whole 32 s lane was charged on top of the 48 s to stand (80 s from
+    then, "out P26"); the stop cost 58 s from then and the car came out P9. `known` False: seen
+    moving in the lane with no standing seen yet: before its box or after it is not known, so
+    there is no place to give."""
     since = now_s - went_in_s
+    if not entry_seen:
+        after = after_box_unseen(lane_s, to_box_s, entry_to_box_s)
+        if stood and standing:
+            stood_s = stood[1] - stood[0]
+            cost, phase = since + after + max(0.0, stand_s - stood_s), "standing"
+        elif stood:
+            stood_s = stood[1] - stood[0]
+            cost, phase = (stood[1] - went_in_s) + after, "leaving"
+        else:
+            cost, phase = since + after + stand_s, "to the box"
+        return {"cost_s": round(cost, 1), "out_in_s": cost - since, "phase": phase, "after_box_s": round(after, 1),
+                "stood_s": round(stood[1] - stood[0], 1) if stood else 0.0, "known": bool(stood)}
     if to_box_s is None and stood:
         to_box_s = stood[0] - went_in_s
     after = max(0.0, lane_s - to_box_s) if to_box_s is not None else lane_s / 2.0
@@ -173,7 +279,7 @@ def player_in_pit(*, now_s: float, went_in_s: float, lane_s: float, stand_s: flo
     else:
         cost, phase = max(lane_s + stand_s, since + after + stand_s), "to the box"
     return {"cost_s": round(cost, 1), "out_in_s": cost - since, "phase": phase, "after_box_s": round(after, 1),
-            "stood_s": round(stood[1] - stood[0], 1) if stood else 0.0}
+            "stood_s": round(stood[1] - stood[0], 1) if stood else 0.0, "known": True}
 
 
 class Field:
@@ -187,6 +293,8 @@ class Field:
                       for r in rivals]
         self._worn: dict = {}
         self._fade: dict = {}
+        self.own_se_s = 0.0                      # how sure the player's own stop cost is (own_cost_se)
+        self.own_lane_se_s = 0.0                 # ... and the pit lane's share of that (Field.rejoin)
 
     def set_wear(self, worn_by_car: dict | None, fade_by_car: dict | None) -> None:
         """How much slower each car on track laps now than its pace ({car id: s}: its pace laps were
@@ -261,7 +369,8 @@ class Field:
         are not all alike (a fuel-only stop is short), and a stop lap is a lap or two either way."""
         out = Field.__new__(Field)
         out.player_cls, out.multi = self.player_cls, self.multi
-        out._worn, out._fade = self._worn, self._fade
+        out._worn, out._fade, out.own_se_s = self._worn, self._fade, self.own_se_s
+        out.own_lane_se_s = self.own_lane_se_s
         rows = []
         for row in self._cars:
             rx, rp, o, parked, same, due_at, due_s, car = row
@@ -277,7 +386,7 @@ class Field:
         out._cars = rows
         return out
 
-    def rejoin(self, t_s: float, x: float, pace: float) -> dict:
+    def rejoin(self, t_s: float, x: float, pace: float, own_se_s: float | None = None) -> dict:
         """The player is back at `x` laps of time, as it would have been without its stops,
         `t_s` seconds from now (negative: that moment has passed, on the way out of the pit
         lane), lapping in `pace`. Returns the place, the class place and the neighbours,
@@ -285,7 +394,25 @@ class Field:
         is surely ahead or behind only if it is so however early or late in its range it stops,
         and however long it stands (its stand -/+ its spread), RANGE_SLACK_S included; and
         `unknown`, the class's cars counted ahead whose next stop is not known and that a stop
-        would put behind (they are taken to stay out)."""
+        would put behind (they are taken to stay out).
+
+        `own_se_s` (None: the field's own, set by the engineer; 0 when the lane is measured and the
+        stand is the game's): how many seconds either way the player's own stop cost could be out
+        (own_cost_se). A car that close to where the player comes out could be either side of it, so
+        it widens `lo` and `hi` only; the place itself is not moved. At Barcelona, with the lane
+        only assumed, "Out P26" was said flat with a car every 2.3 s around it.
+
+        The pit lane's share of it (the field's `own_lane_se_s`, set by the engineer) is left out for
+        a car on track whose own stop is over by then however late in its range it stops and however
+        long it stands: its stop is charged the same pit lane loss as the player's, so if the lane is
+        really 3 s shorter both are 3 s earlier and their order is the same. Only the rest (a guessed
+        stand, where the box is) widens the range for it. A car that stays out, is in the lane now or
+        could still be in its stop gets the whole figure. Without this, ten cars due in a lap before
+        the player and out again before it, at a track where the lane is not measured yet (a first
+        round of stops), read "P3 to P9" for an error that moves them all alike."""
+        own = max(0.0, self.own_se_s if own_se_s is None else own_se_s)
+        lane = min(own, max(0.0, self.own_lane_se_s))
+        rest = own if not lane else max(0.0, own * own - lane * lane) ** 0.5
         place = cplace = 1
         sure = c_sure = maybe = c_maybe = unknown = 0
         expect = c_expect = 0.0
@@ -294,7 +421,12 @@ class Field:
             if not parked:
                 rx += self._worn_dx(rp, due_at, car, t_s)
             lo_x, hi_x = self._x_range(rx, rp, out, parked, due_at, due_s, car, t_s)
-            slack = RANGE_SLACK_S / rp
+            se = own
+            if lane and due_at is not None and not parked and car.out_in_s is None:
+                hi_at = due_at if car.stop_hi_s is None else max(due_at, car.stop_hi_s)
+                if t_s > hi_at + due_s + car.stand_se:
+                    se = rest                    # its stop is over by then: the lane's error is in both
+            slack = (RANGE_SLACK_S + se) / rp
             if lo_x - slack > x:
                 sure += 1
                 c_sure += 1 if same else 0
@@ -456,6 +588,21 @@ class Field:
         return {"place": got["place"], "class_place": got["class_place"], "t_s": round(done, 1),
                 "unknown": got["unknown"], "class_unknown": got["class_unknown"],
                 "cars": [c.number for _, c in sorted(later, key=lambda z: z[0])], "estimate": True}
+
+
+def own_cost_se(lane_from: str | None, stand_from: str | None = None, split_s: float = 0.0) -> float:
+    """How many seconds either way the player's own stop cost could be out, for the range of the
+    place (Field.rejoin's `own_se_s`): from where the pit lane's loss came from (LANE_SE_S: 6 s
+    assumed, 2 s seen in other cars' visits or measured once, 0 measured or the game's), the time
+    to stand when it is a flat guess (`stand_from` "assumed": STAND_SE_ASSUMED_S; the game's pit
+    menu estimate and the plan's own sums: 0), and `split_s`, how unsure the share of the lane
+    after the box is when the pit entry was not seen and no drive to the box has been measured (a
+    quarter of the lane: the box could be near either end of it). They are separate guesses, so
+    they add as squares. 0.0 with the lane measured (or the game's) and the stand from the game or
+    the plan: nothing changes then."""
+    parts = (LANE_SE_S.get(lane_from or "", 0.0), STAND_SE_ASSUMED_S if stand_from == "assumed" else 0.0,
+             max(0.0, split_s))
+    return round(sum(p * p for p in parts) ** 0.5, 1)
 
 
 def place_phrase(r: dict | None, multi_class: bool, lead: str) -> str:

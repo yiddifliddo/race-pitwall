@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__, bernie, ducking, history, keys, netinfo, results_xml, streamdeck, voice
 from .engineer import Engineer
-from .model import SourceNotReady
+from .model import SourceNotReady, session_kind
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
 from .radio import Radio
 from .radiolog import RadioLog
@@ -661,6 +661,7 @@ class App:
             if path is None:
                 return None, None
             return path, {"track": track, "game": (snap.extra or {}).get("game"),
+                          "session_kind": session_kind(snap.extra),
                           "lap_log": path.name.replace("-radio", ""), "started": time.strftime("%Y-%m-%d %H:%M:%S")}
         self.radio_log.live(opener)
         me = next((c for c in snap.cars if c.id == snap.player_id), None)
@@ -717,7 +718,7 @@ class App:
             sid = getattr(getattr(self, "source", None), "session_id", None)
             key = sid[0] if isinstance(sid, tuple) and sid and isinstance(sid[0], tuple) else ()
             track = key[0] if len(key) > 0 and isinstance(key[0], str) else "?"
-            session = key[1] if len(key) > 1 and isinstance(key[1], int) else "?"
+            session = f"{key[1]} ({session_kind({'session': key[1]})})" if len(key) > 1 and isinstance(key[1], int) else "?"
             lines = [f"--- {time.strftime('%Y-%m-%d %H:%M:%S')}  version {__version__}  "
                      f"source {type(getattr(self, 'source', None)).__name__}  track {track}  session {session}",
                      f"{type(exc).__name__}: {exc}"]

@@ -1103,8 +1103,17 @@ class LocalYellowTests(unittest.TestCase):
         self.assertAlmostEqual(now["est_time_cost_s"], cost, delta=1.0)
         self.assertNotEqual(local["call"]["recommended"], now["id"])
         self.assertEqual(s.said, [])
-        s.yellow = [True, True, True]                       # the whole field under a full-course yellow
-        full = s.part(0.7, start=0.5)
+        # Every sector lit is still only local yellows unless the game says it has slowed the field:
+        # Le Mans Ultimate has no full-course yellow, and three lit sectors there once made the stop
+        # "cheap" with every car at racing speed (tests/test_lmu_yellows.py).
+        s.yellow = [True, True, True]
+        lit = s.part(0.6, start=0.5)
+        now = next(p for p in lit["plans"] if p["key"] == "now")
+        self.assertAlmostEqual(now["est_time_cost_s"], cost, delta=1.0)
+        self.assertNotEqual(lit["call"]["recommended"], now["id"])
+        self.assertEqual(s.said, [])
+        s.extra["full_course_yellow"] = True                # the whole field slowed, as iRacing's reader reports it
+        full = s.part(0.7, start=0.6)
         now = next(p for p in full["plans"] if p["key"] == "now")
         self.assertLess(now["est_time_cost_s"], cost - 15.0)
         self.assertEqual(full["call"]["recommended"], now["id"])

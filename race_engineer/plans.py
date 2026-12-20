@@ -95,7 +95,8 @@ class Assumptions:
     tyre_change_s: float = 18.0        # extra time for four new tyres
     save_cost_s_per_pct: float = 0.09  # lap time lost per 1% of fuel/energy saved
     max_save_pct: float = 12.0         # most saving a driver can sustain
-    yellow_pit_discount: float = 0.45  # a stop under yellow costs this share of normal
+    yellow_pit_discount: float = 0.45  # a stop under a full-course yellow costs this share of normal (only
+                                       # where the game slows the field: never Le Mans Ultimate, model.py)
     finish_margin_laps: float = 1.0    # extra on the last fill: a timed race can run a lap longer than predicted
     # A driver swap (team races). Not checked live: the time is assumed, and the swap is assumed
     # to run alongside the fuel and energy (so it is hidden when they take longer), not on top

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from race_engineer import lmu_source as lmu
 from race_engineer.engineer import Engineer
 from race_engineer.incidents import IncidentDetector
-from race_engineer.model import SourceNotReady
+from race_engineer.model import SourceNotReady, full_course_yellow, has_full_course_yellow
 from race_engineer.pitcalls import PitCalls
 from race_engineer.server import App
 
@@ -288,16 +288,31 @@ class LmuSourceTests(unittest.TestCase):
         self.game.publish(500.0)
         self.assertAlmostEqual(self.src.poll().fuel_l, 60.0)
 
-    def test_full_course_yellow_and_local_yellow(self):
+    def test_local_yellows_and_never_a_full_course_yellow(self):
+        # Le Mans Ultimate has no safety car and no working full-course yellow: only local yellows,
+        # which do not slow the field. So the reader never reports one (None: "this game has none").
         info = self.game.data.scoring.scoringInfo
         info.mSectorFlag[lmu.SECTOR_FLAG_INDEX[1]] = lmu.SECTOR_FLAG_YELLOW       # sector 2
         self.game.publish(500.0)
         s = self.src.poll()
         self.assertEqual((s.flag, s.yellow_sectors), ("green", [False, True, False]))
+        self.assertIsNone(s.extra["full_course_yellow"])
+        for i in lmu.SECTOR_FLAG_INDEX:                                           # every sector at once
+            info.mSectorFlag[i] = lmu.SECTOR_FLAG_YELLOW
+        self.game.publish(500.5)
+        s = self.src.poll()
+        self.assertEqual((s.flag, s.yellow_sectors), ("green", [True, True, True]))
+        self.assertIsNone(s.extra["full_course_yellow"])
+        self.assertFalse(full_course_yellow(s))
+        self.assertFalse(has_full_course_yellow(s))
+        # Game phase 6, rFactor 2's full-course yellow: the game may still show its message, but no
+        # rule slows the cars. Passed on as lit sectors and nothing more.
         info.mGamePhase = 6
         self.game.publish(501.0)
         s = self.src.poll()
         self.assertEqual((s.flag, s.yellow_sectors), ("yellow", [True, True, True]))
+        self.assertIsNone(s.extra["full_course_yellow"])
+        self.assertFalse(full_course_yellow(s))
 
     def test_finish(self):
         # The leader takes the flag: the session is over, the player still has the lap to finish.

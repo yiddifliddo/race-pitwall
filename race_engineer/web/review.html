@@ -60,7 +60,7 @@ tr.wet td{background:rgba(59,158,255,.10)}
   </section>
   <section class="panel" id="sessions-panel" style="display:none">
     <h2>Sessions at this track (choose one)</h2>
-    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Tyre sets</th><th class="l">Conditions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Session</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Tyre sets</th><th class="l">Conditions</th></tr></thead><tbody id="sessions"></tbody></table></div>
   </section>
   <section class="panel" id="chart-panel" style="display:none">
     <h2>Tread remaining by lap</h2>
@@ -94,7 +94,8 @@ const CONDITIONS = { dry: 'Dry', wet: 'Wet', mixed: 'Mixed' };
 const TYRE_KIND = { dry: 'slicks', inter: 'inters', wet: 'wets' };
 // The player's own incident on a lap (the lap log's "incident"): "spin −8% FL, −5% RL, damage +2".
 // Damage only when the incident added some: damage_after above damage_before (none before: 0).
-const HIT_NOTE = { spin: 'spin', contact: 'contact', tyres: 'tyre hit' };
+// "damage": the damage level went up with no impact recorded by the game and no tread lost.
+const HIT_NOTE = { spin: 'spin', contact: 'contact', tyres: 'tyre hit', damage: 'no contact seen' };
 function hitNote(h) {
   if (!h) return '';
   const lost = (h.lost_pct || []).map((v, i) => [v, i]).filter(x => x[0] != null && x[0] >= 1).sort((a, b) => b[0] - a[0]);
@@ -116,7 +117,7 @@ function showTrack(t) {
     ...NAMES.map((n, i) => tile(n + ' wear per lap', num(w[i], 2) + '%')));
   $('sessions').replaceChildren(...t.sessions.map(x => {
     const tr = el('tr', 'click'); tr.dataset.file = x.file;
-    tr.append(el('td', 'l', x.started), el('td', 'l', x.cls || ''), el('td', '', x.laps), el('td', '', lapTime(x.best_lap_s)), el('td', '', lapTime(x.avg_lap_s)),
+    tr.append(el('td', 'l', x.started), el('td', 'l', x.kind || ''), el('td', 'l', x.cls || ''), el('td', '', x.laps), el('td', '', lapTime(x.best_lap_s)), el('td', '', lapTime(x.avg_lap_s)),
       el('td', '', num(x.fuel_per_lap, 2)), el('td', '', num(x.energy_per_lap, 2)), ...x.wear_per_lap.map(v => el('td', '', num(v, 2))), el('td', '', x.tyre_sets),
       el('td', 'l', CONDITIONS[x.conditions] ? CONDITIONS[x.conditions] + (x.conditions === 'mixed' ? ` (${x.wet_laps} wet)` : '') : ''));
     tr.onclick = () => showSession(x.file);
@@ -160,8 +161,12 @@ async function showSession(file) {
   $('stops').replaceChildren(...stops.map(p => {
     const tr = el('tr', (p.why || []).length ? 'pit' : '');
     const tyres = p.tyres == null ? '–' : p.tyres.length === 4 ? 'all four' : p.tyres.length ? p.tyres.join(' ') : 'none';
+    // (entry_seen false: the app first saw this stop part-way through, with the car in its box. The
+    // times in the lane and stood still are from then, not the whole stop's: said, so they are not
+    // read as a quick stop.)
     const extra = [p.driver_change ? 'driver change' : '', p.penalty_served ? 'penalty served' : '',
-                   p.contact ? 'contact' : '', p.repaired ? 'repaired' : ''].filter(Boolean);
+                   p.contact ? 'contact' : '', p.repaired ? 'repaired' : '',
+                   p.entry_seen === false ? 'seen only from part-way through: its times run from then' : ''].filter(Boolean);
     tr.append(el('td', '', p.n), el('td', '', p.laps ? p.laps.join('–') : p.lap),
       el('td', '', p.loss_s == null ? '–' : num(p.loss_s, 1) + ' s'),
       el('td', '', p.lane_s == null ? '–' : num(p.lane_s, 1) + ' s'),

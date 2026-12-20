@@ -131,7 +131,10 @@ START
 STREAM DECK
   One key can start the race engineer: in the Stream Deck app drag
   System > Open onto a key, and put the full path of RaceEngineer.exe in its
-  App/File box. The Setup page (http://localhost:8765/setup), opened on this
+  App/File box. Newer Stream Deck software lists both "Open" and "Open
+  Application" under System: use "Open". (With "Open Application", the Long
+  Press: Quit Application and Bring to front options do not apply to a .bat
+  file.) The Setup page (http://localhost:8765/setup), opened on this
   PC, shows that path with a Copy button (in its Stream Deck panel, before a
   session starts); tablets never see it. For the key's picture choose Set from File and pick
   streamdeck\png\start.png in this folder. The streamdeck\png folder has an
@@ -319,8 +322,13 @@ KNOWN LIMITS
   Le Mans Ultimate: checked live in practice and one 45-minute race with no pit
   stops, and one stop with fuel, energy and a repair at Barcelona on 16
   December 2026 (LMGT3; 51.0 s stood still). Not yet seen in the game: a tyre
-  change at a stop, the spoken calls for a stop, a full-course yellow, other
-  classes (Hypercar, LMP2, LMP3, GTE), a lap-limited race. Where you come
+  change at a stop, the spoken calls for a stop, other
+  classes (Hypercar, LMP2, LMP3, GTE), a lap-limited race. Le Mans Ultimate
+  has no safety car and no working full-course yellow, only local yellow
+  flags that do not slow the field, so a yellow there never makes a stop
+  cheap and never changes the plans (iRacing has a pace car and real
+  full-course cautions, and the app follows those). A full-course yellow a
+  league runs by hand is not recognised. Where you come
   out, the undercut and driver swaps have only been tried in the simulator;
   "est." means an estimate. Other cars' stops come from
   their own stops, their class's, or your lap logs of earlier races at the
@@ -329,7 +337,11 @@ KNOWN LIMITS
   when their stops are not known yet it says so ("Rejoin P7 if the cars ahead
   stay out."). A car that stops early with nothing to show it is not foreseen:
   in a close pack the place out can then be two or three places from the
-  place said. The fuel ratio
+  place said. Until a stop has measured the pit lane at a track it is taken
+  as 32 s, and the place is then given as a range or "about". If the app is
+  started with the car already standing in its pit box, the place comes with
+  a wide range ("Out P9 to P20"): where in the pit lane your box is, is not
+  known yet. The fuel ratio
   has been read from the game, but not yet through a real stop.
   iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
   the pits only, so there is no tyre wear rate and no tyre warning. The track
@@ -345,7 +357,11 @@ KNOWN LIMITS
   estimate the app read at the pit entry there (18.2 s) held no repair (whether
   the pit menu was set to repair then is not known), so the app adds the
   repair itself; the car stood 51.0 s. The repair figures the game gives with
-  damage on the car have not been seen as the app reads them yet. In iRacing
+  damage on the car have not been seen as the app reads them yet. When the
+  damage goes up with nothing hit (the game recorded no impact and no tyre
+  lost tread) the app says "Body damage, 1 point." and not "Contact."; how
+  big a real hit reads in the game has not been measured, so a light touch
+  could be called body damage. In iRacing
   they have only been tried in the demo race: iRacing sees a hit only from
   your incident points, and tyre loss only at the stop.
   Le Mans Ultimate's penalty kind and reason have not been seen live yet,

@@ -25,6 +25,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -49,14 +50,18 @@ CRED_SAVED = "saved key"
 CRED_SIGNIN = "Claude sign-in"
 FROZEN = getattr(sys, "frozen", False)
 
-# The game is not named: the same prompt serves Le Mans Ultimate, iRacing and the demo race.
+# The game is not named: the same prompt serves Le Mans Ultimate, iRacing and the demo race. What
+# differs between them is in the snapshot: `full_course_yellow` is null where the game has none
+# (Le Mans Ultimate, the demo), so Claude never plans for one there. Before that rule Claude's
+# "Switch if" line read "a yellow flag near lap 30 would make an early cheap stop worth taking" in
+# a Le Mans Ultimate race, where a yellow slows nobody.
 SYSTEM = """You are the race engineer for one car in a race in a racing sim. The race may have several classes.
 The driver is busy driving and reads your call at a glance on a second screen.
 
 Each request gives you a JSON snapshot of the race and two or three pit plans that the team's software has
 already calculated. The lap numbers, litres, tyre changes and stop counts in those plans are correct
 arithmetic: do not recompute or alter them. Your job is the judgement the arithmetic cannot make. Weigh track position and the
-gaps to the cars ahead and behind in class, whether a yellow flag makes a stop cheap right now, how much
+gaps to the cars ahead and behind in class, whether a full-course yellow makes a stop cheap right now, how much
 sustained fuel saving is realistic, tyre wear and how many tyre sets are left, how reliable the burn-rate figure is (it is provisional early in a stint),
 and how much race is left for a plan to pay back.
 
@@ -72,7 +77,15 @@ says the same in words. A change of tyre kind is already part of the
 plans (a stop with compound_change, and compound_cost_s for the laps run on the wrong tyres): do not add, remove or
 re-time one, only choose between the plans. Word it as "Box for wets" or "Box for slicks".
 
-After the driver's own spin, crash or lock-up the snapshot gives `race.incident`: its kind (spin, contact or tyres),
+Yellow flags. `full_course_yellow` is true while the game has the whole field slowed (a full-course yellow, or a
+caution behind a pace car): only then is a stop cheap. It is false when there is none now, and null when this sim has
+no full-course yellow and no safety car at all. `yellow_sectors` lists local yellow flags: they do not slow the field,
+so a stop under one costs the same as under green, whichever sectors are lit, all three included. Never call a stop
+cheap for a local yellow. When `full_course_yellow` is null, never plan for, wait for or mention a full-course
+yellow, a safety car, a caution or a cheap stop under a yellow flag, in the headline, a reason or `watch`.
+
+After the driver's own spin, crash or lock-up the snapshot gives `race.incident`: its kind (spin, contact, tyres, or
+damage: the damage level rose with no impact recorded by the game and no tread lost, so nothing may have been hit),
 the lap, the tread each corner lost (`lost_pct`, front left, front right, rear left, rear right; null on a game that only
 measures tread at the stop), the damage before and after, and `stops_before`, each plan's stop laps before it. The
 request's trigger then starts with "incident". `race.damage` is the car's damage now: `level` (0 to 16), `repair_s`
@@ -123,6 +136,52 @@ SCHEMA = {
     "required": ["recommended", "headline", "plans", "watch"],
     "additionalProperties": False,
 }
+
+
+# Where the game has no full-course yellow (the snapshot's `full_course_yellow` is null: Le Mans
+# Ultimate, the demo race), Claude's words are checked as well as told: the prompt alone did not stop
+# "Switch if: a yellow flag near lap 30 would make an early cheap stop worth taking" being shown in a
+# Le Mans Ultimate race, where a yellow slows nobody.
+# (Every word the prompt forbids there: a caution, a neutralised race, a slow zone and Code 60 are
+# other names for the same thing. "cautious" is not one.)
+_FCY_WORDS = re.compile(r"full[- ]course|\bfcy\b|safety[- ]car|pace[- ]car|\bvsc\b|\bcautions?\b|neutrali[sz]"
+                        r"|slow[- ]zones?|\bcode[- ]?60\b", re.I)
+
+
+def names_neutralisation(text, any_yellow: bool = False) -> bool:
+    """The words name a full-course yellow, a safety car, a pace car, a caution, a neutralised race,
+    a slow zone or Code 60, or call a stop cheap under a yellow; with `any_yellow`, any yellow at all
+    (for words shown or said where the game has no full-course yellow: there a yellow is never a
+    reason for anything in a plan, so "Box now under the yellow" counts on one as surely as "the
+    yellow makes this stop cheap")."""
+    text = text if isinstance(text, str) else ""
+    low = text.lower()
+    return bool(_FCY_WORDS.search(text)) or ("yellow" in low and (any_yellow or "cheap" in low))
+
+
+def no_yellow_words(data: dict, summary: dict | None) -> dict:
+    """Claude's answer for a game with no full-course yellow (the summary has `full_course_yellow`,
+    and it is None). Any yellow at all counts there (names_neutralisation with `any_yellow`).
+
+    The pick itself is not kept when it rests on one: a headline that names a yellow, or the reason
+    of the plan Claude recommended, raises ValueError, so the calculated plan is shown instead. With
+    no plan locked the countdown and the spoken box call follow the recommended plan, and blanking
+    the reason alone left "Box this lap" on the Pit screen and in the voice for a pick made because
+    "the yellow makes this stop cheap", with nothing to show what it rested on.
+    A `watch` line about a yellow is dropped, and so is the reason of a plan that was not picked.
+    Any other answer is returned as it is."""
+    if not isinstance(summary, dict) or "full_course_yellow" not in summary or summary["full_course_yellow"] is not None:
+        return data
+    if names_neutralisation(data.get("headline"), any_yellow=True):
+        raise ValueError("named a full-course yellow in a game that has none")
+    for p in data.get("plans") or []:
+        if isinstance(p, dict) and names_neutralisation(p.get("reason"), any_yellow=True):
+            if p.get("id") == data.get("recommended"):
+                raise ValueError("picked a plan for a full-course yellow in a game that has none")
+            p["reason"] = ""
+    if names_neutralisation(data.get("watch"), any_yellow=True):
+        data["watch"] = ""
+    return data
 
 
 class AskError(Exception):
@@ -708,6 +767,7 @@ class Strategist:
             if data["recommended"] not in ids:
                 raise ValueError("recommended a plan that does not exist")
             data["plans"] = [p for p in data["plans"] if p["id"] in ids]
+            data = no_yellow_words(data, summary)
             data.update(source="claude", note="", trigger=trigger, incident=incident, _at=time.monotonic())
             with self._lock:
                 if gen != self._gen:

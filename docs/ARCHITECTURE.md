@@ -133,7 +133,7 @@ In words:
 | Module | Owns | Main names |
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
-| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady` |
+| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
@@ -149,7 +149,7 @@ In words:
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
-| `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()` |
+| `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()`, `entry_seen()`, `after_box_unseen()`, `own_cost_se()` |
 | `stoptime.py` | What a stop costs: the game's estimate with the repair, the time to stand held through the stop, the repair a dent learnt per class, the pit lane measured per track and class | `game_stop()`, `game_repair_s()`, `StandClock`, `RepairRates`, `lane_loss()`, `LaneBook`, `merge_write()` |
 | `stopwatch.py` | Every car's pit stops: the evidence (fuel, wear, compound, dents, damage lines, driver change, penalty), the verdict (fuel, tyres, repair, swap, penalty, each seen / strong guess / guess with its reasons), the per-race stops file and its resume after a restart | `FieldStops`, `PitModel`, `judge()`, `tyres_seen()`, `tyre_words()`, `changed_tyres()`, `driver_key()`, `brief()` |
 | `results_xml.py` | Le Mans Ultimate's results file after each race, read only: finding the folder (the setting, the running game, Steam), the pending list, safe reading, matching the race by lap times, every car's stops from it (loss, fill, tyres per wheel, swap, penalty, yellows from the field), the check of the live verdicts | `Watcher`, `find_folder()`, `read_results()`, `parse_bytes()`, `parse()`, `match()`, `extract()`, `yellow_windows()`, `check()`, `samples()`, `saved_dir()`, `save_dir()`, `check_dir()` |
@@ -243,6 +243,18 @@ the session), `CarSnap` (one car in it) and `SourceNotReady` (raised by `poll()`
 while there is nothing to show; its message goes on screen). The full field list,
 with units, is in [DEVELOPMENT.md](DEVELOPMENT.md#the-snapshot-a-source-returns).
 
+It also holds the one rule for a full-course yellow. `full_course_yellow(snap)`
+is true only when the source says so (`extra["full_course_yellow"]` is `True`):
+the game has the whole field slowed. `has_full_course_yellow(snap)` says
+whether the game has such a thing at all (the value is a bool, not `None` or
+missing). Neither reads the flag or the sector lights. Le Mans Ultimate has no
+safety car and no working full-course yellow, only local yellows that do not
+slow the field, so its reader sends `None`; iRacing's sends `True` or `False`.
+The engineer, the radio and the traffic calls all ask this one function. Up to
+0.7.1 each had its own copy of "the flag is yellow and all three sectors are
+lit", and at Barcelona on 18 December 2026 that called stops cheap and
+switched the undercut off in Le Mans Ultimate with every car at racing speed.
+
 ### lmu_source.py
 
 `LmuSource` reads the game's shared memory (`LMU_Data`) read-only, using
@@ -274,7 +286,13 @@ agree. On top of the raw data it:
   seen live at Barcelona on 16 December 2026: 0 to 1 in a spin, 1 to 2 and 2
   to 3 in contact, down at the stop that repaired it),
   and `impact_s` and `impact_force` (`mLastImpactET`, `mLastImpactMagnitude`;
-  read by `pitlog.py`);
+  read by `pitlog.py`, and by `hits.py` to tell damage with nothing hit from
+  contact);
+- never reports a full-course yellow: `extra["full_course_yellow"]` is always
+  `None`, because the game has none. Its yellows are local, sector by sector.
+  The game's phase 6 (rFactor 2's full-course yellow) is passed on as `flag`
+  `"yellow"` with all three sectors lit, which the pages show as "Yellow:
+  sectors 1, 2, 3" and nothing acts on;
 - reads the weather from scoring (`mRaining`, the minimum, average and maximum
   path wetness, `mTrackTemp`, `mAmbientTemp`, `mDarkCloud`, the size of `mWind`)
   into `Snapshot.weather`, and each car's compound names from its telemetry slot
@@ -409,8 +427,9 @@ dropped.
 speed profile and the three slowest corners where incidents cluster.
 
 One difference from the live reader: the simulator sets `flag` to `"yellow"`
-whenever any car is stopped (a local yellow). The Engineer only treats it as a
-full-course yellow when all three sectors are yellow at once.
+whenever any car is stopped (a local yellow). That does no harm: the flag never
+makes a full-course yellow (`model.full_course_yellow`), and the simulator, like
+Le Mans Ultimate, has none.
 
 ### engineer.py
 
@@ -420,7 +439,9 @@ Its parts:
 - **The representative-lap rule** (`_mark_lap`): a lap sets no lap time, burn
   rate, wear rate or lap shape if it is the first lap the app sees, the opening
   lap of a session, a lap with any time in the pits, or a lap with any of it
-  under a full-course yellow. This is the fix for the first real race, where the
+  under a full-course yellow (`model.full_course_yellow`: iRacing only; the
+  state carries it as `session.full_course_yellow`, null where the game has
+  none). This is the fix for the first real race, where the
   formation lap and a crash on lap 1 skewed every rate.
 - **Fuel and energy** (`fuel.UsageTracker` twice) and **tyres** (`TyreTracker`,
   fed the condition of each lap: the kind of tyre and whether the track is wet).
@@ -500,7 +521,10 @@ Its parts:
   unknown gap is `None`, never 0.0. The class cars ahead and behind are worked
   out on every update, with the whole laps between them (`laps_apart`); the
   closing rate needs two crossings of the line against the same car. The
-  spoken gap call uses these same figures.
+  spoken gap call uses these same figures. In a race `_rows()` never shows a
+  car's gap to the leader smaller than that of the car one place ahead (each
+  is at its own pace, so a car on new tyres just behind a slower one read
+  nearer the leader: P6 +42.0, P7 +40.9 at Barcelona).
 - **Best sectors** (`sectors.SectorBests`): fed the player's `cur_sectors` and
   `last_sectors` on every update, with whether the sector was spoiled (pit
   lane, full-course yellow, no racing yet, the game's lap-invalid flag). Keeps
@@ -527,7 +551,15 @@ Its parts:
   which also records where the pit lane begins), so a car stopping now is
   counted with its stop. In the pit lane the player's own stop under way, any
   stop, is `state["pit_rejoin"]` (`rejoin.player_in_pit()`, counted at the line
-  of the stop's lap).
+  of the stop's lap). A car first seen already in the pit lane, or standing
+  still when it is first seen there, or watched on the track for under
+  `ENTRY_WATCH_S` (2 s) before it was there (`rejoin.entry_seen()`, the one
+  test the Engineer, `undercut.Stints` and `pitlog` all use), goes in
+  `_pit_unseen`: its drive in is not
+  charged, no pit entry is learnt from it, and for the player no place is given
+  while it has only been seen moving. Every rejoin place gets a range widened by
+  how unsure the stop's own cost is (`rejoin.own_cost_se()`, from `_lane_from`:
+  6 s while the pit lane is only assumed).
 - **What a stop costs** (`_pit_times`, `_game_take`, `_stand_now`,
   `_measure_lane`, `_learn_repair`, with `stoptime.py`): the pit lane loss is the
   game's, else measured from the player's stops at this track and class
@@ -565,7 +597,7 @@ Its parts:
   waits until the car has stood in its box (`_stood_s`); a cover said and then no
   longer holding is noted for the voice (`_note_withdrawn`). `/api/select` with
   `target` and `box_lap` checks them against `shown_plan()` first.
-  None under a full-course yellow or with the pits closed. They go in
+  None under a full-course yellow (iRacing) or with the pits closed. They go in
   `state["undercut"]` (and Claude's summary), and their plans (U, D) can be
   locked with `select_plan(plan_id, chosen)` but are never in `plans`, so the
   recommendation never sees them. About 0.4 ms an update.
@@ -605,7 +637,8 @@ Its parts:
   Ultimate races only); the App adds `state["stops"]["check"]`.
 - `summary(state)`: the compact race picture sent to Claude, with the weather,
   every class car's kind of tyre, the crossover and earlier sessions in short,
-  and the player's latest hit and the damage (`incident`, `damage`).
+  and the player's latest hit and the damage (`incident`, `damage`), and
+  `full_course_yellow` (null where the game has none).
   Rain starting or stopping, the track drying, a class rival changing tyres and
   a new crossover call are triggers to ask again; a hit that changed the plans
   asks at once (above).
@@ -691,12 +724,27 @@ the damage it did. (`incidents.py` watches the other cars.) The Engineer calls
 - **The kind.** `"spin"` if the car was below `STOP_KPH` (25 km/h, about 15 mph)
   on track while the hit was open or in the `STOP_BEFORE_S` (10 s) before it;
   else `"contact"` if the damage rose, or on iRacing `POINTS_CONTACT` (4) or
-  more points came within 3 s; else `"tyres"`.
+  more points came within 3 s; else `"tyres"`. A rise in damage is `"damage"`
+  instead of `"contact"` when the source gives an impact reading (the key
+  `impact_s` is in `extra`: Le Mans Ultimate), no impact of any size came in
+  the `IMPACT_NEAR_S` (5 s) before the hit opened or while it was open, and
+  no wheel lost `TREAD_LOST_PCT` (1%). At Barcelona on
+  18 December 2026 the damage went 0 to 1 just after a stop with nothing
+  touched and was called contact. A source with no impact reading keeps
+  `"contact"`. The impact's size is not looked at: the game gives only its
+  last impact, so the big first hit of a crash has been written over by a
+  small scrape by the time it is read, and a floor on the size would call
+  that hit "no contact seen". The 5 seconds have not been measured in the
+  game.
 - **The record**: `n`, `open`, `kind`, `lap` (the lap it began on, numbered as
   `player.lap`), `at_s`, `ago_s`, `before_pct`, `after_pct` and `lost_pct` (per
   wheel FL, FR, RL, RR, beyond ordinary wear; the last two set at the close),
   `damage_before`, `damage_after`, `points`, `uneven_pct`, `stops_before` (filled
-  in by the Engineer) and `current`. On iRacing (`extra["tread_live"]` False)
+  in by the Engineer), `current`, `impact` (an impact was recorded with it:
+  true, false, or None when the source cannot say) and `minor` (kind
+  `"damage"` with a rise of one point at most on a car that had no damage
+  before it: on a car already damaged the record takes the place of the hit
+  that did the damage, and its warning must stay until the repair). On iRacing (`extra["tread_live"]` False)
   the tread is not used, so `before_pct`, `after_pct` and `lost_pct` stay None
   and no tyre loss is claimed: a hit opens only from incident points (2 or more
   within 3 s, or 1 with the car stopped); the speed decides a spin, and the repair
@@ -838,6 +886,34 @@ the box (the drive to the box measured, else this stop's own), standing for the
 game's live estimate with the repair, and any time stood past it. About 0.5 ms
 an update for 60 cars and 55 stops.
 
+A pit entry that was not seen (`entry_seen=False`: the app started, or a saved
+race resumed, with the car already in the lane) is counted from when the car
+was first seen, not as if it had just driven in. `after_box_unseen()` gives the
+lane still to come after the box: the lane loss less what the drive in loses
+(the drive to the box less the time that road takes at racing pace), or half
+the lane with no drive measured. `player_in_pit()` then returns `known` false
+while the car has only been seen moving (before its box or past it cannot be
+told), and from the first moment it is seen standing: what is left of the time
+to stand plus that lane. `pit_lane_car()` does the same for another car, taking
+half its stand to be left when it is first seen standing, and always half the
+lane after its box (the Engineer passes no drive for another car: the player's
+own drive to its own box says nothing about where another car's box is). At Barcelona on 18
+December 2026 the old sum charged the whole 32 s lane on top of 48 s to stand
+(80 s, "Out P26") for a stop that cost about 58 s from then (the car came out
+P9); it is now 64 s. `own_cost_se()` says how many seconds either way the
+player's own stop could be out (`LANE_SE_S`: 6 s for a lane only assumed, 2 s
+seen or measured once; `STAND_SE_ASSUMED_S`, 10 s, for a guessed stand; a
+quarter of the lane when where the box is in it is not known; added as
+squares), and `Field.rejoin(own_se_s=...)` widens the range by it, never the
+place. Two parts are left out when they are no longer unsure. The stand's 10 s
+is passed only while the stand is still to come (the Engineer gives
+`own_cost_se` no stand once the phase is "leaving": it has been timed). And
+the lane's share is kept apart (`Field.own_lane_se_s`): for a car on the
+track whose own stop is counted whole before the player comes out, at the
+late end of its range too, `Field.rejoin` uses only what is left without it,
+because that car is charged the same pit lane and an error in it moves both
+alike.
+
 ### stoptime.py
 
 Plain sums and two small books, standard library only. `game_stop()` reads Le
@@ -916,7 +992,13 @@ resumes a stops file by its session start, or for a paused offline race by an
 earlier start with the same race, a field that fits (`_same_field()`) and the
 file last written after the start as worked out now, after
 closing off a half-written last line (`_ends_line()`). The verdict rules are in
-[STRATEGY.md](STRATEGY.md#every-cars-stops).
+[STRATEGY.md](STRATEGY.md#every-cars-stops). A visit Stints marks `unseen` (the
+car standing in its box when first seen in the pit lane, and seen standing
+there for `DRIVE_THROUGH_S`, 1 s, or more) is not a stop: it is
+not put in `stops`, not written to the file and not numbered, and is kept only
+as the car's `last_visit`, with the verdict "partial" and no lane time. The
+player's own such visit was once written down as a witnessed stop with a 13 s
+pit lane (Barcelona, 18 December 2026).
 
 ### results_xml.py
 
@@ -981,8 +1063,9 @@ unless a penalty was served before the end of lap 2), the loss is in-lap + out-l
 reference (3 clean laps either side), the fill from the fuel before the in-lap
 and after the out-lap plus 2 x the median used, tyres per wheel from the wear
 (the newer of the in-lap's and out-lap's readings) rising more than
-`stopwatch.WEAR_RISE`, or the compound; `yellow_windows()` finds full-course
-yellows from the field's laps against their own medians (over 1.15 x in a span
+`stopwatch.WEAR_RISE`, or the compound; `yellow_windows()` finds spans where
+the whole field was slow (Le Mans Ultimate has no full-course yellow of its
+own: a pile-up everyone slowed for, or a league's own run by hand) from the field's laps against their own medians (over 1.15 x in a span
 of one median lap). `check()` pairs each live stop of the stops file with the
 file's stop of the same car (by number, then class, then slot) within a lap and
 says per fact agreed, differed (and how) or not known; a penalty seen on both
@@ -1006,7 +1089,19 @@ litre when a stop added fuel without new tyres, else the 0.02 s default stands.
 tyres (from the stop's final verdict, `apply_tyres()`: pending until then, and
 `age_known` false when the verdict cannot tell), and its clean laps since its
 last new set; it hands each pit visit (lane entry, box, exit, the scoring step,
-full-course yellow, local yellow, garage) to stopwatch.py (`take_visits()`); `class_stops()` gathers a
+full-course yellow, local yellow, garage) to stopwatch.py (`take_visits()`).
+A car standing in its box in the update it is first seen in the pit lane
+(`rejoin.entry_seen()` false: standing, or watched on the track for under 2 s
+first) is marked `unseen`: the stint ends and the visit is partial and
+counted, but it has no stand, its tyres are not known, it is never a
+drive-through and `lengths()`, `between()` and `first_stop()` skip it. That
+holds only if it was seen standing in the pits for `DRIVE_THROUGH_S` (1 s) or
+more, first to last standing update. Seen for less (one update "in the pits at
+0 mph", as iRacing gives for a car that drops out of the session for a
+moment), `_left` takes the stop off again, hands the visit over as partial and
+not counted, and leaves the stint, the tyre age and the pace laps as they
+were. A visit's "yellow" is a
+local one whenever no full-course yellow is out, three lit sectors included; `class_stops()` gathers a
 class's (stints between two stops only; the player's own stops and stops under
 a full-course yellow left out); `rival_stop()` gives the `RivalStop` model (due
 lap, the range seen, where it came from, the stand): its stints (an only stint
@@ -1034,7 +1129,11 @@ Chooses which plan to recommend.
   request at a time, at least 20 s apart, and only when the plans changed or
   something happened: a lap completed, a flag change, a pit stop in the player's
   class, a class rival changing tyres, rain starting or stopping, the track
-  drying, a new crossover call). Claude is told there is no forecast and that a
+  drying, a new crossover call). A flag change counts only in a game that has
+  full-course yellows (`model.has_full_course_yellow`: iRacing), or when it is
+  the finish flag: in Le Mans Ultimate and the demo race a yellow is local and
+  changes nothing in the plans, so asking "what now?" the moment one came out
+  only invited an answer about the yellow. Claude is told there is no forecast and that a
   change of tyres is already in the plans. Claude may only choose between the
   calculated plans and explain why; it never changes the numbers. Its answer is
   shown only while the plans' stop laps are unchanged, else the calculated pick
@@ -1068,6 +1167,24 @@ Chooses which plan to recommend.
   [STRATEGY.md](STRATEGY.md#your-own-spin-contact-or-tyre-hit)) and asks for
   stop headlines worded "Box ...", never "Pit ..."; the answer schema is
   unchanged.
+- **Yellow flags.** The summary carries `full_course_yellow` (true, false, or
+  null where the game has none: Le Mans Ultimate and the demo race), and the
+  system prompt has a paragraph saying what it means: a stop is cheap only
+  while it is true; lit sectors are local yellows that slow nobody, all three
+  included; with null, never plan for or mention a full-course yellow, a
+  safety car, a caution or a cheap stop under a yellow. Telling was not
+  enough: a Le Mans Ultimate race still showed "Switch if: a yellow flag near
+  lap 30 would make an early cheap stop worth taking". So with null the answer
+  is checked too (`no_yellow_words()`, with `names_neutralisation()`). There
+  any yellow at all counts, and so do a safety car, a pace car, a VSC, a
+  caution, a neutralised race, a slow zone and Code 60. A headline with one
+  is refused, and so is an answer whose recommended plan has one in its
+  reason: the pick itself rests on it, and with no plan locked the countdown
+  and the spoken box call follow the pick, so blanking the reason alone left
+  "Box this lap" up for a stop chosen because "the yellow makes this stop
+  cheap". The calculated pick is shown instead. A `watch` line with one is
+  blanked, and so is the reason of a plan that was not picked. iRacing's
+  answers are not touched.
 - **The request** (`request_params()`) suits `claude-opus-5-5`: no `thinking`
   field (thinking is always on there; disabling it or giving a budget is
   refused), no sampling settings, no `tool_choice`, no prefilled answer.
@@ -1155,7 +1272,13 @@ answer: `answered` is said, `failed` (an `AskError`, a `ValueError` from
 `validate()`, anything else by its class name) or no answer after `wait_s`
 (20 s by the tick's own clock) gives the app's own plan after
 `FALLBACK_WORDS`. Only one of the two is ever said: a late answer finds its job
-gone and is dropped.
+gone and is dropped. The prompt says Le Mans Ultimate has no safety car and no
+full-course yellow, and what `race.full_course_yellow` means; where it is null,
+an answer whose headline names one, or any yellow at all
+(`strategist.names_neutralisation(..., any_yellow=True)` on
+`plan["ask"]["headline"]`, where `validate()` puts it), is
+refused as a `ValueError`, because the headline is read out. (The check first
+read `plan["headline"]`, which is never there, so it refused nothing.)
 
 `_finish()` makes the words (`plan_words()`, with "Box", never "Pit", then
 `LOCK_PROMPT`) and the offer (phase `offered`). The box words are worked out
@@ -1368,7 +1491,9 @@ makes the 5 / 3 / 1 s calls and "Blue flag." (LMU `mFlag` 6, iRacing
 `SessionFlags` 0x0020). Its calls are `TrafficCall`s, said at the voice's
 traffic level (voice.py: between urgent and info), each with a stale limit and a
 tag so a newer step replaces a waiting one. `phrases()` lets Piper make the
-calls beforehand (`Speaker.precache`).
+calls beforehand (`Speaker.precache`). It is quiet under a full-course yellow
+as `model.full_course_yellow()` gives it (iRacing's caution), never from the
+flag: a Le Mans Ultimate yellow does not quieten it.
 
 ### radio.py
 
@@ -1450,7 +1575,8 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   `HELD_ORDER` (-1), for up to `TYRE_KEEP_S` (300 s), and goes on a straight
   like the other info calls. Its words are made again every update until said,
   so the figures and Claude's part stay fresh: "Spin." / "Contact." / "Tyres
-  took a hit.", each tyre that lost `INCIDENT_NAME_PCT` (1%) or more, biggest
+  took a hit." / for kind `"damage"`, `damage_head()`: "Body damage, 1 point."
+  ("2 points"; "Body damage." with the rise not known), each tyre that lost `INCIDENT_NAME_PCT` (1%) or more, biggest
   loss first, with its tread now ("Front left lost 8 percent, now 61. Rear left
   lost 5, now 64."), the others' tread ("Front right 69, rear right 70."), what
   the plan does if a tyre has just gone under 45% (`change_words()`), the repair
@@ -1508,7 +1634,15 @@ tread rose 10 points was changed), the driver's name either side, penalties
 served meanwhile, and Le Mans Ultimate's `mLastImpactET` / `mDentSeverity`
 (contact in the lane, damage repaired). The expected stop is the next stop as
 shown before the car reached the lane. A car first seen in the pits (the garage)
-is not a stop. Finished stops go into the next lap row (`stops`). With `live=`
+is not a stop. A stop whose first update in the lane has the car standing
+(under `rejoin.STANDING_KPH`, 5 km/h: a saved race resumed with the car in its
+box, where the game says "not in the pits" for one update first), or whose car
+had been watched on the track for under 2 s before it (`rejoin.entry_seen()`,
+the same test as the rejoin sums and the stint tracker), is kept with
+`entry_seen` false, and the lane measuring and the repair-rate learning skip
+it. `session_stops()` carries the mark to the review page, and Main's "Last
+stop" line reads it: both say the stop was seen only from part-way through,
+and Main leaves the plan's time for the whole stop off. Finished stops go into the next lap row (`stops`). With `live=`
 (each update, from the Engineer) it also keeps what was predicted against what
 happened: the game's estimate at the pit entry and at each change in the pit
 lane (`estimates`), the damage before and after, the app's repair figure, the
@@ -2105,7 +2239,35 @@ arrives, before drawing, the Stops placeholder once a second, and on Review `tab
 never shows the cue in its own tab.
 
 
-- `index.html` (`/`): map with cars and incidents, fuel and energy (with the
+- `index.html` (`/`), **one screen on any landscape window** (no phone layout
+  by width: the `max-width: 1000px` query is gone, after Main stacked five
+  screens tall on a 1080p projector at 200% scaling, 960 x 540, on 18 December
+  2026). Everything under the tabs is in `#fit-slot > #fit`, laid out on a
+  fixed canvas and scaled by `fitScreen()` (a CSS transform, `--fit-z`):
+  1600 x 900 with all three columns when `min(w / 1600, h / 900)` is
+  `PAGED_UNDER` (0.85) or more; else 1280 x 720 with a window at a time
+  (`main.paged`, `data-page` 1 the car and the track, 2 strategy and timing, 3
+  weather and drivers when one is shown), turned by the arrows `#pg-prev` and
+  `#pg-next` (64 real px wide, in `#deck` beside `<main>`, never over it;
+  `#pg-count` "2/3") and by Left/Right arrow and Page Up/Down (only while
+  paged, not while typing, one window a press); under `FIT_MIN` (0.5) or
+  upright, `html.stack` stacks the panels and the page scrolls. After each
+  draw `fitOver()` finds a column taller than its box and the scale comes down
+  at once (four steps at most, never under the floor; then the column
+  scrolls); it grows back only on a resize, a change of window or a 10 s
+  check, and only by 5% or more. The header chip `#h-view` cycles the Screen
+  choice, Auto / All on one screen / Windows (`localStorage` `main-screen`,
+  per browser; "All" goes down to `FIT_MIN_ALL`, 0.4); the chosen window is in
+  `sessionStorage` (`main-window`). The header and `#guide` are above `#deck`,
+  on every window. `bernieWindow()` (called from `drawBernie` with every
+  state) shows window 1 while Ask Bernie is checking or has a plan on offer
+  and sets `#deck.held`, which dims the arrows and makes them and the keys do
+  nothing; the driver's own window comes back after. The full account is in
+  [TOUCH-TABS-PLAN.md](TOUCH-TABS-PLAN.md#main-on-one-screen-and-pit-on-a-short-screen).
+  The flag chip says "Full course yellow" only when
+  `session.full_course_yellow` is true, else it names every lit sector
+  ("Yellow: sectors 1, 2, 3"); the same on Pit. What it shows:
+  map with cars and incidents, fuel and energy (with the
   fuel-ratio line for a fuel-ratio car), tyres, the Drivers panel in a team
   race, plan cards you tap to lock (each with where its next stop comes out,
   "out P14 (P5 in class) est.", and its swaps), the undercut and cover cards
@@ -2120,7 +2282,9 @@ never shows the cue in its own tab.
   kind of tyre, the car's compounds and pit menu), the kind of tyre in the
   Tyres header, the crossover line and its sum in the Strategy panel, and the
   Tyre column (S, I, W; worked-out kinds in grey italics) in the timing table.
-  After your own hit (`state["incident"]`, `state["damage"]`): the wheels that
+  After your own hit (`state["incident"]`, `state["damage"]`; `HIT_KIND` words
+  it "Spin", "Contact", "Tyre hit" or, for kind `"damage"`, "Body damage"): the
+  wheels that
   lost 1% or more get a red edge and "−8% in the spin"; an amber line
   (`#t-incident`) above the set line says what it took, how uneven the set is
   (from 5% apart), and the repair ("about" for the app's estimate), "still
@@ -2152,17 +2316,37 @@ never shows the cue in its own tab.
   the stop, shrunk to fit the box), one short weather chip in the top bar, a
   warning row (every warning, "Pit menu: set New Wet", and the undercut offer or
   risk), laps left on fuel, energy and tyres, big lock buttons (U and D too
-  while offered), and the voice switch and "Test voice" button. After your own
+  while offered), and the voice switch and "Test voice" button. Each `.gauge`
+  is a size container and its figure is sized from the gauge's own height
+  (`cqh`, with the older `vw` rule first for a browser without container
+  units), so it never leaves its box: on the 960 x 540 projector the gauges
+  had 56 px for 100 px of figures. Ask Bernie and the plan buttons share one
+  wrapping row (`#actions` holds `#bernie` and `#buttons`). The plan on offer
+  and Lock this plan have a row of their own above it (`#offer`, shown only
+  with an offer, wrapping on a narrow screen), so an offer coming or going
+  never moves a button; and a press on a plan or voice button within
+  `MOVED_MS` (0.7 s) of the buttons moving for any other reason (the "Last
+  call" line under them growing) is not taken (`noteButtons`). After your own
   hit the alerts row has an amber line (`#c-inc`, "SPIN: FL −8 · RL −5 · repair
-  +25 s · plans re-checked") while it is fresh (open, under 90 s old, being
-  re-checked, or a repair of 1 s or more still to come), and the tyre gauge
+  +25 s · plans re-checked"; "BODY DAMAGE" for kind `"damage"`) while it is
+  fresh (open, under 90 s old, being
+  re-checked, or a repair of 1 s or more still to come; a `minor` one only
+  while open, under `INC_MINOR_S`, 60 s, old or being re-checked, not for its
+  repair), and the tyre gauge
   shows all four corners (FL FR / RL RR, the hit ones in red) only after a hit
   that took 1% or more off a wheel.
-- Both: the ASK BERNIE strip (`/bernie.png`, a copy of
-  `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`): the
+- Both: ASK BERNIE (`#bernie`; `/bernie.png`, a copy of
+  `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`). On
+  Main it is no longer a bar across the page: it is the first thing in the
+  first column, above the map (window 1), with the plan on offer (`#bn-mid`)
+  on a row of its own that is hidden until there is something to say. On Pit
+  it shares the `#actions` row with the plan buttons. The
   big button (`POST /api/bernie {"action": "ask"}`), the plan on
   offer from the state's `bernie.plan`, **Lock this plan** with the seconds
-  left (`lock_left_s`); greyed when off. Under the button's name (`#bn-sub`)
+  left (`lock_left_s`); greyed when off. `#bn-lock` and Main's `#bn-claude`
+  are hidden by the stylesheet, so the scripts show them with a real display
+  value (`block`, `inline-block`): clearing the element's own style, as they
+  did, left them hidden, and Lock this plan had never been on screen. Under the button's name (`#bn-sub`)
   only what it is doing: "Off", "checking…", "saying the plan…" or "press
   again to lock", and nothing while it waits (`small:empty` is hidden; the
   button keeps its height, 74 px on Main, so nothing jumps). "✓ Claude" shows

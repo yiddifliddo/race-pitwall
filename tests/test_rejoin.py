@@ -21,7 +21,8 @@ from race_engineer.engineer import Engineer
 from race_engineer.model import CarSnap, Snapshot
 from race_engineer.pitcalls import PitCalls, next_stop, rejoin_words
 from race_engineer.plans import Assumptions
-from race_engineer.rejoin import PARKED_S, RIVAL_SERVICE_S, Field, Rival, pit_lane_car
+from race_engineer.rejoin import (LANE_SE_S, PARKED_S, RIVAL_SERVICE_S, Field, Rival, after_box_unseen, own_cost_se,
+                                  pit_lane_car, place_phrase, player_in_pit)
 from race_engineer.simulator import PIT_ENTRY, Simulator
 
 WEB = Path(__file__).resolve().parents[1] / "race_engineer" / "web"
@@ -189,7 +190,11 @@ class PitLaneTests(unittest.TestCase):
         # going in, so 57 s from now. The player stops at the end of lap 12 for 40 s: 190 s
         # from now. Car 2 is then at 10.55 + (190 - 57)/100 = 11.88: behind, 12.0 s back.
         # Taken to stay out it would have been 1.9 laps on from 10.553: 12.45, ahead.
+        # (It is seen on the track first, for a few seconds: a car first seen already in the pit lane,
+        # or in it a moment after the app first saw it, did not go in then.)
         eng = Engineer(log_dir=None)
+        eng.update(snapshot(995.0, [car(1, 2, 10, 0.45), car(2, 1, 10, 0.50)]))
+        eng.update(snapshot(999.0, [car(1, 2, 10, 0.49), car(2, 1, 10, 0.54)]))
         eng.update(snapshot(1000.0, [car(1, 2, 10, 0.5), car(2, 1, 10, 0.55, in_pit=True, speed=60.0)]))
         r = rejoins([car(1, 2, 10, 0.5), car(2, 1, 10, 0.553, in_pit=True, speed=0.0)], [(12, 40)],
                     paces={2: 100.0}, t=1005.0, eng=eng)[0]
@@ -229,6 +234,8 @@ class PitLaneTests(unittest.TestCase):
         # 10.55 + (90 - 12)/100 = 11.33, 33 s ahead. (Forgetting the overrun put it at
         # 10.55 + (90 + 48)/100 = 11.93, 93 s ahead.)
         eng = Engineer(log_dir=None)
+        eng.update(snapshot(995.0, [car(1, 2, 10, 0.5), car(2, 1, 10, 0.50)]))
+        eng.update(snapshot(999.0, [car(1, 2, 10, 0.5), car(2, 1, 10, 0.54)]))       # seen driving in
         for t, speed in ((1000.0, 60.0), (1015.0, 0.0), (1060.0, 0.0), (1105.0, 0.0)):
             eng.update(snapshot(t, [car(1, 2, 10, 0.5), car(2, 1, 10, 0.55, in_pit=True, speed=speed)]))
         r = rejoins([car(1, 1, 10, 0.5), car(2, 2, 10, 0.56, in_pit=True, speed=60.0)], [(11, 40)],
@@ -744,6 +751,398 @@ class SpeedTests(unittest.TestCase):
                 field.rejoin(60.0 + k * 100.0, 21.0 + k, 101.0)
         per_update = (time.perf_counter() - start) / n
         self.assertLess(per_update, 0.020, per_update)
+
+
+class UnseenEntryTests(unittest.TestCase):
+    """A pit visit whose entry was not seen (rejoin.py's notes): the sums, worked by hand."""
+
+    def test_the_lane_after_the_box(self):
+        # No drive to the box measured: half the lane.
+        self.assertEqual(after_box_unseen(32.0, None), 16.0)
+        # A 32 s lane, 21 s from the pit entry to the box over road that takes 5 s at racing pace:
+        # the drive in loses 16 s, so 16 s are still to lose (not the 11 s of a car counted from the entry).
+        self.assertEqual(after_box_unseen(32.0, 21.0, 5.0), 16.0)
+        self.assertEqual(after_box_unseen(32.0, 21.0), 11.0)             # where the box is on the lap not known
+        self.assertEqual(after_box_unseen(32.0, 21.0, 40.0), 11.0)       # longer than the drive in: not believed
+        self.assertEqual(after_box_unseen(20.0, 30.0, 2.0), 0.0)         # never below 0
+
+    def test_the_player_first_seen_standing_in_its_box(self):
+        # Barcelona: the lane 32 s (assumed), 48 s to stand, first seen at 5000 s standing in the box.
+        kw = dict(went_in_s=5000.0, lane_s=32.0, stand_s=48.0, to_box_s=None, entry_seen=False)
+        got = player_in_pit(now_s=5000.0, standing=True, stood=(5000.0, 5000.0), **kw)
+        self.assertEqual((got["phase"], got["cost_s"], got["out_in_s"], got["known"]), ("standing", 64.0, 64.0, True))
+        # Taken as just driven in, as before: the whole lane again on top. 80 s, "out P26".
+        old = player_in_pit(now_s=5000.0, standing=True, stood=(5000.0, 5000.0), **dict(kw, entry_seen=True))
+        self.assertEqual(old["out_in_s"], 80.0)
+        # 20 s on: 28 s left to stand and the 16 s of lane. The cost from when it was first seen holds.
+        got = player_in_pit(now_s=5020.0, standing=True, stood=(5000.0, 5020.0), **kw)
+        self.assertEqual((got["cost_s"], got["out_in_s"], got["stood_s"]), (64.0, 44.0, 20.0))
+        # Still standing after 55 s: the stop has overrun, and the lane after the box is still to come.
+        got = player_in_pit(now_s=5055.0, standing=True, stood=(5000.0, 5055.0), **kw)
+        self.assertEqual((got["cost_s"], got["out_in_s"]), (71.0, 16.0))
+        # Driving out, 4 s after standing 50 s: 50 + 16 in all, 12 s still to come.
+        got = player_in_pit(now_s=5054.0, standing=False, stood=(5000.0, 5050.0), **kw)
+        self.assertEqual((got["phase"], got["cost_s"], got["out_in_s"], got["known"]), ("leaving", 66.0, 12.0, True))
+        # With the drive to the box measured (21 s, over 5 s of road at racing pace): the same 16 s.
+        got = player_in_pit(now_s=5000.0, standing=True, stood=(5000.0, 5000.0),
+                            **dict(kw, to_box_s=21.0, entry_to_box_s=5.0))
+        self.assertEqual((got["after_box_s"], got["out_in_s"]), (16.0, 64.0))
+
+    def test_the_player_first_seen_moving_in_the_lane(self):
+        # Before its box or after it? Not known: no place is given (the engineer shows none).
+        kw = dict(went_in_s=5000.0, lane_s=32.0, stand_s=48.0, to_box_s=None, entry_seen=False)
+        got = player_in_pit(now_s=5003.0, standing=False, stood=None, **kw)
+        self.assertFalse(got["known"])
+        # Then it stops: it was on its way in. The whole stand from then, and the lane after the box.
+        got = player_in_pit(now_s=5010.0, standing=True, stood=(5008.0, 5010.0), **kw)
+        self.assertEqual((got["known"], got["phase"], got["out_in_s"]), (True, "standing", 46.0 + 16.0))
+        # A stop whose entry was seen always has a place.
+        self.assertTrue(player_in_pit(now_s=5003.0, standing=False, stood=None, **dict(kw, entry_seen=True))["known"])
+
+    def test_another_car_first_seen_in_its_box(self):
+        # A 30 s stand and 16 s of lane after the box. First seen standing: how long it had stood is not
+        # known, so half the stand is taken to be left: 15 + 16 = 31 s (62 s as if it had just driven in).
+        kw = dict(went_in_s=5000.0, x_in=20.02, x_now=20.02, stop_s=62.0, stand_s=30.0, after_s=16.0)
+        car_in = lambda **k: pit_lane_car(entry_seen=False, **kw, **k)
+        self.assertEqual(car_in(now_s=5000.0, standing=True, stood=(5000.0, 5000.0)), (20.02, 31.0, False))
+        self.assertEqual(pit_lane_car(now_s=5000.0, standing=True, stood=(5000.0, 5000.0), **kw), (20.02, 62.0, False))
+        self.assertEqual(car_in(now_s=5010.0, standing=True, stood=(5000.0, 5010.0)), (20.02, 21.0, False))
+        # Still standing after 40 s: the lane after the box is still to come, never less.
+        self.assertEqual(car_in(now_s=5040.0, standing=True, stood=(5000.0, 5040.0)), (20.02, 16.0, False))
+        # It drives off after 4 s (the stop was nearly done): 16 s of lane, 2 s of it gone.
+        self.assertEqual(car_in(now_s=5006.0, standing=False, stood=(5000.0, 5004.0)), (20.02, 14.0, False))
+        # Seen driving up to its box for 5 s, then stopping: the whole stand is still to come.
+        self.assertEqual(car_in(now_s=5015.0, standing=True, stood=(5005.0, 5015.0)), (20.02, 36.0, False))
+        # Seen moving and never standing (before its box or past it): half a stand and the lane.
+        self.assertEqual(car_in(now_s=5003.0, standing=False, stood=None), (20.02, 28.0, False))
+        # In there far longer than a stop: parked, as any car.
+        self.assertEqual(car_in(now_s=5000.0 + 62.0 + PARKED_S + 1.0, standing=True, stood=(5000.0, 5100.0)),
+                         (20.02, None, True))
+
+    def test_the_engineer_counts_a_rival_first_seen_in_its_box_from_then(self):
+        # Car 2 is on the track in one update and standing in its box in the next (a saved race picked
+        # up, a tow): it did not drive in then. Half a 30 s stand and half the 32 s lane: out in 31 s,
+        # not 62 s. Car 3 is seen to drive in: the whole stop. Neither teaches the pit entry or the lane.
+        eng = Engineer(log_dir=None)
+        eng.update(snapshot(995.0, [car(1, 1, 10, 0.5), car(2, 2, 10, 0.02, speed=0.0), car(3, 3, 9, 0.91)]))
+        eng.update(snapshot(1000.0, [car(1, 1, 10, 0.5), car(2, 2, 10, 0.02, speed=0.0), car(3, 3, 9, 0.96)]))
+        cars = [car(1, 1, 10, 0.5), car(2, 2, 10, 0.02, in_pit=True, speed=0.0),
+                car(3, 3, 9, 0.97, in_pit=True, speed=60.0)]
+        rejoins(cars, [(12, 40)], paces={2: 100.0, 3: 100.0}, t=1001.0, eng=eng)
+        field = eng._rejoin_ctx[0]
+        self.assertEqual((field.stop_done_s(2), field.stop_done_s(3)), (31.0, 62.0))
+        self.assertEqual((eng._stop_seen[2]["entry_seen"], eng._stop_seen[3]["entry_seen"]), (False, True))
+        self.assertEqual(eng._pit_unseen, {2})
+        # Out again 20 s later: no pit lane figure from a visit that was not timed from its entry.
+        eng.update(snapshot(1021.0, [car(1, 1, 10, 0.7), car(2, 2, 10, 0.1), car(3, 3, 10, 0.02, in_pit=True, speed=0.0)]))
+        self.assertEqual((eng._pit_unseen, eng._seen_lanes), (set(), {}))
+
+    def test_another_cars_box_is_not_the_players(self):
+        # The player's own drive to its box is measured here (21 s, the lane 32 s, the pit entry at
+        # 0.99). Cars 2 and 3 are first seen standing: car 2 in the first box, half a second of road
+        # past the pit entry, car 3 in the last, 12 s past it. The player's drive in says nothing about
+        # where their boxes are: half the lane for each, with half a 30 s stand: 31 s. Put with each
+        # car's own place it ran the wrong way: 11.5 s of lane left for car 2, which has nearly all of
+        # it to drive, and 23 s for car 3, which has a few seconds (26.5 s and 38 s).
+        eng = Engineer(log_dir=None)
+        cars = [car(1, 1, 10, 0.5), car(2, 2, 9, 0.995, speed=0.0), car(3, 3, 10, 0.11, speed=0.0)]
+        eng.update(snapshot(1000.0, cars))
+        eng.lanes.add_stop("LMGT3", 32.0, 21.0)
+        eng.lanes.add_entry(0.99, own=True)
+        self.assertEqual((eng.lanes.to_box("LMGT3"), eng.lanes.entry_frac()), (21.0, (0.99, "measured")))
+        cars = [car(1, 1, 10, 0.5), car(2, 2, 9, 0.995, in_pit=True, speed=0.0), car(3, 3, 10, 0.11, in_pit=True, speed=0.0)]
+        rejoins(cars, [(12, 40)], paces={2: 100.0, 3: 100.0}, t=1000.1, eng=eng)
+        field = eng._rejoin_ctx[0]
+        self.assertEqual(eng._pit_unseen, {2, 3})
+        self.assertAlmostEqual(field.stop_done_s(2), 31.0, delta=0.05)
+        self.assertAlmostEqual(field.stop_done_s(3), 31.0, delta=0.05)
+
+
+class OwnCostTests(unittest.TestCase):
+    """The player's own stop is not sure to the second: a pit lane loss only assumed widens the range
+    of the place (rejoin.own_cost_se, Field.rejoin's own_se_s). At Barcelona a car every 2.3 s."""
+
+    def test_how_sure_the_stop_cost_is(self):
+        self.assertEqual(LANE_SE_S["assumed"], 6.0)
+        self.assertEqual([own_cost_se(k) for k in ("assumed", "seen", "measured once", "measured", "game", None)],
+                         [6.0, 2.0, 2.0, 0.0, 0.0, 0.0])
+        # Measured, with the stand the game's or the plan's: nothing changes.
+        self.assertEqual((own_cost_se("measured", "game"), own_cost_se("game", "plan")), (0.0, 0.0))
+        # A stand that is a flat guess, and a box that could be anywhere in the lane: they add as squares.
+        self.assertEqual(own_cost_se("measured", "assumed"), 10.0)
+        self.assertEqual(own_cost_se("assumed", "game", 8.0), 10.0)
+        self.assertEqual(own_cost_se("assumed", "assumed"), 11.7)
+
+    def field(self):
+        # The player comes out at 21.0, 100 s from now; twenty cars 2.3 s apart either side of it, the
+        # nearest 1.15 s ahead and 1.15 s behind. Ten are ahead: P11.
+        return Field([Rival(k, str(k), "LMGT3", 20.0 + (2.3 * k - 1.15) / 100.0, 100.0) for k in range(-9, 11)], "LMGT3")
+
+    def test_a_measured_lane_says_the_place_flat(self):
+        r = self.field().rejoin(100.0, 21.0, 100.0)
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (11, 11, 11))
+        self.assertEqual(place_phrase(r, False, "Out"), "Out P11")
+
+    def test_an_assumed_lane_widens_the_range_and_leaves_the_place(self):
+        # 6 s either way (and the half second of slack): the three cars within 6.5 s on each side could
+        # be either side of the player. The place itself does not move.
+        r = self.field().rejoin(100.0, 21.0, 100.0, own_se_s=own_cost_se("assumed"))
+        self.assertEqual((r["place"], r["lo"], r["hi"], r["class_lo"], r["class_hi"]), (11, 8, 14, 8, 14))
+        self.assertEqual(place_phrase(r, False, "Out"), "Out P8 to P14")
+        self.assertAlmostEqual(r["ahead"]["gap_s"], 1.15, delta=0.06)   # the neighbours as before
+        # Seen in the other cars' visits, or measured once: 2 s, one car either side.
+        r = self.field().rejoin(100.0, 21.0, 100.0, own_se_s=own_cost_se("seen"))
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (11, 10, 12))
+
+    def stoppers(self, at_s, stop_s=62.0, n=10, **kw):
+        # `n` cars due in `at_s` from now for a `stop_s` stop, placed so that after it they are 2.3 s
+        # apart round the player's exit (21.0, 100 s from now), half of them ahead.
+        half = n // 2
+        return Field([Rival(k, str(k), "LMGT3", 20.0 + (stop_s + 2.3 * k - 1.15) / 100.0, 100.0, stop_at_s=at_s,
+                            stop_s=stop_s, **kw) for k in range(1 - half, half + 1)], "LMGT3")
+
+    def test_the_lane_is_left_out_for_a_car_whose_own_stop_is_over_by_then(self):
+        # Ten cars due in 20 s for a 62 s stop: out again 18 s before the player. Their stop is charged
+        # the same assumed lane as the player's, so a lane 3 s shorter moves them all alike: P6, flat.
+        # It was "P3 to P9", as if they stayed out.
+        field = self.stoppers(20.0)
+        field.own_se_s = field.own_lane_se_s = own_cost_se("assumed")
+        r = field.rejoin(100.0, 21.0, 100.0)
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (6, 6, 6))
+        self.assertEqual(field.with_stands({}, 1.0).own_lane_se_s, 6.0)                 # kept by with_stands
+        # The lane's share not given (a field made by hand): the whole figure for every car, as before.
+        field.own_lane_se_s = 0.0
+        self.assertEqual((field.rejoin(100.0, 21.0, 100.0)["lo"], field.rejoin(100.0, 21.0, 100.0)["hi"]), (3, 9))
+        # Cars that stay out: the lane's error moves the player against them. The whole 6 s.
+        field = self.field()
+        field.own_se_s = field.own_lane_se_s = 6.0
+        r = field.rejoin(100.0, 21.0, 100.0)
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (11, 8, 14))
+        # Still in their stop when the player is out (due in 60 s, 62 s long): the whole figure too.
+        field = self.stoppers(60.0)
+        field.own_se_s = field.own_lane_se_s = 6.0
+        r = field.rejoin(100.0, 21.0, 100.0)
+        self.assertEqual(r["lo"], 3)
+        self.assertGreaterEqual(r["hi"], 9)
+        # Out before the player at the middle of its range, but not at the late end of it (a lap
+        # later), or not with its longest stand (20 s more): the whole figure.
+        for kw in (dict(stop_lo_s=20.0, stop_hi_s=120.0), dict(stand_se=20.0)):
+            field = self.stoppers(20.0, **kw)
+            field.own_se_s = field.own_lane_se_s = 6.0
+            got = field.rejoin(100.0, 21.0, 100.0)
+            self.assertLess(got["lo"], got["hi"], kw)
+        # A stand that is a guess and a box that could be anywhere (the stop under way) still widen
+        # it: 6 s of lane in 11.7 s leaves 10 s for the cars that have stopped.
+        field = self.stoppers(20.0)
+        field.own_lane_se_s = 6.0
+        r = field.rejoin(100.0, 21.0, 100.0, own_se_s=own_cost_se("assumed", "assumed"))
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (6, 1, 11))
+
+    def test_the_engineer_gives_every_plan_the_range(self):
+        # The field's own figure is used when none is passed, and is kept by with_stands.
+        field = self.field()
+        field.own_se_s = 6.0
+        self.assertEqual((field.rejoin(100.0, 21.0, 100.0)["lo"], field.with_stands({}, 1.0).own_se_s), (8, 6.0))
+        # A hand-made snapshot sends no pit lane loss and none is measured: assumed, 6 s. Ten cars
+        # 2.3 s apart, from 29.65 s to 50.35 s behind; the stop costs 40 s, so five get by (P6) and the
+        # three within 6.5 s on each side of that could be either side: P3 to P9.
+        from dataclasses import replace
+        cars = [car(1, 1, 10, 0.5)] + [car(i, i, 10, 0.5 - (40.0 + 2.3 * (i - 7) + 1.15) / 100.0) for i in range(2, 12)]
+        eng = Engineer(log_dir=None)
+        r = rejoins(cars, [(12, 40)], eng=eng)[0]
+        self.assertEqual((eng._lane_from, eng._rejoin_ctx[0].own_se_s, eng._rejoin_ctx[0].own_lane_se_s),
+                         ("assumed", 6.0, 6.0))
+        self.assertEqual((r["place"], r["lo"], r["hi"]), (6, 3, 9))
+        # The game's own pit lane loss (the simulator sends it): the place said flat, as before.
+        eng = Engineer(log_dir=None)
+        eng.update(replace(snapshot(999.0, cars), extra={"pit_times": {"pit_lane_loss_s": 32.0}}))
+        self.assertEqual(eng._lane_from, "game")
+        r = rejoins(cars, [(12, 40)], eng=eng)[0]       # (the helper's own snapshot sends none: set by hand)
+        eng._lane_from = "game"
+        plan = {"stops": [{"lap": 12, "est_stop_s": 40}], "save_pct": 0.0}
+        snap = snapshot(1000.0, cars)
+        eng._add_rejoins(snap, sorted(cars, key=lambda c: c.place), cars[0], 100.0, Assumptions(), [plan], None)
+        r = plan["stops"][0]["rejoin"]
+        self.assertEqual((eng._rejoin_ctx[0].own_se_s, r["place"], r["lo"], r["hi"]), (0.0, 6, 6, 6))
+
+
+# Barcelona, 18 December 2026 (made-up cars shaped as that race was): 31 LMGT3 cars on 104 s laps. The
+# player stands in its box just past the line (20.02 laps). Each other car's figure is how far behind
+# that spot it is, in seconds: eight cars strung out behind, one at 61 s, a pack of sixteen 0.9 s
+# apart from 66 s, five more to 89 s. The leader on the road is 17 s back and the last car 72 s behind it.
+BOX_X, LAP_S = 20.02, 104.0
+BEHIND_S = [17.0, 22.0, 27.0, 32.0, 37.0, 42.0, 47.0, 52.0, 61.0] + [66.0 + 0.9 * i for i in range(16)] + \
+    [82.0, 84.0, 86.0, 88.0, 89.0]
+
+
+def resumed_snapshot(t, *, in_pit, speed=0.0, x=BOX_X, t0=5000.0, stand_s=48.0):
+    """The field `t` - t0 seconds after the app started, the player (car 1) at `x`."""
+    spots = {1: x}
+    for i, back in enumerate(BEHIND_S):
+        spots[i + 2] = BOX_X - back / LAP_S + (t - t0) / LAP_S
+    order = sorted(spots, key=lambda i: -spots[i])
+    cars = [CarSnap(id=i, number=str(i), driver="Test Driver", cls="LMGT3", place=order.index(i) + 1,
+                    laps=int(spots[i]), lap_frac=spots[i] % 1.0, x=0.0, y=0.0,
+                    speed_kph=speed if i == 1 else 200.0, in_pit=in_pit and i == 1, last_lap_s=LAP_S, best_lap_s=LAP_S)
+            for i in spots]
+    return Snapshot(elapsed_s=t, time_left_s=3000.0, flag="green", yellow_sectors=[False] * 3, cars=cars,
+                    player_id=1, fuel_l=40.0, fuel_capacity_l=100.0, energy_pct=None, track_name="Test Ring",
+                    track_length_m=4657.0, extra={"game": "lmu", "pit_menu_stop_s": stand_s})
+
+
+class ResumedInTheBoxTests(unittest.TestCase):
+    """The driver resumed a saved race with the car standing in its pit box and started the app then.
+    The first update said "not in the pits", the second "in the pits" at 0 mph. The app took that as
+    the pit entry: the whole 32 s lane (assumed) on top of the 48 s to stand, 80 s, "out P26" and then
+    "P27". The stop cost 58 s from then and the car came out P9."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.eng = eng = Engineer(log_dir=None)
+        eng.update(resumed_snapshot(5000.0, in_pit=False))               # the game: not in the pits yet
+        cls.first = eng.update(resumed_snapshot(5000.1, in_pit=True))
+        cls.field, cls.x0, cls.ref = eng._rejoin_ctx
+        t = 5001.0
+        while t <= 5048.0:                                               # standing, as the pit menu said
+            cls.standing = eng.update(resumed_snapshot(t, in_pit=True))
+            t += 1.0
+        while t <= 5058.0:                                               # down the rest of the lane
+            cls.leaving = eng.update(resumed_snapshot(t, in_pit=True, speed=60.0, x=BOX_X + (t - 5048.0) * 0.0005))
+            t += 1.0
+        cls.out = eng.update(resumed_snapshot(t, in_pit=False, speed=150.0, x=BOX_X + 0.01))
+
+    def test_the_place_is_about_p9_not_p26(self):
+        pr = self.first["pit_rejoin"]
+        self.assertEqual((pr["entry_seen"], pr["phase"], pr["stand_s"], pr["stand_from"]), (False, "standing", 48.0, "game"))
+        self.assertEqual((pr["lane_loss_s"], self.first["pit_times"]["pit_lane_loss_source"]), (32.0, "assumed"))
+        # 48 s to stand and half the lane: 64 s from now (58 s as it was: the box is past half-way).
+        self.assertEqual((pr["t_s"], pr["cost_s"], pr["after_box_s"]), (64.0, 64.0, 16.0))
+        self.assertLessEqual(abs(pr["place"] - 9), 1, pr)
+        self.assertEqual(pr["place"], 10)                                # the car at 61 s: the wrong side by 3 s
+        # As before (the lane charged again): sixteen places lower.
+        lost = pr["t_s"] + (self.x0 - BOX_X) * self.ref
+        self.assertEqual((self.x0, self.field.rejoin(lost + 16.0, self.x0, self.ref)["place"]), (20.0, 26))
+        # And what it really cost, 58 s: P9.
+        self.assertEqual(self.field.rejoin(lost - 6.0, self.x0, self.ref)["place"], 9)
+
+    def test_the_range_says_how_unsure_it_is(self):
+        # The lane only assumed (6 s) and the box anywhere in it (a quarter of the lane, 8 s): 10 s
+        # either way, in a field with a car every second or two. Never a flat "Out P10".
+        pr = self.first["pit_rejoin"]
+        self.assertEqual(pr["own_se_s"], 10.0)
+        self.assertEqual((pr["lo"], pr["hi"]), (pr["rejoin"]["lo"], pr["rejoin"]["hi"]))
+        self.assertLessEqual(pr["lo"], 9)
+        self.assertGreaterEqual(pr["hi"], 9)
+        self.assertLess(pr["hi"], 26)
+        from race_engineer.pitcalls import out_place_words
+        # (No car has stopped yet in this made-up field, so the call also says what it rests on.)
+        self.assertEqual((pr["lo"], pr["hi"]), (9, 20))
+        self.assertEqual(out_place_words(pr, False), "Out P9 to P20 if the cars ahead stay out.")
+        # The plans' stops still to come get the lane's 6 s (the field's own figure).
+        self.assertEqual(self.field.own_se_s, 6.0)
+
+    def test_it_holds_through_the_stop(self):
+        # Standing 48 s, then leaving: the place does not move as the time runs down.
+        for state, phase in ((self.standing, "standing"), (self.leaving, "leaving")):
+            pr = state["pit_rejoin"]
+            self.assertEqual((pr["phase"], pr["entry_seen"]), (phase, False))
+            self.assertEqual(pr["place"], 10, pr)
+        self.assertAlmostEqual(self.standing["pit_rejoin"]["t_s"], 16.0, delta=0.2)   # the stand is done
+        self.assertAlmostEqual(self.leaving["pit_rejoin"]["t_s"], 6.0, delta=0.2)     # 10 s of the lane gone
+        self.assertIsNone(self.out["pit_rejoin"])
+
+    def test_a_guessed_stand_stops_widening_the_range_once_the_car_has_left_its_box(self):
+        # No pit menu estimate and no plan (iRacing; the app started in the box): the time to stand is
+        # a flat guess, 10 s either way on top of the lane's 6 and the box's 8: 14.1 s. Once the car
+        # is driving out the stand has been timed: only the lane and the box are left, 10 s, as with
+        # the game's estimate. It was kept: "P8 to P24" ten seconds from the pit exit.
+        eng = Engineer(log_dir=None)
+        eng.update(resumed_snapshot(5000.0, in_pit=False, stand_s=None))
+        st = eng.update(resumed_snapshot(5000.1, in_pit=True, stand_s=None))
+        pr = st["pit_rejoin"]
+        self.assertEqual((pr["stand_from"], pr["phase"], pr["own_se_s"]), ("assumed", "standing", 14.1))
+        t = 5001.0
+        while t <= 5048.0:
+            st = eng.update(resumed_snapshot(t, in_pit=True, stand_s=None))
+            t += 1.0
+        self.assertEqual((st["pit_rejoin"]["phase"], st["pit_rejoin"]["own_se_s"]), ("standing", 14.1))
+        st = eng.update(resumed_snapshot(5054.0, in_pit=True, speed=60.0, x=BOX_X + 0.003, stand_s=None))
+        pr = st["pit_rejoin"]
+        self.assertEqual((pr["stand_from"], pr["phase"], pr["stood_s"], pr["own_se_s"]), ("assumed", "leaving", 47.9, 10.0))
+        # The same moment with the stand from the game: the same range.
+        game = self.leaving["pit_rejoin"]
+        self.assertEqual((game["stand_from"], game["phase"], game["own_se_s"]), ("game", "leaving", 10.0))
+
+    def test_nothing_is_learnt_from_it(self):
+        eng = self.eng
+        # The player's own record: kept and shown, marked, never measured for the lane or a repair.
+        stop = self.out["pit_log"]["stops"][0]
+        self.assertEqual((stop["entry_seen"], stop["lap"], stop["in_s"]), (False, 21, 5000.1))
+        self.assertEqual((eng.lanes.entry, eng.lanes.seen_entry, eng.lanes.by_class), ([], [], {}))
+        # The field's stops: not a timed stop, not in the list (so never in the stops file).
+        self.assertEqual(eng.stopwatch.stops, [])
+        visit = eng.stopwatch.cars[1].last_visit
+        self.assertEqual((visit["partial"], visit["counted"], visit["stand_s"], visit["lane_s"], visit["drive_through"]),
+                         (True, True, None, None, False))
+        self.assertEqual(visit["verdict"]["kind"], "partial")
+        # The stint ends there all the same: the car left its box with what it took on.
+        st = eng.stints.cars[1]
+        self.assertEqual((st.stops, st.stands, st.unseen, st.age_known, st.start), ([20], [None], {20}, False, 20))
+
+    def test_first_seen_moving_in_the_lane_gives_no_place(self):
+        # The app started with the car rolling down the lane: before its box or after it is not known.
+        eng = Engineer(log_dir=None)
+        st = eng.update(resumed_snapshot(5000.0, in_pit=True, speed=60.0))
+        pr = st["pit_rejoin"]
+        self.assertEqual((pr["entry_seen"], pr["place"], pr["rejoin"]), (False, None, None))
+        self.assertNotIn("lo", pr)
+
+    def test_rolling_down_the_lane_with_one_update_on_the_track_first(self):
+        # The same start with the car rolling to its box at 37 mph (60 km/h): the game says "not in the
+        # pits" for the first update, as it did at Barcelona, then "in the pits". Taken as the pit
+        # entry, the whole 32 s lane was charged again from there (80 s, "P27"), the place it was
+        # first seen went into the track file as the player's own pit entry, and the stop was one to
+        # learn the pit lane from. Watched on the track for under two seconds, it was not seen to
+        # drive in: no place until it stands in its box, then the stand and the lane after the box.
+        eng = Engineer(log_dir=None)
+        eng.update(resumed_snapshot(5000.0, in_pit=False, speed=60.0, x=BOX_X - 0.004))
+        st = eng.update(resumed_snapshot(5000.1, in_pit=True, speed=60.0, x=BOX_X - 0.004))
+        pr = st["pit_rejoin"]
+        self.assertEqual((pr["entry_seen"], pr["place"], pr["rejoin"]), (False, None, None))
+        self.assertEqual((eng._pit_unseen, eng.lanes.entry, eng.lanes.seen_entry), ({1}, [], []))
+        for t in (5004.0, 5008.0):
+            st = eng.update(resumed_snapshot(t, in_pit=True, speed=60.0 if t < 5008.0 else 0.0))
+        pr = st["pit_rejoin"]
+        self.assertEqual((pr["entry_seen"], pr["phase"], pr["after_box_s"]), (False, "standing", 16.0))
+        # 48 s to stand and half the lane from here, 71.9 s from when it was first seen (taken as the
+        # pit entry: 80 s, the whole lane on top of the stand).
+        self.assertAlmostEqual(pr["t_s"], 64.0, delta=0.1)
+        self.assertEqual((pr["cost_s"], pr["place"] is not None), (71.9, True))
+        t = 5009.0
+        while t <= 5056.0:
+            eng.update(resumed_snapshot(t, in_pit=True))
+            t += 1.0
+        eng.update(resumed_snapshot(5062.0, in_pit=True, speed=60.0, x=BOX_X + 0.003))
+        out = eng.update(resumed_snapshot(5068.0, in_pit=False, speed=150.0, x=BOX_X + 0.01))
+        # The three that follow a car into the pits agree: the pit-stop log, the field's stops, the stints.
+        stop = out["pit_log"]["stops"][0]
+        self.assertEqual((stop["entry_seen"], stop["in_s"], stop["box_at_s"]), (False, 5000.1, 5008.0))
+        self.assertEqual((eng.lanes.entry, eng.lanes.seen_entry, eng.lanes.by_class), ([], [], {}))
+        self.assertEqual(eng.stopwatch.stops, [])
+        visit = eng.stopwatch.cars[1].last_visit
+        self.assertEqual((visit["partial"], visit["counted"], visit["lane_s"]), (True, True, None))
+        self.assertEqual((eng.stints.cars[1].stops, eng.stints.cars[1].unseen), ([20], {20}))
+
+    def test_watched_on_the_track_first_it_is_an_ordinary_stop(self):
+        # The same drive in with the car watched on the track for five seconds before: its entry was
+        # seen, the whole stop is charged from there and the place it went in says where the lane begins.
+        eng = Engineer(log_dir=None)
+        for t in (4995.0, 4998.0, 5000.0):
+            eng.update(resumed_snapshot(t, in_pit=False, speed=60.0, x=BOX_X - 0.004 - (5000.0 - t) * 0.0005))
+        st = eng.update(resumed_snapshot(5000.1, in_pit=True, speed=60.0, x=BOX_X - 0.004))
+        pr = st["pit_rejoin"]
+        self.assertEqual((pr["entry_seen"], pr["phase"], pr["cost_s"]), (True, "to the box", 80.0))
+        self.assertEqual((eng._pit_unseen, eng.lanes.entry), (set(), [0.016]))
 
 
 if __name__ == "__main__":

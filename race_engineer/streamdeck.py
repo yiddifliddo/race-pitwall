@@ -6,6 +6,11 @@ when this window opens" there so one press starts everything). The download has 
 key runs RaceEngineer.exe itself. The start window (launcher.py) shows this in its Stream Deck box, and
 the Setup page (/setup) asks GET /api/streamdeck (server.py), which gives the path to this PC only, never to a
 tablet or another PC on the network. Standard library only.
+
+Newer Stream Deck software lists two actions under System that sound alike: "Open" and "Open
+Application". The key wants "Open". "Open Application" has options of its own (Long Press: Quit
+Application, Bring to front) and they do not apply to a .bat file, which is what the key runs from
+source. So the first step says which one to use.
 """
 from __future__ import annotations
 
@@ -53,7 +58,8 @@ def steps(is_frozen: bool | None = None, where: str = "(bottom left)", icon: str
     it; `icon`: the start icon's path as shown (streamdeck\\png\\start.png by default). The download has
     no start window, so no tick to set."""
     is_frozen = frozen() if is_frozen is None else is_frozen
-    out = ["In Stream Deck drag System > Open onto a key.",
+    out = ["In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, "
+           "use Open.",
            "Paste the path into App/File.",
            f"Set the icon from file: {icon or ICONS / START_ICON}."]
     if not is_frozen:
@@ -63,7 +69,7 @@ def steps(is_frozen: bool | None = None, where: str = "(bottom left)", icon: str
 
 
 def steps_line(is_frozen: bool | None = None) -> str:
-    """The steps numbered on one line: "1 In Stream Deck ... 2 Paste ..."."""
+    """The steps numbered on one line: "1 In Stream Deck ... use Open. 2 Paste ..."."""
     return " ".join(f"{n} {s}" for n, s in enumerate(steps(is_frozen), 1))
 
 

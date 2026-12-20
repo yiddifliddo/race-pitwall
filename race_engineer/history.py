@@ -88,6 +88,17 @@ def _session_stats(laps: list[dict]) -> dict:
     }
 
 
+def session_word(header: dict) -> str | None:
+    """The kind of session a saved log is from, for the Review page: the word its header carries
+    ("Practice", "Qualifying", "Warm-up", "Race", "Test day": model.session_kind, logged since
+    December 2026), else, for an older log that only says race or not, "Race" or "Not a race"."""
+    word = header.get("session_kind")
+    if isinstance(word, str) and word:
+        return word[:20]
+    race = header.get("race")
+    return "Race" if race is True else "Not a race" if race is False else None
+
+
 def overview(log_dir: str | Path) -> list[dict]:
     """Every track with its sessions (newest first) and averages across them."""
     root = Path(log_dir)
@@ -105,7 +116,8 @@ def overview(log_dir: str | Path) -> list[dict]:
                 continue
             name = header.get("track", name)
             sessions.append({"file": file.name, "started": header.get("started", file.stem),
-                             "cls": header.get("cls"), "game": header.get("game"), **_session_stats(laps)})
+                             "cls": header.get("cls"), "game": header.get("game"),
+                             "kind": session_word(header), **_session_stats(laps)})
             all_laps.extend(laps)
         if sessions:
             tracks.append({"slug": folder.name, "track": name, "sessions": sessions,

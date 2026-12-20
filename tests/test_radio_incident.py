@@ -10,7 +10,8 @@ sys.path.insert(0, str(ROOT))
 
 from race_engineer.model import CarSnap, Snapshot  # noqa: E402
 from race_engineer.pitcalls import PitCalls, recheck_words  # noqa: E402
-from race_engineer.radio import HELD_ORDER, Radio, incident_noun, incident_words, repair_words  # noqa: E402
+from race_engineer.radio import (HELD_ORDER, Radio, damage_head, incident_noun, incident_words,  # noqa: E402
+                                 repair_words)
 from race_engineer.voice import INFO  # noqa: E402
 
 LENGTH = 5000.0
@@ -113,6 +114,26 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(incident_noun(ir), "the incident")
         self.assertEqual([incident_noun(dict(SPIN, kind=k)) for k in ("spin", "contact", "tyres")],
                          ["the spin", "the contact", "the hit"])
+
+    def test_damage_with_nothing_hit_is_not_called_contact(self):
+        # Barcelona, 18 December 2026: the dent reading went 0 to 1 after a stop, no tread lost,
+        # nothing touched, and the call was "Contact. Repair adds about 12 seconds." hits.py now
+        # calls that kind "damage" (no impact recorded by the game).
+        dent = dict(SPIN, kind="damage", lost_pct=[0.0, 0.0, 0.0, 0.0], damage_before=0, damage_after=1,
+                    impact=False, minor=True)
+        dmg = {"level": 1, "repair_s": 12.0, "repair_from": "estimate", "repair_set": True, "optional_s": None}
+        self.assertEqual(incident_words(dent, TREAD, dmg, False, None),
+                         "Body damage, 1 point. Repair adds about 12 seconds.")
+        self.assertEqual(incident_words(dent, TREAD, dmg, True, "checked"),
+                         "Body damage, 1 point. Repair adds about 12 seconds. "
+                         "Plans re-estimated, Claude has re-checked them.")
+        self.assertEqual(incident_words(dict(dent, damage_before=2, damage_after=4, minor=False), TREAD, None, False),
+                         "Body damage, 2 points.")
+        self.assertEqual(damage_head({"kind": "damage"}), "Body damage.")          # the rise not known
+        self.assertEqual(incident_noun(dent), "the damage")
+        self.assertNotIn("ontact", incident_words(dent, TREAD, dmg, True, "checking"))
+        st = state(200, dent, damage=dmg, call={"recommended": "B"})
+        self.assertEqual(recheck_words(st, 1), "Plans re-checked after the damage. Plan B recommended.")
 
     def test_the_incident_goes_first(self):
         self.assertLess(HELD_ORDER["incident"], min(v for k, v in HELD_ORDER.items() if k != "incident"))

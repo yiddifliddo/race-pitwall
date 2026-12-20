@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from race_engineer import history  # noqa: E402
 from race_engineer.engineer import Engineer  # noqa: E402
+from race_engineer.rejoin import ENTRY_WATCH_S  # noqa: E402
 from race_engineer.pitlog import PitStopTracker, reasons, session_stops  # noqa: E402
 from race_engineer.simulator import Simulator  # noqa: E402
 from race_engineer.strategist import Strategist  # noqa: E402
@@ -29,6 +30,7 @@ class LiveTests(unittest.TestCase):
     def drive(self, tr, t0, pit_s=40, still_s=25, **kw):
         """Down the pit lane: in at t0, stood still in the middle, out at t0 + pit_s."""
         t = t0
+        tr.update(snap(t - 5, 10.0, 20.0), car(False), 13, kw.get("expect"))    # watched on the track before
         tr.update(snap(t - 1, 10.0, 20.0), car(False), 13, kw.get("expect"))
         while t <= t0 + pit_s:
             still = t0 + (pit_s - still_s) / 2 <= t < t0 + (pit_s + still_s) / 2
@@ -62,6 +64,21 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(st["repaired"])
         self.assertEqual(st["why"], ["contact in the pit lane", "damage repaired"])
 
+    def test_a_small_bump_in_the_pit_lane_is_contact_as_the_hit_tracker_has_it(self):
+        # One rule for the same reading: any new impact the game records, whatever its size, is
+        # something hit (hits.py, which has no floor on the size: only the game's LAST impact can be
+        # read, so a small one may be all that is left of a big one). With a floor in hits.py only,
+        # a bump of size 5 was "contact" here and "nothing hit" there.
+        from race_engineer.hits import HitTracker
+        tr = PitStopTracker()
+        st = self.drive(tr, 1000, extra=lambda t: {"impact_s": 500.0 if t < 1030 else 1030.0, "impact_force": 5.0,
+                                                   "damage": 0})
+        self.assertEqual(st["contact"], {"at_s": 1030.0, "force": 5.0})
+        self.assertIn("contact in the pit lane", st["why"])
+        h = HitTracker()
+        h._note_impact({"impact_s": 1030.0, "impact_force": 5.0})
+        self.assertEqual((h._impact_given, h._impact_at), (True, 1030.0))
+
     def test_an_old_impact_is_not_pit_lane_contact(self):
         tr = PitStopTracker()
         st = self.drive(tr, 1000, extra=lambda t: {"impact_s": 500.0, "damage": 0})
@@ -80,6 +97,50 @@ class LiveTests(unittest.TestCase):
             tr.update(snap(t, 60.0), car(True, 0), 1)
         tr.update(snap(11, 60.0), car(False), 1)
         self.assertEqual(tr.stops, [])
+
+    def test_first_seen_standing_in_the_box_is_kept_and_marked(self):
+        # A saved race resumed with the car in its box: the game says "not in the pits" for one update
+        # (the car at 0 mph), then "in the pits". It did not drive in then: the stop is kept, with what
+        # it took on, and marked, so nothing is learnt from its lane or the time it stood.
+        tr = PitStopTracker()
+        tr.update(snap(999.5, 10.0, 20.0), car(False, 0), 21)
+        t = 1000.0
+        while t <= 1058.0:
+            fuel, kph = (10.0 if t < 1020.0 else 60.0), (0 if t < 1048.0 else 60)
+            tr.update(snap(t, fuel, 20.0 if fuel < 60 else 95.0), car(True, kph), 21)
+            t += 0.5
+        tr.update(snap(t, 60.0, 95.0), car(False), 21)
+        st = tr.stops[-1]
+        self.assertFalse(st["entry_seen"])
+        self.assertEqual((st["in_s"], st["box_at_s"], st["fuel_added_l"]), (1000.0, 1000.5, 50.0))
+        self.assertAlmostEqual(st["still_s"], 47.5, delta=0.6)             # from when it was first seen only
+        # Driven in at pit speed, or even at 4 mph (6.5 km/h): its entry was seen. Under 3 mph (5 km/h,
+        # the line the rejoin sums use for standing): it was standing there already.
+        self.assertTrue(self.drive(PitStopTracker(), 1000)["entry_seen"])
+        for kph, seen in ((6.5, True), (4.5, False)):
+            tr = PitStopTracker()
+            tr.update(snap(990.0, 10.0), car(False), 21)
+            tr.update(snap(999.5, 10.0), car(False), 21)
+            tr.update(snap(1000.0, 10.0), car(True, kph), 21)
+            tr.update(snap(1010.0, 10.0), car(False), 21)
+            self.assertEqual(tr.stops[-1]["entry_seen"], seen, kph)
+
+    def test_first_seen_rolling_down_the_pit_lane_is_marked_too(self):
+        # The same start with the car part-way down the lane at 37 mph (60 km/h): "not in the pits" for
+        # the one update, then "in the pits". It was watched on the track for a moment only, so where
+        # it went in is not known: marked, and nothing learnt from it. Watched for two seconds or
+        # more first (the rejoin sums' own line, rejoin.entry_seen): its entry was seen.
+        for before, seen in (((999.9,), False), ((998.5, 999.9), False), ((997.9, 999.9), True), ((900.0, 999.9), True)):
+            tr = PitStopTracker()
+            for t in before:
+                tr.update(snap(t, 10.0), car(False, 60.0), 21)
+            tr.update(snap(1000.0, 10.0), car(True, 60.0), 21)
+            for t in range(1008, 1030):
+                tr.update(snap(float(t), 10.0), car(True, 0.0), 21)
+            tr.update(snap(1040.0, 10.0), car(False), 21)
+            st = tr.stops[-1]
+            self.assertEqual((st["entry_seen"], st["in_s"], st["box_at_s"]), (seen, 1000.0, 1008.0), before)
+        self.assertEqual(ENTRY_WATCH_S, 2.0)
 
     def test_reasons(self):
         self.assertEqual(reasons({"driver_change": True}), ["driver change"])
@@ -186,6 +247,13 @@ class SavedTests(unittest.TestCase):
         self.assertFalse(a["inferred"])
         self.assertEqual((a["lane_s"], a["tyres"], a["plan"]), (55.0, ["FL"], "Run long"))
         self.assertEqual(a["why"], ["contact in the pit lane"])
+        # A stop first seen part-way through keeps its mark, so the review page can say its times
+        # are not the whole stop's. A record from before the mark was kept has none (not "false").
+        self.assertIsNone(a["entry_seen"])
+        laps[13]["stops"][0]["entry_seen"] = False
+        self.assertIs(session_stops(laps)[0]["entry_seen"], False)
+        laps[13]["stops"][0]["entry_seen"] = True
+        self.assertIs(session_stops(laps)[0]["entry_seen"], True)
 
     def test_the_barcelona_stop_from_its_log(self):
         # Laps 12 to 18 and the stop record of the Barcelona race of 16 December 2026, as its lap log

@@ -63,7 +63,11 @@ and troubleshooting, in plain words. This README is the project overview.
   the pit menu is set not to repair; in Le Mans Ultimate the dents are still
   counted when the menu reads "Do Not Repair", because in the one race seen
   with damage the app read no repair and the stop stood 33 s longer. When the
-  hit changes the plans, Claude is asked to re-check them at once. iRacing
+  hit changes the plans, Claude is asked to re-check them at once. In Le Mans
+  Ultimate, damage that goes up with nothing hit (the game records no impact
+  and no tyre loses tread) is called "Body damage", not contact: at Barcelona
+  on 18 December 2026 a dent appeared just after a pit stop with nothing
+  touched. Its repair still goes onto the next stop. iRacing
   measures tread only in the pit stall, so there a hit is seen only from your
   incident points (your speed tells a spin), its repair time goes on the stop,
   and no tyre loss is claimed. Seen live once in Le Mans Ultimate (Barcelona,
@@ -74,7 +78,8 @@ and troubleshooting, in plain words. This README is the project overview.
   Plans re-estimated, Claude is checking them."; "about" when the repair time
   is the app's guess: the demo race gives the game's own figure, "Repair adds
   15 seconds."), then "Plans re-checked after the spin. Plan B recommended."
-  when Claude answers. Both screens show the
+  when Claude answers. It starts "Spin.", "Contact.", "Tyres took a hit." or,
+  for damage with nothing hit, "Body damage, 1 point." Both screens show the
   tyres it hit and the repair time; the review page notes it on its lap.
 - **Pit plans:** up to three plans (A, B, C) worked out from your real numbers,
   each with its stop laps, fuel to add, energy target, tyres and an estimated
@@ -88,7 +93,8 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Where you come out:** every stop on every plan gives your place after it,
   "out P14 (P5 in class) est.", and the cars just ahead and behind. An
   estimate: it counts cars in the pits or due in, and takes the rest to stay
-  out.
+  out. While the pit lane time at a track is only assumed, the place comes as
+  a range or with "about" ("Rejoin about P7.", "Out P9 to P12.").
 - **Undercut:** measures tyre fade from your laps and when the cars around you
   are due in (from their own stops, their class's, or earlier races at the
   track; never from your plan), and offers plan U when boxing early would get
@@ -99,7 +105,15 @@ and troubleshooting, in plain words. This README is the project overview.
   race's maximum stint and minimum drive time (`--max-stint-min`,
   `--min-drive-min`), shares the driving, and shows each driver's time.
 - **Pit screen for driving** (`/pit`): one big instruction you can read at a
-  glance, with large buttons to lock a plan.
+  glance, with large buttons to lock a plan. The gauges' figures size
+  themselves to their boxes, so it reads on a short screen too (a 1080p
+  projector at 200% Windows scaling).
+- **The main screen on one screen:** held on its side, the main screen never
+  scrolls. A big window shows everything at once; a smaller one (a projector
+  or TV at 200% scaling, a small tablet) shows a window at a time at a size
+  you can read, with a big arrow at each edge to turn to the next. The
+  **Screen** chip in the top bar chooses: **Auto**, **All on one screen** or
+  **Windows** (see [The pages](#the-pages)).
 - **Touch tabs on every screen:** a bar of four big tabs at the top (Main, Pit,
   Stops, Review), one tap each, at least 64 px tall, usable while driving. On
   the other screens the Pit tab carries the pit call: amber "BOX" to box this
@@ -147,7 +161,11 @@ and troubleshooting, in plain words. This README is the project overview.
   the box does not make it look shorter, and the pit lane loss is measured from
   your clean stops at each track and kept with the track map (before your first
   stop there, from what the lane cost the other cars of your class). The review page shows each prediction against where the car
-  came out.
+  came out. If the app is started, or a saved race resumed, with the car
+  already standing in its box, the drive into the pits is not counted again:
+  only the time still to stand and the pit lane after the box (at Barcelona
+  on 18 December 2026 it was, and the app said "Out P26" for a car that came
+  out P9).
 - **Keys to lock a plan while driving, and the plans read out** (Windows):
   with the suggested keys, Shift+[, Shift+- and Shift+B lock Plan A, B or C,
   Shift+' the undercut and Ctrl+[ the cover, Alt+' unlocks, `Shift+\` reads
@@ -272,9 +290,9 @@ As of 18 December 2026 (version 0.7.1, plus any changes listed under
 |---|---|
 | Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1599 automated tests pass (17 December 2026). |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
-| Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. |
+| Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. In a real race at Barcelona on 18 December 2026 (31 LMGT3 cars within 72 s, so 2 to 3 seconds was a place) the app was started with the car standing in its box and said "Out P26", then "P27"; the car came out P9. The cause (the drive into the pits counted again from the moment the car was first seen) is fixed. In a made-up field with that stop's figures the app now says "Out P9 to P20" (P10 on the screen) where the old sum gave P26; the range is wide because the pit lane there is still only assumed. The fix has not been seen in a race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
-| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Seen live once in Le Mans Ultimate**, at Barcelona on 16 December 2026 (LMGT3): a spin on lap 1 (damage 0 to 1, 1.6% of tread off the rear right), contact on laps 3 and 6 (damage 1 to 2, then 2 to 3), and the stop on lap 15 that repaired it (51.0 s stood still). The stop estimate the app read at the pit entry was 18.2 s and held no repair, and the car stood 33 s longer; whether the pit menu was set to repair at that moment is not known (the driver's screen showed 48.2 s with the repair). The app's plan in that race had no repair in it; since 0.7.0 the repair is added (the pit menu's "Repair Body (30s)", else about 11 s a dent, or what your repaired stops in that class took). Whether the kinds (spin or contact) were right, the game's web API giving the menu's seconds, and Claude's re-check have not been seen live. iRacing: never seen live; it cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
+| Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Seen live once in Le Mans Ultimate**, at Barcelona on 16 December 2026 (LMGT3): a spin on lap 1 (damage 0 to 1, 1.6% of tread off the rear right), contact on laps 3 and 6 (damage 1 to 2, then 2 to 3), and the stop on lap 15 that repaired it (51.0 s stood still). The stop estimate the app read at the pit entry was 18.2 s and held no repair, and the car stood 33 s longer; whether the pit menu was set to repair at that moment is not known (the driver's screen showed 48.2 s with the repair). The app's plan in that race had no repair in it; since 0.7.0 the repair is added (the pit menu's "Repair Body (30s)", else about 11 s a dent, or what your repaired stops in that class took). Whether the kinds (spin or contact) were right, the game's web API giving the menu's seconds, and Claude's re-check have not been seen live. At Barcelona on 18 December 2026 the damage went 0 to 1 just after a stop with nothing touched and was called "Contact."; a rise with no impact recorded by the game and no tread lost is now "Body damage". How big a real hit reads in the game's impact record has not been measured (the app takes 50 or more, within 5 seconds, as a hit: a guess). iRacing: never seen live; it cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. A pit stop with refuelling and a repair was read live at Barcelona on 16 December 2026 (LMGT3): 76.8 s in the pit lane, 51.0 s stood still, 36.4 L and 45.6% energy added (the plan asked for 37.5 L and energy to 100%), no tyres. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
 | `--source auto` (whichever game is running) | Tested with stand-ins for both games. Not yet run with a real game. |
@@ -320,8 +338,9 @@ a second real race:
 - the opening lap (formation running plus a crash) was counted in fuel and wear
   rates, so for six laps range read up to 5.6 laps short and rear-right wear read
   7.7% a lap against a real 0.55%. Now the opening lap, laps under a full-course
-  yellow and laps with pit time never count, a single freak lap cannot move a
-  rate, and tyre wear needs two whole laps;
+  yellow (iRacing only: Le Mans Ultimate has none) and laps with pit time never
+  count, a single freak lap cannot move a rate, and tyre wear needs two whole
+  laps;
 - race length was 4 laps short on lap 2 and flipped between 24 and 25 laps, four
   times in the last minute. It now uses a time-true lap shape, the class's best
   lap before your own, the leader's position, and holds its answer;
@@ -338,8 +357,10 @@ a second real race:
 - a lap-limited race, a standing start, finishing behind the leader or a lap down;
 - the track limits points (the three figures the game publishes for them: the
   radio log records each change, see [docs/LE-MANS-ULTIMATE.md](docs/LE-MANS-ULTIMATE.md#track-limits));
-- a full-course yellow (should show as "Full course yellow"; Le Mans Ultimate has no
-  safety car, only full-course yellows);
+- the game's old "full-course yellow" message (game phase 6, from rFactor 2).
+  Le Mans Ultimate has no safety car and no working full-course yellow: only
+  local yellow flags, which do not slow the field. The app shows that phase
+  as "Yellow: sectors 1, 2, 3" and never treats it as a cheap stop;
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
   game gives them), and gaps in a multi-class race;
 - a tyre change at a stop, and the spoken box calls for a stop (a stop with
@@ -621,8 +642,8 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Main screen: map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
-| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, large buttons to lock a plan, and the voice on/off switch. One short weather chip in the top bar. |
+| `/` | Main screen: Ask Bernie, map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
+| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
 | `/setup` | Setup: the voice (with Test voice), the Claude link and its key, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. For the download, which has no start window yet. |
@@ -635,6 +656,27 @@ If the app is not answering, a tap keeps the screen you have and says so for 3 s
 held on their side get the tabs as a narrow rail down the left, with the content 40 px clear of
 it. See
 [Moving between screens](docs/USER-MANUAL.md#moving-between-screens).
+
+**The main screen on one screen.** Held on its side, the main screen never scrolls: everything
+under the tabs is scaled to fit. The **Screen** chip in its top bar chooses how; each press moves
+to the next choice, and each browser keeps its own (a projector, a monitor and a tablet can
+differ):
+
+- **Auto** (the start): a big window (about 1360 x 765 or more) shows all three columns at once.
+  A smaller one shows a window at a time. A 1080p projector or TV at 200% Windows scaling is a
+  smaller one.
+- **All on one screen:** the three columns at once, as small as that takes. Good on a big
+  projected picture.
+- **Windows:** a window at a time, bigger. Window 1 is the car and the track (Ask Bernie, the
+  map, incidents, fuel, tyres), window 2 strategy and timing, window 3 weather and drivers (only
+  when one of them is shown).
+
+With a window at a time there is a big arrow at the left and right edges: press one to turn to
+the next window (the right arrow shows "2/3"). The Left and Right arrow keys and Page Up and Page
+Down do the same. The top bar and the locked-plan banner stay on every window. While Ask Bernie
+is checking or has a plan on offer the screen turns to window 1, where **Lock this plan** is, and
+the arrows wait until it is done. Only an upright screen, or a very small one (a phone), stacks
+the panels and scrolls. See [The main screen](docs/USER-MANUAL.md#the-main-screen).
 
 The pages, the start window and `RaceEngineer.exe` carry the race engineer's own icon: a radio headset
 with an amber signal. `python tools/make_app_icon.py` draws it again ([docs/PACKAGING.md](docs/PACKAGING.md#the-icon)).
@@ -711,7 +753,9 @@ you ahead after their stop, even at the low end of the gain, it offers plan U
 stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2 after the stops, ahead of
 #44."); when a car behind could do it to you, plan D covers it, and when one has
 stood in its box for tyres, "#12 has boxed. Cover: box this lap." (a
-drive-through, a splash or a stop for fuel only is not one). None under a full-course yellow. A locked U or D
+drive-through, a splash or a stop for fuel only is not one). None under a full-course yellow
+(iRacing's caution; Le Mans Ultimate has no full-course yellow, so a yellow flag there never
+switches them off). A locked U or D
 is checked again on every update; when it no longer holds the app goes back to
 a plan at once and says which ("Undercut on #44 off: they've boxed. Now plan B,
 box lap 24."). U and D are only ever offers to lock, never the recommended
@@ -814,13 +858,13 @@ are in the pits, and never after the flag.
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
 | The rain has started or stopped (after holding for 20 s or 45 s), or the track has been drying for a minute with no rain: once each time | "Rain starting.", "Rain stopping.", "Track drying." |
-| After a spin, contact or tyre hit, once Claude has answered its re-check of the plans (after the radio's own call about the hit, if that is still to be said; dropped unsaid after 5 minutes, with new tyres or at the pit exit) | "Plans re-checked after the spin. Plan B recommended." ("after the contact", "after the hit", or "after the incident" on iRacing when it was neither a spin nor contact; with a locked plan, "Locked plan still recommended." or "Claude now suggests plan B."). Claude's own headline is never read aloud. |
+| After a spin, contact or tyre hit, once Claude has answered its re-check of the plans (after the radio's own call about the hit, if that is still to be said; dropped unsaid after 5 minutes, with new tyres or at the pit exit) | "Plans re-checked after the spin. Plan B recommended." ("after the contact", "after the hit", "after the damage" for body damage with nothing hit, or "after the incident" on iRacing when it was neither a spin nor contact; with a locked plan, "Locked plan still recommended." or "Claude now suggests plan B."). Claude's own headline is never read aloud. |
 
 The gap, sector, weather and "Plans re-checked" calls always come after any pit call due at the same moment.
 Every other pit call (the tyre calls included) is urgent: it cuts off a gap, sector,
 weather or re-check line being said and drops the ones waiting, but never cuts off another
 pit call. A gap, sector, weather or re-check line more than 8 s old when its turn comes is
-dropped. Sectors driven partly in the pit lane, under a full-course yellow, before the
+dropped. Sectors driven partly in the pit lane, under a full-course yellow (iRacing), before the
 racing starts, or on a lap Le Mans Ultimate marks invalid do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
 itself, and "sector 2" is the app's own middle sector (see
@@ -934,7 +978,10 @@ where the `'`, `\` and backtick keys are.
 
 **One key that starts everything.** In the Stream Deck app drag **System >
 Open** onto a key, paste the path into its **App/File** box and set its icon
-from `streamdeck\png\start.png`. The path is shown, with a copy button, in the
+from `streamdeck\png\start.png`. Newer Stream Deck software lists both
+**Open** and **Open Application** under System: use **Open** (with Open
+Application, the **Long Press: Quit Application** and **Bring to front**
+options do not apply to a .bat file). The path is shown, with a copy button, in the
 start window's **Stream Deck** box (from source: `Start race engineer.bat` in
 the project folder; tick **Start the race engineer when this window opens** so
 one press starts everything) and on the Setup page's **Stream Deck** panel
@@ -1099,7 +1146,18 @@ help. A port already in use exits with code 3.
 - Where you come out, the undercut and driver swaps have been checked only in
   the simulator, and the fuel ratio only up to reading the pit menu. Where you
   come out is an estimate: a car that stops early, for damage or a penalty, is
-  not foreseen until it is in the pit lane.
+  not foreseen until it is in the pit lane. Until a stop at the track has
+  measured the pit lane, its time is the 32 s assumed, and the place is given
+  as a range.
+- **Le Mans Ultimate has no safety car and no working full-course yellow**,
+  only local yellow flags that do not slow the field, so the app never treats
+  a yellow there as a cheap stop. If a league runs its own full-course yellow
+  by hand, the app does not know: it carries on as under green. iRacing's
+  full-course cautions are followed as before (not yet seen in the real sim).
+- "Body damage" (a dent with nothing hit) rests on the game's record of the
+  car's last impact. How big a real hit reads there has not been measured, so
+  a light touch could be called body damage, or a dent that came by itself
+  near a kerb strike could still be called contact.
 - The Claude link has never been run with a real key against the real API. The
   packaged app has reached Anthropic and been refused a test key, as expected.
 - **Weather, tyre kinds and the crossover are simulated only** (new in
@@ -1170,7 +1228,7 @@ and not yet decided:
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
 | [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
 | [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, partly built (for 0.7.2): items 1 to 3 (recording every car's stops, the verdicts, the cover fix) are in; checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen are not yet. |
-| [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, not built yet (for 0.7.2): big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving. |
+| [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.2: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
@@ -1183,8 +1241,7 @@ and not yet decided:
   each stop. Not built; to be decided.
 - **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
   four. Offered, not yet decided. Today every plan changes four tyres at a time.
-- **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, a tyre change at a real stop, a full-course yellow (the game
-  has no safety car), a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
+- **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, a tyre change at a real stop, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).
 - **Settle the freeze question** (see [Known issues](#known-issues)).

@@ -14,10 +14,12 @@ WEB = Path(__file__).resolve().parents[1] / "race_engineer" / "web"
 
 # What the Engineer sends (hits.py, engineer.py, tyres.py, strategist.py, plans.py).
 INCIDENT_KEYS = {"n", "open", "kind", "lap", "at_s", "ago_s", "before_pct", "after_pct", "lost_pct",
-                 "damage_before", "damage_after", "points", "uneven_pct", "stops_before", "current"}
+                 "damage_before", "damage_after", "points", "uneven_pct", "stops_before", "current",
+                 "impact", "minor"}
 DAMAGE_KEYS = {"level", "repair_s", "repair_from", "repair_set", "optional_s"}
 LAP_LOG_INCIDENT_KEYS = {"n", "kind", "lost_pct", "damage_before", "damage_after"}
-KINDS = {"spin", "contact", "tyres"}
+# "damage": the damage level rose with no impact recorded by the game and no tread lost (hits.py).
+KINDS = {"spin", "contact", "tyres", "damage"}
 
 
 def _body(page: str, name: str) -> str:
@@ -94,10 +96,12 @@ class IncidentPageTests(unittest.TestCase):
 
     def test_the_kind_words(self):
         self.assertIn("const HIT_KIND = { spin: ['Spin', 'the spin'], contact: ['Contact', 'the contact'], "
-                      "tyres: ['Tyre hit', 'the hit'] };", self.main)
+                      "tyres: ['Tyre hit', 'the hit'], damage: ['Body damage', 'the damage'] };", self.main)
         self.assertIn("HIT_KIND[inc && inc.kind] || ['Incident', 'the incident']", self.main)
-        self.assertIn("const HIT_WORD = { spin: 'SPIN', contact: 'CONTACT', tyres: 'TYRE HIT' };", self.pit)
-        self.assertIn("const HIT_NOTE = { spin: 'spin', contact: 'contact', tyres: 'tyre hit' };", self.review)
+        self.assertIn("const HIT_WORD = { spin: 'SPIN', contact: 'CONTACT', tyres: 'TYRE HIT', "
+                      "damage: 'BODY DAMAGE' };", self.pit)
+        self.assertIn("const HIT_NOTE = { spin: 'spin', contact: 'contact', tyres: 'tyre hit', "
+                      "damage: 'no contact seen' };", self.review)
         for page, name in ((self.main, "HIT_KIND"), (self.pit, "HIT_WORD"), (self.review, "HIT_NOTE")):
             line = page[page.index("const " + name):page.index("};", page.index("const " + name))]
             self.assertEqual(set(re.findall(r"\b([a-z]+):", line)), KINDS, name)
@@ -184,12 +188,47 @@ class IncidentPageTests(unittest.TestCase):
         # open, under 90 s old, being re-checked, or has a repair to come.
         self.assertIn("const INC_FRESH_S = 90;", self.pit)
         body = _body(self.pit, "function hitText")
-        self.assertIn("const fresh = inc.open || (inc.ago_s != null && inc.ago_s < INC_FRESH_S) || c.rechecking === inc.n || repair;",
-                      body)
+        # A minor one (hits.py "minor": one point of damage, no impact recorded, no tread lost) is
+        # shown for a minute and is not held up by its repair: at Barcelona on 18 December 2026 one
+        # dent the driver never felt kept the amber row up for the stint.
+        self.assertIn("const INC_MINOR_S = 60;", self.pit)
+        self.assertIn("const fresh = inc.open || (inc.ago_s != null && inc.ago_s < (inc.minor ? INC_MINOR_S : INC_FRESH_S)) "
+                      "|| c.rechecking === inc.n || (repair && !inc.minor);", body)
         self.assertIn("const repair = !!(dmg && dmg.repair_s >= 1);", body)
         self.assertIn("if (!fresh) return '';", body)
         self.assertLess(body.index("if (!inc) return '';"), body.index("const fresh"))
         self.assertLess(body.index("if (!fresh) return '';"), body.index("bits.push("))
+
+    def test_pit_incident_alert_stays_for_one_more_point_on_a_damaged_car(self):
+        # The page drops a minor record after a minute whatever the repair. So "minor" must never be
+        # said of a car that already carries damage: real contact takes it from 0 to 3, the reading
+        # then goes 3 to 4 with nothing hit, and that record replaces the first. Marked minor,
+        # "BODY DAMAGE: repair +44 s" left the driving screen 60 s later with the repair still to come.
+        from types import SimpleNamespace
+        from race_engineer.hits import SETTLE_S, HitTracker
+        h, t, extra = HitTracker(), 200.0, {"damage": 0, "impact_s": None, "impact_force": None}
+
+        def drive(seconds):
+            nonlocal t
+            for _ in range(int(seconds * 2)):
+                t += 0.5
+                h.update(SimpleNamespace(tyre_tread_pct=[90.0] * 4, extra=dict(extra)),
+                         SimpleNamespace(speed_kph=200.0, in_pit=False), laps=int(t // 100), lap_frac=(t % 100) / 100,
+                         in_pit=False, racing=True, rates=[0.0] * 4, lap_s=100.0, now_s=t)
+        drive(20)
+        extra.update(damage=3, impact_s=t, impact_force=4000.0)
+        drive(SETTLE_S + 2)
+        self.assertEqual((h.state()["kind"], h.state()["minor"]), ("contact", False))
+        drive(120)
+        extra["damage"] = 4
+        drive(SETTLE_S + 2)
+        inc = h.state()
+        self.assertEqual((inc["kind"], inc["damage_before"], inc["damage_after"], inc["open"]), ("damage", 3, 4, False))
+        self.assertFalse(inc["minor"])
+        # The page's rule, as read above, 200 s after it with a 44 s repair to come: still shown.
+        ago_s, repair, rechecking = 200.0, True, None
+        fresh = inc["open"] or ago_s < (60 if inc["minor"] else 90) or rechecking == inc["n"] or (repair and not inc["minor"])
+        self.assertTrue(fresh)
 
     def test_pit_tyre_gauge_shows_the_four_corners(self):
         self.assertIn(".gauge .quad{display:grid;grid-template-columns:1fr 1fr;", self.pit)

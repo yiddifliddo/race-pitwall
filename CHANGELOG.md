@@ -10,6 +10,11 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- The session is named on the screens and in the logs: "Practice",
+  "Qualifying", "Warm-up", "Race" or "Test day", beside the track on Main, at
+  the left of the Pit screen's top bar, and in a new Session column on the
+  Review page. The lap log's and the radio log's headers carry it
+  (`session_kind`), and `errors.log` names the session of each error.
 - Touch tabs on every screen: a bar of four big tabs at the top, **Main**,
   **Pit**, **Stops** and **Review**, one tap each, usable while driving. Each
   tab is at least 64 px tall with at least 12 px between tabs and 16 px clear
@@ -92,8 +97,10 @@ While the version starts with 0, anything can still change between versions.
   each car lost in each stop, the pit lane alone (the loss less the time it
   stood), the fuel put in, the tyres changed wheel by wheel, driver changes,
   penalties served and contact before the stop are taken from the file for the
-  pit-time learning to come. Stops touched by a full-course yellow are found
-  from the whole field slowing down and kept out of the pit lane figures.
+  pit-time learning to come. Stops made while the whole field was slow (a
+  pile-up everyone slowed for, or a league running its own full-course yellow
+  by hand: Le Mans Ultimate has none of its own) are found from the lap times
+  and kept out of the pit lane figures.
 - The results file is found by itself: from the running game, or from Steam's
   libraries (the one that holds race files, when a PC has two Le Mans Ultimate
   folders). If it is not found, set the folder by hand in the start window
@@ -131,6 +138,54 @@ While the version starts with 0, anything can still change between versions.
   lost far more than the class's usual stop are kept apart as repairs.
 - If a race's results file never turns up, the list says "Results file not
   found" after 7 days.
+- The main screen fits one screen held on its side, with no scrolling:
+  everything under the tabs is scaled to the window. A big window (about
+  1360 x 765 or more, a 1080p monitor at 100%) shows the three columns at
+  once. A smaller one (a 1080p projector or TV at 200% Windows scaling, a
+  small tablet) shows a window at a time, at a size you can read: window 1
+  the car and the track (Ask Bernie, the map, incidents, fuel and tyres),
+  window 2 strategy and timing, window 3 weather and drivers (only when one
+  of them is shown). The top bar and the locked-plan banner stay on screen on
+  every window.
+- Big arrows at the left and right edges of the main screen turn to the next
+  window, 64 px wide and the full height of the panels; the right one shows
+  which window you are on ("2/3"). The Left and Right arrow keys and Page Up
+  and Page Down do the same. The window is remembered until the browser tab
+  is closed. A Stream Deck **Hotkey** button set to one of those four keys
+  turns the window too, but only while that browser is the window in front
+  (with the game in front the key goes to the game).
+- A **Screen** chip in the main screen's top bar chooses how that screen
+  shows Main. Each press moves on: **Auto** (the app picks by the window's
+  size), **All on one screen** (the three columns at once, smaller) or
+  **Windows** (a window at a time, bigger, with the arrows). Each browser
+  keeps its own choice, so a projector, a monitor and a tablet can differ.
+- On a main screen drawn smaller to fit, the things you press keep their
+  size: ASK BERNIE and **Lock this plan** are at least 64 px tall, Unlock
+  plan 48 px, and the Screen chip and the Ask Bernie switch stay big enough
+  to hit. The arrows keep 40 px clear of ASK BERNIE, Lock this plan and the
+  plan cards in window 2, which lock a plan when tapped.
+- While Ask Bernie is checking or has a plan on offer, a main screen showing
+  a window at a time turns to window 1, where ASK BERNIE and **Lock this
+  plan** are. The arrows are dimmed and do nothing until it is done, so a
+  press meant for Lock never turns the plan off the screen; then your own
+  window comes back. If the app's data stops meanwhile ("Data stopped" in
+  the top bar), the arrows work again at once.
+- In Le Mans Ultimate, damage that goes up with nothing hit has its own
+  words: "Body damage, 1 point. Repair adds about 12 seconds." on the radio,
+  "Body damage on lap 9" on the main screen, "BODY DAMAGE" on the pit screen
+  and "no contact seen" in the review page's note. See Fixed below.
+- `session.full_course_yellow` in the app's data, and in what Claude is sent:
+  true or false in a game that has full-course yellows (iRacing), null in one
+  that has none (Le Mans Ultimate, the demo race).
+- The incident in the app's data has `impact` (the game recorded an impact
+  with it: true, false, or null when the game gives no such reading), `minor`
+  (one point of damage with nothing hit, on a car with no damage before it)
+  and the new kind `"damage"`.
+- `pit_rejoin` in the app's data has `entry_seen` (false when the car was
+  first seen already in the pit lane or standing in its box), `own_se_s` (how
+  many seconds either way your own stop's cost could be out) and the range of
+  the place (`lo`, `hi`, `class_lo`, `class_hi`, `unknown`). Your own stops
+  in the pit-stop log have `entry_seen` too.
 
 ### Changed
 
@@ -206,9 +261,118 @@ While the version starts with 0, anything can still change between versions.
   there. A list it cannot read is written back as it was, and a track file it
   cannot read at all is never written over. Old track files still read as
   before.
+- Ask Bernie on the main screen is now at the top of the first column, above
+  the track map, not a bar across the page (it took a whole row of a short
+  screen for one button). The plan on offer takes a row of its own under the
+  button, only while there is one, and **Lock this plan** sits beside the
+  button (under the plan on a phone held upright).
+- On the pit screen Ask Bernie and the plan buttons share one row. The plan
+  on offer and **Lock this plan** show in a row of their own just above it,
+  only while there is an offer, so the buttons keep their places when an
+  offer comes or goes. On a phone held upright Lock this plan is the full
+  width of the screen. A press on a plan or voice button in the instant
+  after the buttons have moved is not taken: press again.
+- The flag chip names every lit sector: "Yellow: sectors 1, 2, 3" (it read
+  "Yellow: sector 1, 2").
+- Where you come out is said as a range, or with "about", while your own
+  stop's cost is not sure: "Rejoin about P7.", "Out P9 to P12." The pit lane
+  time counts as 6 seconds either way while it is only assumed (32 s, before
+  any stop at the track has measured it), 2 seconds from other cars' stops or
+  one stop of your own, and nothing once two of your stops agree or the game
+  gives it; a time to stand that is a flat guess counts as 10 seconds either
+  way. The place itself does not move, only its range. At Barcelona, with 31
+  cars inside 72 seconds, every 2 to 3 seconds was a place.
+- The Stream Deck steps in the start window, on the Setup page and in the
+  manual say which action to use. Newer Stream Deck software lists both
+  **Open** and **Open Application** under System: use **Open** (with Open
+  Application, the Long Press: Quit Application and Bring to front options do
+  not apply to a .bat file).
 
 ### Fixed
 
+- Starting the app (or resuming a saved race) with the car already standing
+  in its pit box no longer gives a place far too low. At Barcelona on 18
+  December 2026 the app said "Out P26", then "P27", and the car came out P9:
+  it took the moment it first saw the car as the pit entry and added the
+  whole pit lane (32 s) to the 48 s still to stand, 80 s, when the stop cost
+  about 58 s from then. Now the drive in, which is over, is not counted
+  again: only the time still to stand and the part of the pit lane after the
+  box (half the lane until a drive to the box has been measured at that
+  track). If the car is first seen moving in the pit lane, no place is given
+  until it has been seen standing: before its box or past it cannot be told.
+  In a made-up field with that stop's figures the app now says "Out P9 to
+  P20" (P10 on the screen) where the old sum gave P26; the range is wide
+  because the pit lane there is still only assumed.
+- The same for the other cars: one first seen in the pit lane, or standing in
+  its box, is no longer charged a whole stop from that moment (half its time
+  to stand is taken to be left), nothing is learnt about the pit lane from
+  its visit, and the cover call ("#12 has boxed.") is not made on it. A car
+  watched on the track for under 2 seconds before it was in the pit lane
+  counts as first seen there too, moving or not (the app started as it drove
+  down the lane): one rule for your own stop, the other cars and the pit-stop
+  log.
+- A car standing still in its box the moment it is first seen in the pit lane
+  (a saved race resumed, a tow, a reset to the pits) is no longer recorded as
+  a timed stop. At Barcelona one was written to the stops file as a stop with
+  a 13 s pit lane. Its stint still ends there and its tyres are marked not
+  known, but it is not written to the stops file and nothing is learnt from
+  it: no pit lane time, no time stood, no repair time, no stint length. That
+  needs the car seen standing there for a second or more: a car "in the pits
+  at 0 mph" for one update and back on the track the next (in iRacing, a car
+  that drops out of the session for a moment) is not a stop and its stint
+  goes on. Your own such stop stays in the pit-stop log, marked as not seen
+  from its pit entry: the main screen's "Last stop" line and the review page
+  say it was seen only from part-way through, and do not set its times
+  beside the plan's time for the whole stop.
+- Le Mans Ultimate has no safety car and no working full-course yellow: only
+  local yellow flags, which do not slow the field. The app took a yellow in
+  all three sectors at once for a full-course yellow there. It called the
+  stop cheap, switched the undercut and cover calls off ("every car's stop
+  is cheap now"), left those laps out of the fuel, wear and pace figures and
+  went quiet on the radio, with every car still at racing speed. Now a yellow
+  in Le Mans Ultimate is only ever local: it never makes a stop cheap, the
+  undercut and cover calls stay on, and the laps count. The flag chip there
+  never says "Full course yellow". iRacing, which has a pace car and real
+  full-course cautions, works as before. The demo race has no full-course
+  yellow either: three stopped cars in three sectors are three local yellows.
+- Claude and Ask Bernie are told the same. In Le Mans Ultimate and the demo
+  race, a line of Claude's that counts on a yellow flag, a full-course yellow
+  or a safety car is not shown or said (its "Switch if" line once read "A
+  yellow flag near lap 30 would make an early cheap stop worth taking"), and
+  the Ask Bernie prompt no longer says Le Mans Ultimate has full-course
+  yellows. A pace car, a caution, a slow zone and Code 60 count as well. If
+  the plan Claude picked rests on one, the whole answer is set aside and the
+  app's own pick is shown, so "Box this lap" never stands for a yellow that
+  makes nothing cheap. A yellow coming out in those games no longer makes
+  the app ask Claude again.
+- A dent with nothing hit is no longer called contact. At Barcelona on 18
+  December 2026 the game's damage went from 0 to 1 just after a pit stop,
+  with nothing touched and no tread lost; the app said "Contact. Repair adds
+  about 12 seconds." and kept its amber CONTACT line up for the stint. Now,
+  when Le Mans Ultimate's own record shows no impact in the 5 seconds before
+  the damage rose and no tyre lost 1% of tread, it is "Body damage", not
+  "Contact". The repair is still added to the next stop and Claude is still
+  asked to re-check. For one point of such damage on a car with no damage
+  before it, the pit screen's amber line goes after a minute instead of
+  staying until the repair. An impact of any size counts as something hit.
+- On a 1080p projector or TV at 200% Windows scaling (960 x 540 to the
+  browser) the main screen fell into its phone layout and was five screens
+  tall. The phone layout by width is gone: only an upright screen, or one too
+  small to read (under about 800 x 450), stacks the panels and scrolls.
+- On the same projector the pit screen's gauges had 56 px of height for 100
+  px of figures: they spilled out of their boxes and the Ask Bernie row
+  covered them. Each figure is now sized from its own gauge's height, so it
+  always fits.
+- **Lock this plan** now shows on the main screen and the pit screen while an
+  Ask Bernie offer can be locked, and "✓ Claude" shows on the main screen.
+  Both have been in this file and the manual since 0.7.1, but a fault in the
+  pages kept them hidden; the backtick key did lock the plan.
+- The timing table's gaps to the leader could read out of order: at
+  Barcelona, 40 seconds behind the leader, P5 +41.1, P6 +42.0, P7 +40.9, P8
+  +45.2. Each gap is worked out at that car's own pace, so a car just out on
+  new tyres could read closer to the leader than the car ahead of it. In a
+  race a car's gap is now never shown smaller than that of the car one place
+  ahead: it shows level with it (+42.0 here).
 - The screens no longer go blank with "Data stopped: TypeError ... 'float' and
   'NoneType'" at the start of a session. It happened when a session began with
   your car in the garage and nobody in your class with a lap time yet, most

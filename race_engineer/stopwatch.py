@@ -2,7 +2,8 @@
 
 There is one tracker of pit visits, undercut.Stints: it follows each car into and out of the pit
 lane and times the visit (lane entry, box arrival, box departure, lane exit, a full-course yellow at
-any time in it, a local yellow in the entry sector, a garage visit). At lane exit it hands the visit
+any time in it (only a game that has one reports it: iRacing, never Le Mans Ultimate; model.py), a
+local yellow in the entry sector, a garage visit). At lane exit it hands the visit
 over; FieldStops adds the evidence below and a provisional verdict at once, and FINAL_AFTER_S later,
 once the fuel reading after the stop is in, the final verdict. Stints takes the tyre age only from
 the final verdict (Stints.apply_tyres), and again if a later revision changes it.
@@ -12,7 +13,12 @@ The evidence, per car (CarSnap.pit_detail, from the source; any of it may be mis
     the game's scoring update), or the span of pit state 3 ("stopped") when the game fills it for
     other cars and it is at least DRIVE_THROUGH_S. A drive-through is Stints' call alone (stood still
     under DRIVE_THROUGH_S), so the two never disagree. A visit first seen half-way (a car leaving its
-    garage at the start, or in the lane when the app starts) is not timed: not a stop, not written;
+    garage at the start, or in the lane when the app starts) is not timed: not a stop, not written.
+    Nor is one of a car standing still in the very update it was first seen in the pit lane (a saved
+    race resumed with it in its box, a tow, a reset to the pits: undercut.Stints): `partial` as well,
+    with `counted` true because its stint ends there. Its stand and its lane are from when it was
+    first seen only, so they are left empty, it is not one of the car's stops here and it is not
+    written; what went into the car is not known, so its next fill is not estimated from laps;
   - fuel: Le Mans Ultimate's mFuelFraction (0 to 1 of the tank, "fuel or battery"): before = the last
     reading on track, after = the reading FINAL_AFTER_S after the exit; the fill is the difference.
     Only believed once some other car's reading has been seen to move (`fuel_visible`: a server that
@@ -256,7 +262,9 @@ def judge(rec: dict, model: PitModel | None, final: bool = False) -> dict:
     stand = _num(rec.get("stand_s"))
     if rec.get("partial"):
         out["kind"] = "partial"
-        why.append("first seen in the pit lane or its garage: the visit was not timed, not a stop")
+        why.append("first seen standing in its box (a race resumed, a tow or a reset to the pits): not timed "
+                   "from its pit entry, so what was done is not known" if rec.get("counted") else
+                   "first seen in the pit lane or its garage: the visit was not timed, not a stop")
         return out
     if rec.get("garage"):
         out["kind"] = "garage"
@@ -817,7 +825,9 @@ class FieldStops:
                "in_s": _r(in_s), "box_s": _r(visit.get("box_s")), "box_out_s": _r(visit.get("box_out_s")),
                "out_s": _r(out_s), "step_s": _r(step, 2), "stand_s": _r(stand), "stand_from": stand_from,
                "stand_raw_s": _r(stood),
-               "lane_s": _r(out_s - in_s - (stand or 0.0)) if in_s is not None and out_s is not None else None,
+               # (A visit not timed from its entry: `in_s` is only when it was first seen, so no lane.)
+               "lane_s": _r(out_s - in_s - (stand or 0.0)) if in_s is not None and out_s is not None
+               and not partial else None,
                "lane_loss_s": None,
                "fcy": bool(visit.get("fcy")), "yellow": bool(visit.get("yellow")),
                "garage": bool(visit.get("garage") or ev.get("garage")), "drive_through": drive,
@@ -853,9 +863,16 @@ class FieldStops:
         b.last_visit = rec
         if partial:
             # First seen in the pit lane or its garage (a car leaving its garage at the start, or any
-            # car in the lane when the app starts): not timed, so not a stop. Kept only as its latest
-            # visit (the lane's loss goes to it, not to its last stop); not in the stops or the file.
+            # car in the lane when the app starts), or standing still in its box in the update it was
+            # first seen there (a race resumed, a tow, a reset: `counted`, its stint ends): not timed,
+            # so not a stop. Kept only as its latest visit (the lane's loss goes to it, not to its
+            # last stop); not in the stops or the file. At Barcelona such a visit was written as a
+            # stop with a 13 s pit lane (the time from first seen to the exit, less the stand).
             rec["verdict"]["status"] = "final"
+            if counted:
+                # It stood in its box: whether it took fuel is not known, so its next stop's fill is
+                # not estimated from its laps since a fill it may no longer be on.
+                b.last_fill_lap = None
             return rec
         b.stops.append(rec)
         self.stops.append(rec)

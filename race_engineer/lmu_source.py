@@ -37,14 +37,20 @@ matched the game's results file), except where marked:
   remaining (1.0 = new).
 - The map is world x against z, drawn with z up: Watkins Glen comes out clockwise,
   as it is driven, so it is not mirrored.
-- NOT yet seen live: a lap-limited race, a standing start, a full-course yellow, a tyre
+- NOT yet seen live: a lap-limited race, a standing start, game phase 6 (below), a tyre
   change at a stop, classes other than GT3, a car without virtual energy. A pit stop with
   refuelling and a repair was seen live on 16 December 2026 at Barcelona in an LMGT3 race:
   76.8 s in the pit lane, 51.0 s stood still, 36.4 L and 45.6% energy added, the damage
   repaired, no tyres (the lap log's stop record).
-- flag is "yellow" only under a full-course yellow, because that is what makes a pit stop
-  cheap. (Le Mans Ultimate has no safety car: it neutralises a race with full-course
-  yellows only.) Local yellows only light up `yellow_sectors`.
+- Le Mans Ultimate has no safety car and no working full-course yellow: only local yellow
+  flags, which do not slow the field. So extra["full_course_yellow"] is always None ("this game
+  has none": model.full_course_yellow), a yellow never makes a pit stop cheap here, and the
+  undercut and cover calls stay on under one. Local yellows light up `yellow_sectors`. Game
+  phase 6 is what rFactor 2 called a full-course yellow; the game can still show its message
+  after a big pile-up, but no rule slows the cars. It is passed on as what the driver is
+  shown and nothing more: flag "yellow" with all three sectors lit, which the screens word as
+  "Yellow: sectors 1, 2, 3". (Up to 0.7.1 it was reported as a full-course yellow, and stops
+  were called cheap with the field at racing speed.)
 - The number of new tyres left comes from the game's web API (it matched the game in
   the race). Without the web API the app counts tyre changes itself against --tyre-sets.
 - Weather (Snapshot.weather): mRaining, mMin/Avg/MaxPathWetness, mTrackTemp, mAmbientTemp,
@@ -1150,8 +1156,8 @@ class LmuSource:
         cars: list[CarSnap] = []
         for v in vehicles:
             cls = class_name(_text(v.mVehicleClass))
-            # A precaution only: Le Mans Ultimate has no safety car (it neutralises a race with
-            # full-course yellows), but a pace or safety class would be no racing car.
+            # A precaution only: Le Mans Ultimate has no safety car (and no full-course yellow), but
+            # a pace or safety class would be no racing car.
             if "pace" in cls.lower() or "safety" in cls.lower():
                 continue
             frac = min(0.9999, max(0.0, v.mLapDist / length)) if math.isfinite(v.mLapDist) else 0.0
@@ -1210,9 +1216,11 @@ class LmuSource:
         self.outline_rev = outline.rev
 
         finished = phase == 8 or me.mFinishStatus != 0
-        fcy = phase == 6
+        # Phase 6: the game shows a yellow all round the track (the module notes). Not a full-course
+        # yellow: nothing slows the field, so it is only lit sectors, like any local yellow.
+        all_yellow = phase == 6
         local = [info.mSectorFlag[i] == SECTOR_FLAG_YELLOW for i in SECTOR_FLAG_INDEX]
-        flag = "finish" if finished else "yellow" if fcy else "green"
+        flag = "finish" if finished else "yellow" if all_yellow else "green"
 
         tele = self._player_values(telem)
         penalties = max(0, int(me.mNumPenalties))
@@ -1259,7 +1267,7 @@ class LmuSource:
             self._api.set_fast(bool(me.mInPits))
         return Snapshot(
             elapsed_s=et, time_left_s=self._time_left(info, vehicles), flag=flag,
-            yellow_sectors=[True, True, True] if fcy and not finished else local,
+            yellow_sectors=[True, True, True] if all_yellow and not finished else local,
             cars=cars, player_id=me.mID, fuel_l=tele["fuel_l"], fuel_capacity_l=tele["capacity_l"],
             energy_pct=tele["energy_pct"], track_name=track, track_length_m=length, finished=finished,
             tyre_tread_pct=tele["tread"], tyre_compound=tele["compound"],
@@ -1276,7 +1284,9 @@ class LmuSource:
                    "team_drivers": crew.get("drivers"), "pit_menu_driver": crew.get("next"),
                    "driver_name": _text(me.mDriverName) or None,
                    "driver_swap_s": swap.get("driver_swap_s"), "swap_alongside": swap.get("swap_alongside"),
-                   "no_racing": settling, "sector_ends": outline.sector_ends, "full_course_yellow": fcy,
+                   "no_racing": settling, "sector_ends": outline.sector_ends,
+                   # None, never True or False: this game has no full-course yellow (the module notes).
+                   "full_course_yellow": None,
                    # The game says the player's lap in progress will not count (track limits and the
                    # like): its sectors are not sector bests. NOT YET SEEN LIVE.
                    "lap_invalid": tele.get("lap_invalid", False),

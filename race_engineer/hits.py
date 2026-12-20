@@ -32,6 +32,24 @@ on track (below STOP_KPH) while the hit was open or in the STOP_BEFORE_S seconds
 "contact" if the damage rose (or, on iRacing, POINTS_CONTACT or more points came within
 POINTS_SPAN_S), else "tyres".
 
+A rise in the damage is only called contact when something was hit. Le Mans Ultimate records the
+car's last impact (extra["impact_s"], the session time, and extra["impact_force"], its size). When
+the source gives that reading, a rise in the damage with no impact recorded in the IMPACT_NEAR_S
+seconds before it or while the hit is open, and with no tread lost (no wheel TREAD_LOST_PCT down),
+is kind "damage", not "contact". The case: at Barcelona on 18 December 2026 the dent reading went
+from 0 to 1 just after a pit stop with nothing touched and no tread lost, and the app said
+"Contact." and held its warning up for the stint. An impact of any size counts. The game gives only
+its LAST impact and the app reads it ten times a second, so a real hit followed within a tenth of a
+second by a scrape along the wall leaves only the scrape to read: a floor on the size would call
+that hit "no contact seen". The pit-stop log's contact in the pit lane is the same rule (any
+new impact, pitlog.py). The record says "impact" (True or False; None when the source gives no
+impact reading: then a rise is "contact", as before) and "minor": True for a "damage" hit of one
+point on a car with no damage before it, which the driving screen shows for about a minute only.
+On a car that already carries damage it is not minor: the record replaces the one of the hit that
+did the damage, and the warning must stay up until the repair (a car with 3 points from real
+contact whose reading went to 4 had "repair +44 s" dropped from the driving screen a minute later).
+The repair is planned and shown with the plans all the same.
+
 The latest record stays current while the car is on the same tyres and, if the hit did damage,
 until it is repaired; then it is None again. Repaired: the damage level went down; or, for a hit
 that closed with a repair to make (extra["pit_repair_s"] > 0), the repair time reads 0; or, on
@@ -58,6 +76,9 @@ POINTS_SPAN_S = 3.0     # ... within this many seconds
 STOP_POINT_S = 5.0      # a single point and a stop on track this close together: a spin
 POINTS_CONTACT = 4      # ... and this many within that span, without a stop, is contact (iRacing's 4x)
 NEW_SET_PCT = 5.0       # tread going up by more than this on any wheel is a new set (as tyres.py)
+IMPACT_NEAR_S = 5.0     # the game's last impact this long before the damage rose is what did it
+                        # (whatever its size: the module notes). A guess: NOT YET MEASURED in the game.
+TREAD_LOST_PCT = 1.0    # a wheel that lost this much in the hit lost tread (as the pages and the call name it)
 LINE_PCT = 0.5          # the lap before the line took this much of the lump: it is not a wear sample either
 
 
@@ -79,6 +100,8 @@ class HitTracker:
         self._repair_at_close: float | None = None
         self._repair_last: float | None = None  # the last repair time the game gave
         self._pitted_since_close = False        # the car has been in the pit since the latest hit closed
+        self._impact_given = False              # the source gives the game's last-impact reading
+        self._impact_at: float | None = None    # when the game's last impact was (any size)
         self._now = 0.0
 
     # -- the one entry ------------------------------------------------------
@@ -98,6 +121,7 @@ class HitTracker:
         points = int(points) if isinstance(points, (int, float)) and not isinstance(points, bool) else None
         repair = extra.get("pit_repair_s")
         repair = float(repair) if isinstance(repair, (int, float)) and not isinstance(repair, bool) else None
+        self._note_impact(extra)
         dist = laps + lap_frac
 
         crossed = self._laps is not None and laps != self._laps
@@ -198,6 +222,7 @@ class HitTracker:
             "lost_hist": deque([(now_s, dist, lost_now)]), "points_hist": points_hist,
             "damage_max": damage, "points_max": points,
             "contact_points": hit_points and not hit_damage and points - span_points >= POINTS_CONTACT,
+            "tread_lost": hit_tread,            # a wheel lost a lump (kept once seen)
         }
         self.incident = {
             "n": self.count, "open": True, "kind": "tyres", "lap": laps + 1, "at_s": round(now_s, 1),
@@ -207,6 +232,9 @@ class HitTracker:
             "points": None if points is None or points_before is None else points - points_before,
             "uneven_pct": _uneven(tread) if live else None,
             "stops_before": {}, "current": True,
+            # The game recorded an impact with it (None: no such reading), and a rise of one point
+            # with nothing hit and no tread lost (the module notes): both set by _set_kind.
+            "impact": None, "minor": False,
         }
         self._set_kind(hit_damage)
         self.current = True
@@ -225,7 +253,10 @@ class HitTracker:
         settled_tread = True
         if not in_pit:
             if tread is not None and o["before"] is not None:
-                lost = sum(_excess(o["before"], tread, rates, dist - o["before_dist"]))
+                each = _excess(o["before"], tread, rates, dist - o["before_dist"])
+                lost = sum(each)
+                if max(each) >= TREAD_LOST_PCT:
+                    o["tread_lost"] = True
                 hist = o["lost_hist"]
                 hist.append((now_s, dist, lost))
                 # Keep the last SETTLE_S of it and the reading just before.
@@ -282,15 +313,41 @@ class HitTracker:
         while len(self._samples) > 1:
             self._samples.popleft()
 
+    def _note_impact(self, extra: dict) -> None:
+        """The game's record of the car's last impact, when the source gives one (Le Mans Ultimate;
+        the key is there with None until something has been hit): when it was. Its size is not
+        looked at. Only the last impact is given, so the big first hit of a crash has been written
+        over by a small scrape by the time it is read; leaving out the small ones would call a
+        real hit "no contact seen"."""
+        if "impact_s" not in extra:
+            return
+        self._impact_given = True
+        at = extra.get("impact_s")
+        if not isinstance(at, (int, float)) or isinstance(at, bool):
+            return
+        self._impact_at = float(at)
+
     def _set_kind(self, damage_rose: bool) -> None:
         rec, o = self.incident, self._open
         stopped = self._slow_at is not None and self._slow_at >= rec["at_s"] - STOP_BEFORE_S
+        # Something was hit: the game's last impact came just before the hit opened, or since.
+        impact = None
+        if self._impact_given:
+            impact = self._impact_at is not None and self._impact_at >= rec["at_s"] - IMPACT_NEAR_S
+        rec["impact"] = impact
+        tread_lost = bool(o is not None and o.get("tread_lost"))
         if stopped:
             rec["kind"] = "spin"
+        elif damage_rose and impact is False and not tread_lost:
+            # The damage level rose with nothing hit and no tread gone: not contact (the module notes).
+            rec["kind"] = "damage"
         elif damage_rose or (o is not None and o.get("contact_points")):
             rec["kind"] = "contact"
         else:
             rec["kind"] = "tyres"
+        rise = (rec.get("damage_after") or 0) - (rec.get("damage_before") or 0)
+        # Minor: one point, nothing hit, on a car with no damage before it (the module notes).
+        rec["minor"] = rec["kind"] == "damage" and rise <= 1 and not (rec.get("damage_before") or 0)
 
     def _check_repaired(self, damage, repair, tread_live, repair_set) -> None:
         """A hit that did damage stops being current once it is repaired."""

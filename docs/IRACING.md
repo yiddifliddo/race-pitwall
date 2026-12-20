@@ -188,7 +188,7 @@ GT3), then "Class" and iRacing's class number.
 
 | What | How it is read |
 |---|---|
-| Full-course caution | The `caution` or `cautionWaving` bit of `SessionFlags`. The flag is "yellow", all three sectors are yellow, and `extra["full_course_yellow"]` is true. This is what makes a stop cheap in the plans. |
+| Full-course caution | The `caution` or `cautionWaving` bit of `SessionFlags`. The flag is "yellow", all three sectors are yellow, and `extra["full_course_yellow"]` is true (false with no caution out). That key, not the flag or the sector lights, is what makes a stop cheap in the plans: Le Mans Ultimate has no full-course yellow and its reader never sends it. |
 | Local yellow | The `yellow` or `yellowWaving` bit. iRacing shows it to the driver near an incident, without saying where, so the app lights the sector your car is in. The flag stays "green". |
 | Finish | `SessionState` 5 or later, or the `checkered` bit. No yellow is shown after it. |
 

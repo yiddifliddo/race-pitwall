@@ -80,7 +80,7 @@ import statistics
 from dataclasses import dataclass, field
 
 from .rejoin import RIVAL_SERVICE_S       # the assumed stand of a car with no stops seen
-from .rejoin import after_phrase, place_phrase
+from .rejoin import after_phrase, entry_seen, place_phrase
 from .stopwatch import other_car     # a slot handed to another car: the same test as FieldStops
 
 MIN_LAPS = 5               # clean laps on a set before its fade is shown
@@ -226,23 +226,32 @@ class CarStint:
     cls: str | None = None                    # its class as first seen (likewise)
     _fit: tuple | None = None                 # (laps fitted, fuel effect, burn, result)
     _visit: dict | None = None                # the pit visit under way: when it went in, stood still
+    # The laps in `stops` of the visits whose pit entry was not seen (Stints.update): the car left its
+    # box then, so its next stint counts from there, but the stint that ended there is no guide to
+    # when it or its class stops (a tow or a reset comes on any lap).
+    unseen: set = field(default_factory=set)
+    watch: tuple | None = None                # (first, last) session time it was seen on the track (timed callers)
 
     def lengths(self) -> list[int]:
-        """Laps between pit stops (the first counted from the start only if the app saw it)."""
+        """Laps between pit stops (the first counted from the start only if the app saw it; never a
+        stint that ended in a visit whose pit entry was not seen)."""
         out, prev = [], (0 if self.first_laps <= 1 else None)
         for s in self.stops:
-            if prev is not None and s > prev:
+            if prev is not None and s > prev and s not in self.unseen:
                 out.append(s - prev)
             prev = s
         return out
 
     def between(self) -> list[int]:
-        """Laps between two of its stops (never the first stint: that is its first stop's lap)."""
-        return [b - a for a, b in zip(self.stops, self.stops[1:]) if b > a]
+        """Laps between two of its stops (never the first stint: that is its first stop's lap; nor a
+        stint that ended in a visit whose pit entry was not seen)."""
+        return [b - a for a, b in zip(self.stops, self.stops[1:]) if b > a and b not in self.unseen]
 
     def first_stop(self) -> int | None:
-        """The lap of its first stop, when the app saw it from the start; else None."""
-        return self.stops[0] if self.stops and self.first_laps <= 1 else None
+        """The lap of its first stop, when the app saw it from the start (and saw it drive in); else None."""
+        if not self.stops or self.first_laps > 1 or self.stops[0] in self.unseen:
+            return None
+        return self.stops[0]
 
     def age(self) -> int:
         """Tyre age of the lap in progress (a stop that kept the tyres does not reset it)."""
@@ -260,7 +269,34 @@ class Stints:
     pit visit stood still (`now_s`, the session time: without it a visit is taken as a stop that
     changed the tyres, as before). `events`: (class, "first", lap of a first stop), (class,
     "lengths", a stint's laps) and (class, "stands", seconds stood) for each stop as the car leaves
-    the pits, for the lap log (history.py reads them back for later races here)."""
+    the pits, for the lap log (history.py reads them back for later races here).
+
+    A visit whose pit entry was not seen. A car first seen already in the pit lane (leaving its garage
+    at the start, or in the lane when the app starts) has no visit to time: `partial`, not counted,
+    and its stint goes on as first seen. A car standing still in the very update it is first seen in
+    the pit lane did not drive in then either: no car is on the track one update and stopped in its
+    box the next. The game resumed a saved race with it in its box (at Barcelona the first update
+    said "not in the pits", the second "in the pits" at 0 mph, and it was written down as a stop with
+    a 13 s pit lane), it was towed or reset to the pits, or the driver pressed Esc. Nor did a car
+    seen in the lane when it had been watched on the track for under two seconds (the same start,
+    with the car rolling down the lane). Which visits these are is rejoin.entry_seen's call, the same
+    test the engineer and the pit-stop log use. That visit is `partial` too: not timed from its
+    entry, so nothing is learnt from it (no stand, no lane, no repair, no stint length or first-stop
+    lap for the class or for later races) and it is never a drive-through.
+
+    It is counted only once the car has been seen standing in the pits for DRIVE_THROUGH_S or more
+    (from the first update it was seen standing to the last), when the usual rule lets it be: the
+    car stood in its box, so whatever brought it there it leaves as a car leaves a stop, with fuel
+    and perhaps tyres that nothing seen can tell. Its stint ends on that lap (its next stop, and the
+    furthest its tank reaches, count from there), its tyres are "not known" (age 0, flagged "age?")
+    and its lap times start again. Not counted, a car towed in on lap 5 would be taken to stop when
+    its old stint ran out, laps before it does. Seen standing for less than that (one update, most
+    often), it is not a stop at all: `partial`, not counted, and its stint, tyre age and lap times go
+    on untouched. iRacing gives a car that drops out of the world for a moment (a connection blink)
+    as "in the pits at 0 mph" for one update: counted, a car with a real stop on lap 16 and a blink
+    on lap 28 had stops on laps 16 and 28, its tyres "not known", its next stop put 12 laps late, a
+    4-lap stint written down for later races when it really stopped on lap 32, and a locked
+    undercut on it called off ("they've boxed") for a car that never left the track."""
 
     def __init__(self):
         self.cars: dict[int, CarStint] = {}
@@ -312,8 +348,15 @@ class Stints:
             s = self.cars.get(c.id)
             if s is not None and other_car(s.number, s.cls, c):
                 s = None                         # the slot handed to another car (online): its own stints
+            if now_s is not None and not c.in_pit:
+                # How long it has been watched on the track (rejoin.entry_seen): first and last time.
+                s_watch = s.watch if s is not None else None
+                watch = (s_watch[0] if s_watch else now_s, now_s)
+            else:
+                watch = s.watch if s is not None else None
             if s is None:
-                self.cars[c.id] = self._new(c)
+                s = self.cars[c.id] = self._new(c)
+                s.watch = watch
                 continue
             # As engineer._note_car_laps: a lap through the pits, under a full-course yellow, or with
             # the car nearly stopped on track (a spin) is not a pace lap; nor is the opening lap.
@@ -329,11 +372,21 @@ class Stints:
                 # Into the pit lane: before the line it is a stop at the end of the lap in progress.
                 lap = c.laps + (1 if c.lap_frac > 0.5 else 0)
                 counted = lap >= 1 and (not s.stops or lap > s.stops[-1])
+                # Standing still already, or watched on the track for a moment only: it did not
+                # drive in just now (the class notes). `in_s` is then only when it was first seen;
+                # standing, it has been standing since.
+                watched = None if s.watch is None else s.watch[1] - s.watch[0]
+                unseen = now_s is not None and not entry_seen(c.speed_kph, watched, standing_kph)
+                still = unseen and c.speed_kph < standing_kph
                 if counted:
                     s.stops.append(lap)
-                s._visit = {"lap": lap, "counted": counted, "first": None, "last": None, "fcy": fcy,
-                            "fcy_any": fcy, "in_s": now_s,
-                            "yellow": _yellow_at(c.lap_frac, yellow_sectors, sector_ends)}
+                    if unseen:
+                        s.unseen.add(lap)
+                s._visit = {"lap": lap, "counted": counted, "first": now_s if still else None,
+                            "last": now_s if still else None, "fcy": fcy,
+                            "fcy_any": fcy, "in_s": now_s, "unseen": unseen,
+                            # (Under a full-course yellow the whole track is lit: that is not a local one.)
+                            "yellow": not fcy and _yellow_at(c.lap_frac, yellow_sectors, sector_ends)}
             elif c.in_pit and s._visit is not None:
                 v = s._visit
                 v["fcy_any"] = v.get("fcy_any") or fcy   # a yellow at any time in the visit (the record)
@@ -342,19 +395,31 @@ class Stints:
                     v["last"] = now_s
             elif s.in_pit and not c.in_pit:
                 self._left(s, c, now_s, step_s)
-            s.in_pit = c.in_pit
+            s.in_pit, s.watch = c.in_pit, watch
 
     def _left(self, s: CarStint, c, now_s: float | None, step_s: float | None = None) -> None:
         """Back out of the pit lane: the visit is handed over (`visits`, for stopwatch.FieldStops). A
         drive-through (no standing) is not a stop. Any other stop ends the stint; its tyres wait for
         the final verdict (apply_tyres), unless there is no timing at all (then new tyres, as before)."""
-        partial = s._visit is None                  # first seen in the pit lane: not timed from its entry
+        # First seen in the pit lane, or its pit entry not seen (standing in its box in the update it
+        # was first seen there, or watched on the track for a moment only): not timed from its entry
+        # (the class notes).
+        unseen = bool(s._visit and s._visit.get("unseen"))
+        partial = s._visit is None or unseen
         v, s._visit = s._visit or {"lap": None, "counted": False, "first": None, "last": None, "fcy": False}, None
         stood = None
         if now_s is not None:
             stood = 0.0 if v["first"] is None else v["last"] - v["first"]
         in_s = v.get("in_s")
-        drive = v["counted"] and stood is not None and stood < DRIVE_THROUGH_S
+        if unseen and v["counted"] and (stood is None or stood < DRIVE_THROUGH_S):
+            # Its entry not seen, and not seen standing for long enough to be a stop (one update "in
+            # the pits at 0 mph": iRacing's car that dropped out of the world for a moment): not a
+            # stop and not a drive-through. Its stint, its tyre age and its lap times go on.
+            s.stops.pop()
+            s.unseen.discard(v["lap"])
+            v["counted"] = False
+        # (A visit whose entry was not seen is never a drive-through: nothing says it drove through.)
+        drive = v["counted"] and not unseen and stood is not None and stood < DRIVE_THROUGH_S
         self.visits.append((c, {
             "lap": v.get("lap"), "counted": v["counted"], "partial": partial, "in_s": in_s,
             "box_s": v["first"], "box_out_s": v["last"], "out_s": now_s, "stood_s": stood, "step_s": step_s,
@@ -365,6 +430,15 @@ class Stints:
             return
         if drive:
             s.stops.pop()                        # a drive-through: its stint and tyres go on
+            return
+        if unseen:
+            # Its stint ends here, with nothing learnt: the time it stood is from when it was first
+            # seen only (None: not seen), its tyres are not known (no verdict will come for a visit
+            # that was not timed), and it is no event for the class or for later races.
+            s.stands.append(None)
+            s.marks.append({"lap": v["lap"], "laps": c.laps, "tyres": None, "side": None})
+            _retyre(s)
+            s.clean = []
             return
         s.stands.append(None if stood is None else round(stood, 1))
         s.marks.append({"lap": v["lap"], "laps": c.laps, "tyres": 4 if now_s is None else "pending", "side": None})
@@ -425,9 +499,11 @@ def _retyre(s: CarStint) -> None:
 
 
 def _yellow_at(frac: float, yellow_sectors, sector_ends) -> bool:
-    """A local yellow in the sector a car is in (lap fraction `frac`)."""
+    """A local yellow in the sector a car is in (lap fraction `frac`). All three sectors lit is
+    still local where the game has no full-course yellow (Le Mans Ultimate): the caller leaves a
+    real one out."""
     ys = list(yellow_sectors or [])
-    if not ys or all(ys):                        # none, or the whole track (a full-course yellow: not local)
+    if not ys:
         return False
     ends = sector_ends if sector_ends and len(sector_ends) >= 2 else (1 / 3, 2 / 3)
     i = 0 if frac < ends[0] else 1 if frac < ends[1] else 2

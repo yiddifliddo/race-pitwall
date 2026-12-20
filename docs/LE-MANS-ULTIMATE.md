@@ -103,8 +103,9 @@ the app searches the other slots.
 Gaps between cars are not taken from the game. The app works them out from
 each car's own pace and the lap shape.
 
-Le Mans Ultimate has no safety car: it neutralises a race with full-course
-yellows only. As a precaution, any car whose class name contains "pace" or
+Le Mans Ultimate has no safety car and no working full-course yellow: it has
+local yellow flags only, and they do not slow the field (see [Flags](#flags)).
+As a precaution, any car whose class name contains "pace" or
 "safety" is left out of the car list.
 
 ### Classes
@@ -126,8 +127,8 @@ GT3 has been seen live.
 
 | What | How it is read |
 |---|---|
-| Full-course yellow | Le Mans Ultimate has no safety car: it neutralises a race with full-course yellows only. Only the game phase for a full-course yellow makes the flag "yellow". All three sectors are then shown yellow. This is the flag that makes a pit stop cheap. Not yet seen live. |
-| Local yellows | The three sector flags in the scoring info. A value of 1 means yellow. The order is sector 1, 2, 3. This was checked live: a car stopped in sector 2 raised the second flag, and a car crawling through sector 3 raised the third. (The per-car sector number uses a different order; see [Track maps](#track-maps).) |
+| Full-course yellow | **Le Mans Ultimate has none**: no safety car and no working full-course yellow. The app never reports one from this game (`extra["full_course_yellow"]` is always `None`, and `session.full_course_yellow` in the state is null), so a yellow never makes a pit stop cheap here, never switches the undercut or the cover off, never spoils a lap and never quietens the calls. The game still has a phase for one (6, from rFactor 2): if it ever shows, the app passes it on as all three sectors yellow, "Yellow: sectors 1, 2, 3", and nothing more. Up to 0.7.1 the app took that phase, or a yellow in all three sectors at once, for a full-course yellow: at Barcelona on 18 December 2026 that called stops cheap with every car at racing speed. A league that runs its own full-course yellow by hand is not recognised. |
+| Local yellows | The only yellows the game has. They do not slow the field: away from the incident every car is still racing. The three sector flags in the scoring info. A value of 1 means yellow. The order is sector 1, 2, 3. All three at once is still three local yellows. This was checked live: a car stopped in sector 2 raised the second flag, and a car crawling through sector 3 raised the third. (The per-car sector number uses a different order; see [Track maps](#track-maps).) |
 | Finish | The game phase for "session over", or your car's finish status. |
 
 ### Your car: fuel, virtual energy, tyres
@@ -138,7 +139,7 @@ GT3 has been seen live.
 | Virtual energy | A fraction from 0 to 1, shown as a percentage | Shown only once a value above zero has been seen in the session, so a car without virtual energy shows no energy figure. If a build ever reports a percentage instead, the app copes. |
 | Tyre wear | Wear per wheel: front left, front right, rear left, rear right | 1.0 means new; shown as tread left in %. A tyre with under 2% tread left (a puncture or a destroyed tyre) is shown as failed, and the voice says, for example, "The front left tyre has failed. Box this lap." |
 | Tyre compound | Front and rear compound names | Shown as one name, or "front / rear" when they differ. The kind (slicks, inters, wets) is worked out from the name ("Wet" is wets; Soft, Medium and Hard are slicks). |
-| Damage | `mDentSeverity` (added up over the car's eight parts, 0 to 16), `mLastImpactET` and `mLastImpactMagnitude` | A rise in the damage level starts a hit of your own (a spin, contact or tyre hit), and a fall means the damage was repaired. With no repair time above 0 from the web API, the repair is reckoned at about 11 seconds a damage point, or what your repaired stops in that class took. The last impact marks contact in the pit lane in the pit log. **The damage level was seen live** at Barcelona on 16 December 2026 (LMGT3): 0 to 1 in a spin, 1 to 2 and 2 to 3 in contact, and down at the stop that repaired it (see [Damage and the repair](#damage-and-the-repair)). The last impact has not been seen live. |
+| Damage | `mDentSeverity` (added up over the car's eight parts, 0 to 16), `mLastImpactET` and `mLastImpactMagnitude` | A rise in the damage level starts a hit of your own (a spin, contact or tyre hit), and a fall means the damage was repaired. With no repair time above 0 from the web API, the repair is reckoned at about 11 seconds a damage point, or what your repaired stops in that class took. The last impact marks contact in the pit lane in the pit log, and tells damage with nothing hit from contact: when the damage level rises and the last impact shows none, of any size, in the 5 seconds before or since, with no tread lost, the app says "Body damage, 1 point." and not "Contact." (at Barcelona on 18 December 2026 the level went 0 to 1 just after a pit stop with nothing touched; how big a real hit reads in `mLastImpactMagnitude` has not been measured, and the game keeps only the last impact, so the size is not used: only `mLastImpactET`). **The damage level was seen live** at Barcelona on 16 December 2026 (LMGT3): 0 to 1 in a spin, 1 to 2 and 2 to 3 in contact, and down at the stop that repaired it (see [Damage and the repair](#damage-and-the-repair)). The last impact has not been seen live. |
 
 Rates per lap (fuel, energy, wear) are worked out by the app from these
 figures, lap by lap. The rules for which laps count are in
@@ -239,6 +240,18 @@ every car on every poll:
 
 An empty telemetry slot gives no wear and no dents (not known), never zero.
 
+A car standing still in its box in the update it is first seen in the pit lane
+did not drive in then. A saved race resumed, a tow or a reset to the pits does
+this: the game says "not in the pits" for one update with the car at 0 mph,
+then "in the pits". Such a visit is not timed, is not one of the car's stops
+and is not written to the stops file; the car's stint ends there and its tyres
+count as not known. For your own car the rejoin place is worked out from the
+time left to stand and the pit lane after the box only (see
+[STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)). Both came from
+Barcelona on 18 December 2026, where the app was started with the car in its
+box: it said "Out P26" for a car that came out P9, and wrote the visit down as
+a stop with a 13 s pit lane.
+
 ### The game's results files
 
 After each session the game writes an XML results file into
@@ -268,7 +281,7 @@ counted not copied):
 | Driver changes | `Stream/DriverChange` | `Slot=N Vehicle="... #num:LM" Old=".." New=".."` |
 | Penalties | `Stream/Penalty` | Newer files give the penalty received as attributes (`Driver`, `ID`, `Penalty`, `Time`, `Laps`, `Reason`); a served line has only `et` and a name in its text. |
 | Contact | `Stream/Incident` | `Name(slot) reported contact (force) with another vehicle Name(slot)`. |
-| No yellow marker | | The file says nothing of a full-course yellow; the app finds one from the whole field slowing down (none was found in the 119 files). |
+| No yellow marker | | The file says nothing of a yellow, and the game has no full-course yellow of its own. The app looks for the whole field slowing down (a pile-up everyone slowed for, or a league's own full-course yellow run by hand) and keeps stops made then out of the pit lane figures (none was found in the 119 files). |
 
 Every real file starts with `<!DOCTYPE rF [<!ENTITY rFEnt "rFactor Entity">]>`,
 so the app allows exactly that line and refuses any other DOCTYPE or ENTITY.
@@ -537,7 +550,7 @@ The raw data was right. The figures the app works out from it had faults:
 
 | Fault seen in the race | Now |
 |---|---|
-| The opening lap (formation running plus a crash) was counted in fuel and wear rates. For six laps the range read up to 5.6 laps short, and rear-right wear read 7.7% a lap against a real 0.55%. | The opening lap, laps under a full-course yellow and laps with pit time never count. A single freak lap cannot move a rate. Tyre wear needs two whole laps. |
+| The opening lap (formation running plus a crash) was counted in fuel and wear rates. For six laps the range read up to 5.6 laps short, and rear-right wear read 7.7% a lap against a real 0.55%. | The opening lap, laps under a full-course yellow (iRacing: Le Mans Ultimate has none) and laps with pit time never count. A single freak lap cannot move a rate. Tyre wear needs two whole laps. |
 | Race length was 4 laps short on lap 2, and flipped between 24 and 25 laps four times in the last minute. | It uses a time-true lap shape, the class's best lap before your own, and the leader's position, and it holds its answer. |
 | Gaps were worked out from distance and your own lap time, up to 10 s out. The cars named ahead and behind updated once a lap. The gap to the leader read 0.0 on lap 1. | Gaps use each car's own pace and the lap shape. The cars ahead and behind are live. An unknown gap shows as a dash. |
 | After the flag it showed "lap 25" and then a full tank. | It freezes at the line and shows "Finished: 24 laps". |
@@ -559,7 +572,9 @@ These are still assumptions:
   Each race's stops file says in its first line what the game gave, so the
   first real races will show it. After each race the game's results file now
   checks the verdicts too;
-- a full-course yellow in a results file: the app's detector (within any span
+- the whole field slow in a results file (the game has no full-course yellow
+  of its own; a pile-up or a league's own would show this way): the app's
+  detector (within any span
   one median lap long, at least 3 of the field's laps, with their median over
   1.15 x each car's own median) has not yet seen a real one;
 - whether a car's slot id is handed to another car online after a driver
@@ -570,7 +585,14 @@ These are still assumptions:
   `mTrackLimitsStepsPerPenalty`): whether they come through, what a session
   with track limits off gives, and whether the penalty comes on reaching the
   figure or past it (see [Track limits](#track-limits));
-- a full-course yellow (it should show as "Full course yellow"; the game has no safety car);
+- the game's phase 6 (rFactor 2's full-course yellow; the game has no safety
+  car and no working full-course yellow, so it should show only as "Yellow:
+  sectors 1, 2, 3");
+- how big a real hit reads in the last-impact size (`mLastImpactMagnitude`): 50
+  or more counts as an impact, which is a guess, and it decides between
+  "Contact." and "Body damage, 1 point.";
+- the rejoin place for a stop first seen in the box, as fixed after 18
+  December 2026: tested on made-up figures only;
 - class names for Hypercar, LMP2, LMP3 and GTE (unknown names are shown as the
   game gives them), and gaps in a multi-class race;
 - a tyre change at a stop, and the spoken box calls for a stop (a stop with

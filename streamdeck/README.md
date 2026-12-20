@@ -45,9 +45,18 @@ Ctrl turn its on-screen display pages).
 The race engineer must be running on the same PC. By default the keys only work while the game
 is in front.
 
+**The main screen's windows are different.** On a smaller screen the main screen shows a window at
+a time, turned with Left arrow, Right arrow, Page Up or Page Down. Those keys are read by the
+browser, not by the race engineer. A Hotkey button set to one of them works only while the browser
+showing the main screen is the window in front: with the game in front, Windows gives the key to
+the game.
+
 ## A key that starts the race engineer
 
-1. In the Stream Deck app, drag **System > Open** onto a key.
+1. In the Stream Deck app, drag **System > Open** onto a key. Newer Stream Deck software lists
+   both **Open** and **Open Application** under System: use **Open**. (With **Open Application**,
+   the **Long Press: Quit Application** and **Bring to front** options do not apply to a .bat
+   file.)
 2. Paste the path into its **App/File** box. The start window's **Stream Deck** box shows the
    path for your install with a **Copy path** button: from source it is `Start race engineer.bat`
    in the project folder; in the download it is `RaceEngineer.exe`, and the main page, opened on

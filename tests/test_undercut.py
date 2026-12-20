@@ -177,6 +177,134 @@ class RivalStopTests(unittest.TestCase):
         self.assertEqual(st.start, 25)                                  # tyre age counts from the last stop
         self.assertEqual(st.age(), 26 - 25 + 1)
 
+    def towed(self, stand_s=40, then=()):
+        """Seen from the start; on lap 6 it is on the track in one update and standing still in its
+        box in the next (towed there, reset to the pits, or a saved race picked up in the box)."""
+        seq = [(0.0, car(0, 0.5))] + [(100.0 * lap, car(lap, 0.5, last=100.0)) for lap in range(1, 6)]
+        seq += [(560.0, car(5, 0.6))]
+        seq += [(561.0 + i, car(5, 0.02, in_pit=True, speed=0.0)) for i in range(stand_s + 1)]
+        t = 561.0 + stand_s
+        seq += [(t + 1, car(5, 0.03, in_pit=True, speed=60.0)), (t + 12, car(5, 0.06))]
+        return self.drive(seq + list(then), timed=True)
+
+    def test_standing_in_its_box_when_first_seen_in_the_pit_lane(self):
+        # It did not drive in then: the visit is not timed from its entry (partial), and nothing is
+        # learnt from it. But it stood in its box, so its stint ends there and its tyres are not known.
+        stints = self.towed()
+        st = stints.cars[5]
+        (_, visit), = stints.take_visits()
+        self.assertEqual((visit["partial"], visit["counted"], visit["lap"], visit["drive_through"]), (True, True, 5, False))
+        self.assertEqual((visit["in_s"], visit["box_s"], visit["stood_s"]), (561.0, 561.0, 40.0))
+        self.assertEqual((st.stops, st.unseen, st.stands, st.kept, st.age_known, st.start, st.clean),
+                         ([5], {5}, [None], [None], False, 5, []))
+        self.assertEqual(stints.take_events(), [])                      # no first stop, no stand, for later races
+        # Not a first stop for its class (a tow comes on any lap), nor a stint length.
+        self.assertEqual((st.first_stop(), st.lengths(), st.between()), (None, [], []))
+        cls = uc.class_stops(stints, [5])
+        self.assertEqual((cls["first"], cls["lengths"], cls["stands"], cls["first_open"]), ([], [], [], 0))
+        # Its next stop counts from there: a tank from lap 5, and the class's stint lengths from lap 5.
+        self.assertEqual(uc.tank_stop(st, 30.0), 35)
+        m = uc.rival_stop(st, {"lengths": [12, 13, 13], "lengths_open": 3})
+        self.assertEqual((m.due, m.lo, m.hi, m.src, m.stand_from), (18, 17, 18, "class", "assumed"))
+
+    def test_seen_standing_for_one_update_only_is_not_a_stop(self):
+        # Seen standing in the pits for one update, its entry not seen: nothing says it stopped. Not a
+        # stop and not a drive-through: its stint, its tyre age and its lap times go on.
+        stints = self.towed(stand_s=0)
+        (_, visit), = stints.take_visits()
+        self.assertEqual((visit["partial"], visit["counted"], visit["drive_through"], visit["stood_s"]),
+                         (True, False, False, 0.0))
+        st = stints.cars[5]
+        self.assertEqual((st.stops, st.unseen, st.stands, st.marks, st.start, st.age_known), ([], set(), [], [], 0, True))
+        self.assertEqual(len(st.clean), 4)                              # laps 2 to 5: kept
+        self.assertEqual(stints.take_events(), [])
+        # Seen standing for a second or more (DRIVE_THROUGH_S, first to last): it stood in its box.
+        self.assertEqual(self.towed(stand_s=1).cars[5].stops, [5])
+
+    def test_a_car_that_blinks_out_for_one_update_keeps_its_stint(self):
+        # iRacing gives a car that drops out of the world for a moment (a connection blink) as "in the
+        # pits at 0 mph" for one update. A real stop on lap 16, the blink on lap 28: counted, the car
+        # had stops on laps 16 and 28, tyres "not known", its next stop put 12 laps late, and when it
+        # really stopped on lap 32 a 4-lap stint went into the lap log for later races.
+        seq = [(0.0, car(0, 0.5))]
+        t = 0.0
+        for lap in range(1, 33):
+            t = 100.0 * lap
+            seq += [(t, car(lap, 0.5, last=100.0))]
+            if lap in (15, 31):
+                seq += [(t + 45, car(lap, 0.97, in_pit=True, speed=60.0)), (t + 55, car(lap + 1, 0.01, in_pit=True, speed=0.0)),
+                        (t + 85, car(lap + 1, 0.01, in_pit=True, speed=0.0)), (t + 95, car(lap + 1, 0.05))]
+            if lap == 27:
+                seq += [(t + 10.0, car(27, 0.6, in_pit=True, speed=0.0)), (t + 10.1, car(27, 0.6))]
+            if lap == 29:
+                mid = self.drive(seq, timed=True)
+        st = mid.cars[5]                                                # after the blink, before the next stop
+        self.assertEqual((st.stops, st.unseen, len(st.marks), st.stands, st.age_known), ([16], set(), 1, [30.0], True))
+        self.assertEqual(len(st.clean), 11)                             # its pace laps since lap 16: kept
+        m = uc.rival_stop(st, {})
+        self.assertEqual((m.due, m.src), (32, "its stints"))            # 16 + 16, not 28 + 16
+        visits = [v for _, v in mid.take_visits()]
+        self.assertEqual([(v["lap"], v["partial"], v["counted"], v["drive_through"]) for v in visits],
+                         [(16, False, True, False), (28, True, False, False)])
+        stints = self.drive(seq, timed=True)
+        st = stints.cars[5]
+        self.assertEqual((st.stops, st.lengths(), st.between()), ([16, 32], [16, 16], [16]))
+        self.assertEqual([e for e in stints.take_events() if e[1] != "stands"],
+                         [("LMGT3", "first", 16), ("LMGT3", "lengths", 16)])
+
+    def test_first_seen_rolling_down_the_pit_lane(self):
+        # The app started (or a saved race resumed) with the car part-way down the lane: "on track" for
+        # the one update, then "in the pits" at 37 mph (60 km/h). Watched on the track for under two
+        # seconds, it was not seen to drive in (rejoin.entry_seen, the test the engineer and the
+        # pit-stop log use): not timed from its entry. Seen to stand in its box after that, its stint
+        # ends there with nothing learnt; never seen to stand (it was on its way out), not a stop.
+        def start(stand_s):
+            seq = [(560.0, car(5, 0.97, speed=60.0)), (560.1, car(5, 0.975, in_pit=True, speed=60.0))]
+            seq += [(570.0 + i, car(6, 0.01, in_pit=True, speed=0.0)) for i in range(stand_s + 1)] if stand_s else []
+            return self.drive(seq + [(620.0, car(6, 0.02, in_pit=True, speed=60.0)), (630.0, car(6, 0.05))], timed=True)
+        stints = start(30)
+        (_, visit), = stints.take_visits()
+        self.assertEqual((visit["partial"], visit["counted"], visit["lap"], visit["drive_through"]), (True, True, 6, False))
+        self.assertEqual((visit["in_s"], visit["box_s"], visit["stood_s"]), (560.1, 570.0, 30.0))
+        st = stints.cars[5]
+        self.assertEqual((st.stops, st.unseen, st.stands, st.age_known), ([6], {6}, [None], False))
+        self.assertEqual(stints.take_events(), [])
+        stints = start(0)
+        (_, visit), = stints.take_visits()
+        self.assertEqual((visit["partial"], visit["counted"], visit["drive_through"]), (True, False, False))
+        self.assertEqual((stints.cars[5].stops, stints.cars[5].unseen), ([], set()))
+        # Watched on the track for two seconds before the pit entry: an ordinary stop, timed from it.
+        seq = [(558.0, car(5, 0.9)), (560.0, car(5, 0.97, speed=60.0)), (560.1, car(5, 0.975, in_pit=True, speed=60.0)),
+               (570.0, car(6, 0.01, in_pit=True, speed=0.0)), (600.0, car(6, 0.01, in_pit=True, speed=0.0)),
+               (610.0, car(6, 0.05))]
+        stints = self.drive(seq, timed=True)
+        (_, visit), = stints.take_visits()
+        self.assertEqual((visit["partial"], visit["counted"], stints.cars[5].unseen), (False, True, set()))
+
+    def test_the_stint_after_it_is_a_stint(self):
+        # Twelve laps on it drives in as usual: that stint is one (the car left its box with fuel),
+        # the one before it is not.
+        then = [(700.0 + 100.0 * (lap - 5), car(lap, 0.5, last=100.0)) for lap in range(6, 17)]
+        then += [(1890.0, car(16, 0.97, in_pit=True, speed=60.0)), (1900.0, car(17, 0.01, in_pit=True, speed=0.0)),
+                 (1930.0, car(17, 0.01, in_pit=True, speed=0.0)), (1940.0, car(17, 0.05))]
+        stints = self.towed(then=then)
+        st = stints.cars[5]
+        self.assertEqual((st.stops, st.unseen, st.lengths(), st.between(), st.stands), ([5, 17], {5}, [12], [12], [None, 30.0]))
+        self.assertEqual(stints.take_events(), [("LMGT3", "lengths", 12), ("LMGT3", "stands", 30.0)])
+
+    def test_a_car_driving_in_or_with_no_clock_is_timed_as_before(self):
+        # Moving at the pit entry: an ordinary stop. And a caller that gives no session time (nothing
+        # can be timed): a stop that changed the tyres, as before.
+        seq = [(0.0, car(0, 0.5)), (500.0, car(5, 0.5, last=100.0)), (560.0, car(5, 0.97, in_pit=True, speed=60.0)),
+               (570.0, car(6, 0.01, in_pit=True, speed=0.0)), (600.0, car(6, 0.01, in_pit=True, speed=0.0)),
+               (610.0, car(6, 0.05))]
+        stints = self.drive(seq, timed=True)
+        (_, visit), = stints.take_visits()
+        self.assertEqual((visit["partial"], stints.cars[5].unseen, stints.cars[5].first_stop()), (False, set(), 6))
+        untimed = self.drive([car(0, 0.5), car(5, 0.5), car(5, 0.02, in_pit=True, speed=0.0), car(5, 0.06)])
+        st = untimed.cars[5]
+        self.assertEqual((st.stops, st.unseen, st.kept, st.age_known), ([5], set(), [False], True))
+
     def test_never_the_players_plan(self):
         # C1: a car with no stop of its own and nothing from its class or earlier races: not known.
         st = self.drive([car(0, 0.5), car(3, 0.5)]).cars[5]
@@ -699,6 +827,29 @@ class UndercutTests(unittest.TestCase):
         race = undercut_race(self.logs.name, until_lap=12, tamper=yellow)
         self.assertFalse(race["offers"])
         self.assertIn("No undercut under the full-course yellow: every car's stop is cheap now.", race["texts"])
+
+    def test_yellows_in_every_sector_with_no_full_course_yellow_leave_the_undercut_on(self):
+        # Le Mans Ultimate (and this simulator) has no full-course yellow: a yellow in all three
+        # sectors is three local yellows and nobody slows, so a stop is no cheaper and the undercut
+        # is still worth offering. Up to 0.7.1 the flag alone switched it off ("every car's stop is
+        # cheap now"). Only the game's reader can say the field is slowed (the test above).
+        def yellow(sim, snap, state):
+            if state["player"]["lap"] >= 9:
+                return replace(snap, flag="yellow", yellow_sectors=[True, True, True])
+        green = undercut_race(self.logs.name, until_lap=12)
+        race = undercut_race(self.logs.name, until_lap=12, tamper=yellow)
+        self.assertTrue(green["offers"])
+        self.assertTrue(race["offers"], race["texts"])
+        self.assertTrue(any(lap >= 9 for lap, *_ in race["offers"]), [o[0] for o in race["offers"]])
+        self.assertEqual(race["plan_keys"], green["plan_keys"])
+        said = " ".join(race["texts"]).lower()
+        for words in ("yellow", "cheap"):
+            self.assertNotIn(words, said)
+        for s in race["states"]:
+            for side in ("attack", "defence"):
+                text = ((s["undercut"] or {}).get(side) or {}).get("text") or ""
+                self.assertNotIn("yellow", text.lower())
+            self.assertFalse(any("yellow" in (p.get("idea") or "").lower() for p in s["plans"]))
 
         def closed(sim, snap, state):
             if state["player"]["lap"] >= 9:

@@ -55,10 +55,12 @@ on); a lap written "--.----" has its time from the next lap's start; `Pitstops` 
 ClientFuelVisible 2 leaves out fuel, energy and wear.
   - a local reference lap: the median of up to 3 clean laps before the in-lap and 3 after the out-lap
     (fuel, tyre and track changes cancel out), else the car's race median;
-  - full-course yellows (yellow_windows): the files carry no marker, so a span where the field's
-    median lap is over FCY_RATIO x each car's own median is a yellow. A stop whose in-lap or out-lap
-    touches one is marked and kept out of the lane and total-loss samples (rain can look the same:
-    the safe way round);
+  - the whole field slow (yellow_windows): Le Mans Ultimate has no full-course yellow of its own
+    and the files carry no marker, so this is measured, never read from a flag: a span where the
+    field's median lap is over FCY_RATIO x each car's own median (a league running its own
+    full-course yellow by hand, a pile-up everyone slowed for). A stop whose in-lap or out-lap
+    touches one is marked ("fcy") and kept out of the lane and total-loss samples (rain can look
+    the same: the safe way round);
   - the time lost: in-lap + out-lap - 2 x the reference (box before or after the line alike);
   - the fill: fuel at the end of the out-lap - fuel at the end of the lap before the in-lap + 2 x
     the car's median used a lap (two laps were driven between the readings); energy likewise;
@@ -130,7 +132,7 @@ FILE_AFTER_S = 120.0            # a file written more than this before the sessi
 RACE_SLACK_S = 6 * 3600.0       # ... nor one written more than this after the race's end (pauses, the results screen)
 DONE_KEEP_S = KEEP_S + 86400.0  # a race checked (or given up on) is remembered this long, never added again
 REPAIR_EXCESS_S = 60.0          # a stop after contact losing this much over its class's median: a repair
-FCY_RATIO = 1.15                # the field's laps this much over their own medians: a full-course yellow
+FCY_RATIO = 1.15                # the field's laps this much over their own medians: the whole field slowed
 FCY_MIN_LAPS = 3                # ... with at least this many laps in the span
 CLEAN_RATIO = 1.10              # a lap over this x the car's median is not clean (a spin, an off, traffic)
 REF_LAPS = 3                    # clean laps either side of a stop for its local reference
@@ -667,8 +669,9 @@ def _car_median(c: dict) -> float | None:
 
 
 def yellow_windows(parsed: dict) -> list[list[float]]:
-    """Full-course yellows, found from the field: [[start, end], ...] (session seconds) where the
-    field's median lap was over FCY_RATIO x each car's own median."""
+    """Spans with the whole field slow, measured from the lap times (never from a flag: the module
+    notes): [[start, end], ...] (session seconds) where the field's median lap was over FCY_RATIO x
+    each car's own median."""
     pts, refs = [], []
     for c in parsed["cars"]:
         ref = _car_median(c)

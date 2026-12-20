@@ -161,22 +161,146 @@ class PageTests(unittest.TestCase):
 
 class ClearOfTheButtonsTests(unittest.TestCase):
     """The bar never sits beside Lock, Unlock or Ask Bernie: it is above everything else on the page,
-    with a header row and at least 16 px between it and those buttons."""
+    with a header row and at least 16 px between it and those buttons. Main's two arrows (a window
+    at a time, on a smaller screen) keep to the same rules: 16 real px under Unlock plan, 40 real px
+    to the side of Ask Bernie and Lock this plan."""
 
     def test_pit_order(self):
         pit = read("pit.html")
+        # Ask Bernie and the plan buttons share the last row (#actions), still under everything else;
+        # the plan on offer and Lock this plan are in the row above it (#offer).
         order = [pit.index(NAV_OPEN), pit.index('<div class="top">'), pit.index('id="call"'),
-                 pit.index('<div id="bernie">'), pit.index('id="buttons"')]
+                 pit.index('<div class="gauges">'), pit.index('<div id="offer">'), pit.index('id="bn-lock"'),
+                 pit.index('<div id="actions">'), pit.index('<div id="bernie">'), pit.index('id="buttons"')]
         self.assertEqual(order, sorted(order))
-        self.assertLess(pit.index('id="bn-lock"'), pit.index('id="buttons"'))
 
     def test_main_order(self):
         main = read("index.html")
+        # Ask Bernie is in the first column now (above the map), still under the top bar and the
+        # pit countdown, which are above the columns.
         order = [main.index(NAV_OPEN), main.index("<header>"), main.index('<section id="guide"'),
-                 main.index('<section id="bernie"')]
+                 main.index('<div id="deck">'), main.index("<main>"), main.index('<section id="bernie"')]
         self.assertEqual(order, sorted(order))
         for button in ('id="g-unlock"', 'id="bn-ask"', 'id="bn-lock"'):
             self.assertGreater(main.index(button), main.index("</header>"))
+
+    def test_mains_arrows_keep_clear_of_the_buttons(self):
+        """On a smaller screen Main shows a window at a time, with an arrow down each edge to turn to
+        the next. An arrow is one more big thing to press near the buttons that change the plan, so
+        it keeps the tabs' own distances, in real px whatever the page is scaled to (every length
+        is divided by the scale, --fit-z, which the script sets with the scale itself)."""
+        main, tabs = read("index.html"), no_comments(read("tabs.css"))
+        css = no_comments(main[main.index("<style>"):main.index("</style>")])
+        pg = rule(css, ".pg")
+        scaled = r"calc\((\d+)px / var\(--fit-z,1\)\)"
+        # As wide as a tab is tall, at least: 64 real px, and never squeezed by the panels beside it.
+        width = int(re.fullmatch(scaled, decl(pg, "width")[0]).group(1))
+        self.assertGreaterEqual(width, clamp_floor(decl(rule(tabs, ".tab"), "height")[0]))
+        self.assertGreaterEqual(width, 64)
+        self.assertIn("flex:none", pg)
+        # Never beside Unlock plan or Switch plan: those are in the pit countdown, which is above the
+        # arrows, with the bar's own 16 px between (the arrows' top margin).
+        order = [main.index('<section id="guide"'), main.index('id="g-switch"'), main.index('id="g-unlock"'),
+                 main.index('<div id="deck">'), main.index('id="pg-prev"'), main.index("<main>"),
+                 main.index("</main>"), main.index('id="pg-next"')]
+        self.assertEqual(order, sorted(order))
+        top = re.match(scaled + r" 0 10px$", decl(pg, "margin")[0])
+        self.assertGreaterEqual(int(top.group(1)), 16)
+        self.assertTrue(decl(rule(tabs, ".tabs"), "margin")[0].endswith(f" {top.group(1)}px"))   # the bar's own figure
+        # Ask Bernie and Lock this plan are at the top left of the first window, level with the left
+        # arrow: they start as far in from it as the content does from the phone rail (40 px).
+        gutter = int(re.fullmatch(scaled, decl(rule(css, "main.paged #bernie"), "padding-left")[0]).group(1))
+        rail = re.search(r"html body\{padding-left:calc\(var\(--rail-w\) \+ (\d+)px\)\}", media(tabs, "pointer:coarse"))
+        self.assertGreaterEqual(gutter, int(rail.group(1)))
+        self.assertGreaterEqual(gutter, 40)
+        # The plan cards lock a plan when tapped, and in window 2 the Strategy panel was hard against
+        # the left arrow: 15 real px from the arrow to a card on a 960 x 540 screen. The same 40 px.
+        cards = decl(rule(css, 'main.paged[data-page="2"] > .col-c'), "padding-left")
+        self.assertEqual(int(re.fullmatch(scaled, cards[0]).group(1)), gutter)
+        self.assertIn("if (card && !card.classList.contains('locked')) selectPlan(card.dataset.id, card);", main)
+        col_c = main[main.index('<div class="col col-c">'):main.index("</main>")]
+        self.assertLess(col_c.index("<h2>Strategy"), col_c.index('id="plans"'))
+        self.assertLess(col_c.index('id="plans"'), col_c.index('id="timing-panel"'))   # the cards are in the left half
+        # Window 3 has nothing that changes the plan beside the arrow: the weather and the drivers.
+        self.assertNotIn('main.paged[data-page="3"] > .col-b{padding', css)
+        bernie = main[main.index('<section id="bernie"'):main.index("</section>", main.index('<section id="bernie"'))]
+        self.assertLess(bernie.index('id="bn-ask"'), bernie.index('id="bn-on"'))     # the button first: at the left
+        # The scale those lengths are divided by is the one the page is drawn at, and never above 1.
+        apply = main[main.index("function fitApply"):main.index("function fitOver")]
+        self.assertIn("wrap.style.setProperty('--fit-z', z);", apply)
+        self.assertIn("wrap.style.transform = z === 1 ? '' : 'scale(' + z + ')';", apply)
+        self.assertIn("const base = Math.min(1, ", main)
+        # While Ask Bernie is checking or has a plan on offer the arrows do nothing at all: a press
+        # meant for Lock this plan that lands on one must not turn the plan off the screen.
+        self.assertIn("if (!paged || bernieUp) return;", main)
+        self.assertIn("#deck.held .pg{opacity:.35;cursor:default}", css)
+        # An arrow only ever turns the window: it never posts anything to the app.
+        for arrow, by in (("pg-prev", "-1"), ("pg-next", "1")):
+            self.assertEqual(re.findall(r"\$\('" + arrow + r"'\)\.addEventListener\('click', ([^\n]+)", main),
+                             [f"() => turnPage({by}));"])
+        turn = main[main.index("function turnPage"):main.index("function bernieWindow")]
+        self.assertNotIn("fetch(", turn)
+        # Touch only, as the tabs: no hover, and a dashed white outline for the keyboard.
+        self.assertNotIn(".pg:hover", css)
+        self.assertIn("touch-action:manipulation", pg)
+        self.assertIn("dashed #fff", rule(css, ".pg:focus-visible"))
+
+    def test_mains_buttons_keep_their_size_when_the_page_is_scaled_down(self):
+        """Only the arrows were sized in real px. Every other thing to press on Main was drawn on the
+        scaled canvas and shrank with it: measured on a 960 x 540 screen, Lock this plan was 35 px
+        tall, Unlock plan 21, the Ask Bernie tick box 9 and the Screen chip 14 (8 on a phone on its
+        side at "All on one screen", where it is the only way back). Now each is divided by the scale
+        it is drawn at, as the arrows are."""
+        main, tabs = read("index.html"), no_comments(read("tabs.css"))
+        css = no_comments(main[main.index("<style>"):main.index("</style>")])
+        tab = clamp_floor(decl(rule(tabs, ".tab"), "height")[0])
+        real = r"calc\((\d+)px / var\(--fit-z,1\)\)"
+
+        def px(selector, prop):
+            values = decl(rule(css, selector), prop)
+            self.assertEqual(len(values), 1, (selector, prop))
+            return [int(n) for n in re.findall(real, values[0])], values[0]
+
+        # Ask Bernie and Lock this plan: as tall as a tab, at least, and never under their old size.
+        for selector, old in (("html:not(.stack) #bn-ask", 74), ("html:not(.stack) #bn-lock", 56)):
+            sizes, value = px(selector, "min-height")
+            self.assertEqual(value, f"max({old}px, calc({sizes[0]}px / var(--fit-z,1)))")
+            self.assertGreaterEqual(sizes[0], tab)
+            self.assertGreaterEqual(sizes[0], 64)
+        # Side by side on the first row (the button, Lock, then the tick box at the right), with the
+        # plan's words under them: two rows of 64 px did not fit a 960 x 540 screen with a plan locked.
+        order = {s: int(decl(rule(css, s), "order")[0]) for s in
+                 ("html:not(.stack) #bn-lock", "html:not(.stack) #bernie .bn-side", "#bernie .bn-mid")}
+        self.assertEqual(sorted(order, key=order.get), list(order))
+        self.assertEqual(len(set(order.values())), 3)
+        self.assertIn("flex:1 1 100%", rule(css, "#bernie .bn-mid"))
+        self.assertIn("flex-wrap:wrap", re.search(r"\n#bernie\{([^{}]*)\}", css).group(1))
+        # Unlock plan and Switch to Plan, in the pit countdown: 48 px tall and twice as wide.
+        both = "html:not(.stack) #g-unlock,html:not(.stack) #g-switch"
+        (high,), _ = px(both, "min-height")
+        (wide,), _ = px(both, "min-width")
+        self.assertGreaterEqual(high, 48)
+        self.assertGreaterEqual(wide, 2 * high)
+        # The tick box that switches Ask Bernie on and off, and its label (pressing the label ticks it).
+        (box,), _ = px("html:not(.stack) #bn-on", "width")
+        self.assertEqual(px("html:not(.stack) #bn-on", "height")[0], [box])
+        self.assertGreaterEqual(box, 22)
+        (label,), _ = px("html:not(.stack) #bernie .bn-side label", "min-height")
+        self.assertGreaterEqual(label, 44)
+        self.assertIn('<label class="small"><input type="checkbox" id="bn-on"> Ask Bernie</label>', main)
+        # The Screen chip: its words at 13 real px and room round them, so about 32 px tall on any screen.
+        sizes, value = px("html:not(.stack) #h-view", "font-size")
+        self.assertEqual(value, f"max(12px, calc({sizes[0]}px / var(--fit-z,1)))")
+        self.assertGreaterEqual(sizes[0], 13)
+        pad, _ = px("html:not(.stack) #h-view", "padding")
+        self.assertGreaterEqual(pad[0], 7)
+        self.assertGreaterEqual(2 * pad[0] + 1.3 * sizes[0], 30)
+        # Stacked, nothing is scaled and these rules are not applied: the sizes there are as before.
+        sized = [s.strip() for s, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if "--fit-z" in body]
+        self.assertGreaterEqual(len(sized), 9)
+        for selector in sized:
+            self.assertTrue(selector.startswith(("html:not(.stack) ", ".pg", "main.paged")), selector)
+        self.assertIn("wrap.style.removeProperty('--fit-z'); fitZ = 1; return; }", main)
 
     def test_review_and_stops_order(self):
         for name in ("review.html", "stops.html"):

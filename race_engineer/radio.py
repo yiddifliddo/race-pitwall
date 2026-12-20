@@ -32,7 +32,9 @@ and Radio.calls, said at the voice's info level unless noted:
       car (state["incident"], hits.py), once it has settled: "Spin. Front left lost 8 percent, now
       61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds.
       Plans re-estimated, Claude is checking them." ("Contact." when the damage rose, "Tyres took a
-      hit." for a lump of tread alone; the tyres that lost 1 percent or more by how much they lost,
+      hit." for a lump of tread alone; "Body damage, 1 point." when the damage rose with no impact
+      recorded by the game and no tread lost, hits.py's kind "damage": at Barcelona on 18 December
+      2026 that was called "Contact." with nothing touched; the tyres that lost 1 percent or more by how much they lost,
       the others close it; the repair when the game, or the damage, says it adds a second or more,
       "about" when it is the app's estimate; "Claude is checking them" only while Claude's re-check
       of this incident waits or runs, "Claude has re-checked them" once it has answered it, else
@@ -124,6 +126,7 @@ import statistics
 import time
 
 from . import limits as limitsmod
+from .model import full_course_yellow
 from .plans import TYRE_CHANGE_PCT
 from .radiolog import RadioLog
 from .voice import INFO, LIVE_STALE_S, TRAFFIC
@@ -205,7 +208,7 @@ WHEELS = ("front left", "front right", "rear left", "rear right")
 # Incidents (hits.py).
 INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
 INCIDENT_HEAD = {"spin": "Spin.", "contact": "Contact.", "tyres": "Tyres took a hit."}
-INCIDENT_NOUN = {"spin": "the spin", "contact": "the contact", "tyres": "the hit"}
+INCIDENT_NOUN = {"spin": "the spin", "contact": "the contact", "tyres": "the hit", "damage": "the damage"}
 
 
 class RadioCall(str):
@@ -445,12 +448,20 @@ def _whole(x: float) -> int:
 
 
 def incident_noun(inc: dict | None) -> str:
-    """ "the spin", "the contact", "the hit"; "the incident" when the kind is not known, or on
-    iRacing a hit seen only from its incident points (no tread measured)."""
+    """ "the spin", "the contact", "the hit", "the damage"; "the incident" when the kind is not
+    known, or on iRacing a hit seen only from its incident points (no tread measured)."""
     kind = (inc or {}).get("kind")
     if (inc or {}).get("lost_pct") is None and kind not in ("spin", "contact"):
         return "the incident"
     return INCIDENT_NOUN.get(kind, "the incident")
+
+
+def damage_head(inc: dict | None) -> str:
+    """ "Body damage, 1 point." for a hit of kind "damage" (hits.py: the damage level rose with no
+    impact recorded and no tread lost); "Body damage." when the rise is not known."""
+    before, after = (inc or {}).get("damage_before"), (inc or {}).get("damage_after")
+    rise = after - (before or 0) if isinstance(after, int) and isinstance(before or 0, int) else 0
+    return f"Body damage, {rise} point{'' if rise == 1 else 's'}." if rise > 0 else "Body damage."
 
 
 def repair_words(damage: dict | None) -> str:
@@ -477,7 +488,7 @@ def incident_words(inc: dict, tread: list | None = None, damage: dict | None = N
         parts = [INCIDENT_HEAD["spin"] if kind == "spin" else INCIDENT_HEAD["contact"] if kind == "contact"
                  else "Incident.", "Tyre wear is measured at the stop."]
     else:
-        parts = [INCIDENT_HEAD.get(kind, "Incident.")]
+        parts = [damage_head(inc) if kind == "damage" else INCIDENT_HEAD.get(kind, "Incident.")]
         now = tread if tread and len(tread) == 4 and all(t is not None for t in tread) else inc.get("after_pct")
         if now and (len(now) != 4 or any(t is None for t in now)):
             now = None
@@ -1040,7 +1051,7 @@ class Radio:
         extra = snap.extra or {}
         race = bool(state["session"].get("race"))
         over = bool(snap.finished or player.get("finished"))
-        fcy = bool(extra.get("full_course_yellow")) or (snap.flag == "yellow" and all(snap.yellow_sectors or [False]))
+        fcy = full_course_yellow(snap)         # never from the flag: Le Mans Ultimate has none (model.py)
         quiet = over or bool(extra.get("no_racing")) or fcy
         multi = len({c.cls for c in snap.cars}) > 1
         place = player.get("class_place") if multi else player.get("place")

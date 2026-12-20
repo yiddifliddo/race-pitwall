@@ -34,9 +34,20 @@ teammates is in [TEAM-LINK-PLAN.md](TEAM-LINK-PLAN.md).
 - Nothing is ever claimed as seen when it was guessed. A guess is never learnt
   from.
 
-LMU has no safety car. It neutralises with full-course yellows only, so
-"neutralised" in this plan always means a full-course yellow (FCY) in LMU. In
-iRacing it can also mean a pace car.
+**Corrected on 18 December 2026.** LMU has no safety car and no working
+full-course yellow: it has local yellow flags only, and they do not slow the
+field. This plan first said LMU neutralises with full-course yellows, and the
+app took a yellow in all three sectors for one. At Barcelona on 18 December
+2026 that called stops cheap and switched the undercut off with every car at
+racing speed. So in this plan "FCY" (a full-course yellow: the game has the
+whole field slowed) is something only iRacing has, with its pace car. Only the
+source can say one is out (`extra["full_course_yellow"]` is `True`,
+`model.full_course_yellow`); it is never read from the flag or the sector
+lights. In LMU a visit's FCY flag is always false, and three lit sectors are
+three local yellows. The "yellow windows" of the results-file check are a
+different thing: spans where the whole field was slow, measured from the lap
+times. In LMU those are a pile-up everyone slowed for, or a league running its
+own full-course yellow by hand.
 
 ## What the driver sees
 
@@ -103,7 +114,7 @@ row.
 Rival stop calls are information calls, so they go through radio.py's
 information queue like every other one. That queue already waits for a
 straight, spaces calls out, holds back near other cars and in packs, stays
-quiet under a full-course yellow and at the start and finish, and re-words
+quiet under a full-course yellow (iRacing) and at the start and finish, and re-words
 LIVE-tagged lines when they are finally said.
 
 - At most one rival-stop line a lap.
@@ -139,9 +150,30 @@ icon, through `/api/key`) reads out the nearest stops when asked.
 There is one tracker of pit visits, not two. `undercut.Stints` already follows
 each car into and out of the pit lane, and keeps doing so. It gains these
 fields per visit: lane entry time, box arrival, box departure, lane exit, the
-game's scoring step, an FCY flag (at entry or at any time in the visit), a
-local yellow in the entry sector, and garage (`mInGarageStall`, or a visit over
+game's scoring step, an FCY flag (at entry or at any time in the visit;
+iRacing only, see the correction above), a
+local yellow in the entry sector (in LMU that is any lit sector the car is in,
+all three lit included), and garage (`mInGarageStall`, or a visit over
 300 s).
+
+**A car standing in its box when first seen in the pit lane** (added 18
+December 2026). A saved race resumed, a tow or a reset to the pits puts a car
+in its box without it driving in: the game says "not in the pits" for one
+update with the car at 0 mph, then "in the pits". Up to then the app took that
+for a pit entry it had witnessed. At Barcelona on 18 December 2026 it wrote
+the driver's own such visit down as a witnessed stop with a 13 s pit lane,
+timed only from when the car was first seen. Now Stints marks the visit `unseen` (the car is under 3
+mph, `rejoin.STANDING_KPH`, in the update it is first seen in the lane, and the
+clock is known). The stint ends there and the visit is "partial" and counted;
+it has no stand time, the tyres are not known afterwards (age 0, shown as
+"age?"), it is never a drive-through, and it is left out of the class's stint
+lengths. FieldStops does not make it a stop: it is not in `stops`, not written
+to the stops file and not numbered, so nothing is learnt from it; it is kept
+only as the car's last visit, with the verdict "partial" and no lane time.
+Because it is not in the file, a restart after it resumes that car's stint
+from its last recorded stop. The driver's own pit log keeps the stop with
+`entry_seen` false, and the lane measuring and the repair-rate learning skip
+it.
 
 At lane exit, Stints hands the visit to a new `stopwatch.FieldStops`, which
 adds the evidence below and a **provisional** verdict. Three seconds later,
@@ -312,7 +344,10 @@ stream.
   chat lines in 119 files). So yellows are found from the field: any time span
   where the field's median lap is more than 1.15 × its reference lap. A stop
   whose in-lap or out-lap touches one is marked FCY and kept out of lane and
-  total-loss learning. It still counts for the stand parts.
+  total-loss learning. It still counts for the stand parts. (In LMU such a
+  window is not the game's doing, as it has no full-course yellow: it is the
+  whole field slow for a pile-up, or a league's own full-course yellow run by
+  hand. The mark only keeps the stop out of the learning.)
 - Per stop: the in-lap, the time in, the total time lost (in-lap + out-lap −
   2 × reference), fill (fuel and energy, plus 2 × the median used per lap),
   tyres per wheel (rise over 0.005; compound change), driver swap, penalty
@@ -353,7 +388,8 @@ Which lane figure is used, in order:
 
 Outliers are dropped (median absolute deviation); the last 20 are kept.
 Excluded: FCY, local yellow, garage visits, penalties other than drive-throughs,
-and spins or offs on the in-lap or out-lap.
+spins or offs on the in-lap or out-lap, and a visit whose pit entry was not
+seen (the car first seen in the lane or standing in its box).
 
 **Stand parts, per game and class**, in `logs\stand-book.json`: base time, fill
 rate, four tyres, two tyres, driver swap, the number of samples, the spread,
@@ -429,7 +465,8 @@ the books and the lap-log links from them.
 
 If the app restarts, or starts during a race, it resumes the race's stops file
 when a live race has the same session start (within 60 s) and track within
-12 hours. Cars first seen mid-race are marked as above. A car's stops in the
+12 hours. Cars first seen mid-race are marked as above (and one first seen
+standing in its box is not timed: see section 1). A car's stops in the
 file are given back to it once the slot shows the same car number. On LMU a
 car whose entry name has no number shows its slot ID until the web API's
 standings arrive, so a stops entry that does not match yet is kept and tried

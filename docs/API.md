@@ -231,7 +231,8 @@ should run to start the race engineer, and where the key icons are
 ```json
 {"local": true, "path": "D:\\RaceEngineer\\RaceEngineer.exe", "kind": "exe",
  "icons": "D:\\RaceEngineer\\streamdeck\\png", "icons_found": true,
- "steps": ["In Stream Deck drag System > Open onto a key.", "Paste the path into App/File.",
+ "steps": ["In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, use Open.",
+           "Paste the path into App/File.",
            "Set the icon from file: D:\\RaceEngineer\\streamdeck\\png\\start.png."]}
 ```
 
@@ -449,6 +450,7 @@ are as in the state. `race`:
 | `time_left_min` | Session time left, minutes |
 | `flag` | As `session.flag` |
 | `yellow_sectors` | Numbers of the sectors under local yellow, e.g. `[2]` |
+| `full_course_yellow` | As `session.full_course_yellow`: true or false where the game has full-course yellows (iRacing), null where it has none (Le Mans Ultimate, the simulator). With null, Claude is told never to plan for or mention one, and a line of its answer that does is not shown or said |
 | `player` | A subset of `player`: lap, place, class_place, cls, in_pit, fuel and energy figures, burn_provisional, avg_lap_s, laps left, limiting, laps_to_finish, fuel_to_finish_l, margin_laps, status, pit_in_laps |
 | `tyres` | As `tyres` in the state |
 | `incident`, `damage` | As in the state: your latest hit while it is current, and the damage and its repair time (each null when there is none) |
@@ -481,7 +483,7 @@ first). These are the same entries written to the log file. One entry:
 |---|---|
 | `lap` | Lap number completed |
 | `lap_time_s` | Lap time, seconds |
-| `clean` | The lap counts as representative (not the opening lap or first lap seen, no pit time, no full-course yellow) |
+| `clean` | The lap counts as representative (not the opening lap or first lap seen, no pit time, no full-course yellow: iRacing only, Le Mans Ultimate has none) |
 | `sectors_s` | Three sector times, seconds; null if they do not add up to the lap time |
 | `place`, `class_place` | Positions at the line |
 | `fuel_l`, `energy_pct` | Fuel (L) and energy (%) at the line |
@@ -502,7 +504,7 @@ first). These are the same entries written to the log file. One entry:
 | `rain`, `wetness` | Time-weighted mean rain and track wetness over the lap, 0 to 1 (null without weather) |
 | `wetness_min`, `wetness_max` | The driest and wettest track wetness seen on the lap |
 | `track_temp_c`, `air_temp_c` | Track and air temperature as the lap began, °C |
-| `incident` | Only on the lap a hit of your own began (a spin, contact or tyre hit; see [incident](#incident-and-damage)): `{"n", "kind", "lost_pct", "damage_before", "damage_after"}`. A row already written when the hit settled is written again with it. The review page's Note column shows it ("spin −8% FL, −5% RL, damage +3"). |
+| `incident` | Only on the lap a hit of your own began (a spin, contact or tyre hit; see [incident](#incident-and-damage)): `{"n", "kind", "lost_pct", "damage_before", "damage_after"}`. `kind` is `"spin"`, `"contact"`, `"tyres"` or `"damage"` (the damage rose with nothing hit). A row already written when the hit settled is written again with it. The review page's Note column shows it ("spin −8% FL, −5% RL, damage +3"; "no contact seen, damage +1"). |
 
 Each log file (`logs/<track>/*.jsonl`) starts with a header line before the
 entries; besides the track, class and session it gives `game` (`lmu`,
@@ -566,8 +568,10 @@ median clean lap), "in_lap_s", "out_lap_s", "out_lap_s1", "inferred", "why"
 ({"at_s", "force"} or null), "repaired", "expected_s", "plan", "menu_still_s"`,
 and, where the record has them, `"menu_base_s"`, `"menu_repair_in_s"`,
 `"menu_repair_set"`, `"damage_before"`, `"damage_after"`, `"repair_s"`, `"repair_from"`,
-`"estimates"`, `"predicted"`, `"out_place"`, `"out_class_place"` and
-`"lane_loss_s"` (as in `pit_log` below). When the stop repaired the car and the
+`"estimates"`, `"predicted"`, `"out_place"`, `"out_class_place"`,
+`"lane_loss_s"` and `"entry_seen"` (as in `pit_log` below; null in a record
+from before it was kept; false = seen only from part-way through, which the
+review page says beside the stop). When the stop repaired the car and the
 game's estimate held no repair, `why` says so by `menu_repair_set`: true "the
 pit menu's estimate (18 s) left out the repair (30 s)", false "repair chosen in
 the box (30 s)", null (not read, or an older record) "the pit menu's estimate
@@ -765,6 +769,7 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
     "flag": "green",
     "yellow_sectors": [false, false, false],
     "finished": false,
+    "full_course_yellow": null,
     "track": "Demo Circuit",
     "track_rev": 0
   },
@@ -1005,7 +1010,8 @@ The same race 30 seconds after the flag (only the parts that change):
 ```json
 {
   "session": {"elapsed_s": 2400.0, "time_left_s": 0.0, "flag": "finish",
-              "yellow_sectors": [false, false, false], "finished": true, "track": "Demo Circuit", "track_rev": 0},
+              "yellow_sectors": [false, false, false], "finished": true, "full_course_yellow": null,
+              "track": "Demo Circuit", "track_rev": 0},
   "player": {
     "id": 2, "lap": 22, "laps_done": 22, "finished": true, "stopped_early": false, "race_laps": 22,
     "place": 2, "class_place": 2, "cls": "Hypercar", "in_pit": false,
@@ -1056,8 +1062,8 @@ the last call of the race.) A car that retired with the race still running shows
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
 | `traffic` | object | Faster cars behind (traffic.py): `on` (the spoken calls), `active` (a faster class is in the session), `cls` (yours), `faster_classes`, `order_from` (`"game"`, `"laps"` or `"names"`), `cars` (up to 6 faster cars within 8 s behind: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing"}`, nearest first), `nearest` (the nearest closing one, or null), `blue_flag`, `blue_count`, `quiet` (why nothing is said now: `"pit"`, `"start"`, `"yellow"`, `"finished"`, or null) and `last_call`. |
 | `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c`, `states` ("cold", "ok", "hot" each), `window_c` (`[low, high]` each) and `optimal_from` (`"game"` or `"usual"`)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`), `last_lap` (the last lap call: `{"lap", "words"}`), `incident_pending` (the `incident.n` whose radio call is waiting to be said, else null; the "Plans re-checked" call waits while it is that incident) and `incident_said` (the last incident n said, or dropped unsaid, else null). |
-| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"menu_repair_in_s"` (the repair the game's total held at the pit entry: 0 when it held none and the app added its own, as at Barcelona on 16 December 2026; null without a game estimate), `"menu_repair_set"` (the pit menu's DAMAGE item at the pit entry: true set to repair, false "Do Not Repair", null not read; it chooses the words in `why`), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
-| `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`). Null out of the pit lane. The pit screen shows "Out P14" from it. |
+| `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, `"entry_seen"` (false when the car was standing still, under 5 km/h (3 mph), in the update it was first seen in the pit lane, or had been watched on the track for under 2 s before it: the app started, or a saved race resumed, with the car in its box or on its way down the lane. Its `in_s`, `lane_s` and `still_s` then run only from when it was first seen, and neither the pit lane nor a repair rate is learnt from it), and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"menu_repair_in_s"` (the repair the game's total held at the pit entry: 0 when it held none and the app added its own, as at Barcelona on 16 December 2026; null without a game estimate), `"menu_repair_set"` (the pit menu's DAMAGE item at the pit entry: true set to repair, false "Do Not Repair", null not read; it chooses the words in `why`), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
+| `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`), `entry_seen` (false when the app did not see the car drive in: first seen in the pit lane or standing in its box, or watched on the track for under 2 s before it was in the lane. The drive in is then not charged again: what is still to come is the time left to stand plus the lane after the box, half the lane until a stop here has measured the drive to the box), `own_se_s` (how many seconds either way this stop's cost could be out: 6 for a lane only assumed, 2 for one seen in other cars' stops or measured once, 10 for a guessed time to stand, a quarter of the lane when where the box is in it is not known; combined as the root of the sum of squares; it widens the range, never the place), and, when a place is known, the range `lo`, `hi`, `class_lo`, `class_hi` and `unknown` (as a stop's `rejoin`). `place`, `class_place` and `rejoin` are null while the car was first seen moving in the lane and has not yet been seen standing: before its box or past it cannot be told. Null out of the pit lane. The pit screen shows "Out P14" from it ("Out P9 to P20" for a range). |
 | `track_limits` | object | Le Mans Ultimate's track limits points ([track_limits](#track_limits)); `known` false when the game does not say. Always there. |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
@@ -1086,15 +1092,18 @@ by calling `Engineer.update()` directly (as the tests do) does not have them.
 |---|---|---|---|
 | `elapsed_s` | number | s | Session time |
 | `time_left_s` | number | s | Time left on the session clock. In a race with a lap limit the live reader estimates it from the leader's laps left, or uses the clock if that is shorter. |
-| `flag` | string | | `"green"`, `"yellow"` or `"finish"`, as the source gives it. From Le Mans Ultimate and iRacing `"yellow"` means a full-course yellow (iRacing: a caution) only; the simulator also sends it for a local yellow. The app treats it as a full-course yellow only when all three `yellow_sectors` are true as well. |
-| `yellow_sectors` | list of 3 bool | | Local yellow in sectors 1, 2, 3; all three true under a full-course yellow |
+| `flag` | string | | `"green"`, `"yellow"` or `"finish"`, as the source gives it. For show only: it never says a full-course yellow by itself (see `full_course_yellow`). iRacing sends `"yellow"` under a caution; Le Mans Ultimate sends it only in the game's phase 6 (rFactor 2's full-course yellow, which slows nobody there); the simulator also sends it for a local yellow. |
+| `yellow_sectors` | list of 3 bool | | Yellow in sectors 1, 2, 3. All three true is a full-course yellow only when `full_course_yellow` is true; otherwise it is three local yellows |
+| `full_course_yellow` | bool or null | | True while the game has the whole field slowed (iRacing's caution, with its pace car): a stop made this lap is cheap, no undercut or cover is offered, the laps do not count and the traffic and radio calls are quiet. False when the game has full-course yellows and none is out. **Null when the game has none: always null with Le Mans Ultimate** (no safety car and no working full-course yellow, only local yellows that do not slow the field) and with the simulator. Only the source says it (`model.full_course_yellow`); it is never worked out from `flag` or `yellow_sectors`. New in 0.7.2: up to 0.7.1 `"yellow"` with all three sectors true counted as one |
 | `finished` | bool | | The session is at its finish: the chequered flag is out. The player may still be on their last lap; `player.finished` says when the player is done. |
 | `track` | string | | Track name |
 | `track_rev` | int | | Compare with `/api/track` `rev`; reload the map when it differs |
 | `race` | bool | | A race session (not practice, qualifying or warm-up). The simulator's session is a race. The gap call is made in races only. |
+| `kind` | string | | The session in a word: `"Practice"`, `"Qualifying"`, `"Warm-up"`, `"Race"` or `"Test day"` (`model.session_kind`, from the game's session number). The simulator's session is `"Race"`. The lap log's and the radio log's headers carry the same word as `session_kind`, and `/api/history` gives each saved session's as `kind` (`"Race"` or `"Not a race"` for a log from before the word). |
 
-Pages: the flag chip reads "Finished", "Full course yellow", "Yellow: sector 2"
-or "Green".
+Pages: the flag chip reads "Finished", "Full course yellow" (only when
+`full_course_yellow` is true), "Yellow: sector 2", "Yellow: sectors 1, 2, 3"
+(every lit sector is named) or "Green".
 
 ### player
 
@@ -1121,7 +1130,7 @@ or "Green".
 | `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
 | `avg_lap_from` | string | | `"laps"` (own recent laps on the kind of tyre fitted), `"expected"` (just after a change of tyre kind, before a clean lap on the new kind: the lap time the plans expected on it; see [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind)), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
 | `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
-| `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow, before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
+| `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow (iRacing), before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
 | `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |
 | `laps_left_fuel`, `laps_left_energy` | number | laps | Laps left on each | Null with no rate (energy: or no energy) |
 | `limiting` | string | | `"fuel"` or `"energy"` | Null with no rate |
@@ -1212,7 +1221,7 @@ One row per car, sorted by place.
 | `last_lap_s`, `best_lap_s` | number or null | s | Lap times; null before one |
 | `sectors` | list of 3 or null | s | Last lap's sector times |
 | `sector_flags` | list of 3 or null | | Per sector: `"best"` (class best), `"pb"` (the car's own best) or `""` |
-| `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. |
+| `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. In a race `gap_s` is never smaller than that of the car one place ahead, so the column runs in the order of the places (each gap is at that car's own pace, and a car on new tyres just behind a slower one read nearer the leader: P6 +42.0, P7 +40.9 at Barcelona, now +42.0 both). Not in practice or qualifying, where the places go by lap time. |
 | `int_laps`, `int_s` | int, number or null | laps, s | The same, to the car one place ahead. Not drawn by the pages. |
 | `compound` | string or null | | The kind of tyre: `"dry"` (slicks), `"inter"`, `"wet"` or `"unknown"`. Timing panel's Tyre column: S, I, W or ? |
 | `compound_name` | string or null | | The game's name for it, when it gave one |
@@ -1330,7 +1339,7 @@ and, if the hit did damage, until the damage is repaired. New tyres end it.
 |---|---|---|---|
 | `n` | int | | Hit number this session (1 = the first) |
 | `open` | bool | | Still settling: the tread is still going, or the damage or points still changing. It closes once nothing has changed for 8 s beyond ordinary wear, 40 s after it opened at the latest, or at the line once it has been open 8 s. |
-| `kind` | string | | `"spin"` (the car stopped on track, below 25 km/h, about 15 mph, during it or in the 10 s before), `"contact"` (the damage rose; on iRacing, also 4 or more incident points within 3 s), or `"tyres"` (a lump of tread alone, or a few incident points) |
+| `kind` | string | | `"spin"` (the car stopped on track, below 25 km/h, about 15 mph, during it or in the 10 s before), `"contact"` (the damage rose; on iRacing, also 4 or more incident points within 3 s), `"damage"` (the damage rose with nothing hit: the source gives an impact reading, Le Mans Ultimate's, and it shows no impact, of any size, in the 5 s before the hit opened or while it was open, and no wheel lost 1% of tread; the pages say "Body damage", the radio "Body damage, 1 point."), or `"tyres"` (a lump of tread alone, or a few incident points) |
 | `lap` | int | | The lap it began on, numbered as `player.lap` |
 | `at_s`, `ago_s` | number | s | Session time it opened, and how long ago that was |
 | `before_pct` | list of 4 or null | % | Tread per wheel (FL, FR, RL, RR) just before it. Null on iRacing, which measures tread only in the pit stall |
@@ -1341,6 +1350,8 @@ and, if the hit did damage, until the damage is repaired. New tyres end it.
 | `uneven_pct` | number or null | % | The most worn wheel against the least, now (null on iRacing). The main page shows "uneven 61–70%" from 5 |
 | `stops_before` | object | | Each plan's stop laps when it opened, by plan key: `{"long": [31], "now": [12, 40]}`. Claude uses it to say what changed. |
 | `current` | bool | | Always true here (a record no longer current is not sent) |
+| `impact` | bool or null | | Whether the game recorded an impact with it (Le Mans Ultimate's last-impact time and size). Null when the source has no impact reading (iRacing, the simulator): a rise in damage is then `"contact"`, as before 0.7.2 |
+| `minor` | bool | | Kind `"damage"` with a rise of one point at most on a car that had no damage before it (`damage_before` 0). The pit screen shows a minor one for 60 s only and does not hold it for its repair |
 
 `damage` is the car's damage now, or null when there is none: no damage level
 (or level 0), no repair time above 0 and no optional repair above 0. A clean
@@ -1715,12 +1726,13 @@ cover only once it has stood in its box longer than its likely fuel fill, any
 repair of new dents, driver swap and penalty, plus 0.6 of a tyre change (a
 drive-through, a stop-go, a splash or a long fuel-only stop never counts; a damage
 line with no dent count, or contact with the car's dents not shown, waits for the
-verdict), or, once out again, when its
+verdict; a car first seen already in the pit lane or standing in its box never
+counts, as when it went in is not known), or, once out again, when its
 stop's final verdict says two or four tyres, seen or a strong guess (until then,
 tyres seen changing, else the answer it had in its box); iRacing: past its likely fuel plus 0.6 of what tyres
 add, or 90% of a tyre change when the fill would hide them, and out again a guess
 counts ([stops](#stops)); its pace and gap are as they were when it went in. The car shown stays until another is clearly worse. Under a
-full-course yellow, or with iRacing's pits closed, `attack` and `defence` say so
+full-course yellow (iRacing only: `session.full_course_yellow` true), or with iRacing's pits closed, `attack` and `defence` say so
 in `text` and nothing is offered.
 
 A locked U or D shows in `guide` with `key` `"undercut"` or `"cover"`; after its
@@ -1772,7 +1784,7 @@ nothing shows it yet.
 | `check` | The results files (results_xml.py): `pending` (races waiting for their file) and `last`, the latest check or null. `last.status` is `"checked"` (with `paired`, `agreed`, `differed`, `not_in_file` (live stops the file does not have), `file_only` (file stops not seen live), `guesses` (tyre guesses right and wrong), `tyres`, `fill_error` (mean, share of a tank), `online`, `fuel_visible`, `live_stops`) or `"not found"` (after 7 days); `words` says it in plain words; `stamp` and `track` say which race. Added by the App each update |
 | `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"game"` for your own class from your pit figures, else `"assumed"`), `concurrent` (iRacing: the service runs side by side) |
 | `cars` | Per car id (as a string), every car the app has seen stop or run: its `number`, `cls`, `model` (the car's model from its telemetry slot, or null; never a driver name), `stops` (the count; from the game's own count for a car first seen mid-race, then `from_lap` is the lap after the one the app first saw it on; null for a car seen from the start), `in_pit`, `garage` (the visit under way is in the garage), `stood_s` (in its box now), `age_known` (false: its last stop's tyres are not known, so its tyre age is taken from that stop as if new; null before it is followed), `last`. A slot taken over by another car (another number, or the same number in another class) starts afresh |
-| `last` | Its latest stop in short, or null: `n`, `lap`, `stand_s` (time stood with one scoring step, or the game's "stopped" state span), `lane_loss_s`, `kind` (`"service"`, `"drive-through"`, `"penalty"` (a stop-go and nothing else), `"garage"`), `status` (`"provisional"` at the lane exit, `"final"` 3 s later), `tyres` (4, 3, 2, 0 for kept, or null: not known), `tyres_how` (`"seen"`, `"strong"` or `"guess"`), `fuel_how` (`"seen"`, or `"estimated"` for the fuel worked out from laps), `side` (two tyres: `"front"`, `"rear"`, `"left"`, `"right"`), `tyre_words` (`"4 TYRES"`, `"2 TYRES FRONT"`, `"KEPT"`, `"TYRES?"`), `compound` (after the stop), `fuel` (share of a tank added), `repair` (`"seen"`: the dents went down; `"strong"` or `"guess"`), `swap`, `penalty` (the kind served), `fcy`, `drive_through`, `garage`. A visit first seen half-way (a car leaving its garage at the start) is not a stop and never shows here |
+| `last` | Its latest stop in short, or null: `n`, `lap`, `stand_s` (time stood with one scoring step, or the game's "stopped" state span), `lane_loss_s`, `kind` (`"service"`, `"drive-through"`, `"penalty"` (a stop-go and nothing else), `"garage"`), `status` (`"provisional"` at the lane exit, `"final"` 3 s later), `tyres` (4, 3, 2, 0 for kept, or null: not known), `tyres_how` (`"seen"`, `"strong"` or `"guess"`), `fuel_how` (`"seen"`, or `"estimated"` for the fuel worked out from laps), `side` (two tyres: `"front"`, `"rear"`, `"left"`, `"right"`), `tyre_words` (`"4 TYRES"`, `"2 TYRES FRONT"`, `"KEPT"`, `"TYRES?"`), `compound` (after the stop), `fuel` (share of a tank added), `repair` (`"seen"`: the dents went down; `"strong"` or `"guess"`), `swap`, `penalty` (the kind served), `fcy`, `drive_through`, `garage`. A visit first seen half-way (a car leaving its garage at the start) is not a stop and never shows here, nor is a car standing in its box when it is first seen in the pit lane (a saved race resumed, a tow): its stint ends and its tyres are not known (`age_known` false), but it is not timed, not numbered and not written to the stops file. `fcy` is only ever true with iRacing |
 
 The full record of each stop (with `why`, the reasons in plain words, and the
 evidence) goes to the race's stops file, `logs\<track>\<stamp>-stops.jsonl`:
@@ -1798,8 +1810,10 @@ file's name only), `"stamp", "track", "venue", "course", "session_start",
 "online", "cfv"` (the server's ClientFuelVisible), `"fuel_visible", "match"`
 (`car`, `share` of your laps matched lap by lap, `laps`, `next_share` (the best
 other car's share), `start_gap_s`, `score`),
-`"our_car", "yellows"` (full-course yellows found from the field, `[start, end]`
-in session seconds), `"cars"` (per car: `number`, `cls`, `model`, `control`
+`"our_car", "yellows"` (spans where the whole field was slow, found from the
+lap times, `[start, end]` in session seconds; Le Mans Ultimate has no
+full-course yellow of its own, so these are a pile-up everyone slowed for or a
+league's own full-course yellow run by hand), `"cars"` (per car: `number`, `cls`, `model`, `control`
 (`"ai"`, `"online"`, `"player"`: your car is the one matched, online too,
 where every car in the file says it is the player), `player`, `ref_lap_s`, `fuel_used_lap`, `ve_used_lap`
 and its `stops`: `lap` (the in-lap), `in_lap_s`, `out_lap_s`, `ref_lap_s`

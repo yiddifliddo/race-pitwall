@@ -24,11 +24,12 @@ from .crossover import Crossover
 from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
-from .model import CarSnap, Snapshot, SourceNotReady
+from .model import CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, session_kind
 from .pitcalls import WHEEL_WORDS, next_stop, rejoin_point, to_entry
 from .plans import TYRE_CHANGE_PCT, Assumptions, build_plans, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
-from .rejoin import RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, new_pace, pit_lane_car, player_in_pit
+from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
+                     own_cost_se, pit_lane_car, player_in_pit)
 from .limits import TrackLimits
 from .penalties import PenaltyTracker
 from .pitlog import PitStopTracker
@@ -100,6 +101,7 @@ class Engineer:
         self._spoiled_laps: set[int] = set()     # laps with a full-course yellow or a hit in them
         self._lane_measured: set[int] = set()    # stops (their n) whose pit lane has been measured
         self._entry_seen: dict[int, tuple[bool, float]] = {}   # car id -> (in the pits, lap frac) last update
+        self._watch: dict[int, tuple[float, float]] = {}       # car id -> (first, last) time seen on the track
         self.pit_rejoin: dict | None = None      # the stop under way: where the car comes out (any stop)
         self._predicted: list[dict] = []         # the rejoin taken at each point before the stop under way
         self.pit_events: list[dict] = []         # for the radio log: the game's estimate and the rejoin
@@ -183,6 +185,14 @@ class Engineer:
         self._fracs: dict[int, float] = {}       # car id -> last lap position that was a number
         # car id -> [session time, laps of time] it went in, + (first, last) time seen standing
         self._pit_in: dict[int, list] = {}
+        # Cars in the pit lane whose pit entry was not seen: first seen already in it (the app started,
+        # or the game resumed a saved race, mid-stop), or standing still in the very update they were
+        # first seen in it (no car is on the track one update and stopped in its box the next), or
+        # seen in it after under two seconds on the track (rejoin.entry_seen, the test Stints and the
+        # pit-stop log use too). Their `_pit_in` time is when they were first seen, not when they went
+        # in (rejoin.player_in_pit).
+        self._pit_unseen: set[int] = set()
+        self._lane_from = "assumed"              # where the pit lane's loss came from (_pit_times), for the range
         # The pit lane's loss seen in the other cars' stops this session, per class (_seen_lane), and
         # which of the visits under way had a full-course yellow on (not counted), and when the last
         # update was (the time between updates: a stand is timed between two of them).
@@ -346,8 +356,10 @@ class Engineer:
         # again every update: in the pit lane and in the box too (stoptime.game_stop).
         self._game_stop = stoptime.game_stop(snap.extra)
         done = self._player_done(snap, player)
-        # A full-course yellow, as the pages name it: the yellow flag in every sector at once.
-        fcy = bool(snap.extra.get("full_course_yellow")) or (snap.flag == "yellow" and all(snap.yellow_sectors))
+        # A full-course yellow: only when the source says the game has slowed the whole field
+        # (iRacing's caution). Never from the flag or the sector lights: in Le Mans Ultimate a yellow
+        # in all three sectors is three local yellows and the field is still racing (model.py).
+        fcy = full_course_yellow(snap)
         lap_done = None
         if self._final is None:                  # still racing, or flagged and on the way to the line
             lap_done = self._mark_lap(snap, player, fcy)
@@ -443,7 +455,7 @@ class Engineer:
 
         # After the lap bookkeeping, so the first update of a new lap already uses the lap just done.
         ref_lap, ref_from = self._ref_lap(snap, player, order)
-        rows = self._rows(order, player, ref_lap)
+        rows = self._rows(order, player, ref_lap, race=snap.extra.get("session", 10) >= 10)
         me = next(r for r in rows if r["id"] == player.id)
         if self._final is None:                  # after the finish they stay as they were at the line
             self._update_rivals(player, order, ref_lap, crossed=bool(lap_done))
@@ -522,6 +534,7 @@ class Engineer:
             fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
             energy_pct=energy_pct, energy_per_lap=energy_rate,
             yellow=fcy,                          # only the whole field slowed makes a stop cheap, not a local yellow
+                                                 # (never in Le Mans Ultimate: it has no full-course yellow)
             tyre_tread=worst[1] if worst else None, tyre_rate=worst[2] if worst else None,
             tyre_threshold=self.tyres.threshold, tyre_sets_left=self.tyres.sets_left,
             tyre_change_tread=worn[1] if worn else None, tyre_change_rate=worn[2] if worn else None,
@@ -560,9 +573,16 @@ class Engineer:
             "session": {
                 "elapsed_s": round(snap.elapsed_s, 1), "time_left_s": round(snap.time_left_s, 1),
                 "flag": snap.flag, "yellow_sectors": snap.yellow_sectors, "finished": snap.finished,
+                # A full-course yellow is on (True or False), or None in a game that has none (Le Mans
+                # Ultimate, the simulator): the pages then never say "Full course yellow", whatever
+                # the sector lights show; they do not guess it from the flag (model.py).
+                "full_course_yellow": fcy if has_full_course_yellow(snap) else None,
                 "track": snap.track_name,
                 # A race (not practice, qualifying or warm-up). A source that does not say is the simulator's race.
                 "race": snap.extra.get("session", 10) >= 10,
+                # ... and which it is, in a word for the header: "Practice", "Qualifying", "Warm-up",
+                # "Race" or "Test day" (model.session_kind).
+                "kind": session_kind(snap.extra),
             },
             "player": {
                 # Once finished, "lap" is the number of laps completed (there is no lap in
@@ -911,6 +931,7 @@ class Engineer:
             # a game that times the stand another way reads a few tenths apart.
             a, lane_from = replace(a, pit_lane_loss_s=float(round(statistics.median(self._seen_lanes[player.cls])))), "seen"
         entry, entry_from = lanes.entry_frac() if lanes is not None else (stoptime.ENTRY_FRAC_DEFAULT, "assumed")
+        self._lane_from = lane_from              # how sure the rejoin place is (rejoin.own_cost_se)
         # A driver swap: the game's figure once its pit-menu estimate has shown one, else assumed.
         swap = snap.extra.get("driver_swap_s")
         if isinstance(swap, (int, float)) and 0 < swap < 600:
@@ -959,8 +980,8 @@ class Engineer:
                     player.laps < lap + 1 + 2 * stoptime.AFTER_LAPS:
                 continue                         # one lap after it so far: wait for the second
             self._lane_measured.add(n)
-            if got is None or st.get("penalty_served") or st.get("contact"):
-                continue
+            if got is None or st.get("penalty_served") or st.get("contact") or st.get("entry_seen") is False:
+                continue                         # (first seen standing in its box: its drive in was not timed)
             to_box = None
             if st.get("box_at_s") is not None and st.get("in_s") is not None:
                 to_box = max(0.0, st["box_at_s"] - st["in_s"])
@@ -1005,8 +1026,8 @@ class Engineer:
         """A stop that repaired the car (Le Mans Ultimate): the seconds a dent point it took, for this
         class (stoptime.RepairRates)."""
         if snap.extra.get("game") != "lmu" or not stop.get("repaired") or stop.get("driver_change") \
-                or stop.get("penalty_served"):
-            return
+                or stop.get("penalty_served") or stop.get("entry_seen") is False:
+            return                               # (first seen part-way through: the time it stood is not whole)
         self.repair_rates.learn(player.cls, stoptime.repair_rate(stop.get("still_s"), stop.get("menu_base_s"),
                                                                  stop.get("damage_before")))
 
@@ -1421,27 +1442,46 @@ class Engineer:
         for c in order:
             was = self._entry_seen.get(c.id)
             self._entry_seen[c.id] = (c.in_pit, c.lap_frac)
-            if was is not None and not was[0] and c.in_pit and self.lanes is not None \
-                    and (c.lap_frac - was[1]) % 1.0 < 0.02:
+            watch = self._watch.get(c.id)
+            if not c.in_pit:
+                self._watch[c.id] = (watch[0] if watch else snap.elapsed_s, snap.elapsed_s)
+            # Seen to drive in: on the track in the last update, in the lane in this one, moving, and
+            # watched on the track for a couple of seconds before (rejoin.entry_seen: not a car
+            # standing in its box, nor one the app or the game picked up part-way down the lane).
+            drove_in = was is not None and not was[0] and c.in_pit \
+                and entry_seen(c.speed_kph, None if watch is None else watch[1] - watch[0])
+            # (Only such a car says where the pit lane begins. The player's car picked up rolling
+            # part-way down the lane would put that place in the track file as its own pit entry.)
+            if drove_in and self.lanes is not None and (c.lap_frac - was[1]) % 1.0 < 0.02:
                 self.lanes.add_entry(c.lap_frac, own=c.id == player.id)
             if not c.in_pit:
                 seen = self._pit_in.pop(c.id, None)
                 fcy = self._pit_fcy.pop(c.id, False) or self._fcy_now
-                if seen is not None and c.id != player.id and not fcy:
+                unseen = c.id in self._pit_unseen
+                self._pit_unseen.discard(c.id)
+                # (A visit first seen part-way through was not timed from its entry: no lane figure.)
+                if seen is not None and c.id != player.id and not fcy and not unseen:
                     self._seen_lane(c, seen, snap.elapsed_s)
             else:
                 if self._fcy_now:
                     self._pit_fcy[c.id] = True
                 if c.id not in self._pit_in:
                     self._pit_in[c.id] = [snap.elapsed_s, c.laps + tf(c.lap_frac), None]
+                    unseen = not drove_in
+                    if unseen:
+                        self._pit_unseen.add(c.id)
                     # Kept after it is out again: the reactive cover (_undercut) counts the car behind
                     # as where it went in, that long later, as if it had not stopped.
                     st_c = self.stints.cars.get(c.id)
                     # Its pace as it went in (the gap the cover is judged on stays as it was then: its
                     # in-lap, timed in the box, is not its pace).
+                    # `entry_seen` False: "went_in" and "x_in" are when and where it was first seen, in
+                    # its box or part-way down the lane, not its pit entry (the reactive cover leaves
+                    # such a visit alone: _risks).
                     self._stop_seen[c.id] = {"lap": c.laps + (1 if c.lap_frac > 0.5 else 0),
                                              "went_in": snap.elapsed_s, "x_in": c.laps + tf(c.lap_frac),
-                                             "start": st_c.start if st_c else 0, "pace": self._pace(c, None)}
+                                             "start": st_c.start if st_c else 0, "pace": self._pace(c, None),
+                                             "entry_seen": not unseen}
                 if c.speed_kph < STANDING_KPH:    # standing in its box: how long (an overrun is kept)
                     seen = self._pit_in[c.id]
                     seen[2] = ((seen[2] or (snap.elapsed_s,))[0], snap.elapsed_s)
@@ -1609,9 +1649,20 @@ class Engineer:
             stop_s = a.pit_lane_loss_s + m.stand_s
             if c.in_pit and c.id in self._pit_in:
                 went_in, x_in, stood = self._pit_in[c.id]
+                seen_in, after_c = c.id not in self._pit_unseen, after
+                if not seen_in:
+                    # First seen part-way through its stop (the app started, or the game resumed, with
+                    # it in the lane or in its box): its drive in is over and is not charged, and how
+                    # long it had stood is not known. From then: the lane after its box, and what is
+                    # left of its stand (rejoin.pit_lane_car: half of it when first seen standing).
+                    # The lane after ITS box is half the lane: where its box is in the lane is not
+                    # known. The player's own drive to its box (`to_box`) says nothing about it: put
+                    # with the road to this car's box it ran the wrong way, 11.5 s of a 32 s lane left
+                    # for a car in the first box and 23 s for one in the last, each 15 to 20 s out.
+                    after_c = after_box_unseen(a.pit_lane_loss_s, None)
                 x, out, parked = pit_lane_car(now_s=snap.elapsed_s, went_in_s=went_in, x_in=x_in,
                                               x_now=x_now, stop_s=stop_s, standing=c.speed_kph < STANDING_KPH,
-                                              stood=stood, stand_s=m.stand_s, after_s=after)
+                                              stood=stood, stand_s=m.stand_s, after_s=after_c, entry_seen=seen_in)
                 rivals.append(Rival(c.id, c.number, c.cls, x, pace, out, parked))
             else:
                 # Due to stop (its own stints, else its class's stops this session, else earlier races
@@ -1660,6 +1711,20 @@ class Engineer:
                                     stop_lo_s=lo, stop_hi_s=hi, stand_se=m.stand_se, unknown=unknown,
                                     bound=bound, tank=tank_only))
         return Field(rivals, player.cls)
+
+    def _entry_to_box_s(self, x_box: float, pace: float | None, to_box: float | None) -> float | None:
+        """The time the road from the pit entry to a car's box takes at racing pace (`pace`: its lap
+        time), for a car counted from its box (rejoin.after_box_unseen): the share of the lap's time
+        between where the pit lane begins and `x_box` (laps of time: where it stands). None when the
+        drive to the box or the pit entry has not been measured, or when it comes out longer than the
+        drive in itself (a box the game puts somewhere else on the lap: not believed)."""
+        if self.lanes is None or to_box is None or not pace:
+            return None
+        entry, entry_from = self.lanes.entry_frac()
+        if entry_from == "assumed":
+            return None
+        raced = ((x_box - self.profile.time_fraction(entry)) % 1.0) * pace
+        return raced if raced <= to_box else None
 
     def _rival_models(self, snap: Snapshot, order: list[CarSnap], player: CarSnap) -> dict[int, uc.RivalStop]:
         """Every other car's next stop and stand (undercut.rival_stop), from its own stops, its
@@ -1729,6 +1794,12 @@ class Engineer:
             # fresher set): the same terms as the place after the stops (_cycle_terms).
             wear = self._cycle_terms({"lap": player.laps + 1}, False)
             field.set_wear(wear.get("worn_by_car"), wear.get("fade_by_car"))
+            # How sure the player's own stop cost is, for the range of every place said: a pit lane
+            # loss only assumed (never measured here) is seconds out, and at Barcelona every 2.3 s was
+            # a place. Nothing once the lane is measured or the game's (rejoin.own_cost_se).
+            # (All of it is the lane's: left out for a car whose own stop, charged the same lane, is
+            # over before the player is out: Field.rejoin.)
+            field.own_se_s = field.own_lane_se_s = own_cost_se(self._lane_from)
         x0, lost0 = player.laps + self.profile.time_fraction(player.lap_frac), 0.0
         self.pit_rejoin = None
         if not player.in_pit:
@@ -1740,9 +1811,22 @@ class Engineer:
             went_in, x_in, stood = self._pit_in[player.id]
             take = guide["take"] if guide and guide["phase"] == "pit" and guide["take"] else None
             stand, stand_from = self._stand_in_pit(snap, player, take or self._stop_expect, a)
+            seen_in = player.id not in self._pit_unseen
+            to_box = self.lanes.to_box(player.cls) if self.lanes is not None else None
             got = player_in_pit(now_s=snap.elapsed_s, went_in_s=went_in, lane_s=a.pit_lane_loss_s, stand_s=stand,
-                                standing=player.speed_kph < STANDING_KPH, stood=stood,
-                                to_box_s=self.lanes.to_box(player.cls) if self.lanes is not None else None)
+                                standing=player.speed_kph < STANDING_KPH, stood=stood, to_box_s=to_box,
+                                entry_seen=seen_in,
+                                entry_to_box_s=None if seen_in else self._entry_to_box_s(x_in, ref_lap, to_box))
+            # How sure this stop's cost is: the lane's loss (as every stop's), the time to stand when
+            # it is a flat guess (no pit menu estimate and no plan: the app started with the car in
+            # its box), and, the pit entry not seen and no drive to the box measured, where in the
+            # lane the box is (half the lane is taken to come after it: a quarter of it either way).
+            # The guess at the stand counts only while the stand is still to come: once the car has
+            # left its box the stand has been timed, and only the lane after the box is unsure (a
+            # car that had stood 48 s and was 10 s from the pit exit was still said "P8 to P24"
+            # where the lane alone gave "P9 to P20").
+            own_se = own_cost_se(self._lane_from, stand_from if got["phase"] != "leaving" else None,
+                                 0.0 if seen_in or to_box is not None else a.pit_lane_loss_s / 4.0)
             # Counted at the line of the stop's lap, as on the way to the stop (and as the other
             # cars' own stops are): the drive from the pit entry to that line is added to the time.
             line = math.floor(x_in) + (1 if x_in % 1.0 >= 0.5 else 0)
@@ -1753,7 +1837,8 @@ class Engineer:
             # matched: this sum multiplied by nothing, every update failed, and the screens stayed
             # blank ("Data stopped") until a car of the class set a lap.
             x0, lost0 = float(line), got["out_in_s"] + ((line - x_in) * ref_lap if ref_lap else 0.0)
-            r = field.rejoin(lost0, x0, ref_lap) if field else None
+            # (No place while it is not known where in the lane the car is: first seen moving in it.)
+            r = field.rejoin(lost0, x0, ref_lap, own_se_s=own_se) if field and got["known"] else None
             if r is not None:
                 r["t_s"] = round(got["out_in_s"], 1)
                 # The place once the cars ahead due in during the stint this stop's fill runs have
@@ -1767,7 +1852,12 @@ class Engineer:
                                "t_s": round(got["out_in_s"], 1), "cost_s": got["cost_s"], "phase": got["phase"],
                                "stand_s": round(stand, 1), "stand_from": stand_from, "stood_s": got["stood_s"],
                                "lane_loss_s": a.pit_lane_loss_s, "after_box_s": got["after_box_s"],
-                               "repair_s": round(self._stand_clock.repair_s, 1), "rejoin": r}
+                               "repair_s": round(self._stand_clock.repair_s, 1), "rejoin": r,
+                               "entry_seen": seen_in, "own_se_s": own_se}
+            if r is not None:
+                # The range of the place and "if the cars ahead stay out", for the call from the box
+                # ("Out P7 to P11.": pitcalls.out_place_words reads them here, beside the place).
+                self.pit_rejoin.update({k: r[k] for k in ("lo", "hi", "class_lo", "class_hi", "unknown")})
             if take:
                 guide["take"] = dict(take, rejoin=r)
         self._rejoin_ctx = (field, x0, ref_lap) if field else None
@@ -2102,6 +2192,8 @@ class Engineer:
 
         # Under a full-course yellow every car's stop is cheap, the target's too: no undercut or cover
         # is worked out (the plans' "Pit now" is the call). iRacing's pits closed: none either.
+        # (`yellow` is only ever a full-course yellow the game enforces: a local yellow, and any
+        # yellow in Le Mans Ultimate, leaves the undercut and cover calls on.)
         gate = None
         if race.get("yellow"):
             gate = "yellow"
@@ -2494,8 +2586,12 @@ class Engineer:
             if st is None or not pace_b:
                 continue
             seen = self._stop_seen.get(car.id)
-            boxing = bool(seen and st.stops and seen["lap"] == st.stops[-1] and seen["lap"] >= cur - 1
-                          and seen["lap"] > my_last and seen["lap"] < plan_lap)
+            # (Not a visit whose pit entry was not seen: first seen in its box, a resumed race, a tow
+            # or a reset. The cover is judged on the gap as the car went in and on how long it has
+            # stood, and neither is known for it: it is left alone until it is out, then judged by
+            # when it is next due, as any car.)
+            boxing = bool(seen and seen.get("entry_seen", True) and st.stops and seen["lap"] == st.stops[-1]
+                          and seen["lap"] >= cur - 1 and seen["lap"] > my_last and seen["lap"] < plan_lap)
             reactive = False
             if boxing:
                 stood = self._stood_s(car.id)
@@ -3117,7 +3213,16 @@ class Engineer:
         return self.race_length.update(time_left_s=clock, me=me, leader=lead, now_s=snap.elapsed_s,
                                        leader_id=leader.id if lead else None, max_laps=max_laps)
 
-    def _rows(self, order: list[CarSnap], player: CarSnap, ref_lap: float | None) -> list[dict]:
+    def _rows(self, order: list[CarSnap], player: CarSnap, ref_lap: float | None, race: bool = True) -> list[dict]:
+        """The timing table's rows, in the order of the places. In a `race` a car's gap to the leader
+        is never shown smaller than that of the car one place ahead of it. Each gap is the time THAT
+        car needs to reach where the leader is, at its own pace, so two cars a few tenths apart on
+        the road whose last laps differ by a second or two read the wrong way round over a long gap;
+        and the game's places can be a moment behind the road when two cars swap. At Barcelona, 40 s
+        behind the leader, the table read P5 +41.1, P6 +42.0, P7 +40.9 (just out on new tyres),
+        P8 +45.2. Such a car is shown level with the car ahead of it (here +42.0): the places are
+        the game's, and the column goes down the page in their order. (Not in practice or
+        qualifying, where the places are by lap time and say nothing about the road.)"""
         leader = order[0]
         class_count: dict[str, int] = {}
         class_best = {}
@@ -3134,12 +3239,16 @@ class Engineer:
                     cb[i] = min(cb[i], pb[i])
         rows = []
         prev = None
+        floor = 0.0                              # the largest gap in seconds shown so far (a race)
         for c in order:
             class_count[c.cls] = class_count.get(c.cls, 0) + 1
             # Until the car has an ordinary lap of its own: the reference lap, which is for the
             # player's class, or the quickest lap in the car's own class.
             pace = self._pace(c, ref_lap if c.cls == player.cls else fastest.get(c.cls) or ref_lap)
             gap = (0, 0.0) if c is leader else self._gap(leader, c, pace)
+            if race and gap[0] == 0 and gap[1] is not None:
+                gap = (0, max(gap[1], floor))
+                floor = gap[1]
             interval = (0, 0.0) if prev is None else self._gap(prev, c, pace)
             flags = None
             if c.last_sectors:
@@ -3167,10 +3276,17 @@ class Engineer:
         return rows
 
     def _note_events(self, snap: Snapshot, player: CarSnap, order: list[CarSnap]) -> None:
-        """Remember the latest thing worth re-asking Claude about."""
+        """Remember the latest thing worth re-asking Claude about. A change of flag is one where the
+        game has full-course yellows (iRacing: its yellow flag is the caution itself, and a stop
+        under it is cheap), and the finish in any game. In a game with none (Le Mans Ultimate, the
+        demo race) a change to or from yellow is not: a yellow there never changes the plans, so a
+        paid call whose only stated reason was "flag changed to yellow", beside `full_course_yellow`
+        null, could only invite an answer that rested on the yellow. In the demo race that was one
+        call every time a car stopped on track."""
         if snap.flag != self._last_flag:
-            self._trigger = f"flag changed to {snap.flag} at {snap.elapsed_s:.0f}s"
-            self._last_flag = snap.flag
+            was, self._last_flag = self._last_flag, snap.flag
+            if has_full_course_yellow(snap) or "finish" in (was, snap.flag):
+                self._trigger = f"flag changed to {snap.flag} at {snap.elapsed_s:.0f}s"
         for c in order:
             seen = self._pits_seen.get(c.id, 0)
             if c.pit_stops != seen:
@@ -3257,7 +3373,8 @@ class Engineer:
     def _hit_closed(self, snap: Snapshot, rec: dict) -> None:
         """A hit has settled: re-measure the wear from here (if it took tread), note it on its lap,
         and ask Claude to re-check the plans if the hit changed what they rest on: tread taken
-        (MARK_HIT_PCT or more off a wheel), damage, a repair of a second or more to make, or a spin
+        (MARK_HIT_PCT or more off a wheel), damage (kind "damage" too: a dent with nothing hit still
+        adds its repair to the stop), a repair of a second or more to make, or a spin
         or contact. Not for a few incident points and nothing else, not with fewer than two plans to
         choose from, and not once the session is over."""
         lost = rec.get("lost_pct")
@@ -3393,6 +3510,7 @@ class Engineer:
                       "weather": self.weather.seen,
                       # A race (not practice or qualifying): only a race's stops say when cars stop.
                       "race": snap.extra.get("session", 10) >= 10,
+                      "session_kind": session_kind(snap.extra),     # "Practice", "Qualifying", "Race", ...
                       # Its length (s) and lap limit, so a later race of another length is told apart.
                       "race_s": None if self._race_s is None else round(self._race_s),
                       "max_laps": snap.extra.get("max_laps")}
@@ -3449,6 +3567,9 @@ class Engineer:
             "time_left_min": round(state["session"]["time_left_s"] / 60, 1),
             "flag": state["session"]["flag"],
             "yellow_sectors": [i + 1 for i, y in enumerate(state["session"]["yellow_sectors"]) if y],
+            # True or False in a game with full-course yellows; None in one with none, where a yellow
+            # is only ever local and never a cheap stop (strategist.SYSTEM).
+            "full_course_yellow": state["session"].get("full_course_yellow"),
             "player": {k: p.get(k) for k in keep},
             "tyres": state["tyres"],
             # The player's latest hit and the damage (hits.py; see strategist.SYSTEM).

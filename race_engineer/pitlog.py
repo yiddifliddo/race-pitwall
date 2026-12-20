@@ -35,10 +35,23 @@ read (or a record from before it was kept), "the pit menu's estimate (18 s) held
 At Barcelona on 16 December 2026 the car stood 51.0 s against an estimate of 18.2 s that held no
 repair (whether the menu was set to repair then is not known), and the 33 s was the repair of 3
 dents. A record from before menu_repair_in_s was kept is held against the estimate alone, as it was.
+
+A stop whose pit entry was not seen. A car first seen in the pits (the garage at the start, or the
+app started with it in the lane) gives no record at all (`_garage`): there is nothing to compare.
+A car seen on track and then, in the very next update, standing still in the pit lane did not drive
+in then (the game resumed a saved race with it in its box and said "not in the pits" for one update;
+a tow; a reset to the pits). Nor did a car seen in the lane, moving, when it had been watched on
+the track for under two seconds (the same start with the car rolling down the lane). What it takes
+on from then is real, so the stop is kept and shown, with "entry_seen" false: its "in_s", "lane_s"
+and "still_s" run only from when it was first seen, and nothing is learnt from it (the pit lane, the
+repair a dent takes: engineer.py, stoptime.py). Which stops these are is the rejoin sums' own test
+(rejoin.entry_seen: the same speed for standing, the same two seconds), so the two agree.
 """
 from __future__ import annotations
 
 import statistics
+
+from .rejoin import entry_seen
 
 STILL_KPH = 3.0             # slower than this in the pit lane counts as stood still
 NEW_TYRE_JUMP = 10.0        # tread up by this many points: that tyre was changed
@@ -54,6 +67,7 @@ class PitStopTracker:
         self._last_t: float | None = None
         self._unlogged: list[dict] = []       # finished, not yet put in a lap row
         self._garage: bool | None = None      # first seen in the pits (the garage): not a stop
+        self._watch: tuple | None = None      # (first, last) session time the car was seen on the track
         self._events: list[dict] = []         # for the radio log: the estimate, the rejoin, the exit
 
     def update(self, snap, player, lap: int, expect: dict | None = None,
@@ -73,6 +87,9 @@ class PitStopTracker:
         if self._garage:
             self._garage = bool(player.in_pit)
             return
+        watched = None if self._watch is None else self._watch[1] - self._watch[0]
+        if not player.in_pit:
+            self._watch = (self._watch[0] if self._watch else now, now)
         if player.in_pit and self._cur is None:
             self._cur = {
                 "n": len(self.stops) + 1, "lap": lap, "in_s": round(now, 1),
@@ -94,6 +111,13 @@ class PitStopTracker:
                 "repair_s": live.get("repair_s"), "repair_from": live.get("repair_from"),
                 "estimates": [], "predicted": [dict(p) for p in (expect or {}).get("predicted") or []],
                 "locked": (expect or {}).get("locked"), "box_at_s": None, "box_left_s": None,
+                # False: standing still in the very update it was first seen in the pit lane (the game
+                # resumed a saved race with the car in its box, a tow or a reset to the pits), or seen
+                # in the lane after under two seconds of being watched on the track (the same start,
+                # the car rolling down the lane): the drive in was not seen, so the lane and the time
+                # stood are from then only, and the stop is not one to learn the pit lane or a repair
+                # from (engineer._measure_lane). One test for all (rejoin.entry_seen).
+                "entry_seen": entry_seen(player.speed_kph, watched),
             }
             self._note_estimate(live, now)
             self._predict("pit entry", live, now)
@@ -182,6 +206,7 @@ class PitStopTracker:
             "repair_s": c.get("repair_s"), "repair_from": c.get("repair_from"),
             "estimates": c.get("estimates") or [], "predicted": c.get("predicted") or [],
             "box_at_s": c.get("box_at_s"), "box_left_s": c.get("box_left_s"),
+            "entry_seen": c.get("entry_seen", True),
             # Where the car really came out: the place and class place at the pit exit.
             "out_place": getattr(player, "place", None), "out_class_place": live.get("class_place"),
         }
@@ -285,7 +310,7 @@ def session_stops(laps: list[dict]) -> list[dict]:
                                                  "menu_still_s", "menu_base_s", "menu_repair_in_s",
                                                  "menu_repair_set", "damage_before", "damage_after", "repair_s",
                                                  "repair_from", "estimates", "out_place", "out_class_place",
-                                                 "lane_loss_s")})
+                                                 "lane_loss_s", "entry_seen")})
             # The rejoin predicted before the stop against where the car came out (the review page).
             stop["predicted"] = rec.get("predicted") or []
         else:

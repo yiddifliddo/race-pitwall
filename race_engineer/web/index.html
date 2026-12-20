@@ -27,7 +27,63 @@ header .lbl{color:var(--text2);font-size:12px;margin-right:6px}
 #h-tl .big{color:var(--text2);font-size:24px;font-weight:700}
 #h-tl.warn .big{color:var(--warn)} #h-tl.crit .big{color:var(--crit)}
 #h-tl svg{width:33px;height:22px;flex:none}
-main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;gap:10px;padding:10px}
+/* One landscape screen, never a page that scrolls (fitScreen). Everything under the tabs is drawn on
+   a canvas and scaled to the window, then scaled down again until nothing is taller than the screen
+   (never below half size: then that column scrolls). A big window (1360 x 765 points or more) shows
+   the three columns at once on a 1600 x 900 canvas. A smaller one shows them a window at a time on
+   a 1280 x 720 canvas, at a size that can be read, with an arrow at each edge to turn to the next
+   (main.paged): 1 the car and the track (Ask Bernie, map, incidents, fuel, tyres), 2 strategy and
+   timing, 3 weather and drivers (only when one of them is shown). A 1080p projector or TV at 200%
+   Windows scaling is 960 x 540 points: it used to fall under a 1000-point line and get the phone
+   layout, five screens tall. Only an upright screen, or one too small to read (under 800 x 450
+   points: a phone on its side), stacks the panels and scrolls (html.stack).
+   The top bar and the pit countdown (#guide) are above the windows, not in one: they stay on screen
+   whichever window is shown. Ask Bernie is in window 1 only, so while Bernie is checking or has a
+   plan on offer window 1 is the one shown (drawPager), and the driver's own window comes back after. */
+#fit-slot{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden}
+#fit{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;transform-origin:0 0}
+#deck{flex:1;min-height:0;display:flex}
+main{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;gap:10px;padding:10px}
+/* The arrows: the full height of the panels at each edge of the screen, 64 real points wide whatever
+   the canvas is scaled to (--fit-z), so a finger finds them without looking.
+   Kept clear of the buttons that change the plan, by the touch tabs' own rules (tabs.css): 16 real
+   points under the pit countdown, whose Unlock plan button is right above the right arrow; and Ask
+   Bernie and Lock this plan, at the top left of window 1, start 40 real points in from the left arrow
+   (main.paged #bernie), so a finger that misses one never lands on the other. So do the plan cards
+   in window 2, which lock a plan when tapped: the Strategy panel starts 40 real points in from the
+   left arrow too (it was hard against it, 15 points from a card). While Bernie is
+   checking or has a plan on offer the arrows are dimmed and do nothing (#deck.held): a press meant
+   for Lock this plan must never turn the plan off the screen. */
+.pg{display:none;flex:none;flex-direction:column;align-items:center;justify-content:center;gap:.3em;
+  width:calc(64px / var(--fit-z,1));margin:calc(16px / var(--fit-z,1)) 0 10px;padding:0;border:1px solid var(--line);background:var(--panel);
+  color:var(--text);font:700 calc(46px / var(--fit-z,1))/1 system-ui,"Segoe UI",Roboto,sans-serif;cursor:pointer;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.pg small{font-size:.34em;font-weight:650;color:var(--text2)}
+.pg:active{background:#0a0c0f}
+.pg:focus-visible{outline:3px dashed #fff;outline-offset:-5px}
+#pg-prev{border-left:0;border-radius:0 12px 12px 0}
+#pg-next{border-right:0;border-radius:12px 0 0 12px}
+#deck.paged .pg{display:flex}
+#deck.held .pg{opacity:.35;cursor:default}
+#deck.held .pg:active{background:var(--panel)}
+main.paged #bernie{padding-left:calc(40px / var(--fit-z,1))}
+main.paged[data-page="2"] > .col-c{padding-left:calc(40px / var(--fit-z,1))}
+main.paged{grid-template-columns:1.15fr 1fr;padding:10px}
+main.paged[data-page="1"] > .col-c,
+main.paged[data-page="1"] #weather-panel,
+main.paged[data-page="1"] #team-panel,
+main.paged[data-page="2"] > .col-a,
+main.paged[data-page="2"] > .col-b,
+main.paged[data-page="3"] > .col-a,
+main.paged[data-page="3"] > .col-c,
+main.paged[data-page="3"] > .col-b > .panel:not(#weather-panel):not(#team-panel){display:none !important}
+/* Window 2: strategy on the left, timing the full height on the right (more rows than it ever had). */
+main.paged[data-page="2"] > .col-c{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.15fr;
+  grid-template-rows:minmax(0,1fr);overflow:hidden}
+main.paged[data-page="2"] > .col-c > .panel.fit{overflow-y:auto}
+/* Window 3: weather and drivers side by side. */
+main.paged[data-page="3"] > .col-b{grid-column:1/-1;flex-direction:row;align-items:flex-start}
+main.paged[data-page="3"] > .col-b > .panel{flex:1 !important}
 /* A column whose panels are taller than the screen scrolls, rather than drawing one panel over another. */
 .col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0;overflow-y:auto}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:0;display:flex;flex-direction:column}
@@ -44,7 +100,14 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.35fr .9fr 1.1fr;ga
 .LMP3{background:var(--p3)} .GTE{background:var(--gte)}
 /* iRacing's own class names: GTP and GT3 take the colours of the Le Mans Ultimate classes they match */
 .GTP{background:var(--hy)} .GT3{background:var(--gt)} .GT4{background:var(--gt4)} .TCR{background:var(--tcr)}
-#map{flex:1;min-height:0;width:100%}
+#map{flex:1;min-height:150px;width:100%}
+/* The map's panel keeps room for its heading and those 150 points, and cuts off what does not fit.
+   Left free to shrink to nothing (as every panel is unless told otherwise), it did when the list of
+   incidents under it was made very tall in a browser check: 15 points high, with its map drawn over
+   the Incidents panel. Now the column is too tall instead, which fitScreen sees and scales down. */
+#map-panel{min-height:196px;overflow:hidden}
+/* Never squeezed to nothing by a long strategy panel: its header lines and six rows (drawTiming). */
+#timing-panel{min-height:262px}
 #map .car{transition:transform .25s linear}
 .legend{display:flex;gap:14px;color:var(--text2);font-size:12px;flex-wrap:wrap}
 .hero{display:flex;align-items:baseline;gap:10px}
@@ -128,11 +191,16 @@ td.tyre{font-weight:650} td.tyre.wet{color:var(--p2)} td.tyre.inter{color:var(--
    Claude key, updates and the Stream Deck key are one press away. Main shows no version and no update
    news: that is on /setup and in the start window. */
 a.chip{text-decoration:none}
+/* The screen size for this screen (kept in this browser): Auto, All on one screen, or Windows.
+   Hidden only on an upright screen, where the panels stack whatever is chosen. A small screen on its
+   side that Auto has stacked keeps it: it is the only way to ask for All or Windows there. */
+button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(--text)}
+@media (orientation:portrait){ #h-view{display:none} }
 #h-setup{color:var(--text)}
 /* Ask Bernie (bernie.py): one big button for one plan for boxing next lap, its plan and a Lock button
    with the seconds left. Greyed when switched off; the switch stays so it can be put back on. Under
    ASK BERNIE only the state words (Off, checking, saying the plan, press again to lock), never an idle line. */
-#bernie{display:none;flex:none;margin:10px 10px 0;padding:10px 14px;border-radius:10px;border:2px solid var(--line);
+#bernie{display:none;flex:none;padding:10px 14px;border-radius:10px;border:2px solid var(--line);
   background:var(--panel);align-items:center;gap:10px 18px;flex-wrap:wrap}
 #bernie.show{display:flex}
 #bernie.checking{border-color:var(--purple)}
@@ -145,14 +213,47 @@ a.chip{text-decoration:none}
 #bn-ask:disabled{cursor:not-allowed}
 #bn-ask small{display:block;font-size:13px;font-weight:600;color:var(--text2)}
 #bn-ask small:empty{display:none}
-#bernie .bn-mid{flex:1;min-width:280px}
+/* At the top of the first column, above the map (not a bar across the page: it took a row of a
+   short screen for one button). The plan on offer takes a row of its own under the button, and is
+   not there at all until there is something to say (drawBernie). */
+#bernie .bn-mid{flex:1 1 100%;min-width:0;order:3}
+#bernie .bn-side{margin-left:auto;flex-direction:column;align-items:flex-end;gap:4px;margin-bottom:0}
+#bn-lock{order:4}
 #bn-head{font-size:20px;font-weight:700}
 #bn-lock{font-size:22px;font-weight:750;padding:10px 18px;min-height:56px;background:var(--warn);color:#2b1d00;
   border:2px solid var(--warn);border-radius:10px;cursor:pointer;font-family:inherit;display:none}
 #bn-claude{display:none}
-@media (max-width:1000px){
-  html,body{height:auto} main{display:block} .col{margin-bottom:10px} #map{height:60vw}
-}
+/* The things to press keep their size in real points when the canvas is scaled down (--fit-z, as
+   the arrows do): scaled with the rest, on a 960 x 540 screen Lock this plan was 35 points tall,
+   Unlock plan 21, the Ask Bernie tick box 9, and the Screen chip, the only way back from a size
+   chosen by hand, 14 (8 on a phone on its side at "All on one screen"). Ask Bernie and Lock this
+   plan are 64 points tall at least, as the tabs are. Lock this plan sits beside Ask Bernie, not
+   on a row of its own under the plan's words: two rows of 64 points did not fit a 960 x 540
+   screen with a plan locked, one row does (and either button locks the offer, so a finger that
+   lands on the wrong one of the two does no harm). Unlock plan and Switch to Plan in the pit
+   countdown are 48 tall and 96 wide: wide, not tall, because every point of height the countdown
+   takes comes off the panels under it, and with them the size of everything on the screen. The
+   Screen chip and the tick box's label are as big as their words at 13 points. The margins let a
+   button reach into the padding of the bar it is in, so the bar is no taller for it.
+   What it costs: on a 960 x 540 screen window 1 is drawn about 4% smaller (the taller Ask Bernie
+   button), 6% with a plan locked. Stacked (html.stack) nothing is scaled and all are as before. */
+html:not(.stack) #bn-ask{min-height:max(74px, calc(64px / var(--fit-z,1)))}
+html:not(.stack) #bn-lock{min-height:max(56px, calc(64px / var(--fit-z,1)));order:1}
+html:not(.stack) #bernie .bn-side{order:2}
+html:not(.stack) #g-unlock,html:not(.stack) #g-switch{min-height:calc(48px / var(--fit-z,1));min-width:calc(96px / var(--fit-z,1));
+  margin:calc(-5px / var(--fit-z,1)) 0}
+html:not(.stack) #bernie .bn-side label{display:flex;align-items:center;gap:.4em;min-height:calc(44px / var(--fit-z,1));
+  font-size:max(12px, calc(13px / var(--fit-z,1)));cursor:pointer}
+html:not(.stack) #bn-on{width:calc(22px / var(--fit-z,1));height:calc(22px / var(--fit-z,1));margin:0}
+html:not(.stack) #h-view{font-size:max(12px, calc(13px / var(--fit-z,1)));
+  padding:calc(7px / var(--fit-z,1)) calc(12px / var(--fit-z,1));margin:calc(-5px / var(--fit-z,1)) 0}
+html.stack,html.stack body{height:auto}
+html.stack #fit-slot{overflow:visible}
+html.stack #fit{position:static;display:block;height:auto}
+html.stack #deck{display:block}
+html.stack main{display:block}
+html.stack .col{margin-bottom:10px;overflow:visible}
+html.stack #map{height:60vw}
 </style>
 <link rel="stylesheet" href="/tabs.css">
 <script src="/tabs.js" defer></script>
@@ -164,8 +265,10 @@ a.chip{text-decoration:none}
   <a class="tab" href="/stops">Stops</a>
   <a class="tab" href="/review">Review</a>
 </nav>
+<div id="fit-slot"><div id="fit">
 <header>
   <span><span class="lbl">Track</span><span id="h-track">–</span></span>
+  <span class="chip" id="h-kind" title="The kind of session: practice, qualifying, warm-up or race" style="display:none"></span>
   <span><span class="lbl">Time left</span><span class="big" id="h-time">–</span></span>
   <span><span class="lbl" id="h-lap-lbl">Lap</span><span class="big" id="h-lap">–</span></span>
   <span><span class="lbl">Position</span><span class="big" id="h-pos">–</span> <span class="small" id="h-cls"></span></span>
@@ -174,6 +277,7 @@ a.chip{text-decoration:none}
   <span id="h-tl" title=""><svg viewBox="0 0 36 24" role="img" aria-label="Track limits"><path d="M1 1H35V23Z" fill="#fff"/><path d="M1 1V23H35Z" fill="#000"/><rect x="1" y="1" width="34" height="22" fill="none" stroke="#e9ecf0" stroke-width="2"/></svg><span class="big" id="h-tl-v">–</span></span>
   <span id="offline">No data from the app</span>
   <span id="waiting"></span>
+  <button class="chip" id="h-view" type="button" title="How this screen shows Main. Auto: all three columns on a big screen, a window at a time on a smaller one. All: everything at once, smaller. Windows: a window at a time, bigger, with arrows.">Screen: Auto</button>
   <a class="chip" id="h-setup" href="/setup" title="The voice, the Claude link, updates and the Stream Deck key">Setup</a>
   <span id="remote" class="lbl" style="margin-left:auto"></span>
 </header>
@@ -183,18 +287,20 @@ a.chip{text-decoration:none}
     <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
   <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button></div>
 </section>
-<section id="bernie" aria-live="polite">
-  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<small id="bn-sub"></small></span></button>
-  <div class="bn-mid"><div id="bn-head"></div><div class="small" id="bn-take"></div><div class="small" id="bn-out"></div><div class="small" id="bn-then"></div></div>
-  <button id="bn-lock" type="button">Lock this plan</button>
-  <div class="vrow" style="flex-direction:column;align-items:flex-end;gap:4px">
-    <span class="chip claude" id="bn-claude">&#10003; Claude</span>
-    <label class="small"><input type="checkbox" id="bn-on"> Ask Bernie</label>
-  </div>
-</section>
+<div id="deck">
+<button class="pg" id="pg-prev" type="button" aria-label="Previous window">&#8249;</button>
 <main>
-  <div class="col">
-    <section class="panel grow">
+  <div class="col col-a">
+    <section id="bernie" aria-live="polite">
+      <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<small id="bn-sub"></small></span></button>
+      <div class="vrow bn-side">
+        <span class="chip claude" id="bn-claude">&#10003; Claude</span>
+        <label class="small"><input type="checkbox" id="bn-on"> Ask Bernie</label>
+      </div>
+      <div class="bn-mid" id="bn-mid" style="display:none"><div id="bn-head"></div><div class="small" id="bn-take"></div><div class="small" id="bn-out"></div><div class="small" id="bn-then"></div></div>
+      <button id="bn-lock" type="button">Lock this plan</button>
+    </section>
+    <section class="panel grow" id="map-panel">
       <h2>Track map <span class="legend">
         <span><i class="dot Hypercar"></i>Hypercar</span><span><i class="dot LMP2"></i>LMP2</span>
         <span><i class="dot LMGT3"></i>LMGT3</span><span><i class="dot" style="background:var(--warn)"></i>Incident</span></span></h2>
@@ -205,7 +311,7 @@ a.chip{text-decoration:none}
       <div id="incidents"></div>
     </section>
   </div>
-  <div class="col">
+  <div class="col col-b">
     <section class="panel fit">
       <h2>Fuel and energy <span class="chip" id="f-status">No data</span></h2>
       <div class="hero"><span class="n" id="f-laps">–</span><span class="u"><span id="f-laps-u">laps left</span><br><span id="f-limit"></span></span></div>
@@ -248,7 +354,7 @@ a.chip{text-decoration:none}
       <div class="small" id="d-rules"></div>
     </section>
   </div>
-  <div class="col">
+  <div class="col col-c">
     <section class="panel fit">
       <h2>Strategy <span class="chip" id="s-source">–</span><span class="small" id="s-note"></span></h2>
       <div class="headline" id="s-headline">–</div>
@@ -274,6 +380,9 @@ a.chip{text-decoration:none}
     </section>
   </div>
 </main>
+<button class="pg" id="pg-next" type="button" aria-label="Next window">&#8250;<small id="pg-count"></small></button>
+</div>
+</div></div>
 <script>
 const $ = id => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -353,6 +462,7 @@ function drawMap(s) {
 
 function drawHeader(s) {
   $('h-track').textContent = s.session.track;
+  $('h-kind').textContent = s.session.kind || ''; $('h-kind').style.display = s.session.kind ? '' : 'none';
   $('h-time').textContent = clock(s.session.time_left_s);
   $('h-lap-lbl').textContent = !s.player.finished ? 'Lap' : s.player.stopped_early ? 'Stopped' : 'Finished';
   $('h-lap').textContent = s.player.finished ? plural(s.player.laps_done, 'lap') : s.player.lap;
@@ -360,8 +470,11 @@ function drawHeader(s) {
   $('h-cls').textContent = `P${s.player.class_place} in ${s.player.cls}`;
   const f = $('h-flag'), ys = s.session.yellow_sectors.map((y, i) => y ? i + 1 : 0).filter(Boolean);
   if (s.session.finished) { f.className = 'chip'; f.textContent = 'Finished'; }
-  else if (s.session.flag === 'yellow' && ys.length === 3) { f.className = 'chip warn'; f.textContent = 'Full course yellow'; }
-  else if (ys.length) { f.className = 'chip warn'; f.textContent = 'Yellow: sector ' + ys.join(', '); }
+  // "Full course yellow" only when the app says the game has slowed the whole field (iRacing's caution):
+  // session.full_course_yellow. Never guessed from the lights: Le Mans Ultimate has no full-course
+  // yellow, so three lit sectors there are three local yellows, "Yellow: sectors 1, 2, 3".
+  else if (s.session.full_course_yellow === true) { f.className = 'chip warn'; f.textContent = 'Full course yellow'; }
+  else if (ys.length) { f.className = 'chip warn'; f.textContent = 'Yellow: sector' + (ys.length > 1 ? 's ' : ' ') + ys.join(', '); }
   else { f.className = 'chip good'; f.textContent = 'Green'; }
   drawLimits(s.track_limits);
 }
@@ -467,9 +580,10 @@ function drawWeather(s) {
     (cp.pit_menu ? ' · pit menu set to ' + cp.pit_menu + (cp.pit_menu_mixed ? ' (mixed)' : '') : '') : '';
 }
 
-// The player's own incident (hits.py): a spin, contact, or a lock-up that took tread off.
+// The player's own incident (hits.py): a spin, contact, or a lock-up that took tread off; "damage"
+// is the damage level going up with no impact recorded by the game and no tread lost (not "Contact").
 // [the line's word, the word after "in" / "after"]. iRacing measures no tread live: "Incident".
-const HIT_KIND = { spin: ['Spin', 'the spin'], contact: ['Contact', 'the contact'], tyres: ['Tyre hit', 'the hit'] };
+const HIT_KIND = { spin: ['Spin', 'the spin'], contact: ['Contact', 'the contact'], tyres: ['Tyre hit', 'the hit'], damage: ['Body damage', 'the damage'] };
 const hitWords = inc => HIT_KIND[inc && inc.kind] || ['Incident', 'the incident'];
 const HIT_WHEELS = ['FL', 'FR', 'RL', 'RR'];
 const UNEVEN_PCT = 5;                           // tread this far apart, front to back or side to side, is "uneven"
@@ -542,8 +656,14 @@ function drawStrategy(s) {
   $('s-incident').textContent = recheckText(s);
   // The last pit stop (pitlog.py): what it took against what was expected.
   const ls = ((s.pit_log || {}).stops || []).slice(-1)[0];
-  $('s-laststop').textContent = ls ? `Last stop, lap ${ls.lap}: ${ls.lane_s.toFixed(1)} s in the pit lane, ${ls.still_s.toFixed(1)} s stood still` +
-    (ls.expected_s != null ? ` (planned ${ls.expected_s} s for the whole stop)` : '') +
+  // A stop first seen part-way through (entry_seen false: the app was started, or a saved race
+  // resumed, with the car in its box): its times run only from then, so it says so, and they are
+  // not held against the plan for the whole stop ("61.0 s ... (planned 80 s)" read as a quick stop).
+  const part = ls && ls.entry_seen === false;
+  $('s-laststop').textContent = ls ? `Last stop, lap ${ls.lap}` +
+    (part ? `, seen only from part-way through: ${ls.lane_s.toFixed(1)} s in the pit lane and ${ls.still_s.toFixed(1)} s stood still from then`
+      : `: ${ls.lane_s.toFixed(1)} s in the pit lane, ${ls.still_s.toFixed(1)} s stood still`) +
+    (ls.expected_s != null && !part ? ` (planned ${ls.expected_s} s for the whole stop)` : '') +
     (ls.fuel_added_l ? `, ${ls.fuel_added_l.toFixed(1)} L` : '') + (ls.energy_added_pct ? `, energy +${ls.energy_added_pct.toFixed(0)}%` : '') +
     (ls.tyres.length ? `, tyres ${ls.tyres.length === 4 ? 'all four' : ls.tyres.join(' ')}` : '') +
     ((ls.why || []).length ? '. ' + ls.why.join('; ') : '') + '.' : '';
@@ -902,13 +1022,19 @@ function bernieThen(p) {
     : num(Math.abs(c.delta_s), 0) + ' s ' + (c.delta_s < 0 ? 'quicker' : 'slower') + ' than ' + c.name);
   return bits.join(' · ');
 }
-function drawBernie(b) {
+function drawBernie(b, stopped) {
   const box = $('bernie');
   box.className = b ? 'show' + (!b.on ? ' off' : b.phase === 'checking' ? ' checking' : b.phase === 'offered' ? ' offered' : '') : '';
+  // Main turns to window 1 while it lasts. Not on a state that has stopped moving (`stopped`: the app
+  // hit an error and is serving its last good state): an offer in it never runs out, so window 1
+  // and the dead arrows would stay for as long as the fault did, with "Data stopped" in the top bar.
+  bernieWindow(!!(b && b.on && !stopped && (b.phase === 'checking' || b.plan)));
   if (!b) return;
   if (document.activeElement !== $('bn-on') && Date.now() > bernieHold) $('bn-on').checked = !!b.on;
   $('bn-ask').disabled = !b.on;
-  $('bn-claude').style.display = b.on && b.claude ? '' : 'none';
+  // (A real value, never '': the stylesheet hides this chip and the Lock button below, so clearing
+  // the element's own style left them hidden for good. Neither had ever been seen on this page.)
+  $('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';
   const p = b.on ? b.plan : null, left = b.lock_left_s;
   // Only the state words under ASK BERNIE; nothing while it waits to be pressed (empty: hidden by the CSS).
   $('bn-sub').textContent = !b.on ? 'Off' : b.phase === 'checking' ? 'checking…'
@@ -919,20 +1045,176 @@ function drawBernie(b) {
   $('bn-take').textContent = p ? bernieTake(p) : '';
   $('bn-out').textContent = p ? bernieOut(p) : '';
   const last = b.on && b.last ? b.last : null;      // how the last offer ended: locked, or lapsed (the plan in force stayed)
+  $('bn-mid').style.display = p || last ? '' : 'none';   // no empty row under the button
   $('bn-then').textContent = p ? bernieThen(p) : !last ? ''
     : last.what === 'locked' ? 'Last plan locked: box lap ' + last.box_lap : 'Last plan not locked: the plan in force stays';
   const lock = $('bn-lock');
-  lock.style.display = p && left != null && left > 0 ? '' : 'none';
+  lock.style.display = p && left != null && left > 0 ? 'block' : 'none';
   lock.textContent = 'Lock this plan (' + Math.ceil(left || 0) + ' s)';
 }
 function postBernie(body) {
   if (body.on !== undefined) bernieHold = Date.now() + 1500;
   fetch('/api/bernie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(r => r.json()).then(j => { if (j && j.bernie) drawBernie(j.bernie); }).catch(() => {});
+    .then(r => r.json()).then(j => { if (j && j.bernie) drawBernie(j.bernie, !!(lastState && lastState.error)); }).catch(() => {});
 }
 $('bn-ask').addEventListener('click', () => postBernie({ action: 'ask' }));
 $('bn-lock').addEventListener('click', () => postBernie({ action: 'lock' }));
 $('bn-on').addEventListener('change', ev => postBernie({ on: ev.target.checked }));
+
+// One landscape screen with no scrolling. Everything under the tabs (#fit) is laid out on a canvas
+// and scaled to the window; then, while anything is taller than the screen, the scale comes down
+// until it fits (never under FIT_MIN: then that column scrolls). It shrinks at once and grows back
+// only on a resize, a turn of the window or the ten-second check, and then only by 5% or more, so
+// the page does not breathe as the words change.
+// A big window shows the three columns at once (a FIT_W x FIT_H canvas). One that would have to show
+// them under PAGED_UNDER of full size shows a window at a time instead, on a PAGE_W x PAGE_H canvas
+// (main.paged, data-page 1 to 3), turned with the arrows at the edges, the arrow keys or Page Up
+// and Page Down; the window is remembered until the browser tab is closed. Upright, or too small to
+// read at FIT_MIN (a phone on its side): the panels stack and the page scrolls (html.stack).
+// The keys, and a Stream Deck: Right arrow or Page Down is the next window, Left arrow or Page Up the
+// one before, the same as the arrows on screen. A Stream Deck "Hotkey" button set to one of those four
+// keys turns the window too, but only while this browser is the window in front: Windows gives a
+// key to the window in front, so with the game in front it goes to the game. (The app's own keys,
+// keys.py, are watched whichever window is in front; turning a window is not one of them. A Stream
+// Deck on the PC that shows this screen, with the browser in front, is the case that works.)
+const FIT_W = 1600, FIT_H = 900, FIT_MIN = 0.5, FIT_MIN_ALL = 0.4, PAGE_W = 1280, PAGE_H = 720, PAGED_UNDER = 0.85;
+const PAGE_NAMES = ['the car and the track', 'strategy and timing', 'weather and drivers'];
+// The screen size chosen for this screen (the Screen chip in the top bar, kept in this browser, so a
+// projector, a monitor and a tablet each keep their own): "auto" picks by the window's size; "all"
+// always shows the three columns at once, as small as that takes (a big projected picture reads
+// well at it); "windows" always shows a window at a time, bigger, with the arrows.
+const VIEWS = ['auto', 'all', 'windows'], VIEW_NAMES = { auto: 'Auto', all: 'All on one screen', windows: 'Windows' };
+let fitZ = 1, paged = false, page = 1, view = 'auto', bernieUp = false;
+try { page = Math.max(1, parseInt(sessionStorage.getItem('main-window'), 10) || 1); } catch (e) {}
+try { const v = localStorage.getItem('main-screen'); if (VIEWS.includes(v)) view = v; } catch (e) {}
+function drawView() { $('h-view').textContent = 'Screen: ' + VIEW_NAMES[view]; }
+$('h-view').addEventListener('click', () => {
+  view = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
+  try { localStorage.setItem('main-screen', view); } catch (e) {}
+  drawView(); showWindow();
+});
+// Window 3 is only there when the weather or the drivers panel is shown.
+const pageCount = () => $('weather-panel').style.display !== 'none' || $('team-panel').style.display !== 'none' ? 3 : 2;
+// The window on screen. `page` is the one the driver chose, and only the driver changes it. Window 1
+// is shown in its place while Bernie is checking or has a plan on offer (bernieUp: Ask Bernie, its
+// plan and Lock this plan are in window 1 only, and the offer lasts 15 seconds), and while window 3
+// is chosen but has nothing to show (no weather and no drivers: so too before the first data comes
+// in, which used to forget window 3 on every reload).
+const pageShown = n => bernieUp || page > n ? 1 : page;
+function drawPager() {
+  const main = document.querySelector('main'), deck = $('deck'), n = pageCount(), held = paged && bernieUp;
+  deck.classList.toggle('paged', paged);
+  deck.classList.toggle('held', held);
+  main.classList.toggle('paged', paged);
+  if (!paged) { main.removeAttribute('data-page'); return; }
+  const now = pageShown(n);
+  if (main.getAttribute('data-page') !== String(now)) main.setAttribute('data-page', now);
+  const next = now % n + 1, prev = (now + n - 2) % n + 1;
+  for (const [id, to, word] of [['pg-next', next, 'Next'], ['pg-prev', prev, 'Previous']]) {
+    $(id).setAttribute('aria-label', held ? 'Ask Bernie has the screen: the windows turn again when it is done'
+      : word + ' window: ' + PAGE_NAMES[to - 1]);
+    $(id).setAttribute('aria-disabled', held ? 'true' : 'false');
+    $(id).title = held ? '' : PAGE_NAMES[to - 1];
+  }
+  $('pg-count').textContent = now + '/' + n;
+}
+function showWindow() {        // another window or size: fit it, then the timing table (its rows follow its height)
+  fitScreen(true);
+  if (lastState && lastState.session) drawTiming(lastState);
+}
+function turnPage(by) {
+  if (!paged || bernieUp) return;                // held on window 1 while Bernie's offer lasts
+  const n = pageCount();
+  page = (pageShown(n) - 1 + by + n) % n + 1;
+  try { sessionStorage.setItem('main-window', page); } catch (e) {}
+  showWindow();
+}
+// Ask Bernie started or ended (drawBernie, every state): to window 1, or back to the driver's own.
+// Swallowed if it fails: this is called while the state is drawn, and the layout never stops the data.
+function bernieWindow(up) {
+  if (up === bernieUp) return;
+  bernieUp = up;
+  if (paged) { try { showWindow(); } catch (e) {} }
+}
+$('pg-prev').addEventListener('click', () => turnPage(-1));
+$('pg-next').addEventListener('click', () => turnPage(1));
+// Only these four keys, and only while a window at a time is shown (stacked, they scroll the page as
+// ever). Never while typing in a box, and never with Ctrl, Alt or the Windows key, which are the
+// browser's own. A tick box is not typing: after Ask Bernie's is pressed the keys still turn the
+// window. So too with a tab in front (a touch on Main's own tab leaves it there): the tabs have no
+// arrow keys of their own (tabs.js), and Tab and Enter, which they do use, are not touched here.
+const typingIn = t => !!(t && t.matches && (t.isContentEditable || t.matches('input:not([type=checkbox]), textarea, select')));
+document.addEventListener('keydown', ev => {
+  const by = ev.key === 'ArrowRight' || ev.key === 'PageDown' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'PageUp' ? -1 : 0;
+  if (!by || !paged || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target)) return;
+  ev.preventDefault();
+  if (!ev.repeat) turnPage(by);                  // one window a press, not a spin while the key is held
+});
+function fitApply(z) {
+  const slot = $('fit-slot'), wrap = $('fit');
+  wrap.style.setProperty('--fit-z', z);
+  wrap.style.width = slot.clientWidth / z + 'px';
+  wrap.style.height = slot.clientHeight / z + 'px';
+  wrap.style.transform = z === 1 ? '' : 'scale(' + z + ')';
+}
+function fitOver() {          // how far over its height the tallest column or panel is: 1 when all fit
+  let worst = 1;
+  for (const e of document.querySelectorAll('main > .col, main .panel.fit'))
+    if (e.clientHeight > 0) worst = Math.max(worst, e.scrollHeight / e.clientHeight);
+  return worst;
+}
+function fitScreen(regrow) {
+  const root = document.documentElement, wrap = $('fit');
+  const w = window.innerWidth, h = window.innerHeight, whole = Math.min(w / FIT_W, h / FIT_H);
+  // (A size chosen by hand holds on any landscape screen, however small.)
+  const stack = w <= h || (view === 'auto' && whole < FIT_MIN);
+  root.classList.toggle('stack', stack);
+  const wasPaged = paged;
+  paged = !stack && (view === 'windows' || (view === 'auto' && whole < PAGED_UNDER));
+  drawPager();
+  if (stack) { wrap.style.width = wrap.style.height = wrap.style.transform = ''; wrap.style.removeProperty('--fit-z'); fitZ = 1; return; }
+  if (paged !== wasPaged) regrow = true;
+  const base = Math.min(1, paged ? Math.min(w / PAGE_W, h / PAGE_H) : whole), was = fitZ;
+  // ("All on one screen" chosen by hand may go a little smaller than Auto ever would, to keep its word.)
+  const floor = view === 'all' ? FIT_MIN_ALL : FIT_MIN;
+  let z = regrow ? base : Math.min(base, fitZ), tooBig = 0;   // tooBig: the smallest size seen not to fit
+  fitApply(z);
+  for (let i = 0; i < 4 && z > floor; i++) {
+    const over = fitOver();
+    if (over <= 1.01) break;
+    tooBig = z;
+    z = Math.max(floor, z / over);
+    fitApply(z);
+  }
+  // Back up again. Dividing by how far over the content is takes it that its height stays the same,
+  // but a smaller size also makes the canvas wider, so the words wrap less and the content gets
+  // shorter: one step lands well under the size that fits (at 960 x 540 with a plan locked it went
+  // from 0.75 straight to 0.53 where 0.62 fits: type 14% smaller than it need be, with empty space
+  // under the panels). So halve the way between the size that fits and the last that did not, four
+  // times, and keep the biggest that fits.
+  if (tooBig && fitOver() <= 1.01) {
+    let hi = tooBig;
+    for (let i = 0; i < 4; i++) {
+      const mid = (z + hi) / 2;
+      fitApply(mid);
+      if (fitOver() <= 1.01) z = mid; else hi = mid;
+    }
+    fitApply(z);
+  }
+  // The ten-second check starts again from the full size, so it never lands on quite the size the
+  // page is at. Within 5% of it, either way, the page keeps its size while that still fits: it
+  // does not breathe with nothing changed on it.
+  if (regrow && paged === wasPaged && z !== was && z > was * 0.95 && z < was * 1.05) {
+    fitApply(was);
+    if (z > was || fitOver() <= 1.01) z = was; else fitApply(z);
+  }
+  fitZ = z;
+}
+window.addEventListener('resize', () => fitScreen(true));
+setInterval(() => fitScreen(true), 10000);
+let lastState = null;
+drawView();
+try { fitScreen(true); } catch (e) {}           // a fault in the layout must not stop the data below from starting
 
 let busy = false, fails = 0;
 async function tick() {
@@ -941,15 +1223,18 @@ async function tick() {
   try {
     const s = await (await fetch('/api/state')).json();
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
+    lastState = s;
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
-    drawBernie(s.bernie);
+    drawBernie(s.bernie, !!s.error);             // (an error in the app: the state is the last good one, not moving)
     const live = !!(s.session && !s.waiting);    // a session on the screens: the Setup chip hides at once
     if (live !== liveSession) { liveSession = live; drawSetupChip(); }
     $('waiting').textContent = s.waiting || '';
     $('waiting').style.display = s.waiting ? 'inline-block' : 'none';
+    if (!live) $('h-kind').style.display = 'none';   // between sessions: not the last session's word
     stopped = s.error ? 'Data stopped: ' + s.error + (s.error_log ? ' (details saved in the logs folder: ' + s.error_log + ')' : '') : '';
     fails = 0;
-  } catch (e) { fails++; }
+    try { fitScreen(false); } catch (e) {}       // what was just drawn may be taller: still one screen
+  } catch (e) { fails++; if (fails > 8) bernieWindow(false); }   // the app gone part way through an offer: the arrows work again
   $('offline').textContent = stopped || 'No data from the app';
   $('offline').style.display = stopped || fails > 8 ? 'inline-block' : 'none';
   busy = false;

@@ -269,8 +269,8 @@ def log_repair_rates(laps: list[dict]) -> list[float]:
     for row in laps:
         for stop in row.get("stops") or []:
             if not isinstance(stop, dict) or not stop.get("repaired") or stop.get("driver_change") \
-                    or stop.get("penalty_served"):
-                continue
+                    or stop.get("penalty_served") or stop.get("entry_seen") is False:
+                continue                         # (first seen standing in its box: the time stood is not whole)
             base = stop.get("menu_base_s") if stop.get("menu_base_s") is not None else stop.get("menu_still_s")
             rate = repair_rate(stop.get("still_s"), base, _stop_dents(stop, laps))
             if rate is not None:

@@ -14,9 +14,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from race_engineer import server
+from race_engineer import history, server
 from race_engineer.engineer import Engineer
-from race_engineer.model import CarSnap, Snapshot
+from race_engineer.model import CarSnap, Snapshot, session_kind
 from race_engineer.simulator import Simulator
 from race_engineer.strategist import Strategist
 from race_engineer.weather import Weather
@@ -54,7 +54,7 @@ def _car(i: int, cls: str, *, in_pit: bool = True, best: float | None = None) ->
 
 
 def _snapshot(t: float, *, session: int = 5, compound: str | None = "Wet", rival_best: float | None = None,
-              me_in_pit: bool = True) -> Snapshot:
+              me_in_pit: bool = True, rivals_lap: bool = False) -> Snapshot:
     """One update. The player is car 0 (LMGT3). `session`: 1 practice, 5 qualifying, 10 race."""
     classes = ["LMGT3"] * 10 + ["LMP2"] * 5 + ["Hypercar"] * 5
     cars = []
@@ -63,6 +63,15 @@ def _snapshot(t: float, *, session: int = 5, compound: str | None = "Wet", rival
             cars.append(_car(i, cls, in_pit=me_in_pit))
         elif rival_best and cls == "LMGT3" and i < 4:
             cars.append(_car(i, cls, in_pit=False, best=rival_best))
+        elif rivals_lap and i % 2 and t > 30.0 + 5.0 * i:
+            # Out of its garage and lapping (110 s a lap) while the player sits the session out.
+            laps, frac = divmod((t - 30.0 - 5.0 * i) / 110.0, 1.0)
+            cars.append(CarSnap(id=i, number=str(i), driver=f"Test Driver {i}", cls=cls, place=i + 1, laps=int(laps),
+                                lap_frac=frac, x=float(i), y=frac, speed_kph=180.0, in_pit=False,
+                                last_lap_s=110.0 if laps >= 2 else None, best_lap_s=110.0 if laps >= 2 else None,
+                                pit_detail={"fuel": 1.0, "pit_state": 0, "garage": False, "penalties": 0,
+                                            "driver_key": f"k{i}", "control": "online", "slot": False,
+                                            "wear": None, "dents": None, "model": None}))
         else:
             cars.append(_car(i, cls))
     return Snapshot(
@@ -81,7 +90,7 @@ def _snapshot(t: float, *, session: int = 5, compound: str | None = "Wet", rival
 
 
 class SessionStartInTheGarageTests(unittest.TestCase):
-    def _run(self, *, logs: bool = True, updates: int = 25, **kw) -> list[dict]:
+    def _run(self, *, logs: bool = True, updates: int = 25, step_s: float = 0.2, **kw) -> list[dict]:
         """A NEW Engineer (as the server makes at a session change), fed five updates a second. Every
         update must give a state that can be sent to the pages."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,7 +102,7 @@ class SessionStartInTheGarageTests(unittest.TestCase):
             eng = Engineer(log_dir=work / "logs", tracks_dir=work / "tracks")
             states = []
             for n in range(updates):
-                state = eng.update(_snapshot(2.0 + 0.2 * n, **kw))
+                state = eng.update(_snapshot(2.0 + step_s * n, **kw))
                 json.dumps(state)
                 states.append(state)
             return states
@@ -124,6 +133,59 @@ class SessionStartInTheGarageTests(unittest.TestCase):
         self._run(session=5, compound="Medium")                     # the saved laps match the tyres
         self._run(session=5, compound="Wet", me_in_pit=False)       # already out of the pits
         self._run(session=5, compound=None)                         # the game names no tyre yet
+
+    def test_a_driver_who_never_leaves_the_garage(self):
+        """Some drivers sit a practice or a qualifying out. A whole 15 minutes in the garage, with the
+        others lapping and with nobody lapping: a state on every update, to the end."""
+        for session in (1, 5):
+            for rivals_lap in (False, True):
+                states = self._run(session=session, compound="Wet", updates=900, step_s=1.0, rivals_lap=rivals_lap)
+                self.assertTrue(states[-1]["player"]["in_pit"])
+                self.assertEqual(states[-1]["player"]["laps_done"], 0)
+
+
+class SessionNameTests(unittest.TestCase):
+    """Each session is named on the screens and in the logs: practice, qualifying, warm-up or race."""
+
+    def test_the_word_for_each_session_number(self):
+        want = {0: "Test day", 1: "Practice", 4: "Practice", 5: "Qualifying", 8: "Qualifying", 9: "Warm-up",
+                10: "Race", 13: "Race"}
+        for n, word in want.items():
+            self.assertEqual(session_kind({"session": n}), word)
+        self.assertEqual(session_kind({}), "Race")              # the simulator does not say: its race
+        self.assertEqual(session_kind(None), "Race")
+        self.assertEqual(session_kind({"session": None}), "Race")
+
+    def test_the_state_and_the_lap_log_say_which_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "tracks").mkdir()
+            (work / "logs").mkdir()
+            eng = Engineer(log_dir=work / "logs", tracks_dir=work / "tracks")
+            state = eng.update(_snapshot(2.0, session=5, compound="Medium"))
+            self.assertEqual(state["session"]["kind"], "Qualifying")
+            self.assertFalse(state["session"]["race"])
+            state = Engineer(log_dir=None, tracks_dir=work / "tracks").update(_snapshot(2.0, session=10))
+            self.assertEqual(state["session"]["kind"], "Race")
+
+    def test_the_review_page_names_old_and_new_logs(self):
+        self.assertEqual(history.session_word({"session_kind": "Qualifying", "race": False}), "Qualifying")
+        self.assertEqual(history.session_word({"race": True}), "Race")          # a log from before the word
+        self.assertEqual(history.session_word({"race": False}), "Not a race")
+        self.assertIsNone(history.session_word({}))
+
+    def test_the_pages_show_it_and_hide_it_between_sessions(self):
+        web = Path(server.__file__).parent / "web"
+        main = (web / "index.html").read_text(encoding="utf-8")
+        pit = (web / "pit.html").read_text(encoding="utf-8")
+        review = (web / "review.html").read_text(encoding="utf-8")
+        for page in (main, pit):
+            self.assertIn('id="h-kind"', page)
+            self.assertIn(".kind || ''", page)
+        self.assertIn("if (!live) $('h-kind').style.display = 'none'", main)
+        self.assertIn("if (s.waiting) $('h-kind').style.display = 'none'", pit)
+        self.assertIn('<th class="l">Session</th>', review)
+        self.assertIn("x.kind || ''", review)
 
 
 class ErrorsFileTests(unittest.TestCase):

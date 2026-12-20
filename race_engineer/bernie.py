@@ -51,6 +51,8 @@ import threading
 import time
 from pathlib import Path
 
+from .strategist import names_neutralisation
+
 CHECKING_WORDS = "We are checking."
 LOCK_PROMPT = "Press lock within 15 seconds to keep this plan."
 FALLBACK_WORDS = "Claude didn't answer, here's my own sums."
@@ -93,7 +95,10 @@ rejoin gives the place the car comes out in (at most `calculated.ask.field`) and
 seconds just ahead and behind. next_stop_lap is the lap of the stop after this one (by
 `calculated.ask.last_stop_lap`), or null if this is the last. vs_current_s is this plan's
 race time against the current plan in seconds (negative: quicker). headline is at most eight words and says
-"Box", never "Pit". This is a racing sim: there is no safety car in Le Mans Ultimate, only full-course yellows."""
+"Box", never "Pit". This is a racing sim. `race.full_course_yellow` is true only while the game has the whole
+field slowed (then a stop is cheap); null means this sim has no full-course yellow and no safety car at all.
+Le Mans Ultimate has no safety car and no full-course yellow, only local yellow flags (`race.yellow_sectors`)
+that do not slow the field: a yellow there is never a cheap stop, so never count on one or mention one."""
 
 _NUM = {"anyOf": [{"type": "number"}, {"type": "null"}]}
 _INT = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
@@ -701,6 +706,15 @@ class AskBernie:
         try:
             data = self.strategist.ask_once(self.system, self.schema, payload, timeout_s=self.wait_s)
             plan = validate(data, calc, capacity_l=capacity)
+            # The headline is read out. In a game with no full-course yellow (the race picture's
+            # `full_course_yellow` is None: Le Mans Ultimate) one that names a full-course yellow, a
+            # safety car, a caution or any yellow at all ("Box now under the yellow": the same test
+            # as the plan picker's, strategist.no_yellow_words) is not said: the app's own plan is.
+            # (Claude's headline is in the plan's "ask" block: validate puts it there.)
+            race = payload.get("race") if isinstance(payload, dict) else None
+            if isinstance(race, dict) and "full_course_yellow" in race and race["full_course_yellow"] is None \
+                    and names_neutralisation((plan.get("ask") or {}).get("headline"), any_yellow=True):
+                raise ValueError("named a full-course yellow in a game that has none")
         except Exception as exc:                     # noqa: BLE001 - any failure: the app's own sums
             why = str(exc) if exc.__class__.__name__ in ("AskError", "ValueError") else type(exc).__name__
             with self._lock:

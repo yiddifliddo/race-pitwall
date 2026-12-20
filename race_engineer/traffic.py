@@ -49,6 +49,7 @@ from collections import deque
 from pathlib import Path
 
 from .lapprofile import LapProfile
+from .model import full_course_yellow
 from .voice import TRAFFIC, load_settings, number_words
 
 STEPS = (5.0, 3.0, 1.0)          # the calls, in seconds behind
@@ -298,7 +299,7 @@ class Traffic:
             return "pit"
         if extra.get("no_racing"):
             return "start"
-        if extra.get("full_course_yellow") or (snap.flag == "yellow" and all(snap.yellow_sectors or [False])):
+        if full_course_yellow(snap):             # never from the flag: Le Mans Ultimate has none (model.py)
             return "yellow"
         return None
 

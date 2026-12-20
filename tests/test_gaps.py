@@ -135,6 +135,39 @@ class GapTests(unittest.TestCase):
         self.assertAlmostEqual(row(state, 1)["gap_s"], 9.9, delta=0.05)
 
 
+class GapOrderTests(unittest.TestCase):
+    """The Gap column goes down the page in the order of the places. Barcelona, 40 s behind the
+    leader: P5 +41.1, P6 +42.0, P7 +40.9, P8 +45.2. Each gap is the time that car needs to reach where
+    the leader is at its own pace, and the car in P7, just out on new tyres, was lapping 3 s quicker
+    than the car a few tenths ahead of it."""
+
+    def cars(self):
+        # 104 s laps. P6 is 0.396 of a lap behind the leader on worn tyres (106 s laps: 42.0 s); P7 is
+        # 0.3 s further back on the road on new tyres (102.5 s laps: 0.399 of a lap, 40.9 s).
+        return [car(2, 1, 20, 0.500, last=104.0), car(3, 2, 20, 0.105, last=104.0), car(4, 3, 20, 0.104, last=106.0),
+                car(1, 4, 20, 0.101, last=102.5), car(5, 5, 20, 0.066, last=104.0), car(6, 6, 18, 0.9, last=104.0)]
+
+    def test_a_car_is_never_shown_nearer_the_leader_than_the_car_ahead_of_it(self):
+        eng = Engineer(log_dir=None)
+        state = update(eng, 5000.0, self.cars())
+        gaps = [row(state, i)["gap_s"] for i in (2, 3, 4, 1, 5)]
+        self.assertEqual(gaps, [0.0, 41.1, 42.0, 42.0, 45.1])             # P7's own sum: 0.399 x 102.5 = 40.9
+        self.assertEqual(gaps, sorted(gaps))
+        # The gap to the car a place ahead is its own figure still, and the lapped car is laps, not seconds.
+        self.assertAlmostEqual(row(state, 1)["int_s"], 0.3, delta=0.05)
+        self.assertEqual(state["rivals"]["ahead"]["gap_s"], row(state, 1)["int_s"])
+        self.assertEqual((row(state, 6)["gap_laps"], row(state, 6)["gap_s"]), (1, None))
+
+    def test_not_in_practice_where_the_places_are_by_lap_time(self):
+        # Second on lap times but well up the road from the third car: nothing to put in order.
+        eng = Engineer(log_dir=None)
+        cars = [car(2, 1, 5, 0.9, last=100.0), car(3, 2, 5, 0.3, last=101.0), car(1, 3, 5, 0.7, last=102.0)]
+        state = update(eng, 600.0, cars, session=1)
+        self.assertEqual([row(state, i)["gap_s"] for i in (2, 3, 1)], [0.0, 60.6, 20.4])
+        race = update(Engineer(log_dir=None), 600.0, cars)
+        self.assertEqual([row(race, i)["gap_s"] for i in (2, 3, 1)], [0.0, 60.6, 60.6])
+
+
 class UnknownGapTests(unittest.TestCase):
     def test_an_unknown_gap_is_none_never_zero(self):
         # The first lap of a race: nobody has a lap time, so there is nothing to turn distance into seconds.

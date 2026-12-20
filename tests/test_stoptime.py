@@ -447,6 +447,41 @@ class PitLaneTests(unittest.TestCase):
         self.assertEqual(eng.pitstops.stops[0]["lane_loss_s"], got)
 
 
+class FirstSeenInTheBoxTests(unittest.TestCase):
+    """A stop the app first saw with the car already standing in its box (the pit log's "entry_seen"
+    false: a saved race resumed, a tow, a reset to the pits). Its time in the lane and the time it
+    stood run only from then, so the pit lane and the repair a dent takes are never learnt from it."""
+
+    def test_no_pit_lane_from_it(self):
+        from types import SimpleNamespace
+        eng = Engineer(log_dir=None)
+        eng.lanes = stoptime.LaneBook(None)
+        eng.lap_log = [dict(r) for r in RACE_LAPS]
+        eng.pitstops.stops.append(dict(RACE_STOP, box_at_s=1716.6, entry_seen=False))
+        player = SimpleNamespace(laps=18, cls="LMGT3")
+        eng._measure_lane(player)
+        self.assertEqual((eng._lane_measured, eng.lanes.loss("LMGT3"), eng.lanes.to_box("LMGT3")), ({1}, None, None))
+        self.assertNotIn("lane_loss_s", eng.pitstops.stops[0])
+        # The same stop with its pit entry seen is measured, as before.
+        eng.pitstops.stops.append(dict(RACE_STOP, n=2, box_at_s=1730.0, entry_seen=True))
+        eng._measure_lane(player)
+        self.assertAlmostEqual(eng.lanes.loss("LMGT3"), 29.7, delta=0.05)
+        self.assertEqual(eng.lanes.to_box("LMGT3"), 13.4)
+
+    def test_no_repair_rate_from_it(self):
+        from types import SimpleNamespace
+        rows = [{"lap": 16, "stops": [dict(RACE_STOP)]}]
+        self.assertEqual(stoptime.log_repair_rates(rows), [10.92])
+        rows[0]["stops"][0]["entry_seen"] = False
+        self.assertEqual(stoptime.log_repair_rates(rows), [])                  # a saved log read back
+        eng = Engineer(log_dir=None)
+        snap, player = SimpleNamespace(extra={"game": "lmu"}), SimpleNamespace(cls="LMGT3")
+        eng._learn_repair(snap, player, dict(RACE_STOP, menu_base_s=18.2457, entry_seen=False))
+        self.assertEqual(eng.repair_rates.rate("LMGT3"), (11.0, "assumed"))    # live
+        eng._learn_repair(snap, player, dict(RACE_STOP, menu_base_s=18.2457))
+        self.assertEqual(eng.repair_rates.rate("LMGT3"), (10.92, "learnt"))
+
+
 class WebApiTests(unittest.TestCase):
     def test_the_pit_lane_pass_reads_only_the_stop_figures(self):
         # In the pit lane the web API is read once a second for the pit menu and its estimate only;
@@ -819,11 +854,12 @@ class EndToEndTests(unittest.TestCase):
         moved = 0
         for seed in (1, 2, 3, 4):
             said, stop, out, eng = damaged_race(seed, exact=False)
-            heard = [int(w.split("P")[1].split()[0].rstrip(".")) for w in said if w.startswith("Rejoin P")]
+            # ("Rejoin P7 ...", or "Rejoin about P7 ..." while the pit lane's loss is only assumed.)
+            heard = [int(w.split("P")[1].split()[0].rstrip(".")) for w in said if w.startswith(("Rejoin P", "Rejoin about P"))]
             box = [p["class_place"] for p in stop["predicted"] if p["at"] in ("stopped", "leaving")]
             if heard and any(abs(b - heard[-1]) >= 2 for b in box):
                 moved += 1
-                self.assertTrue(any(w.startswith("Out P") for w in said), (seed, said, stop["predicted"]))
+                self.assertTrue(any(w.startswith(("Out P", "Out about P")) for w in said), (seed, said, stop["predicted"]))
         self.assertGreaterEqual(moved, 1)
 
 

@@ -68,7 +68,10 @@ own pick is shown instead until a new answer arrives. Claude is asked at most
 once every 20 seconds, only when the plans' stop laps change or something
 happens (a lap completed, a flag change, a car in your class pitting or changing
 tyres, the rain starting or stopping, the track drying, a new crossover call),
-and only when there are at least two plans to choose from. After your own spin,
+and only when there are at least two plans to choose from. A flag change is a
+reason to ask only in a game with full-course yellows (iRacing), or when it is
+the finish flag: a local yellow in Le Mans Ultimate changes nothing in the
+plans. After your own spin,
 contact or tyre hit that changes the plans, Claude is asked at once instead
 (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)).
 Claude is told there
@@ -89,9 +92,43 @@ decides which laps those are. A lap does **not** count if it is:
 | Any lap with time in the pits | The in-lap and the out-lap both include pit lane running, and fuel may have gone in. |
 | Any lap with time under a full-course yellow | Under a full-course yellow (in iRacing, behind the pace car) a lap takes much longer on much less fuel. Three such laps once read as fuel for 59 laps with fuel for 24 in the car. |
 
-A full-course yellow means the game's own full-course-yellow phase, or a yellow
-flag showing in all three sectors at once (the way the simulator reports it). A
-local yellow in one or two sectors does not spoil a lap.
+**What a full-course yellow is.** The game has the whole field slowed. Only the
+game's reader can say so (`extra["full_course_yellow"]` is `True`,
+`model.full_course_yellow`); it is never read from the flag or from the sector
+lights.
+
+- **iRacing** has a pace car and real full-course cautions. Its reader says
+  `True` while one is out and `False` otherwise.
+- **Le Mans Ultimate has no safety car and no working full-course yellow.** It
+  has local yellow flags only, sector by sector, and they do not slow the
+  field. Its reader always says `None` ("this game has none"). The game's
+  phase 6 (rFactor 2's full-course yellow) is passed on as three lit sectors
+  and nothing more.
+- **The simulator** has local yellows only.
+
+So wherever this document says "under a full-course yellow", that is iRacing.
+In Le Mans Ultimate a yellow never spoils a lap, never makes a stop cheap,
+never switches the undercut or the cover off and never quietens the calls. The
+state says which game it is: `session.full_course_yellow` is true or false
+where the game has them, and null where it has none.
+
+Claude is told so, and its answer is checked where the game has none
+(`strategist.no_yellow_words`). Any yellow at all counts there, and so do a
+safety car, a pace car, a VSC, a caution, a neutralised race, a slow zone and
+Code 60. If the headline has one, or the reason of the plan Claude
+recommended, the answer is refused and the calculated pick stands: the pick
+rests on something that is not there, and with no plan locked the countdown
+and "Box this lap" follow the pick. A "Switch if" line with one is dropped,
+and so is the reason of a plan that was not picked. Ask Bernie's headline is
+read out, so it gets the same check.
+
+Up to 0.7.1 a yellow flag showing in all three sectors at once also counted as
+a full-course yellow. At Barcelona on 18 December 2026 that made stops "cheap"
+and switched the undercut off in Le Mans Ultimate with every car at racing
+speed. Three lit sectors are now three local yellows, shown as "Yellow: sectors
+1, 2, 3".
+
+A local yellow does not spoil a lap, however many sectors are lit.
 
 On top of that, the fuel, energy and tyre trackers only take a lap if they saw
 the whole of it: first seen within 5% of the start of the lap, last seen at
@@ -373,6 +410,16 @@ is now. The app works it out as:
 Another car's lap is "ordinary" if it was not the opening lap, had no pit time,
 no full-course yellow, and the car never slowed to a near stop on it.
 
+**In a race the Gap column runs in the order of the places.** Each gap to the
+leader is worked out at that car's own pace, so a car just out of the pits on
+new tyres, lapping 3 s quicker than the car a few tenths ahead of it on the
+road, reads nearer the leader than that car. At Barcelona the column went P5
++41.1, P6 +42.0, P7 +40.9, P8 +45.2. In a race a car's gap to the leader is
+now never shown smaller than that of the car one place ahead (P7 shows +42.0).
+The gap to the car ahead (`int_s`) is still its own figure, a lapped car still
+shows laps, and practice and qualifying (where the places go by lap time) are
+left as they were.
+
 On the timing table:
 
 - A car one or more laps down shows its laps down, with no seconds.
@@ -432,7 +479,9 @@ not with a stop timed by hand.
   the same ground at its pace as it went in, less the time it stood still (timed
   between two updates, so one update's time is added). The middle of them, to
   the whole second (a game that times the stand another way reads a few tenths
-  apart). A visit under a full-course yellow, one longer than 5 minutes, or a
+  apart). A visit under a full-course yellow, one longer than 5 minutes, one
+  whose pit entry was not seen (the car first seen in the lane or standing in
+  its box), or a
   figure outside 3 to 120 s is not counted. The panel says "from the other cars'
   stops" (`pit_lane_loss_source` "seen"). In a Barcelona-shaped race the 32 s
   assumed was 3 s more than the lane cost (29 s at the in-lap's pace), and every
@@ -495,7 +544,8 @@ not with a stop timed by hand.
   the car moves off from its box the figure is kept as the stop's (what the
   game says after the stop is about the next one).
 
-Under a full-course yellow, a stop made at the end of the current lap costs 45%
+Under a full-course yellow (iRacing: Le Mans Ultimate has none), a stop made at
+the end of the current lap costs 45%
 of its normal estimate, because the field is slowed and the pit lane loses less.
 
 Example, from the plan arithmetic with the Watkins Glen rates in a longer race
@@ -615,7 +665,8 @@ before the end." The app never says "no stop needed" when only the fuel lasts.
 
 ### Plan B: Pit now
 
-Stop at the end of this lap, then full stints. Under a full-course yellow its
+Stop at the end of this lap, then full stints. Under a full-course yellow
+(iRacing) its
 text adds "while the yellow makes it cheap", and its first stop gets the 45%
 discount. It is only offered when its stops are on different laps from Run long.
 
@@ -835,6 +886,25 @@ guessed.
   where it went in, that much later. So a car that dives in just ahead of you and
   stands longer than you do is counted behind you. A car in the pits two minutes
   longer than a stop is taken as parked (in the garage) and does not move.
+- A car first seen already in the pit lane or standing in its box (the app
+  started, a saved race resumed, a tow) did not go in then, so its drive in is
+  not counted. First seen standing: half its time to stand is taken to be left
+  (how long it had stood is not known), plus the lane after the box, taken as
+  half the lane: 15 + 16 = 31 s for a 30 s stand and a 32 s lane, not 62 s.
+  Seen driving up to its box and stopping: the whole stand. Such a visit
+  teaches nothing about the pit entry or the lane, and is never offered as a
+  cover. The lane after another car's box is always half the lane: your own
+  measured drive to your own box says nothing about where its box is (used
+  with its place in the lane, it gave a car in the first box 11.5 s of a 32 s
+  lane still to drive and one in the last box 23 s, the wrong way round).
+- "First seen in the lane" is one test for your car, the other cars and the
+  pit-stop log (`rejoin.entry_seen`): the car is standing (under 5 km/h, 3
+  mph) in the update it is first in the pit lane, or the app had watched it
+  on the track for under 2 seconds (`ENTRY_WATCH_S`) before that, moving or
+  not. The second part is for an app started as the car drives down the
+  lane, when the game can say "not in the pits" for one update first: taken
+  as a seen entry, it charged the whole lane again from there and saved that
+  spot in the track file as the pit entry.
 
 **Ahead and behind** are the next places up and down, not the nearest cars on
 the road. A lapped car you come out next to is behind you in the race. The leader,
@@ -855,6 +925,73 @@ at the line of the stop's lap, as on the way to the stop and as the other cars'
 stops are, so the place does not jump at the pit entry. The stint length used
 for class cars with no stop of their own yet is the one from before the pit
 entry (the plans made in the pit lane no longer hold the stint that is ending).
+
+**A stop whose pit entry the app did not see** (`entry_seen` false: the app
+started, or a saved race resumed, with the car already in the pit lane; the
+test is the one above, `rejoin.entry_seen`). The drive in is behind the car
+and is not charged again.
+
+```
+first seen standing in the box:
+  still to come = what is left of the time to stand + the lane after the box
+lane after the box = lane loss - (drive from the pit entry to the box - the time that road takes at racing pace)
+                   = half the lane loss     until a stop here has measured the drive to the box
+
+Barcelona, 18 December 2026: 48 s to stand, a 32 s lane (assumed)
+  now:  48 + 16      = 64 s  (the stop really cost about 58 s from then)
+  was:  48 + 32      = 80 s  ("Out P26", then "P27"; the car came out P9, with 31 cars within 72 s)
+with the drive measured: 32 s lane, 21 s to the box over road worth 5 s racing: 32 - (21 - 5) = 16 s
+```
+
+First seen moving in the lane, the car may be before its box or past it, so no
+place is given (`place`, `class_place` and `rejoin` are null) until it has been
+seen standing; from then it is worked out as above. Nothing is learnt from such
+a stop: not the pit entry, not the lane, not a repair rate, and its stop record
+carries `entry_seen` false. In a made-up field with the Barcelona figures
+(`tests/test_rejoin.py`, `ResumedInTheBoxTests`) the app now gives P10 and says
+"Out P9 to P20 if the cars ahead stay out."; the old sum gives P26 and the real
+58 s gives P9.
+
+**How sure your own stop is.** The place has always had a range for what the
+other cars do. Your own stop's cost is not sure to the second either, and with
+2 to 3 s a place that matters. So the range (never the place itself) is
+widened by how unsure the cost is (`rejoin.own_cost_se`, `own_se_s` in
+`state["pit_rejoin"]` and on every plan's rejoin):
+
+| What is not known | Seconds either side |
+|---|---|
+| The pit lane loss is only assumed (32 s, no stop has measured it) | 6 |
+| The lane comes from the other cars' stops, or from one stop of your own | 2 |
+| The lane is measured (two stops agree) or given by the game | 0 |
+| The time to stand is a flat guess (no pit menu estimate, no plan) | 10 |
+| Where in the lane the box is (a stop first seen in the box, the drive not measured) | a quarter of the lane (8 s of 32) |
+
+More than one at once are combined as the root of the sum of their squares
+(an assumed lane and a guessed stand: 11.7 s; the Barcelona stop, an assumed
+lane and the box anywhere in it: 10 s). A car within that many seconds of where
+you come out counts as either side of you, on top of the usual 0.5 s. The
+plans' rejoin places use the lane's rows only; the stand and the box rows are
+for the stop under way (`pit_rejoin`). So with
+the lane assumed and a car that close the call is "Rejoin about P7." or
+"Rejoin P6 to P9.", never one flat place, and `pit_rejoin` carries the range
+(`lo`, `hi`, `class_lo`, `class_hi`, `unknown`).
+
+Two things the range leaves out, because they are no longer unsure:
+
+- **The stand, once the car has left its box.** The 10 s for a guessed time
+  to stand is counted only while the stand is still to come. Leaving the box
+  the stand has been timed, and only the lane after the box is left (in a
+  made-up Barcelona field, a guessed stand kept the range at P8 to P24 on the
+  way out where P9 to P20 was all the lane could move).
+- **The lane, against a car whose own stop is over by then.** A car still on
+  the track that stops and is out again before you come out is charged the
+  same pit lane as you. If the lane is really 3 s shorter than assumed, both
+  of you are 3 s earlier and your order is the same, so the lane's share
+  (`Field.own_lane_se_s`) is left out for that car and only the rest (the
+  stand, the box) is used. Cars that stay out, cars in the lane now and cars
+  whose stop may still be going on when you come out get the whole figure.
+  (Ten cars 2.3 s apart all stopping just before you gave "P3 to P9" for a
+  place the lane could not move: P6.)
 
 **On screen and said.**
 
@@ -999,7 +1136,9 @@ times it was 1.3 places out on average (was 3.5).
   P18 if the cars ahead stay out." and the car comes out P11. With a 35 s lane
   against the 32 s assumed (no car has stopped, so none is seen) the car comes
   out lower than said (P23 against P19 to P20 in seed 1): the call says "if the
-  cars ahead stay out", but nothing in it says the lane is not known yet.
+  cars ahead stay out", but nothing in it says the lane is not known yet. (Since
+  then an assumed lane widens the range by 6 s either side: see "How sure your
+  own stop is" above. 3 s of lane is inside that.)
 - **Checked in the simulator, damaged:** with the player spinning on lap 3 (3
   dents, repaired at the stop) and every stop taking what the app's sums say,
   the place predicted half a lap before the pit entry was within one place of the
@@ -1135,9 +1274,27 @@ the sums leave little doubt about) or **guess**, with its reasons in plain words
 - A **garage** visit (the game says so, or over 300 s) and a visit cut short
   say nothing about the tyres; a visit first seen half-way (a car leaving its
   garage at the start, or in the lane when the app starts) is not a stop at all.
+  Nor is a car **standing in its box when it is first seen in the pit lane**
+  (a saved race resumed, a tow, a reset to the pits: the game says "not in the
+  pits" for one update with the car at 0 mph, then "in the pits"). It did not
+  drive in then. Its stint ends there and its tyres count as not known, but it
+  is not timed, not one of the car's stops, not written to the stops file and
+  nothing is learnt from it; it shows only as the car's last visit, "partial".
+  That is only for a car seen standing there for 1 s or more (first to last
+  standing update). Seen for less, it is nothing at all: no stop, the stint
+  and the tyre age go on. In iRacing a car that drops out of the session for
+  one update reads "in the pits at 0 mph" and is back on the track the next;
+  counted, that gave a car a stop it never made, put its next stop 12 laps
+  late and said "Undercut on #n off: they've boxed." of a car still racing.
+  The same test as the rejoin sums decides "first seen there"
+  (`rejoin.entry_seen`: standing, or watched on the track under 2 s).
+  At Barcelona on 18 December 2026 the driver's own such visit was written
+  down as a witnessed stop with a 13 s pit lane.
   A **drive-through** is Stints' call (stood still under 1 s), so the stop
-  records and the tyre age agree. A stop under a **full-course yellow** is marked
-  so and never counts as the class choosing to stop.
+  records and the tyre age agree. A stop under a **full-course yellow** (iRacing)
+  is marked
+  so and never counts as the class choosing to stop. In Le Mans Ultimate a
+  yellow at the pit entry is a local one, however many sectors are lit.
 - **iRacing**: guesses only. It gives no other car's fuel or wear, and its
   service runs side by side, so a long fill hides the tyres: not known. For the
   cover such a stop still counts once it stood 90% of a tyre change (0.7.1's
@@ -1204,7 +1361,10 @@ From the file, per stop:
   live: not known.
 - **Driver swaps**, **penalties** served (stop-go, drive-through, with their
   seconds) and **contact** before the stop (with the largest force).
-- **Full-course yellows**, which the file does not mark: laps are bucketed by
+- **The whole field slow** (called "yellows" in the check; Le Mans Ultimate
+  has no full-course yellow of its own, so this is a pile-up everyone slowed
+  for, or a league's own full-course yellow run by hand), which the file does
+  not mark: laps are bucketed by
   their end time in spans of one median lap, and a span where the field's
   laps (at least 3) run over 1.15 x their own car's median is a yellow; such
   spans are joined. A stop touching one is marked and kept out of the samples.
@@ -1266,8 +1426,10 @@ plan's own stop would keep them):
   that needs an extra stop, it is not offered. The car shown stays until
   another is clearly better (0.5 s), so the offer does not flick between two
   cars. None is offered while an undercut or a cover is locked.
-- **None under a full-course yellow** (every car's stop is cheap) or while
-  iRacing says the pits are closed.
+- **None under a full-course yellow** (iRacing: every car's stop is cheap) or
+  while iRacing says the pits are closed. In Le Mans Ultimate a yellow flag
+  never switches the undercut or the cover off: its yellows are local and the
+  field is still racing.
 
 In formulas (`undercut.py`, `Engineer._undercut()`; k = laps early, c = fuel effect
 in s a lap per litre, n = laps from now to their stop):
@@ -1342,7 +1504,7 @@ for example:
 | "No undercut on #44: your stop needs about 30 s of repair." | the repair makes your stop too long |
 | "No undercut needed: you stop at lap 12, 6 laps before #44 is due." | you already stop well before them |
 | "No undercut needed: on pace you catch #44 before their stop on lap 18." | you are quicker and would catch them anyway |
-| "No undercut under the full-course yellow: every car's stop is cheap now." | a full-course yellow |
+| "No undercut under the full-course yellow: every car's stop is cheap now." | a full-course yellow (iRacing only) |
 | "No undercut offered while the cover on #12 is locked." | an undercut or a cover is locked |
 | "No undercut: the pits are closed." | iRacing's pits closed |
 | "No undercut: no stop planned." | the plan being followed has no stop |
@@ -1635,7 +1797,7 @@ quick as any on estimate, and it stops latest", or "Pitting now is quicker on
 estimate, but no quicker than pitting a lap from now". The other cards say how
 much slower they are on estimate, or "Runs a set of tyres until it fails".
 
-**Full-course yellow.** Under a full-course yellow the Pit now stop costs 45% of
+**Full-course yellow (iRacing).** Under a full-course yellow the Pit now stop costs 45% of
 normal. Example with the Watkins Glen rates at the start of lap 30 with 19 laps
 to go and 12 L and 13% energy in the car: Run long (stop at the end of lap 33)
 is 61 s, Pit now is 27.5 s, and waiting a lap would lose 33.5 s, so Pit now is
@@ -2149,6 +2311,19 @@ thing.)
 - **The kind.** A **spin** if the car stopped on track (below 25 km/h, about 15
   mph) during it or in the 10 seconds before; **contact** if the damage went up
   (on iRacing, 4 or more points within 3 seconds); otherwise a **tyre hit**.
+- **Body damage with nothing hit** (kind "damage", Le Mans Ultimate). The
+  damage went up, the game's record of the car's last impact shows none of 50
+  or more in the 5 seconds before the hit opened or while it was open, and no
+  tyre lost 1% of tread. It is not called contact. At Barcelona on 18 December
+  2026 the damage went from 0 to 1 just after a pit stop with nothing touched;
+  the app said "Contact. Repair adds about 12 seconds." and kept "CONTACT" on
+  the pit screen for the stint. A spin is still a spin, and a dent that comes
+  with tread lost is still contact. A source with no impact reading (iRacing,
+  and logs from before) calls a rise in damage contact, as before. The record
+  carries `impact` (true, false, or null when the source cannot say) and
+  `minor` (kind "damage" with a rise of one point on a car that had no
+  damage before it). The repair, the plans and
+  Claude's re-check are the same as for contact.
 - It stays on the main screen while the car is on the same tyres and, if it
   did damage, until the damage is repaired: the damage level goes down, or,
   for a hit that left a repair to make, the game's repair time reads 0 (on Le
@@ -2158,7 +2333,13 @@ thing.)
   repair time is left; one with no repair to make shows until new tyres. A
   newer hit takes its place. The pit screen's alert goes 90 seconds after the
   hit began, unless Claude is still re-checking it or a repair of 1 second or
-  more is still to come.
+  more is still to come. A minor one (one point of body damage with nothing
+  hit, on a car with no damage before it) goes after 60 seconds and is not
+  held by its repair. One more point on a car that already has damage is not
+  minor: its record takes the place of the hit that did the damage, so the
+  line stays until the repair. (It used to be minor too: a car with 3 points
+  from real contact whose reading went to 4 had "repair +44 s" dropped from
+  the pit screen a minute later.)
 
 ### The wear rate after a hit
 
@@ -2259,7 +2440,9 @@ shape is unchanged.
   and on a long straight like them: "Spin. Front left lost 8 percent, now 61.
   Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25
   seconds. Plans re-estimated, Claude is checking them." ("Contact." or "Tyres
-  took a hit." for the other kinds; the tyres that lost 1% or more come first,
+  took a hit." for the other kinds, and "Body damage, 1 point." ("2 points",
+  or "Body damage." when the rise is not known) for damage with nothing hit;
+  the tyres that lost 1% or more come first,
   biggest loss first; the repair only when it adds a second or more, "about"
   for the app's guess; "Claude is checking them" only while Claude is
   re-checking this hit, "Claude has re-checked them" once it has answered, else
@@ -2271,7 +2454,8 @@ shape is unchanged.
   "lost N that lap" call, and the wear call, the tyre report and the rest of
   the lap call wait behind it (the lap time is still said at the line).
 - **After Claude's re-check**, once, after the radio's call: "Plans re-checked
-  after the spin. Plan B recommended." With a locked plan: "Plans re-checked
+  after the spin. Plan B recommended." ("after the contact", "after the hit",
+  "after the damage".) With a locked plan: "Plans re-checked
   after the spin. Locked plan still recommended." or "... Claude now suggests
   plan B." Claude's headline is never read aloud, so it can never say "pit"
   where a spoken stop call says "box". The words are fixed when the answer first
@@ -2313,6 +2497,14 @@ about either game.
 - Every threshold (2% in about 5 seconds, 8 seconds to settle, 40 seconds at
   most) is a reasoned guess, checked only against the simulator's spin and
   made-up readings, not real crashes.
+- "Body damage with nothing hit" rests on the game's last-impact reading. How
+  big a real hit reads there **has not been measured in the game**, so its
+  size is not used: an impact of any size in the 5 seconds before the damage
+  rose, or since (`IMPACT_NEAR_S`, a guess), makes it contact. The game gives
+  only its last impact, so a floor on the size would call a real hit followed
+  by a scrape "no contact seen". Damage that came by itself just after a kerb
+  strike could be called contact. Why the game added a point of damage with
+  nothing hit is not known.
 
 ## Incidents
 
@@ -2364,9 +2556,14 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - A pit stop: refuelling and tyre-change detection, the stop time estimate, the
   32 s pit lane loss, the plans after a stop, and the spoken box calls through a
   real stop.
-- A full-course yellow (in iRacing, a pace car or safety car period), and the 45%
-  stop discount under it. Le Mans Ultimate has no safety car, only full-course
-  yellows.
+- A full-course yellow (iRacing's pace car period), and the 45% stop discount
+  under it: not yet seen in the real sim. Le Mans Ultimate has no safety car
+  and no working full-course yellow, only local yellows that do not slow the
+  field, so there is none to see there. A league that runs its own full-course
+  yellow by hand in Le Mans Ultimate is not recognised: the app carries on as
+  under green.
+- The rejoin place for a stop first seen in the box (Barcelona, 18 December
+  2026) is fixed on made-up figures only; it has not been seen in a race.
 - A lap-limited race, a standing start, finishing behind the leader, finishing a
   lap down.
 - Gaps and race length in a multi-class race.
