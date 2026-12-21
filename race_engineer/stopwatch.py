@@ -144,7 +144,8 @@ class PitModel:
     swap_s: float = 20.0                   # a driver swap ...
     swap_alongside: bool = True            # ... alongside the fuel (the longer of the two), else on top
     burn_frac: float | None = None         # the share of a tank the class uses a lap (hidden fills)
-    source: str = "assumed"                # "game", "learnt" (the fuel's or the tyres' time learnt) or "assumed"
+    source: str = "assumed"                # "game", "book" (a practice data run's: the car book), "learnt"
+                                           # (the fuel's or the tyres' time learnt) or "assumed"
     concurrent: bool = False               # iRacing: fuel and tyres go on together
     parts: tuple = ()                      # the learnt figures in it (pitbook.View.model)
 

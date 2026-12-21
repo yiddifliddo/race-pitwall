@@ -522,10 +522,18 @@ function drawLimits(s) {
     : fig(tl.left) + (tl.left === 1 ? ' point' : ' points') + ' to the penalty';
 }
 
+// Where the burn comes from when a practice data run measured it: "practice data run (20 Dec)".
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function practiceWords(pr) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec((pr && pr.at) || '');
+  return 'practice data run' + (m && MONTHS[+m[2] - 1] ? ' (' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ')' : '');
+}
 function drawGauges(s) {
   drawLimits(s);
   const p = s.player, t = s.tyres, when = p.finished ? (p.stopped_early ? 'When it stopped: ' : 'At the finish: ') : '';
-  const early = p.burn_provisional && !p.finished ? ' (early estimate)' : '';   // no whole lap measured yet
+  // No whole lap measured yet: the practice data run's figures, else an early estimate.
+  const early = p.burn_from === 'book' && !p.finished ? ' · ' + practiceWords(s.practice)
+    : p.burn_provisional && !p.finished ? ' (early estimate)' : '';
   gauge('g-fuel', num(p.laps_left_fuel, 1), 'laps', when + num(p.fuel_l, 1) + ' L in the tank · ' +
     (p.fuel_per_lap == null ? 'measuring' : num(p.fuel_per_lap, 2) + ' L a lap' + early), p.finished ? '' : level(p.laps_left_fuel));
   if (p.energy_pct == null) gauge('g-energy', '–', '', 'This car has no virtual energy', '');

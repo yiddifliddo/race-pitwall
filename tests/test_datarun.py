@@ -53,6 +53,7 @@ class CarBookTests(unittest.TestCase):
                       {"fuel_per_lap": fig(2.61), "fuel_ratio_lap": fig(0.861, 7), "capacity_l": fig(100.0, None, "game")}, DAY)
         self.assertTrue(ok)
         want = {"car": "Model GT3 Evo", "cls": "GT3", "runs": 1, "at": DAY, "kind": "dry", "car_known": True,
+                "track_temp_c": None, "air_temp_c": None,
                 "fig": {"fuel_per_lap": {"v": 2.61, "n": 9, "from": "measured", "at": DAY},
                         "fuel_ratio_lap": {"v": 0.861, "n": 7, "from": "measured", "at": DAY},
                         "capacity_l": {"v": 100.0, "n": None, "from": "game", "at": DAY}}}
@@ -61,7 +62,8 @@ class CarBookTests(unittest.TestCase):
         self.assertIsNone(again.problem)
         self.assertEqual(again.entry("lmu", "Sebring", "Model GT3 Evo", "dry"), want)
         self.assertEqual(again.rows(), [{"game": "lmu", "track": "Sebring", "car": "Model GT3 Evo", "cls": "GT3",
-                                         "kind": "dry", "at": DAY, "runs": 1, "car_known": True}])
+                                         "kind": "dry", "at": DAY, "runs": 1, "car_known": True,
+                                         "track_temp_c": None, "air_temp_c": None}])
         self.assertEqual(json.loads(self.file.read_text(encoding="utf-8"))["v"], datarun.BOOK_VERSION)
         # Another tyre, another track, another game: each its own entry.
         self.assertIsNone(again.entry("lmu", "Sebring", "Model GT3 Evo", "wet"))
@@ -219,13 +221,64 @@ class CarBookTests(unittest.TestCase):
         data = json.loads(text)
         self.assertEqual(set(data), {"v", "cars"})
         row = data["cars"][0]
-        self.assertEqual(set(row), {"game", "track", "car", "cls", "kind", "car_known", "runs", "at", "fig"})
+        self.assertEqual(set(row), {"game", "track", "car", "cls", "kind", "car_known", "runs", "at",
+                                    "track_temp_c", "air_temp_c", "fig"})
         self.assertEqual(set(row["fig"]), {"fuel_per_lap"})
         self.assertEqual(set(row["fig"]["fuel_per_lap"]), {"v", "n", "from", "at"})
         for mark in ("\\", "/", ":\\", "#", "Someone", str(self.folder), self.folder.name, "driver", "team", "path"):
             self.assertNotIn(mark, text.replace('":', ""))
         self.assertLessEqual(len(row["car"]), datarun.CAR_MAX)
         self.assertLessEqual(len(row["track"]), raceplan.NAME_MAX)
+
+    def test_the_track_and_air_temperature_of_the_run_are_kept_with_the_entry(self):
+        book = datarun.CarBook(self.folder)
+        self.assertTrue(book.put("lmu", "Sebring", "Car A", "dry", "GT3", {"fuel_per_lap": fig(2.6)}, DAY,
+                                 temps={"track_temp_c": 31.04, "air_temp_c": 22.46}))
+        e = datarun.CarBook(self.folder).entry("lmu", "Sebring", "Car A")
+        self.assertEqual((e["track_temp_c"], e["air_temp_c"]), (31.0, 22.5))
+        self.assertEqual((book.rows()[0]["track_temp_c"], book.rows()[0]["air_temp_c"]), (31.0, 22.5))
+        # The next run's temperatures are the entry's (none given: none kept); nonsense is not a temperature.
+        self.assertTrue(book.put("lmu", "Sebring", "Car A", "dry", "GT3", {"lap_s": fig(120.0)}, "2026-12-21",
+                                 temps={"track_temp_c": "hot", "air_temp_c": 400.0}))
+        e = datarun.CarBook(self.folder).entry("lmu", "Sebring", "Car A")
+        self.assertEqual((e["track_temp_c"], e["air_temp_c"], e["at"], sorted(e["fig"])),
+                         (None, None, "2026-12-21", ["fuel_per_lap", "lap_s"]))
+
+    def test_every_entry_is_kept_for_good_however_many_there_are(self):
+        # More than the 400 the book once kept: written in one go (one file write), then one more put.
+        rows = [{"game": "lmu", "track": f"Track {n}", "car": "Car A", "cls": "GT3", "kind": "dry",
+                 "car_known": True, "runs": 1, "at": "2025-01-01", "track_temp_c": 20.0 + n % 10, "air_temp_c": None,
+                 "fig": {"fuel_per_lap": {"v": 2.6, "n": 9, "from": "measured", "at": "2025-01-01"}}} for n in range(450)]
+        self.file.write_text(json.dumps({"v": datarun.BOOK_VERSION, "cars": rows}), encoding="utf-8")
+        book = datarun.CarBook(self.folder)
+        self.assertIsNone(book.problem)
+        self.assertEqual(len(book.rows()), 450)
+        self.assertTrue(book.put("lmu", "Sebring", "Car A", "dry", "GT3", {"fuel_per_lap": fig(2.7)}, DAY,
+                                 temps={"track_temp_c": 31.0}))
+        again = datarun.CarBook(self.folder)
+        self.assertEqual(len(again.rows()), 451)
+        self.assertIsNotNone(again.entry("lmu", "Track 0", "Car A"))            # the oldest is still there
+        self.assertEqual(again.entry("lmu", "Track 7", "Car A")["track_temp_c"], 27.0)
+        self.assertFalse(hasattr(datarun, "BOOK_MAX_CARS"))
+
+    def test_a_put_that_would_make_the_file_too_large_to_read_is_refused_and_the_file_kept(self):
+        book = datarun.CarBook(self.folder)
+        self.assertTrue(book.put("lmu", "Sebring", "Car A", "dry", "GT3", {"fuel_per_lap": fig(2.6)}, DAY))
+        before = self.file.read_bytes()
+        with mock.patch.object(datarun, "BOOK_MAX_BYTES", len(before) + 10):
+            self.assertFalse(book.put("lmu", "Monza", "Car B", "dry", "GT3", {"fuel_per_lap": fig(2.7)}, DAY))
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertEqual([p.name for p in self.folder.iterdir()], [datarun.BOOK_NAME])
+        self.assertEqual([r["car"] for r in datarun.CarBook(self.folder).rows()], ["Car A"])
+
+    def test_the_newest_entry_on_any_kind_of_tyre(self):
+        book = datarun.CarBook(self.folder)
+        self.assertIsNone(book.newest("lmu", "Sebring", "Car A"))
+        book.put("lmu", "Sebring", "Car A", "wet", "GT3", {"fuel_per_lap": fig(2.4)}, "2026-12-01")
+        book.put("lmu", "Sebring", "Car A", "dry", "GT3", {"fuel_per_lap": fig(2.6)}, DAY)
+        self.assertEqual(book.newest("lmu", "Sebring", "Car A")["kind"], "dry")
+        self.assertIsNone(book.newest("lmu", "Monza", "Car A"))
+        self.assertIsNone(book.newest("lmu", "Sebring", "Car B"))
 
     def test_two_writers_on_one_file_both_keep_their_runs(self):
         books = [datarun.CarBook(self.folder), datarun.CarBook(self.folder)]
@@ -879,6 +932,22 @@ class DataRunTests(unittest.TestCase):
         self.assertTrue(s["note"].startswith("Data run complete."))
         json.dumps(s)                                           # plain enough to be sent to the page
 
+    def test_the_result_keeps_the_mean_track_and_air_temperature_of_the_counted_laps(self):
+        run = new_run()
+        real = run.lap
+
+        def lap(**kw):                           # 31 C on every counted lap, 50 C on the others
+            return real(**kw, track_temp_c=31.0 if kw.get("clean") else 50.0, air_temp_c=20.0)
+
+        run.lap = lap
+        ScriptCar(run, noise=0.2, seed=4).session()
+        self.assertEqual(run.result()["temps"], {"track_temp_c": 31.0, "air_temp_c": 20.0})
+        with tempfile.TemporaryDirectory() as folder:
+            book = datarun.CarBook(folder)
+            self.assertTrue(book.put(**run.result(), at=DAY))
+            e = book.entry("lmu", "Sebring", "Model GT3 Evo")
+            self.assertEqual((e["track_temp_c"], e["air_temp_c"]), (31.0, 20.0))
+
     def test_the_result_is_made_once_at_the_end_and_goes_into_the_car_book(self):
         run = new_run()
         car = ScriptCar(run, noise=0.2, seed=4)
@@ -890,7 +959,7 @@ class DataRunTests(unittest.TestCase):
         got = run.result()
         self.assertEqual({k: got[k] for k in ("game", "track", "car", "cls", "kind")},
                          {"game": "lmu", "track": "Sebring", "car": "Model GT3 Evo", "cls": "GT3", "kind": "dry"})
-        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig"})
+        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps"})
         self.assertTrue(set(got["fig"]) <= set(raceplan.FIGURES))
         self.assertEqual({f["from"] for f in got["fig"].values()}, {"measured", "game"})
         self.assertEqual({k for k, f in got["fig"].items() if f["from"] == "game"}, {"capacity_l", "fuel_ratio_max"})

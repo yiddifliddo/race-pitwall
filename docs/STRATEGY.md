@@ -22,7 +22,7 @@ The rules live in these files, all under `race_engineer/`:
 | `racelength.py` | how many laps your race will run |
 | `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate; `fixed_plan()`, a plan with its stops on given laps |
 | `raceplan.py` | the race plan: its figures and where each came from, the race length, the pit spreads, the plan kept |
-| `datarun.py` | the practice data run: its plan, the loads to set, the fuel ratio and lap time per litre measured, the car book |
+| `datarun.py` | the practice data run: its plan, the loads to set, the fuel ratio and lap time per litre measured, the car book (read by the engineer in every session, see [A practice data run in the race](#a-practice-data-run-in-the-race)) |
 | `rejoin.py` | where you come out after a stop |
 | `stoptime.py` | the time to stand in the box, and the pit lane loss kept in the track file |
 | `stopwatch.py` | every car's stops: when, how long, and what each was for |
@@ -363,6 +363,67 @@ laps on slicks. The crossover also uses earlier sessions' laps on the other
 tyres (`history.conditions_laps`), each scaled by that session's dry pace (see
 [Thin evidence](#thin-evidence-your-own-laps)).
 
+### A practice data run in the race
+
+A [practice data run](USER-MANUAL.md#practice-data-run) saves what it measured
+in the car book (`logs\car-book.json`, `datarun.CarBook`). In every later
+session, practice or race, the engineer looks up this car at this track by
+itself: the game, the track, the car model (the class when the game does not
+give the model) and the kind of tyre on the car (slicks, inters, wets). The
+entry is read once a session for each kind of tyre, never at every update. A
+damaged car book counts as no car book. With no entry for the car the session
+runs exactly as it did before.
+
+With an entry, the strategy takes its figures from lap 1, so the plans, the pit
+window and the box calls are there from the first update. Each figure keeps the
+place earlier sessions had: below what this session measures, above earlier
+sessions (`history.seed`) and the assumed figures.
+
+| Figure | From the car book until | Word |
+|---|---|---|
+| fuel and energy per lap | the session's first counted lap | `player.burn_from` "book" |
+| the fuel ratio a box call sets (L per 1% of energy) | the session's first counted lap (`ratio_measured` is the book's until then) | ratio calls carry the usual margin, rounded up to 0.01 |
+| the top of the fuel ratio menu | the game gives it | |
+| lap time | the session's first clean lap | `player.avg_lap_from` "book" |
+| tyre wear per lap (on that kind of tyre) | the session has wear of its own | `tyres.wear_from` "book" |
+| lap time per litre on board, tyre fade | the session has measured them | fade `fuel_from` "book" |
+| cold tyres on a new set's out-lap | a stop of the player's own has timed it | undercut `cold_from` "book" |
+| pit lane | a stop of the player's own at this track (one stop is enough) | `pit_times.pit_lane_loss_source` "book" |
+| hose on and off, refuelling, energy fill, four tyres | the game's own pit timing answers (the live web API); a time stood still the run measured (because it was apart from the game's) stays above the game's | `pit_times.source` "book" |
+| dry lap time for the crossover, the lap on a new kind of tyre | the session has laps of its own on it | |
+
+A figure measured by the run ("measured" in the car book) or read from the game
+by it ("game") is used; a figure out of the range it can be is passed over and
+the next layer used. The lap time, the burn, the ratio, the wear, the fade and
+the out-lap hold only in the wetness the run was made in: a run on slicks while
+the track is in the dry band, a run on inters or wets while it is not. Otherwise
+earlier sessions in the wetness of now speak for them. The tyre fade from the
+book stands in only until the session has measured a fade of its own on any
+set. Where the book's stand replaces the game's pit timing, the stand book
+(`pitbook`) is still seeded with the game's figures as given, and the learnt
+fuel and four-tyre times do not replace the book's (`pit_times.source` "book"
+is kept like "game"). With a car book entry the fuel ratio warning ("Fuel ratio
+too low. Set 0.88.") and the first box call ("Box this lap. Energy to 100
+percent. Fuel ratio 0.88.") use the measured ratio from the first lap, not after
+the first counted laps.
+
+The main and pit screens say where the fuel figure came from: "practice data
+run (20 Dec)". When no practice data is stored for the car at the track at all
+(no car book entry on any kind of tyre, and no practice or test day session in
+the lap logs at this track in this class with 3 clean laps or more), the main
+screen says **Practice Track Data Required** where it shows the fuel figure's
+source, and the Race plan page says it in large type by the Track and car pick
+(`state["practice"]["required"]`, `/api/plan/figures` `practice_required`). In a
+practice session the line goes once the session has 3 clean laps of its own, or
+once a data run is saved.
+
+The car book keeps every entry for good: nothing deletes one, and each run
+stores the mean track and air temperature over its counted laps beside the day
+(the Race plan page: "measured 20 Dec, track 31°C"). Each write is whole or
+not at all: written to a temporary file and moved over the old one. A book that
+would grow past 50 MB (tens of thousands of entries) is not written to, and the
+old file is kept.
+
 ### The held total, and why it holds the higher count
 
 Close to a lap boundary (will the leader reach the line just before the clock
@@ -455,7 +516,7 @@ other. It is made of:
 
 | Part | Default | When it counts |
 |---|---|---|
-| Pit lane loss | measured, else learnt from past races, else seen in the other cars' stops, else 32 s | Every stop. Time lost driving the pit lane instead of staying out. Measured from your own stops at this track in this class; else learnt from the game's results files (see [Pit times learnt](#pit-times-learnt)); else what the lane cost your class's other cars this session (see below). |
+| Pit lane loss | measured, else a practice data run's (the car book), else learnt from past races, else seen in the other cars' stops, else 32 s | Every stop. Time lost driving the pit lane instead of staying out. Measured from your own stops at this track in this class; else learnt from the game's results files (see [Pit times learnt](#pit-times-learnt)); else what the lane cost your class's other cars this session (see below). |
 | Fuel hose on and off | 8 s | Only if fuel actually goes in. A stop that adds no fuel has no hose time. |
 | Refuelling | litres added at 2.2 L a second | Only if fuel goes in. |
 | Virtual energy fill | percentage points added at 2.5% a second | If the car has virtual energy. |
@@ -476,6 +537,15 @@ not with a stop timed by hand.
   refuelling rate, hose time (fuel insert plus fuel remove), energy fill rate
   and four-tyre change time. The Strategy panel then says "Pit timing from the
   game: fuel N L/s · four tyres N s".
+- Otherwise, with a practice data run for this car at this track in the car
+  book, its hose time, refuelling rate, energy rate and four-tyre time are used
+  (`pit_times.source` "book"). A time stood still the run measured itself (it
+  is only kept when it was apart from the game's) is used even when the game
+  answers; the panel says "Pit timing from the practice data
+  run". Its pit lane is used until a stop of your own at the track has timed
+  the lane (`pit_lane_loss_source` "book"), ahead of what was learnt from past
+  races or seen in other cars' stops. See
+  [A practice data run in the race](#a-practice-data-run-in-the-race).
 - Otherwise (simulator, `--no-web-api`, or no answer) the defaults above are
   used, and the panel says "Pit timing: assumed".
 - **Learnt from past races.** Until two of your own stops at this track agree,
@@ -1990,7 +2060,7 @@ Sixteen figures, each with where it came from, best first:
 | Word | Where from |
 |---|---|
 | typed | typed on the page |
-| measured | the car book: a practice data run in this car at this track on this kind of tyre; for the pit lane also the player's own stops at the track, while that session is live |
+| measured | the car book: a practice data run in this car at this track on this kind of tyre (with the day and the mean track temperature of its counted laps); for the pit lane also the player's own stops at the track, while that session is live |
 | game | the game's own pit timing, the tank size, the top of the fuel ratio menu (live session only), or a figure the car book itself read from the game |
 | history | earlier sessions at this track in this class on this kind of tyre (`history.seed`: lap time, burn, the wear of the fastest-wearing wheel); for the pit lane, while that session is live, the pit lane learnt from past races or seen in other cars' stops this session |
 | assumed | `plans.Assumptions` and the constants below |

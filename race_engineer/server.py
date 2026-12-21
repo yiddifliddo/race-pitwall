@@ -1844,14 +1844,66 @@ class App:
 
     def plan_figures(self, query: str) -> tuple[int, dict]:
         """GET /api/plan/figures?game=&track=&car=&cls=&kind=: {"ok", "fig": {name: {"v", "from", "n",
-        "at"}} for every one of raceplan.FIGURES, "known": the car book has this car at this track}.
-        A value left empty is not known (the car falls back to its class; with no class either the
-        figures are the assumed ones). It reads; it changes nothing."""
+        "at"}} for every one of raceplan.FIGURES, "known": the car book has this car at this track,
+        "measured": the car book's entry in short ({"at", "runs", "track_temp_c", "air_temp_c"}) or
+        null, "practice_required": no practice data is stored for this car at this track at all (no
+        car book entry on any kind of tyre, and no practice session in the lap logs here in this
+        class): the page says "Practice Track Data Required"}. A value left empty is not known (the
+        car falls back to its class; with no class either the figures are the assumed ones). It
+        reads; it changes nothing."""
         try:
-            fig, known = self.plan_figures_for(*plan_car(plan_query(query)))
+            car = plan_car(plan_query(query))
         except Refusal as no:
             return no.status, {"ok": False, "error": no.words}
-        return 200, {"ok": True, "fig": fig, "known": known}
+        fig, known = self.plan_figures_for(*car)
+        return 200, {"ok": True, "fig": fig, "known": known, **self.plan_practice(*car)}
+
+    def plan_practice(self, game, track, car, cls, kind: str = "dry") -> dict:
+        """{"measured": the car book's entry for this car here on this kind of tyre in short ({"at",
+        "runs", "track_temp_c", "air_temp_c"}) or None, "practice_required": no practice data is
+        stored for this car at this track: no car book entry on any kind of tyre, and no practice
+        session in the lap logs here in this class (history.has_practice)}. With nothing asked for,
+        the live session's car (as plan_figures_for). Reads the car book and the lap logs (the logs
+        kept for PLAN_SEED_KEEP_S, as _plan_seed's); the caller holds no lock."""
+        now = self._now
+        live = self._now_live(now)
+        if live and not (game or track or car or cls):
+            game, track, car, cls = (now[k] for k in ("game", "track", "car", "cls"))
+
+        def same(a, b) -> bool:
+            return bool(a) and bool(b) and a.lower() == b.lower()
+
+        book = self.car_book
+        entry = newest = None
+        if book is not None and game and track and (car or cls):
+            entry = book.entry(game, track, car or cls, kind)
+            newest = entry or book.newest(game, track, car or cls)
+        measured = None if entry is None else {k: entry.get(k) for k in ("at", "runs", "track_temp_c", "air_temp_c")}
+        stored = newest is not None
+        slug, log_cls = (track_slug(track) if track else None), cls
+        if live and game == now["game"] and same(track, now["track"]) and same(car or cls, now["car"] or now["cls"]):
+            slug, log_cls = now["_slug"], now["_cls"] or cls      # (the folder and class as the logs have them)
+        if not stored and self.log_dir and slug and log_cls:
+            stored = self._plan_logs_practice(slug, log_cls, game)
+        return {"measured": measured, "practice_required": not stored}
+
+    def _plan_logs_practice(self, slug: str, cls: str, game) -> bool:
+        """Whether the lap logs hold a practice session at this track in this class
+        (history.has_practice), kept for PLAN_SEED_KEEP_S like _plan_seed's answers."""
+        key, now = ("practice", slug, cls, game), time.monotonic()
+        with self._seed_lock:
+            got = self._seed_kept.get(key)
+        if got is not None and now - got[0] < PLAN_SEED_KEEP_S:
+            return got[1]
+        try:
+            found = history.has_practice(self.log_dir, slug, cls, game=game)
+        except (OSError, ValueError, TypeError):  # a log that cannot be read: no earlier laps
+            found = False
+        with self._seed_lock:
+            if len(self._seed_kept) >= PLAN_SEED_KEEP:
+                self._seed_kept.clear()
+            self._seed_kept[key] = (now, found)
+        return found
 
     def spreads_post(self, headers, read_body) -> tuple[int, dict]:
         """POST /api/plan/spreads {"game", "track", "car", "cls", "kind", "race": {"laps": n} or

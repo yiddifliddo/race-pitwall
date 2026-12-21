@@ -111,8 +111,10 @@ ENTRY_WATCH_S = 2.0        # a car watched on the track for less than this befor
 # session, to the whole second; "measured once" is one stop of the player's own, which a slow in-lap
 # or out-lap may have stretched; "learnt" is the middle of other cars' drive-throughs and of the
 # game's results files, or the stand book's figure (pitbook.py): other cars' boxes, not the player's
-# own, so no surer than "measured once". Two stops that agree ("measured") or the game's own figure: 0.
-LANE_SE_S = {"assumed": 6.0, "seen": 2.0, "measured once": 2.0, "learnt": 2.0}
+# own, so no surer than "measured once". "book" is the one stop of a practice data run for this car
+# here (the car book): as sure as "measured once". Two stops that agree ("measured") or the game's
+# own figure: 0.
+LANE_SE_S = {"assumed": 6.0, "seen": 2.0, "measured once": 2.0, "learnt": 2.0, "book": 2.0}
 STAND_SE_ASSUMED_S = 10.0  # ... and the time to stand when it is a flat guess (no pit menu estimate, no plan)
 
 

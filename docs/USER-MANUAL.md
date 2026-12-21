@@ -698,21 +698,29 @@ are in front of you; the arrows wait until it is done.
 - **Fuel ratio** (Le Mans Ultimate fuel-ratio cars only): "Fuel ratio: set 0.90 ·
   needs 0.95", with a warning in red when the setting is too low (see
   [The fuel ratio](#the-fuel-ratio-le-mans-ultimate)).
-- Six tiles: **Burn rate** in litres a lap ("from earlier sessions" until your
-  first whole lap when earlier sessions here match the conditions, see
-  [Earlier sessions](#earlier-sessions); else "provisional" before a whole lap,
+- **Practice Track Data Required** (amber, large) under the fuel figures when
+  no practice data is stored for this car at this track: no practice data run
+  and no practice session here in this class with 3 clean laps. The plans then
+  start from earlier sessions and assumed figures. It goes once there is
+  practice data (in a practice session, once you have 3 clean laps). See
+  [Practice data in the race](#practice-data-in-the-race).
+- Six tiles: **Burn rate** in litres a lap ("practice data run (20 Dec)" until
+  your first whole lap when a practice data run measured this car here, see
+  [Practice data in the race](#practice-data-in-the-race); "from earlier
+  sessions" until your first whole lap when earlier sessions here match the
+  conditions, see [Earlier sessions](#earlier-sessions); else "provisional" before a whole lap,
   "from 2 laps" until there are three; and last lap's figure); **Fuel in tank**;
   **Virtual energy** (% left, % a lap and laps left; "n/a" for a car without
   it); **Laps to finish** and the lap time the race is planned on (with "from
   earlier sessions", "class best so far" or "your only lap" when it is not yet
-  your own laps); **Fuel to finish** (litres spare, or short); **Pit window**
+  your own laps, or "practice data run (20 Dec)"); **Fuel to finish** (litres spare, or short); **Pit window**
   ("None", "Now", or "≤ 5 laps", and stops to go).
 
 ### Tyres (middle)
 
 - In the header: the compound name, and when the game gives weather the kind of
-  tyre ("Medium · slicks"). "wear from earlier sessions" or "wear from other
-  conditions" when the wear rate is not yet from your own laps in these
+  tyre ("Medium · slicks"). "wear from the practice data run", "wear from
+  earlier sessions" or "wear from other conditions" when the wear rate is not yet from your own laps in these
   conditions (see [Tyre wear in the wet](#tyre-wear-in-the-wet)).
 - Each wheel's tread left in percent (100 = new), with its wear a lap, or "wear
   rate: measuring" until two clean laps have been driven on it. The bar turns
@@ -830,9 +838,12 @@ Shown only when there are two or more drivers (see
   ± 0.08 · fuel 0.020 s a lap per L (assumed) · cold tyres 1.5 s (assumed) · #93
   due lap 18, fade 0.38").
 - Where the pit timing comes from: "Pit timing from the game: fuel 2.2 L/s · four
-  tyres 18 s · pit lane 30 s (measured from your stops)", or "Pit timing:
+  tyres 18 s · pit lane 30 s (measured from your stops)", "Pit timing from the
+  practice data run: ..." (the figures your data run measured or read from the
+  game, when the game does not give its own now), or "Pit timing:
   assumed". The pit lane says "measured from your stops" (two stops or more
-  that agree), "measured from one stop", "from the game", "from the other cars'
+  that agree), "measured from one stop", "from the practice data run" (until
+  a stop of your own here has timed it), "from the game", "from the other cars'
   stops" (before a stop of your own here: what the lane cost three or more cars
   of your class this session) or "assumed" (32 s, until then). With Le Mans
   Ultimate it adds the time the next stop stands still, from the game's own
@@ -1168,9 +1179,12 @@ checklist that fills in as you drive. See
   the game names it, never a team or driver name. When the game does not give
   the model the class is used, and the line under the list says so. That line
   also says whether this car has been measured here: "This car has been
-  measured at this track in a practice data run (1 run)." or "No practice data
-  run for this car at this track yet: the figures below are the game's,
-  earlier sessions' and assumed ones."
+  measured at this track in a practice data run (1 run): measured 20 Dec,
+  track 31°C" (the day and the mean track temperature of the run's counted
+  laps). When no practice data is stored for this car at this track at all (no
+  data run on any kind of tyre, and no practice session here in this class in
+  the lap logs) a large amber **Practice Track Data Required** shows under the
+  pick instead. It goes once practice data is stored.
 - **Race length**: a number, and **laps** or **minutes**. A race in minutes is
   turned into laps with the lap time in the figures, and the page says
   "Planned as 35 laps. A timed race is a guess until it is run. Every plan has
@@ -1479,12 +1493,51 @@ book." There is one entry for each game, track, car model and kind of tyre
   stays.
 - For the rest of the session the engineer's ordinary fuel ratio calls use
   the ratio the run measured.
+- In every later session in that car at that track, the race included, the
+  engineer uses the run's figures by itself from lap 1: see
+  [Practice data in the race](#practice-data-in-the-race).
+- Every entry is kept for good, with the day and the mean track and air
+  temperature over the run's counted laps. Nothing deletes one; a later run on
+  the same car, track and kind of tyre updates the figures it measured again.
 - The car is kept by its model, never by a team or driver name. When the
   game does not give the model it is kept under its class, and the page says
   "car model not known: kept under its class".
 - If it could not be saved the note says why: "Not saved: the app has no logs
   folder to keep a car book in." or "The car book could not be written: these
   figures are not saved."
+
+### Practice data in the race
+
+Do the data run in practice, then go to the race: the strategy builds itself
+as it does from your own laps, from the first lap. Nothing has to be set and
+the game does not have to be running when you look at the
+[Race plan](#race-plan) page: the car book is on disk.
+
+In each session the engineer finds this car at this track in the car book (the
+car model, else its class, and the kind of tyre on the car) and uses what the
+run measured until your laps in this session have measured it again:
+
+- fuel and virtual energy a lap, and the fuel ratio, until your first counted
+  lap. The plans, the pit window and the box calls are there from the first
+  update, and the box call gives the ratio from the run: "Box this lap. Energy
+  to 100 percent. Fuel ratio 0.88." A ratio set lower in the game's pit menu
+  is warned from lap 1: "Fuel ratio too low. Set 0.88.";
+- the lap time, until your first clean lap;
+- the tyre wear a lap on that kind of tyre, the fade and the lap time a litre
+  of fuel costs, until your laps have measured them;
+- the cold-tyre out-lap and the pit lane, until a stop of your own;
+- the time stood still, the refuelling and energy rates and the four-tyre
+  change when the game does not give its own.
+
+The lap time, the fuel and energy a lap, the ratio, the wear, the fade and the
+out-lap are taken from a run on slicks only while the track is dry, and from a
+run on inters or wets only while it is wet. On a damp track on slicks they come
+from earlier sessions in that wetness instead, as before.
+
+The screens say "practice data run (20 Dec)" beside each figure taken from it.
+With no entry for the car the session runs as it always has (earlier sessions,
+then the assumed figures), and with no practice data at all the main screen
+and the Race plan page say **Practice Track Data Required**.
 
 ## The Setup page
 

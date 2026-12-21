@@ -852,7 +852,7 @@ What the Race plan page starts from. It reads; it changes nothing.
          "cls": "GT3", "kind": "dry", "live": true},
  "book": [{"game": "lmu", "track": "Example Circuit", "car": "Example GT3",
            "cls": "GT3", "kind": "dry", "at": "2026-12-20", "runs": 1,
-           "car_known": true}],
+           "car_known": true, "track_temp_c": 31.0, "air_temp_c": 22.0}],
  "saved": null,
  "team": false,
  "book_problem": null}
@@ -861,7 +861,7 @@ What the Race plan page starts from. It reads; it changes nothing.
 | Key | Type | Meaning |
 |---|---|---|
 | `now` | object or null | The session under way: the game, the track, the car model (null when the game does not give it), the class, and the kind of tyre fitted. `live` is false once the game has gone: it is then the last session seen. Null before any session. |
-| `book` | list | The cars measured in practice data runs (the car book, `logs\car-book.json`), newest first: `game`, `track`, `car`, `cls`, `kind`, `at` (the day of the last run, `YYYY-MM-DD`), `runs` (how many runs went into the entry), `car_known` (false when the car model was not known and the entry is kept under its class: `car` is then the class). Empty with logs off. |
+| `book` | list | The cars measured in practice data runs (the car book, `logs\car-book.json`), newest first: `game`, `track`, `car`, `cls`, `kind`, `at` (the day of the last run, `YYYY-MM-DD`), `runs` (how many runs went into the entry), `car_known` (false when the car model was not known and the entry is kept under its class: `car` is then the class), `track_temp_c` and `air_temp_c` (°C, the mean over the last run's counted laps; null when the game gave none). Every entry is kept for good. Empty with logs off. |
 | `saved` | object or null | The race plan in use, as [POST /api/plan](#post-apiplan) keeps it; null with none. |
 | `team` | bool | Team drivers are set: the plans are for one driver for now, and the page says so. |
 | `book_problem` | string or null | Plain words when the car book's file could not be used, else null: "The car book was damaged: put aside as car-book.bad.json, a new one begun.", "The car book is from another version: put aside as ...", "... and could not be put aside: nothing is saved to it." or "The car book could not be read: nothing is saved to it for now." Only the name of the file put aside, never a path. |
@@ -875,6 +875,8 @@ sixteen names is always there:
 
 ```json
 {"ok": true, "known": true,
+ "measured": {"at": "2026-12-20", "runs": 1, "track_temp_c": 31.0, "air_temp_c": 22.0},
+ "practice_required": false,
  "fig": {"lap_s":           {"v": 104.2, "from": "measured", "n": 22,   "at": "2026-12-20"},
          "capacity_l":      {"v": 100.0, "from": "game",     "n": null, "at": "2026-12-20"},
          "wear_per_lap":    {"v": null,  "from": "assumed",  "n": null, "at": null},
@@ -883,7 +885,13 @@ sixteen names is always there:
 ```
 
 (five of the sixteen shown.) `known`: the car book has this car at this track
-on this kind of tyre.
+on this kind of tyre. `measured`: that entry in short (the day of the last run,
+how many runs, and the mean track and air temperature of its counted laps, °C,
+null when not known), else null. `practice_required`: no practice data is
+stored for this car at this track at all (no car book entry on any kind of
+tyre, and no practice or test day session in the lap logs at this track in
+this class with 3 clean laps or more); the page then says "Practice Track Data
+Required". Both are worked out without the game running.
 
 | Name | Unit | Assumed value |
 |---|---|---|
@@ -1415,6 +1423,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `data_run` | object or null | The practice data run ([data_run](#data_run)); null when none is on. Always there, also in the waiting state. |
 | `chequered` | object or null | The player's own finish of a race, for the chequered flag on the Main and Pit screens: `{"id", "age_s"}`. `id` is the same on every update of one finish and new for the next (the wall clock at the line, in milliseconds); `age_s` the seconds since. Only for about 15 s after the line, then null; null before it. Never in practice, qualifying, warm-up or a test day, for the leader's finish, for a car out of the race (DNF, DQ, or iRacing's reason out), for a car that never crossed the line under the flag (`player_took_flag` false, iRacing's cool-down), for a car stopped early, or for a finish that happened before the app saw the car racing. The pages play the flag once per `id`. |
 | `data_run_calls` | object or null | The practice data run's lines for the voice ([data_run_calls](#data_run_calls)); null before any run this session |
+| `practice` | object | The practice data for this car at this track: `{"book", "at", "track_temp_c", "air_temp_c", "required"}`. `book` true when the car book has an entry for this car here on the kind of tyre fitted (the engineer then plans on it from lap 1, see [STRATEGY.md](STRATEGY.md#a-practice-data-run-in-the-race)), with its day (`YYYY-MM-DD`) and mean temperatures (°C), else false and nulls. `required` true when no practice data is stored for this car here at all (no car book entry on any kind of tyre, no practice or test day session in the lap logs here in this class with 3 clean laps, and none this session): the main screen says "Practice Track Data Required". |
 | `pit_times` | object | Pit timing the plans use, and where it came from |
 | `call` | object | The recommendation and a verdict per plan |
 | `claude_status` | string | Claude link status text |
@@ -1473,9 +1482,9 @@ Pages: the flag chip reads "Finished", "Full course yellow" (only when
 | `energy_per_lap` | number | %/lap | As `fuel_per_lap`, for energy | Null as above, or no energy |
 | `burn_provisional` | bool | | No whole lap measured yet: the rate is an early estimate | Pages add "provisional" / "(early estimate)" |
 | `burn_laps` | int | | How many laps the fuel rate rests on (0..5) | Under 3: "from N laps" |
-| `burn_from` | string or null | | `"laps"` (this session), `"history"` (earlier sessions in these conditions, until this session has a sample lap of its own; see [STRATEGY.md](STRATEGY.md#earlier-sessions-in-matching-conditions)) | Null with no rate. "from earlier sessions" |
+| `burn_from` | string or null | | `"laps"` (this session), `"book"` (the practice data run for this car here, the car book, until this session has a sample lap of its own; above `"history"`), `"history"` (earlier sessions in these conditions, until this session has a sample lap of its own; see [STRATEGY.md](STRATEGY.md#earlier-sessions-in-matching-conditions)) | Null with no rate. "from earlier sessions" |
 | `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
-| `avg_lap_from` | string | | `"laps"` (own recent laps on the kind of tyre fitted), `"expected"` (just after a change of tyre kind, before a clean lap on the new kind: the lap time the plans expected on it; see [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind)), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
+| `avg_lap_from` | string | | `"laps"` (own recent laps on the kind of tyre fitted), `"expected"` (just after a change of tyre kind, before a clean lap on the new kind: the lap time the plans expected on it; see [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind)), `"book"` (the practice data run for this car here), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
 | `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
 | `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow (iRacing), before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
 | `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |
@@ -1519,7 +1528,7 @@ false and the rest are null:
 | `tread_pct` | list of 4 numbers | % | Tread left, 100 = new | |
 | `wear_per_lap` | list of 4 | %/lap | Wear rate per wheel for the condition now (needs two representative laps in it; see `wear_from`) | Entries null: "wear rate: measuring". Always null with iRacing, which measures wear in the pits only. |
 | `wear_key` | string or null | | The condition the rate is for: the kind of tyre and the track state, e.g. `"dry-dry"` (slicks, dry track), `"wet-wet"`, `"wet-dry"` (wets on a dry track) | |
-| `wear_from` | string or null | | `"laps"` (this session in this condition), `"history"` (earlier sessions in it), `"other conditions"` (this session, the same tyres on the other track state) | Null with no rate. Tyres header: "wear from earlier sessions", "wear from other conditions" |
+| `wear_from` | string or null | | `"laps"` (this session in this condition), `"book"` (the practice data run for this car here on this kind of tyre), `"history"` (earlier sessions in it), `"other conditions"` (this session, the same tyres on the other track state) | Null with no rate. Tyres header: "wear from earlier sessions", "wear from other conditions" |
 | `wear_by_condition` | object | %/lap | This session's own rate per wheel for every condition seen: `{"dry-dry": [..4], "wet-wet": [..4]}` | Not drawn |
 | `failed` | list | | Wheels with less than 2% tread: punctured or destroyed | Empty when none. Pages and voice call "Box this lap". |
 | `worst_wheel` | string | | The wheel that reaches the limit first | Null until there is a wear rate |
@@ -2000,13 +2009,13 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 
 | Key | Unit | Meaning |
 |---|---|---|
-| `source` | | `"game"` when Le Mans Ultimate's web API gave its pit timing, else `"assumed"` (always with iRacing) |
+| `source` | | `"game"` when Le Mans Ultimate's web API gave its pit timing, `"book"` when one or more of these figures is the practice data run's for this car here (the car book: what the game does not give now, or a time stood still the run measured; the pit times learnt are still seeded with the game's own figures as given), else `"assumed"` |
 | `refuel_l_per_s` | L/s | Refuelling rate |
 | `energy_pct_per_s` | %/s | Virtual energy refill rate |
 | `tyre_change_s` | s | Four-tyre change, added on top of refuelling |
 | `stationary_s` | s | Fixed time for the fuel hose, only when fuel goes in |
-| `pit_lane_loss_s` | s | Time lost driving the pit lane: measured from your own stops at this track in this class, else learnt from the game's results files, else seen in other cars' stops, else 32 s |
-| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself (the simulator with `exact_pits`); `"measured"` from your stops here once two agree within 4 s (in-lap + out-lap - 2 ordinary laps - the time stood, kept in the track file, `tracks\<track>.json`, under `"pit_lane"`; a stop with a yellow, a hit, a spin or an off on its in-lap or out-lap is not used); `"learnt"` from Le Mans Ultimate's results files (three or more results and drive-through samples that agree, kept in the track file, else the pit times learnt for this track and class, `logs\stand-book.json`); `"measured once"` (one stop of your own, until a second agrees); `"seen"` (the middle of what the lane cost your class's other cars this session, in whole seconds); else `"assumed"` |
+| `pit_lane_loss_s` | s | Time lost driving the pit lane: measured from your own stops at this track in this class, else the practice data run's (the car book), else learnt from the game's results files, else seen in other cars' stops, else 32 s |
+| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself (the simulator with `exact_pits`); `"measured"` from your stops here once two agree within 4 s (in-lap + out-lap - 2 ordinary laps - the time stood, kept in the track file, `tracks\<track>.json`, under `"pit_lane"`; a stop with a yellow, a hit, a spin or an off on its in-lap or out-lap is not used); `"learnt"` from Le Mans Ultimate's results files (three or more results and drive-through samples that agree, kept in the track file, else the pit times learnt for this track and class, `logs\stand-book.json`); `"book"` (the practice data run's for this car here, the car book: until a stop of your own here, ahead of `"learnt"` and `"seen"`); `"measured once"` (one stop of your own, until a second agrees); `"seen"` (the middle of what the lane cost your class's other cars this session, in whole seconds); else `"assumed"` |
 | `pit_lane_loss_n`, `pit_lane_loss_how` | | With `"learnt"`: how many samples carry it, and what they were (`"results and drive-throughs"`, or the stand book's own word); null otherwise |
 | `to_box_s` | s | The drive from the pit entry to your box, measured from your stops; null until then (the lane is split at the box by this stop's own drive in) |
 | `entry_frac`, `entry_from` | | Where the pit lane begins, as a share of the lap (0 to 1): `"measured"` from your stops, `"game"` from other cars seen going in, or `"assumed"` (0.95) |
@@ -2119,8 +2128,8 @@ over. In the pits, with no next stop, or at "BOX NOW", only `fade` is filled
 |---|---|---|
 | `s_per_lap`, `se` | s a lap per lap | Fade on this set and its standard error; null under 5 clean laps |
 | `laps`, `needed`, `offer_needed` | | Clean laps on this set that count, how many the fade needs (5), and how many an undercut needs (8) |
-| `fuel_s_per_l`, `fuel_from` | s a lap per L | Lap time per litre on board; `"laps"` (measured) or `"assumed"` (0.02) |
-| `cold_tyre_s`, `cold_from` | s | The out-lap cost of cold new tyres; `"laps"` or `"assumed"` (1.5) |
+| `fuel_s_per_l`, `fuel_from` | s a lap per L | Lap time per litre on board; `"laps"` (measured), `"book"` (the practice data run's) or `"assumed"` (0.02) |
+| `cold_tyre_s`, `cold_from` | s | The out-lap cost of cold new tyres; `"laps"`, `"book"` (the practice data run's) or `"assumed"` (1.5) |
 
 `attack`: `target` (`{id, number, side}` or null), `offered` (bool), `text` (the
 offer, or why there is none), `box_lap`, `laps_early`, `gain_s`, `gain_se_s` (the
@@ -2218,7 +2227,7 @@ in short; the Stops screen does not show any of it yet.
 | `seen` | What the game has filled for other cars this race: their telemetry slot's `compound`, `wear` and `dents`, the pit states seen (only 1, a request, and 3, stopped, are recorded), the message lines seen |
 | `resumed` | The app was restarted mid-race and picked up this race's stops file |
 | `check` | The results files (results_xml.py): `pending` (races waiting for their file) and `last`, the latest check or null. `last.status` is `"checked"` (with `paired`, `agreed`, `differed`, `not_in_file` (live stops the file does not have), `file_only` (file stops not seen live), `guesses` (tyre guesses right and wrong), `tyres`, `fill_error` (mean, share of a tank), `online`, `fuel_visible`, `live_stops`) or `"not found"` (after 7 days); `words` says it in plain words; `stamp` and `track` say which race. Added by the App each update |
-| `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"learnt"` when the fill's or the tyres' time comes from the pit times learnt, else `"game"` for your own class from your pit figures, else `"assumed"`), `concurrent` (iRacing: the service runs side by side), `parts` (each learnt figure: `{"tyres4": {"from": "learnt", "n": 197, "src": "online"}}`, `src` `"online"`, `"ai"`, `"all"` or `"drive-throughs"`; empty with none) |
+| `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"learnt"` when the fill's or the tyres' time comes from the pit times learnt, else `"game"` for your own class from your pit figures, `"book"` when the practice data run's figures for your car are in them (kept as the game's are: the pit times learnt do not replace them), else `"assumed"`), `concurrent` (iRacing: the service runs side by side), `parts` (each learnt figure: `{"tyres4": {"from": "learnt", "n": 197, "src": "online"}}`, `src` `"online"`, `"ai"`, `"all"` or `"drive-throughs"`; empty with none) |
 | `learnt` | The pit times learnt from Le Mans Ultimate's results files (pitbook.py, `logs\stand-book.json`) for the classes in the field at this track, or null with logs off: `track`, `rev`, `classes` (per class: `fill`, `fuel`, `tyres4`, `tyres2`, `swap`, `base`, `repair`, each `{"v", "n", "se", "src", "sure", "used", ...}` or null, `sure` `"high"`, `"medium"` or `"low"` and `used` true only for medium and high; `ai` (an AI crew's own figures, to compare); `track` (this track's `fixed` part and `lane`); `full_fill_s`; `stints`), `problem` (plain words when the pit times learnt could not be read: the engineer carries on with the game's own and the assumed figures), and `backfill` (Learn from past races, as [GET /api/stops/backfill](#get-apistopsbackfill) without `on` and `can_start`). No names. |
 | `cars` | Per car id (as a string), every car the app has seen stop or run: its `number`, `cls`, `model` (the car's model from its telemetry slot, or null; never a driver name), `stops` (the count; from the game's own count for a car first seen mid-race, then `from_lap` is the lap after the one the app first saw it on; null for a car seen from the start), `in_pit`, `garage` (the visit under way is in the garage), `stood_s` (in its box now), `age_known` (false: its last stop's tyres are not known, so its tyre age is taken from that stop as if new; null before it is followed), `stops_left` (the stops it still has to make, from the stint lengths learnt: `{"n", "lo", "hi", "est": true}`, or null when not known), `last`. A slot taken over by another car (another number, or the same number in another class) starts afresh |
 | `last` | Its latest stop in short, or null: `n`, `lap`, `stand_s` (time stood with one scoring step, or the game's "stopped" state span), `lane_loss_s`, `kind` (`"service"`, `"drive-through"`, `"penalty"` (a stop-go and nothing else), `"garage"`), `status` (`"provisional"` at the lane exit, `"final"` 3 s later), `tyres` (4, 3, 2, 0 for kept, or null: not known), `tyres_how` (`"seen"`, `"strong"` or `"guess"`), `fuel_how` (`"seen"`, or `"estimated"` for the fuel worked out from laps), `side` (two tyres: `"front"`, `"rear"`, `"left"`, `"right"`), `tyre_words` (`"4 TYRES"`, `"2 TYRES FRONT"`, `"KEPT"`, `"TYRES?"`), `compound` (after the stop), `fuel` (share of a tank added), `repair` (`"seen"`: the dents went down; `"strong"` or `"guess"`), `swap`, `penalty` (the kind served), `fcy`, `drive_through`, `garage`. A visit first seen half-way (a car leaving its garage at the start) is not a stop and never shows here, nor is a car standing in its box when it is first seen in the pit lane (a saved race resumed, a tow): its stint ends and its tyres are not known (`age_known` false), but it is not timed, not numbered and not written to the stops file. `fcy` is only ever true with iRacing |
