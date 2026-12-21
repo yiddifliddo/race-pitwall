@@ -10,7 +10,44 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.7.2)
+NEW IN THIS VERSION (0.7.3)
+  - Race plan: a new page, http://localhost:8765/plan, lists the ways to
+    place your stops before a race, quickest first (Long first, Short first,
+    Even split and more), each with what to set in the garage. Pick one and
+    the engineer follows it in the race (more under RACE PLAN below).
+  - Practice data run: one button, one practice session of 60 to 90 minutes
+    with one stop. Bernie says what to set in the garage, calls the stop, and
+    measures your car's real fuel ratio, fuel use, tyre wear and fade, and
+    the lap time a litre of fuel costs, kept for that car at that track.
+  - Pit times learnt: after each Le Mans Ultimate race the app reads the
+    game's results file (it only reads it), checks the stops it saw against
+    it, and learns what a stop takes in each class. Learn from past races,
+    on the Setup page, reads the ones already on this PC, with no game
+    running and no session live.
+  - The results folder is found by itself: its box on the Setup page then
+    says "Found automatically, nothing to set".
+  - Every car's pit stops are recorded as they happen: how long each stood
+    and what it was for (fuel, tyres, a repair, a driver swap, a penalty).
+  - Big touch tabs at the top of every screen: Main, Pit, Stops and Review.
+    On the other screens the Pit tab shows BOX (amber) or BOX NOW (red).
+    The Stops screen itself is still to come.
+  - The main screen fits one screen with no scrolling: all at once on a big
+    screen, a window at a time with big arrows on a smaller one. The Screen
+    chip in its top bar chooses.
+  - A Setup page, http://localhost:8765/setup, has the set-up panels that
+    were on the main page (the voice, updates, the Stream Deck key and the
+    rest), the Race plan panel, the results folder and the pit times learnt,
+    so the main page keeps its room for the race.
+  - The session is named on the screens: Practice, Qualifying, Warm-up,
+    Race or Test day.
+  - The tick beside ASK BERNIE on the main and pit screens now reads "API".
+  - Damage that goes up with nothing hit is called "Body damage", not
+    "Contact".
+  - For finding faults, what the app prints is kept in app.log in the logs
+    folder, and the game's figures behind a "Data stopped" error are saved
+    beside errors.log, with every name taken out.
+
+FROM 0.7.2
   - Fixed: the screens going blank with a red "Data stopped" line at the
     start of a session, most often when the game moves from practice to
     qualifying.
@@ -127,7 +164,8 @@ START
     tyres, repair or not, the stop time with the repair and the pit lane,
     where you rejoin with the cars either side, any more stops, and how it
     compares with the plan in force. With a Claude key loaded Claude works it
-    out; without one, or if Claude takes more than 20 seconds ("Claude didn't
+    out (the tick beside ASK BERNIE then reads "API", and the plan is marked
+    "(API)"); without one, or if Claude takes more than 20 seconds ("Claude didn't
     answer, here's my own sums."), the app does. Then "Press lock within 15
     seconds to keep this plan.": press the key again, or Lock this plan on
     the screen, and the pit calls and both screens follow it ("Box this lap"
@@ -140,25 +178,48 @@ START
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
 
 RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
-  Race plan: open http://localhost:8765/plan (or Open the Race plan page on
-  the Setup page) before a race. Give the race length in laps or minutes and
-  it lists the ways to place your stops, quickest first: Long first, Short
-  first, Even split and more. Each says what to set in the garage, in the
-  order the game shows it: "Virtual Energy 88% (29.7 laps)", "Fuel Ratio
-  0.84", "73.9 L Fuel Carried". Press Use this plan and the engineer follows
-  it in a race at that track: "Race plan: long first. First stop lap 30.",
-  then the usual box calls, and "Plan changed. Box lap 16." if the race
-  drifts away from it. Locking a plan of your own pauses it.
+  Race plan, step by step:
+  1. Before the race, open http://localhost:8765/plan (or Open the Race plan
+     page on the Setup page).
+  2. Give the race length in laps or minutes, the tyre sets you have, and
+     tick Formation lap if one is driven on the load you start with. Every
+     figure the plans use has a box you can type over and a chip that says
+     where it came from: measured, game, history, assumed or typed.
+  3. It lists the ways to place your stops, quickest first: Long first, Short
+     first, Even split and, when they fit, Tyre life, One more stop and No
+     stop. Each says what to set in the garage, in the order the game shows
+     it: "Virtual Energy 88% (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel
+     Carried", then each stop and the time in the pits.
+  4. Press Use this plan. In a race at that track Bernie says "Race plan:
+     long first. First stop lap 30." once, then the usual box calls. If the
+     race drifts away from the plan he says "Plan changed. Box lap 16." once;
+     if it cannot be placed again, "Race plan off. Following the best plan."
+     Locking a plan of your own pauses it; unlocking goes back to it. In the
+     rain "Box for wets" still comes, and the plan is placed again from that
+     stop.
 
-  Practice data run: in a practice session of 60 to 90 minutes, sit in the
-  garage and press Practice data run (Race plan page or Setup page). Bernie
-  says what to set: virtual energy and laps, the fuel ratio, and the litres
-  you should see. The game never works the fuel ratio out for you and its own
-  ratio is cautious: the run measures the real one for your car. Drive, box
-  when called (four new tyres, less energy), and drive in and out of the pit
-  lane: going back to the garage from the menu measures nothing. At the end
-  the figures are saved for that car at that track, and the Race plan page
-  shows them as measured next time.
+  Practice data run, step by step:
+  1. Join a practice session of 60 to 90 minutes and stay in the garage.
+  2. Press Practice data run (Race plan page or Setup page).
+  3. Bernie says what to set, in the order the game shows it: "Practice data
+     run. Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You should
+     see 99 litres. One stop, I will call it." You set the energy and the
+     ratio; the game shows the laps and the litres to check against. The
+     game never works the fuel ratio out for you and its own ratio is
+     cautious: after 5 clean laps Bernie says the real one ("Fuel ratio
+     measured: 0.88.").
+  4. Box when called: one stop, four new tyres and less energy than you
+     started on. Drive in and out of the pit lane: going back to the garage
+     from the menu measures nothing ("That was the garage, not a pit stop.").
+  5. At the end: "Data run complete." and what was measured (the fuel ratio,
+     fuel use, tyre wear, tyre fade, the lap time a litre costs, the pit
+     lane). It is saved for that car at that track in logs\car-book.json, and
+     the Race plan page shows it as measured next time.
+
+  Results folder: the app finds Le Mans Ultimate's results folder by itself.
+  Then the empty box on the Setup page says "Found automatically, nothing to
+  set": there is nothing to do. If it says Not found, type the game's folder
+  there and press Set.
 
 STREAM DECK
   One key can start the race engineer: in the Stream Deck app drag
@@ -298,8 +359,11 @@ PAGES  (every page has four big tabs at the top: Main, Pit, Stops, Review)
   /pit     Pit: big pit screen for driving: tap a plan to lock it in
   /stops   Stops: rivals' pit stops (coming in this version)
   /review  Review: past laps, tyre wear and every pit stop
+  /plan    Race plan (not a tab; the Setup page opens it): the ways to place
+           your stops, Use this plan, and the practice data run
   /setup   Setup (not a tab; the Setup link on Main opens it): the voice,
-           the Claude link, updates and the Stream Deck key
+           the Claude link, the Race plan panel, the results folder, the pit
+           times learnt, updates and the Stream Deck key
   On Main, Stops, Review and Setup the Pit tab shows the pit call: amber BOX,
   red BOX NOW. It goes back to plain Pit if the app stops answering.
 
@@ -384,9 +448,20 @@ KNOWN LIMITS
   The weather, rain tyres and the "Box for wets" calls have only been tried
   in the simulator: rain has not been driven in either game yet.
   The race plan and the practice data run have only been tried in the
-  simulator. Until a data run has measured your car, tyre fade and the lap
-  time a litre of fuel costs are the same guesses for every car. The race
-  plan does not plan driver changes yet.
+  simulator. Until a data run has measured your car, tyre fade (0.03 s a lap
+  for each lap on the set) and the lap time a litre of fuel costs are the
+  same guesses for every car, and a data run keeps those two as measured only
+  when they come out sure enough (else the figures from before stay: an
+  earlier run's, else the guesses). Stop fills are shown and said in whole
+  litres; the plans count on the litres to 0.1 L, as you set them. If a lap race
+  turns out longer than the race plan was made for, a Short first plan gets
+  a short stop added early and Bernie says "Plan changed. Box lap 16." The
+  race plan does not plan driver changes yet. Still to be confirmed: One
+  more stop is listed only within 30 seconds of the quickest, every stint
+  keeps 0.3 of a lap in hand, and in the rain, with only a race plan
+  followed, "Box for wets" goes through and the plan is placed again after.
+  Pit times learnt: where every stop seen at a track took four tyres, a stop
+  with no tyres can read long until one is seen there.
   Le Mans Ultimate's spins, contact and damage were seen live once, at
   Barcelona on 16 December 2026: a spin on lap 1 and contact on laps 3 and 6
   (damage 0 to 1 to 2 to 3), repaired at the stop on lap 15. The stop

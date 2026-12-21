@@ -17,7 +17,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 
 ## General rules
 
-- All answers are JSON (`application/json`) except the four pages
+- All answers are JSON (`application/json`) except the pages
   (`text/html; charset=utf-8`), the touch tabs' files (`/tabs.css` as
   `text/css; charset=utf-8`, `/tabs.js` as `text/javascript; charset=utf-8`),
   the icons (`image/x-icon`, `image/png`), the host refusal
@@ -32,14 +32,20 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
   buttons over the plan buttons).
 - There is no login and no CORS header. With `--lan`, anyone on the same network
   can read the state, lock a plan, ask Bernie, and switch or change the voice. Use `--lan` on a home
-  network you trust. The exceptions are the Claude key and the update buttons:
-  only this PC can add or remove the key ([POST /api/claude](#post-apiclaude))
-  or press an update button ([POST /api/update](#post-apiupdate)).
+  network you trust. The exceptions are the Claude key, the update buttons, the
+  results folder and Learn from past races: only this PC can add or remove the
+  key ([POST /api/claude](#post-apiclaude)), press an update button
+  ([POST /api/update](#post-apiupdate)), set the results folder
+  ([POST /api/results-folder](#post-apiresults-folder)) or start reading past
+  races ([POST /api/stops/backfill](#post-apistopsbackfill)).
 - See [Security: names, origins and bodies](#security-names-origins-and-bodies)
   for what every request must carry: a `Host` the app answers to, and on a post
   no `Origin` or this app's own.
-- Only `GET` and `POST` are handled (other methods get the standard library's
-  `501` answer). An unknown path answers `404 {"error": "not found"}`.
+- Only `GET` and `POST` are handled. `PUT`, `DELETE` and `PATCH` to one of the
+  Race plan page's four API addresses get `405` with an `Allow` header (see
+  [The Race plan page's endpoints](#the-race-plan-pages-endpoints)); any other
+  method, or any other address, gets the standard library's `501` answer. An
+  unknown path answers `404 {"error": "not found"}`.
 - The state is worked out about ten times a second by the app's polling loop.
   The pages ask for it every 250 ms.
 - Speeds are sent in km/h (`speed_kph`); the pages show mph.
@@ -58,9 +64,9 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/plan/spreads`](#post-apiplanspreads) | The pit spreads for a race, quickest first; changes nothing | `/plan` |
 | POST | [`/api/plan`](#post-apiplan) | Keep a race plan for the engineer to follow, or clear it | `/plan` |
 | POST | [`/api/datarun`](#post-apidatarun) | Start or stop the practice data run | `/plan`, `/setup` |
-| GET | `/setup` | The Setup page: voice, Claude link, the LMU results folder, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
-| GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the pages | `/`, `/pit`, `/stops`, `/review`, `/setup` |
-| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`), `/setup` (once a second: the voice, the Claude link, whether a session is live, and the Pit tab's BOX cue) |
+| GET | `/setup` | The Setup page: voice, Claude link, the Race plan panel, the LMU results folder, the pit times learnt, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
+| GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the pages | `/`, `/pit`, `/stops`, `/review`, `/setup`, `/plan` |
+| GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`), `/setup` (once a second: the voice, the Claude link, whether a session is live, and the Pit tab's BOX cue), `/plan` (the race plan followed, `baseline`, the data run, `data_run`, and the Pit tab's BOX cue) |
 | GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
 | GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/`; every page's tabs, to check the app answers before moving |
 | GET | [`/api/health`](#get-apihealth) | Loop errors, waiting message, whether a session is live, Claude link status | the start window (its status line and "Key loaded" tick, to know the race engineer is running, and `live` for its Updates row) |
@@ -80,6 +86,8 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/update`](#post-apiupdate) | The update buttons and choices; this PC only, never while a game runs or a session is live | `/setup`, the start window (`check` and `skip`, passed on while the race engineer runs) |
 | GET | [`/api/results-folder`](#get-apiresults-folder) | Le Mans Ultimate's results folder found or not and how (never the path), races waiting for their file, the last check | `/setup` |
 | POST | [`/api/results-folder`](#post-apiresults-folder) | Set the results folder by hand, or clear it; this PC only | `/setup` |
+| GET | [`/api/stops/backfill`](#get-apistopsbackfill) | Learn from past races: the pass under way or the last one, and the pit times learnt in short | `/setup`, the start window |
+| POST | [`/api/stops/backfill`](#post-apistopsbackfill) | Read the results files already on this PC to learn pit times; this PC only, never while a game runs or a session is live | `/setup`, the start window |
 
 ### Security: names, origins and bodies
 
@@ -111,11 +119,14 @@ Three rules, checked by the server before anything else:
    gets `403 {"ok": false, "error": "not from another web site"}` and nothing
    changes. A pit screen on a tablet, opened at the address the app prints,
    sends its own address and is taken. `POST /api/claude`, `/api/key`,
-   `/api/update` and `/api/results-folder` keep their own stricter rules on top (this PC only, and an
+   `/api/update`, `/api/results-folder` and `/api/stops/backfill` keep their own stricter rules on top (this PC only, and an
    `Origin` of `http://localhost`, `127.0.0.1` or `[::1]` on the app's port).
 3. **The body of a post.** An empty body, one over the limit (200 bytes for
    `/api/select`, `/api/voice`, `/api/bernie` and `/api/key`), one that is not
-   JSON, or not a JSON object, is refused with `400` and changes nothing. It is
+   JSON, or not a JSON object, is refused with `400` and changes nothing (the
+   Race plan page's posts answer `413` for a body over their limit and `415`
+   for one not sent as JSON: see
+   [The Race plan page's endpoints](#the-race-plan-pages-endpoints)). It is
    never read as a default. In particular unlocking takes an explicit
    `{"id": null}`: in 0.7.0 and earlier an empty or oversize body to
    `/api/select` unlocked the plan.
@@ -136,7 +147,7 @@ The live state. It has one of these shapes:
 | Shape | When | Pages |
 |---|---|---|
 | `{}` | Right after start-up, before the first update | Draw nothing yet |
-| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
+| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
 | The full state, below | Normally | Draw everything |
 | The full state with `"waiting": "Waiting for your car's data"` | A snapshot came without your car in it: this is the last good state again | Draw it and show the message |
 | `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
@@ -150,6 +161,10 @@ Waiting example (`--source lmu` with no game running):
   "server_time": 1797046089.7005222
 }
 ```
+
+(`voice`, `claude` and `bernie` left out here. `baseline` and `data_run` are
+always null while waiting: with no session there is no race plan followed and
+no data run.)
 
 With `--source auto` (the packaged default) and no game running, the message is
 "Waiting for Le Mans Ultimate or iRacing. Start one, then join a session."; with
@@ -365,6 +380,53 @@ with only `folder`, a string or null (`400`). A folder that is not there is
 refused with `400`, "That folder was not found: nothing changed". Every answer
 is `{"ok", "message", ...}` with the rest of
 [GET /api/results-folder](#get-apiresults-folder) after it; never the path.
+
+### GET /api/stops/backfill
+
+Learn from past races (pitbook.py `Backfill`): the pass that reads Le Mans
+Ultimate's results files already on this PC into the pit times learnt
+(`logs\stand-book.json`), as the Setup page and the start window show it.
+Anyone may read it. Never a path or a file's name.
+
+```json
+{"on": true, "state": "done", "words": "Read 12 past races, learnt from 140 stops",
+ "files": 12, "read": 12, "skipped": 0, "unreadable": 0, "stops": 140,
+ "started": 1797000000, "finished": 1797000040, "auto": false, "running": false,
+ "book": {"files": 12, "stops": 140, "classes": {"LMGT3": 90, "Hypercar": 50},
+          "note": null, "read_only": false},
+ "last": {"at": 1797000040, "files": 12, "stops": 140},
+ "can_start": true}
+```
+
+| Key | Meaning |
+|---|---|
+| `on` | `false` with logs off (`--no-log`): then only `state` `"off"`, `words` "Logs are off: nothing is learnt" and `can_start` false |
+| `state` | `"idle"` (no pass since the app started), `"running"`, `"done"`, `"stopped"` (a game started: it carries on when the game is closed) or `"refused"` |
+| `words` | The pass in plain words: "Looking for past races", "Reading 12 past races", "Read 12 past races, learnt from 140 stops; 3 already learnt from", "Le Mans Ultimate's results folder was not found: nothing read", "Close the game first: past races are only read with no game running" |
+| `files`, `read`, `skipped`, `unreadable`, `stops` | Results files found, read, skipped as already learnt from, that could not be read, and stops learnt, in this pass |
+| `started`, `finished` | Unix time of the pass, or null |
+| `auto` | The pass was the automatic first one (made once, about 20 s after start-up, as soon as no game runs and no session is live, for a book that has never had one) |
+| `running` | A pass is under way |
+| `book` | The book in short: `files` (results files learnt from), `stops` (stops kept), `classes` (stops per class), `note`, `read_only` (the file cannot be written: nothing can be learnt) |
+| `last` | The last pass that ran to its end: `{"at", "files", "stops"}`, or null |
+| `can_start` | True only from this PC |
+
+The figures themselves are in the state, [`stops.learnt`](#stops).
+
+### POST /api/stops/backfill
+
+Body: exactly `{"action": "start"}`. Starts a pass in the background, at low
+priority, one file at a time; a file learnt from is never read again. The
+rules, in order: this PC only (`403`, "Learn from past races on the PC running
+the race engineer"; the body is not read), `Content-Type: application/json`
+(`415`), no `Origin` or this app's own page on this PC (`403`), a
+`Content-Length` of at most 256 bytes (`411`, `413`), anything else in the body
+(`400`, `Send {"action": "start"}`), logs off (`409`). Then `200`, "Reading past
+races in the background", or `409` with why not: "Close the game first: past
+races are only read with no game running", "A session is live: past races are
+only read in the garage", "Already reading past races" or "The stand book
+cannot be written: nothing can be learnt". Every answer is `{"ok", "message",
+...}` with the rest of [GET /api/stops/backfill](#get-apistopsbackfill) after it.
 
 ### GET /api/update
 
@@ -757,17 +819,22 @@ Five addresses serve the Race plan page (`/plan`) and the practice data run:
   needed"); a body over the limit (4096 bytes for `/api/plan/spreads` and
   `/api/plan`, 100 for `/api/datarun`) is `413` ("Too much data"); an empty
   body, one that is not JSON or not a JSON object is `400` ("Send a JSON
-  object"). Nothing is ever read as a default.
+  object"). Nothing is ever read as a default. A body over the limit is still
+  read and dropped (up to 64 KB), so the page gets the refusal and not a broken
+  connection.
 - Every refusal is `{"ok": false, "error": "<plain words>"}`, and the page
-  shows the words as they are.
-- The wrong method gets `405` with an `Allow` header: `{"ok": false, "error":
-  "Use GET for this address"}` for a post to `/api/plan/figures`, "Use POST
-  for this address" for a get of `/api/plan/spreads` or `/api/datarun`.
-  `/api/plan` takes both.
+  shows the words as they are. The words are fixed: what was sent is never
+  said back.
+- The wrong method gets `405` with an `Allow` header naming the method the
+  address takes: `{"ok": false, "error": "Use GET for this address"}` for a
+  post to `/api/plan/figures`, "Use POST for this address" for a get of
+  `/api/plan/spreads` or `/api/datarun`. `/api/plan` takes both. A `PUT`,
+  `DELETE` or `PATCH` to any of the four gets the same `405` ("Use GET or POST
+  for this address" and `Allow: GET, POST` for `/api/plan`).
 - A game is one of `"lmu"`, `"iracing"`, `"sim"`; a kind of tyre one of
   `"dry"`, `"inter"`, `"wet"` (left out: `"dry"`). A track, car or class is a
   short plain name of at most 80 characters: letters, digits, spaces and
-  `- _ . ' & ( )` only. Anything else is `400`, for example "The track must be
+  `- _ . ' & ( )` only, and never `..`. Anything else is `400`, for example "The track must be
   a short plain name: letters, digits, spaces and - _ . ' & ( ) only".
 
 ### GET /api/plan
@@ -782,15 +849,17 @@ What the Race plan page starts from. It reads; it changes nothing.
            "cls": "GT3", "kind": "dry", "at": "2026-12-20", "runs": 1,
            "car_known": true}],
  "saved": null,
- "team": false}
+ "team": false,
+ "book_problem": null}
 ```
 
 | Key | Type | Meaning |
 |---|---|---|
 | `now` | object or null | The session under way: the game, the track, the car model (null when the game does not give it), the class, and the kind of tyre fitted. `live` is false once the game has gone: it is then the last session seen. Null before any session. |
-| `book` | list | The cars measured in practice data runs, newest first. `at`: the day of the last run (`YYYY-MM-DD`); `runs`: how many runs went into the entry; `car_known` false when the car model was not known and the entry is kept under its class (`car` is then the class). |
+| `book` | list | The cars measured in practice data runs (the car book, `logs\car-book.json`), newest first: `game`, `track`, `car`, `cls`, `kind`, `at` (the day of the last run, `YYYY-MM-DD`), `runs` (how many runs went into the entry), `car_known` (false when the car model was not known and the entry is kept under its class: `car` is then the class). Empty with logs off. |
 | `saved` | object or null | The race plan in use, as [POST /api/plan](#post-apiplan) keeps it; null with none. |
 | `team` | bool | Team drivers are set: the plans are for one driver for now, and the page says so. |
+| `book_problem` | string or null | Plain words when the car book's file could not be used, else null: "The car book was damaged: put aside as car-book.bad.json, a new one begun.", "The car book is from another version: put aside as ...", "... and could not be put aside: nothing is saved to it." or "The car book could not be read: nothing is saved to it for now." Only the name of the file put aside, never a path. |
 
 ### GET /api/plan/figures
 
@@ -835,7 +904,7 @@ Each figure is `{"v", "from", "n", "at"}`:
 | Key | Meaning |
 |---|---|
 | `v` | The value; null when it is not known and nothing is assumed. |
-| `from` | `"typed"` (only in [POST /api/plan/spreads](#post-apiplanspreads)' answer), `"measured"` (a practice data run in this car here; for `pit_lane_loss_s` also the player's own stops at this track), `"game"` (the game's own figure: its pit timing, the tank, the top of the ratio menu), `"history"` (earlier sessions at this track in this class on this kind of tyre; for the pit lane, other cars' stops here) or `"assumed"`. |
+| `from` | `"typed"` (only in [POST /api/plan/spreads](#post-apiplanspreads)' answer), `"measured"` (a practice data run in this car here; for `pit_lane_loss_s` also the player's own stops at this track), `"game"` (the game's own figure: its pit timing, the tank, the top of the ratio menu), `"history"` (earlier sessions at this track in this class on this kind of tyre; for the pit lane, other cars' stops here, timed live or learnt from the game's results files) or `"assumed"`. |
 | `n` | What a measured or history figure rests on: laps, or stops for the pit figures. Null otherwise. |
 | `at` | The day it was measured (`YYYY-MM-DD`), or null. |
 
@@ -843,6 +912,10 @@ They are layered best first: the car book's entry (the class stands in for a
 car model that is not known); when the car and track are those of the live
 session, the game's own pit figures, tank and top of the ratio, and the pit
 lane as the engineer plans with it; earlier sessions' lap logs; else assumed.
+A data run keeps the lap time a litre costs (`fuel_s_per_l`) and the tyre fade
+(`fade_s_per_lap`) in the car book only when its laps pin them down (a small
+enough give or take); otherwise the book keeps what an earlier run measured,
+else those two stay assumed (0.02 and 0.03).
 A value left empty (`car=`) is not known. With no `game`, `track`, `car` and
 `cls` at all, the live session's car is used.
 
@@ -897,9 +970,9 @@ The answer:
 | Key | Meaning |
 |---|---|
 | `race_laps` | The laps planned. For a race in minutes: the laps a car alone does in the time, `floor(minutes x 60 / lap_s) + 1`. |
-| `timed` | The race was given in minutes: every spread also fits a race one lap longer. |
+| `timed` | The race was given in minutes: every spread also fits a race one lap longer, from the same start load and with the same stop laps, the last stint taking the extra lap. The times listed are for `race_laps`. |
 | `fig` | The figures used, as in [GET /api/plan/figures](#get-apiplanfigures), with what was typed marked `"typed"`. |
-| `spreads` | The spreads, quickest first; those that run a set of tyres below the wear limit come last. Empty when there is no fuel use or tank size to plan on, or nothing fits. |
+| `spreads` | The spreads, quickest first; those that run a set of tyres below the wear limit come last. Empty when there is no fuel use or tank size to plan on, or nothing fits. No stint is planned to the very edge of a load: each keeps 0.3 lap in hand over its reserve or margin (the start load too), and no stop is planned before the end of lap 3. "One more stop" is listed only when it comes within 30 s of the quickest. No spread counts on a cheap stop under a yellow. |
 
 Each spread:
 
@@ -907,9 +980,9 @@ Each spread:
 |---|---|
 | `key`, `name` | `"long_first"` "Long first", `"short_first"` "Short first", `"even"` "Even split", `"tyres"` "Tyre life", `"even_more"` "One more stop", `"no_stop"` "No stop" |
 | `idea` | One line in plain words |
-| `start` | What to set in the garage. A car with virtual energy: `energy_pct` (whole percent), `energy_laps`, `fuel_ratio` and `fuel_l` (energy % x ratio, as the game shows it), `fuel_laps`. A car without: `fuel_l` and `fuel_laps`, the other three null. |
+| `start` | What to set in the garage. A car with virtual energy: `energy_pct` (whole percent), `energy_laps`, `fuel_ratio` and `fuel_l` (energy % x ratio, as the game shows it), `fuel_laps`. A car without: `fuel_l` (up to the next 0.1 L) and `fuel_laps`, the other three null. |
 | `stints` | One for each stint: `laps`, `tyres` (`"new"` or `"kept"` at the stint's start; the first is `"new"`), `tyre_laps_at_end` (the age of the set when the stint ends) |
-| `stops` | One for each stop, a stop object as in [plans](#plans) with `energy_laps` added (the laps the energy target reaches): `lap` (the stop is at the end of it), `add_l`, `energy_to_pct`, `fuel_ratio`, `new_tyres`, `est_stop_s` (time stood still) |
+| `stops` | One for each stop, a stop object as in [plans](#plans) with `energy_laps` added (the laps the energy target reaches): `lap` (the stop is at the end of it), `add_l` (the litres to set, as the driver sets them: up to the next 0.1 L, never more than the tank has room for), `energy_to_pct`, `fuel_ratio`, `new_tyres`, `est_stop_s` (time lost at the stop, pit lane included) |
 | `stop_laps`, `new_tyres` | The stop laps and the tyre choice at each, as lists: what [POST /api/plan](#post-apiplan) keeps |
 | `stop_count`, `tyre_sets_used` | Stops, and sets of tyres used (the set the car starts on counted) |
 | `pit_time_s` | Every stop's pit lane and time stood still, added up |
@@ -972,7 +1045,10 @@ The plan the page sends, and the plan as kept:
 | A plan with a field that is not in the table | `400`, "Unknown field in the plan" |
 | No known shape, no race length, or stop laps out of order | `400`, "That is not a race plan: it needs a known shape, a race length, and stop laps in order" |
 | No game or no track | `400`, "A race plan needs the game and the track it is for: join a session in the game first" |
-| A name that is not its shape's, a number out of its range, a tyre choice that is not true, false or null | `400`, in plain words ("The plan's name is not its shape's name", "A number in the plan's fig is not a number in its range", ...) |
+| A name that is not its shape's, a number out of its range, a tyre choice that is not true, false or null | `400`, in plain words ("The plan's name is not its shape's name", "A number in the plan's fig is not a number in its range", "The tyre choices must be true, false or null, one a stop", ...) |
+| A `v` that is not 1, or a `saved` that is not a time | `400`, "The plan is from another version" / "The plan's saved time is not a time" |
+| A race in laps with a stop on or after its last lap | `400`, "Every stop lap must come before the race's last lap" |
+| A formation lap that is not 0 or 1 | `400`, "The formation lap is 0 or 1" |
 | Logs are off (`--no-log`) | `409 {"ok": false, "error": "Logs are off: the race plan cannot be kept."}` |
 | The file could not be written, or removed | `500`, "The race plan could not be saved: nothing changed" / "The race plan could not be cleared: nothing changed" |
 
@@ -1838,9 +1914,15 @@ plan in one.
 | `status` | string | `"waiting"` (no burn figure to work it on yet: the first clean lap has not been driven), `"following"`, `"suspended"` (a plan the driver locked comes first; unlocking goes back to it) or `"done"` (let go, with `note` saying why, or the session is over) |
 | `stop_laps` | list of int | The planned stops still to make |
 | `next_lap` | int or null | The first of them; null with none left or when `status` is `"done"` |
-| `changed` | object or null | The latest time the plan was placed again: `n` (which change, counted over the session), `at_lap`, `why` (plain words, for example "Cannot reach lap 22 on the fuel you have.", "The race is shorter than planned.", "Stopped for wets on lap 10."), `from` and `to` (the stop laps before and after). Null until it has changed. The pages show it on `at_lap` and the lap after. |
-| `note` | string or null | Why it was let go: "Race plan no longer fits: back to the engineer's own plans" |
+| `changed` | object or null | The latest time the plan was placed again: `n` (which change, counted over the session), `at_lap`, `why` (plain words, for example "Cannot reach lap 22 on the fuel you have.", "Not enough energy to reach the finish without another stop.", "A stint is now longer than the car can go on a full load.", "The race is shorter than planned.", "Stopped for wets on lap 10.", "Lap 22 went by with another plan locked."), `from` and `to` (the stop laps before and after). Null until it has changed. The pages show it on `at_lap` and the lap after. |
+| `note` | string or null | Why it was let go: "Race plan no longer fits: back to the engineer's own plans" ("Data run plan no longer fits: ..." for a data run's) |
 | `n` | int | Which plan this is of those given this session (a new plan, or a clear, starts the calls afresh) |
+
+A lap race that turns out longer than the race plan was made for can have a
+short-first plan spread again with a short extra stop early; `changed` says so
+and the voice says "Plan changed". In the rain, with only a race plan followed,
+"Box for wets" goes through as with no plan, and the plan is then spread again
+over the rest of the race ("Stopped for wets on lap 10.").
 
 ### data_run
 
@@ -1884,7 +1966,7 @@ run is switched off, so the last line is still said. Null before any run.
 | Key | Type | Meaning |
 |---|---|---|
 | `n` | int | Which run of the session |
-| `lines` | list | `{"key", "text", "at_s"}`: `key` is `"datarun_start"` ("Practice data run. Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will call it."), `"datarun_ratio"` ("Fuel ratio measured: 0.88."), `"datarun_garage"` ("That was the garage, not a pit stop.") or `"datarun_done"` ("Data run complete. ..."); `text` the words; `at_s` the session time the line was made. Each is said once a run. |
+| `lines` | list | `{"key", "text", "at_s"}`: `key` is `"datarun_start"` ("Practice data run. Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will call it."), `"datarun_ratio"` ("Fuel ratio measured: 0.88."), `"datarun_garage"` ("That was the garage, not a pit stop."; a second return is `"datarun_garage2"`, and so on), `"datarun_wait"` ("Data run: box to start it.", for a run turned on out on the track) or `"datarun_done"` ("Data run complete. ..." after both stints, "Data run ended. ..." when it ended early); `text` the words; `at_s` the session time the line was made. Each is said once a run. The litres in these lines are whole litres; the plan counts on the 0.1 L the driver sets. |
 | `note` | string or null | What became of the run's figures, or of the run after a fault, in plain words |
 
 ### bernie
@@ -1912,8 +1994,9 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 | `energy_pct_per_s` | %/s | Virtual energy refill rate |
 | `tyre_change_s` | s | Four-tyre change, added on top of refuelling |
 | `stationary_s` | s | Fixed time for the fuel hose, only when fuel goes in |
-| `pit_lane_loss_s` | s | Time lost driving the pit lane: measured from your own stops at this track in this class, else 32 s |
-| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself (the simulator with `exact_pits`); `"measured"` from your stops here once two agree within 4 s (in-lap + out-lap - 2 ordinary laps - the time stood, kept in the track file, `tracks\<track>.json`, under `"pit_lane"`; a stop with a yellow, a hit, a spin or an off on its in-lap or out-lap is not used); `"measured once"` until two agree (the smallest kept); else `"assumed"` |
+| `pit_lane_loss_s` | s | Time lost driving the pit lane: measured from your own stops at this track in this class, else learnt from the game's results files, else seen in other cars' stops, else 32 s |
+| `pit_lane_loss_source` | | `"game"` only if a source sends this figure itself (the simulator with `exact_pits`); `"measured"` from your stops here once two agree within 4 s (in-lap + out-lap - 2 ordinary laps - the time stood, kept in the track file, `tracks\<track>.json`, under `"pit_lane"`; a stop with a yellow, a hit, a spin or an off on its in-lap or out-lap is not used); `"learnt"` from Le Mans Ultimate's results files (three or more results and drive-through samples that agree, kept in the track file, else the pit times learnt for this track and class, `logs\stand-book.json`); `"measured once"` (one stop of your own, until a second agrees); `"seen"` (the middle of what the lane cost your class's other cars this session, in whole seconds); else `"assumed"` |
+| `pit_lane_loss_n`, `pit_lane_loss_how` | | With `"learnt"`: how many samples carry it, and what they were (`"results and drive-throughs"`, or the stand book's own word); null otherwise |
 | `to_box_s` | s | The drive from the pit entry to your box, measured from your stops; null until then (the lane is split at the box by this stop's own drive in) |
 | `entry_frac`, `entry_from` | | Where the pit lane begins, as a share of the lap (0 to 1): `"measured"` from your stops, `"game"` from other cars seen going in, or `"assumed"` (0.95) |
 | `menu_stop_s` | s | The game's estimate for the stop as its pit menu is set now; null without the web API |
@@ -2082,10 +2165,10 @@ stop it becomes Run long.
 
 ### stops
 
-Every car's pit stops (stopwatch.py), and the latest check of a race's stops
-against Le Mans Ultimate's results file (results_xml.py). This is the data the
-Stops screen, its API and the radio lines of later 0.7.3 steps will use;
-nothing shows it yet.
+Every car's pit stops (stopwatch.py), the latest check of a race's stops
+against Le Mans Ultimate's results file (results_xml.py), and the pit times
+learnt from those files (pitbook.py). The Setup page shows the pit times learnt
+in short; the Stops screen does not show any of it yet.
 
 ```json
 "stops": {
@@ -2124,8 +2207,9 @@ nothing shows it yet.
 | `seen` | What the game has filled for other cars this race: their telemetry slot's `compound`, `wear` and `dents`, the pit states seen (only 1, a request, and 3, stopped, are recorded), the message lines seen |
 | `resumed` | The app was restarted mid-race and picked up this race's stops file |
 | `check` | The results files (results_xml.py): `pending` (races waiting for their file) and `last`, the latest check or null. `last.status` is `"checked"` (with `paired`, `agreed`, `differed`, `not_in_file` (live stops the file does not have), `file_only` (file stops not seen live), `guesses` (tyre guesses right and wrong), `tyres`, `fill_error` (mean, share of a tank), `online`, `fuel_visible`, `live_stops`) or `"not found"` (after 7 days); `words` says it in plain words; `stamp` and `track` say which race. Added by the App each update |
-| `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"game"` for your own class from your pit figures, else `"assumed"`), `concurrent` (iRacing: the service runs side by side) |
-| `cars` | Per car id (as a string), every car the app has seen stop or run: its `number`, `cls`, `model` (the car's model from its telemetry slot, or null; never a driver name), `stops` (the count; from the game's own count for a car first seen mid-race, then `from_lap` is the lap after the one the app first saw it on; null for a car seen from the start), `in_pit`, `garage` (the visit under way is in the garage), `stood_s` (in its box now), `age_known` (false: its last stop's tyres are not known, so its tyre age is taken from that stop as if new; null before it is followed), `last`. A slot taken over by another car (another number, or the same number in another class) starts afresh |
+| `models` | Per class in the field, made each update, the pit figures the verdicts use: the hose (`base_s`), a whole tank of fuel or energy, four tyres, two tyres (null: not learnt yet), a swap and whether it runs alongside the fuel, the share of a tank a lap, `from` (`"learnt"` when the fill's or the tyres' time comes from the pit times learnt, else `"game"` for your own class from your pit figures, else `"assumed"`), `concurrent` (iRacing: the service runs side by side), `parts` (each learnt figure: `{"tyres4": {"from": "learnt", "n": 197, "src": "online"}}`, `src` `"online"`, `"ai"`, `"all"` or `"drive-throughs"`; empty with none) |
+| `learnt` | The pit times learnt from Le Mans Ultimate's results files (pitbook.py, `logs\stand-book.json`) for the classes in the field at this track, or null with logs off: `track`, `rev`, `classes` (per class: `fill`, `fuel`, `tyres4`, `tyres2`, `swap`, `base`, `repair`, each `{"v", "n", "se", "src", "sure", "used", ...}` or null, `sure` `"high"`, `"medium"` or `"low"` and `used` true only for medium and high; `ai` (an AI crew's own figures, to compare); `track` (this track's `fixed` part and `lane`); `full_fill_s`; `stints`), `problem` (plain words when the pit times learnt could not be read: the engineer carries on with the game's own and the assumed figures), and `backfill` (Learn from past races, as [GET /api/stops/backfill](#get-apistopsbackfill) without `on` and `can_start`). No names. |
+| `cars` | Per car id (as a string), every car the app has seen stop or run: its `number`, `cls`, `model` (the car's model from its telemetry slot, or null; never a driver name), `stops` (the count; from the game's own count for a car first seen mid-race, then `from_lap` is the lap after the one the app first saw it on; null for a car seen from the start), `in_pit`, `garage` (the visit under way is in the garage), `stood_s` (in its box now), `age_known` (false: its last stop's tyres are not known, so its tyre age is taken from that stop as if new; null before it is followed), `stops_left` (the stops it still has to make, from the stint lengths learnt: `{"n", "lo", "hi", "est": true}`, or null when not known), `last`. A slot taken over by another car (another number, or the same number in another class) starts afresh |
 | `last` | Its latest stop in short, or null: `n`, `lap`, `stand_s` (time stood with one scoring step, or the game's "stopped" state span), `lane_loss_s`, `kind` (`"service"`, `"drive-through"`, `"penalty"` (a stop-go and nothing else), `"garage"`), `status` (`"provisional"` at the lane exit, `"final"` 3 s later), `tyres` (4, 3, 2, 0 for kept, or null: not known), `tyres_how` (`"seen"`, `"strong"` or `"guess"`), `fuel_how` (`"seen"`, or `"estimated"` for the fuel worked out from laps), `side` (two tyres: `"front"`, `"rear"`, `"left"`, `"right"`), `tyre_words` (`"4 TYRES"`, `"2 TYRES FRONT"`, `"KEPT"`, `"TYRES?"`), `compound` (after the stop), `fuel` (share of a tank added), `repair` (`"seen"`: the dents went down; `"strong"` or `"guess"`), `swap`, `penalty` (the kind served), `fcy`, `drive_through`, `garage`. A visit first seen half-way (a car leaving its garage at the start) is not a stop and never shows here, nor is a car standing in its box when it is first seen in the pit lane (a saved race resumed, a tow): its stint ends and its tyres are not known (`age_known` false), but it is not timed, not numbered and not written to the stops file. `fcy` is only ever true with iRacing |
 
 The full record of each stop (with `why`, the reasons in plain words, and the
@@ -2139,8 +2223,8 @@ or codes made from them: only `driver_change` true or false. A stop line's
 (the car's slot went to another car, or the car left or was back in the pit
 lane, before then). Its `fuel_after` is then null, because the reading at the
 exit can still be the one from before the stop, so the verdict's fill is the
-estimate (`fuel_how` `"estimated"`, or null with no estimate), and the
-pit-time learning (a later step) is to leave the stop out. Otherwise it is false.
+estimate (`fuel_how` `"estimated"`, or null with no estimate), and the pit
+times learnt leave the stop out. Otherwise it is false.
 After a Le Mans Ultimate race has been checked against the game's results file,
 one `{"type": "check", "file", "fuel_visible", "stops_live", "paired",
 "not_in_file", "file_only", "agreed", "differed", "tyres", "guesses",
@@ -2166,7 +2250,7 @@ and `ve` (share of a tank), `tyres` (wheels changed; `tyres_from` `"wear"` or
 `compound_after`, `swap`, `penalty` (`kind`, `s`), `contacts`, `max_force`),
 `"samples"` (per class: `loss`, `lane`, `fill`, `tyres`, `swap`, `repair`, clean
 stops only, each with its `control`, `model`, `contacts` and `max_force`, for
-the learning to come; a stop after contact losing over 60 s more than its
+the pit times learnt; a stop after contact losing over 60 s more than its
 class's median is in `repair` only) and
 `"check"` (`stops`: per live stop `number`, `cls`, `own`, `lap`, `file_lap`,
 `paired`, `stand_s`, `loss_s`, `lane_s` (the loss less the stand),

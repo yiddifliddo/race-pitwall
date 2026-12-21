@@ -290,6 +290,26 @@ chat lines, `Score`, `TrackLimits` and `Sector` are dropped as the file is read;
 driver and team names are used only while reading, to tie the stream's lines to
 cars, and never kept. Parsing and checking all 119 files took about 3 s.
 
+**What the app learns from them.** Every clean stop in a race file is a sample
+for the pit times learnt (pitbook.py, `logs\stand-book.json`): what a whole
+fill, four tyres, two tyres, a driver swap and the pit lane take, per class,
+with a track's own figures once it has 5 stops that fit. The fill is virtual
+energy where the class has it, else fuel; the tyres changed come from the
+wear rising (or a new compound), never from a guess. Stops made while the
+whole field was slow, second visits, garage visits, a car's last stop and
+stops with a penalty are left out, and a file from a server that hides fuel
+(`ClientFuelVisible` 2) gives only stint lengths and drive-through lanes. AI
+crews and online crews are kept apart once a class has 5 online stops (an AI
+crew changes four tyres in about 10 s in those files, an online crew in about
+18 s). **Learn from past races** on the Setup page reads the files already on
+this PC, with no game running. How the figures are worked out, how sure they
+must be before they are used, and their limits, are in
+[STRATEGY.md](STRATEGY.md#pit-times-learnt).
+
+When the app found the folder itself, the start window's and the Setup page's
+**LMU results folder** box shows a grey hint, "Found automatically, nothing to
+set". It is only a hint, never saved as a folder.
+
 ### When the app starts fresh
 
 The app starts new fuel, tyre and lap records when the track, the session, or
@@ -336,7 +356,7 @@ positions as they go round:
   and 900 in all). The first position seen in each stretch is kept; a point from
   your own car replaces one from another car.
 - Only cars on track count: not waiting on the grid before the start, not in
-  the pits, and faster than about 37 mph (60 km/h).
+  the pits, and faster than about 37 mph.
 - A full grid fills the map in well under a lap. Alone it takes one lap.
 - The map is drawn with the game's x against z (z up). At Watkins Glen this came
   out clockwise, as it is driven, so it is not mirrored.
@@ -399,7 +419,12 @@ How the pit timing is used: fuel and virtual energy go in at the same time, and
 a tyre change is added on top. The game marks fuel and energy as happening
 together and tyres as not. Whether the game really adds the tyre time on top
 has not been seen in a real stop. The time lost driving through the pit lane is
-not given by the game, so that is still the app's own assumption.
+not given by the game: the app measures it from your own stops, learns it from
+the game's results files, or takes it from the other cars' stops this session,
+and assumes 32 s until then (see
+[STRATEGY.md](STRATEGY.md#the-pit-stop-time-estimate)). The race plan and the
+practice data run use these same pit timing figures while the session is live
+(the "game" chip on the Race plan page).
 
 ### The fuel ratio
 
@@ -410,8 +435,16 @@ tank to the energy target times the ratio, in litres, never above the tank: that
 race started on 100% energy at ratio 0.96 with 96 L in a 120 L tank. Each item
 has a list of settings and `currentSetting`, the index of the one chosen; the app
 reads the chosen setting's text (`0.96`, `100% 33 laps`) and never works the value
-out from the index. A car without virtual energy has a `FUEL:` item instead (not
-yet seen live); it is planned in litres as before.
+out from the index. The top of the ratio menu is the text of its last setting
+(`1.20` in the GT3); until it is read, 1.20 is assumed. A car without virtual
+energy has a `FUEL:` item instead (not yet seen live); it is planned in litres
+as before. A car whose menu has a `FUEL:` item beside `VIRTUAL ENERGY:` is
+given an energy target and litres, never a ratio (as is a car whose menu has
+not been read). For a race plan's stop to its next planned stop, and for the
+data run's loads, those litres last 0.15 of a lap longer than the energy, as
+a ratio would give. In a race plan, a stop's litres for such a car (and for a
+car without virtual energy) are planned as you set them, to 0.1 L; the radio
+says them as whole litres.
 
 The game's stop estimate gives the fuel and energy times separately (5.68 s and
 6.15 s in that race) and a total of 6.15 s: the longer of the two, as the app's
@@ -443,13 +476,16 @@ So every fuel instruction the app gives, spoken or shown, is in the game's own
 order: **virtual energy %, its laps, fuel ratio, litres carried**. On the Race
 plan page a start load reads "Virtual Energy 88% (29.7 laps)", "Fuel Ratio
 0.84", "73.9 L Fuel Carried", so it can be read against the garage screen; the
-data run says "Virtual energy 100 percent. Fuel ratio 0.99. You should see 99
-litres." A stop is given as the pit menu takes it: "Lap 29: energy to 100% (29
-laps), ratio 0.84, 4 new tyres" (the energy laps a whole number, as the menu
-shows them). A car without virtual energy gets litres and laps only.
+data run says "Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You
+should see 99 litres." (the laps once the energy a lap is known). A stop is
+given as the pit menu takes it: "Lap 29: energy to 100% (29 laps), ratio 0.84,
+4 new tyres" (the energy laps a whole number, as the menu shows them); the box
+call says "Energy to 85 percent. Fuel ratio 0.84." A car without virtual energy
+gets litres and laps only.
 
 The car book keeps the measured ratio per car **model**: the model text the game
-gives for the player's car, never the entry name (entry names hold team names).
+gives for the player's car (`mVehicleModel` in its telemetry), never the entry
+name (entry names hold team names).
 The app also reads the tank size and, from the pit menu, the top of the fuel
 ratio menu; both go in the lap log's header (`capacity_l`, `fuel_ratio_max`)
 beside the car (`car`).
@@ -634,7 +670,10 @@ These are still assumptions:
   32 s assumed; see [Damage and the repair](#damage-and-the-repair));
 - the new-tyre count changing when a set is fitted, and whether the game adds
   the tyre-change time on top of refuelling as the app assumes;
-- a car without virtual energy (it should show no energy figure);
+- a car without virtual energy (it should show no energy figure), and a car
+  with a `FUEL:` item beside its virtual energy;
+- a practice data run and a race plan followed through a race (both checked
+  only in the simulator), and the game filling to energy x ratio at a stop;
 - a team race: the DRIVER item with more than one driver, the swap time in the
   stop estimate, and the driver name changing at a swap;
 - the sectors of the lap in progress (`mCurSector1`, `mCurSector2`): when the

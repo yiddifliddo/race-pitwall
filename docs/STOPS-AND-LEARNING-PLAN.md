@@ -2,9 +2,13 @@
 
 **Plan, partly built.** Written on 18 December 2026 for the project owner and
 for whoever builds it. It folds in the owner's decisions after 0.7.1 and an
-adversarial review of the first draft. Items 1 to 4 of the work list below are
-in the code (marked **Done**); the rest is not yet. Where this plan names a
-line of today's code, it is to show where the new work joins.
+adversarial review of the first draft. In 0.7.3, items 1 to 5, 8 and 9 of the
+work list below are in the code (marked **Done**, with what was built
+differently); items 6 and 7 (the Stops screen's rows, the API behind them and
+the radio lines) are left for a later release, and the `/stops` page says the
+screen is coming. Where this plan names a line of today's code, it is to show
+where the new work joins. How the pit times learnt are worked out now is in
+[STRATEGY.md](STRATEGY.md#pit-times-learnt).
 
 The owner's decisions this plan follows:
 
@@ -55,6 +59,10 @@ own full-course yellow by hand.
 
 A new page, `web/stops.html`, reached from the tab bar on every screen (Main,
 Pit, Stops, Review).
+
+**As built (0.7.3):** the page and its tab are there, but it only says the
+Stops screen is coming (the Pit tab still carries the pit call). Everything
+else in this section is left for a later release (work list item 6).
 
 **Top strip:**
 
@@ -111,6 +119,9 @@ row.
 
 ### On the radio
 
+**Not built in 0.7.3** (work list item 7): none of the rival-stop lines below
+is said yet.
+
 Rival stop calls are information calls, so they go through radio.py's
 information queue like every other one. That queue already waits for a
 straight, spaces calls out, holds back near other cars and in packs, stays
@@ -142,6 +153,12 @@ icon, through `/api/key`) reads out the nearest stops when asked.
   set it by hand. The path itself is never shown in logs or the API.
 - Review gets **Learn from past races** (see "Learning from past races") and
   **Check now** (look again for the results file of a race just finished).
+
+As built (0.7.3): the results folder is in the start window and on the Setup
+page ("Found" or "Not found" and how; a grey "Found automatically, nothing to
+set" in the box when the app found it itself). **Learn from past races** is on
+the Setup page (in its **Pit times learnt** panel) and in the start window,
+not on Review. **Check now** is not built.
 
 ## How it works
 
@@ -382,9 +399,10 @@ Which lane figure is used, in order:
 
 1. Our own measurement, when two agree.
 2. Results-file and drive-through samples (3 or more within the agreement
-   window).
-3. Other cars' live samples.
-4. Assumed.
+   window). As built, else the stand book's pit lane for the track and class.
+3. As built: one stop of our own that nothing agrees with yet.
+4. Other cars' live samples.
+5. Assumed.
 
 Outliers are dropped (median absolute deviation); the last 20 are kept.
 Excluded: FCY, local yellow, garage visits, penalties other than drive-throughs,
@@ -421,6 +439,63 @@ class's tracks fixes that.)
 and tyre stint, from stops and results files, then from today's `field_stops`
 in lap rows. Today's exclusions stay.
 
+**As built (0.7.3).** `pitbook.py` keeps the stand book; the module notes there
+are the full rules, and [STRATEGY.md](STRATEGY.md#pit-times-learnt) the short
+form. Changed from the design above:
+
+- The crew timings (a whole fill, four tyres, two tyres, a swap, a repair, the
+  base) stay class-wide across tracks: a crew works the same everywhere. What
+  a track gets of its own, once it has 5 stops that fit, is its fixed part
+  (the pit lane and the base together) and, where drive-throughs or live stand
+  times split the two, its pit lane alone.
+- The fit: a stop's loss = the track's fixed part + the fill's time x the
+  share filled + four tyres + two tyres, every track of the class fitted
+  together. A first line through the lower middle of the stops (35%), the
+  stops near the densest half of what is left kept (the shorth), then three
+  rounds of least squares dropping stops beyond three MADs. It needs 3 stops
+  to spare over what it fits. The fill's time is fitted only with fills 0.3 of
+  a tank apart; a tyre time only with stops both with and without tyres; one
+  that cannot be fitted is held at its starting figure. A swap is the middle of
+  the largest group of short-fill swap stops that agree; a repair the middle of
+  what stops after contact took over their expected time.
+- The base of a stand comes from live stand times, else from a track's fixed
+  part less its pit lane as drive-throughs measured it (that one is used only
+  for a whole stop, never for a stand).
+- AI and online: once a class has 5 online or own stops they are fitted on
+  their own (the owner's answer to question 2); the AI's stops then only fill
+  in the fill's time while the online ones cannot show it, and a tyre time is
+  never the AI's. Fewer than 5: every stop together.
+- How sure: each figure carries its stops, its give or take and a word (high,
+  medium, low); only medium and high are used. A tyre time the stops cannot
+  show on its own is kept beside each track's fixed part it was fitted with
+  (from 2 stops a side), so a whole stop there adds up; on 4 stops a side or
+  fewer its give or take is widened to half the gap to its starting figure
+  (half that at 5, none from 6), on the side that is unsure at that track:
+  the stops with tyres (`se`), or, where the stops without tyres were the
+  fewer, a stop with no tyres only (`se_without`).
+- Two tyres (`View._service`): the four-tyre time is never changed by the
+  two. Against a learnt four, two tyres take their own time only while it is
+  the shorter, else 0.45 of that four. Against a four that is only the
+  starting figure, two tyres keep the time and give or take the stops gave,
+  even where that is longer than the assumed four; the four is not raised.
+- The figures in the file carry the version of the sums (now 6, `sums`); a
+  book from older sums is worked out again from its stops. The Engineer reads
+  a copy made once a session. A book that cannot be read never stops a race:
+  the game's own and the assumed figures are used, and the Setup page says so.
+- iRacing: not built. iRacing writes no results file, and the learnt figures
+  are not put into an iRacing pit model (service there runs fuel and tyres
+  together). Left for later.
+
+**Known limits, as built.**
+
+- At a track where every stop seen took four tyres, a four-tyre stop there is
+  right, but a stop with no tyres can read long until a stop with no tyres is
+  seen there.
+- A tyre time seen on only one stop is not used on its own.
+- Where no four-tyre time is learnt, two tyres keep the time the stops gave,
+  even if that is longer than the assumed four-tyre time; the four-tyre time
+  is never raised.
+
 ### 5. Feeding the sums
 
 - **A rival's stop time** = lane + expected stand for its next service ±
@@ -432,6 +507,10 @@ in lap rows. Today's exclusions stay.
   rival's stop against the player's (the undercut, the risk from behind, the
   cover, the rejoin field). The whole stop learnt for the track (lane and
   stand together) is shown, never used in a sum.
+  **As built:** the learnt stand comes after what was seen today: the car's own
+  stops this race, then its class's this session, then the stand book, then
+  earlier races' lap logs, then the 30 s assumed. With its next service's tyres
+  not sure, its give or take is widened by half a four-tyre change.
   **Left for a later release:** the lane as the car's own earlier lane this
   race when it is known (its box position changes its lane time). Not built.
 - **The cover.** Today a car behind counts as "boxed" once it has stood about
@@ -448,13 +527,20 @@ in lap rows. Today's exclusions stay.
   cover still takes a rival's fill as it did before (its burn a lap × its
   stint's laps, else the player's own fill).
 - **Stops left** = ceil((laps left − laps on the tank) ÷ stint length), with a
-  low-high range, marked "est.".
+  low-high range, marked "est.". As built, the stint length is the car's own
+  this race, else its class's this race, else the fuel stint learnt for the
+  class at this track, else a tank's laps (the player's class).
 - **Bernie and Claude** read all this through the existing `ask_payload`
   `rival_stops`, extended with a stops summary: 6 cars in our class (3 places
   either side) plus the undercut or cover target, short keys, and the pit
   model (lane and stand parts with where they came from and how many samples),
   plus `fuel_visible`. A test keeps it under 1.2 KB. The existing "class rival
   #n pitted" trigger for Claude stays under the strategist's minimum interval.
+  **As built:** a block of its own, `pit_book` (`pitbook.prompt_block`): the
+  learnt pit times of our class at this track, each as [seconds, stops, where
+  from], the stint lengths, and the stops so far of the class cars around by
+  number (3 places either side, and the undercut or cover target), never over
+  1,200 bytes as it is sent, with no names.
 
 ### 6. Learning from past races (backfill)
 
@@ -468,6 +554,15 @@ the books and the lap-log links from them.
 - It reads one file at a time, read-only, at below-normal priority.
 - Samples from offline AI races are tagged as such, and the figures show the
   split (AI or online).
+
+**As built (0.7.3):** the button is on the Setup page and in the start window
+(Review has no Stops section yet), with `GET` and `POST /api/stops/backfill`
+(from this PC only, JSON only, from the app's own page). A new book makes the
+pass once by itself, as soon as no game runs and no session is live. A game
+starting stops a pass at the next file, and it carries on later from where it
+stopped: a file learnt from is never read again. The Setup page says how many
+stops from how many races, and never a path or a file name.
+`tools/scrub_results.py` was not built: the tests use made-up fixtures.
 
 ### 7. Restarting the app mid-race
 
@@ -515,6 +610,12 @@ no paths. `field_stops` stays in lap rows so old logs still read.
   with the same rules as the update buttons.
 - `/stops` is added to `PAGES`. It gets the Host allow-list and Origin checks
   like every other route.
+
+As built (0.7.3): `/stops` is in `PAGES`; `GET` and `POST /api/stops/backfill`
+and `GET`/`POST /api/results-folder` are built. `GET /api/stops`, its `live`
+block, `?file=` and `POST /api/stops/check` are not: left for a later release
+with the Stops screen. The stop summaries and the pit times learnt are in
+`/api/state` under `stops` (`stops.learnt` for the learnt figures).
 
 ## iRacing
 
@@ -675,21 +776,36 @@ guesses only), docs/DEVELOPMENT.md (the test table).
      Stops screen); backfill and `tools/scrub_results.py` (not needed with
      made-up fixtures); the yellow detector has not seen a real yellow (none
      in the 119 files).
-5. `pitbook.py`: the stand book with starting figures, per-track layers, stint
-   lengths; feeding the rival stop time, the undercut, the cover and stops
-   left. Tests.
+5. **Done.** `pitbook.py`: the stand book with starting figures, per-track
+   layers, stint lengths; feeding the rival stop time, the undercut, the cover
+   and stops left. Tests (`tests/test_pitbook.py`,
+   `tests/test_pitbook_wiring.py`). As built: see "As built (0.7.3)" in
+   section 4 (class-wide crew timings with a fixed part and pit lane per
+   track, the robust fit, AI and online apart, how sure, the tyre times kept
+   beside a fixed part, the two-tyre rule, sums version 6), and its known
+   limits there. The learnt figures reach the stop verdicts and the cover
+   through the pit model (`View.model`: the game's own figures for our class
+   stay), the rival's stand (`View.stand`), the player's pit lane loss before
+   two of our own stops agree, and stops left.
    - Left for a later release, not built now (two rules of section 5):
      a rival's fill in the cover from the measured fill (the cover takes it
      as before: its burn × its stint, else the player's own fill); and the
      lane as the car's own earlier lane this race (every car's stop is costed
-     with the same pit lane as the player's own).
-6. `/api/stops` and the `live` block; `web/stops.html` with rows, chips,
-   drawer, glance mode and the after-race card; the Pit alert; Review's Stops
-   section. (The tab bar comes from TOUCH-TABS-PLAN.md.)
-7. Radio lines and the Options switch; the Stops key and Stream Deck icon.
-8. The Claude and Bernie summary with its byte cap.
-9. Learn from past races.
-10. Docs; then the live checklist below.
+     with the same pit lane as the player's own). Also not built: learning
+     for iRacing.
+6. **Left for a later release.** `/api/stops` and the `live` block;
+   `web/stops.html` with rows, chips, drawer, glance mode and the after-race
+   card; the Pit alert; Review's Stops section; **Check now** and
+   `POST /api/stops/check`. (The tab bar from TOUCH-TABS-PLAN.md is built, and
+   `/stops` shows that the screen is coming.)
+7. **Left for a later release.** Radio lines and the Options switch; the Stops
+   key and Stream Deck icon.
+8. **Done.** The Claude and Bernie summary with its byte cap: the `pit_book`
+   block (section 5), never over 1,200 bytes as sent.
+9. **Done.** Learn from past races, on the Setup page and in the start window
+   (section 6).
+10. Docs for what is built: done in 0.7.3. The live checklist below waits for
+    the Stops screen.
 
 ## Live checklist (rp-live updated with the game closed)
 

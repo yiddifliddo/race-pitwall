@@ -534,7 +534,7 @@ ARCHITECTURE, API and USER-MANUAL.
   the same time give the same roster id everywhere; a removal closes the window
   everywhere with no new code; a relay cannot read or alter traffic.
 
-**Phase 4: optional** — a team-run ntfy server or data relay; lending a Claude
+**Phase 4: optional.** A team-run ntfy server or data relay; lending a Claude
 key; a spoken code (CPace); a signed update manifest.
 
 ## Real-world checklist

@@ -6,8 +6,8 @@ out, and how it reaches the screens and the speakers.
 It is one Python process using the standard library only. It reads telemetry
 from a source (live Le Mans Ultimate, live iRacing, whichever of the two is
 running, or the built-in simulator), turns each reading into
-one "state" for the screens, and serves that state and five web pages over HTTP
-(the four screens and the Setup page).
+one "state" for the screens, and serves that state and six web pages over HTTP
+(the four screens, the Setup page and the Race plan page).
 The engineer's Piper voice runs in a second process of its own, the voice
 helper, which the app talks to through a pipe; the app never loads the speech
 engine itself.
@@ -101,15 +101,24 @@ In words:
    PitCalls (see [Session changes](#session-changes)).
 3. If the source's `outline_rev` has changed, rebuild the `/api/track` answer
    from `source.track_outline()` (and `source.track_extra()` if there is one).
-4. `state = engineer.update(snap)`.
-5. If the source has a `follow()` method (only the simulator does), give it the
+4. `App._offer_plan(snap)`: the saved race plan to the Engineer, once, when the
+   session is a race at the plan's game and track (see
+   [raceplan.py, datarun.py](#raceplanpy-datarunpy-the-race-plan-and-the-practice-data-run)).
+5. `state = engineer.update(snap)`. `baseline` and `data_run` are always put in
+   (null when there is none); `App._note_session()` keeps the car, track and
+   class for the Race plan page and a copy of the data run for
+   `POST /api/datarun`'s answer. At the flag + 60 s the race goes on the
+   pending list for its results file (`_queue_results`), and
+   `state["stops"]["check"]` and `state["stops"]["learnt"]["backfill"]` are
+   added (results_xml.py, pitbook.py).
+6. If the source has a `follow()` method (only the simulator does), give it the
    Engineer's `orders`, so the simulated driver obeys the locked plan. If it has
    `advise()` (the simulator again), give it the state's `next_stop` and
    `crossover`, so a simulated team car with nothing locked stops and swaps as
    the recommended plan says, and with `--follow-calls` the simulated driver
    boxes when the crossover calls a change of tyres.
-6. Add `session.track_rev` and `server_time` to the state.
-7. The calls (`_log_where` first: the session is live, so the radio log may
+7. Add `session.track_rev` and `server_time` to the state.
+8. The calls (`_log_where` first: the session is live, so the radio log may
    open, and each of its lines gets the session time, lap and lap fraction).
    `Traffic.update` first; `free = Speaker.free()` (nothing being said,
    nothing waiting) and no traffic call this update.
@@ -121,12 +130,17 @@ In words:
    the radio handed over this update (it waits for the next free update). Each
    call goes through `App._say` to `Speaker.say(words, urgent=..., cid=...,
    worded_at=..., owner=the radio log)`, which only queues it: the pit calls,
-   then the radio's, then the traffic calls. Then add the speaker's status to
-   the state as `voice`.
-8. Under the app lock, store the state, the summary and the lap log as encoded
+   then the radio's, then the traffic calls. Then Ask Bernie's turn
+   (`_bernie_tick`), and add the speaker's status as `voice`, with `claude`
+   and `bernie` beside it.
+9. Under the app lock, store the state, the summary and the lap log as encoded
    JSON bytes. For the live state, HTTP threads only ever copy those bytes.
-9. In the simulator only: 20 seconds (wall clock) after the race finishes, start
-   a fresh simulated race.
+10. In the simulator only: 20 seconds (wall clock) after the race finishes, start
+    a fresh simulated race.
+11. Whatever happened above, `App._book_tick()`: a checked race's pit lane
+    samples go to the track's `LaneBook` (`Engineer.learn_lanes`), and the stand
+    book is saved when it has changed, never while a session is live (see
+    [pitbook.py](#pitbookpy)).
 
 ## Modules
 
@@ -904,7 +918,11 @@ follow it with no code of their own. When it no longer fits, `raceplan.respread(
 places the same shape again and `state["baseline"]["changed"]` says what changed;
 `pitcalls.baseline_calls()` makes the start call, the "Plan changed" call and the
 "Race plan off" call, each once by its key (the plan's `n` and the change's `n`).
-A plan the driver locks comes first (`status` `"suspended"`); unlocking goes back
+A lap race that turns out longer than the plan was made for can have a
+short-first plan spread again with a short extra stop early ("Plan changed").
+In the rain, with only a race plan followed, "Box for wets" goes through as with
+no plan, that stop counts as the plan's next one, and the plan is then spread
+again over the rest of the race. A plan the driver locks comes first (`status` `"suspended"`); unlocking goes back
 to it. While a plan is followed the Strategist's pick is not asked
 (`state["call"]["note"]`) and the plans read-out begins "Race plan followed."
 (server.py).
@@ -929,10 +947,19 @@ calls for the rest of the session (`_thirstiest_ratio`).
 **The car book.** One `CarBook` for the whole run of the app (`App.car_book`,
 None with no logs folder), given to every new Engineer (`set_car_book`) and read
 by `GET /api/plan` and `GET /api/plan/figures` from the request threads. Its file
-is read and written under a lock, atomically (a temporary file moved into place);
-a damaged file, or one from a newer version, is put aside as
-`car-book.bad.json` and a new book begun. One entry per game, track, car model
-and kind of tyre, the newest 400 kept.
+is read and written under a lock, atomically (a temporary file moved into place),
+and read again when another writer has changed it. A damaged file, or one from
+another version, is put aside as `car-book.bad.json` (a later one as
+`car-book.bad.2.json` up to `.bad.5.json`, the first never written over) and a
+new book begun; `CarBook.problem` says so in plain words, and `GET /api/plan`
+passes it on as `book_problem`. One entry per game, track, car model and kind of
+tyre, the newest 400 kept. Each run's figures replace the entry's, figure by
+figure; what a run did not measure stays as an earlier run had it. The lap time
+a litre costs and the tyre fade are put in only when the run's laps pin them
+down (one standard error no more than a quarter of the lap time per litre,
+taken as 0.03 s at most, or 0.004 s, whichever is larger; and no more than half
+the fade, or 0.01 s, whichever is larger); otherwise the checklist says why and the
+earlier or assumed figure stays.
 
 **Session changes.** The Engineer cannot see a session change or the app
 stopping, so `App._new_engineer()` and `App.close()` call `engineer_done()` on
@@ -1171,9 +1198,80 @@ stop laps, the time lost, the compounds, driver changes and penalties are still
 compared. The result
 goes to `logs\<track>\<stamp>-results.json`, a `"check"` line is added to the
 stops file, and `summary()` is `state["stops"]["check"]`. `samples()` shapes the
-clean stops per class for pitbook.py (the next step), each with its contacts
+clean stops per class for pitbook.py, each with its contacts
 and largest force; a stop after contact losing over 60 s more than its class's
 median goes to repair only.
+
+### pitbook.py
+
+The stand book: what a pit stop costs, per game and class, learnt from the
+stops the game wrote down in its results files and from the stops timed live.
+Standard library only; it imports `stopwatch` and `stoptime`. Nothing in it is
+a guess, and it never keeps a driver's or team's name or a path.
+
+**What it keeps** (`logs\stand-book.json`, one writer: the app, through `Book`).
+Crew timings, class-wide (a crew works the same at every track): a whole fill,
+four tyres, two tyres, a driver swap, a repair, and the fixed part of a stand
+(`base`). Per track, once it has 5 stops that fit: the fixed part of a stop there
+and, where drive-throughs or live stand times split it, the pit lane on its own.
+Stint lengths per track and class, each with the race's length. Every stop is
+tagged `"ai"`, `"online"` or `"own"`; once a class has 5 online or own stops
+they are fitted on their own (an AI crew is much quicker at tyres), and the AI's
+figures are kept beside to compare. Yellow-flag stops, second visits, garage
+visits, a car's last stop and stops with a penalty never reach the sums.
+
+**The sums** (`fit()`): a stop's loss is the track's fixed part, a rate times
+the fill, and the tyres. A quantile line through the lower middle of the stops
+first (a stop only ever goes wrong slowly), the stops near the densest half
+kept, then least squares on those. A figure is fitted only when the stops can
+show it (fills far enough apart; stops with and without tyres), else it is held
+at the game's own pit figure or the assumed one. Each figure carries `n`, `se`
+(its give or take) and `sure`: `"high"` (20 or more stops and a small give or
+take), `"medium"` (5 or more) or `"low"`. Only medium and high are used; below
+that today's figures stay. The figures in the file are worked out again when the
+sums change (`FIGURES_VERSION`, now 6).
+
+**Tyre rules and limits.** The four-tyre time is never raised by what two tyres
+take. Against a learnt four, two tyres take their own time only while it is the
+shorter, else 0.45 of the four. Where no four-tyre time is learnt (only the
+assumed 18 s or the game's own), two tyres keep the time the stops gave even if
+it is longer than that four. A tyre time that too few stops show (fewer than 5
+on the smaller side) is never shown as learnt; one kept beside a track's fixed
+part on few stops gets a wider give or take. At a track where every stop took
+four tyres, a stop with no tyres can read long until a no-tyre stop is seen
+there.
+
+**How it is wired.** `App.book` is one `Book` for the whole run (None with logs
+off). After a Le Mans Ultimate race is checked (results_xml.py), the results
+Watcher's thread calls `_learn_race`: `Book.learn()` with the race's samples,
+and the race's pit lane samples go to an inbox. On the update loop's thread
+`App._book_tick()` hands them to `Engineer.learn_lanes()` (the track file's
+`LaneBook`) and saves the book when it has changed, never while a session is
+live. The Engineer reads a frozen `View` of the book per game and track
+(`_book_now`), made again only with no plan locked and no car in the pit lane,
+so nothing changes under a stop or a locked plan. It feeds: the stop verdicts'
+model (`stops.models`, `from` `"learnt"`), a rival's expected stand and whole
+stop at this track, the pit lane (`pit_lane_loss_source` `"learnt"`), stops
+left from stint lengths (`stops.cars[...].stops_left`), and a short block
+(`pit_book`, from `prompt_block()`, at most 1200 bytes, car numbers only) in
+the race summary sent with each plan check and with Ask Bernie's question.
+`View.summary()` is `state["stops"]["learnt"]`.
+
+**Learn from past races** (`Backfill`). Reads the results files already on this
+PC, one file at a time, at low priority, on a thread of its own; a file learnt
+from is never read again. It only runs with no game running and no session
+live, and stops when a game starts. Started from `POST /api/stops/backfill` (the
+Setup page, or the start window, which then polls `GET /api/stops/backfill`),
+or once on its own for a book that has never had a pass: about 20 s after
+start-up, as soon as no game runs. `status()` is what the API and
+`stops.learnt.backfill` show.
+
+**The file.** Versioned, written to a temporary file and moved into place, and
+loading never raises: a row of the wrong shape is dropped alone, and a file that
+cannot be used at all is put aside as `stand-book.bad.json` and a new book
+begun. One from a newer version is read as far as it can be and never written
+over. A write that fails is tried again later. One lock guards the book and is
+held only for a copy, so the update loop never waits on a fit or on the disk.
 
 ### undercut.py
 

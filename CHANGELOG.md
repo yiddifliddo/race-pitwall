@@ -8,6 +8,18 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-21
+
+- New Race plan page: pick a pit spread before the race (long first, short
+  first, even and more) and Bernie follows it, box call by box call.
+- New practice data run: press the button in a 60 to 90 minute practice and
+  Bernie gives the fuel to set, calls the one stop and measures your car's
+  fuel ratio and fuel use.
+- Pit stop times are learnt from your past LMU races, for every car's stops.
+- Big touch tabs for Main, Pit, Stops and Review, and the main screen fits
+  on one screen.
+- This update comes by itself, with the game closed.
+
 ### Added
 
 - For finding faults: everything the app prints is now also saved, with the
@@ -78,8 +90,8 @@ While the version starts with 0, anything can still change between versions.
   says how it is known: seen (the game showed it), a strong guess, or a
   guess, with the reasons in plain words. A first answer comes as the car
   leaves the pit lane and a final one 3 seconds later, once its fuel reading
-  after the stop is in. The Stops screen, the radio lines and the learning
-  that use this come in later steps of this version.
+  after the stop is in. The pit times learnt use these stops; the Stops
+  screen does not show them yet.
 - One stops file a race in the race's logs folder (`<date>-<time>-stops.jsonl`)
   with a first line saying what the game shows for other cars (their fuel, the
   tyre wear and dents, the pit states, the message lines), then one line a
@@ -99,8 +111,8 @@ While the version starts with 0, anything can still change between versions.
 - A car leaving its garage at the start (or in the pit lane when the app
   starts) is not recorded as a stop.
 - The other cars' pit lane times are kept in the track file beside your own,
-  marked as AI or online cars, for the learning to come. Your own stops still
-  set the pit lane figure.
+  marked as AI or online cars, for the pit times learnt. Your own stops still
+  set the pit lane figure first.
 - After each Le Mans Ultimate race the app reads the game's own results file
   (it only ever reads it) and checks every stop it recorded live against it:
   for each stop, whether the tyres, the fuel, a driver change, a penalty and
@@ -108,7 +120,7 @@ While the version starts with 0, anything can still change between versions.
   each car lost in each stop, the pit lane alone (the loss less the time it
   stood), the fuel put in, the tyres changed wheel by wheel, driver changes,
   penalties served and contact before the stop are taken from the file for the
-  pit-time learning to come. Stops made while the whole field was slow (a
+  pit times learnt. Stops made while the whole field was slow (a
   pile-up everyone slowed for, or a league running its own full-course yellow
   by hand: Le Mans Ultimate has none of its own) are found from the lap times
   and kept out of the pit lane figures.
@@ -211,7 +223,12 @@ While the version starts with 0, anything can still change between versions.
   are worked out from has a box you can type over and a chip that says where
   it came from: measured, game, history, assumed or typed. No spread counts on
   a cheap stop under a yellow, and none runs a stint to the very edge of a
-  load.
+  load: every stint keeps 0.3 of a lap in hand. A race in minutes is planned
+  so every spread also reaches the end of one lap more. Litres are planned to
+  0.1 L, as you set them in the game; the start load shows them that way,
+  while stop fills are shown and said in whole litres. **One more stop** is
+  listed only when
+  it is within 30 seconds of the quickest.
 - **Use this plan** keeps one plan (`logs\race-plan.json`, numbers and the
   track and car names only), and the engineer follows it in a race at that
   track: the plan's stop laps and tyres, with every fill and fuel ratio worked
@@ -225,8 +242,10 @@ While the version starts with 0, anything can still change between versions.
   go: "Race plan off. Following the best plan." Locking A, B, C, the
   undercut, the cover or an Ask Bernie plan pauses it ("Race plan paused");
   unlocking goes back to it. In the rain "Box for wets" goes through as with
-  no plan, and that stop counts as the plan's next one. Main and Pit show
-  "Race plan: Long first" with the usual countdown.
+  no plan, and that stop counts as the plan's next one. A race in laps that
+  turns out longer than planned can bring a short extra stop early in a
+  **Short first** plan, said as "Plan changed". Main and Pit show "Race plan:
+  Long first" with the usual countdown.
 - A **Practice data run** button (on the Race plan page and the Setup page):
   one practice session of 60 to 90 minutes with one pit stop, which measures
   the figures the race plan uses for your car at that track. In the garage
@@ -239,9 +258,13 @@ While the version starts with 0, anything can still change between versions.
   loads and the lap time a litre costs can be measured. Drive in and out of
   the pit lane: going back to the garage by the menu measures nothing ("That
   was the garage, not a pit stop."). At the end "Data run complete." and what
-  was measured; a checklist on the Race plan page fills in as you drive. For
-  the rest of the session the ordinary fuel ratio calls use the ratio
-  measured.
+  was measured; a checklist on the Race plan page fills in as you drive. A run
+  measures the fuel ratio, the fuel and energy used a lap, the lap time, tyre
+  wear, the cold-tyre out-lap, the pit lane, the time stood still, the lap
+  time a litre of fuel costs and how much the tyres fade a lap. The last two
+  are kept only when the laps show them clearly enough; otherwise the
+  figures from before stay. For the rest of the session
+  the ordinary fuel ratio calls use the ratio measured.
 - The car book (`logs\car-book.json`): what each data run measured, kept per
   game, track, car model and kind of tyre (dry, intermediate, wet), never by
   a team or driver name. The Race plan page lists the cars in it and shows
@@ -255,9 +278,13 @@ While the version starts with 0, anything can still change between versions.
   a folder.
 - Pit times learnt: what a stop takes in each class (a whole fill, tyres, a
   driver swap, the pit lane) is learnt from the game's results files, and
-  **Learn from past races** on the Setup page reads the ones already on this
-  PC (with no game running). The Setup page says how many stops from how many
-  races. If the pit times learnt cannot be read (a damaged file, say), the
+  **Learn from past races** on the Setup page and in the start window reads
+  the ones already on this PC (with no game running and no session live). It
+  also runs once on its own, a little after the app starts, the first time.
+  The Setup page says how many stops from how many races. The engineer uses
+  them for other cars' stops, where you come out, the pit lane, the stops a
+  car has left, the plan checks and Ask Bernie; until enough stops agree, the game's own and the assumed times
+  stay. If the pit times learnt cannot be read (a damaged file, say), the
   race is never stopped: the engineer carries on with the game's own and the
   assumed figures, an amber line on the Setup page says so, and the learnt
   times are tried again once their file has changed.
@@ -275,7 +302,7 @@ While the version starts with 0, anything can still change between versions.
 - The ASK BERNIE button on the main page and the pit screen shows only what it
   is doing under its name (Off, checking, saying the plan, press again to
   lock), no longer "Claude will work it out", "one plan for boxing next lap"
-  or "box next lap?" while it waits. "✓ Claude" shows beside the button's name
+  or "box next lap?" while it waits. "✓ API" shows beside the button's name
   on the pit screen, and beside the Ask Bernie switch on the main page, when
   Claude will work the plan out.
 - The update messages in the console now point at the Setup page instead of
@@ -330,7 +357,7 @@ While the version starts with 0, anything can still change between versions.
   readings it had, never the new car's. If that happens before the fuel
   reading after the stop is in, its fill is taken as estimated (the reading at
   the lane exit can still be the one from before the stop), and its line in
-  the stops file is marked so that the learning to come can leave it out.
+  the stops file is marked so that the pit times learnt leave it out.
 - A message line from the game that the app cannot read is left out and never
   stops the game being read.
 - The track file's pit lane part is now written by one piece of code that
@@ -455,7 +482,8 @@ While the version starts with 0, anything can still change between versions.
   covered them. Each figure is now sized from its own gauge's height, so it
   always fits.
 - **Lock this plan** now shows on the main screen and the pit screen while an
-  Ask Bernie offer can be locked, and "✓ Claude" shows on the main screen.
+  Ask Bernie offer can be locked, and the "✓ API" tick shows on the main
+  screen.
   Both have been in this file and the manual since 0.7.1, but a fault in the
   pages kept them hidden; the backtick key did lock the plan.
 - The timing table's gaps to the leader could read out of order: at
@@ -481,6 +509,11 @@ While the version starts with 0, anything can still change between versions.
   changes.
 - The results folder can only be set from the PC running the app, from its own
   pages, as for the Claude key.
+- **Learn from past races** can only be started from the PC running the app,
+  from its own pages or the start window.
+- The Race plan page's saves take only a small JSON body, and never say back
+  what was sent. Names in a plan are short plain names only, and no path,
+  folder or person's name is ever kept or shown.
 
 ## [0.7.2] - 2026-12-20
 
@@ -2018,7 +2051,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/yiddifliddo/race-pitwall/compare/v0.6.0...v0.7.0

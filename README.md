@@ -307,7 +307,7 @@ As of 20 December 2026 (version 0.7.2, plus any changes listed under
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 1599 automated tests pass (17 December 2026). |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 2746 automated tests passed on 21 December 2026; counted again at each release. |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. In a real race at Barcelona on 18 December 2026 (31 LMGT3 cars within 72 s, so 2 to 3 seconds was a place) the app was started with the car standing in its box and said "Out P26", then "P27"; the car came out P9. The cause (the drive into the pits counted again from the moment the car was first seen) is fixed. In a made-up field with that stop's figures the app now says "Out P9 to P20" (P10 on the screen) where the old sum gave P26; the range is wide because the pit lane there is still only assumed. The fix has not been seen in a race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -319,7 +319,7 @@ As of 20 December 2026 (version 0.7.2, plus any changes listed under
 | Pit screen (`/pit`) and spoken pit calls | Working in the simulator; the voice was heard on the sim PC. **Not yet driven through a real stop in the game.** |
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
-| Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. |
+| Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else learnt from Le Mans Ultimate's results files, else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. For other cars, what a stop takes in each class is also learnt from Le Mans Ultimate's results files once enough stops carry it; for your own class the game's own timing stays first. |
 | Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. |
 | Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the Setup page (`/setup`). The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
@@ -525,9 +525,11 @@ calls, the faster-cars calls, Piper or Windows, the speaker and speed, and
 **Test voice**), tyre sets, team drivers and stint rules, the demo race's
 speed, length, weather and the laps to spin on, the Claude link (on or off,
 **Add or change the key...** and **Remove key**, with a "Key loaded" tick),
-updates (**Check now**, **Not this one**, **What's new** and the choice) and
-the Stream Deck key. Press **Start**; buttons open the main
-screen, the pit screen and past laps. The window shows what the race engineer
+updates (**Check now**, **Not this one**, **What's new** and the choice), the
+**LMU results folder** (its empty box says "Found automatically, nothing to
+set" when the folder was found), **Learn from past races** and the Stream
+Deck key. Press **Start**; buttons open the **Main screen**, the **Pit
+screen**, **Stops**, **Review** and the **Race plan** page. The window shows what the race engineer
 prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). A new
 voice, speaker or speed, or the faster-cars tick, goes to the running race
 engineer at once; change any other setting while it runs and the window says
@@ -772,8 +774,11 @@ box calls. When the plan no longer fits it is placed again over the rest of
 the race ("Plan changed. Box lap 16."), and let go only when that cannot be
 done ("Race plan off. Following the best plan."). Locking A, B, C, the
 undercut, the cover or an Ask Bernie plan pauses it; unlocking goes back to
-it. In the rain "Box for wets" goes through as with no plan. No spread counts
-on a cheap stop under a yellow.
+it. In the rain "Box for wets" goes through as with no plan, and the plan is
+placed again from that stop. No spread counts on a cheap stop under a yellow.
+Every stint keeps 0.3 of a lap in hand on top of the usual reserve, a spread
+for a race in minutes also fits a race one lap longer, and litres are planned
+to 0.1 L, as you set them (stop fills are shown and said in whole litres).
 
 ### Practice data run
 
@@ -792,7 +797,11 @@ garage, not a pit stop."). At the end: "Data run complete." and what was
 measured, saved per game, track, car model and kind of tyre in
 `logs\car-book.json` (the car book). Next time the Race plan page shows those
 figures as **measured** for that car at that track, and the next data run
-starts on the measured ratio. See the user manual:
+starts on the measured ratio. The lap time per litre and the tyre fade are
+kept only when the laps pin them down; otherwise the checklist says "too
+unsure to keep" and the figures from before stay: an earlier run's, else
+the assumed ones (0.02 s a litre, 0.03 s a lap of tyre age). See the user
+manual:
 [Race plan](docs/USER-MANUAL.md#race-plan) and
 [Practice data run](docs/USER-MANUAL.md#practice-data-run).
 
@@ -843,7 +852,12 @@ stop: tyres, fuel, driver change, penalty and compound agreed, or how they
 differed. It also takes each car's time lost per stop and the pit lane alone
 from the file, and learns from them what a stop takes in each class (a whole
 fill, tyres, a driver swap, the pit lane): the Setup page's **Pit times
-learnt** panel says how many stops from how many races. If the pit times
+learnt** panel says how many stops from how many races, and its **Learn from
+past races** button (also in the start window) reads the results files
+already on the PC, with no game running and no session live. The learnt
+times are used for the
+other cars' stops; for your own class the game's own pit timing stays first.
+If the pit times
 learnt cannot be read, an amber line there says so and the race goes on with
 the game's own and the assumed figures. The results folder is found by itself
 (the running game or Steam): its empty box then shows a grey "Found
@@ -1244,7 +1258,23 @@ help. A port already in use exits with code 3.
   for each lap on the set) and the lap time a litre of fuel costs (0.02 s).
   The Race plan page does not plan driver changes, does not say where each
   spread would put you among the other cars, and keeps one set of figures for
-  each kind of tyre (dry, intermediate, wet), not one for each compound.
+  each kind of tyre (dry, intermediate, wet), not one for each compound. If a
+  lap race turns out longer than the plan was made for, a **Short first** plan
+  is placed again with a short stop added early, and Bernie says "Plan
+  changed. Box lap 16." A data run keeps the lap time per litre and the tyre
+  fade as measured only when their give or take is small enough; otherwise
+  the figures from before stay: an earlier run's, else the assumed ones
+  (0.02 s a litre, 0.03 s a lap of tyre age). Stop fills are shown and said
+  in whole litres; the plans count on the 0.1 L you set. Still to be
+  confirmed: the assumed tyre fade, **One more stop** listed only within 30 s of the quickest, the 0.3 lap
+  kept in hand, and in the rain, with only a race plan followed, "Box for
+  wets" going through and the plan being placed again after it.
+- **Pit times learnt from the results files.** At a track where every stop
+  seen took four tyres, a four-tyre stop is right but a stop with no tyres can
+  read long until one with no tyres has been seen there. A tyre time seen on
+  one stop only is not used on its own. Where no four-tyre time is learnt,
+  two tyres keep the time the stops gave, even when that is longer than the
+  assumed four-tyre time; the four-tyre time is never raised.
 - The Claude link has never been run with a real key against the real API. The
   packaged app has reached Anthropic and been refused a test key, as expected.
 - **Weather, tyre kinds and the crossover are simulated only** (new in
