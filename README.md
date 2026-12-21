@@ -218,7 +218,7 @@ and troubleshooting, in plain words. This README is the project overview.
   plan? Shift left bracket, minus or B."), before each stop; when they are
   ready later than that, once. `--plan-calls off` stops it, `--keys off` the keys.
 - **Ask Bernie** (the backtick key `` ` `` pressed alone, a Stream Deck key or
-  the big ASK BERNIE button on the main and pit pages): the engineer says "We
+  the big ASK BERNIE button on the pit page): the engineer says "We
   are checking." at once, works the whole race out again as if you box next
   lap, and says one plan: fuel or energy to take, which tyres, repair or not,
   the stop time (the pit lane, the stand and any repair), where you rejoin with
@@ -232,11 +232,12 @@ and troubleshooting, in plain words. This README is the project overview.
   have crossed the line; a lock after the lap of the stop locks nothing: "That
   stop has gone by: ask again."), and with Claude's plan the pit screen and
   the main page show its corners, repair and stop time; let it run out and
-  nothing changes. On by default: the start window's **Ask Bernie** tick, the
-  main page's switch or `--ask-bernie off` turn it off. The button says only
+  nothing changes. On by default: the start window's **Ask Bernie** tick or
+  `--ask-bernie off` turn it off. The button says only
   what it is doing under its name ("checking…", "press again to lock"), no
-  idle line; "✓ API" beside it on the pit screen (beside the switch on the
-  main page) when Claude will work the plan out. The start window and the Setup page's Claude panel show "✓ Key
+  idle line; "✓ API" beside it on the pit screen when Claude will work the
+  plan out. (It is not on the main page: the **Practice Session** button is
+  there in its place.) The start window and the Setup page's Claude panel show "✓ Key
   loaded" (never the key itself).
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
   seconds ("Hypercar, 3 seconds."), and the blue flag, shown on the pit screen too.
@@ -672,7 +673,7 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Main screen: Ask Bernie, map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
+| `/` | Main screen: the Practice Session button, map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
@@ -698,15 +699,13 @@ differ):
   smaller one.
 - **All on one screen:** the three columns at once, as small as that takes. Good on a big
   projected picture.
-- **Windows:** a window at a time, bigger. Window 1 is the car and the track (Ask Bernie, the
-  map, incidents, fuel, tyres), window 2 strategy and timing, window 3 weather and drivers (only
+- **Windows:** a window at a time, bigger. Window 1 is the car and the track (the Practice
+  Session button, the map, incidents, fuel, tyres), window 2 strategy and timing, window 3 weather and drivers (only
   when one of them is shown).
 
 With a window at a time there is a big arrow at the left and right edges: press one to turn to
 the next window (the right arrow shows "2/3"). The Left and Right arrow keys and Page Up and Page
-Down do the same. The top bar and the locked-plan banner stay on every window. While Ask Bernie
-is checking or has a plan on offer the screen turns to window 1, where **Lock this plan** is, and
-the arrows wait until it is done. Only an upright screen, or a very small one (a phone), stacks
+Down do the same. The top bar and the locked-plan banner stay on every window. Only an upright screen, or a very small one (a phone), stacks
 the panels and scrolls. See [The main screen](docs/USER-MANUAL.md#the-main-screen).
 
 **The chequered flag.** When your own car crosses the line to finish a race (not practice,
@@ -801,7 +800,9 @@ to 0.1 L, as you set them (stop fills are shown and said in whole litres).
 ### Practice data run
 
 The button **Practice data run (60 to 90 minute session, 1 pit stop)** is on
-the Race plan page and the Setup page. In the garage Bernie says what to set,
+the Race plan page and the Setup page. On the main screen the **Practice Session**
+button starts it too: it asks how long the session is, 60 or 90 minutes, and
+plans the run on that (the game's clock wins when it shows less time left). In the garage Bernie says what to set,
 in the order the game shows it: "Practice data run. Virtual energy 100
 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will
 call it." The game never works the ratio out and its own figure is
@@ -1125,7 +1126,7 @@ takes the same options.
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. |
 | `--plan-calls {on,off}` | `on` | With the voice on, read the plans out in a race 20 laps before the earliest stop, and again 10 laps before it while none is locked, and ask which one. |
-| `--ask-bernie {on,off}` | as last switched on the main page or the start window, else `on` | Ask Bernie: the backtick key (or the pages' ASK BERNIE button) works out one plan for boxing next lap, Claude's when a key is loaded, and a second press within 15 seconds of it being said locks it. Off: the key and the buttons do nothing. |
+| `--ask-bernie {on,off}` | as last switched in the start window, else `on` | Ask Bernie: the backtick key (or the pit page's ASK BERNIE button) works out one plan for boxing next lap, Claude's when a key is loaded, and a second press within 15 seconds of it being said locks it. Off: the key and the buttons do nothing. |
 | `--limits-calls {on,off}` | as saved in the start window, else `on` | With the voice on, Le Mans Ultimate: say "Track limits, 3 of 4." when your track limits points go up ("Next one is a penalty." with one point or less left). |
 | `--keys {on,off}` | as saved, else `on` | The keys for the race engineer while driving: the suggested keys (Plan A, B and C on Shift+[, Shift+- and Shift+B, the gaps on Shift+G and the rest; see the user manual) unless changed in the start window. Windows only. |
 | `--drivers "A,B,C"` | | Team races: the team's drivers, the one starting first. Le Mans Ultimate names the team from its pit menu when it lists two or more; iRacing needs this. In the simulator, the player's car becomes a team car. |

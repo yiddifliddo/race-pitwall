@@ -189,7 +189,7 @@ In words:
 | `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The four screens, the Setup page and the Race plan page (plain HTML and script, no build step), the touch tabs' look and script that all six link, the icon they link, the ASK BERNIE buttons' icon, and the chequered flag video (with its still) Main and Pit play at the player's finish | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `plan.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png`, `chequered-flag.mp4`, `chequered-flag.jpg` |
+| `web/*.html` | The four screens, the Setup page and the Race plan page (plain HTML and script, no build step), the touch tabs' look and script that all six link, the icon they link, the ASK BERNIE button's icon, and the chequered flag video (with its still) Main and Pit play at the player's finish | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `plan.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png`, `chequered-flag.mp4`, `chequered-flag.jpg` |
 
 ### run.py
 
@@ -888,7 +888,8 @@ plan.html ──GET /api/plan──────────────▶ App.p
                                           + history.seed() (kept 20 s) ─▶ raceplan.figures()
           ──POST /api/plan/spreads─────▶ raceplan.race_laps() ─▶ raceplan.spreads() ─▶ plans.fixed_plan()
           ──POST /api/plan─────────────▶ plan_checked() ─▶ raceplan.save() ─▶ App.set_race_plan()
-          ──POST /api/datarun──────────▶ App.set_data_run() ─▶ Engineer.data_run(on)
+          ──POST /api/datarun──────────▶ App.set_data_run() ─▶ Engineer.data_run(on, minutes)
+index.html (the Practice Session button) sends POST /api/datarun too, with "minutes" 60 or 90
                     (all on the request's own thread; none of them touches the Engineer's working data)
 
 update loop ─▶ App._offer_plan(snap) ─▶ Engineer.set_baseline(plan)   (a race at the plan's game and track)
@@ -957,7 +958,14 @@ still said after it is switched off), follows the run's stop directly
 (`_run_guide`: no fit test, no re-spread) and, once the run is done (complete,
 switched off, the flag), writes the figures to the car book in one
 `CarBook.put()`, on the loop's thread, never while the run is still counting
-laps. A write that fails is tried again at the next pit entry or at `close()`,
+laps. The session length chosen on Main's Practice Session button (`minutes`,
+60 or 90, `datarun.RUN_MINUTES`) goes with the start through `data_run(True,
+minutes)` to `_run_begin()` and the new `DataRun(minutes=...)`, and lives only
+as long as that run (it is not a saved setting): `DataRun._time_left()` plans
+the run on what is left of it since the run's first update, or on the game's
+clock when that shows less, and with no clock it takes the place of
+`DEFAULT_RUN_S`. Without minutes (the Race plan page) the run is planned on the
+clock as before. A write that fails is tried again at the next pit entry or at `close()`,
 4 tries in all. A fault anywhere in it never stops an update: the run is dropped
 and its note says so. The ratio it measured is used by the ordinary fuel ratio
 calls for the rest of the session (`_thirstiest_ratio`).
@@ -1530,8 +1538,8 @@ nothing is said. Every step is a radio log line with no call (`"event":
 "bernie"`, `what` `ask`, `ignored`, `answer` with `source` and the figures,
 `recheck`, `lock`, `missed`, `lapse` or `switch`), listed by `tools/radio_log.py`.
 
-The switch: `AskBernie.on`, from `--ask-bernie`, else `saved_ask()` (the main
-page's `"ask_bernie"` in `settings.json`, else the start window's), else on.
+The switch: `AskBernie.on`, from `--ask-bernie`, else `saved_ask()` (the
+top-level `"ask_bernie"` in `settings.json`, else the start window's), else on.
 `POST /api/bernie {"on": ...}` sets it and `save_ask()` keeps it (top level, and
 in the start window's `"launcher"` entry when there is one). `key_tick()` is the
 "Key loaded" tick from `strategist.info()`: `ok`, `failing`, `none` or `off`
@@ -2498,10 +2506,8 @@ never shows the cue in its own tab.
   choice, Auto / All on one screen / Windows (`localStorage` `main-screen`,
   per browser; "All" goes down to `FIT_MIN_ALL`, 0.4); the chosen window is in
   `sessionStorage` (`main-window`). The header and `#guide` are above `#deck`,
-  on every window. `bernieWindow()` (called from `drawBernie` with every
-  state) shows window 1 while Ask Bernie is checking or has a plan on offer
-  and sets `#deck.held`, which dims the arrows and makes them and the keys do
-  nothing; the driver's own window comes back after. The full account is in
+  on every window. Nothing holds the window: Ask Bernie, whose offer held
+  window 1 while it was on Main, is on the Pit screen only. The full account is in
   [TOUCH-TABS-PLAN.md](TOUCH-TABS-PLAN.md#main-on-one-screen-and-pit-on-a-short-screen).
   The flag chip says "Full course yellow" only when
   `session.full_course_yellow` is true, else it names every lit sector
@@ -2532,6 +2538,18 @@ never shows the cue in its own tab.
   `tyres.rate_since_hit` is not null; a line under the Strategy headline
   (`#s-incident`) says Claude is re-checking, has re-checked, or that the plans
   were re-estimated; a plan's first stop shows "repair +25 s".
+  The **Practice Session** button (`#practice`, `#ps-go`) is the first thing in
+  the first column, above the map (window 1), where Ask Bernie was: 64 real px
+  tall at least and 40 real px in from the left arrow. A tap opens a modal
+  `<dialog>` (`#ps-dlg`, `showModal()`, outside the scaled canvas) asking for
+  the session length, **60 minutes** or **90 minutes** (`POST /api/datarun
+  {"on": true, "minutes": 60 or 90}`), or, while `state.data_run` is on,
+  **Stop the data run** (`{"on": false}`); **Cancel**, a tap outside it and
+  Escape close it, and the window arrows and keys do nothing while it is open.
+  It closes once the app takes the request; a refusal is shown in it
+  (`#ps-msg`, `textContent`) in the app's own words and it stays open. While a
+  run is on the button reads "Practice Session: " and the run's phase in a
+  short word (`PS_PHASE`).
 - `setup.html` (`/setup`): the set-up panels that were on the main page, moved
   as they were, with the tabs bar (no tab is current: it is not a tab) and a
   note that the start window has them too. The first-run and after-update
@@ -2591,24 +2609,20 @@ never shows the cue in its own tab.
   repair), and the tyre gauge
   shows all four corners (FL FR / RL RR, the hit ones in red) only after a hit
   that took 1% or more off a wheel.
-- Both: ASK BERNIE (`#bernie`; `/bernie.png`, a copy of
-  `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`). On
-  Main it is no longer a bar across the page: it is the first thing in the
-  first column, above the map (window 1), with the plan on offer (`#bn-mid`)
-  on a row of its own that is hidden until there is something to say. On Pit
+- Pit: ASK BERNIE (`#bernie`; `/bernie.png`, a copy of
+  `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`). It is
+  not on Main, where the Practice Session button has its place. On Pit
   it shares the `#actions` row with the plan buttons. The
   big button (`POST /api/bernie {"action": "ask"}`), the plan on
   offer from the state's `bernie.plan`, **Lock this plan** with the seconds
-  left (`lock_left_s`); greyed when off. `#bn-lock` and Main's `#bn-claude`
-  are hidden by the stylesheet, so the scripts show them with a real display
-  value (`block`, `inline-block`): clearing the element's own style, as they
+  left (`lock_left_s`); greyed when off. `#bn-lock` and `#bn-claude`
+  are hidden by the stylesheet, so the script shows them with a real display
+  value (`block`, `inline-block`): clearing the element's own style, as it
   did, left them hidden, and Lock this plan had never been on screen. Under the button's name (`#bn-sub`)
   only what it is doing: "Off", "checking…", "saying the plan…" or "press
-  again to lock", and nothing while it waits (`small:empty` is hidden; the
-  button keeps its height, 74 px on Main, so nothing jumps). "✓ API" shows
-  when `bernie.claude`: on the pit screen beside the button's name
-  (`#bn-claude`), and on the main page beside the switch (`{"on": ...}`) it
-  adds. Server text goes in with `textContent`.
+  again to lock", and nothing while it waits (`small:empty` is hidden). "✓ API" shows
+  when `bernie.claude`, beside the button's name
+  (`#bn-claude`). Server text goes in with `textContent`.
 - `stops.html` (`/stops`): for now a placeholder in the house style, with the tabs, saying the
   Stops screen is coming and that rivals' stops appear there once the app has recorded some.
 - `review.html` (`/review`): logged laps per track and session, with a tread

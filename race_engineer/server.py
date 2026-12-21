@@ -63,7 +63,7 @@ UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one shor
 # spreads question with every figure typed about 2.3 KB.
 PLAN_BODY_MAX = 4096            # POST /api/plan: {"plan": {...}} or {"clear": true}
 SPREADS_BODY_MAX = 4096         # POST /api/plan/spreads: the race, the car and what was typed
-DATARUN_BODY_MAX = 100          # POST /api/datarun: {"on": true}
+DATARUN_BODY_MAX = 100          # POST /api/datarun: {"on": true} or {"on": true, "minutes": 90}
 PLAN_QUERY_MAX = 4096           # GET /api/plan/figures: the text after the "?"
 PLAN_DRAIN_MAX = 65536          # a body refused for its size is still read up to this, so the refusal arrives
 PLAN_METHODS = {"/api/plan": "GET, POST", "/api/plan/figures": "GET", "/api/plan/spreads": "POST",
@@ -1919,11 +1919,13 @@ class App:
                 return no(500, "The race plan could not be saved: nothing changed")
             return 200, {"ok": True, "saved": self.set_race_plan(saved)}
 
-    def set_data_run(self, on: bool) -> tuple[bool, str]:
+    def set_data_run(self, on: bool, minutes: int | None = None) -> tuple[bool, str]:
         """Start (True) or stop (False) the practice data run in the session under way
         (Engineer.data_run: handed over to the loop's next update, like a plan that is locked).
         (done, plain words). Not started with no session on the screens, or in a race or qualifying
         (the Engineer says no). Stopping is always done: with no run on there is nothing to stop.
+        `minutes`: the session length chosen for the run (60 or 90, Main's Practice Session button),
+        or None (the Race plan page's button): planned on the game's clock as ever.
         Safe to call from another thread."""
         eng = self.engineer
         if not on:
@@ -1931,7 +1933,7 @@ class App:
             return True, "Data run off."
         if not self.session_live():
             return False, DATARUN_NO_SESSION
-        if not eng.data_run(True):
+        if not (eng.data_run(True) if minutes is None else eng.data_run(True, minutes)):
             return False, DATARUN_NOT_HERE
         return True, "Data run on."
 
@@ -1947,18 +1949,23 @@ class App:
             time.sleep(0.02)
 
     def datarun_post(self, headers, read_body) -> tuple[int, dict]:
-        """POST /api/datarun {"on": true or false}: starts or stops the practice data run.
-        {"ok", "data_run": state["data_run"] as it now stands (null when off), and "error" in plain
-        words when it was not done (409: no session, or a race or qualifying)}. A bad body is
-        refused (plan_body; 400 for anything but exactly {"on": true} or {"on": false})."""
+        """POST /api/datarun {"on": true or false}: starts or stops the practice data run, with an
+        optional "minutes": 60 or 90, the session length chosen for the run (Main's Practice Session
+        button; the Race plan page sends none). {"ok", "data_run": state["data_run"] as it now
+        stands (null when off), and "error" in plain words when it was not done (409: no session,
+        or a race or qualifying)}. A bad body is refused (plan_body; 400 for anything but exactly
+        {"on": true} or {"on": false}, with or without "minutes" as a whole number 60 or 90)."""
         try:
             body = plan_body(headers, read_body, DATARUN_BODY_MAX)
-            if set(body) != {"on"} or not isinstance(body["on"], bool):
+            if set(body) - {"minutes"} != {"on"} or not isinstance(body["on"], bool):
                 raise Refusal(400, 'Send {"on": true} or {"on": false}')
+            minutes = body.get("minutes")
+            if "minutes" in body and not (type(minutes) is int and minutes in datarun.RUN_MINUTES):
+                raise Refusal(400, "The minutes must be 60 or 90")
         except Refusal as refused:
             return refused.status, {"ok": False, "data_run": self._run_now, "error": refused.words}
         try:
-            ok, words = self.set_data_run(body["on"])
+            ok, words = self.set_data_run(body["on"], minutes)
         except Exception as exc:                 # noqa: BLE001 - said in words, never a broken line
             return 500, {"ok": False, "data_run": self._run_now, "error": f"Something went wrong ({type(exc).__name__})"}
         if not ok:

@@ -117,7 +117,7 @@ GOOD = {"fuel_l": 50, "energy_to_pct": None, "corners": ["FL", "RL"], "compound"
         "next_stop_lap": 32, "vs_current_s": -8, "headline": "Box next lap, two lefts."}
 
 
-# The plan's line on both pages, drawBernie's bn-head (PageTests checks the pages say exactly this):
+# The plan's line on the Pit screen, drawBernie's bn-head (PageTests checks the page says exactly this):
 #   p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (API)' : '') : ''
 BN_HEAD_JS = ("$('bn-head').textContent = p ? (p.head || p.box_words || '') + "
               "(p.source === 'claude' ? ' (API)' : '') : '';")
@@ -586,7 +586,7 @@ class ClaudeTests(WithSdk):
 
     def test_the_pages_say_box_this_lap_after_the_line(self):
         # Claude answers on lap 10 ("Box next lap, two lefts."); the car then crosses the line. What
-        # both pages put in the plan's line (drawBernie's bn-head) follows the lap, as the voice and
+        # the Pit screen puts in the plan's line (drawBernie's bn-head) follows the lap, as the voice and
         # the lock do.
         self.sdk.reply = reply(GOOD)
         b = self.bernie()
@@ -981,26 +981,24 @@ class PageTests(unittest.TestCase):
         cls.main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
         cls.pit = (ROOT / "race_engineer" / "web" / "pit.html").read_text(encoding="utf-8")
 
-    def test_both_pages_have_the_big_button_and_the_lock(self):
-        for page in (self.main, self.pit):
-            for part in ('id="bn-ask"', 'src="/bernie.png"', "ASK BERNIE", 'id="bn-lock"', "Lock this plan (",
-                         "lock_left_s", "'/api/bernie'", "{ action: 'ask' }", "{ action: 'lock' }", "checking…"):
-                self.assertIn(part, page)
-            self.assertIn("drawBernie(s.bernie", page)
-        self.assertIn('id="bn-on"', self.main)                            # the switch
-        self.assertIn("{ on: ev.target.checked }", self.main)
+    def test_the_pit_screen_has_the_big_button_and_the_lock_and_main_has_neither(self):
+        for part in ('id="bn-ask"', 'src="/bernie.png"', "ASK BERNIE", 'id="bn-lock"', "Lock this plan (",
+                     "lock_left_s", "'/api/bernie'", "{ action: 'ask' }", "{ action: 'lock' }", "checking…"):
+            self.assertIn(part, self.pit)
+            self.assertNotIn(part, self.main)                             # Main has the Practice Session button there
+        self.assertIn("drawBernie(s.bernie", self.pit)
+        self.assertNotIn("drawBernie", self.main)
+        self.assertNotIn('id="bn-', self.main)                            # no switch, no chip, no plan on offer
         setup = (ROOT / "race_engineer" / "web" / "setup.html").read_text(encoding="utf-8")
         self.assertIn('id="c-tick"', setup)                               # "✓ Key loaded" in /setup's Claude panel
         self.assertIn("Claude", self.pit[self.pit.index("function drawBernie"):])
 
     def test_claude_shows_beside_the_button_never_under_it(self):
-        # "✓ API" while Claude works the plan out: beside the switch on Main, beside the button's name on
-        # Pit (a chip of its own, never in #bn-sub, which has only the state words).
-        self.assertIn('<span class="chip claude" id="bn-claude">&#10003; API</span>', self.main)
-        # A real display value on both pages: each page's stylesheet hides the chip (#bn-claude{display:none}),
-        # so clearing its own style ('', as Main did) never showed it.
-        self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.main)
-        self.assertIn("#bn-claude{display:none}", self.main)
+        # "✓ API" while Claude works the plan out: beside the button's name on Pit (a chip of its own,
+        # never in #bn-sub, which has only the state words). Ask Bernie is not on Main.
+        self.assertNotIn('id="bn-claude"', self.main)
+        # A real display value: the stylesheet hides the chip (#bn-claude{display:none}), so clearing
+        # its own style ('') would never show it.
         self.assertIn('<span>ASK BERNIE<span id="bn-claude">&#10003; API</span><small id="bn-sub"></small></span>',
                       self.pit)
         self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.pit)
@@ -1009,7 +1007,7 @@ class PageTests(unittest.TestCase):
     def test_no_idle_line_under_the_button(self):
         # Under ASK BERNIE only the state words (Off, checking, saying the plan, press again to lock);
         # nothing while it waits to be pressed, and the empty line takes no room.
-        for page in (self.main, self.pit):
+        for page in (self.pit,):
             draw = page[page.index("function drawBernie"):]
             draw = draw[:draw.index("\n}\n")]
             for gone in ("Claude will work it out", "one plan for boxing next lap", "box next lap?", "\\u2713 Claude",
@@ -1019,8 +1017,6 @@ class PageTests(unittest.TestCase):
             self.assertIn("$('bn-sub').textContent = !b.on ? 'Off' : b.phase === 'checking' ? 'checking…'\n"
                           "    : p ? (left == null ? 'saying the plan…' : 'press again to lock') : '';", draw)
             self.assertIn("#bn-ask small:empty{display:none}", page)
-        # Main's button keeps the height it has with a line of words, so the bar never jumps when they come.
-        self.assertIn("padding:8px 18px;min-height:74px;", self.main)
 
     def test_the_take_shows_claudes_corners_and_repair(self):
         # Locked with Claude's take: a change of some tyres, the repair or not, its stop time.
@@ -1038,9 +1034,9 @@ class PageTests(unittest.TestCase):
         self.assertEqual(plan["stops"][0]["corners"], ["FL", "RL"])
 
     def test_the_plans_line_leads_with_the_box_words(self):
-        # Both pages show p.head (bernie.head_words: the box words as they stand on the lap in progress,
-        # then Claude's headline if it adds something), never Claude's headline on its own.
-        for page in (self.main, self.pit):
+        # The Pit screen shows p.head (bernie.head_words: the box words as they stand on the lap in
+        # progress, then Claude's headline if it adds something), never Claude's headline on its own.
+        for page in (self.pit,):
             draw = page[page.index("function drawBernie"):]
             draw = draw[:draw.index("\n}\n")]
             self.assertIn(BN_HEAD_JS, draw)                               # what page_head() mirrors

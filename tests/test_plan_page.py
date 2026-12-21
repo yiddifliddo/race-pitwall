@@ -1169,6 +1169,44 @@ class PracticeTests(ServerCase):
             self.refused(*self.request("POST", "/api/datarun", raw=b'{"on": true}', ctype="text/plain")[:2], 415)
         self.assertIsNone(self.state()["data_run"])
 
+    def test_the_minutes_main_sends_are_taken_and_kept_by_the_run(self):
+        # Main's Practice Session button: {"on": true, "minutes": 60 or 90}, the run's planned session length.
+        self.live()
+        for minutes in (60, 90):
+            with self.subTest(minutes=minutes):
+                status, got, _ = self.request("POST", "/api/datarun", {"on": True, "minutes": minutes})
+                self.assertEqual(status, 200, got)
+                self.assertIs(got["ok"], True)
+                run = self.until(lambda: self.app.engineer._run, "the data run under way")
+                self.assertEqual(run.run_s, minutes * 60.0)
+                status, got, _ = self.request("POST", "/api/datarun", {"on": False})
+                self.assertEqual(status, 200, got)
+                self.until(lambda: self.app.engineer._run is None, "the data run off")
+        # The Race plan page's button sends no minutes: planned on the game's clock as ever.
+        self.assertEqual(self.request("POST", "/api/datarun", {"on": True})[0], 200)
+        self.assertIsNone(self.until(lambda: self.app.engineer._run, "the data run under way").run_s)
+
+    def test_minutes_other_than_60_or_90_are_refused_and_start_nothing(self):
+        self.live()
+        with mock.patch.object(self.app, "set_data_run", side_effect=AssertionError("reached")):
+            for raw in (b'{"on": true, "minutes": 45}', b'{"on": true, "minutes": "60"}', b'{"on": true, "minutes": true}',
+                        b'{"on": true, "minutes": 60.5}', b'{"on": true, "minutes": 60.0}', b'{"on": true, "minutes": null}',
+                        b'{"on": true, "minutes": [60]}', b'{"on": true, "minutes": 0}', b'{"on": true, "minutes": -60}',
+                        b'{"on": true, "minutes": 120}', b'{"on": true, "minutes": 60, "x": 1}',
+                        b'{"on": true, "minutes": 90, "car": "GT3"}', b'{"minutes": 60}', b'{"on": "true", "minutes": 60}'):
+                with self.subTest(raw=raw):
+                    status, got, _ = self.request("POST", "/api/datarun", raw=raw)
+                    self.refused(status, got, 400)
+                    self.assertEqual(set(got), {"ok", "data_run", "error"})
+                    self.assertIsNone(got["data_run"])
+            # Too big, not JSON, from another web site: refused as every other body is.
+            self.refused(*self.request("POST", "/api/datarun", raw=b'{"on": true, "minutes": 60}' + b" " * server.DATARUN_BODY_MAX)[:2], 413)
+            self.refused(*self.request("POST", "/api/datarun", raw=b'{"on": true, "minutes": 60}', ctype="text/plain")[:2], 415)
+            status, got, _ = self.request("POST", "/api/datarun", {"on": True, "minutes": 60}, origin="http://evil.example")
+            self.assertEqual((status, got), (403, {"ok": False, "error": "not from another web site"}))
+        self.assertIsNone(self.state()["data_run"])
+        self.assertIsNone(self.app.engineer._run)
+
 
 class RaceRefusesTheRunTests(ServerCase):
     def test_the_data_run_is_refused_in_a_race_in_plain_words(self):
@@ -1193,9 +1231,16 @@ class DataRunWiringTests(ServerCase):
                     mock.patch.object(Engineer, "data_run", autospec=True, return_value=taken) as asked:
                 self.assertEqual(self.app.set_data_run(on), want)
                 asked.assert_called_once_with(self.app.engineer, on)
+        # The minutes Main sends go on to the Engineer with the wish; none, and it is asked as ever.
+        for minutes in (60, 90):
+            with self.subTest(minutes=minutes), \
+                    mock.patch.object(Engineer, "data_run", autospec=True, return_value=True) as asked:
+                self.assertEqual(self.app.set_data_run(True, minutes), (True, "Data run on."))
+                asked.assert_called_once_with(self.app.engineer, True, minutes)
         self.app._live = False
         with mock.patch.object(Engineer, "data_run", autospec=True, return_value=True) as asked:
             self.assertEqual(self.app.set_data_run(True), (False, server.DATARUN_NO_SESSION))
+            self.assertEqual(self.app.set_data_run(True, 90), (False, server.DATARUN_NO_SESSION))
             asked.assert_not_called()
 
     def test_a_run_the_loop_never_takes_up_does_not_hold_the_answer_for_ever(self):

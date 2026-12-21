@@ -389,9 +389,12 @@ class SetupPageTests(unittest.TestCase):
                      'id="c-tick"', "drawVoice", "drawClaude", "drawStreamDeck", "/api/voice", "/api/claude",
                      "/api/streamdeck", ".ucard"):
             self.assertNotIn(gone, self.main)
-        # What stays on Main for racing: the panels, Ask Bernie and its switch, the plan guide.
-        for kept in ('id="team-panel"', 'id="weather-panel"', 'id="bernie"', 'id="bn-on"', 'id="guide"'):
+        # What stays on Main for racing: the panels, the Practice Session button, the plan guide. Ask
+        # Bernie is on the Pit screen, not Main.
+        for kept in ('id="team-panel"', 'id="weather-panel"', 'id="practice"', 'id="ps-go"', 'id="guide"'):
             self.assertIn(kept, self.main)
+        for gone in ('id="bernie"', 'id="bn-on"', 'id="bn-ask"'):
+            self.assertNotIn(gone, self.main)
 
     def test_every_id_the_script_uses_is_on_the_page(self):
         # A panel moved off a page must take its script with it: a $('id') left behind throws, and on
@@ -476,7 +479,7 @@ class MainOneScreenTests(unittest.TestCase):
         order = [self.main.index(part) for part in (
             "</nav>", '<div id="fit-slot"><div id="fit">', "<header>", '<section id="guide"', '<div id="deck">',
             '<button class="pg" id="pg-prev"', "<main>", "</main>", '<button class="pg" id="pg-next"',
-            "</div>\n</div></div>\n<script>")]
+            "</div>\n</div></div>\n", "</dialog>\n<script>")]       # (the Practice Session dialog: not scaled)
         self.assertEqual(order, sorted(order))
         self.assertEqual(self.main.count('id="fit-slot"'), 1)
         self.assertEqual(self.main.count('id="fit"'), 1)
@@ -639,7 +642,7 @@ class MainOneScreenTests(unittest.TestCase):
         self.assertLess(first, self.main.index("setInterval(tick, 250)"))
         tick = self.main[self.main.index("async function tick"):self.main.index("setInterval(tick, 250)")]
         after = tick.index("try { fitScreen(false); } catch (e) {}")
-        self.assertLess(tick.index("drawBernie(s.bernie, !!s.error);"), after)
+        self.assertLess(tick.index("drawPractice(s.data_run);"), after)
         self.assertLess(tick.index("drawIncidents(s);"), after)
         self.assertEqual(self.code.count("fitScreen(false)"), 1)
         self.assertIn("lastState = s;", tick)
@@ -648,8 +651,8 @@ class MainOneScreenTests(unittest.TestCase):
         self.assertIn("const PAGE_NAMES = ['the car and the track', 'strategy and timing', 'weather and drivers'];",
                       self.main)
         self.assertEqual(css_rule(self.main, "main.paged"), "grid-template-columns:1.15fr 1fr;padding:10px")
-        # What each window leaves out. Window 1: the car and the track (Ask Bernie, map, incidents,
-        # fuel, tyres). Window 2: strategy and timing. Window 3: weather and drivers.
+        # What each window leaves out. Window 1: the car and the track (Practice Session, map,
+        # incidents, fuel, tyres). Window 2: strategy and timing. Window 3: weather and drivers.
         self.assertIn('main.paged[data-page="1"] > .col-c,\n'
                       'main.paged[data-page="1"] #weather-panel,\n'
                       'main.paged[data-page="1"] #team-panel,\n'
@@ -669,7 +672,7 @@ class MainOneScreenTests(unittest.TestCase):
         self.assertEqual(re.findall(r'<div class="col (col-[abc])">', self.main), ["col-a", "col-b", "col-c"])
         a, b, c = (self.main.index(f'<div class="col col-{x}">') for x in "abc")
         end = self.main.index("</main>")
-        for part, lo, hi in (('<section id="bernie"', a, b), ('id="map"', a, b), ('id="incidents"', a, b),
+        for part, lo, hi in (('<section id="practice"', a, b), ('id="map"', a, b), ('id="incidents"', a, b),
                              ("<h2>Fuel and energy", b, c), ("<h2>Tyres", b, c), ('id="weather-panel"', b, c),
                              ('id="team-panel"', b, c), ("<h2>Strategy", c, end), ('id="timing-panel"', c, end)):
             self.assertTrue(lo < self.main.index(part) < hi, part)
@@ -691,7 +694,7 @@ class MainOneScreenTests(unittest.TestCase):
         # Window 3 with nothing to show (the weather gone, or no data yet after a reload) shows
         # window 1: never an empty screen. The window the driver chose is kept all the same: only
         # the arrows and the keys change it (it used to be forgotten on every reload).
-        self.assertIn("const pageShown = n => bernieUp || page > n ? 1 : page;", self.main)
+        self.assertIn("const pageShown = n => page > n ? 1 : page;", self.main)
         pager = func(self.main, "drawPager")
         self.assertIn("const now = pageShown(n);", pager)
         self.assertNotRegex(pager, r"\bpage = ")
@@ -741,7 +744,8 @@ class MainOneScreenTests(unittest.TestCase):
                          ["ArrowLeft", "ArrowRight", "PageDown", "PageUp"])
         # Any other key, a stacked or three-column screen, the browser's own Ctrl, Alt and Windows
         # combinations, and typing in a box are all left alone: the return comes before preventDefault.
-        guard = "if (!by || !paged || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target)) return;"
+        guard = ("if (!by || !paged || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target) || "
+                 "$('ps-dlg').open) return;")       # (and never behind the Practice Session dialog)
         self.assertLess(keys.index(guard), keys.index("ev.preventDefault();"))
         self.assertIn("if (!ev.repeat) turnPage(by);", keys)                  # one window a press, not a spin
         self.assertIn("const typingIn = t => !!(t && t.matches && (t.isContentEditable || "
@@ -757,61 +761,20 @@ class MainOneScreenTests(unittest.TestCase):
                       "with the game in front it goes to the game"):
             self.assertIn(words, self.main)
 
-    def test_ask_bernie_brings_window_1_while_it_has_something_to_show(self):
-        # Ask Bernie, its plan and Lock this plan are in window 1 only. While Bernie is checking or
-        # has a plan on offer window 1 is shown, whichever the driver was on, and the arrows and
-        # the keys do nothing (a press meant for Lock must not turn the plan away); then the
-        # driver's own window comes back.
+    def test_nothing_holds_window_1_now_ask_bernie_is_off_main(self):
+        # Ask Bernie held Main on window 1 while it had a plan on offer (its Lock button was there),
+        # with the arrows dimmed. It is on the Pit screen now: the Practice Session button is first in
+        # window 1, and the arrows and the keys always turn the window.
         col_a = self.main[self.main.index('<div class="col col-a">'):self.main.index('<div class="col col-b">')]
-        self.assertTrue(col_a.split("\n")[1].strip().startswith('<section id="bernie"'), col_a[:120])
-        draw = func(self.main, "drawBernie")
-        call = "bernieWindow(!!(b && b.on && !stopped && (b.phase === 'checking' || b.plan)));"
-        self.assertLess(draw.index(call), draw.index("if (!b) return;"))      # no Ask Bernie in the state: no hold
-        window = func(self.main, "bernieWindow")
-        for line in ("if (up === bernieUp) return;", "bernieUp = up;",
-                     "if (paged) { try { showWindow(); } catch (e) {} }"):
-            self.assertIn(line, window)
-        self.assertNotRegex(window, r"\bpage\b")                              # the driver's own window is not changed
-        self.assertIn("const pageShown = n => bernieUp || page > n ? 1 : page;", self.main)
-        self.assertIn("if (!paged || bernieUp) return;", func(self.main, "turnPage"))
-        pager = func(self.main, "drawPager")
-        self.assertIn("held = paged && bernieUp;", pager)
-        self.assertIn("deck.classList.toggle('held', held);", pager)
-        self.assertIn("$(id).setAttribute('aria-disabled', held ? 'true' : 'false');", pager)
-        self.assertEqual(css_rule(self.main, "#deck.held .pg"), "opacity:.35;cursor:default")
-        # The app gone part way through an offer: the hold is let go, so the arrows work again.
+        self.assertTrue(col_a.split("\n")[1].strip().startswith('<section id="practice">'), col_a[:120])
+        for gone in ("bernieUp", "bernieWindow", "drawBernie", "postBernie", "#deck.held", "'held'", "/api/bernie",
+                     "aria-disabled", "bn-"):
+            self.assertNotIn(gone, self.main)
+        self.assertIn("if (!paged) return;", func(self.main, "turnPage"))
         tick = self.main[self.main.index("async function tick"):self.main.index("setInterval(tick, 250)")]
-        self.assertIn("} catch (e) { fails++; if (fails > 8) bernieWindow(false); }", tick)
-        # The app still answering, but with a state that has stopped moving (an error in it: the last
-        # good state with "error" added, server._show_error). An offer in that state never runs out,
-        # so Main stayed on window 1 with dead arrows for as long as the fault lasted. No hold then.
-        self.assertTrue(draw.startswith("function drawBernie(b, stopped) {"), draw[:60])
-        self.assertIn("drawBernie(s.bernie, !!s.error);", tick)
-        self.assertIn("drawBernie(j.bernie, !!(lastState && lastState.error));", func(self.main, "postBernie"))
-        self.assertEqual(self.code.count("drawBernie("), 3)                   # the function and those two: none without it
-        shown = Path(server.__file__).read_text(encoding="utf-8")
-        shown = shown[shown.index("def _show_error"):]
-        self.assertIn('last = json.loads(self.state_json)', shown[:900])
-        self.assertIn('last["error"] = error', shown[:900])
-        # What the rule reads is what Ask Bernie sends.
-        from race_engineer import bernie
-        from race_engineer.strategist import Strategist
-        sent = bernie.AskBernie(on=True, strategist=Strategist(enabled=False)).state()
-        for key in ("on", "phase", "plan"):
-            self.assertIn(key, sent)
-        self.assertEqual(sent["phase"], "idle")
-        self.assertIsNone(sent["plan"])
-        source = Path(bernie.__file__).read_text(encoding="utf-8")
-        for phase in ('self.phase = "checking"', 'self.phase = "offered"', 'self.phase = "idle"'):
-            self.assertIn(phase, source)
-
-    def test_the_plan_on_offer_has_a_row_of_its_own_only_when_there_is_one(self):
-        self.assertIn('<div class="bn-mid" id="bn-mid" style="display:none">', self.main)
-        self.assertIn("$('bn-mid').style.display = p || last ? '' : 'none';", func(self.main, "drawBernie"))
-        self.assertEqual(css_rule(self.main, "#bernie .bn-mid"), "flex:1 1 100%;min-width:0;order:3")
-        self.assertEqual(css_rule(self.main, "#bn-lock"), "order:4")
-        self.assertIn("flex-wrap:wrap", css_rule(self.main, "#bernie"))
-        self.assertNotIn("margin:", css_rule(self.main, "#bernie"))           # in the column now, not a bar of its own
+        self.assertIn("} catch (e) { fails++; }", tick)
+        self.assertIn("drawPractice(s.data_run);", tick)
+        self.assertEqual(self.code.count("drawPractice("), 3)                 # the function, the tick, a post's answer
 
     def test_the_screen_chip(self):
         head = self.main[self.main.index("<header>"):self.main.index("</header>")]
@@ -849,6 +812,120 @@ class MainOneScreenTests(unittest.TestCase):
         self.assertIn('<section class="panel grow" id="timing-panel" style="overflow:hidden">', self.main)
 
 
+class MainPracticeSessionTests(unittest.TestCase):
+    """Main, the screen on the second monitor while the game runs, has a Practice Session button where
+    Ask Bernie was. A tap asks for the session length, 60 or 90 minutes, in a dialog in the page (not
+    the browser's own box), and starts the practice data run with it (POST /api/datarun). Ask Bernie
+    stays on the Pit screen."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        cls.pit = (WEB / "pit.html").read_text(encoding="utf-8")
+        cls.code = code_only(cls.main)
+
+    def test_ask_bernie_is_gone_from_main_and_still_on_the_pit_screen(self):
+        for part in ('<section id="bernie"', 'id="bn-ask"', 'id="bn-lock"', 'id="bn-on"', 'id="bn-claude"', "ASK BERNIE",
+                     "Lock this plan", "/api/bernie", "drawBernie", "/bernie.png", "#bernie", "#bn-"):
+            self.assertNotIn(part, self.main)
+        for part in ('<div id="bernie">', 'id="bn-ask"', 'id="bn-lock"', 'src="/bernie.png"', "ASK BERNIE",
+                     "Lock this plan (", "'/api/bernie'", "function drawBernie(b, s) {", "drawBernie(s.bernie, s);"):
+            self.assertIn(part, self.pit)
+
+    def test_the_button_is_big_and_at_the_top_left_of_window_1(self):
+        self.assertIn('<div class="col col-a">\n    <section id="practice">\n'
+                      '      <button id="ps-go" type="button" aria-haspopup="dialog">Practice Session</button>\n'
+                      '    </section>\n    <section class="panel grow" id="map-panel">', self.main)
+        go = css_rule(self.main, "#ps-go")
+        for part in ("font-size:26px", "font-weight:750", "min-height:74px", "touch-action:manipulation"):
+            self.assertIn(part, go)
+        # 64 real points tall at least whatever the canvas is scaled to, as the tabs are, and 40 real
+        # points in from the left arrow, as the plan cards are.
+        self.assertEqual(css_rule(self.main, "html:not(.stack) #ps-go"), "min-height:max(74px, calc(64px / var(--fit-z,1)))")
+        self.assertEqual(css_rule(self.main, "main.paged #practice"), "padding-left:calc(40px / var(--fit-z,1))")
+        self.assertEqual(css_rule(self.main, "#practice"), "display:flex;flex:none;align-items:center")
+
+    def test_the_dialog_asks_60_or_90_minutes_and_can_be_closed_three_ways(self):
+        dlg = self.main[self.main.index('<dialog id="ps-dlg"'):self.main.index("</dialog>")]
+        for part in ('aria-labelledby="ps-title"', '<h2 id="ps-title">Practice Session</h2>',
+                     '<div id="ps-ask">How long is the practice session?</div>',
+                     '<button type="button" class="go" id="ps-60">60 minutes</button>',
+                     '<button type="button" class="go" id="ps-90">90 minutes</button>',
+                     '<button type="button" class="stop" id="ps-stop" hidden>Stop the data run</button>',
+                     '<div id="ps-msg" role="status" aria-live="polite"></div>',
+                     '<button type="button" id="ps-cancel">Cancel</button>'):
+            self.assertIn(part, dlg)
+        # In the page, over it (a modal dialog), outside the scaled canvas: its sizes are real points.
+        self.assertIn("</div>\n</div></div>\n<dialog id=\"ps-dlg\"", self.main)         # after #fit closes
+        self.assertIn("</div></dialog>\n<script>", self.main)                          # before the script that uses it
+        self.assertEqual(self.main.count("<dialog"), 1)
+        self.assertNotRegex(self.code, r"\b(window\.)?(confirm|prompt|alert)\(")
+        self.assertIn("min-height:72px", css_rule(self.main, "#ps-dlg button"))
+        self.assertIn("flex-wrap:wrap", css_rule(self.main, "#ps-dlg .ps-row"))
+        self.assertNotIn("--fit-z", self.code[self.code.index("#ps-dlg{"):self.code.index("html:not(.stack) #ps-go")])
+        # The button opens it; with no data run on it asks for the length, with one on it offers to stop it.
+        self.assertIn("$('ps-go').addEventListener('click', psOpen);", self.main)
+        opened = func(self.main, "psOpen")
+        for line in ("$('ps-ask').textContent = on ? 'A data run is on.' : 'How long is the practice session?';",
+                     "$('ps-60').hidden = $('ps-90').hidden = on;", "$('ps-stop').hidden = !on;", "dlg.showModal();"):
+            self.assertIn(line, opened)
+        self.assertIn("const dlg = $('ps-dlg'), on = !!psRun;", opened)
+        # Closed by Cancel, by a tap outside it (on the backdrop, which is the dialog itself), and by
+        # Escape (a modal dialog's own: showModal). Never by the arrow keys turning the window under it.
+        self.assertIn("$('ps-cancel').addEventListener('click', () => $('ps-dlg').close());", self.main)
+        self.assertIn("$('ps-dlg').addEventListener('click', ev => { if (ev.target === $('ps-dlg')) $('ps-dlg').close(); });",
+                      self.main)
+        self.assertEqual(css_rule(self.main, "#ps-dlg").split(";")[0], "padding:0")    # the words fill it: only the backdrop is "outside"
+        self.assertIn("$('ps-dlg').open) return;", self.main)
+
+    def test_the_post_carries_the_minutes(self):
+        from race_engineer import datarun
+        sent = re.findall(r"\$\('ps-(\d+)'\)\.addEventListener\('click', \(\) => psSend\(\{ on: true, minutes: (\d+) \}\)\);",
+                          self.main)
+        self.assertEqual(sent, [("60", "60"), ("90", "90")])
+        self.assertEqual(tuple(int(m) for _, m in sent), datarun.RUN_MINUTES)
+        self.assertIn("$('ps-stop').addEventListener('click', () => psSend({ on: false }));", self.main)
+        send = func(self.main, "psSend")
+        self.assertIn("fetch('/api/datarun', { method: 'POST', headers: { 'Content-Type': 'application/json' }, "
+                      "body: JSON.stringify(body) });", send)
+        self.assertIn("if (psSending) return;", send)                         # one press, one request
+        self.assertEqual(self.code.count("'/api/datarun'"), 1)
+
+    def test_a_refusal_is_shown_in_the_apps_own_words_and_the_dialog_stays_open(self):
+        send = func(self.main, "psSend")
+        ok = send.index("if (r && r.ok && j && j.ok === true) {")
+        done = send.index("return;", ok)
+        self.assertLess(ok, send.index("$('ps-dlg').close();"))
+        self.assertLess(send.index("$('ps-dlg').close();"), done)             # closed only when the app took it
+        self.assertEqual(send.count(".close()"), 1)
+        refused = send[done:]
+        self.assertIn("psSay(j && typeof j.error === 'string' && j.error.trim() ? j.error.trim()", refused)
+        self.assertIn(", true);", refused)
+        say = func(self.main, "psSay")
+        self.assertIn("$('ps-msg').textContent = words;", say)               # the app's words as text, never HTML
+        self.assertIn("$('ps-msg').classList.toggle('bad', !!bad);", say)
+        self.assertEqual(css_rule(self.main, "#ps-msg.bad"), "color:var(--crit)")
+        self.assertNotIn("innerHTML", self.code)
+        # The words the app refuses with are its own plain sentences (server.datarun_post).
+        for words in (server.DATARUN_NO_SESSION, server.DATARUN_NOT_HERE):
+            self.assertTrue(words.endswith("."), words)
+
+    def test_the_button_follows_the_data_run(self):
+        from race_engineer import datarun
+        draw = func(self.main, "drawPractice")
+        self.assertIn("psRun = d && typeof d === 'object' && d.on !== false ? d : null;", draw)
+        self.assertIn("go.textContent = psRun ? 'Practice Session: ' + (PS_PHASE[psRun.phase] || 'on') : "
+                      "'Practice Session';", draw)
+        self.assertIn("if (!fromPost && Date.now() < psHold) return;", draw)
+        phases = re.search(r"const PS_PHASE = \{([^}]*)\};", self.main).group(1)
+        self.assertEqual(re.findall(r"(\w+): '", phases), ["garage", "run1", "box", "run2", "done"])
+        self.assertTrue(all(len(w) <= 8 for w in re.findall(r": '([^']*)'", phases)))       # short words
+        self.assertEqual(datarun.DataRun().state()["phase"], "garage")
+        source = Path(datarun.__file__).read_text(encoding="utf-8")
+        for phase in ("run1", "box", "run2", "done"):
+            self.assertIn(f'self.phase = "{phase}"', source)
+
+
 class ShownWhenMeantTests(unittest.TestCase):
     """An element the stylesheet hides (#x{display:none}) is only ever shown by giving it a real
     display value. Clearing its own style ('') leaves the stylesheet's "none" in force: that kept
@@ -868,7 +945,7 @@ class ShownWhenMeantTests(unittest.TestCase):
             self.assertEqual(sorted(shown & hidden), [], name)
 
     def test_lock_this_plan_is_shown_while_the_offer_can_be_locked(self):
-        for name in ("index.html", "pit.html"):
+        for name in ("pit.html",):                      # (Ask Bernie is not on Main)
             page = (WEB / name).read_text(encoding="utf-8")
             self.assertRegex(page, r"#bn-lock\{[^}]*display:none")
             draw = func(page, "drawBernie")

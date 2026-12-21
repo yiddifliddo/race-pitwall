@@ -1248,6 +1248,95 @@ class DataRunTests(unittest.TestCase):
 
 # -- the simulator's settings for a data run ---------------------------------------------------------
 
+class DataRunMinutesTests(unittest.TestCase):
+    """The session length chosen on Main's Practice Session button (60 or 90 minutes) is the run's
+    planned session length: the game's clock wins when it shows less time left; with no clock the
+    minutes take the place of DEFAULT_RUN_S. With none chosen the run is planned as it always was."""
+
+    def garage_plan(self, minutes=None, *, clock_s=None):
+        """The run's plan in the garage: (the stints, the stop lap). `clock_s` None: no clock."""
+        run = new_run(minutes=minutes)
+        extra = {} if clock_s is not None else {"time_left_s": None, "over": False}
+        car = ScriptCar(run, session_s=clock_s or 99999.0, extra=extra)
+        car.tick(1.0)
+        st = run.state()
+        return st["laps"]["plan"], (st["stop"] or {}).get("lap")
+
+    def test_60_or_90_minutes_set_the_first_stint_and_the_stop_with_no_clock(self):
+        # 124 s laps: an hour is 29 laps, one kept for the stop; an hour and a half 43.
+        self.assertEqual(self.garage_plan(60), ([14, 14], 14))
+        self.assertEqual(self.garage_plan(90), ([21, 21], 21))
+        # None chosen and no clock: an hour, as ever (DEFAULT_RUN_S), the same as 60.
+        self.assertEqual(self.garage_plan(None), self.garage_plan(60))
+        self.assertEqual(datarun.DEFAULT_RUN_S, 3600.0)
+        self.assertEqual(datarun.RUN_MINUTES, (60, 90))
+
+    def test_a_game_clock_that_shows_less_time_wins(self):
+        self.assertEqual(self.garage_plan(90, clock_s=3600.0), self.garage_plan(60, clock_s=3600.0))
+        self.assertEqual(self.garage_plan(90, clock_s=3600.0), ([14, 14], 14))
+        self.assertEqual(self.garage_plan(90, clock_s=1800.0), self.garage_plan(None, clock_s=1800.0))
+        # A clock with more time on it than was chosen: the chosen length is the plan.
+        self.assertEqual(self.garage_plan(60, clock_s=7200.0), ([14, 14], 14))
+        self.assertNotEqual(self.garage_plan(None, clock_s=7200.0), ([14, 14], 14))
+
+    def test_without_minutes_the_run_is_planned_on_the_clock_as_before(self):
+        for clock in (1800.0, 3600.0, 5400.0, 7200.0):
+            run = datarun.run_plan(time_left_s=clock - 1.0, lap_s=124.0, laps_done=0,
+                                   reach_laps=33.3, load_l=99.0, fuel_per_lap=2.6)
+            got = self.garage_plan(None, clock_s=clock)
+            self.assertEqual(got, (run["laps"], run["stop_lap"]) if run else ([], None), clock)
+
+    def test_only_60_or_90_are_taken(self):
+        for minutes in (None, 45, 120, 0, "60", 60.0, True, [60]):
+            self.assertIsNone(new_run(minutes=minutes).run_s, minutes)
+        self.assertEqual(new_run(minutes=60).run_s, 3600.0)
+        self.assertEqual(new_run(minutes=90).run_s, 5400.0)
+
+    def test_the_chosen_length_counts_down_from_when_the_run_began(self):
+        run = new_run(minutes=90)
+        run.update(laps=0, in_pit=True, elapsed_s=600.0)
+        self.assertEqual(run._time_left(), 5400.0)
+        run.update(laps=0, in_pit=True, elapsed_s=2400.0)                     # half an hour later
+        self.assertEqual(run._time_left(), 3600.0)
+        run.update(laps=0, in_pit=True, elapsed_s=2400.0, time_left_s=1200.0)  # a clock showing less wins
+        self.assertEqual(run._time_left(), 1200.0)
+        run.update(laps=0, in_pit=True, elapsed_s=9000.0)                     # all gone: no laps, never "no clock"
+        self.assertEqual(run._time_left(), 1.0)
+        self.assertEqual(datarun.session_laps(run._time_left(), 124.0), 0)
+        # None chosen: the clock, or None with no clock (session_laps then takes DEFAULT_RUN_S).
+        run = new_run()
+        run.update(laps=0, in_pit=True, elapsed_s=600.0)
+        self.assertIsNone(run._time_left())
+        run.update(laps=0, in_pit=True, elapsed_s=600.0, time_left_s=2000.0)
+        self.assertEqual(run._time_left(), 2000.0)
+
+
+class EngineerDataRunMinutesTests(unittest.TestCase):
+    def test_the_engineer_hands_the_minutes_to_the_run_it_starts(self):
+        for minutes, want in ((60, 3600.0), (90, 5400.0), (None, None), (45, None), ("90", None)):
+            with self.subTest(minutes=minutes):
+                sim = Simulator(race_minutes=120, seed=3, session=1, in_garage=True)
+                eng = Engineer(log_dir=None)
+                eng.update(sim.snapshot())
+                self.assertIs(eng.data_run(True, minutes) if minutes is not None else eng.data_run(True), True)
+                eng.update(sim.snapshot())
+                self.assertEqual(eng._run.run_s, want)
+                self.assertEqual(eng.update(sim.snapshot())["data_run"]["phase"], "garage")
+                eng.close()
+
+    def test_a_shorter_session_clock_wins_over_the_minutes(self):
+        sim = Simulator(race_minutes=30, seed=3, session=1, in_garage=True)
+        eng = Engineer(log_dir=None)
+        eng.update(sim.snapshot())
+        self.assertIs(eng.data_run(True, 90), True)
+        state = eng.update(sim.snapshot())
+        left = state["session"].get("time_left_s")
+        self.assertIsNotNone(left)
+        self.assertLessEqual(eng._run._time_left(), 30 * 60.0)
+        self.assertAlmostEqual(eng._run._time_left(), left, delta=1.0)
+        eng.close()
+
+
 def positions(sim):
     return [(c.id, c.laps, round(c.frac, 9), round(c.fuel, 9)) for c in sim.cars]
 

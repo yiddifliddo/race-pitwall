@@ -82,6 +82,7 @@ PIT_OUT_CLEAN = 3          # clean laps wanted after the out-lap, for the pit la
 MIN_PLAN_LAPS = STINT_MIN_LAPS + PIT_OUT_CLEAN + 1     # fewer laps left than this: no stop is planned
 STOP_LAPS = 1              # laps of the session kept for the stop itself
 DEFAULT_RUN_S = 3600.0     # a session with no clock is planned as a 60 minute run
+RUN_MINUTES = (60, 90)     # the session lengths the driver may choose for a run (Main's Practice Session button)
 LIGHTER_SHARE = 0.25       # the stop's load is this share of the start load lighter, or 1.5 x LOAD_GAP_L if more
 SERVED = 0.5               # this much more fuel (L) or energy (%) at the pit exit: the car was serviced
 START_WAIT_S = 5.0         # the start line waits this long in the garage for the pit menu's ratio to be read
@@ -823,9 +824,16 @@ class DataRun:
     `car` is the car MODEL (None, or the class name, when it is not known: the class then stands
     in); `car_entry` the car book's entry for this car here (CarBook.entry), for the ratio to start
     on. `game`, `track`, `cls` and `kind` (the kind of tyre: "dry", "inter", "wet") only name the
-    result."""
+    result.
 
-    def __init__(self, *, game=None, track=None, car=None, cls=None, kind="dry", car_entry: dict | None = None):
+    `minutes`: the session length the driver chose for this run (one of RUN_MINUTES), or None. It
+    is the run's planned session length, counted from the first update the run is fed: the run is
+    planned on the time left of it, unless the game's clock shows less time left, when the clock
+    wins. With no clock it takes the place of DEFAULT_RUN_S. None: planned on the clock alone, as
+    ever (DEFAULT_RUN_S with no clock). Kept for the run's life only: it is not a saved setting."""
+
+    def __init__(self, *, game=None, track=None, car=None, cls=None, kind="dry", car_entry: dict | None = None,
+                 minutes=None):
         self.game = game if game in raceplan.GAMES else None
         self.track = raceplan.short_name(track)
         self.cls = _name(cls)
@@ -833,6 +841,10 @@ class DataRun:
         self.car_known = bool(model) and (self.cls is None or model.lower() != self.cls.lower())
         self.car = model or self.cls
         self.kind = kind if kind in KINDS else "dry"
+        # The session length chosen for this run, in seconds (None: none chosen), and the session
+        # time it is counted from (the first elapsed_s fed).
+        self.run_s = 60.0 * minutes if type(minutes) is int and minutes in RUN_MINUTES else None
+        self._run_from: float | None = None
         book = car_entry.get("fig") if isinstance(car_entry, dict) and isinstance(car_entry.get("fig"), dict) else {}
         self._book: dict[str, float] = {}        # the car book's figures, measured or the game's
         self._book_measured: set[str] = set()
@@ -1001,6 +1013,8 @@ class DataRun:
             f["pit_times"] = {k: _pos(pit_times.get(k)) for k in _PIT if _pos(pit_times.get(k)) is not None}
         n = _num(laps)
         f["laps"] = max(0, int(n)) if n is not None else f.get("laps", 0)
+        if self._run_from is None and "elapsed_s" in f:
+            self._run_from = f["elapsed_s"]      # the chosen session length counts from here
         if "energy_pct" in f:
             self._energy_car = True              # (and it stays one when a reading drops out for a moment)
         elif self._energy_car is None and "fuel_l" in f:
@@ -1135,6 +1149,21 @@ class DataRun:
             self._say("datarun_wait", WAIT_WORDS)
             self._note = "Go to the pits or the garage to start the data run."
 
+    def _time_left(self) -> float | None:
+        """The session time left to plan the run on, in seconds: the game's clock (None with no
+        clock: session_laps then takes DEFAULT_RUN_S). With a session length chosen (run_s): what is
+        left of it since the run began, or the clock when that shows less."""
+        clock = _pos(self._f.get("time_left_s"))
+        if self.run_s is None:
+            return clock
+        left = self.run_s
+        now = self._f.get("elapsed_s")
+        if now is not None and self._run_from is not None:
+            left -= max(0.0, now - self._run_from)
+        # (At least a second: none left is no laps, never "no clock", which would be an hour.)
+        left = max(1.0, left)
+        return left if clock is None else min(clock, left)
+
     def _no_time(self) -> bool:
         """The session is known to be too short for a stop (not: the lap time is not known yet)."""
         lap = self._have("lap_s") or self._median_lap()
@@ -1148,7 +1177,7 @@ class DataRun:
         self._start = start_load(has_energy=bool(self._energy_car), capacity_l=cap, fuel_per_lap=fpl,
                                  energy_per_lap=epl, ratio_lap=self._ratio_lap(), ratio_set=f.get("ratio_set"),
                                  ratio_max=self._have("fuel_ratio_max", "ratio_max"), fuel_item=f.get("fuel_item"))
-        self._plan = run_plan(time_left_s=f.get("time_left_s"), lap_s=self._have("lap_s"), laps_done=f.get("laps", 0),
+        self._plan = run_plan(time_left_s=self._time_left(), lap_s=self._have("lap_s"), laps_done=f.get("laps", 0),
                               reach_laps=self._start["full_laps"],
                               load_l=self._start["fuel_l"] or f.get("fuel_l"), fuel_per_lap=fpl)
         self._work_stop()
@@ -1194,7 +1223,7 @@ class DataRun:
         reach = self._reach()
         if self._plan is None or missed:
             fpl = self._burn()[0]
-            self._plan = run_plan(time_left_s=f.get("time_left_s"), lap_s=self._have("lap_s"), laps_done=laps,
+            self._plan = run_plan(time_left_s=self._time_left(), lap_s=self._have("lap_s"), laps_done=laps,
                                   stint_done=done, reach_laps=None if reach is None else done + reach,
                                   load_l=leg["fuel"], fuel_per_lap=fpl)
             if missed and self._plan is not None and self._plan["stop_lap"] <= laps + 1 \
@@ -1280,7 +1309,7 @@ class DataRun:
         f = self._f
         self._plan = None
         self._stop = None
-        left = session_laps(f.get("time_left_s"), self._have("lap_s") or self._median_lap())
+        left = session_laps(self._time_left(), self._have("lap_s") or self._median_lap())
         if left is not None and left < MIN_PLAN_LAPS:
             self._say(key, GARAGE_WORDS)
             self._finish()
@@ -1347,7 +1376,7 @@ class DataRun:
         self.phase = "run2"
         # The second stint: as planned, but no longer than the session and the load now allow.
         stint2 = self._plan["laps"][1] if self._plan else None
-        left = session_laps(f.get("time_left_s"), self._have("lap_s") or self._median_lap())
+        left = session_laps(self._time_left(), self._have("lap_s") or self._median_lap())
         if left is not None:
             left += STOP_LAPS                    # the stop is behind: its lap is free again
             stint2 = left if stint2 is None else min(stint2, left)

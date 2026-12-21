@@ -166,7 +166,7 @@ START
 
   - Ask Bernie: press the backtick key ` on its own (top left, under Esc), a
     Stream Deck key with the BERNIE icon, or the big ASK BERNIE button on the
-    main or pit screen. The engineer says "We are checking.", works the race
+    pit screen. The engineer says "We are checking.", works the race
     out again as if you box next lap, and says one plan: fuel or energy,
     tyres, repair or not, the stop time with the repair and the pit lane,
     where you rejoin with the cars either side, any more stops, and how it
@@ -178,9 +178,9 @@ START
     the screen, and the pit calls and both screens follow it ("Box this lap"
     once you have crossed the line; after the lap of the stop nothing is
     locked: "That stop has gone by: ask again."). Not locked in time,
-    nothing changes. The main page's Ask Bernie switch, or --ask-bernie off, turns
-    it off. The Claude panel on the Setup page shows "Key loaded" (never the
-    key).
+    nothing changes. --ask-bernie off turns it off (with the source, the start
+    window's Ask Bernie tick too). The Claude panel on the Setup page shows
+    "Key loaded" (never the key).
 
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
 

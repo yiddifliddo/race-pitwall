@@ -67,7 +67,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | [`/api/plan/figures`](#get-apiplanfigures) | The figures a race is planned on for one car at one track, each with where it came from | `/plan` |
 | POST | [`/api/plan/spreads`](#post-apiplanspreads) | The pit spreads for a race, quickest first; changes nothing | `/plan` |
 | POST | [`/api/plan`](#post-apiplan) | Keep a race plan for the engineer to follow, or clear it | `/plan` |
-| POST | [`/api/datarun`](#post-apidatarun) | Start or stop the practice data run | `/plan`, `/setup` |
+| POST | [`/api/datarun`](#post-apidatarun) | Start or stop the practice data run (from Main with a session length of 60 or 90 minutes) | `/`, `/plan`, `/setup` |
 | GET | `/setup` | The Setup page: voice, Claude link, the Race plan panel, the LMU results folder, the pit times learnt, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
 | GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the pages | `/`, `/pit`, `/stops`, `/review`, `/setup`, `/plan` |
 | GET, HEAD | `/chequered-flag.mp4`, `/chequered-flag.jpg` | The chequered flag's 10 second video and its still, played full screen once at your own finish of a race (`chequered` in the state). The whole file (`200`), or one byte range (`Range: bytes=a-b`, `a-` or `-n`: `206` with `Content-Range`); several ranges, or one past the end, get `416`. `Accept-Ranges: bytes`, never cached. | `/`, `/pit` |
@@ -83,8 +83,8 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | GET | [`/api/history/session`](#get-apihistorysession) | One logged session, lap by lap | `/review` |
 | POST | [`/api/select`](#post-apiselect) | Lock or unlock a plan | `/`, `/pit` |
 | POST | [`/api/key`](#post-apikey) | Do what a plan key does (Stream Deck, scripts) | none |
-| POST | [`/api/bernie`](#post-apibernie) | Ask Bernie: ask, lock the plan on offer, or switch it on or off | `/`, `/pit` |
-| GET | `/bernie.png` | The ASK BERNIE buttons' icon (a copy of `streamdeck/png/bernie.png`) | `/`, `/pit` |
+| POST | [`/api/bernie`](#post-apibernie) | Ask Bernie: ask, lock the plan on offer, or switch it on or off | `/pit` |
+| GET | `/bernie.png` | The ASK BERNIE button's icon (a copy of `streamdeck/png/bernie.png`) | `/pit` |
 | POST | [`/api/voice`](#post-apivoice) | Voice on/off, test the voice, pick the voice and speed, the faster-cars calls | `/pit` (on/off, test), `/setup` (voice, speed, traffic, test), the start window (voice, speaker, speed, traffic and test while the race engineer runs) |
 | POST | [`/api/claude`](#post-apiclaude) | Add (check, save, use) or remove the Claude API key; this PC only | `/setup`, the start window (remove, while the race engineer runs) |
 | GET | [`/api/update`](#get-apiupdate) | Updates: the state, what is new, which buttons work, whether this client may press them | `/setup` (the main page shows no version and no update news) |
@@ -745,8 +745,9 @@ update with the car in the last second (`done` false). Its radio log line has
 
 ### POST /api/bernie
 
-Ask Bernie (bernie.py): the pages' **ASK BERNIE** and **Lock this plan**
-buttons, and the main page's switch. From any page of this app, on this PC or
+Ask Bernie (bernie.py): the pit screen's **ASK BERNIE** and **Lock this plan**
+buttons. `{"on": ...}` switches it on or off; no page sends it now (the start
+window's tick and `--ask-bernie` set it at start). From any page of this app, on this PC or
 another (a pit screen on a tablet with `--lan`); never from another web site:
 a request with an `Origin` header that does not name the address it was sent
 to is refused. At most 200 bytes.
@@ -1063,15 +1064,23 @@ A clear with logs off is `200`: the plan in the app's memory is forgotten.
 ### POST /api/datarun
 
 Starts or stops the practice data run in the session under way. The body is
-exactly `{"on": true}` or `{"on": false}`.
+exactly `{"on": true}` or `{"on": false}`, with an optional `"minutes"`: `60`
+or `90`, a whole number, the session length chosen on Main's **Practice
+Session** button. The run is planned on that length, counted from when it
+starts; when the game's clock shows less time left the clock wins, and with no
+clock it takes the place of the 60 minutes a run without a clock is planned on.
+It is kept by that run only, never saved. Without `"minutes"` (the Race plan
+page's button) the run is planned on the game's clock, as before. `"minutes"`
+with `{"on": false}` changes nothing.
 
 | Request | Answer |
 |---|---|
-| `{"on": true}` in a practice session | `200 {"ok": true, "data_run": {...}}`: the state's [data_run](#data_run) as it now stands. The app waits up to a second for the update loop to take the change up, so the answer shows the run started. |
+| `{"on": true}` or `{"on": true, "minutes": 60}` (or `90`) in a practice session | `200 {"ok": true, "data_run": {...}}`: the state's [data_run](#data_run) as it now stands. The app waits up to a second for the update loop to take the change up, so the answer shows the run started. |
 | `{"on": false}` | `200 {"ok": true, "data_run": null}`. Always done: with no run on there is nothing to stop. |
 | `{"on": true}` with no session on the screens | `409 {"ok": false, "data_run": null, "error": "No session yet: join a practice session in the game, then start the data run."}` |
 | `{"on": true}` in a race or qualifying | `409`, "A data run is for a practice session: it cannot be started in a race or qualifying." |
-| Anything but exactly one `on` that is true or false | `400 {"ok": false, "data_run": ..., "error": "Send {\"on\": true} or {\"on\": false}"}` |
+| Anything but exactly one `on` that is true or false, and at most `minutes` beside it | `400 {"ok": false, "data_run": ..., "error": "Send {\"on\": true} or {\"on\": false}"}` |
+| `minutes` other than the whole number 60 or 90 (`45`, `"60"`, `60.0`, `true`, `null`) | `400`, "The minutes must be 60 or 90" |
 | A body over 100 bytes | `413`, "Too much data" |
 | Something broke | `500`, "Something went wrong (ExceptionName)" |
 
@@ -1986,9 +1995,9 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `on` | bool | Switched on (the start window's tick, the main page's switch, `--ask-bernie`) |
+| `on` | bool | Switched on (the start window's tick, `--ask-bernie`) |
 | `phase` | string | `"idle"`, `"checking"` (asked: being worked out, Claude perhaps asked) or `"offered"` (said, waiting for the lock) |
-| `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the main page's "✓ API" beside the Ask Bernie switch, and the pit screen's beside the ASK BERNIE button's name (never under it, where only the state words go). |
+| `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the pit screen's "✓ API" beside the ASK BERNIE button's name (never under it, where only the state words go). |
 | `key` | object | The "Key loaded" tick, as `claude_key` in [GET /api/health](#get-apihealth) |
 | `plan` | object or null | The plan on offer: `box_lap`, `box_words` ("Box next lap", or "Box this lap" once the car is on that lap: worked out on the lap in progress), `fuel_l` (litres to add; null with a fuel ratio), `fuel_ratio`, `energy_to_pct`, `new_tyres`, `corners` (`["FL", "FR", "RL", "RR"]`, some or none), `compound` (`"dry"`, `"inter"`, `"wet"` when it changes, else null), `damage`, `repair`, `repair_s`, `stop_s` (the whole stop: `lane_s` + `stand_s` + the repair), `lane_s`, `stand_s`, `rejoin` (`{"place", "multi" (the place is in class), "lo", "hi", "t_s", "ahead": {"car", "gap_s"}, "behind": {...}}` or null), `stops_after`, `next_stop_lap`, `compare` (`{"name": "plan A", "delta_s", "est_time_cost_s"}`, + slower than the plan in force; a locked plan that is not A, B or C is "the locked plan, <name>", compared as it is followed now), `source` (`"claude"`, `"calculated"` or `"fallback"`), `headline` (the app's: its box words; Claude's: its own words, as it gave them) and `head`, the line both pages show: the box words first, then Claude's headline when it adds something, with Claude's own word on when to box taken out, so it never says "Box next lap" after the line ("Box this lap · Two lefts"). Null when nothing is on offer. |
 | `source` | string or null | Where the plan on offer came from |

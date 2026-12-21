@@ -265,8 +265,8 @@ class Engineer:
         self._base_changes = 0                   # ... and the times one was spread again (its "changed"["n"])
         self._base_lap_s: float | None = None    # the lap time the race is planned on (_ref_lap), this update
         # The practice data run (data_run, set_car_book; datarun.py), worked inside update() only
-        # (_run_tick). `_run_in` and `_book_in` are the two things another thread sets: (True,) or
-        # (False,) asked for, and (the car book,) given, each waiting to be taken up by update().
+        # (_run_tick). `_run_in` and `_book_in` are the two things another thread sets: (True, minutes)
+        # or (False, None) asked for, and (the car book,) given, each waiting to be taken up by update().
         self._run_in: tuple | None = None
         self._book_in: tuple | None = None
         self._car_book = None                    # datarun.CarBook, or None: nothing is kept
@@ -446,12 +446,14 @@ class Engineer:
         first update too: the book is handed over to update() the way select_plan's plan is."""
         self._book_in = (book,)
 
-    def data_run(self, on: bool) -> bool:
+    def data_run(self, on: bool, minutes: int | None = None) -> bool:
         """Start a practice data run (True) or stop the one that is on (False): two stints on
         different loads with one stop between them, to measure this car (datarun.DataRun;
         state["data_run"]). Only in a session that is not a race or qualifying: there, and before
         the first update has shown which session this is, it returns False and nothing changes
         (state["data_run"] stays None). A run is not started once the session is over either.
+        `minutes`: the session length chosen for the run (datarun.RUN_MINUTES: 60 or 90, from Main's
+        Practice Session button), kept by that run only; None plans on the game's clock as ever.
 
         Returns True when it was taken: the run starts, or stops, at the next update. Starting
         while a run is under way leaves that run as it is; stopping keeps what was measured (it goes
@@ -462,7 +464,7 @@ class Engineer:
             return False
         if on and session.get("finished"):
             return False
-        self._run_in = (bool(on),)
+        self._run_in = (bool(on), minutes if type(minutes) is int and minutes in datarun.RUN_MINUTES else None)
         return True
 
     def close(self) -> None:
@@ -1823,7 +1825,7 @@ class Engineer:
             if self._book_in is not None:
                 (self._car_book,), self._book_in = self._book_in, None
             if self._run_in is not None:
-                (on,), self._run_in = self._run_in, None
+                (on, minutes), self._run_in = self._run_in, None
                 run = self._run
                 if not on:
                     if run is not None:
@@ -1832,7 +1834,7 @@ class Engineer:
                         self._run = None
                 elif session_kind(snap.extra) not in DATARUN_NOT_IN and not over \
                         and (run is None or not run.active):
-                    self._run_begin(snap, player)
+                    self._run_begin(snap, player, minutes)
             if self._run is not None:
                 self._run_feed(snap, player, lap_done, over, ref_lap, fuel_rate, energy_rate, pit)
                 self._run_collect(snap)
@@ -1850,9 +1852,10 @@ class Engineer:
                 self._run_base = False
                 self._base_give(None)
 
-    def _run_begin(self, snap: Snapshot, player: CarSnap) -> None:
+    def _run_begin(self, snap: Snapshot, player: CarSnap, minutes: int | None = None) -> None:
         """A new data run for the car and session as they are now. The car is its MODEL as the source
-        gives it (extra["car"]; never an entry or team name), else the class stands in."""
+        gives it (extra["car"]; never an entry or team name), else the class stands in. `minutes`:
+        the session length chosen for it (data_run), or None."""
         game, car = snap.extra.get("game"), snap.extra.get("car")
         car = car.strip() if isinstance(car, str) and car.strip() else None
         cat = self.compounds.player_cat
@@ -1867,7 +1870,7 @@ class Engineer:
             self._run_write()                      # the run before it, if its figures are still waiting
             self._run_result = None
         self._run = datarun.DataRun(game=game, track=snap.track_name, car=car, cls=player.cls, kind=kind,
-                                    car_entry=entry)
+                                    car_entry=entry, minutes=minutes)
         self._run_n += 1
         self._run_lines = []
         self._run_saved = self._run_fault = self._run_hold = None

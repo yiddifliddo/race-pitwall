@@ -523,8 +523,8 @@ size: then that one column scrolls).
 - **A smaller window** shows **a window at a time**, at a size you can read
   from the seat. A 1080p projector or TV at 200% Windows scaling is one of
   these (it is 960 x 540 to the browser), and so is a small tablet.
-  - **Window 1, the car and the track:** Ask Bernie, the track map, incidents,
-    fuel and energy, and tyres.
+  - **Window 1, the car and the track:** the Practice Session button, the
+    track map, incidents, fuel and energy, and tyres.
   - **Window 2, strategy and timing:** the plans on the left, and the timing
     table on the right, the full height of the screen.
   - **Window 3, weather and drivers:** only there when the game gives weather,
@@ -534,12 +534,12 @@ size: then that one column scrolls).
   window and the left one for the one before; after the last window comes the
   first again. The right arrow also says where you are: "2/3". Each arrow is
   64 px wide whatever the size of the screen, and kept clear of everything
-  that changes the plan: ASK BERNIE and Lock this plan, Unlock plan, and the
+  that changes the plan: the Practice Session button, Unlock plan, and the
   plan cards in window 2, which lock a plan when you tap one.
 - **The buttons keep their size.** On a smaller window everything is drawn
-  smaller to fit, but not the things you press: ASK BERNIE and Lock this plan
-  stay at least 64 px tall, Unlock plan 48 px, and the Screen chip and the
-  Ask Bernie switch stay big enough to hit.
+  smaller to fit, but not the things you press: the Practice Session button
+  stays at least 64 px tall, Unlock plan 48 px, and the Screen chip stays big
+  enough to hit.
 - **The keys.** On a keyboard, **Right arrow** or **Page Down** is the next
   window, **Left arrow** or **Page Up** the one before: one window a press.
   They work only while a window at a time is shown, and not while you are
@@ -547,12 +547,6 @@ size: then that one column scrolls).
 - **What stays put.** The tabs, the top bar and the locked-plan banner (the
   countdown to your stop) are above the windows: they are on screen whichever
   window you are on.
-- **Ask Bernie takes window 1.** ASK BERNIE, its plan and **Lock this plan**
-  are in window 1. While Bernie is checking or has a plan on offer, the screen
-  turns to window 1 by itself, and the arrows are dimmed and do nothing, so a
-  press meant for Lock never turns the plan away. When it is done, the window
-  you chose comes back. If the app's data stops meanwhile (the top bar says
-  "Data stopped"), the arrows work again at once.
 - The window you chose is remembered until you close the browser tab.
 
 **The Screen chip: three choices.** The **Screen** chip in the top bar says how
@@ -652,29 +646,32 @@ banner reads "Locked plan: Pit now · Race plan paused". A practice data run
 shows as "Practice data run". See [Race plan](#race-plan) and
 [Practice data run](#practice-data-run).
 
-### Ask Bernie (top left, above the map)
+### Practice Session (top left, above the map)
 
 At the top of the first column, above the track map (in window 1 when a
-window at a time is shown): the big **ASK BERNIE** button with the BERNIE icon
-(see [Ask Bernie](#ask-bernie)). Under its name the button says only what it is
-doing: "checking…" while the plan is worked out, "saying the plan…", "press
-again to lock", or "Off"; nothing while it waits to be pressed. When there is
-a plan it takes a row of its own under the button (when to box, "Box next
-lap" or "Box this lap"
-once you have crossed the line, with Claude's headline after it, what to take, the stop time,
-where you come out and the stops after it), with an amber **Lock this plan
-(12 s)** button counting down beside the ASK BERNIE button (under the plan on
-a phone held upright). On the right, "✓ API" shows above the
-switch when Claude will work the plan out (on the pit screen it shows beside
-the button's name).
-The **Ask Bernie** switch on the right turns it on or off for this run and the
-next; off, the box is greyed out and the button does nothing. After an offer
-it says how it ended: "Last plan locked: box lap 31", or "Last plan not
-locked: the plan in force stays".
+window at a time is shown): the big **Practice Session** button. It starts the
+[practice data run](#practice-data-run) from the main screen, so you need not
+leave the game for the Race plan page.
 
-On a screen showing a window at a time, the screen turns to window 1 while
-Bernie is checking or has a plan on offer, so the plan and **Lock this plan**
-are in front of you; the arrows wait until it is done.
+- **Press it** and a box opens over the screen, **Practice Session**, asking
+  "How long is the practice session?" with two big buttons, **60 minutes** and
+  **90 minutes**, and **Cancel**. Press the length of the session you have
+  joined: the data run starts, planned on that length, and the box closes.
+- If the app says no, the box stays open and shows why, in the app's own
+  words: "A data run is for a practice session: it cannot be started in a race
+  or qualifying." or "No session yet: join a practice session in the game, then
+  start the data run."
+- **Cancel**, the **Esc** key or a tap outside the box closes it and changes
+  nothing.
+- **While a data run is on** the button says so, with where the run is:
+  "Practice Session: garage", "stint 1", "box", "stint 2" or "done". Press it
+  and the box offers **Stop the data run** and **Cancel** instead; stopping
+  keeps what the run has measured.
+
+**Ask Bernie is on the pit screen, not here.** The big **ASK BERNIE** button,
+its plan and **Lock this plan** are on the [pit screen](#the-buttons), and the
+backtick key works as ever (see [Ask Bernie](#ask-bernie)). A plan you lock
+there shows in the main screen's locked-plan banner as any locked plan does.
 
 ### Track map and incidents (left)
 
@@ -999,7 +996,7 @@ outside it: on a short screen it is smaller, not cut off.
 
 When your own car crosses the line to finish a race, the main screen and the
 pit screen play a chequered flag video, about 10 seconds long, over the whole
-screen (the tabs and Ask Bernie too). It is muted: Bernie still speaks
+screen (the tabs and, on the pit screen, Ask Bernie too). It is muted: Bernie still speaks
 through the PC as usual. It goes away by itself at its end; tap or click
 anywhere on it to close it at once.
 
@@ -1348,11 +1345,22 @@ fuel than the energy needs).
 
 ### Starting it
 
-Join a practice session of 60 to 90 minutes and stay in the garage. Then press
-**Practice data run (60 to 90 minute session, 1 pit stop)** on the
-[Race plan](#race-plan) page (part 1, at the top) or in the Setup page's Race plan panel.
-The button then reads **Stop the data run**: press it to end the run early
-(what it has measured is kept).
+Join a practice session of 60 to 90 minutes and stay in the garage. Then
+either:
+
+- press the **Practice Session** button at the top left of the
+  [main screen](#practice-session-top-left-above-the-map) and choose **60
+  minutes** or **90 minutes**, the length of the session you joined. The run
+  is planned on that length, counted from when you press it; if the game's
+  clock shows less time left, the clock wins. The button then reads
+  "Practice Session" with where the run is, and pressing it again offers
+  **Stop the data run**; or
+- press **Practice data run (60 to 90 minute session, 1 pit stop)** on the
+  [Race plan](#race-plan) page (part 1, at the top) or in the Setup page's
+  Race plan panel. That run is planned on the game's clock. The button then
+  reads **Stop the data run**.
+
+Stop the data run ends the run early (what it has measured is kept).
 
 - It is for practice only: "A data run is for a practice session: it cannot
   be started in a race or qualifying."
@@ -1361,7 +1369,8 @@ The button then reads **Stop the data run**: press it to end the run early
 - Pressed while out on the track, it waits: Bernie says "Data run: box to
   start it." and the page reads "Go to the pits or the garage to start the
   data run."
-- A session with no clock is planned as 60 minutes. With less than about 13
+- A session with no clock is planned as 60 minutes, or as the 60 or 90
+  chosen on the main screen's Practice Session button. With less than about 13
   laps of session left there is no room for a stop: "Not enough time for a
   stop: the run measures what it can."
 
@@ -3077,7 +3086,7 @@ lap.
 **Ask.** Press the backtick key `` ` `` on its own (the top-left key under
 Esc), a Stream Deck key that sends it (**System > Hotkey**, the key named
 QuoteLeft with no modifier, the BERNIE icon `streamdeck/png/bernie.png`), or
-the big **ASK BERNIE** button on the main page or the pit screen. The engineer
+the big **ASK BERNIE** button on the pit screen. The engineer
 says "We are checking." straight away, works the whole race out again as if you
 box at the end of next lap (this lap if the car cannot reach the next), and
 says one plan:
@@ -3133,9 +3142,8 @@ plans.
 
 **Lock it.** After the plan the engineer says "Press lock within 15 seconds to
 keep this plan." The 15 seconds start once the plan has been said. Press the
-backtick key again, or **Lock this plan** on the main page or the pit screen
-(it counts the seconds down; a main screen showing a window at a time turns
-to window 1, where it is, and holds its arrows until the offer ends), and the
+backtick key again, or **Lock this plan** on the pit screen
+(it counts the seconds down), and the
 engineer says "Bernie's plan locked. Box
 next lap." ("Box this lap." once you have crossed the line). A lock after the
 lap of the stop has gone by locks nothing: "That stop has gone by: ask again."
@@ -3154,16 +3162,14 @@ press while it is still checking is ignored; a press after a lapse asks again.
 grey "No key" (red "Key loaded, link failing" when the key is there but the
 last call failed; grey "Claude not installed" when the race engineer runs from
 the project folder without Claude's package), and the Setup page's Claude panel
-the same. On the main screen, "✓ API" shows above the Ask Bernie switch
-when Claude will work the plan out, and on the pit screen beside the ASK
-BERNIE button's name (under its name it shows only what it is doing). A plan
-worked out that way has "(API)" after its headline on both screens. No part
+the same. On the pit screen "✓ API" shows beside the ASK BERNIE button's
+name when Claude will work the plan out (under its name it shows only what it
+is doing). A plan worked out that way has "(API)" after its headline. No part
 of the key is ever shown.
 
 **Switching it off.** Ask Bernie is on unless you switch it off: untick
-**Ask Bernie** in the start window's Claude box, untick the **Ask Bernie**
-switch on the main page (kept in `settings.json` for the next start), or start
-with `--ask-bernie off`. Off, the key and the buttons do nothing, and the
+**Ask Bernie** in the start window's Claude box (kept in `settings.json` for
+the next start), or start with `--ask-bernie off`. Off, the key and the buttons do nothing, and the
 buttons are greyed out. The backtick key still reaches the game and Windows
 either way: the app only listens.
 
@@ -3625,7 +3631,7 @@ the downloaded app, the easiest way is a shortcut: right-click
 | `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
-| `--ask-bernie {on,off}` | as last switched on the main page or the start window, else `on` | Ask Bernie: the backtick key and the pages' ASK BERNIE button (see [Ask Bernie](#ask-bernie)). Off: they do nothing. | `--ask-bernie off` |
+| `--ask-bernie {on,off}` | as last switched in the start window, else `on` | Ask Bernie: the backtick key and the pit screen's ASK BERNIE button (see [Ask Bernie](#ask-bernie)). Off: they do nothing. | `--ask-bernie off` |
 | `--limits-calls {on,off}` | as saved in the start window, else `on` | With the voice on, Le Mans Ultimate: "Track limits, 3 of 4." when your track limits points go up (see [Track limits](#track-limits)). The other parts of the engineer's radio have their own `--...-calls` options (see [The engineer's radio](#the-engineers-radio)). | `--limits-calls off` |
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, the game's own volume goes down a little and comes back after (see [The game quieter during calls](#the-game-quieter-during-calls)). | `--duck-game off` |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. | `--duck-percent 20` |
@@ -3815,8 +3821,6 @@ Press the **Screen** chip in the main screen's top bar (see
   to turn to the next.
 - **All on one screen** shows everything at once, smaller.
 - **Auto** picks one of the two by the size of the window.
-- The arrows are dimmed and do nothing while Ask Bernie is checking or has a
-  plan on offer. They work again when it is done.
 - The arrow keys do nothing? They turn the window only while a window at a
   time is shown and the browser is the window in front.
 - On an upright screen there is no chip: the panels stack and you scroll.

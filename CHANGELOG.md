@@ -13,6 +13,19 @@ While the version starts with 0, anything can still change between versions.
 - The Race plan page starts with the practice data run, the step done
   first, before the race: it is now part 1, then Race, The figures and The
   plans.
+- Main has a big **Practice Session** button at the top left, in place of
+  Ask Bernie. A tap asks how long the practice session is, **60 minutes** or
+  **90 minutes**, in a box over the screen, and starts the practice data run
+  planned on that length (the game's clock wins when it shows less time
+  left). If the app says no (not a practice session, no session yet) the box
+  shows why and stays open; Cancel, Esc or a tap outside closes it. While a
+  run is on the button says where it is ("Practice Session: stint 1"), and a
+  tap offers **Stop the data run**. `POST /api/datarun` takes an optional
+  `"minutes"`, 60 or 90.
+- Ask Bernie is on the Pit screen now, not Main: the ASK BERNIE button, Lock
+  this plan, the backtick key and the start window's tick work as before.
+  Main no longer turns to window 1 or holds its arrows while Bernie has a plan
+  on offer.
 
 ### Fixed
 
