@@ -421,6 +421,39 @@ What the app does with it is in [STRATEGY.md](STRATEGY.md#the-fuel-ratio). Witho
 the web API (or `--no-web-api`) the app does not know the menu, and plans such a
 car in litres.
 
+#### What the game shows of the fuel
+
+Seen on the owner's screen on 20 December 2026, in a GT3. The app only reads the
+game: every one of these is a figure the driver sets by hand, or one the game
+works out from what was set.
+
+| Where | What it shows |
+|---|---|
+| Garage, Car Setup > Powertrain > Engine | `Virtual Energy 88% (29.7 laps)` and `Fuel Ratio 0.84`, and under them `73.9L Fuel Carried`. The driver sets the energy and the ratio; the game shows the laps and the litres (litres = energy % x ratio). |
+| In the car, the Pitstop menu | `Virtual energy 88% 29 laps`, `Fuel ratio 0.84`, `Tyres:` and one line for each wheel (`No Change`, `New Soft`). No litres line. |
+| In the car, by the speedo | Fuel `73.8L (28.5 laps)` and `NRG 88.0% (28.9 laps)`. When the two lap figures match, the ratio is right; fuel laps below energy laps means the fuel runs out first. |
+| The game's Fuel page | `Push 28.4 laps 49 mins 3.10%`, `Estimate 28.9 laps 50 mins 2.96%`, and `Last`. |
+
+**The game never works the ratio out for the driver.** Each car is different,
+and the ratio the game starts a car on is always cautious: more fuel than the
+energy needs. Finding the real figure for each car is what the practice data
+run is for (see the [user manual](USER-MANUAL.md#practice-data-run)).
+
+So every fuel instruction the app gives, spoken or shown, is in the game's own
+order: **virtual energy %, its laps, fuel ratio, litres carried**. On the Race
+plan page a start load reads "Virtual Energy 88% (29.7 laps)", "Fuel Ratio
+0.84", "73.9 L Fuel Carried", so it can be read against the garage screen; the
+data run says "Virtual energy 100 percent. Fuel ratio 0.99. You should see 99
+litres." A stop is given as the pit menu takes it: "Lap 29: energy to 100% (29
+laps), ratio 0.84, 4 new tyres" (the energy laps a whole number, as the menu
+shows them). A car without virtual energy gets litres and laps only.
+
+The car book keeps the measured ratio per car **model**: the model text the game
+gives for the player's car, never the entry name (entry names hold team names).
+The app also reads the tank size and, from the pit menu, the top of the fuel
+ratio menu; both go in the lap log's header (`capacity_l`, `fuel_ratio_max`)
+beside the car (`car`).
+
 ### Damage and the repair
 
 After a spin or a crash the next stop may have to repair the car. Two things

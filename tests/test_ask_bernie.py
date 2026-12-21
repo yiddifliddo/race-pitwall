@@ -118,16 +118,16 @@ GOOD = {"fuel_l": 50, "energy_to_pct": None, "corners": ["FL", "RL"], "compound"
 
 
 # The plan's line on both pages, drawBernie's bn-head (PageTests checks the pages say exactly this):
-#   p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (Claude)' : '') : ''
+#   p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (API)' : '') : ''
 BN_HEAD_JS = ("$('bn-head').textContent = p ? (p.head || p.box_words || '') + "
-              "(p.source === 'claude' ? ' (Claude)' : '') : '';")
+              "(p.source === 'claude' ? ' (API)' : '') : '';")
 
 
 def page_head(p):
     """BN_HEAD_JS in Python, on the "bernie" block's plan (AskBernie.state)."""
     if not p:
         return ""
-    return (p.get("head") or p.get("box_words") or "") + (" (Claude)" if p.get("source") == "claude" else "")
+    return (p.get("head") or p.get("box_words") or "") + (" (API)" if p.get("source") == "claude" else "")
 
 
 def calc_wets():
@@ -593,9 +593,9 @@ class ClaudeTests(WithSdk):
         self.eng.lap = 10
         got = self.run_once(b)
         self.assertTrue(got["words"].startswith("Box next lap."), got["words"])
-        self.assertEqual(page_head(b.state(10)["plan"]), "Box next lap · Two lefts (Claude)")
+        self.assertEqual(page_head(b.state(10)["plan"]), "Box next lap · Two lefts (API)")
         shown = page_head(b.state(11)["plan"])
-        self.assertEqual(shown, "Box this lap · Two lefts (Claude)")
+        self.assertEqual(shown, "Box this lap · Two lefts (API)")
         self.assertNotIn("next lap", shown)
         b.said(1, False)
         self.assertEqual(b.lock("key", 11)["ask"]["box_words"], "Box this lap")
@@ -954,7 +954,7 @@ class KeyNeverShownTests(WithSdk):
         self.assertNotIn(KEY, state)
         self.assertNotIn(KEY[-12:], state)
         self.assertEqual(self.app.claude_state()["tick"], {"state": "ok", "text": "✓ Key loaded"})
-        self.assertTrue(self.app.bernie_state()["claude"])                 # the button's "✓ Claude"
+        self.assertTrue(self.app.bernie_state()["claude"])                 # the button's "✓ API"
         for path, method, body in (("/api/health", "GET", None), ("/api/state", "GET", None),
                                    ("/api/claude", "GET", None), ("/api/bernie", "POST", {"on": True}),
                                    ("/api/bernie", "POST", {"action": "ask"})):
@@ -994,14 +994,14 @@ class PageTests(unittest.TestCase):
         self.assertIn("Claude", self.pit[self.pit.index("function drawBernie"):])
 
     def test_claude_shows_beside_the_button_never_under_it(self):
-        # "✓ Claude" while Claude works the plan out: beside the switch on Main, beside the button's name on
+        # "✓ API" while Claude works the plan out: beside the switch on Main, beside the button's name on
         # Pit (a chip of its own, never in #bn-sub, which has only the state words).
-        self.assertIn('<span class="chip claude" id="bn-claude">&#10003; Claude</span>', self.main)
+        self.assertIn('<span class="chip claude" id="bn-claude">&#10003; API</span>', self.main)
         # A real display value on both pages: each page's stylesheet hides the chip (#bn-claude{display:none}),
         # so clearing its own style ('', as Main did) never showed it.
         self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.main)
         self.assertIn("#bn-claude{display:none}", self.main)
-        self.assertIn('<span>ASK BERNIE<span id="bn-claude">&#10003; Claude</span><small id="bn-sub"></small></span>',
+        self.assertIn('<span>ASK BERNIE<span id="bn-claude">&#10003; API</span><small id="bn-sub"></small></span>',
                       self.pit)
         self.assertIn("$('bn-claude').style.display = b.on && b.claude ? 'inline-block' : 'none';", self.pit)
         self.assertIn("#bn-claude{display:none;", self.pit)

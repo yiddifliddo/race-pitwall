@@ -175,8 +175,8 @@ class ServerSecurityTests(unittest.TestCase):
 
     # -- the Host header -----------------------------------------------------------------------------
     def test_a_rebinding_name_is_refused_on_every_get(self):
-        for path in ("/", "/pit", "/review", "/stops", "/tabs.css", "/tabs.js", "/api/state", "/api/history",
-                     "/api/health", "/favicon.png"):
+        for path in ("/", "/pit", "/review", "/stops", "/plan", "/tabs.css", "/tabs.js", "/api/state", "/api/history",
+                     "/api/health", "/favicon.png", "/api/plan", "/api/plan/figures"):
             with self.subTest(path=path):
                 status, raw, ctype = self.request("GET", path, host=f"{REBIND}:{self.port}")
                 self.assertEqual(status, 403)
@@ -192,7 +192,8 @@ class ServerSecurityTests(unittest.TestCase):
         for path, body in (("/api/select", {"id": None}), ("/api/voice", {"on": True}),
                            ("/api/bernie", {"action": "ask"}), ("/api/bernie", {"on": False}),
                            ("/api/key", {"action": "unlock"}), ("/api/claude", {"remove": True}),
-                           ("/api/update", {"action": "check"})):
+                           ("/api/update", {"action": "check"}), ("/api/plan", {"clear": True}),
+                           ("/api/plan/spreads", {"race": {"laps": 94}}), ("/api/datarun", {"on": True})):
             with self.subTest(path=path):
                 # As a rebinding page sends it: its own name in Host, and in Origin too.
                 status, _, _ = self.request("POST", path, body, host=f"{REBIND}:{self.port}",
@@ -231,7 +232,8 @@ class ServerSecurityTests(unittest.TestCase):
                        f"http://10.0.0.66:{self.port}", f"http://127.0.0.1:{self.port + 1}"):
             for path, body in (("/api/select", {"id": None}), ("/api/voice", {"on": True}),
                                ("/api/voice", {"test": True}), ("/api/bernie", {"action": "ask"}),
-                               ("/api/bernie", {"on": False})):
+                               ("/api/bernie", {"on": False}), ("/api/plan", {"clear": True}),
+                               ("/api/plan/spreads", {"race": {"laps": 94}}), ("/api/datarun", {"on": True})):
                 with self.subTest(origin=origin, path=path, body=body):
                     status, raw, _ = self.request("POST", path, body, origin=origin)
                     self.assertEqual(status, 403, raw)

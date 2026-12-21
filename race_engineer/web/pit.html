@@ -109,6 +109,11 @@ button.plan.locked{border-color:var(--text);background:var(--text);color:var(--b
 button.plan.locked .d{color:#3a414d}
 button.side{flex:none;text-align:center}
 button.side.on{border-color:var(--good)}
+/* A race plan picked on the Race plan page is not a lock made here: no "tap to unlock" for it, but a
+   plain link to the page it is changed on, at the end of the row. */
+#buttons a{flex:none;align-self:center;color:var(--text2);padding:.3em .3em}
+/* A practice data run in the garage: what to set, a line each, in the game's own order. */
+#c-take div{white-space:nowrap}
 /* Ask Bernie (bernie.py): the big button, the plan on offer and "Lock this plan" with the seconds left. */
 #bernie{flex:none;display:none;gap:1vw;align-items:stretch}
 #bernie.show{display:flex}
@@ -116,7 +121,7 @@ button.side.on{border-color:var(--good)}
 #bn-ask img{width:2.4em;height:2.4em;border-radius:8px}
 #bn-ask small{display:block;font-size:.65em;font-weight:600;color:var(--text2)}
 #bn-ask small:empty{display:none}     /* only the state words under ASK BERNIE, never an idle line */
-/* "✓ Claude" beside ASK BERNIE while Claude works the plan out (a key loaded), as on Main. */
+/* "✓ API" beside ASK BERNIE while Claude works the plan out (a key loaded), as on Main. */
 #bn-claude{display:none;margin-left:.4em;padding:.05em .5em;border:1px solid #b9a2ff;border-radius:999px;
   color:#b9a2ff;font-size:.55em;font-weight:650;vertical-align:middle}
 #bernie.checking #bn-ask{border-color:#b9a2ff}
@@ -184,7 +189,7 @@ button.side.on{border-color:var(--good)}
 </div>
 <div id="actions">
 <div id="bernie">
-  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<span id="bn-claude">&#10003; Claude</span><small id="bn-sub"></small></span></button>
+  <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<span id="bn-claude">&#10003; API</span><small id="bn-sub"></small></span></button>
 </div>
 <div class="bottom" id="buttons"></div>
 </div>
@@ -296,6 +301,8 @@ function drawCall(s) {
   const saving = !!(n.save && n.save.fuel_target != null);
   const xo = !p.finished && !s.session.finished ? s.crossover : null;   // the lap-time crossover (wets / slicks)
   let cls = '', head = '–', sub = '', take = takeText(n.take), out = '', swapTo = null;
+  const dr = s.data_run && s.data_run.on !== false ? s.data_run : null;      // a practice data run (datarun.py)
+  let takeLines = null;                          // the garage load of a data run, a line each
   if (p.finished) {                              // the car's own race is over: nothing below is live
     cls = 'done'; head = 'Finished'; take = plural(p.laps_done, 'lap');
     sub = 'Fuel, energy and tyres are shown as the car crossed the line.';
@@ -313,6 +320,11 @@ function drawCall(s) {
     sub = (pen.words || 'Penalty.') + ' Box this lap to serve it.' +
       (pen.laps_since > 0 ? ' Given ' + plural(pen.laps_since, 'lap') + ' ago.' : '') +
       (pen.outstanding > 1 ? ' ' + pen.outstanding + ' to serve.' : '');
+  }
+  // A practice data run, still in the garage: what to set before driving out, in the game's own order.
+  else if (dr && dr.phase === 'garage') {
+    head = 'Data run'; take = ''; takeLines = loadLines(dr.start);
+    sub = dr.note || (takeLines.length ? 'Set this in the garage, then drive out.' : 'Waiting for the car: join the session in the game.');
   }
   // In the pit lane with no stop planned (nothing to plan from yet, or a stop the plan did not ask for).
   else if (p.in_pit && (!n.source || n.phase === 'done')) { cls = 'pit'; head = 'In the pits'; take = ''; out = pitOut(s); }
@@ -341,6 +353,10 @@ function drawCall(s) {
       (n.save.still_to_find_pct > 0.2 ? ': ' + num(n.save.still_to_find_pct, 0) + '% less than now.' : '.');
   }
   else if (n.phase === 'done') { cls = 'done'; head = 'No stop needed'; sub = 'Run to the finish on what you have.'; take = ''; }
+  // A plan with no stop lap yet (a data run waiting for a lap of fuel use): never "box this lap".
+  else if (n.laps_until == null) {
+    head = (s.guide && s.guide.headline) || 'Waiting for a lap'; sub = (s.guide && s.guide.sub) || ''; take = '';
+  }
   else if (n.laps_until <= 0) {
     cls = 'box'; head = 'BOX THIS LAP'; sub = 'Pit at the end of lap ' + n.lap; out = outText(n.take, s);
     swapTo = n.take ? n.take.swap_to : null;
@@ -353,7 +369,7 @@ function drawCall(s) {
     sub = 'End of lap ' + n.lap + (n.take ? ' · stop about ' + n.take.est_stop_s + ' s' : '');
   }
   // Not with "BOX NOW" (no stop lap, laps_until null): nothing comes "then" when the car cannot do another lap.
-  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length) {
+  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length && !takeLines) {
     const then = (n.then || []).length ? 'then lap ' + n.then.join(', ') : 'then to the finish';
     // The window, only when the stop counted down to is in it (not a plan with fewer stops, saving fuel).
     const win = n.lap >= (s.pit_window || {}).from && n.lap <= (s.pit_window || {}).to ? winText(s.pit_window, p.lap) : '';
@@ -365,13 +381,13 @@ function drawCall(s) {
       (xo && xo.status === 'box' && xo.call !== 'box' ? ' · ' + (xo.to_word || 'other tyres') + ' quicker now' : '');
   }
   box.className = cls;
-  $('c-plan').textContent = !n.source ? '' : n.source === 'locked' ? 'Locked plan: ' + n.plan_name
-    : 'Recommended: plan ' + n.plan_id + ', ' + n.plan_name + ' (not locked)';
+  $('c-plan').textContent = planLine(s, n);
   $('c-head').textContent = head;
   // Team races: this stop is a driver swap. Big, with who takes over under it.
   $('c-swap').style.display = swapTo ? 'block' : 'none';
   $('c-swap').replaceChildren(...(swapTo ? [document.createTextNode('DRIVER CHANGE'), el('small', '', swapTo)] : []));
-  $('c-take').textContent = take;
+  if (takeLines) $('c-take').replaceChildren(...takeLines.map(t => el('div', '', t)));
+  else $('c-take').textContent = take;
   // Where the car comes out after this stop: an estimate (the other cars are taken to stay out).
   $('c-out').replaceChildren(...(out ? [document.createTextNode(out), el('small', '', 'est.')] : []));
   $('c-sub').textContent = sub;
@@ -382,8 +398,14 @@ function drawCall(s) {
   // Every warning that applies, not just the first.
   // The game's pit menu is not set to the tyres the crossover calls for.
   const tyreMenu = xo && xo.menu_warning && !p.in_pit ? xo.menu_warning : '';
-  const warn = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu, tyreMenu]
+  // The race plan was spread again: why, and the new next stop lap, in place of the engine's own
+  // "Plan changed. <why>" (the same words without the lap).
+  const change = p.finished || s.session.finished ? '' : planChange(s.baseline, p.lap);
+  const engineSaysIt = !!change && typeof n.warning === 'string' && n.warning.startsWith('Plan changed.');
+  const said = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu, tyreMenu]
     .filter(Boolean).join(' · ');
+  const warn = !change ? said : engineSaysIt ? change + said.slice(n.warning.length)   // n.warning is the first of them
+    : [change, said].filter(Boolean).join(' · ');
   $('c-warn').style.display = warn ? 'inline-block' : 'none';
   $('c-warn').textContent = warn;
   // An undercut on offer, or the risk of one from the car behind: one line, kept while one is locked
@@ -537,6 +559,52 @@ function noteButtons() {
 const justMoved = () => Date.now() - buttonsMoved < MOVED_MS;
 window.addEventListener('resize', noteButtons);
 
+// The race plan picked on the Race plan page (/plan; state.baseline, guide key "raceplan") and a
+// practice data run's one stop ("datarun") are followed like a locked plan, but they are not a lock
+// made here: the line over the call says "Race plan: Long first", not "Locked plan", and while a
+// plan the driver locked comes first it says "Race plan paused". During a data run it is the
+// checklist in one line: "Data run: 3 of 9 measured".
+function planLine(s, n) {
+  const g = s.guide, b = s.baseline, dr = s.data_run;
+  if (dr && dr.on !== false) {
+    const checks = Array.isArray(dr.checks) ? dr.checks : [];
+    return dr.phase === 'garage' ? 'Data run: set this in the garage'
+      : 'Data run: ' + checks.filter(c => c.state === 'measured').length + ' of ' + checks.length + ' measured';
+  }
+  if (!n.source) return '';
+  if (n.source !== 'locked') return 'Recommended: plan ' + n.plan_id + ', ' + n.plan_name + ' (not locked)' +
+    (b && b.key === 'raceplan' && b.status === 'waiting' ? ' · Race plan: waiting for a lap' : '');
+  if (g && g.key === 'raceplan') return 'Race plan: ' + (b && b.name ? b.name : String(n.plan_name || '').replace(/^Race plan: /, ''));
+  if (g && g.key === 'datarun') return n.plan_name || 'Practice data run';
+  return 'Locked plan: ' + n.plan_name + (b && b.status === 'suspended' ? ' · ' + (b.key === 'datarun' ? 'Data run paused' : 'Race plan paused') : '');
+}
+// The race plan was spread again (state.baseline.changed): why, and the new next stop lap. Shown on
+// the lap it happened and the one after, as the engine's own "Plan changed" warning is. '' with none.
+function planChange(b, lap) {
+  const ch = b && b.status !== 'done' ? b.changed : null;
+  if (!ch || lap == null || lap < ch.at_lap || lap - ch.at_lap > 1) return '';
+  const to = Array.isArray(ch.to) ? ch.to : [];
+  return 'Plan changed. ' + (ch.why ? ch.why + ' ' : '') + (to.length ? 'Next stop lap ' + to[0] + '.' : 'No more stops.');
+}
+// What to set in the garage for a practice data run (state.data_run.start), a line each in the
+// order the game's garage screen shows it: "Virtual Energy 100% (33 laps)", "Fuel Ratio 0.99",
+// "96.0 L Fuel Carried" (the game works the litres out: energy % x ratio). A car without virtual
+// energy: "Fuel 60 L (22 laps)".
+function loadLines(st) {
+  if (!st) return [];
+  const out = [], whole = v => String(Number(Number(v).toFixed(1))), laps = v => v != null ? ' (' + whole(v) + ' laps)' : '';
+  if (st.energy_pct != null) {
+    out.push('Virtual Energy ' + num(st.energy_pct, 0) + '%' + laps(st.energy_laps));
+    if (st.fuel_ratio != null) {
+      out.push('Fuel Ratio ' + num(st.fuel_ratio, 2));
+      if (st.fuel_l != null) out.push(num(st.fuel_l, 1) + ' L Fuel Carried');
+      return out;
+    }
+  }
+  if (st.fuel_l != null) out.push('Fuel ' + whole(st.fuel_l) + ' L' + laps(st.fuel_laps));
+  return out;
+}
+
 let shownPlans = [];
 let buttonsKey = '';
 function drawButtons(s) {
@@ -576,7 +644,16 @@ function drawButtons(s) {
     voice.onclick = () => { if (!justMoved()) post('/api/voice', { on: !v.on }); };
     const test = el('button', 'side', 'Test voice');
     test.onclick = () => { if (!justMoved()) post('/api/voice', { test: true }); };
-    $('buttons').replaceChildren(...out, voice, test);
+    // A race plan is followed like a locked plan but is not locked here: no button unlocks it. A plain
+    // link to the page it is changed on instead; a practice data run gets nothing.
+    const more = [];
+    if (locked === 'raceplan') {
+      const link = el('a', '', 'Change on the Race plan page');
+      link.href = '/plan';
+      link.onclick = ev => { if (justMoved()) ev.preventDefault(); };
+      more.push(link);
+    }
+    $('buttons').replaceChildren(...out, voice, test, ...more);
   }
   $('said').textContent = v.last ? 'Last call: ' + v.last : v.on ? 'Pit calls are spoken through the speakers of the PC running the app.' : '';
 }
@@ -620,7 +697,7 @@ function drawBernie(b, s) {
   $('bn-plan').style.display = p ? '' : 'none';
   // The box words first, as said and locked ("Box this lap" once the line is crossed), then Claude's
   // headline if it adds something: p.head (bernie.head_words), never Claude's own "Box next lap".
-  $('bn-head').textContent = p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (Claude)' : '') : '';
+  $('bn-head').textContent = p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (API)' : '') : '';
   $('bn-take').textContent = p ? bernieTake(p) : '';
   $('bn-out').textContent = p ? bernieOut(p, s) : '';
   const lock = $('bn-lock');

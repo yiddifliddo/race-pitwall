@@ -16,8 +16,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, bernie, debuglog, ducking, history, keys, netinfo, results_xml, streamdeck, voice
+from . import (__version__, bernie, datarun, debuglog, ducking, history, keys, lmu_source, netinfo, pitbook, raceplan,
+               results_xml, streamdeck, voice)
 from .engineer import Engineer
+from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
 from .pitcalls import Call, PitCalls, gaps_figures, gaps_now_words, out_place_words
 from .radio import Radio
@@ -28,10 +30,11 @@ from .team import Rules
 from .traffic import Traffic, save_traffic
 from .updater import CLOSE_GAME, EXIT_PORT_BUSY, game_running
 from .voice import INFO, Speaker
+from .weather import compound_category
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/": "index.html", "/index.html": "index.html", "/review": "review.html", "/pit": "pit.html",
-         "/stops": "stops.html", "/setup": "setup.html"}
+         "/stops": "stops.html", "/setup": "setup.html", "/plan": "plan.html"}
 # The touch tabs at the top of every page: their look and their script, the same file for all four pages.
 STATIC = {"/tabs.css": ("tabs.css", "text/css; charset=utf-8"),
           "/tabs.js": ("tabs.js", "text/javascript; charset=utf-8")}
@@ -47,7 +50,43 @@ ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favi
 BERNIE_BODY_MAX = 200           # POST /api/bernie: {"action": "ask"} or {"on": false}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
 RESULTS_BODY_MAX = 1024         # POST /api/results-folder: {"folder": "D:\\..."} or {"folder": null}
+BACKFILL_BODY_MAX = 256         # POST /api/stops/backfill: {"action": "start"}
+BACKFILL_PAUSE_S = 0.05         # Learn from past races rests this long after each file (never the whole disk at once)
 UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one short value
+# The Race plan page (/plan) and the practice data run. The largest body the page can send was
+# measured: a plan with 60 stops, every figure and three names of 80 letters is about 3 KB, a
+# spreads question with every figure typed about 2.3 KB.
+PLAN_BODY_MAX = 4096            # POST /api/plan: {"plan": {...}} or {"clear": true}
+SPREADS_BODY_MAX = 4096         # POST /api/plan/spreads: the race, the car and what was typed
+DATARUN_BODY_MAX = 100          # POST /api/datarun: {"on": true}
+PLAN_QUERY_MAX = 4096           # GET /api/plan/figures: the text after the "?"
+PLAN_DRAIN_MAX = 65536          # a body refused for its size is still read up to this, so the refusal arrives
+PLAN_METHODS = {"/api/plan": "GET, POST", "/api/plan/figures": "GET", "/api/plan/spreads": "POST",
+                "/api/datarun": "POST"}
+PLAN_QUERY_FIELDS = ("game", "track", "car", "cls", "kind")
+SPREADS_FIELDS = frozenset(PLAN_QUERY_FIELDS + ("race", "typed", "tyre_sets", "formation_laps"))
+# What raceplan.clean keeps of a plan: nothing else may be in one that is sent.
+PLAN_KEYS = frozenset(("v", "saved", "game", "track", "car", "cls", "race", "shape", "name", "stop_laps",
+                       "new_tyres", "start", "fig"))
+PLAN_RACE_KEYS = ("laps", "minutes", "tyre_sets", "formation_laps")
+PLAN_START_KEYS = ("energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps")
+PLAN_NUMBER_MAX = 1e9           # a number in a request larger than this is not a figure of a race
+MINUTES_MAX = 6000              # a race is at most this long (raceplan's own range)
+TYRE_SETS_MAX = 99
+# The pit figures the game itself gives (the source's extra["pit_times"]), by raceplan's names.
+PLAN_PIT_FIGURES = ("pit_lane_loss_s", "stationary_s", "refuel_l_per_s", "energy_pct_per_s", "tyre_change_s")
+# Where the Engineer's pit lane loss came from (state["pit_times"]["pit_lane_loss_source"]), in the
+# words of raceplan.figures: the player's own stops are measured, what other cars' stops and the
+# results files say is history. ("game" comes with the game's pit figures; "assumed" is no figure.)
+PLAN_LANE_WORDS = {"measured": "measured", "measured once": "measured", "learnt": "history", "seen": "history"}
+# The wetness earlier sessions' laps are looked up in (history.seed), for each kind of tyre.
+PLAN_BANDS = {"dry": "dry", "inter": "damp", "wet": "wet"}
+PLAN_SEED_KEEP_S = 20.0         # ... and how long an answer is kept before the lap logs are read again
+PLAN_SEED_KEEP = 32             # ... for at most this many tracks, classes and kinds of tyre
+DATARUN_WAIT_S = 1.0            # POST /api/datarun waits this long at most for the loop to take the change up
+DATARUN_NO_SESSION = "No session yet: join a practice session in the game, then start the data run."
+DATARUN_NOT_HERE = "A data run is for a practice session: it cannot be started in a race or qualifying."
+NO_LOGS_PLAN = "Logs are off: the race plan cannot be kept."
 NOT_HERE = "Add the key on the PC running the app"
 UPDATE_NOT_HERE = "Install on the race PC: updates are only changed on the PC running the race engineer."
 # POST /api/update: each action and the Updater method behind it (with the body field it takes, if any).
@@ -244,6 +283,221 @@ def read_json_body(headers, read_body, limit: int):
     return body if isinstance(body, dict) else None
 
 
+# -- What the Race plan page may send (/api/plan, /api/plan/figures, /api/plan/spreads, /api/datarun) ------
+# The page is open on the driver's tablet too, so these are not this-PC-only: like /api/select they
+# take JSON only, of a size the page can send, with the keys they know and every value of the kind
+# and in the range it must be. Anything else is refused whole, in plain words, and changes nothing.
+# Nothing in a request names a file: a track, a car and a class are short plain names (letters,
+# digits, spaces and a few marks), a game is one of three words. The words of a refusal are fixed:
+# what was sent is never said back.
+
+class Refusal(Exception):
+    """A request refused: the status to answer with, and why in plain words."""
+
+    def __init__(self, status: int, words: str):
+        super().__init__(words)
+        self.status, self.words = status, words
+
+
+def plan_body(headers, read_body, limit: int) -> dict:
+    """The body of a post from the Race plan page, as a JSON object. Refusal: not sent as JSON (415),
+    no Content-Length (411), more than `limit` bytes (413), or not a JSON object (400: empty, not
+    JSON, not text, nested too deep to read, a list or a number). Never a default."""
+    ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if ctype != "application/json":
+        raise Refusal(415, "Send JSON (Content-Type: application/json)")
+    try:
+        length = int(headers.get("Content-Length") or "")
+    except ValueError:
+        raise Refusal(411, "Content-Length needed") from None
+    if length > limit:
+        if length <= PLAN_DRAIN_MAX:
+            read_body(length)                    # read and dropped, so the page gets the refusal and not a broken line
+        raise Refusal(413, "Too much data")
+    body = None
+    if length > 0:
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, RecursionError):     # (bytes that are not text are a ValueError too)
+            body = None
+    if not isinstance(body, dict):
+        raise Refusal(400, "Send a JSON object")
+    return body
+
+
+def plan_number(v) -> float | None:
+    """A number in a request as a float; None for what is not one: a bool, text, NaN or infinity, a
+    whole number of hundreds of digits, or anything past PLAN_NUMBER_MAX."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        x = float(v)
+    except OverflowError:
+        return None
+    return x if math.isfinite(x) and abs(x) <= PLAN_NUMBER_MAX else None
+
+
+def plan_whole(v, lo: int, hi: int) -> int | None:
+    """A whole number from `lo` to `hi` in a request (94 or 94.0); None for anything else."""
+    x = plan_number(v)
+    return int(x) if x is not None and x == int(x) and lo <= x <= hi else None
+
+
+def plan_name(v, what: str) -> str | None:
+    """A track, car or class name in a request: None for none given (null or ""). Refused (400)
+    when it is not a short plain name as the plan and the car book keep one (raceplan.short_name:
+    letters, digits, spaces and - _ . ' & ( ) only, at most raceplan.NAME_MAX long), or has ".." in
+    it: nothing here can be read as a path."""
+    if v is None or v == "":
+        return None
+    if not isinstance(v, str) or len(v) > raceplan.NAME_MAX or ".." in v or raceplan.short_name(v) != v:
+        raise Refusal(400, f"The {what} must be a short plain name: letters, digits, spaces and - _ . ' & ( ) only")
+    return v
+
+
+def plan_car(got: dict) -> tuple:
+    """(game, track, car, cls, kind) of a question about a car at a track (the figures' query, the
+    spreads' body). Each of the first four may be None: not known (the car falls back to the class).
+    The kind of tyre is "dry" when not given. Refusal (400) for a game or kind that is not one of
+    the known words, or a name that is not a short plain one (plan_name)."""
+    game, kind = got.get("game"), got.get("kind")
+    if game is not None and game != "" and (not isinstance(game, str) or game not in raceplan.GAMES):
+        raise Refusal(400, "The game must be one of " + ", ".join(raceplan.GAMES))
+    if kind is not None and kind != "" and (not isinstance(kind, str) or kind not in datarun.KINDS):
+        raise Refusal(400, "The kind of tyre must be one of " + ", ".join(datarun.KINDS))
+    return (game or None, plan_name(got.get("track"), "track"), plan_name(got.get("car"), "car"),
+            plan_name(got.get("cls"), "class"), kind or "dry")
+
+
+def plan_query(query: str) -> dict:
+    """The query of GET /api/plan/figures as {name: text}: only game, track, car, cls and kind, each
+    once. Refusal for anything else: too long (414), a name it does not know, one given twice, or
+    text that cannot be read (400)."""
+    if len(query) > PLAN_QUERY_MAX:
+        raise Refusal(414, "The question is too long")
+    try:
+        got = parse_qs(query, keep_blank_values=True, strict_parsing=True, errors="strict",
+                       max_num_fields=len(PLAN_QUERY_FIELDS))
+    except ValueError:                           # (text that is not UTF-8 is a ValueError too)
+        raise Refusal(400, "Ask with game, track, car, cls and kind only, each once") from None
+    if set(got) - set(PLAN_QUERY_FIELDS) or any(len(v) != 1 for v in got.values()):
+        raise Refusal(400, "Ask with game, track, car, cls and kind only, each once")
+    return {k: v[0] for k, v in got.items()}
+
+
+def spreads_question(body: dict) -> dict:
+    """The body of POST /api/plan/spreads, checked: {"car": (game, track, car, cls, kind), "laps" or
+    "minutes", "typed": {name: number}, "tyre_sets": whole number or None (not limited),
+    "formation_laps": 0 or 1}. Refusal (400) for an unknown key, no race length or two, a length
+    out of range (1 to raceplan.MAX_RACE_LAPS whole laps, 1 to MINUTES_MAX minutes), a typed figure
+    that is not one of raceplan.FIGURES or not a number, tyre sets that are not 1 to TYRE_SETS_MAX
+    (null: no limit; never 0, which raceplan.spreads would take as one set), a formation lap that
+    is not 0 or 1. A typed number outside its figure's range is not refused: raceplan.figures
+    passes it over and the page says so beside the box."""
+    if set(body) - SPREADS_FIELDS:
+        raise Refusal(400, "Unknown field: send game, track, car, cls, kind, race, typed, tyre_sets, formation_laps")
+    out: dict = {"car": plan_car(body)}
+    race = body.get("race")
+    if not isinstance(race, dict) or set(race) not in ({"laps"}, {"minutes"}):
+        raise Refusal(400, 'Give the race length as "race": {"laps": 94} or {"minutes": 60}')
+    if "laps" in race:
+        out["laps"] = plan_whole(race["laps"], 1, raceplan.MAX_RACE_LAPS)
+        if out["laps"] is None:
+            raise Refusal(400, f"The race length is a whole number of laps, 1 to {raceplan.MAX_RACE_LAPS}")
+    else:
+        out["minutes"] = plan_number(race["minutes"])
+        if out["minutes"] is None or not 1 <= out["minutes"] <= MINUTES_MAX:
+            raise Refusal(400, f"The race length is 1 to {MINUTES_MAX} minutes")
+    typed = body.get("typed")
+    if typed is None:
+        typed = {}
+    if not isinstance(typed, dict) or set(typed) - set(raceplan.FIGURES):
+        raise Refusal(400, "The typed figures must be numbers by the names of the figures")
+    out["typed"] = {}
+    for name, v in typed.items():
+        out["typed"][name] = plan_number(v)
+        if out["typed"][name] is None:
+            raise Refusal(400, "A typed figure is not a number")
+    sets = body.get("tyre_sets")
+    out["tyre_sets"] = None if sets is None else plan_whole(sets, 1, TYRE_SETS_MAX)
+    if sets is not None and out["tyre_sets"] is None:
+        raise Refusal(400, f"Tyre sets: a whole number from 1 to {TYRE_SETS_MAX}, or null for no limit")
+    form = body.get("formation_laps")
+    out["formation_laps"] = 0 if form is None else plan_whole(form, 0, 1)
+    if out["formation_laps"] is None:
+        raise Refusal(400, "The formation lap is 0 or 1")
+    return out
+
+
+def plan_checked(plan) -> dict:
+    """A plan sent to POST /api/plan as it is kept (raceplan.clean). raceplan.clean drops what it
+    does not know without a word (the file it reads can be edited by hand); what a page sends is
+    held to more: nothing in it may be dropped. Refusal (400) for a plan that is not an object, a
+    key that is not a plan's, no known shape, stop laps that are not whole laps in order, a race
+    length that is not one (or two of them), a name that is not a short plain one, a number that is
+    not a number in its range (a bool, text, NaN, hundreds of digits), a tyre choice that is not
+    true, false or null, or no game or track (a plan that no race could ever be matched to)."""
+    if not isinstance(plan, dict):
+        raise Refusal(400, 'Send {"plan": {...}} or {"clear": true}')
+    if set(plan) - PLAN_KEYS:
+        raise Refusal(400, "Unknown field in the plan")
+    kept = raceplan.clean(plan)
+    if kept is None:
+        raise Refusal(400, "That is not a race plan: it needs a known shape, a race length, and stop laps in order")
+    if plan.get("game") not in (None, "") and kept["game"] != plan["game"]:
+        raise Refusal(400, "The game must be one of " + ", ".join(raceplan.GAMES))
+    for key, what in (("track", "track"), ("car", "car"), ("cls", "class")):
+        plan_name(plan.get(key), what)
+    if isinstance(plan.get("v"), bool) or plan.get("v", raceplan.FILE_VERSION) != raceplan.FILE_VERSION:
+        raise Refusal(400, "The plan is from another version")
+    if plan.get("saved") is not None and plan["saved"] != kept["saved"]:
+        raise Refusal(400, "The plan's saved time is not a time")
+    if plan.get("name") is not None and plan["name"] != kept["name"]:
+        raise Refusal(400, "The plan's name is not its shape's name")
+    race = plan.get("race")
+    if set(race) != set(kept["race"]) or any(plan_number(v) is None or kept["race"][k] != v for k, v in race.items()):
+        raise Refusal(400, "The race must be laps or minutes (one of them), tyre sets and formation laps, each in range")
+    if any(plan_whole(race[k], 1, raceplan.MAX_RACE_LAPS) is None for k in ("laps", "tyre_sets") if k in race):
+        raise Refusal(400, "The race's laps and tyre sets must be whole numbers")
+    # As POST /api/plan/spreads asks (spreads_question): a formation lap is 0 or 1, and in a race
+    # given in laps every stop comes before the last lap (a stop there is never made).
+    if "formation_laps" in race and plan_whole(race["formation_laps"], 0, 1) is None:
+        raise Refusal(400, "The formation lap is 0 or 1")
+    if "laps" in race and kept["stop_laps"] and kept["stop_laps"][-1] >= kept["race"]["laps"]:
+        raise Refusal(400, "Every stop lap must come before the race's last lap")
+    tyres = plan.get("new_tyres")
+    if tyres is not None and (not isinstance(tyres, list) or len(tyres) > len(kept["stop_laps"])
+                              or any(t is not None and not isinstance(t, bool) for t in tyres)):
+        raise Refusal(400, "The tyre choices must be true, false or null, one a stop")
+    for key, names in (("start", PLAN_START_KEYS), ("fig", raceplan.FIGURES)):
+        block = plan.get(key)
+        if block is None:
+            continue
+        if not isinstance(block, dict) or set(block) - set(names):
+            raise Refusal(400, f"Unknown field in the plan's {key}")
+        for name, v in block.items():
+            if v is None and key == "start":      # (a start load with no energy: a car that runs on litres)
+                continue
+            if plan_number(v) is None or kept[key].get(name) != v:
+                raise Refusal(400, f"A number in the plan's {key} is not a number in its range")
+    if not kept["game"] or not kept["track"]:
+        raise Refusal(400, "A race plan needs the game and the track it is for: join a session in the game first")
+    return kept
+
+
+def engineer_done(engineer) -> None:
+    """An Engineer is done with (a new session's takes its place, or the app stops): Engineer.close
+    ends a practice data run still under way and writes what it measured to the car book. Nothing
+    to do before the first Engineer; a fault in it never stops what called it."""
+    done = getattr(engineer, "close", None)
+    if done is None:
+        return
+    try:
+        done()
+    except Exception:                            # noqa: BLE001 - a new session, or the way out, goes on
+        traceback.print_exc()
+
+
 def allow_host_names(names) -> frozenset[str]:
     """--allow-host NAME, as compared (clean_name). ValueError for something that is not a host name."""
     out = set()
@@ -263,6 +517,29 @@ def _voice_event(line, status: str, info: dict) -> None:
     owner = getattr(line, "owner", None)
     if isinstance(owner, RadioLog):
         owner.voice_event(line, status, info)
+
+
+def live_class(cls) -> str:
+    """A results file's class under the name the live game shows (lmu_source.class_name: the file's
+    "Hyper" and "GT3" are the screens' "Hypercar" and "LMGT3"). "" for no class."""
+    text = str(cls or "").strip()
+    return lmu_source.class_name(text) if text else ""
+
+
+def live_classes(ex: dict | None, sm: dict | None) -> tuple[dict, dict]:
+    """A results file's cars (results_xml.extract) and its samples per class (results_xml.samples)
+    with every class named as the live game names it (live_class), for the stand book and the
+    track's pit lane: what is learnt from the file is then filed under the class the Engineer asks
+    with. Copies: the file's own account is left as it was read (it goes into the race's results
+    record afterwards). Two of the file's classes that are one class on the screens are put together."""
+    ex = ex or {}
+    cars = [{**c, "cls": live_class(c.get("cls"))} if isinstance(c, dict) else c for c in ex.get("cars") or []]
+    out: dict = {}
+    for cls, lists in (sm or {}).items():
+        into = out.setdefault(live_class(cls), {})
+        for kind, rows in (lists or {}).items():
+            into[kind] = into.get(kind, []) + list(rows or [])
+    return {**ex, "cars": cars}, out
 
 
 class App:
@@ -340,9 +617,43 @@ class App:
         self._live = False                       # the last poll had a session (False while waiting)
         # Le Mans Ultimate's results file after each race (results_xml.py): the pending list, read by a
         # low-priority thread (App.start) only while no session is live and no game runs.
+        # The stand book (pitbook.py): what pit stops take, learnt from those files. One Book for the
+        # app (the only writer of logs\stand-book.json); the Engineer reads a frozen copy of it. Past
+        # races are read by Backfill (POST /api/stops/backfill, and once by itself for a new book).
+        self.book = pitbook.Book(Path(log_dir) / pitbook.BOOK_NAME) if log_dir else None
+        self._lane_inbox: list = []              # pit lane samples from a checked race, for the track's LaneBook
         self.results = results_xml.Watcher(Path(log_dir) if log_dir else None, settings_path,
-                                           gate=lambda: game_running(self.live_game), busy=self.session_live)
+                                           gate=lambda: game_running(self.live_game), busy=self.session_live,
+                                           learn=self._learn_race if self.book is not None else None)
+        self.backfill = None if self.book is None else pitbook.Backfill(
+            self.book, lambda: self.results.folder()[0], gate=lambda: game_running(self.live_game),
+            busy=self.session_live, pause_s=BACKFILL_PAUSE_S)
         self._over_at: float | None = None       # when the race's flag was first seen (monotonic)
+        # The saved race plan (raceplan.py; logs\race-plan.json): read at each new Engineer, or given
+        # by set_race_plan after a save or a clear, and handed to the Engineer of a race at the plan's
+        # game and track (_offer_plan). `_plan_rev` counts each time it was read or given; `_plan_given`
+        # is (the Engineer, the count, whether it was handed the plan) as last settled.
+        self._race_plan: dict | None = None
+        self._plan_rev = 0
+        self._plan_given: tuple | None = None
+        # Held across a change to the plan file and the plan kept in the app (plan_post: the save or
+        # clear and set_race_plan; _new_engineer: the read and the keep), so two at once can never
+        # leave the file saying one plan and the app following another. The loop takes it only at a
+        # new session, for one read of the file; never over the plan sums. Taken before self.lock.
+        self._plan_file_lock = threading.Lock()
+        # The car book (datarun.py; logs\car-book.json): what practice data runs measured, per car
+        # and track. One for the app (None with no log folder); each new Engineer is given it
+        # (Engineer.set_car_book) and writes a finished run's figures into it, the Race plan page
+        # reads it (GET /api/plan, /api/plan/figures).
+        self.car_book = datarun.CarBook(Path(log_dir)) if log_dir else None
+        # The session under way as the Race plan page asks about it (_note_session), and the data
+        # run's state as last published (a copy of state["data_run"]): both set by the update loop
+        # and only read by a request's thread.
+        self._now: dict | None = None
+        self._run_now: dict | None = None
+        # Earlier sessions' figures as last looked up for the Race plan page (_plan_seed).
+        self._seed_kept: dict[tuple, tuple] = {}
+        self._seed_lock = threading.Lock()
         # The last few snapshots the source gave: saved, names removed, beside errors.log when the
         # loop catches an error, so the fault can be run again (debuglog.save_error_data).
         self._recent: collections.deque = collections.deque(maxlen=debuglog.ERROR_DATA_SNAPS)
@@ -371,8 +682,22 @@ class App:
         new_session = getattr(self.strategist, "new_session", None)
         if new_session is not None:
             new_session()
+        engineer_done(getattr(self, "engineer", None))   # the last session's: its data run's figures are kept
         self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
-                                 team=self.team, tracks_dir=getattr(self, "tracks_dir", None))
+                                 team=self.team, tracks_dir=getattr(self, "tracks_dir", None),
+                                 book=getattr(self, "book", None))
+        # The car book: the Engineer's data run reads the car's entry from it and writes a finished
+        # run into it (Engineer.set_car_book; None with no log folder: nothing is kept).
+        give_book = getattr(self.engineer, "set_car_book", None)
+        if give_book is not None:
+            give_book(getattr(self, "car_book", None))
+        if self.log_dir:
+            # The race plan as saved: the new Engineer is handed it at its first update, when the
+            # session is a race at the plan's game and track (_offer_plan).
+            with self._plan_file_lock:
+                plan = raceplan.load(self.log_dir)
+                with self.lock:
+                    self._race_plan, self._plan_rev = plan, getattr(self, "_plan_rev", 0) + 1
         if getattr(self, "bernie", None) is not None:
             self.bernie.reset()                  # nothing asked or on offer from the last session
         for part in (getattr(self, "radio", None), getattr(self, "calls", None)):
@@ -401,6 +726,43 @@ class App:
             "name": snap.track_name, "length_m": round(snap.track_length_m), "rev": self._track_rev,
             "outline": self.source.track_outline(), **extra}).encode()
 
+    def set_race_plan(self, plan: dict | None) -> dict | None:
+        """The race plan was saved (`plan`: as raceplan.save returned it) or cleared (None): kept for
+        every Engineer from here on, and the Engineer of the session under way is handed it, or has
+        it taken away, at the next update of the loop (_offer_plan), when the session is a race at
+        the plan's game and track. Returns the plan as kept (raceplan.clean); what is not a plan
+        counts as none. Nothing is written here. Safe to call from another thread."""
+        kept = raceplan.clean(plan) if plan is not None else None
+        with self.lock:
+            self._race_plan, self._plan_rev = kept, self._plan_rev + 1
+        return kept
+
+    def _offer_plan(self, snap) -> None:
+        """Once for each Engineer and each plan read or given (the update loop's thread, before the
+        update): the saved race plan goes to the Engineer (Engineer.set_baseline, as its "raceplan")
+        when the session is a race at the plan's game and track; an Engineer handed one before is told
+        when the plan has gone or is another race's. The track is compared as the plan keeps it
+        (raceplan.short_name), the game by its word ("lmu", "iracing")."""
+        with self.lock:
+            plan, rev = self._race_plan, self._plan_rev
+        eng, was = self.engineer, self._plan_given
+        if was is not None and was[0] is eng and was[1] == rev:
+            return
+        fits = bool(plan and snap.extra.get("session", 10) >= 10 and plan.get("game")
+                    and plan["game"] == snap.extra.get("game") and plan.get("track")
+                    and plan["track"] == raceplan.short_name(snap.track_name))
+        if fits:
+            # "timed": the race was given in minutes, so it can turn out a lap longer than planned
+            # (a plan spread again leaves room for that lap: raceplan.respread).
+            race = plan.get("race")
+            eng.set_baseline({"key": "raceplan", "name": plan["name"], "shape": plan["shape"],
+                              "stop_laps": plan["stop_laps"], "new_tyres": plan["new_tyres"],
+                              "start": plan.get("start"), "fig": plan.get("fig"),
+                              "timed": isinstance(race, dict) and "minutes" in race})
+        elif was is not None and was[0] is eng and was[2]:
+            eng.set_baseline(None)
+        self._plan_given = (eng, rev, fits)
+
     def _queue_results(self, left: bool = False) -> None:
         """The race just run (a Le Mans Ultimate race with laps logged) onto the pending list of
         results files (results_xml.Watcher). The same race again only updates its laps. Called on
@@ -420,10 +782,56 @@ class App:
         except Exception:                        # noqa: BLE001 - never stop the app over it
             traceback.print_exc()
 
+    def _learn_race(self, e: dict, name: str, size, parsed: dict, ex: dict, sm: dict, checked, live) -> None:
+        """A race's results file read and checked (results_xml.Watcher, its own thread, never while a
+        session is live): the stand book learns from it (its stops, and the stands this app timed in
+        it), and its pit lane samples wait for the update loop to give them to the track's LaneBook
+        (Engineer.learn_lanes: one thread writes a track file's pit lane)."""
+        book = self.book
+        if book is None:
+            return
+        # Under the class names the live game shows (live_classes): the Engineer asks the book and
+        # the track's LaneBook with those, and a file's "Hyper" was never found by a "Hypercar".
+        ex, sm = live_classes(ex, sm)
+        stands = pitbook.live_samples(live or [], checked, ex, bool(parsed.get("fuel_visible")))
+        book.learn(name, size, parsed, ex, sm=sm, stands=stands, live=True, game="lmu")
+        book.save()
+        rows = []
+        for cls, lists in (sm or {}).items():
+            rows += [(cls, "results", x.get("lane_s"), pitbook.SRC_WORDS.get(pitbook.SRC.get(x.get("control")), "unknown"))
+                     for x in lists.get("lane") or []]
+            rows += [(cls, "drive_through", x.get("loss_s"),
+                      pitbook.SRC_WORDS.get(pitbook.SRC.get(x.get("control")), "unknown"))
+                     for x in lists.get("drive_through") or []]
+        if rows:
+            with self.lock:
+                self._lane_inbox.append((e.get("track"), "lmu", rows))
+
+    def _book_tick(self) -> None:
+        """Once a pass of the update loop (its thread): a checked race's pit lane samples to the
+        track's LaneBook, and the stand book saved when the game's own figures changed it."""
+        if self._lane_inbox:
+            with self.lock:
+                inbox, self._lane_inbox = self._lane_inbox, []
+            for track, game, rows in inbox:
+                try:
+                    self.engineer.learn_lanes(track, game, rows)
+                except Exception:                # noqa: BLE001 - never stop the app over it
+                    traceback.print_exc()
+        book = self.book
+        if book is not None and book.dirty and not self._live and not (self.backfill and self.backfill.status()["running"]):
+            book.save()                          # (never while a session is live: nothing is written under a race)
+
+    def stops_learnt(self) -> dict | None:
+        """The stand book in short and Learn from past races, for the pages with no race on: files read,
+        stops kept per class, the pass under way or the last one. None with no logs (no book)."""
+        return None if self.backfill is None else self.backfill.status()
+
     def _wait(self, message: str) -> None:
         self._queue_results(left=True)           # the game gone (or between sessions): the race waits for its file
         self.waiting, self.error = message, None
         self._live = False
+        self._run_now = None                     # no session: no data run on the screens
         log = getattr(self, "radio_log", None)
         if log is not None and log.is_live:
             # The game went away: the radio log is closed (nothing is written while the app waits).
@@ -438,7 +846,9 @@ class App:
             self.state_json = json.dumps({"waiting": message, "server_time": time.time(),
                                           "voice": self.speaker.status(),
                                           "claude": self.claude_state(),
-                                          "bernie": self.bernie_state()}).encode()
+                                          "bernie": self.bernie_state(),
+                                          # No session: no race plan followed and no data run.
+                                          "baseline": None, "data_run": None}).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -454,7 +864,13 @@ class App:
                     self._new_engineer()               # new track, session or car in the live game
                 if getattr(self.source, "outline_rev", 0) != self._track_rev:
                     self._publish_track(snap)          # a live source records the map as cars go round
+                self._offer_plan(snap)                 # the saved race plan, to a race at its game and track
                 state = self.engineer.update(snap)
+                # The race plan followed and the practice data run, for every page: always there,
+                # null when there is none (the Engineer puts them in its state).
+                state.setdefault("baseline", None)
+                state.setdefault("data_run", None)
+                self._note_session(snap, state)        # the car and track, for the Race plan page
                 if snap.finished:
                     # The flag + RESULTS_AFTER_S: the race goes on the pending list for its results file.
                     self._over_at = self._over_at or started
@@ -463,6 +879,9 @@ class App:
                         self._over_at = float("inf")
                 if isinstance(state.get("stops"), dict):
                     state["stops"]["check"] = self.results.summary()
+                    if self.backfill is not None:      # Learn from past races: the pass under way or the last
+                        learnt = state["stops"].get("learnt")
+                        state["stops"]["learnt"] = {**(learnt or {}), "backfill": self.backfill.status()}
                 if hasattr(self.source, "follow"):     # the simulated driver obeys the locked plan
                     self.source.follow(self.engineer.orders)
                 if hasattr(self.source, "advise"):     # ... and, in a team race, the recommended stop
@@ -526,6 +945,10 @@ class App:
                 self._wait(str(exc))
             except Exception as exc:          # keep serving the last good state, marked as stopped
                 self._show_error(exc)
+            try:
+                self._book_tick()             # the stand book: lane samples handed on, saved when not live
+            except Exception:                 # noqa: BLE001 - never stop the app over it
+                traceback.print_exc()
             self.first_pass.set()             # round once: a trial start may now say it is up
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
 
@@ -763,6 +1186,12 @@ class App:
         results = getattr(self, "results", None)
         if results is not None:
             results.stop()
+        backfill, book = getattr(self, "backfill", None), getattr(self, "book", None)
+        if backfill is not None:
+            backfill.stop()
+        if book is not None:
+            book.save_if_dirty()
+        engineer_done(getattr(self, "engineer", None))   # a data run still on: what it measured goes to the car book
         self.radio_log.close()
 
     def start(self) -> None:
@@ -773,6 +1202,9 @@ class App:
             self.speaker.warm()                  # load the Piper voice now, before the first call
         threading.Thread(target=self.run_forever, daemon=True).start()
         self.results.start()                     # the results files: a pass now, then every 10 s
+        if self.backfill is not None and not type(self.source).__module__.endswith("simulator"):
+            # A new book: past races read once by itself, when no game runs (never for the demo race).
+            self.backfill.start_first_run()
         ks = self.key_settings
         if ks and ks.get("on"):
             self.keys = keys.KeyWatcher(ks["bind"], self.key_action, game_only=ks.get("game_only", True))
@@ -821,8 +1253,12 @@ class App:
                 lap = (st.get("player") or {}).get("lap", 0)
                 words = pitcalls_plans_words(plans, st.get("call"), lap, self.choose_keys())
                 if st.get("guide"):
-                    pid = next((p["id"] for p in plans if p.get("key") == st["guide"].get("key")), None)
-                    words = words.replace("Plans ready. ", f"Plan {pid} is locked. " if pid else "A plan is locked. ", 1)
+                    gkey = st["guide"].get("key")
+                    pid = next((p["id"] for p in plans if p.get("key") == gkey), None)
+                    # The race plan (or the data run's) followed with nothing locked is not a lock.
+                    head = "Race plan followed. " if gkey == "raceplan" else "Data run. " if gkey == "datarun" else \
+                        f"Plan {pid} is locked. " if pid else "A plan is locked. "
+                    words = words.replace("Plans ready. ", head, 1)
             self._say(words, src="key", urgent=True)
             return bool(plans), words
         if action in ("tyres", "temps"):         # the tyre report, the track and air temperatures (radio.py)
@@ -1177,6 +1613,48 @@ class App:
             return reply(500, f"Could not save it ({type(exc).__name__})")
         return reply(200, "Folder set" if text else "Cleared: the folder is found automatically", ok=True)
 
+    def backfill_info(self, client_ip) -> dict:
+        """GET /api/stops/backfill: Learn from past races: the pass under way or the last one (files to
+        read, read, already learnt from, stops learnt), and the stand book in short (files, stops per
+        class). Never a path or a file's name. `can_start`: this PC only."""
+        got = self.stops_learnt()
+        if got is None:
+            return {"on": False, "state": "off", "words": "Logs are off: nothing is learnt", "can_start": False}
+        return {"on": True, **got, "can_start": is_loopback(client_ip)}
+
+    def backfill_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
+        """POST /api/stops/backfill: {"action": "start"} reads the results files of past races into the
+        stand book, in the background at low priority. The rules of the update buttons: this PC only,
+        JSON only, from this app's own page only, at most 256 bytes. Refused (409) while a game runs,
+        a session is live or a pass is under way. Idempotent: a file learnt from is never read again."""
+        def reply(status: int, message: str, ok: bool = False) -> tuple[int, dict]:
+            return status, {"ok": ok, "message": message, **self.backfill_info(client_ip)}
+
+        if not is_loopback(client_ip):
+            return reply(403, "Learn from past races on the PC running the race engineer")
+        ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return reply(415, "Send JSON (Content-Type: application/json)")
+        origin = headers.get("Origin")
+        if origin is not None and origin not in allowed_origins(port):
+            return reply(403, "Past races are only read from the race engineer's own page")
+        try:
+            length = int(headers.get("Content-Length") or "")
+        except ValueError:
+            return reply(411, "Content-Length needed")
+        if length < 0 or length > BACKFILL_BODY_MAX:
+            return reply(413, "Too much data")
+        try:
+            body = json.loads(read_body(length))
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict) or body != {"action": "start"}:
+            return reply(400, 'Send {"action": "start"}')
+        if self.backfill is None:
+            return reply(409, "Logs are off: nothing is learnt")
+        ok, words = self.backfill.start()
+        return reply(200 if ok else 409, words, ok=ok)
+
     def claude_post(self, client_ip, headers, read_body, port: int) -> tuple[int, dict]:
         """POST /api/claude: {"key": "..."} checks, saves and uses a key; {"remove": true} deletes
         the saved one. Only from this PC (the app may be open to the network with --lan), only as
@@ -1216,6 +1694,244 @@ class App:
             return reply(500, f"Something went wrong ({type(exc).__name__})")
         return reply(status, message, ok=status == 200)
 
+    # -- The Race plan page (/plan) and the practice data run (raceplan.py, datarun.py) ----------------
+    # All of it runs on the thread of the request, never on the update loop's, and the app's lock is
+    # held only to pick up a reference: no file is read or written and no sum is worked under it.
+    # No answer carries a path, a folder or a person's name: the names in them are the track, the
+    # car MODEL and the class, as raceplan.short_name keeps them.
+    def _note_session(self, snap, state: dict) -> None:
+        """Once a pass of the update loop (its thread): the session under way as the Race plan page
+        asks about it. The game's word, the track, the car MODEL (the source's extra["car"]: never an
+        entry's name, which holds a team's), the class and the kind of tyre fitted, with what goes
+        into this car's figures while the session is live: the game's own pit figures, tank and top
+        of the fuel ratio, and the pit lane's loss as the Engineer plans with it. Also a copy of the
+        data run's state, for POST /api/datarun's answer. Nothing is read from a file here."""
+        try:
+            extra = snap.extra if isinstance(snap.extra, dict) else {}
+            player = state.get("player") or {}
+            cls = player.get("cls") if isinstance(player.get("cls"), str) else None
+            given = extra.get("pit_times") if isinstance(extra.get("pit_times"), dict) else {}
+            stand = {k: given[k] for k in PLAN_PIT_FIGURES if k in given}
+            stand["capacity_l"] = snap.fuel_capacity_l
+            stand["fuel_ratio_max"] = extra.get("fuel_ratio_max")
+            pit = state.get("pit_times") or {}
+            word = PLAN_LANE_WORDS.get(pit.get("pit_lane_loss_source"))
+            lane = None
+            if word is not None:
+                n = pit.get("pit_lane_loss_n")
+                if word == "measured":               # the player's own stops here that the figure rests on
+                    by_class = getattr(getattr(self.engineer, "lanes", None), "by_class", None) or {}
+                    n = len((by_class.get(cls or "") or {}).get("loss_s") or []) or None
+                lane = {"v": pit.get("pit_lane_loss_s"), "from": word, "n": n}
+            kind = compound_category(snap.tyre_compound)
+            self._now = {"game": extra.get("game") if extra.get("game") in raceplan.GAMES else None,
+                         "track": raceplan.short_name(snap.track_name), "car": raceplan.short_name(extra.get("car")),
+                         "cls": raceplan.short_name(cls), "kind": kind if kind in datarun.KINDS else "dry",
+                         # Not for the page: whose session it is, the folder name of the track's logs
+                         # and the class as the logs have it (history.seed), and the figures above.
+                         "_eng": self.engineer, "_slug": track_slug(snap.track_name), "_cls": cls,
+                         "_stand": stand, "_lane": lane}
+            run = state.get("data_run")
+            self._run_now = json.loads(json.dumps(run)) if isinstance(run, dict) else None
+        except Exception:                        # noqa: BLE001 - never stop the loop over it
+            if not getattr(self, "_note_failed", False):
+                self._note_failed = True         # said once, not ten times a second
+                traceback.print_exc()
+
+    def _now_live(self, now: dict | None) -> bool:
+        """Whether `now` (_note_session) is the session on the screens at this moment."""
+        return now is not None and now["_eng"] is self.engineer and self.session_live()
+
+    def plan_info(self) -> dict:
+        """GET /api/plan: {"ok", "now": {"game", "track", "car", "cls", "kind", "live"} (the session
+        under way; when the game has gone, the last one seen, with "live" false; null before any),
+        "book": the cars measured in practice data runs, newest first (datarun.CarBook.rows), "saved":
+        the race plan in use or null, "team": team drivers are set (the plans are for one driver for
+        now), "book_problem": plain words when the car book's file was damaged or cannot be read
+        (datarun.CarBook.problem: no path, only the name of the file put aside), else null}. It
+        reads; it changes nothing."""
+        now = self._now
+        with self.lock:
+            saved = self._race_plan
+        book = self.car_book
+        rows = book.rows() if book is not None else []
+        problem = book.problem if book is not None else None     # (after rows: the file as just read)
+        return {"ok": True,
+                "now": None if now is None else {**{k: now[k] for k in PLAN_QUERY_FIELDS},
+                                                 "live": self._now_live(now)},
+                "book": rows,
+                "saved": None if saved is None else json.loads(json.dumps(saved)),
+                "team": bool(getattr(self.team, "drivers", None)),
+                "book_problem": problem if isinstance(problem, str) and problem.strip() else None}
+
+    def plan_figures_for(self, game, track, car, cls, kind: str = "dry", typed: dict | None = None) -> tuple[dict, bool]:
+        """(the figures a race is planned on for this car at this track, whether the car book has the
+        car there). Layered by raceplan.figures, best first: what was typed; the car book's entry
+        (the class stands in for a car MODEL that is not known); when the car and track are those of
+        the live session, the game's own pit figures, tank and top of the fuel ratio, and the pit
+        lane as the Engineer plans with it; earlier sessions at this track in this class on this
+        kind of tyre (history.seed); else assumed. With nothing asked for at all, the live session's
+        car. Reads the car book and the lap logs: the caller holds no lock."""
+        now = self._now
+        live = self._now_live(now)
+        if live and not (game or track or car or cls):
+            game, track, car, cls = (now[k] for k in ("game", "track", "car", "cls"))
+
+        def same(a, b) -> bool:
+            return bool(a) and bool(b) and a.lower() == b.lower()
+
+        ours = live and game == now["game"] and same(track, now["track"]) \
+            and same(car or cls, now["car"] or now["cls"])
+        book = self.car_book
+        entry = book.entry(game, track, car or cls, kind) if book is not None and game and track and (car or cls) else None
+        stand = lane = None
+        slug, seed_cls = (track_slug(track) if track else None), cls
+        if ours:
+            stand, lane, slug, seed_cls = now["_stand"], now["_lane"], now["_slug"], now["_cls"] or cls
+        seed = self._plan_seed(slug, seed_cls, kind, game) if self.log_dir and slug and seed_cls else None
+        return raceplan.figures(car_entry=entry, seed=seed, lane=lane, stand=stand, typed=typed), entry is not None
+
+    def _plan_seed(self, slug: str, cls: str, kind: str, game) -> dict | None:
+        """Earlier sessions at this track in this class on this kind of tyre (history.seed), kept for
+        PLAN_SEED_KEEP_S: the page asks again at every change of a box, and the lap logs are not
+        read from the disk each time. The lock is held to look the answer up and to keep it, never
+        while the logs are read."""
+        key, now = (slug, cls, kind, game), time.monotonic()
+        with self._seed_lock:
+            got = self._seed_kept.get(key)
+        if got is not None and now - got[0] < PLAN_SEED_KEEP_S:
+            return got[1]
+        try:
+            seed = history.seed(self.log_dir, slug, cls, kind, PLAN_BANDS[kind], game=game)
+        except (OSError, ValueError, TypeError, KeyError):   # a log that cannot be read: no earlier laps
+            seed = None
+        with self._seed_lock:
+            if len(self._seed_kept) >= PLAN_SEED_KEEP:
+                self._seed_kept.clear()
+            self._seed_kept[key] = (now, seed)
+        return seed
+
+    def plan_figures(self, query: str) -> tuple[int, dict]:
+        """GET /api/plan/figures?game=&track=&car=&cls=&kind=: {"ok", "fig": {name: {"v", "from", "n",
+        "at"}} for every one of raceplan.FIGURES, "known": the car book has this car at this track}.
+        A value left empty is not known (the car falls back to its class; with no class either the
+        figures are the assumed ones). It reads; it changes nothing."""
+        try:
+            fig, known = self.plan_figures_for(*plan_car(plan_query(query)))
+        except Refusal as no:
+            return no.status, {"ok": False, "error": no.words}
+        return 200, {"ok": True, "fig": fig, "known": known}
+
+    def spreads_post(self, headers, read_body) -> tuple[int, dict]:
+        """POST /api/plan/spreads {"game", "track", "car", "cls", "kind", "race": {"laps": n} or
+        {"minutes": n}, "typed": {name: number}, "tyre_sets": whole number or null (no limit),
+        "formation_laps": 0 or 1}: {"ok", "race_laps", "timed" (given in minutes: planned as the laps
+        a car alone does in the time, and every spread fits a race one lap longer too), "fig": the
+        figures used, "spreads": raceplan.spreads' list, quickest first (empty when there is no fuel
+        use or tank size to plan on)}. It works the sums out and changes nothing, on disk or in the
+        app. Refused in plain words: a bad body (spreads_question), or a race in minutes with no lap
+        time to turn them into laps (409)."""
+        try:
+            q = spreads_question(plan_body(headers, read_body, SPREADS_BODY_MAX))
+        except Refusal as no:
+            return no.status, {"ok": False, "error": no.words}
+        fig, _known = self.plan_figures_for(*q["car"], typed=q["typed"])
+        race = raceplan.race_laps(laps=q.get("laps"), minutes=q.get("minutes"), lap_s=fig["lap_s"]["v"])
+        if race is None:
+            words = "That race is too long to plan" if fig["lap_s"]["v"] is not None else \
+                "A race in minutes needs a lap time: type one in, or do a practice data run"
+            return 409, {"ok": False, "error": words}
+        timed = race["from"] == "minutes"
+        spreads = raceplan.spreads(race_laps=race["laps"], fig=fig, tyre_sets=q["tyre_sets"],
+                                   formation_laps=q["formation_laps"], timed=timed)
+        return 200, {"ok": True, "race_laps": race["laps"], "timed": timed, "fig": fig, "spreads": spreads}
+
+    def plan_post(self, headers, read_body) -> tuple[int, dict]:
+        """POST /api/plan: {"plan": {...}} keeps the plan as the race plan (the plan is what
+        raceplan.clean keeps: game, track, car, cls, race, shape, stop_laps, new_tyres, start, fig),
+        in logs\\race-plan.json and for the race under way (set_race_plan: a race at the plan's game
+        and track takes it up at the next update); {"clear": true} forgets it in both. The answer is
+        {"ok": true, "saved": the plan as kept, or null}. Refused in plain words, with nothing
+        changed: a bad body (plan_body, plan_checked: 400 and the like), logs off (409), or a file
+        that could not be written or removed (500)."""
+        def no(status: int, words: str) -> tuple[int, dict]:
+            return status, {"ok": False, "error": words}
+
+        try:
+            body = plan_body(headers, read_body, PLAN_BODY_MAX)
+            if set(body) == {"clear"}:
+                if body["clear"] is not True:
+                    raise Refusal(400, "clear must be true")
+                kept = None
+            elif set(body) == {"plan"}:
+                kept = plan_checked(body["plan"])
+            else:
+                raise Refusal(400, 'Send {"plan": {...}} or {"clear": true}')
+        except Refusal as refused:
+            return no(refused.status, refused.words)
+        if kept is not None and not self.log_dir:
+            return no(409, NO_LOGS_PLAN)
+        # The file and the plan the app follows change as one step (_plan_file_lock): a save and a
+        # clear pressed at once on two screens end with both saying the one pressed last.
+        with self._plan_file_lock:
+            if kept is None:
+                # (A file there that is not a plan this version reads is left as it is: it is not in use.)
+                if self.log_dir and not raceplan.clear(self.log_dir) \
+                        and raceplan.read(self.log_dir)[1] in ("ok", "unreadable"):
+                    return no(500, "The race plan could not be cleared: nothing changed")
+                self.set_race_plan(None)
+                return 200, {"ok": True, "saved": None}
+            saved = raceplan.save(self.log_dir, kept)
+            if saved is None:
+                return no(500, "The race plan could not be saved: nothing changed")
+            return 200, {"ok": True, "saved": self.set_race_plan(saved)}
+
+    def set_data_run(self, on: bool) -> tuple[bool, str]:
+        """Start (True) or stop (False) the practice data run in the session under way
+        (Engineer.data_run: handed over to the loop's next update, like a plan that is locked).
+        (done, plain words). Not started with no session on the screens, or in a race or qualifying
+        (the Engineer says no). Stopping is always done: with no run on there is nothing to stop.
+        Safe to call from another thread."""
+        eng = self.engineer
+        if not on:
+            eng.data_run(False)
+            return True, "Data run off."
+        if not self.session_live():
+            return False, DATARUN_NO_SESSION
+        if not eng.data_run(True):
+            return False, DATARUN_NOT_HERE
+        return True, "Data run on."
+
+    def _data_run_shown(self, on: bool) -> dict | None:
+        """state["data_run"] once the loop has taken a change up (on or off), waited for at most
+        DATARUN_WAIT_S: the page that asked draws its answer, so it should be the run as it now
+        stands, not as it stood a moment before."""
+        end = time.monotonic() + DATARUN_WAIT_S
+        while True:
+            run = self._run_now
+            if (isinstance(run, dict) and run.get("on") is not False) == on or time.monotonic() >= end:
+                return run
+            time.sleep(0.02)
+
+    def datarun_post(self, headers, read_body) -> tuple[int, dict]:
+        """POST /api/datarun {"on": true or false}: starts or stops the practice data run.
+        {"ok", "data_run": state["data_run"] as it now stands (null when off), and "error" in plain
+        words when it was not done (409: no session, or a race or qualifying)}. A bad body is
+        refused (plan_body; 400 for anything but exactly {"on": true} or {"on": false})."""
+        try:
+            body = plan_body(headers, read_body, DATARUN_BODY_MAX)
+            if set(body) != {"on"} or not isinstance(body["on"], bool):
+                raise Refusal(400, 'Send {"on": true} or {"on": false}')
+        except Refusal as refused:
+            return refused.status, {"ok": False, "data_run": self._run_now, "error": refused.words}
+        try:
+            ok, words = self.set_data_run(body["on"])
+        except Exception as exc:                 # noqa: BLE001 - said in words, never a broken line
+            return 500, {"ok": False, "data_run": self._run_now, "error": f"Something went wrong ({type(exc).__name__})"}
+        if not ok:
+            return 409, {"ok": False, "data_run": self._run_now, "error": words}
+        return 200, {"ok": True, "data_run": self._data_run_shown(body["on"])}
+
 
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
@@ -1234,16 +1950,22 @@ def make_handler(app: App):
                 self.send_header(name, value)
             super().end_headers()
 
-        def _send(self, body: bytes, ctype: str, status: int = 200) -> None:
+        def _send(self, body: bytes, ctype: str, status: int = 200, allow: str | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if allow:                            # with a 405: the method this address does take
+                self.send_header("Allow", allow)
             self.end_headers()
             self.wfile.write(body)
 
-        def _json(self, obj, status: int = 200) -> None:
-            self._send(json.dumps(obj).encode(), "application/json", status)
+        def _json(self, obj, status: int = 200, allow: str | None = None) -> None:
+            self._send(json.dumps(obj).encode(), "application/json", status, allow)
+
+        def _wrong_method(self, allow: str) -> None:
+            """The race plan's addresses each take one method: the other is refused in words (405)."""
+            self._json({"ok": False, "error": f"Use {allow.replace(', ', ' or ')} for this address"}, 405, allow)
 
         def _refused_host(self) -> bool:
             """Every request, pages and API alike: the Host header must name this app by an allowed
@@ -1313,6 +2035,15 @@ def make_handler(app: App):
                 return self._json(app.update_info(self.client_address[0]))
             if path == "/api/results-folder":           # LMU's results folder: found or not, never the path
                 return self._json(app.results_info(self.client_address[0]))
+            if path == "/api/stops/backfill":           # Learn from past races: progress and the book in short
+                return self._json(app.backfill_info(self.client_address[0]))
+            if path == "/api/plan":                     # the Race plan page: this session's car, the car book, the plan in use
+                return self._json(app.plan_info())
+            if path == "/api/plan/figures":             # ... and the figures a race is planned on for a car at a track
+                status, reply = app.plan_figures(url.query)
+                return self._json(reply, status)
+            if path in ("/api/plan/spreads", "/api/datarun"):
+                return self._wrong_method("POST")
             self._json({"error": "not found"}, 404)
 
         def do_POST(self):
@@ -1339,9 +2070,26 @@ def make_handler(app: App):
                 status, reply = app.results_post(self.client_address[0], self.headers, self.rfile.read,
                                                  self.server.server_address[1])
                 return self._json(reply, status)
+            if path == "/api/stops/backfill":           # Learn from past races: App.backfill_post has the rules
+                status, reply = app.backfill_post(self.client_address[0], self.headers, self.rfile.read,
+                                                  self.server.server_address[1])
+                return self._json(reply, status)
             if path == "/api/bernie":                   # Ask Bernie's buttons and switch: App.bernie_post has the rules
                 status, reply = app.bernie_post(self.headers, self.rfile.read)
                 return self._json(reply, status)
+            # The Race plan page and the data run button, from any page of this app (a tablet's too,
+            # like /api/select): the rules are plan_body's and each method's own.
+            if path == "/api/plan/spreads":             # the pit spreads for a race: works them out, changes nothing
+                status, reply = app.spreads_post(self.headers, self.rfile.read)
+                return self._json(reply, status)
+            if path == "/api/plan":                     # keep a race plan, or clear it
+                status, reply = app.plan_post(self.headers, self.rfile.read)
+                return self._json(reply, status)
+            if path == "/api/datarun":                  # start or stop the practice data run
+                status, reply = app.datarun_post(self.headers, self.rfile.read)
+                return self._json(reply, status)
+            if path == "/api/plan/figures":
+                return self._wrong_method("GET")
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)
             # An empty, oversize, non-JSON or non-object body is refused (400) and changes nothing: it is
@@ -1383,6 +2131,18 @@ def make_handler(app: App):
             if plan_id is not None and got is None:
                 return self._json({"ok": False, "locked": None, "error": f"plan {plan_id} is not on offer"}, 409)
             self._json({"ok": True, "locked": plan_id})
+
+        def _other_method(self):
+            """PUT, DELETE and PATCH: the race plan's addresses say which method they take (405);
+            everywhere else the standard answer, as before (501)."""
+            if self._refused_host():
+                return
+            allow = PLAN_METHODS.get(urlparse(self.path).path)
+            if allow:
+                return self._wrong_method(allow)
+            self.send_error(501, "Unsupported method (%r)" % self.command)
+
+        do_PUT = do_DELETE = do_PATCH = _other_method
 
     return Handler
 

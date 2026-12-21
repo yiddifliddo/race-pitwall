@@ -87,8 +87,9 @@ sample (the file's total loss - the live stand). With fuel hidden in the file (C
 the fill and the wear-based tyre count are not known; the stop laps, the time lost, the compounds,
 driver changes and penalties are still compared. The result goes to
 logs\\<track>\\<stamp>-results.json (no names, no paths), a "check" line is added to the race's stops
-file, and a short summary is kept for state["stops"]["check"]. Nothing is learnt yet (pitbook.py
-comes next); `samples` (per class: loss, lane, fill, tyres, swap, repair) is shaped for it.
+file, and a short summary is kept for state["stops"]["check"]. The stand book then learns from the
+race (pitbook.py, through Watcher's `learn`): `samples` (per class: loss, lane, fill, tyres, swap,
+repair, drive_through) is shaped for it.
 
 Standard library only.
 """
@@ -1048,12 +1049,13 @@ def summarise(rows: list[dict], file_only: list, fuel_visible: bool) -> dict:
 
 
 def samples(ex: dict, checked: dict | None, fuel_visible: bool) -> dict:
-    """The file's stops shaped for the learning to come (pitbook.py), per class: "loss" (total loss of
+    """The file's stops shaped for the learning (pitbook.py), per class: "loss" (total loss of
     clean stops), "lane" (total loss - the live stand, from the check), "fill", "tyres", "swap",
-    "repair". A clean stop: no yellow, no second visit, no garage, not the car's last, no penalty
-    served in it. A clean stop after contact that lost over REPAIR_EXCESS_S more than its class's
-    median goes to "repair" only. Each sample says where it came from (control: ai, online or player)
-    and carries the contacts before it."""
+    "repair", "drive_through". A clean stop: no yellow, no second visit, no garage, not the car's
+    last, no penalty served in it. A clean stop after contact that lost over REPAIR_EXCESS_S more
+    than its class's median goes to "repair" only. A drive-through penalty served with no yellow, no
+    second visit and no garage goes to "drive_through" only: its whole loss is the pit lane. Each
+    sample says where it came from (control: ai, online or player) and carries the contacts before it."""
     lanes = {}
     for r in (checked or {}).get("stops") or []:
         if r.get("lane_s") is not None:
@@ -1068,15 +1070,23 @@ def samples(ex: dict, checked: dict | None, fuel_visible: bool) -> dict:
     medians = {k: _median(v) for k, v in medians.items()}
     out: dict[str, dict] = {}
     for c in ex["cars"]:
-        book = out.setdefault(c["cls"] or "", {"loss": [], "lane": [], "fill": [], "tyres": [], "swap": [], "repair": []})
+        book = out.setdefault(c["cls"] or "", {"loss": [], "lane": [], "fill": [], "tyres": [], "swap": [], "repair": [],
+                                               "drive_through": []})
         med = medians.get(c["cls"] or "")
         for s in c["stops"]:
+            if (s["penalty"] or {}).get("kind") == "drive-through" and s["loss_s"] is not None and not (
+                    s["fcy"] or s["second_visit"] or s["then_again"] or s["garage"] or s["retired"]) \
+                    and not (s["fill"] or 0) >= NO_FILL and not s["tyres"]:
+                # A drive-through: nothing was done to the car, so all it lost is the pit lane.
+                book["drive_through"].append({"loss_s": s["loss_s"], "control": c["control"], "model": c["model"],
+                                              "lap": s["lap"], "contacts": s["contacts"], "max_force": s["max_force"]})
             if not is_clean(s):
                 continue
             base = {"loss_s": s["loss_s"], "control": c["control"], "model": c["model"], "lap": s["lap"],
                     "contacts": s["contacts"], "max_force": s["max_force"]}
             if s["contacts"] and med is not None and s["loss_s"] > med + REPAIR_EXCESS_S:
-                book["repair"].append({**base, "fill": s["fill"], "tyres": s["tyres"]})
+                book["repair"].append({**base, "fill": s["fill"], "ve": s["ve"], "tyres": s["tyres"], "swap": s["swap"],
+                                       "only": True})
                 continue                          # a repair: kept out of the loss, lane, fill and tyres
             book["loss"].append(base)
             lane = lanes.get((str(c["number"]), s["lap"]))
@@ -1090,7 +1100,8 @@ def samples(ex: dict, checked: dict | None, fuel_visible: bool) -> dict:
             if s["swap"]:
                 book["swap"].append({**base, "fill": s["fill"], "tyres": s["tyres"]})
             if s["contacts"]:
-                book["repair"].append({**base, "fill": s["fill"], "tyres": s["tyres"]})
+                book["repair"].append({**base, "fill": s["fill"], "ve": s["ve"], "tyres": s["tyres"], "swap": s["swap"],
+                                       "only": False})
     return out
 
 
@@ -1171,8 +1182,12 @@ class Watcher:
     `gate()`: True while a game runs (updater.game_running); `busy()`: True while a session is live.
     Nothing is read while either says so, Check now included. `finder(setting)`: find_folder."""
 
-    def __init__(self, log_dir, settings_path=None, *, gate=None, busy=None, wall=time.time, finder=find_folder):
+    def __init__(self, log_dir, settings_path=None, *, gate=None, busy=None, wall=time.time, finder=find_folder,
+                 learn=None):
         self.log_dir = Path(log_dir) if log_dir else None    # None: no logs, nothing kept or checked
+        # learn(entry, file name, file size, parsed, extracted, samples, checked, live stops): the
+        # stand book's (pitbook.py, through the App), called once a race's file is read and checked.
+        self.learn = learn
         self.settings_path = settings_path
         self.gate = gate or (lambda: False)
         self.busy = busy or (lambda: False)
@@ -1378,13 +1393,13 @@ class Watcher:
                 continue
             m = match(parsed, e)
             if m is not None and (best is None or m["score"] > best[1]["score"]):
-                best = (name, m, parsed)
+                best = (name, m, parsed, size)
         if best is None:
             return None
-        name, m, parsed = best
-        return self._write(e, name, m, parsed, now)
+        name, m, parsed, size = best
+        return self._write(e, name, m, parsed, now, size)
 
-    def _write(self, e: dict, name: str, m: dict, parsed: dict, now: float) -> dict:
+    def _write(self, e: dict, name: str, m: dict, parsed: dict, now: float, size: int | None = None) -> dict:
         ours = parsed["cars"][m["car"]]
         ours["player"], ours["control"] = True, "player"     # the matched car is ours (online: every car says isPlayer)
         ex = extract(parsed)
@@ -1395,13 +1410,19 @@ class Watcher:
             stops_path = folder / e["stops_file"]
         _header, live = read_stops(stops_path) if stops_path.is_file() else ({}, [])
         checked = check(live, ex, m["car"], parsed["fuel_visible"]) if live else None
+        sm = samples(ex, checked, parsed["fuel_visible"])
         result = {"type": "results", "version": FILE_VERSION, "file": name, "stamp": e["stamp"],
                   "track": e["track"], "venue": parsed["venue"], "course": parsed["course"],
                   "session_start": parsed["session_start"], "online": parsed["online"], "cfv": parsed["cfv"],
                   "fuel_visible": parsed["fuel_visible"], "match": m, "our_car": m["car"],
                   "yellows": ex["yellows"], "cars": ex["cars"],
-                  "samples": samples(ex, checked, parsed["fuel_visible"]),
+                  "samples": sm,
                   "check": checked}
+        if self.learn is not None:
+            try:                                  # the stand book learns from the race (pitbook.py)
+                self.learn(e, name, size, parsed, ex, sm, checked, live)
+            except Exception:                     # noqa: BLE001 - learning never stops the check
+                pass
         try:
             folder.mkdir(parents=True, exist_ok=True)
             out = folder / f"{e['stamp']}-results.json"

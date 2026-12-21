@@ -139,6 +139,27 @@ START
 
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
 
+RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
+  Race plan: open http://localhost:8765/plan (or Open the Race plan page on
+  the Setup page) before a race. Give the race length in laps or minutes and
+  it lists the ways to place your stops, quickest first: Long first, Short
+  first, Even split and more. Each says what to set in the garage, in the
+  order the game shows it: "Virtual Energy 88% (29.7 laps)", "Fuel Ratio
+  0.84", "73.9 L Fuel Carried". Press Use this plan and the engineer follows
+  it in a race at that track: "Race plan: long first. First stop lap 30.",
+  then the usual box calls, and "Plan changed. Box lap 16." if the race
+  drifts away from it. Locking a plan of your own pauses it.
+
+  Practice data run: in a practice session of 60 to 90 minutes, sit in the
+  garage and press Practice data run (Race plan page or Setup page). Bernie
+  says what to set: virtual energy and laps, the fuel ratio, and the litres
+  you should see. The game never works the fuel ratio out for you and its own
+  ratio is cautious: the run measures the real one for your car. Drive, box
+  when called (four new tyres, less energy), and drive in and out of the pit
+  lane: going back to the garage from the menu measures nothing. At the end
+  the figures are saved for that car at that track, and the Race plan page
+  shows them as measured next time.
+
 STREAM DECK
   One key can start the race engineer: in the Stream Deck app drag
   System > Open onto a key, and put the full path of RaceEngineer.exe in its
@@ -362,6 +383,10 @@ KNOWN LIMITS
   off track can still be called as your fastest.
   The weather, rain tyres and the "Box for wets" calls have only been tried
   in the simulator: rain has not been driven in either game yet.
+  The race plan and the practice data run have only been tried in the
+  simulator. Until a data run has measured your car, tyre fade and the lap
+  time a litre of fuel costs are the same guesses for every car. The race
+  plan does not plan driver changes yet.
   Le Mans Ultimate's spins, contact and damage were seen live once, at
   Barcelona on 16 December 2026: a spin on lap 1 and contact on laps 3 and 6
   (damage 0 to 1 to 2 to 3), repaired at the stop on lap 15. The stop

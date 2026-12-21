@@ -35,6 +35,8 @@ PIT_SPEED = 16.7          # m/s, 60 km/h
 SECTOR_ENDS = (1 / 3, 2 / 3, 1.0)
 TYRE_WEAR = (1.9, 1.6, 1.3, 1.2)   # % tread per lap: FL, FR, RL, RR
 TYRE_LIMIT = 25.0                  # change tyres if they would drop below this next stint
+# The player's car model, as a game would name it (extra["car"]): made up, one for each class.
+CAR_MODELS = {"Hypercar": "Sim Hypercar", "LMP2": "Sim LMP2", "LMGT3": "Sim GT3"}
 
 # Rain (off unless the Simulator is given `weather`). A model to exercise the app, not a claim
 # about either game: the numbers are reasoned guesses.
@@ -168,6 +170,7 @@ class _Car:
         self.laps = 0
         self.speed = 0.0
         self.in_pit = False
+        self.garage = False                    # in its garage, standing (Simulator in_garage, to_garage)
         self.wants_pit = False
         self.stopped_until = -1.0
         self.pit_release = False
@@ -289,7 +292,16 @@ class Simulator:
     `rival_plans` ({car id: {"stand": (low, high) s stood at each stop, from a draw of its own;
     "tyres": False to keep the tyres, a fuel-only stop}}); and `game_estimate` (the snapshot gives
     the pit menu's estimate of the stop as set now, its parts as Le Mans Ultimate gives them, and
-    the player stands exactly that: the crew does what the menu says; no pit lane figure is sent)."""
+    the player stands exactly that: the crew does what the menu says; no pit lane figure is sent).
+
+    For the practice data run (datarun.py; all off by default, the race is otherwise the same race):
+    `session` (a number as Le Mans Ultimate gives it, 1 = practice, 10 and up = a race: the snapshot
+    then says which session this is, and `race_minutes` is its length; without it the snapshot says
+    nothing and the app takes a race); `in_garage` (the player's car starts in its garage, standing,
+    with no lap begun, instead of on the grid) with leave_garage() to drive out on a chosen load;
+    and to_garage(), the player going back to the garage by the menu from wherever the car is. The
+    snapshot always names the player's car model (extra "car", made up: CAR_MODELS) and the tank
+    (extra "capacity_l")."""
 
     def __init__(self, race_minutes: float = 120.0, speed: float = 1.0, seed: int | None = None,
                  fuel_ratio: float | None = None, follow_ratio: bool = True,
@@ -301,7 +313,7 @@ class Simulator:
                  follow_calls: bool = False, player_spins=None, grid: list[tuple[str, int]] | None = None,
                  pace_spread: float | None = None, lap_noise: tuple[float, float] | None = None,
                  pit_lane_s: float | None = None, rival_plans: dict[int, dict] | None = None,
-                 game_estimate: bool = False):
+                 game_estimate: bool = False, session: int | None = None, in_garage: bool = False):
         events = parse_weather(weather) if weather else None    # checked first: a bad spec starts nothing
         # The player's spins (see the class notes), checked first too. [] = the damage model on, no spin.
         self._spins = parse_spins(player_spins) if player_spins else ([] if player_spins is not None else None)
@@ -364,6 +376,12 @@ class Simulator:
             car.laps = -1
             if not car.is_player:
                 car.number = str(numbers[i])
+        # The practice data run (see the class notes): which session this is, and the player in the garage.
+        self.session = None if session is None else int(session)
+        if in_garage:
+            p = self.player
+            p.garage = p.in_pit = True
+            p.frac, p.laps = 0.0, 0
         self._pit_speed: float | None = None     # None: the module's PIT_SPEED, read when used
         if pit_lane_s is not None:               # the pit speed limit that makes the lane cost this long
             lo, hi = 2.0, 60.0
@@ -553,6 +571,47 @@ class Simulator:
         self._xo_take = n.get("take") if self._xo_box else None
         self._xo_follow = bool(self.follow_calls and xo.get("status") in ("next_stop", "box"))
 
+    def to_garage(self) -> None:
+        """The player goes back to the garage by the menu, from wherever the car is: at once it is
+        standing in its garage, the lap it was on never completed and no pit stop made (a stop under
+        way is given up: nothing more goes in). It stays until leave_garage()."""
+        p = self.player
+        p.garage = p.in_pit = True
+        p.frac, p.speed = 0.0, 0.0
+        p.wants_pit = p.pit_release = False
+        p.pit_take = None
+        p.stopped_until = p.spin_until = -1.0
+        p.lap_start = p.sector_start = self.t
+        p.sector_idx, p.cur_sectors = 0, []
+
+    def leave_garage(self, energy_pct: float | None = None, fuel_l: float | None = None,
+                     fuel_ratio: float | None = None, new_tyres: bool = True) -> None:
+        """The player drives out of the garage (in_garage, to_garage) on the load set there: virtual
+        energy `energy_pct` (100 when not given) with the tank at energy x the fuel ratio (`fuel_ratio`
+        sets the menu's ratio first), or for a car with a fuel item `fuel_l` litres (a full tank
+        when not given); and a new set of tyres unless `new_tyres` is False. Nothing happens when
+        the car is not in the garage."""
+        p = self.player
+        if not p.garage:
+            return
+        if fuel_ratio is not None and self.fuel_ratio is not None:
+            self.fuel_ratio = float(fuel_ratio)
+        if p.energy is not None:
+            p.energy = 100.0 if energy_pct is None else min(100.0, max(0.0, float(energy_pct)))
+        if p.energy is not None and self.fuel_ratio is not None:
+            p.fuel = min(p.tank, p.energy * self.fuel_ratio)
+        else:
+            p.fuel = p.tank if fuel_l is None else min(p.tank, max(0.0, float(fuel_l)))
+        if new_tyres:
+            p.tread = [100.0] * 4
+            p.tyre_age = 0.0
+            if p.base_wear is not None:
+                p.wear, p.base_wear = p.base_wear, None
+        p.damage = 0
+        p.garage = False
+        p.lap_start = p.sector_start = self.t
+        p.sector_idx, p.cur_sectors = 0, []
+
     def step(self, dt: float) -> None:
         while dt > 1e-9 and not self.finished:
             h = min(dt, 0.25)
@@ -597,6 +656,9 @@ class Simulator:
 
     def _move(self, car: _Car, h: float) -> None:
         t = self.t
+        if car.garage:                           # in its garage until leave_garage (see the class notes)
+            car.speed = 0.0
+            return
         before = (car.clone() if self._spins and self._ghost is None and car is self.player else None)
         if car.stopped_until > t:
             car.speed = 0.0
@@ -781,14 +843,18 @@ class Simulator:
                 # each wheel's wear (1 = new), the dents, and a key for the driver (never the name).
                 pit_detail={"fuel": round(c.energy / 100.0 if c.energy is not None else c.fuel / c.tank, 4),
                             "wear": [round(t / 100.0, 4) for t in c.tread], "dents": c.damage, "slot": True,
-                            "garage": False, "driver_key": driver_key(c.driver),
+                            "garage": c.garage, "driver_key": driver_key(c.driver),
                             "control": "player" if c.is_player else "ai"}))
         flag = "finish" if self.finished else ("yellow" if any(yellow) else "green")
         p = self.player
         extra = {"sector_ends": list(SECTOR_ENDS[:2]), "game": "sim",
                  "compounds_available": [DRY_COMPOUND, WET_COMPOUND],
+                 # The player's car model (made up) and its tank, for the car book (datarun.py).
+                 "car": CAR_MODELS.get(p.cls, f"Sim {p.cls}"), "capacity_l": p.tank,
                  # The player's tyre temperatures (radio.py), as Le Mans Ultimate gives them.
                  "tyre_temps_c": self._tyre_temps(p), "tyre_optimal_c": [TYRE_OPTIMAL_C] * 4}
+        if self.session is not None:             # which session this is (1 = practice), as Le Mans Ultimate says it
+            extra["session"] = self.session
         weather = None
         if self._weather is not None:            # the same keys as the Le Mans Ultimate reader gives
             weather = self.weather()

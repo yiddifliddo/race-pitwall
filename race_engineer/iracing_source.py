@@ -1108,6 +1108,10 @@ class IracingSource:
                    # Team races: the car is named by its team, so who is driving it now is given
                    # apart (the team's drivers are not in the telemetry: --drivers names them).
                    "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None,
+                   # The player's car MODEL as iRacing names it on screen (never a team's or a driver's
+                   # name) and its tank, for the car book (datarun.py).
+                   "car": str(me.get("CarScreenName") or "").strip() or None,
+                   "capacity_l": self._capacity(dinfo),
                    # Incidents and damage (hits.py): the incident points, the repair left to do in the pits,
                    # and that the tread is not measured on track (see the notes at the top).
                    **repair_values(v), **tyre_extra},

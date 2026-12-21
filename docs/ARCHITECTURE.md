@@ -148,7 +148,10 @@ In words:
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
-| `plans.py` | Plan A/B/C arithmetic and following a locked plan | `Assumptions`, `build_plans()`, `follow_plan()` |
+| `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
+| `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
+| `datarun.py` | The practice data run: the car book (`logs\car-book.json`), the fuel ratio and lap time per litre fits, the stand checked against the game's estimate, the run plan, and the run itself, fed plain numbers by the Engineer | `CarBook`, `DataRun`, `fuel_ratio()`, `load_fit()`, `stand_check()`, `run_plan()`, `start_load()`, `stop_load()`, `start_words()` |
+| `pitbook.py` | The stand book: what a stop takes per game and class (a whole fill, tyres, a swap, a repair, each track's fixed part and pit lane, stint lengths), learnt from the game's results files and the stops timed live (`logs\stand-book.json`); Learn from past races | `Book`, `View`, `Backfill`, `fit()`, `class_figures()`, `next_service()`, `stops_left()`, `prompt_block()` |
 | `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()`, `entry_seen()`, `after_box_unseen()`, `own_cost_se()` |
 | `stoptime.py` | What a stop costs: the game's estimate with the repair, the time to stand held through the stop, the repair a dent learnt per class, the pit lane measured per track and class | `game_stop()`, `game_repair_s()`, `StandClock`, `RepairRates`, `lane_loss()`, `LaneBook`, `merge_write()` |
 | `stopwatch.py` | Every car's pit stops: the evidence (fuel, wear, compound, dents, damage lines, driver change, penalty), the verdict (fuel, tyres, repair, swap, penalty, each seen / strong guess / guess with its reasons), the per-race stops file and its resume after a restart | `FieldStops`, `PitModel`, `judge()`, `tyres_seen()`, `tyre_words()`, `changed_tyres()`, `driver_key()`, `brief()` |
@@ -172,7 +175,7 @@ In words:
 | `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The four screens and the Setup page (plain HTML and script, no build step), the touch tabs' look and script that all five link, the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png` |
+| `web/*.html` | The four screens, the Setup page and the Race plan page (plain HTML and script, no build step), the touch tabs' look and script that all six link, the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `plan.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png` |
 
 ### run.py
 
@@ -843,6 +846,99 @@ fitted in the plan wears at that rate, replacing the old set's worst-wheel rate
 rather than taking the higher of the two, so a lumped wheel's raised rate does
 not decide how long a new set lasts. None (the default) changes nothing.
 `follow_plan()` passes both on.
+
+### raceplan.py, datarun.py: the race plan and the practice data run
+
+The sums are in [STRATEGY.md](STRATEGY.md#the-race-plan) and the design in
+[RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md). Where the pieces sit, and how they are
+handed over between threads:
+
+```text
+plan.html ──GET /api/plan──────────────▶ App.plan_info(): the session (now), CarBook.rows(), the saved plan
+          ──GET /api/plan/figures──────▶ App.plan_figures_for(): CarBook.entry() + the live game's pit figures,
+                                          tank, top of the ratio and pit lane (only for the live session's car)
+                                          + history.seed() (kept 20 s) ─▶ raceplan.figures()
+          ──POST /api/plan/spreads─────▶ raceplan.race_laps() ─▶ raceplan.spreads() ─▶ plans.fixed_plan()
+          ──POST /api/plan─────────────▶ plan_checked() ─▶ raceplan.save() ─▶ App.set_race_plan()
+          ──POST /api/datarun──────────▶ App.set_data_run() ─▶ Engineer.data_run(on)
+                    (all on the request's own thread; none of them touches the Engineer's working data)
+
+update loop ─▶ App._offer_plan(snap) ─▶ Engineer.set_baseline(plan)   (a race at the plan's game and track)
+            ─▶ Engineer.update(): _base_guide (raceplan) / _run_tick + _run_guide (datarun)
+                 ─▶ state["baseline"], state["guide"] (key "raceplan" / "datarun"), state["data_run"],
+                    state["data_run_calls"]
+            ─▶ PitCalls: baseline_calls(), datarun_calls() ─▶ the voice
+            ─▶ CarBook.put() once a data run is done (the one write, on the loop's thread)
+```
+
+**raceplan.py** imports only `plans` and two constants of `undercut`. The one file
+it writes is the saved plan, `logs\race-plan.json`: written to a temporary file of
+its own and moved into place under a module lock, so a reader never sees half a
+file; a damaged one is put aside as `race-plan.bad.json`, one from a newer version
+is left alone and never written over, and a read or a move Windows refuses at the
+instant another thread holds the file is tried again (3 times, 20 ms apart).
+`clean()` keeps the known keys only, each a number, a bool, a known word or a
+short name (letters, digits, spaces and `- _ . ' & ( )`, at most 80): the page
+that sends a plan is on the driver's network. No driver or team name is ever
+kept: the car is its model, the class its class.
+
+**The App and the saved plan.** `App` reads the saved plan from the file each
+time it makes an Engineer (`_new_engineer`, `raceplan.load`; start-up included)
+and keeps it as `App._race_plan` under `App.lock`, with a revision number.
+`POST /api/plan` saves it (`raceplan.save`) and then `App.set_race_plan()`
+replaces it in memory; nothing else writes it. On the
+update loop's thread, before each update, `App._offer_plan()` hands it to the
+Engineer (`Engineer.set_baseline`, with `"timed": True` for a race in minutes)
+once for each Engineer and each revision, when the session is a race in the
+plan's game at the plan's track (`raceplan.short_name` of the track); an Engineer
+given one before has it taken away when the plan is cleared or is another race's.
+
+**The Engineer following it.** `set_baseline()` checks and copies the plan and
+hands it over the way `select_plan()` does (a one-way hand-off the next update
+takes up, `_base_give`); the plan given back is a copy. On every update
+`_base_guide()` re-works `plans.fixed_plan()` for the planned stops still ahead,
+with the plan's tyres and the live numbers, and that plan is what
+`state["guide"]` follows (key `"raceplan"`, name "Race plan: Long first"), so
+`next_stop()`, the box countdown, the box call, the pit screen and the BOX cue
+follow it with no code of their own. When it no longer fits, `raceplan.respread()`
+places the same shape again and `state["baseline"]["changed"]` says what changed;
+`pitcalls.baseline_calls()` makes the start call, the "Plan changed" call and the
+"Race plan off" call, each once by its key (the plan's `n` and the change's `n`).
+A plan the driver locks comes first (`status` `"suspended"`); unlocking goes back
+to it. While a plan is followed the Strategist's pick is not asked
+(`state["call"]["note"]`) and the plans read-out begins "Race plan followed."
+(server.py).
+
+**datarun.py** imports only `plans`, `raceplan` and `undercut`. `DataRun` is fed
+plain numbers by the Engineer, once an update (`update()`) and once a completed
+lap (`lap()`), all in memory; it hands out its lines (`take_words()`), its plan
+(`take_baseline()`, a baseline with key `"datarun"`) and, once done, its figures
+(`take_result()`), each once. The Engineer's part is `_run_tick()`: it takes up
+what another thread handed over (`set_car_book()`, `data_run()`; both one-way
+hand-offs like `select_plan()`), feeds the run, keeps its lines with the session
+time for `state["data_run_calls"]` (they outlive the run, so the last line is
+still said after it is switched off), follows the run's stop directly
+(`_run_guide`: no fit test, no re-spread) and, once the run is done (complete,
+switched off, the flag), writes the figures to the car book in one
+`CarBook.put()`, on the loop's thread, never while the run is still counting
+laps. A write that fails is tried again at the next pit entry or at `close()`,
+4 tries in all. A fault anywhere in it never stops an update: the run is dropped
+and its note says so. The ratio it measured is used by the ordinary fuel ratio
+calls for the rest of the session (`_thirstiest_ratio`).
+
+**The car book.** One `CarBook` for the whole run of the app (`App.car_book`,
+None with no logs folder), given to every new Engineer (`set_car_book`) and read
+by `GET /api/plan` and `GET /api/plan/figures` from the request threads. Its file
+is read and written under a lock, atomically (a temporary file moved into place);
+a damaged file, or one from a newer version, is put aside as
+`car-book.bad.json` and a new book begun. One entry per game, track, car model
+and kind of tyre, the newest 400 kept.
+
+**Session changes.** The Engineer cannot see a session change or the app
+stopping, so `App._new_engineer()` and `App.close()` call `engineer_done()` on
+the old Engineer first: `Engineer.close()` ends a run still under way and writes
+what it measured. The new Engineer gets the car book at once and the saved plan,
+read again from the file, at its first update (`_offer_plan`).
 
 ### team.py
 
@@ -2087,6 +2183,17 @@ event to the log that made the line (`Line.owner`).
 `App.bernie_post()` (`POST /api/bernie`: any page of this app, an `Origin`
 naming the address it was sent to, at most 200 bytes) run Ask Bernie
 (bernie.py); the state carries `bernie` and `claude.tick`.
+`App.plan_info()`, `App.plan_figures()`, `App.spreads_post()`,
+`App.plan_post()` and `App.datarun_post()` are the Race plan page's five
+addresses (`GET /api/plan`, `GET /api/plan/figures`, `POST /api/plan/spreads`,
+`POST /api/plan`, `POST /api/datarun`; see
+[raceplan.py, datarun.py](#raceplanpy-datarunpy-the-race-plan-and-the-practice-data-run)).
+Their posts must be `application/json` with a length, at most 4096 bytes (100
+for `/api/datarun`), and are checked key by key (`plan_body()`,
+`spreads_question()`, `plan_checked()`); a refusal is a `Refusal(status,
+words)` answered as `{"ok": false, "error": words}`. They are taken from a
+tablet too, under the same `Origin` rule as `/api/select`. A wrong method on
+them is `405` with an `Allow` header. `/plan` is in `PAGES`.
 `make_handler()` builds the request handler (the
 endpoints are listed in [API.md](API.md)); its `timeout` of 10 seconds closes a
 connection whose request never arrives in full (a short body, an unfinished
@@ -2310,7 +2417,24 @@ never shows the cue in its own tab.
   select-and-copy fallback, and the steps; hidden on a tablet). Updates and the
   Stream Deck hide while a session is live, with a one-line note saying so. It
   polls `/api/state` once a second and hands each state to `tabsCall`, so its
-  Pit tab carries the pit call too.
+  Pit tab carries the pit call too. The Race plan panel (`#plan-panel`) reads
+  `GET /api/plan` every 10 s for the plan in use, links to `/plan` and has the
+  Practice data run button (`POST /api/datarun`); the LMU results folder's box
+  shows the grey hint "Found automatically, nothing to set" as a label over
+  the empty box (never its text, so it is never saved), and the Pit times
+  learnt panel shows `state.stops.learnt.problem` in amber (`#l-problem`).
+- `plan.html` (`/plan`, not a tab: the tabs bar with none current): the Race
+  plan page, top to bottom the race (track and car from `GET /api/plan`'s
+  `now` and `book`, the length in laps or minutes, tyre sets, a formation lap),
+  the sixteen figures (`GET /api/plan/figures`, each in a box that can be typed
+  over, with its chip), the spreads side by side (`POST /api/plan/spreads`,
+  asked again when a box changes), **Use this plan** and **Clear** (`POST
+  /api/plan`; Clear asks first), and the practice data run (`POST
+  /api/datarun`, the load to set and the checklist from `state.data_run`). It
+  polls `/api/state` like Setup (for `tabsCall`, the session, the baseline and
+  the data run) and reads `/api/plan` again when the session's track or kind,
+  the data run's phase or the baseline's `n` changes. Text goes in with
+  `textContent`; "tyre sets: no limit" is sent as `null`, never 0.
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
   "BOX FOR WETS" with the evidence, what to take ("NEW WETS") and "Out P14" for
   the stop, shrunk to fit the box), one short weather chip in the top bar, a
@@ -2349,7 +2473,7 @@ never shows the cue in its own tab.
   did, left them hidden, and Lock this plan had never been on screen. Under the button's name (`#bn-sub`)
   only what it is doing: "Off", "checking…", "saying the plan…" or "press
   again to lock", and nothing while it waits (`small:empty` is hidden; the
-  button keeps its height, 74 px on Main, so nothing jumps). "✓ Claude" shows
+  button keeps its height, 74 px on Main, so nothing jumps). "✓ API" shows
   when `bernie.claude`: on the pit screen beside the button's name
   (`#bn-claude`), and on the main page beside the switch (`{"on": ...}`) it
   adds. Server text goes in with `textContent`.
@@ -2389,8 +2513,14 @@ threads talk to it through small hand-offs: a plan tap sets a pending choice tha
 the next update picks up (`Engineer.select_plan`), the voice switch sets
 `Speaker.on`, a voice choice goes through `Speaker.configure()` (under the
 Speaker's own lock), a Claude key goes through `Strategist.save_key()` (one at a
-time; the new client is swapped in under the Strategist's lock), and the
-published state is immutable bytes.
+time; the new client is swapped in under the Strategist's lock), the race plan
+saved on the Race plan page is kept under `App.lock` and given to the Engineer
+by the loop itself (`App._offer_plan` then `Engineer.set_baseline`), the car
+book and the wish to start or stop a practice data run are handed over the same
+one-way way (`Engineer.set_car_book`, `Engineer.data_run`), and the
+published state is immutable bytes. The car book's file is the one thing both
+sides touch: the loop writes it once a run is done, the Race plan page's
+requests read it, each under the book's own lock.
 
 ## Session changes
 
@@ -2414,11 +2544,19 @@ Speaker's last line ("Last call:" on the pit screen) is cleared, and its on/off
 setting, the voice chosen and the Piper helper are kept. After a session change the track answer is rebuilt on the next
 update.
 
+The car book and the saved race plan live for the whole run too. Before the old
+Engineer is dropped, `engineer_done()` calls its `close()`, so a practice data
+run still under way is ended and what it measured goes to the car book (the
+same at `App.close()`, as the app stops). The new Engineer is given the car book
+at once, and the saved plan, read again from `logs\race-plan.json`, at its first
+update when the new session is a race at the plan's game and track.
+
 ## Errors in the loop
 
 - `SourceNotReady` from `poll()`, or from `Engineer.update()` when a reading has
   no player car and there is no good state yet: the published state becomes
-  just `{"waiting": "<message>", "server_time": ..., "voice": ..., "claude": ...}`. The pages keep the last
+  just `{"waiting": "<message>", "server_time": ..., "voice": ..., "claude": ..., "bernie": ...,
+  "baseline": null, "data_run": null}`. The pages keep the last
   picture they drew and show the message.
 - Any other exception (`App._show_error`): the error is kept as `App.error`
   (visible at `/api/health`), the **last good state stays published** with an

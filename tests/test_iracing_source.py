@@ -506,6 +506,14 @@ class IracingSourceTests(unittest.TestCase):
         self.assertEqual(str(cm.exception), ir.STALLED)
 
     # -- the snapshot --------------------------------------------------------------
+    def test_the_players_car_model_and_tank_are_given_and_never_a_persons_name(self):
+        # For the car book (datarun.py): the car's screen name, which is the model, and the tank.
+        s = self.poll(500.0)
+        self.assertEqual(s.extra["car"], "Porsche 911 GT3 R (992)")
+        self.assertAlmostEqual(s.extra["capacity_l"], 100.0)
+        self.assertAlmostEqual(s.extra["capacity_l"], s.fuel_capacity_l)
+        self.assertNotIn("Test Driver", str(s.extra["car"]))
+
     def test_snapshot_fields(self):
         self.game.set_car(7, last=101.25, best=100.5, pos=2)
         self.game.set_car(3, last=-1.0, best=0.0, pos=1)

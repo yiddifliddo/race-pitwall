@@ -59,10 +59,10 @@ SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "
 SETUP_FLAG = "--setup-claude"
 # Every module of the race engineer: --self-test imports each (tests/test_run_update.py checks the
 # list against the folder). The download cannot list its own modules, so they are named here.
-MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "debuglog", "ducking", "engineer",
-           "fuel", "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
-           "lmu_source", "model", "netinfo", "penalties", "pitcalls", "pitlog", "plans", "racelength", "radio",
-           "radiolog", "rejoin", "results_xml", "sectors", "server", "simulator", "stoptime", "stopwatch", "strategist",
+MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "datarun", "debuglog", "ducking",
+           "engineer", "fuel", "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
+           "lmu_source", "model", "netinfo", "penalties", "pitbook", "pitcalls", "pitlog", "plans", "racelength", "raceplan",
+           "radio", "radiolog", "rejoin", "results_xml", "sectors", "server", "simulator", "stoptime", "stopwatch", "strategist",
            "streamdeck", "team", "track", "traffic", "tyres", "undercut", "updater", "voice", "voice_helper", "weather")
 VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
 

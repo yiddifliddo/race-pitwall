@@ -132,8 +132,10 @@ def _r(v, nd: int = 1):
 
 @dataclass(frozen=True)
 class PitModel:
-    """What standing in the box takes for a class (the starting figures: the game's own pit timing for
-    the player's class, plans.Assumptions for the rest; learnt figures come with pitbook.py)."""
+    """What standing in the box takes for a class: the starting figures (the game's own pit timing for
+    the player's class, plans.Assumptions for the rest), with the figures learnt from past stops put
+    in where they are sure enough (pitbook.View.model). `parts` names each learnt figure: (figure,
+    "learnt", the stops that carry it, "online" / "ai" / "all" / "drive-throughs")."""
     base_s: float = 8.0                    # the fuel hose on and off: only when fuel goes in
     fuel_tank_s: float | None = None       # seconds to put in a whole tank of fuel (0 to 1)
     energy_tank_s: float | None = None     # ... of virtual energy, alongside the fuel
@@ -142,8 +144,9 @@ class PitModel:
     swap_s: float = 20.0                   # a driver swap ...
     swap_alongside: bool = True            # ... alongside the fuel (the longer of the two), else on top
     burn_frac: float | None = None         # the share of a tank the class uses a lap (hidden fills)
-    source: str = "assumed"                # "game" or "assumed"
+    source: str = "assumed"                # "game", "learnt" (the fuel's or the tyres' time learnt) or "assumed"
     concurrent: bool = False               # iRacing: fuel and tyres go on together
+    parts: tuple = ()                      # the learnt figures in it (pitbook.View.model)
 
     def fill_s(self, fill: float | None) -> float:
         """Seconds for a fill of `fill` of the tank (0 for none)."""
@@ -176,7 +179,9 @@ class PitModel:
         return {"base_s": self.base_s, "fuel_tank_s": _r(self.fuel_tank_s), "energy_tank_s": _r(self.energy_tank_s),
                 "tyres4_s": self.tyres4_s, "tyres2_s": self.tyres2_s, "swap_s": self.swap_s,
                 "swap_alongside": self.swap_alongside, "burn_frac": _r(self.burn_frac, 4),
-                "from": self.source, "concurrent": self.concurrent}
+                "from": self.source, "concurrent": self.concurrent,
+                # Where each learnt figure came from: {"tyres4": {"from": "learnt", "n": 197, "src": "online"}}.
+                "parts": {p[0]: {"from": p[1], "n": p[2], "src": p[3]} for p in self.parts}}
 
 
 # -- the evidence ---------------------------------------------------------------------------------

@@ -20,7 +20,9 @@ The rules live in these files, all under `race_engineer/`:
 | `history.py` | earlier sessions in matching conditions (the reference lap, and fuel, energy and wear until this session has its own) |
 | `lapprofile.py` | how lap time is spread round the lap |
 | `racelength.py` | how many laps your race will run |
-| `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate |
+| `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate; `fixed_plan()`, a plan with its stops on given laps |
+| `raceplan.py` | the race plan: its figures and where each came from, the race length, the pit spreads, the plan kept |
+| `datarun.py` | the practice data run: its plan, the loads to set, the fuel ratio and lap time per litre measured, the car book |
 | `rejoin.py` | where you come out after a stop |
 | `undercut.py` | tyre fade, when rivals are due in, the undercut and the cover |
 | `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
@@ -1859,6 +1861,239 @@ Rules behind it:
 With no plan locked, the pit screen follows the recommended plan, labelled
 "Recommended: plan A, Run long (not locked)". The voice follows it too.
 
+## The race plan
+
+The Race plan page (`/plan`, see the
+[user manual](USER-MANUAL.md#race-plan)) lists the ways to place the stops in a
+race before it starts, and the engineer follows the one picked. The sums are in
+`raceplan.py` (the figures, the spreads, the saved plan), `plans.fixed_plan()`
+(a plan with its stops on given laps) and `Engineer.set_baseline()` (following
+it). The design is [RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md).
+
+### The figures
+
+Sixteen figures, each with where it came from, best first:
+
+| Word | Where from |
+|---|---|
+| typed | typed on the page |
+| measured | the car book: a practice data run in this car at this track on this kind of tyre; for the pit lane also the player's own stops at the track (`stoptime.LaneBook`) |
+| game | the game's own pit timing, the tank size, the top of the fuel ratio menu (live session only), or a figure the car book itself read from the game |
+| history | earlier sessions at this track in this class on this kind of tyre (`history.seed`: lap time, burn, the wear of the fastest-wearing wheel); for the pit lane, other cars' stops |
+| assumed | `plans.Assumptions` and the constants below |
+
+| Figure | Assumed |
+|---|---|
+| lap time, fuel per lap, energy per lap, fuel ratio (L per 1% of energy), tank, tyre wear per lap | nothing: not known until seen (no energy figure: a car that runs on litres alone) |
+| top of the fuel ratio menu | 1.20 |
+| tyre wear limit | 25% of tread left |
+| tyre fade | **0.03 s a lap for each lap of tyre age** (`raceplan.FADE_S_PER_LAP`), until a data run measures it |
+| lap time per litre on board | 0.02 s (`undercut.FUEL_S_PER_L`) |
+| cold tyres on a new set's out-lap | 1.5 s |
+| pit lane | 32 s |
+| hose on and off (only when fuel goes in), refuelling, energy, four tyres | 8 s, 2.2 L/s, 2.5 %/s, 18 s |
+
+A value outside what the figure can be (a slip of the finger) is passed over and
+the next layer is used. Nothing can be planned without the fuel per lap and the
+tank size.
+
+**Race length.** A race in laps is planned as given. A race in minutes is the
+laps a car alone completes at the lap time: it crosses the line once more after
+the clock runs out, so `floor(minutes x 60 / lap time) + 1` (60 minutes at
+104.2 s: 35 laps). That is a guess until the race runs; see timed races below.
+
+### The spreads
+
+First the fewest stops that finish the race (N) are found. Then, for N stops:
+
+| Spread | The stints |
+|---|---|
+| Long first | each stint as long as it may be from the first on, then what is left |
+| Short first | the same from the finish back: one short stint first, then full ones |
+| Even split | as evenly as whole laps allow (a stint that may not be that long takes what it may, the others share the rest) |
+| Tyre life | even stints, none longer than a set lasts to the wear limit, with N to N + 2 stops: the quickest of those |
+| One more stop | an even split with N + 1 stops, listed only when it comes **within 30 s of the quickest** (`raceplan.NEAR_S`) |
+| No stop | N is 0: the load the car starts on reaches the finish. It takes the place of the first three; Tyre life and One more stop can still be listed beside it |
+
+A spread whose stops fall on the same laps as one already listed is left out
+(Tyre life and the even split are often the same). The list is sorted quickest
+first, except that a spread that runs a set of tyres below the wear limit comes
+after every one that does not, however quick it adds up: the fade is not a
+figure to trust past the limit. Every spread's stops go to `plans.fixed_plan()`,
+so each fill, each ratio and each time stood still is the sum the race itself
+uses; a spread that `fixed_plan` refuses is tried with its stints a lap shorter,
+twice, before it is dropped.
+
+**The slack.** No stint is planned to the very edge of a load: a burn figure
+moves a little from lap to lap (7.40% a lap, then 7.42%), and a plan with a
+stint right at a full load is knocked over by that in the race. So, with *full*
+the laps a full load lasts (the tank, or 100% of energy with the fuel its ratio
+gives, whichever runs out first):
+
+```text
+first stint   <= floor(what the starting load reaches - 0.15 - 0.3)
+later stints  <= floor(full - 0.15 - 0.3)       each ends at a stop: reached with RESERVE_LAPS (0.15) in hand
+last stint    <= floor(full - 0.5 - 0.3)        reaches the flag with the margin (0.5 lap)
+```
+
+0.3 is `raceplan.SLACK_LAPS`. Example, the owner's: 3.24 L a lap and a 100 L tank
+is 30.86 laps a load, so no stint is longer than 30 laps. 94 laps then need three
+stops: 30, 30, 30 and 4 (long first, stops at the end of laps 30, 60 and 90),
+4, 30, 30 and 30 (short first: 4, 34 and 64) or 24, 23, 24 and 23 (even: 24, 47
+and 71).
+
+**Timed races.** A race run to the clock can read a lap longer in the race than it
+was planned at, until the stops are made (the reading leaves out the time the
+stops still to come will cost). So every spread for a race given in minutes also
+fits the race one lap longer: `fixed_plan` must take the same stop laps and tyres
+for both lengths, from the same start load, the last stint taking the extra lap
+(and still 0.3 lap inside its load). The tyres are chosen for the longer race, so
+a set above the wear limit there is above it in both. The times listed are for
+the race as planned. In the race the engineer takes the plan to fit when it fits
+the race one lap shorter than it reads (below).
+
+**The start load.** What to set in the garage, in the order the game's own garage
+screen shows it. With virtual energy: the energy for the first stint, the
+formation lap and the reserves (the margin and 0.15 lap; the margin and the
+finish margin of a lap for a race with no stop), in whole percent rounded up, at
+most 100%; the laps it lasts; the ratio for that energy (`plans.stint_ratio`, see
+[the fuel ratio](#the-fuel-ratio)); and the litres the game will show, energy x
+ratio, never over the tank. A car whose ratio is capped at the top of the menu
+gets more energy instead, as at a stop. A car without virtual energy gets the
+litres (the next 0.1 L up, never over the tank) and their laps. Example, a GT3
+at 2.45 L and 2.96% a lap with a ratio of 0.84 in a 61-lap race, short first
+(stints of 29 and 32 laps): 29.65 laps x 2.96 = 87.8%, so **Virtual Energy 88%
+(29.7 laps)**, **Fuel Ratio 0.84**, **73.9 L Fuel Carried**.
+
+**The tyres.** At each stop new tyres or not: the quickest of every keep / change
+combination that keeps every set above the wear limit and fits in the tyre sets
+there are (the set the car starts on counted). A change costs the tyre change
+time and the cold out-lap; a kept set goes on fading. They are not all tried
+(2^stops of them): what a set costs depends only on the stop it is fitted at and
+the stop it comes off at, so the best way to the finish from each stop a set is
+fitted at is worked out once, from the last stop back, for each number of sets
+still to use. Of two choices that cost the same, the later change. When no
+choice stays above the limit with the sets there are, the one that goes least
+far below it, and the card says "A set of tyres is run below the wear limit."
+or "Needs 5 sets of tyres, you have 4.". With no wear figure the limit is not
+checked, and the card says so.
+
+**What a spread costs.** Two parts, added up as `total_s`:
+
+```text
+pit_time_s   = every stop's pit lane + time stood still      (fixed_plan's est_time_cost_s)
+track_time_s = over each stint of L laps, on a set A laps old at its start, with V litres on board:
+                 fade x (A x L + L x L / 2)                   tyre age, lap by lap
+               + fuel_s_per_l x (V x L - F x L x L / 2)        the fuel on board at mid lap (F: litres a lap)
+               + cold_tyre_s for each new set fitted at a stop
+```
+
+against a car that never ages a tyre and carries no fuel. A measured pit lane
+already holds one cold out-lap (it is the in-lap and out-lap against ordinary
+laps), so the cold tyres are added only when the pit lane is not "measured".
+Spreads with the same stop count stand nearly the same time in the pits (the
+same fuel goes in over the race), so what tells them apart is mostly the time on
+track and the tyres; one that starts light (short first) puts in at its stops
+what it did not start with, and that shows. In the 94-lap example above, on the
+assumed figures: even split 242.4 s in the pits and 144.7 s on track, long first
+4.1 s slower, short first 41.4 s slower.
+
+No spread counts on a cheap stop: Le Mans Ultimate has no safety car and no
+working full-course yellow (only local yellows that do not slow the field), and
+every stop is planned at racing speed.
+
+### Following the plan
+
+The saved plan (`logs\race-plan.json`: the stop laps, the tyre at each stop,
+the start load and the figures, numbers and short names only) is given to every
+new Engineer whose session is a race in that game at that track. The plan fixes
+**the stop laps and the tyres**; on every update `fixed_plan` works every fill
+and ratio out from the live numbers for the stint to the next planned stop, and
+that is what the countdown, the box call, the pit screen and the BOX cue follow.
+After a stop the next planned lap is kept. With no burn figure yet the plan waits
+("waiting for a lap").
+
+**A race where nothing happens follows the plan as given.** The rules:
+
+- The plan fits while `fixed_plan` takes it with the half lap of margin every fill
+  carries, or with less of it, down to none (0.5, 0.4, ... 0.0). A shortfall the
+  margin covers changes nothing.
+- A race run to the clock: the plan fits when it fits the race one lap shorter
+  than it reads. With no stop left and the finish out of reach only as the race
+  reads, nothing is done until the car's last chance to stop is this lap or the
+  next.
+- Whole laps, not seconds: a plan that is off the race is spread again at the
+  first moment of a lap, once it has been off since some point of an earlier lap
+  and for at least 3 s. Only a car that cannot go past the end of this lap acts
+  sooner (3 s, then at once). A missed stop is spread again at once.
+- One "Plan changed" a lap at most, and the stop of this lap is made as called:
+  no change on that lap, and what the stop takes is held as first shown unless it
+  moves by more than it is said to (a percent of energy, a litre, 0.01 of ratio),
+  and not at all from three quarters of the lap. If it moves after "Box this
+  lap." was said, the call is said again.
+
+**When it no longer fits** (a planned stop cannot be reached, a stint is longer
+than a full load, the race is shorter or longer, a stop was missed): the same
+shape is spread again over what is left (`raceplan.respread`), with the driver's
+tyre choice for each stop still to make kept when the stop count is the same and
+they are safe on wear and sets. Long first, short first, even and no stop take
+the fewest stops that now finish; one more stop keeps its extra stop only while
+the plan still has it; tyre life keeps its count when it can. With no planned
+stop left, an added stop goes as late as the car can go: it is a splash, and the
+later the surer. A stop that was added is taken back when the plan as it was has
+fitted again for 10 s, at the first moment of a lap, and is not added again
+unless the plan is further from fitting than when it was added (by 1% of the
+burn). A plan spread again with more stops than the live numbers need is spread
+again to the fewest. A plan that cannot be spread again at all is let go after
+10 s ("Race plan off. Following the best plan."), and not taken back.
+
+Rain: with nothing locked, the crossover's call for a change of tyre kind goes
+through as with no plan; that stop counts as the plan's next one and the plan is
+spread again from there. A plan the driver locks (A, B, C, the undercut, the
+cover, an Ask Bernie plan) suspends the race plan; unlocking goes back to it.
+
+### The practice data run's sums
+
+The run (`datarun.py`, see the
+[user manual](USER-MANUAL.md#practice-data-run)) measures, per car, track and
+kind of tyre, what the plans above would otherwise assume.
+
+- **The run plan.** The laps the session allows are `floor(time left / lap time)`
+  less one lap for the stop (a session with no clock is taken as 60 minutes).
+  Stint 1 is half of them, at least 8, and never more than the starting load
+  reaches less 0.3 lap. Stint 2 is the rest, but no longer than leaves its load
+  lighter than the first one's by 15 L or a quarter of the starting load,
+  whichever is more.
+  With fewer than 12 laps left (8 + 3 clean laps after the out-lap + 1) there is
+  no stop.
+- **The start load.** 100% energy; the ratio the car book measured, with its
+  margin, else the ratio the pit menu is set to now (the game's own, which is
+  cautious); litres = 100 x ratio, never over the tank. A car without virtual
+  energy starts on a full tank.
+- **The stop.** Four new tyres and only what stint 2 needs with 1.5 laps in hand
+  (the margin and the finish margin): the energy in whole percent rounded up,
+  and the ratio for that energy. When the car still holds more than that, nothing
+  goes in.
+- **The fuel ratio.** After 5 clean laps that used both fuel and energy: litres
+  per 1% of energy on the thirstiest of the last 5 laps (`fuel_ratio_lap`, the
+  figure the plans take), and said as the ratio to set, with the margin the ratio
+  calls carry (`plans.stint_ratio`).
+- **Lap time per litre and tyre fade.** One least-squares fit over both stints:
+  lap time = base + fade x tyre age + c x fuel on board at mid lap. In one stint
+  the fuel falls as the tyres age, lap for lap, so one stint cannot tell the two
+  apart; two stints on loads 10 L or more apart at the same tyre ages can. It
+  needs 5 clean laps in each stint; a lap far slower than its stint's middle one
+  is left out, a fit that cannot tell age from fuel is refused, and so is a
+  figure outside 0.005 to 0.08 s a litre.
+- **The stand.** The time stood still at the stop against the game's estimate
+  for what went in: more than 3 s apart, the time measured is used for this car
+  (when the game gives its pit figures, they are kept scaled by measured over
+  estimate, marked measured); otherwise the game's figures are kept, marked
+  "game".
+- **The car book.** One entry per game, track, car model and kind of tyre. A run's
+  figures replace the old ones they measured again; the others keep their own
+  date.
+
 ## The spoken calls
 
 Calls come out of the speakers or headset of the PC running the app. They are
@@ -2581,6 +2816,12 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - Driver swaps: checked only in the simulator. The 20 s swap time, and that it
   runs alongside the refuelling, are assumptions (see
   [Driver swaps](#driver-swaps-team-races)).
+- The race plan and the practice data run: checked only in the simulator. Until
+  a data run has measured the car, the spreads are compared on the assumed tyre
+  fade (0.03 s a lap for each lap of age) and fuel effect (0.02 s a litre), the
+  same for every car. The page plans one driver (no driver changes), does not
+  work out where each spread would put you among the other cars, and keeps one
+  set of figures for each kind of tyre, not one for each compound.
 - The gap and fastest sector calls: checked in the simulator, the Watkins Glen
   replay and stand-ins for both games. Not yet known: when Le Mans Ultimate
   clears the lap in progress's sector times, how its lap-invalid flag behaves

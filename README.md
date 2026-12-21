@@ -86,6 +86,25 @@ and troubleshooting, in plain words. This README is the project overview.
   time cost. One is marked as recommended.
 - **Locked plan with a countdown:** tap a plan to lock it in. The app re-works it
   every update and counts down to the stop.
+- **Race plan** (`/plan`, simulated only so far): before a race, give the race
+  length and the page lists the sensible ways to place the stops side by side,
+  quickest first (long first, short first, an even split, and more), each with
+  what to set in the garage in the game's own order ("Virtual Energy 88%
+  (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel Carried"), every stop, the
+  tyre sets and the time in the pits. Every figure it is worked out from says
+  where it came from (measured, game, history, assumed, typed) and can be
+  typed over. **Use this plan** and the engineer follows it in the race
+  ("Race plan: long first. First stop lap 30."), and places it again if the
+  race drifts away from it ("Plan changed. Box lap 16."). Locking a plan of
+  your own pauses it; rain still gets "Box for wets".
+- **Practice data run** (simulated only so far): one button, one practice
+  session of 60 to 90 minutes with one pit stop. Bernie says what to set in
+  the garage in the game's own order (virtual energy and laps, fuel ratio,
+  litres carried), calls the stop, and says what was measured. It measures
+  the figures the race plan uses for that car at that track, above all the
+  fuel ratio, which the game never works out and starts conservative. The
+  figures are kept per car model in a car book and show as "measured" on the
+  Race plan page.
 - **Fuel ratio** (Le Mans Ultimate cars with virtual energy and no fuel item in
   the pit menu, such as the GT3): reads the pit menu's ratio and energy target,
   works out the ratio each stint needs from your own laps, and warns when the
@@ -210,7 +229,7 @@ and troubleshooting, in plain words. This README is the project overview.
   nothing changes. On by default: the start window's **Ask Bernie** tick, the
   main page's switch or `--ask-bernie off` turn it off. The button says only
   what it is doing under its name ("checking…", "press again to lock"), no
-  idle line; "✓ Claude" beside it on the pit screen (beside the switch on the
+  idle line; "✓ API" beside it on the pit screen (beside the switch on the
   main page) when Claude will work the plan out. The start window and the Setup page's Claude panel show "✓ Key
   loaded" (never the key itself).
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
@@ -647,7 +666,8 @@ call and plan for drivers.
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
-| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. For the download, which has no start window yet. |
+| `/plan` | Race plan: the race length, the figures with where each came from, the pit spreads side by side with **Use this plan**, and the practice data run with its checklist. Not a tab: the Setup page's Race plan panel and the start window's **Race plan** button open it. |
+| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Race plan panel (the plan in use, a link to `/plan` and the Practice data run button), the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. For the download, which has no start window yet. |
 
 Every page has the same bar of four touch tabs at the top, **Main**, **Pit**, **Stops** and
 **Review**, one tap each (`/tabs.css` and `/tabs.js`). On Main, Stops, Review and Setup the Pit tab
@@ -731,6 +751,51 @@ or at the latest when a tank runs dry), and takes the others to stay out.
 the main page (or tapping the locked button on the pit screen) clears it. With no
 plan locked, the pit screen and the voice follow the recommended plan.
 
+### Race plan
+
+Before a race, open `/plan` and give the race length in laps or minutes. The
+page fills in the figures (fuel and energy per lap, the fuel ratio, tyre wear
+and fade, what a stop takes), each marked measured, game, history or assumed
+and each open to typing over, and lists the pit spreads quickest first. A race
+of 94 laps on a 30-lap load is 30, 30, 30 and 4 laps (**Long first**), 4, 30,
+30 and 30 (**Short first**) or 24, 23, 24 and 23 (**Even split**); **Tyre
+life**, **One more stop** and **No stop** are listed when they fit. Each card
+gives the start load in the game's own order, every stop ("Lap 29: energy to
+100% (29 laps), ratio 0.84, 4 new tyres"), the tyre sets and the time in the
+pits.
+
+**Use this plan** keeps it (one plan, in `logs\race-plan.json`), and the
+engineer follows it in a race at that track: the stop laps and tyres are the
+plan's, every fill is worked out live for the stint to the next planned stop.
+Bernie says "Race plan: long first. First stop lap 30." once, then the usual
+box calls. When the plan no longer fits it is placed again over the rest of
+the race ("Plan changed. Box lap 16."), and let go only when that cannot be
+done ("Race plan off. Following the best plan."). Locking A, B, C, the
+undercut, the cover or an Ask Bernie plan pauses it; unlocking goes back to
+it. In the rain "Box for wets" goes through as with no plan. No spread counts
+on a cheap stop under a yellow.
+
+### Practice data run
+
+The button **Practice data run (60 to 90 minute session, 1 pit stop)** is on
+the Race plan page and the Setup page. In the garage Bernie says what to set,
+in the order the game shows it: "Practice data run. Virtual energy 100
+percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will
+call it." The game never works the ratio out and its own figure is
+conservative; after 5 clean laps Bernie says "Fuel ratio measured: 0.88." The
+one stop takes four new tyres and less energy than the car started on, so the
+two stints carry different loads: that is what lets the lap time a litre costs
+be measured. (In an hour the car often still holds more than the stop's
+target: set it as called and only the tyres go on.) Drive in and out of the
+pit lane: going back to the garage by the menu measures nothing ("That was the
+garage, not a pit stop."). At the end: "Data run complete." and what was
+measured, saved per game, track, car model and kind of tyre in
+`logs\car-book.json` (the car book). Next time the Race plan page shows those
+figures as **measured** for that car at that track, and the next data run
+starts on the measured ratio. See the user manual:
+[Race plan](docs/USER-MANUAL.md#race-plan) and
+[Practice data run](docs/USER-MANUAL.md#practice-data-run).
+
 ### Fuel ratio (Le Mans Ultimate)
 
 Cars with virtual energy and no fuel item in the pit menu (the GT3) are filled
@@ -776,9 +841,15 @@ After each Le Mans Ultimate race the app reads the game's own results file
 (read only, with no game running) and checks those answers against it, stop by
 stop: tyres, fuel, driver change, penalty and compound agreed, or how they
 differed. It also takes each car's time lost per stop and the pit lane alone
-from the file, for the pit-time learning to come. The results folder is found
-by itself (the running game or Steam), or set in the start window or on the
-Setup page; a finished race waits up to 7 days for its file. See
+from the file, and learns from them what a stop takes in each class (a whole
+fill, tyres, a driver swap, the pit lane): the Setup page's **Pit times
+learnt** panel says how many stops from how many races. If the pit times
+learnt cannot be read, an amber line there says so and the race goes on with
+the game's own and the assumed figures. The results folder is found by itself
+(the running game or Steam): its empty box then shows a grey "Found
+automatically, nothing to set", in the start window and on the Setup page.
+Otherwise set it there by hand. A finished race waits up to 7 days for its
+file. See
 [the user manual](docs/USER-MANUAL.md#checked-against-the-games-results).
 
 ### Team races: driver swaps
@@ -1066,7 +1137,10 @@ help. A port already in use exits with code 3.
   and car models only (names and chat are dropped as the file is read), and
   `pending-results.json` lists the races still waiting for theirs (and the
   stamps of those already checked, so none is checked twice). The game's
-  results files are only ever read. For finding faults, `logs\` also holds
+  results files are only ever read. The race plan you picked
+  (`logs\race-plan.json`) and what practice data runs measured
+  (`logs\car-book.json`) hold numbers, the track's name, the car model and
+  its class: never a driver, team or entry name. For finding faults, `logs\` also holds
   `app.log` (every line the app printed, with the time; your network
   addresses, your own folder's name and your PC's name are left out),
   `errors.log` (where in the code an error happened) and, for each error, an
@@ -1164,6 +1238,13 @@ help. A port already in use exits with code 3.
   car's last impact. How big a real hit reads there has not been measured, so
   a light touch could be called body damage, or a dent that came by itself
   near a kerb strike could still be called contact.
+- **The race plan and the practice data run have only been driven in the
+  simulator so far.** Until a data run has measured a car, two figures the
+  spreads are compared on are the same for every car: tyre fade (0.03 s a lap
+  for each lap on the set) and the lap time a litre of fuel costs (0.02 s).
+  The Race plan page does not plan driver changes, does not say where each
+  spread would put you among the other cars, and keeps one set of figures for
+  each kind of tyre (dry, intermediate, wet), not one for each compound.
 - The Claude link has never been run with a real key against the real API. The
   packaged app has reached Anthropic and been refused a test key, as expected.
 - **Weather, tyre kinds and the crossover are simulated only** (new in
@@ -1233,8 +1314,9 @@ and not yet decided:
 | [docs/IRACING.md](docs/IRACING.md) | The iRacing reader, its quirks, `--source auto`, and the list to check in the real sim. |
 | [docs/PACKAGING.md](docs/PACKAGING.md) | Building the tester zip and publishing a release. |
 | [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
-| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, partly built (for 0.7.3): items 1 to 3 (recording every car's stops, the verdicts, the cover fix) are in; checking them against Le Mans Ultimate's results files, learning pit times per track and class, and the Stops screen are not yet. |
+| [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, mostly built (for 0.7.3): recording every car's stops, the verdicts, the cover fix, checking them against Le Mans Ultimate's results files and learning pit times per class and track are in; the Stops screen is not yet, and two of its rules are left for a later release. |
 | [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.3: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
+| [docs/RACE-PLAN-PLAN.md](docs/RACE-PLAN-PLAN.md) | Plan, built for 0.7.3: the Race plan page, the plan the engineer follows in the race, and the practice data run with its car book. |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 

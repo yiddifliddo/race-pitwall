@@ -88,6 +88,14 @@ stops after it are correct arithmetic. Change them only where your judgement dif
 to save a later stop, only the most worn corners, or not repairing light damage). `current_plan` is the plan
 in force now, to compare against.
 
+`race.pit_book` (or null) is extra context: what pit stops take here, learnt from the game's own results files of
+past races (`pit`: each figure as [seconds, past stops that carry it, where from]: `fill_s` a whole fill, `tyres4_s`
+and `tyres2_s` tyres on top of it, `swap_s` a driver swap, `lane_s` the pit lane, the stint lengths as [middle,
+shortest, longest, how many seen]) and the stops so far of the class cars around by number (`cars`: `d` places from
+us, negative ahead; `st` stops made; `l` the last one's lap; `s` its seconds stood; `w` what it was, F fuel, T4 or T2
+tyres, K kept, D driver swap, R repair, a "?" a guess; `left` stops still to make as [estimate, low, high]). Use it
+for the rejoin and the stops after this one; the figures in `calculated` stay as they are.
+
 Rules: fuel_l is litres to add (null when the car's fuel is set by a fuel ratio); never more than the room in
 the tank at the stop (`calculated.ask.space_l`). energy_to_pct is the virtual energy to fill to (null when the car has none). corners lists the tyres
 to change (empty to keep them). stop_s is the whole stop: pit lane loss, the stand and the repair if made.

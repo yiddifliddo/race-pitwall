@@ -197,9 +197,75 @@ While the version starts with 0, anything can still change between versions.
   many seconds either way your own stop's cost could be out) and the range of
   the place (`lo`, `hi`, `class_lo`, `class_hi`, `unknown`). Your own stops
   in the pit-stop log have `entry_seen` too.
+- A **Race plan** page (`/plan`), opened from the Setup page, the start
+  window's new **Race plan** button or its address. Give the race length in
+  laps or minutes, the tyre sets and whether there is a formation lap, and it
+  lists the ways to place the stops side by side, quickest first: **Long
+  first**, **Short first**, **Even split**, and **Tyre life**, **One more
+  stop** or **No stop** when they fit. A race of 94 laps on a 30-lap load is
+  30, 30, 30 and 4 laps, or 4, 30, 30 and 30, or 24, 23, 24 and 23. Each card
+  says what to set in the garage in the game's own order ("Virtual Energy 88%
+  (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel Carried"; litres and laps for
+  a car without virtual energy), each stop, the tyre sets, the time in the
+  pits and how much slower it is than the quickest. Every figure the plans
+  are worked out from has a box you can type over and a chip that says where
+  it came from: measured, game, history, assumed or typed. No spread counts on
+  a cheap stop under a yellow, and none runs a stint to the very edge of a
+  load.
+- **Use this plan** keeps one plan (`logs\race-plan.json`, numbers and the
+  track and car names only), and the engineer follows it in a race at that
+  track: the plan's stop laps and tyres, with every fill and fuel ratio worked
+  out live for the stint to the next planned stop. Bernie says "Race plan:
+  long first. First stop lap 30." once, then the usual box calls. When the
+  race drifts away from the plan, the same spread is placed again over the
+  rest of the race and said once, at once: "Plan changed. Box lap 16.", with
+  what to take when that stop is this lap or the next. A lap or two of drift
+  changes nothing, a change that can wait is made at the line, and the lap of
+  a called stop is never changed. A plan that cannot be placed again is let
+  go: "Race plan off. Following the best plan." Locking A, B, C, the
+  undercut, the cover or an Ask Bernie plan pauses it ("Race plan paused");
+  unlocking goes back to it. In the rain "Box for wets" goes through as with
+  no plan, and that stop counts as the plan's next one. Main and Pit show
+  "Race plan: Long first" with the usual countdown.
+- A **Practice data run** button (on the Race plan page and the Setup page):
+  one practice session of 60 to 90 minutes with one pit stop, which measures
+  the figures the race plan uses for your car at that track. In the garage
+  Bernie says what to set in the game's own order: "Practice data run.
+  Virtual energy 100 percent. Fuel ratio 0.99. You should see 99 litres. One
+  stop, I will call it." The game never works the fuel ratio out and its
+  starting ratio is conservative: after 5 clean laps Bernie says "Fuel ratio
+  measured: 0.88." The stop is called like any stop and takes four new tyres
+  and less energy than the car started on, so the two stints carry different
+  loads and the lap time a litre costs can be measured. Drive in and out of
+  the pit lane: going back to the garage by the menu measures nothing ("That
+  was the garage, not a pit stop."). At the end "Data run complete." and what
+  was measured; a checklist on the Race plan page fills in as you drive. For
+  the rest of the session the ordinary fuel ratio calls use the ratio
+  measured.
+- The car book (`logs\car-book.json`): what each data run measured, kept per
+  game, track, car model and kind of tyre (dry, intermediate, wet), never by
+  a team or driver name. The Race plan page lists the cars in it and shows
+  their figures as **measured** with the day and the laps they rest on; the
+  next data run in that car starts on the measured ratio. The car model is
+  read from the game, and the tank size and the top of the fuel ratio menu
+  go in the lap log's header.
+- The Le Mans Ultimate results folder's box, in the start window and on the
+  Setup page, shows a grey "Found automatically, nothing to set" when the
+  app found the folder itself. It is only a hint over the box, never saved as
+  a folder.
+- Pit times learnt: what a stop takes in each class (a whole fill, tyres, a
+  driver swap, the pit lane) is learnt from the game's results files, and
+  **Learn from past races** on the Setup page reads the ones already on this
+  PC (with no game running). The Setup page says how many stops from how many
+  races. If the pit times learnt cannot be read (a damaged file, say), the
+  race is never stopped: the engineer carries on with the game's own and the
+  assumed figures, an amber line on the Setup page says so, and the learnt
+  times are tried again once their file has changed.
 
 ### Changed
 
+- The tick beside Ask Bernie on the main and pit screens now reads "✓ API",
+  and a plan worked out that way is marked "(API)".
 - The main page no longer has the Voice, Claude link, Updates and Stream Deck
   panels, nor the update cards under the top bar: they take room the race
   needs. They are in the start window, and on the Setup page (`/setup`) for
@@ -298,6 +364,20 @@ While the version starts with 0, anything can still change between versions.
   **Open** and **Open Application** under System: use **Open** (with Open
   Application, the Long Press: Quit Application and Bring to front options do
   not apply to a .bat file).
+- While a race plan is followed, the plans read-out begins "Race plan
+  followed." (no plan is called locked), a re-check after an incident ends
+  "Race plan still followed.", the plan picker is not asked (the Strategy
+  panel says "Not asked while the race plan is followed"), and a quicker plan
+  of the engineer's own is shown with its button but never said.
+- While a practice data run is on, the practice box-for-fuel calls and the
+  plan picker are quiet: the run's own stop is the plan. The gap, tyre and
+  flag calls are as normal, and the practice calls come back once the run is
+  done.
+- The Setup page has a **Race plan** panel (the plan in use, a link to the
+  Race plan page and the Practice data run button) and a **Pit times learnt**
+  panel. The pit screen's line over the big call shows "Race plan: Long
+  first", or during a data run what to set in the garage and then "Data run:
+  3 of 12 measured".
 
 ### Fixed
 

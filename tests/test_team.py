@@ -602,8 +602,12 @@ class LmuWebApiTests(unittest.TestCase):
         src.close()
         src._api.join(timeout=5.0)
         self.assertEqual(self.api.paths.count("/rest/garage/UIScreen/RepairAndRefuel"), 1)
-        self.assertEqual(self.api.paths.count("/rest/strategy/pitstop-estimate"),
-                         self.api.paths.count("/rest/garage/PitMenu/receivePitMenu"))
+        # The estimate is asked for before the pit menu in a round, so a round that was under way
+        # when the source was closed (a wake from a new session or the pit lane, on a busy PC) may
+        # have asked for the estimate and stopped there: one more, never fewer, never two more.
+        estimates = self.api.paths.count("/rest/strategy/pitstop-estimate")
+        menus = self.api.paths.count("/rest/garage/PitMenu/receivePitMenu")
+        self.assertIn(estimates - menus, (0, 1))
         self.assertEqual(self.api.methods, {"GET"})                         # it only ever reads
 
         state = Engineer(log_dir=None, team=Rules(max_stint_s=2 * HOUR)).update(s)

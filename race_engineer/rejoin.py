@@ -109,8 +109,10 @@ ENTRY_WATCH_S = 2.0        # a car watched on the track for less than this befor
 # player. "assumed" is one figure for every track (32 s; Barcelona's lane cost 29 s, and with 31 cars
 # inside 72 s every 2.3 s was a place); "seen" is the middle of three or more other cars' visits this
 # session, to the whole second; "measured once" is one stop of the player's own, which a slow in-lap
-# or out-lap may have stretched. Two stops that agree ("measured") or the game's own figure: 0.
-LANE_SE_S = {"assumed": 6.0, "seen": 2.0, "measured once": 2.0}
+# or out-lap may have stretched; "learnt" is the middle of other cars' drive-throughs and of the
+# game's results files, or the stand book's figure (pitbook.py): other cars' boxes, not the player's
+# own, so no surer than "measured once". Two stops that agree ("measured") or the game's own figure: 0.
+LANE_SE_S = {"assumed": 6.0, "seen": 2.0, "measured once": 2.0, "learnt": 2.0}
 STAND_SE_ASSUMED_S = 10.0  # ... and the time to stand when it is a flat guess (no pit menu estimate, no plan)
 
 
@@ -593,8 +595,9 @@ class Field:
 def own_cost_se(lane_from: str | None, stand_from: str | None = None, split_s: float = 0.0) -> float:
     """How many seconds either way the player's own stop cost could be out, for the range of the
     place (Field.rejoin's `own_se_s`): from where the pit lane's loss came from (LANE_SE_S: 6 s
-    assumed, 2 s seen in other cars' visits or measured once, 0 measured or the game's), the time
-    to stand when it is a flat guess (`stand_from` "assumed": STAND_SE_ASSUMED_S; the game's pit
+    assumed, 2 s seen in other cars' visits, measured once or learnt from past races, 0 measured or
+    the game's), the time to stand when it is a flat guess (`stand_from` "assumed":
+    STAND_SE_ASSUMED_S; the game's pit
     menu estimate and the plan's own sums: 0), and `split_s`, how unsure the share of the lane
     after the box is when the pit entry was not seen and no drive to the box has been measured (a
     quarter of the lane: the box could be near either end of it). They are separate guesses, so

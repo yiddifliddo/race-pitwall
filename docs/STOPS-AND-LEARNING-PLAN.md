@@ -424,10 +424,16 @@ in lap rows. Today's exclusions stay.
 ### 5. Feeding the sums
 
 - **A rival's stop time** = lane + expected stand for its next service ±
-  spread, replacing the fixed 30 s ± 10 s. The lane is the car's own earlier
-  lane this race if known (its box position changes its lane time), else the
-  class figure. The next service is: fuel to the finish or a full tank, tyres
-  if its tyre stint is due, and a swap if it is a team car.
+  spread, replacing the fixed 30 s ± 10 s. The next service is: fuel to the
+  finish or a full tank, tyres if its tyre stint is due, and a swap if it is a
+  team car. A car standing in its box now is judged on the stop under way, not
+  its next one. The lane is the same pit lane figure the player's own stop is
+  costed with, for every car, so the lane cancels out of every sum that sets a
+  rival's stop against the player's (the undercut, the risk from behind, the
+  cover, the rejoin field). The whole stop learnt for the track (lane and
+  stand together) is shown, never used in a sum.
+  **Left for a later release:** the lane as the car's own earlier lane this
+  race when it is known (its box position changes its lane time). Not built.
 - **The cover.** Today a car behind counts as "boxed" once it has stood about
   16 s (`COVER_STAND_SHARE` × the tyre change time), so a 38 s fuel-only stop
   wrongly counts. New rule: it counts once it has stood longer than its
@@ -438,7 +444,9 @@ in lap rows. Today's exclusions stay.
 - **The undercut** uses the corrected tyre age. A car marked "age?" is never a
   confident target.
 - **A rival's fill** in the cover: the measured fill × its class tank when fuel
-  is visible, else as today.
+  is visible, else as today. **Left for a later release:** not built. The
+  cover still takes a rival's fill as it did before (its burn a lap × its
+  stint's laps, else the player's own fill).
 - **Stops left** = ceil((laps left − laps on the tank) ÷ stint length), with a
   low-high range, marked "est.".
 - **Bernie and Claude** read all this through the existing `ask_payload`
@@ -670,6 +678,11 @@ guesses only), docs/DEVELOPMENT.md (the test table).
 5. `pitbook.py`: the stand book with starting figures, per-track layers, stint
    lengths; feeding the rival stop time, the undercut, the cover and stops
    left. Tests.
+   - Left for a later release, not built now (two rules of section 5):
+     a rival's fill in the cover from the measured fill (the cover takes it
+     as before: its burn × its stint, else the player's own fill); and the
+     lane as the car's own earlier lane this race (every car's stop is costed
+     with the same pit lane as the player's own).
 6. `/api/stops` and the `live` block; `web/stops.html` with rows, chips,
    drawer, glance mode and the after-race card; the Pit alert; Review's Stops
    section. (The tab bar comes from TOUCH-TABS-PLAN.md.)

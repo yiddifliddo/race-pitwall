@@ -546,7 +546,20 @@ class RivalStop:
     overdue: bool = False             # past even the latest lap seen: when it will stop is not known
     stand_s: float = RIVAL_SERVICE_S  # the time it is expected to stand still
     stand_se: float = STAND_SE_ASSUMED
-    stand_from: str = "assumed"       # "its stops", "class", "history" or "assumed"
+    stand_from: str = "assumed"       # "its stops", "class", "learnt", "history" or "assumed"
+    stand_n: int | None = None        # "learnt": the past stops that carry the figure (pitbook.py)
+    # "learnt", at a track with figures of its own: the whole stop (the pit lane and the stand
+    # together, as the game's results files timed them). To show only: never in a sum (stop_s).
+    total_s: float | None = None
+
+    def stop_s(self, lane_s: float) -> float:
+        """What its stop costs in every sum against the player's own (the undercut, the risk from
+        behind, the cover, the rejoin field): the pit lane + its stand, with the same lane the
+        player's stop is costed with, so the lane cancels out. Never `total_s`: that has the book's
+        own lane in it. With a fixed part of 30 s in the book and the player's lane the assumed 32 s
+        (and an 8 s base), the very same service would be 10 s shorter for the rival than for the
+        player: an undercut not offered, and a cover offered that is not needed."""
+        return lane_s + self.stand_s
 
     def next_lap(self) -> int | None:
         """The lap it is taken to stop at in the rejoin sums: None when not known or overdue."""
@@ -585,12 +598,28 @@ def check_history(hist: dict | None, range_laps: float | None) -> dict | None:
     return hist
 
 
+def _service_lap(stint: CarStint, due: int | None, now: int) -> int | None:
+    """The lap of the stop the stand book is asked about (rival_stop's `learnt`): for a car in the pit
+    lane on a counted visit, the stop under way; else its next (None: not known). A car in its box is
+    judged on the stand it is making. Asked about its next one, a car on its last stop of a 24-lap
+    race (in on lap 13, its next due on lap 26, after the finish) is given no fuel at all: the base
+    alone, for a stand that puts in most of a tank, and it is expected out far too early."""
+    visit = stint._visit
+    if stint.in_pit and visit and visit.get("counted") and visit.get("lap") is not None:
+        return visit["lap"]
+    return None if due is None else max(due, now)
+
+
 def rival_stop(stint: CarStint, cls: dict | None, hist: dict | None = None,
-               tank_laps: float | None = None) -> RivalStop:
+               tank_laps: float | None = None, learnt=None) -> RivalStop:
     """The rival-stop model for one car (see the module notes). `cls`: class_stops for its class
     this session; `hist`: the same from earlier races at this track (history.class_stops, through
     check_history), or None; `tank_laps`: the player's laps on a tank, for a car of its class (a
-    first stint much shorter is an early stop, whatever else is known)."""
+    first stint much shorter is an early stop, whatever else is known). `learnt(stint, lap)`: the
+    stand the service at the end of `lap` is expected to take by the stand book's figures (pitbook.py:
+    {"stand_s", "se", "n", "total_s"}), or None when they are not sure enough; used when neither
+    its own stops nor its class's this session say, before earlier races here and the assumed 30 s.
+    The lap is its next stop's, or, for a car in the pit lane now, the lap of the stop under way."""
     cls = cls or {}
     hist = hist or {}
     now = stint.laps + 1
@@ -638,18 +667,26 @@ def rival_stop(stint: CarStint, cls: dict | None, hist: dict | None = None,
                 if hi >= now:
                     break
     stand_from, stand, se = "assumed", RIVAL_SERVICE_S, STAND_SE_ASSUMED
+    stand_n = total = None
     mine = [x for x in stint.stands if x is not None]
+    got = None
     if mine:
         stand_from, stand, se = "its stops", statistics.median(mine), _spread(mine)
     elif len(cls.get("stands") or []) >= CLASS_MIN_CARS:
         stand_from, stand, se = "class", statistics.median(cls["stands"]), _spread(cls["stands"])
+    elif learnt is not None and (got := learnt(stint, _service_lap(stint, due, now))) is not None:
+        # The stand book (pitbook.py): the fill, the tyres and the swap its next stop is likely to be
+        # (in the pit lane now: the stop under way), at what past stops of its class took. Seen today
+        # (above) always comes first.
+        stand_from, stand, se = "learnt", float(got["stand_s"]), max(STAND_SE_MIN, float(got["se"]))
+        stand_n, total = got.get("n"), got.get("total_s")
     elif len(hist.get("stands") or []) >= CLASS_MIN_CARS:
         stand_from, stand, se = "history", statistics.median(hist["stands"]), _spread(hist["stands"])
     if due is None:
-        return RivalStop(stand_s=stand, stand_se=se, stand_from=stand_from)
+        return RivalStop(stand_s=stand, stand_se=se, stand_from=stand_from, stand_n=stand_n, total_s=total)
     overdue = hi < now
     return RivalStop(due=max(due, now), lo=max(lo, now), hi=max(hi, now), src=src, overdue=overdue,
-                     stand_s=stand, stand_se=se, stand_from=stand_from)
+                     stand_s=stand, stand_se=se, stand_from=stand_from, stand_n=stand_n, total_s=total)
 
 
 def early_stops(cls: dict | None, hist: dict | None, tank_laps: float | None) -> bool:

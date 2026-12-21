@@ -105,6 +105,20 @@ already boxed). These are offered to the driver as plans "U" and "D"; they are n
 Mention them only in a plan's reason or `watch`, and say a due lap from the class or history is an estimate.
 `locked_check` says whether a locked undercut or cover still holds.
 
+The snapshot's `pit_book` block (or null) is what pit stops take here, learnt from the game's own results files of
+past races, and the stops so far of the class cars around. `pit` gives each figure as [seconds, the number of past
+stops that carry it, where from ("online", "ai", "all" or "drive-throughs")]: `fill_s` a whole fill of fuel or virtual
+energy, `tyres4_s` and `tyres2_s` four or two tyres on top of it, `base_s` the fixed part of a stand, `swap_s` a
+driver swap (alongside the fuel), `repair_s` a typical repair after contact; `full_fill_stand_s` is the stand for a
+whole fill with no tyres, `lane_plus_base_s` the pit lane and the fixed part together at this track, `lane_s` the pit
+lane alone; `first_stop_lap`, `fuel_stint_laps` and `tyre_stint_laps` are [middle, shortest, longest, how many seen].
+`cars` lists class cars by number (`n`): `d` places from the player (negative: ahead), `st` stops made, `l` the lap
+of the last one, `s` its seconds stood, `w` what it was (F65: fuel, 65% of a tank added; T4 or T2: tyres changed;
+K: tyres kept; T?: tyres not known; D: driver swap; R: repair; P: penalty; DT: drive-through; G: garage; a "?"
+marks a guess), `left` its stops still to make as [estimate, low, high], `pit` 1 while it is in the pits, `t` 1 for
+the undercut or cover target. This is extra context for judging a rival's next stop and what it costs: a figure
+carried by few stops is less sure, and the plans' own arithmetic stays as it is.
+
 When the call is a stop, the headline says "Box", as in "Box for tyres now", never "Pit ...".
 
 Recommend exactly one plan by its id. Write for someone reading at 155 mph: the headline is an instruction

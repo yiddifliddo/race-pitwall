@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0f12">
+<title>Race engineer: race plan</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+/* Race plan (/plan): the race length in, the pit plans side by side out, one picked for the engineer
+   to follow, and the practice data run that measures the figures the plans are worked on.
+   Not a touch tab: Setup's Race plan panel and the start window lead here, and the four tabs lead
+   back. The app only reads the game: every number here is advice the driver sets by hand, so each
+   load is written in the order the game's own screens show it (energy %, laps, fuel ratio, litres).
+   Sizes follow the screen's width, so it reads from across a room on a projector and by hand on a
+   tablet held upright. */
+:root{
+  --bg:#0d0f12; --panel:#14171c; --panel2:#1c2027; --line:#2a2f38;
+  --text:#e9ecf0; --text2:#9aa4b1; --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:clamp(17px,1.4vw,26px)/1.35 system-ui,"Segoe UI",Roboto,sans-serif;
+  font-variant-numeric:tabular-nums}
+header{display:flex;align-items:baseline;gap:.3em 1em;padding:.2em 1em .5em;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:1.5em;margin:0;font-weight:650}
+.small{color:var(--text2);font-size:.85em}
+#offline{display:none;background:var(--crit);color:#fff;padding:.1em .7em;border-radius:6px;font-weight:600}
+main{display:flex;flex-direction:column;gap:.7em;padding:.7em 1em 2em}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:.6em .9em .8em}
+.panel h2{margin:0 0 .35em;font-size:1.2em;font-weight:650;display:flex;align-items:center;gap:.3em .7em;flex-wrap:wrap}
+.chip{display:inline-block;padding:.05em .7em;border-radius:999px;font-size:.8em;font-weight:600;border:1px solid var(--line);
+  color:var(--text2);white-space:nowrap}
+.chip.good{background:var(--good);border-color:var(--good);color:#04260a}
+.chip.warn{background:var(--warn);border-color:var(--warn);color:#3a2800}
+.chip.crit{background:var(--crit);border-color:var(--crit);color:#fff}
+.row{display:flex;gap:.5em 1.3em;align-items:center;flex-wrap:wrap;margin:.35em 0}
+label{display:inline-flex;align-items:center;gap:.5em}
+input,select,button{font:inherit}
+input[type=text],select{background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:8px;
+  padding:.3em .5em;min-height:2.7em;max-width:100%}
+input[type=text]{width:6em;font-weight:650}
+input[type=checkbox],input[type=radio]{width:1.5em;height:1.5em;margin:0;accent-color:var(--text2)}
+#p-len{width:5em;font-size:1.3em}
+button.b{background:var(--panel2);color:var(--text);border:2px solid var(--line);border-radius:10px;padding:.5em 1.1em;
+  min-height:3em;cursor:pointer;touch-action:manipulation;font-weight:650}
+button.b:disabled{opacity:.5;cursor:default}
+button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
+.msg{min-height:1.35em}
+.msg.bad{color:#fff;background:var(--crit);border-radius:6px;padding:.1em .6em;font-weight:600;display:inline-block}
+.note{color:var(--warn);font-weight:600}
+/* The figures: a name, a box to type over, the unit and where the value came from. */
+#p-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,27em),1fr));gap:0 2em}
+.fig{display:flex;align-items:center;gap:.2em .6em;flex-wrap:wrap;border-top:1px solid var(--line);padding:.3em 0}
+.fig .name{flex:1 1 9em;font-weight:600}
+.fig .unit{flex:0 1 8em;color:var(--text2);font-size:.85em}
+.fig .why{flex:1 1 100%;color:var(--text2);font-size:.8em}
+.fig .why:empty{display:none}
+/* The plan in use, and the spreads side by side. */
+#p-use{display:flex;align-items:center;gap:.4em 1em;flex-wrap:wrap;border:2px solid var(--line);border-radius:12px;
+  padding:.5em .8em;margin:.2em 0 .6em}
+#p-use.on{border-color:var(--good)}
+#p-use .grow{flex:1 1 16em;min-width:0}
+#p-use-text{font-weight:650;font-size:1.1em}
+#p-spreads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17em),1fr));gap:.7em;margin-top:.5em}
+.spread{background:var(--panel2);border:2px solid var(--line);border-radius:12px;padding:.6em .8em .7em;display:flex;
+  flex-direction:column;gap:.25em;min-width:0}
+.spread.used{border-color:var(--good)}
+.spread .top{display:flex;align-items:center;gap:.3em .6em;flex-wrap:wrap}
+.spread .name{font-size:1.35em;font-weight:750;margin-right:auto}
+.spread .lbl{color:var(--text2);font-size:.75em;font-weight:650;text-transform:uppercase;letter-spacing:.05em;margin-top:.35em}
+.spread .load div{font-size:1.15em;font-weight:650}
+.spread .stop{font-weight:600}
+.spread .foot{margin-top:auto;padding-top:.5em}
+.spread .foot button{width:100%}
+/* The practice data run: what to set in the garage, and the checklist filling in. */
+#d-go{font-size:1.1em}
+#d-phase{font-size:1.25em;font-weight:700;margin-top:.4em}
+#d-start-box{border:2px solid var(--line);border-radius:12px;padding:.4em .8em;margin:.4em 0;display:inline-block}
+#d-start div{font-size:1.3em;font-weight:700}
+#d-checks{list-style:none;margin:.3em 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24em),1fr));gap:0 2em}
+#d-checks li{display:flex;align-items:center;gap:.6em;flex-wrap:wrap;border-top:1px solid var(--line);padding:.3em 0}
+#d-checks .name{flex:1 1 9em;font-weight:600}
+#d-checks .val{font-weight:650}
+</style>
+<link rel="stylesheet" href="/tabs.css">
+<script src="/tabs.js" defer></script>
+</head>
+<body>
+<nav class="tabs" aria-label="Screens">
+  <a class="tab" href="/">Main</a>
+  <a class="tab" href="/pit">Pit</a>
+  <a class="tab" href="/stops">Stops</a>
+  <a class="tab" href="/review">Review</a>
+</nav>
+<header>
+  <h1>Race plan</h1>
+  <span class="small">Give the race length, check the figures, pick a plan. The app only reads the game: you set every number in the car yourself.</span>
+  <span id="offline">No data from the app</span>
+</header>
+<main>
+  <section class="panel" id="race-panel">
+    <h2>1. Race</h2>
+    <div class="row">
+      <label>Track and car <select id="p-car" aria-label="Track and car"></select></label>
+    </div>
+    <div class="small" id="p-car-note"></div>
+    <div class="row">
+      <label>Race length <input type="text" id="p-len" inputmode="decimal" autocomplete="off" maxlength="6" aria-label="Race length"></label>
+      <label><input type="radio" name="p-unit" id="p-laps" checked> laps</label>
+      <label><input type="radio" name="p-unit" id="p-mins"> minutes</label>
+    </div>
+    <div class="row">
+      <label>Tyre sets <input type="text" id="p-sets" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="no limit" aria-label="Tyre sets for the race, the set the car starts on counted"></label>
+      <label><input type="checkbox" id="p-form"> Formation lap</label>
+    </div>
+    <div class="small" id="p-len-note"></div>
+    <div class="note" id="p-book" style="display:none"></div>
+    <div class="note" id="p-team" style="display:none">Solo cars for now: team drivers are set, and the race plan does not plan driver changes yet.</div>
+    <div class="msg" id="p-load-msg"></div>
+  </section>
+
+  <section class="panel" id="fig-panel">
+    <h2>2. The figures <span class="small">type over any value; empty the box to go back to the one found</span></h2>
+    <div id="p-figs"></div>
+    <div class="msg" id="p-fig-msg"></div>
+  </section>
+
+  <section class="panel" id="spread-panel">
+    <h2>3. The plans, quickest first</h2>
+    <div id="p-use">
+      <span class="chip" id="p-use-chip">No race plan</span>
+      <div class="grow"><div id="p-use-text"></div><div class="small" id="p-use-start"></div><div class="small" id="p-use-race"></div></div>
+      <button class="b" type="button" id="p-clear" style="display:none">Clear</button>
+    </div>
+    <div class="msg" id="p-use-msg"></div>
+    <div class="msg" id="p-spread-msg"></div>
+    <div id="p-spreads"></div>
+    <div class="small" id="p-spread-foot"></div>
+  </section>
+
+  <section class="panel" id="run-panel">
+    <h2>4. Practice data run <span class="chip" id="d-chip">Off</span></h2>
+    <div class="small">One practice session with one pit stop measures the figures above for this car at this track, above all the fuel ratio. Bernie says what to set in the garage, when to box and when the run has what it needs.</div>
+    <div class="row"><button class="b go" type="button" id="d-go">Practice data run (60 to 90 minute session, 1 pit stop)</button></div>
+    <div class="msg" id="d-msg"></div>
+    <div id="d-body" style="display:none">
+      <div id="d-phase"></div>
+      <div class="small" id="d-note"></div>
+      <div id="d-start-box"><div class="small">Set in the garage</div><div id="d-start"></div></div>
+      <div class="small" id="d-seen"></div>
+      <div id="d-stop"></div>
+      <div class="small" id="d-laps"></div>
+      <ul id="d-checks"></ul>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const isNum = v => typeof v === 'number' && isFinite(v);
+const num = (v, d = 1) => isNum(v) ? v.toFixed(d) : '–';
+const trim = (v, d = 1) => isNum(v) ? String(Number(v.toFixed(d))) : '–';        // 60.0 is "60", 73.90 is "73.9"
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// Every piece of text from the app goes in with textContent. A message in red is something that
+// did not work: nothing on this page fails without saying so.
+function say(id, text, bad) {
+  const e = $(id);
+  e.textContent = text || '';
+  e.className = 'msg' + (bad && text ? ' bad' : '');
+}
+
+// One question to the app (GET, or POST with a JSON body). Its answer, or an Error whose message is
+// plain words: no answer at all, an answer that is not JSON, and {"ok": false, "error": "..."}.
+async function ask(url, body) {
+  let r;
+  try {
+    r = await fetch(url, body === undefined ? { cache: 'no-store' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch (e) { throw new Error('No answer from the app.'); }
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object')
+    throw new Error('The app gave an answer this page could not read (' + r.status + ').');
+  if (j.ok === false || !r.ok) {
+    const words = String(j.error || j.message || '').trim();
+    if (r.status === 404 && (!words || words === 'not found'))
+      throw new Error('This copy of the app does not have the race plan yet (not found).');
+    throw new Error(words ? words.charAt(0).toUpperCase() + words.slice(1) + (/[.!?]$/.test(words) ? '' : '.')
+                          : 'The app said no (' + r.status + ').');
+  }
+  return j;
+}
+
+// -- the game's own order ---------------------------------------------------------------------------
+// What to set in the garage, line by line as the game's garage screen shows it: "Virtual Energy 88%
+// (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel Carried" (litres = energy % x ratio; the game works
+// them out). A car without virtual energy: "Fuel 60 L (22 laps)". A car with energy and a fuel item
+// of its own (no ratio in its menu): the energy line, then the fuel line.
+function loadLines(st) {
+  if (!st || typeof st !== 'object') return [];
+  const out = [], laps = v => isNum(v) ? ' (' + trim(v, 1) + ' laps)' : '';
+  if (isNum(st.energy_pct)) {
+    out.push('Virtual Energy ' + num(st.energy_pct, 0) + '%' + laps(st.energy_laps));
+    if (isNum(st.fuel_ratio)) {
+      out.push('Fuel Ratio ' + num(st.fuel_ratio, 2));
+      if (isNum(st.fuel_l)) out.push(num(st.fuel_l, 1) + ' L Fuel Carried');
+      return out;
+    }
+  }
+  if (isNum(st.fuel_l)) out.push('Fuel ' + trim(st.fuel_l, 1) + ' L' + laps(st.fuel_laps));
+  return out;
+}
+// One stop, as the pit menu in the car is set for it: "Lap 29: energy to 100% (29 laps), ratio 0.84,
+// 4 new tyres" ("keep tyres"). The laps beside the energy are whole laps, as that menu shows them.
+// A car without virtual energy: "Lap 22: fuel +55 L, 4 new tyres".
+function stopLine(st) {
+  if (!st || typeof st !== 'object') return '';
+  const bits = [];
+  if (isNum(st.energy_to_pct))
+    bits.push('energy to ' + num(st.energy_to_pct, 0) + '%' + (isNum(st.energy_laps) ? ' (' + plural(Math.floor(st.energy_laps + 1e-9), 'lap') + ')' : ''));
+  if (isNum(st.fuel_ratio)) bits.push('ratio ' + num(st.fuel_ratio, 2));
+  else if (isNum(st.add_l)) bits.push(Math.round(st.add_l) <= 0 ? 'no fuel' : 'fuel +' + num(st.add_l, 0) + ' L');
+  if (st.new_tyres != null) bits.push(st.new_tyres ? '4 new tyres' : 'keep tyres');
+  return (st.lap != null ? 'Lap ' + st.lap + ': ' : '') + bits.join(', ');
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function shortDate(at) {                           // "2026-12-20" is "20 Dec"
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(at || '');
+  return m && MONTHS[+m[2] - 1] ? +m[3] + ' ' + MONTHS[+m[2] - 1] : '';
+}
+function lapClock(s) {                             // 104.2 is "1:44.2"
+  const m = Math.floor(s / 60), x = s - 60 * m;
+  return m + ':' + (x < 10 ? '0' : '') + x.toFixed(1);
+}
+function minSec(s) {
+  s = Math.max(0, Math.round(s));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+const GAME = { lmu: 'Le Mans Ultimate', iracing: 'iRacing', sim: 'Demo race' };
+const KIND = { dry: 'dry tyres', inter: 'intermediates', wet: 'wets' };
+
+// -- 1. the race ------------------------------------------------------------------------------------
+// GET /api/plan: {"now": this session's game, track, car, class and tyre kind (or null), "book": the
+// cars measured in a practice data run, "saved": the plan in use, "team": team drivers are set,
+// "book_problem": plain words when the car book's file was damaged, else null}.
+// The car is the car MODEL; never an entry or a driver. A car book row with "car_known" false was
+// measured in a car whose model the game did not give: its "car" is the class, and it says so.
+let info = null, cars = [], pick = null, saved = null, savedHold = 0;
+const carKey = c => [c.src, c.game, c.track, c.car, c.cls, c.kind].join('|');
+const modelOf = c => c.carKnown ? c.car : null;      // the car MODEL, or null when only the class is known
+function carWords(c) {
+  const model = modelOf(c), cls = c.cls || (c.carKnown ? null : c.car);
+  const what = [c.track || 'track not known', model || (cls ? cls + ' (class)' : 'car not known')].join(' · ');
+  if (c.src === 'now') return (c.live ? 'This session: ' : 'Last session: ') + what;
+  return what + ' · ' + (KIND[c.kind] || c.kind || 'dry tyres') + (shortDate(c.at) ? ' · measured ' + shortDate(c.at) : '');
+}
+function drawRace() {
+  const list = [];
+  const take = (src, r) => ({ src, game: r.game || null, track: r.track || null, car: r.car || null, cls: r.cls || null,
+                              kind: r.kind || 'dry', live: !!r.live, at: r.at || null, runs: r.runs || 0,
+                              carKnown: !!r.car && r.car_known !== false });
+  if (info && info.now) list.push(take('now', info.now));
+  for (const r of (info && info.book) || []) if (r && typeof r === 'object') list.push(take('book', r));
+  const sel = $('p-car'), keys = list.map(carKey).join('\n');
+  if (sel.dataset.keys !== keys) {                   // rebuilt only when the choices change, never under a finger
+    const was = pick ? carKey(pick) : null;
+    sel.replaceChildren(...(list.length ? list : [null]).map((c, i) => {
+      const o = el('option', '', c ? carWords(c) : 'No car yet');
+      o.value = String(i);
+      return o;
+    }));
+    sel.dataset.keys = keys;
+    cars = list;
+    let at = list.findIndex(c => carKey(c) === was);
+    if (at < 0 && !pick && saved) {                  // the first look: the race of the plan in use, as it was given
+      at = list.findIndex(c => c.game === saved.game && plain(c.track) === plain(saved.track) && plain(c.car) === plain(saved.car));
+      if (at >= 0) fillRace(saved.race);
+    }
+    at = Math.max(0, at);
+    sel.value = String(at);
+    choose(list[at] || null);
+  }
+  sel.disabled = !list.length;
+  $('p-team').style.display = info && info.team ? '' : 'none';
+  const bookProblem = info && typeof info.book_problem === 'string' ? info.book_problem : '';
+  $('p-book').textContent = bookProblem ? bookProblem + ' The figures it held are not used.' : '';
+  $('p-book').style.display = bookProblem ? '' : 'none';
+  drawCarNote();
+}
+function drawCarNote() {
+  const c = pick, cls = c ? c.cls || (c.carKnown ? null : c.car) : null;
+  $('p-car-note').textContent = !info ? '' : !c ? 'No car yet: join a session in the game (the track and car are read from it), or do a practice data run.'
+    : [GAME[c.game] || '', modelOf(c) ? '' : cls ? 'The car model is not known: the class (' + cls + ') is used.' : 'The car is not known yet.',
+       !fig ? '' : known ? (modelOf(c) ? 'This car' : 'This class') + ' has been measured at this track in a practice data run' + (c.runs ? ' (' + plural(c.runs, 'run') + ')' : '') + '.'
+                         : 'No practice data run for this car at this track yet: the figures below are the game\'s, earlier sessions\' and assumed ones.']
+      .filter(Boolean).join(' · ');
+}
+function fillRace(r) {                             // the race length boxes, from a kept plan's race, when still empty
+  if (!r || $('p-len').value.trim() !== '') return;
+  if (isNum(r.laps)) { $('p-len').value = String(r.laps); $('p-laps').checked = true; }
+  else if (isNum(r.minutes)) { $('p-len').value = String(r.minutes); $('p-mins').checked = true; }
+  else return;
+  if (isNum(r.tyre_sets)) $('p-sets').value = String(r.tyre_sets);
+  $('p-form').checked = r.formation_laps > 0;
+}
+function choose(c) {
+  const same = pick && c && carKey(pick) === carKey(c);
+  pick = c;
+  if (same) return;
+  typed = {}; badTyped = {};                         // another car: what was typed was for the last one
+  loadFigures();
+}
+$('p-car').addEventListener('change', () => choose(cars[+$('p-car').value] || null));
+let planLoading = false, planAgain = false;
+async function loadPlan() {
+  if (planLoading) { planAgain = true; return; }
+  planLoading = true;
+  try {
+    const j = await ask('/api/plan');
+    info = j;
+    if (Date.now() > savedHold) saved = j.saved || null;
+    say('p-load-msg', '');
+    const asked = figSeq;
+    drawRace(); drawUse(); drawSpreads();
+    if (figSeq === asked && pick) loadFigures(true);     // the same car: its figures may have been measured since
+  } catch (e) { say('p-load-msg', 'The race plan could not be read: ' + e.message, true); }
+  planLoading = false;
+  if (planAgain) { planAgain = false; loadPlan(); }
+}
+for (const id of ['p-len', 'p-sets']) $(id).addEventListener('input', wantSpreads);
+for (const id of ['p-laps', 'p-mins', 'p-form']) $(id).addEventListener('change', wantSpreads);
+
+// -- 2. the figures ---------------------------------------------------------------------------------
+// GET /api/plan/figures: every figure the plans are worked on, each with where it came from
+// (raceplan.figures): measured in a practice data run, the game's own, earlier sessions here
+// ("history"), else assumed. A value typed here is used instead and marked "typed".
+// name (raceplan.FIGURES), the plain name, the unit, the decimals shown.
+const FIGS = [
+  ['lap_s', 'Lap time', 's', 3],
+  ['fuel_per_lap', 'Fuel per lap', 'L', 2],
+  ['energy_per_lap', 'Virtual energy per lap', '%', 2],
+  ['fuel_ratio_lap', 'Fuel ratio', 'L per 1% of energy', 3],
+  ['fuel_ratio_max', 'Top of the fuel ratio menu', '', 2],
+  ['capacity_l', 'Tank size', 'L', 1],
+  ['wear_per_lap', 'Tyre wear per lap', '% of tread', 2],
+  ['tyre_limit_pct', 'Tyre wear limit', '% of tread left', 0],
+  ['fade_s_per_lap', 'Tyre fade', 's a lap, each lap on the set', 3],
+  ['fuel_s_per_l', 'Lap time per litre carried', 's a lap', 3],
+  ['cold_tyre_s', 'Cold tyres on the out-lap', 's', 1],
+  ['pit_lane_loss_s', 'Pit lane', 's lost', 1],
+  ['stationary_s', 'Fuel hose on and off', 's', 1],
+  ['refuel_l_per_s', 'Refuelling', 'L a second', 2],
+  ['energy_pct_per_s', 'Energy refill', '% a second', 2],
+  ['tyre_change_s', 'Four new tyres', 's', 1],
+];
+const PIT_FIGS = ['pit_lane_loss_s', 'stationary_s', 'refuel_l_per_s', 'energy_pct_per_s', 'tyre_change_s'];   // rest on stops, not laps
+const NEEDS_RUN = 'needs a practice data run';
+let fig = null, known = false, typed = {}, badTyped = {}, figSeq = 0;
+const rows = {};
+for (const [name, label, unit] of FIGS) {
+  const row = el('div', 'fig'), input = el('input');
+  input.type = 'text'; input.inputMode = 'decimal'; input.autocomplete = 'off'; input.maxLength = 12;
+  input.setAttribute('aria-label', label);
+  const r = rows[name] = { input, unit: el('span', 'unit', unit), chip: el('span', 'chip', '–'), why: el('div', 'why') };
+  row.append(el('span', 'name', label), input, r.unit, r.chip, r.why);
+  $('p-figs').append(row);
+  input.addEventListener('input', () => {            // typed over: only a real key press gets here
+    const raw = input.value.trim().replace(',', '.');
+    delete typed[name]; delete badTyped[name];
+    if (raw !== '') { const x = Number(raw); if (isFinite(x)) typed[name] = x; else badTyped[name] = true; }
+    drawFigs(); wantSpreads();
+  });
+  input.addEventListener('blur', drawFigs);
+}
+// The chip and the line under a figure: [chip colour, chip words, the line].
+function figWords(name, f) {
+  if (badTyped[name]) return ['crit', 'not a number', 'Type a number, or empty the box to go back to the figure found.'];
+  if (has(typed, name)) {
+    const got = shown && shown.fig ? shown.fig[name] : null;
+    return got && got.from !== 'typed'
+      ? ['crit', 'typed, not used', 'Outside what this figure can be: the figure found is used instead.']
+      : ['', 'typed', ''];
+  }
+  if (!isNum(f.v))
+    return name === 'energy_per_lap' ? ['', 'none', 'No virtual energy figure: planned as a car that runs on litres alone. If this car has virtual energy, it ' + NEEDS_RUN + '.']
+                                     : ['warn', 'not known', NEEDS_RUN + ', or type it in'];
+  if (f.from === 'measured') {
+    const bits = [];
+    if (f.n) bits.push(plural(f.n, PIT_FIGS.includes(name) ? 'stop' : 'lap'));
+    if (shortDate(f.at)) bits.push(shortDate(f.at));
+    return ['good', 'measured' + (bits.length ? ' (' + bits.join(', ') + ')' : ''), ''];
+  }
+  if (f.from === 'game') return ['', 'game', ''];
+  if (f.from === 'history') return ['', 'history', ''];
+  if (f.from === 'typed') return ['', 'typed', ''];
+  return ['warn', 'assumed', NEEDS_RUN];
+}
+function drawFigs() {
+  for (const [name, , unit, d] of FIGS) {
+    const r = rows[name], f = (fig && fig[name]) || { v: null, from: 'assumed', n: null, at: null };
+    r.input.disabled = !fig;
+    if (document.activeElement !== r.input && !badTyped[name])
+      r.input.value = has(typed, name) ? String(typed[name]) : isNum(f.v) ? trim(f.v, d) : '';
+    const v = has(typed, name) ? typed[name] : f.v;
+    r.unit.textContent = name === 'lap_s' && isNum(v) && v > 0 ? unit + ' (' + lapClock(v) + ')' : unit;
+    const [cls, words, why] = fig ? figWords(name, f) : ['', '–', ''];
+    r.chip.className = 'chip' + (cls ? ' ' + cls : '');
+    r.chip.textContent = words;
+    r.why.textContent = why;
+  }
+}
+// `again`: the same car asked again (a data run may have measured it since): what is on show stays
+// until the answer comes, and the plans are worked out again only when a figure has changed.
+async function loadFigures(again) {
+  const c = pick, seq = ++figSeq, was = JSON.stringify(fig);
+  if (!again || !fig) {
+    fig = null; known = false;
+    drawFigs(); drawCarNote(); wantSpreads();
+  }
+  if (!c) return;
+  const q = new URLSearchParams({ game: c.game || '', track: c.track || '', car: c.car || '', cls: c.cls || '', kind: c.kind || 'dry' });
+  try {
+    const j = await ask('/api/plan/figures?' + q.toString());
+    if (seq !== figSeq) return;                      // another car was chosen meanwhile
+    fig = j.fig && typeof j.fig === 'object' ? j.fig : {};
+    known = !!j.known;
+    say('p-fig-msg', '');
+  } catch (e) {
+    if (seq !== figSeq) return;
+    say('p-fig-msg', 'The figures could not be read: ' + e.message, true);
+  }
+  drawFigs(); drawCarNote();
+  if (!again || JSON.stringify(fig) !== was) wantSpreads();
+}
+
+// -- 3. the spreads ---------------------------------------------------------------------------------
+// POST /api/plan/spreads: the pit spreads for this race and these figures, quickest first
+// (raceplan.spreads). It changes nothing. Asked again half a second after anything above changes;
+// meanwhile the cards for the old numbers are taken off, so a plan is never picked for another race
+// than the one on show. `shown` is the answer on show with the question it answers.
+let shown = null, spreadSeq = 0, spreadTimer = null, sending = false;
+function spreadQuestion() {
+  const c = pick;
+  if (!c) return { why: 'Choose a track and car first.' };
+  if (!fig) return { why: '' };
+  if (Object.keys(badTyped).length) return { why: 'One of the figures is not a number.', bad: true };
+  const raw = $('p-len').value.trim().replace(',', '.'), mins = $('p-mins').checked;
+  if (raw === '') return { why: 'Give the race length to see the plans.' };
+  const n = Number(raw);
+  if (!isFinite(n) || n < 1 || n > (mins ? 6000 : 5000) || (!mins && n !== Math.floor(n)))
+    return { why: mins ? 'The race length is 1 to 6000 minutes.' : 'The race length is a whole number of laps, 1 to 5000.', bad: true };
+  const setsRaw = $('p-sets').value.trim();
+  let sets = null;                                   // null: not limited (raceplan.spreads' own None)
+  if (setsRaw !== '') {
+    sets = Number(setsRaw);
+    if (!Number.isInteger(sets) || sets < 1 || sets > 99)
+      return { why: 'Tyre sets: a whole number from 1 to 99, or empty for no limit.', bad: true };
+  }
+  return { body: { game: c.game, track: c.track, car: c.car, cls: c.cls, kind: c.kind || 'dry',
+                   race: mins ? { minutes: n } : { laps: n }, typed: Object.assign({}, typed),
+                   tyre_sets: sets, formation_laps: $('p-form').checked ? 1 : 0 } };
+}
+function wantSpreads() {
+  spreadSeq++;                                       // an answer on its way is for other numbers now
+  shown = null;
+  clearTimeout(spreadTimer);
+  const q = spreadQuestion();
+  say('p-spread-msg', q.body ? 'Working out the plans…' : q.why, q.bad);
+  drawSpreads();
+  if (q.body) spreadTimer = setTimeout(askSpreads, 500);
+}
+async function askSpreads() {
+  const q = spreadQuestion(), seq = ++spreadSeq;
+  if (!q.body) { say('p-spread-msg', q.why, q.bad); return; }
+  try {
+    const j = await ask('/api/plan/spreads', q.body);
+    if (seq !== spreadSeq) return;
+    shown = { asked: q.body, race_laps: j.race_laps, timed: !!j.timed, fig: j.fig && typeof j.fig === 'object' ? j.fig : {},
+              spreads: Array.isArray(j.spreads) ? j.spreads : [] };
+    say('p-spread-msg', shown.spreads.length ? '' : noSpreadWords(shown.fig), !shown.spreads.length);
+  } catch (e) {
+    if (seq !== spreadSeq) return;
+    say('p-spread-msg', 'The plans could not be worked out: ' + e.message, true);
+  }
+  drawFigs(); drawSpreads();
+}
+function noSpreadWords(f) {
+  const lacks = [['fuel_per_lap', 'the fuel per lap'], ['capacity_l', 'the tank size']]
+    .filter(([k]) => !(f[k] && isNum(f[k].v))).map(x => x[1]);
+  return lacks.length ? 'No plan can be worked out without ' + lacks.join(' and ') + ': type ' + (lacks.length > 1 ? 'them' : 'it') + ' in above, or do a practice data run.'
+                      : 'No plan fits this race on these figures.';
+}
+// The plan the app keeps, from a spread and the race it was worked out for (raceplan.clean's shape):
+// numbers and fixed words only.
+function planFrom(sp, s) {
+  const a = s.asked, race = Object.assign({}, a.race, { formation_laps: a.formation_laps });
+  if (a.tyre_sets) race.tyre_sets = a.tyre_sets;
+  const start = {}, figs = {};
+  for (const [k, v] of Object.entries(sp.start || {})) if (isNum(v)) start[k] = v;
+  for (const [k, f] of Object.entries(s.fig || {})) if (f && isNum(f.v)) figs[k] = f.v;
+  return { game: a.game, track: a.track, car: a.car, cls: a.cls, race, shape: sp.key,
+           stop_laps: sp.stop_laps || [], new_tyres: sp.new_tyres || [], start, fig: figs };
+}
+// The plan in use is this spread: the same shape and stop laps at the same game and track (the app
+// keeps a track's name with only letters, digits and a few marks, so they are compared that way).
+const plain = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function inUse(sp) {
+  if (!saved || !shown) return false;
+  const a = shown.asked;
+  return saved.shape === sp.key && saved.game === a.game && plain(saved.track) === plain(a.track) &&
+    plain(saved.car) === plain(a.car) && JSON.stringify(saved.stop_laps || []) === JSON.stringify(sp.stop_laps || []);
+}
+const quickest = v => !isNum(v) || v < 0.05;
+function gapWords(v) { return quickest(v) ? 'quickest' : '+' + (v < 10 ? trim(v, 1) : num(v, 0)) + ' s'; }
+function drawSpreads() {
+  const list = shown ? shown.spreads : [];
+  $('p-len-note').textContent = !shown ? '' : shown.timed
+    ? 'Planned as ' + plural(shown.race_laps, 'lap') + '. A timed race is a guess until it is run: the last fill carries a lap more for that.'
+    : '';
+  $('p-spreads').replaceChildren(...list.map(sp => {
+    const used = inUse(sp), card = el('div', 'spread' + (used ? ' used' : ''));
+    const top = el('div', 'top');
+    top.append(el('span', 'name', sp.name || sp.key), el('span', 'chip' + (quickest(sp.vs_best_s) ? ' good' : ''), gapWords(sp.vs_best_s)));
+    if (used) top.append(el('span', 'chip good', 'In use'));
+    card.append(top, el('div', 'small', sp.idea || ''));
+    const load = el('div', 'load');
+    load.append(...loadLines(sp.start).map(t => el('div', '', t)));
+    card.append(el('div', 'lbl', 'Start on'), load);
+    const stops = Array.isArray(sp.stops) ? sp.stops : [];
+    card.append(el('div', 'lbl', stops.length ? plural(stops.length, 'stop') : 'Stops'));
+    if (!stops.length) card.append(el('div', 'stop', 'No stop'));
+    for (const st of stops) card.append(el('div', 'stop', stopLine(st)));
+    const stints = (sp.stints || []).map(x => x.laps).filter(x => x != null);
+    if (stints.length > 1) card.append(el('div', 'small', 'Stints: ' + stints.join(' · ') + ' laps'));
+    card.append(el('div', 'lbl', 'Tyres and time'));
+    card.append(el('div', '', 'Tyre sets used: ' + (sp.tyre_sets_used != null ? sp.tyre_sets_used : '–')));
+    card.append(el('div', '', 'Time in the pits: ' + (isNum(sp.pit_time_s) ? minSec(sp.pit_time_s) + ' (' + num(sp.pit_time_s, 0) + ' s)' : '–')));
+    if (isNum(sp.track_time_s)) card.append(el('div', 'small', 'Lost on track (tyre age, cold tyres, fuel carried): ' + num(sp.track_time_s, 0) + ' s'));
+    for (const w of sp.warnings || []) card.append(el('div', 'note', String(w)));
+    const foot = el('div', 'foot'), b = el('button', 'b' + (used ? '' : ' go'), used ? 'Clear' : 'Use this plan');
+    b.type = 'button';
+    b.disabled = sending;
+    b.addEventListener('click', () => used ? clearPlan() : usePlan(sp));
+    foot.append(b);
+    card.append(foot);
+    return card;
+  }));
+  $('p-spread-foot').textContent = list.length > 1
+    ? 'Plans with the same number of stops stand about the same time in the pits: what tells them apart is the time lost on track to tyre age and fuel carried, and the tyres they use.'
+    : '';
+}
+// The plan in use, whatever is on show below: its name, its race, its stops and what to start on,
+// and how it stands in the race going on now (state.baseline).
+let baseline = null;
+function raceWords(r) {
+  if (!r) return '';
+  return isNum(r.laps) ? plural(r.laps, 'lap') : isNum(r.minutes) ? trim(r.minutes, 0) + ' minutes' : '';
+}
+function baselineWords(b) {
+  if (!b || b.key !== 'raceplan') return '';
+  const ch = b.changed, to = ch && Array.isArray(ch.to) ? ch.to : [];
+  const changed = ch ? ' Changed on lap ' + ch.at_lap + ': ' + (ch.why || '') + (to.length ? ' Now stopping on lap ' + to.join(', ') + '.' : ' No more stops.') : '';
+  if (b.status === 'following') return 'In this race: followed, ' + (b.next_lap != null ? 'next stop lap ' + b.next_lap : 'no more stops') + '.' + changed;
+  if (b.status === 'suspended') return 'In this race: paused. The plan you locked comes first: unlock it to go back to the race plan.';
+  if (b.status === 'waiting') return 'In this race: waiting for a lap of fuel use, then it is followed.';
+  return 'In this race: ' + (b.note || 'finished') + (b.note && !/[.!?]$/.test(b.note) ? '.' : '');
+}
+function drawUse() {
+  $('p-use').className = saved ? 'on' : '';
+  $('p-use-chip').className = 'chip' + (saved ? ' good' : '');
+  $('p-use-chip').textContent = saved ? 'In use' : 'No race plan';
+  $('p-clear').style.display = saved ? '' : 'none';
+  $('p-clear').disabled = sending;
+  const laps = saved && Array.isArray(saved.stop_laps) ? saved.stop_laps : [];
+  $('p-use-text').textContent = !saved ? 'Pick one of the plans below and the engineer follows it in the race.'
+    : [saved.name || saved.shape, saved.track, saved.car || saved.cls, raceWords(saved.race),
+       laps.length ? 'stops on lap ' + laps.join(', ') : 'no stop'].filter(Boolean).join(' · ');
+  const start = saved ? loadLines(saved.start) : [];
+  $('p-use-start').textContent = start.length ? 'Start on: ' + start.join(' · ') : '';
+  $('p-use-race').textContent = !saved ? '' : baselineWords(baseline) ||
+    'Followed in a race at this track' + (saved.saved ? ' (saved ' + saved.saved + ')' : '') + '.';
+}
+// POST /api/plan: {"plan": {...}} keeps the plan, {"clear": true} forgets it. One at a time: while
+// one is on its way every Use and Clear button is off, so no press is sent twice.
+async function changePlan(body, doing, failed) {
+  if (sending) return;
+  sending = true;
+  say('p-use-msg', doing);
+  drawSpreads(); drawUse();
+  try {
+    const j = await ask('/api/plan', body);
+    saved = j.saved || null;
+    savedHold = Date.now() + 1500;                   // an older answer on its way must not put the old plan back
+    say('p-use-msg', saved ? 'Plan saved: ' + (saved.name || 'race plan') + '. The engineer follows it in a race at this track.'
+                           : body.clear ? 'Race plan cleared.' : 'The app did not keep the plan.', !saved && !body.clear);
+  } catch (e) { say('p-use-msg', failed + e.message, true); }
+  sending = false;
+  drawSpreads(); drawUse();
+}
+function usePlan(sp) { if (shown) changePlan({ plan: planFrom(sp, shown) }, 'Saving the plan…', 'The plan was not saved: '); }
+function clearPlan() {
+  if (!sending && confirm('Clear the race plan? The engineer goes back to its own plans.'))
+    changePlan({ clear: true }, 'Clearing the plan…', 'The plan was not cleared: ');
+}
+$('p-clear').addEventListener('click', clearPlan);
+
+// -- 4. the practice data run -----------------------------------------------------------------------
+// state.data_run (null when off): {"on", "phase", "start": what to set in the garage, "stop": the
+// one stop, "laps": {"done", "clean", "plan": [stint 1, stint 2]}, "checks": [{"key", "label",
+// "state": measured / waiting / game / assumed, "v", "unit", "n", "need"}], "note"}.
+// POST /api/datarun {"on": true or false} starts and stops it.
+const RUN_LABEL = 'Practice data run (60 to 90 minute session, 1 pit stop)';
+const PHASES = { garage: 'In the garage: set the car as below, then drive out', run1: 'First stint: counting clean laps',
+                 box: 'The one stop: box when Bernie calls it', run2: 'Second stint: counting clean laps',
+                 done: 'Data run complete' };
+const CHECK = { measured: ['good', 'measured'], waiting: ['warn', 'waiting'], game: ['', 'game'], assumed: ['warn', 'assumed'] };
+let run = null, runSending = false, runHold = 0;
+function checkValue(c) {
+  if (c.v == null || c.v === '') return '';
+  return (isNum(c.v) ? trim(c.v, 3) : String(c.v)) + (c.unit ? ' ' + c.unit : '');
+}
+// The words beside a check. Its "need" is what measures it ("5 clean laps", "The stop"), or a whole
+// sentence about what was found ("The game said 30.0 s: it agrees."): a sentence is shown as it is.
+function checkWhy(c) {
+  const bits = [], need = c.need == null ? '' : String(c.need).trim();
+  if (c.state === 'measured' && c.n) bits.push(plural(c.n, PIT_FIGS.includes(c.key) || c.key === 'stand' ? 'stop' : 'lap'));
+  if (/[.!?]$/.test(need)) bits.push(need);
+  else if (need && (c.state === 'waiting' || c.state === 'assumed'))
+    bits.push(/^read /i.test(need) ? need : 'Needs ' + need.charAt(0).toLowerCase() + need.slice(1));
+  return bits.join(' · ');
+}
+// The data run's one stop (state.data_run.stop), as the pit menu is set for it: "energy to 45% (14
+// laps), ratio 0.84, 4 new tyres" (a car without virtual energy: "fuel to 40 L (14.2 laps)", the
+// litres in the tank after it). Once it is made: how long the car stood and what went in.
+function runStopLine(st) {
+  if (!st || typeof st !== 'object') return '';
+  const bits = [];
+  if (isNum(st.energy_to_pct))
+    bits.push('energy to ' + num(st.energy_to_pct, 0) + '%' + (isNum(st.energy_laps) ? ' (' + plural(Math.floor(st.energy_laps + 1e-9), 'lap') + ')' : ''));
+  if (isNum(st.fuel_ratio)) bits.push('ratio ' + num(st.fuel_ratio, 2));
+  else if (isNum(st.fuel_l)) bits.push('fuel to ' + trim(st.fuel_l, 1) + ' L' + (isNum(st.fuel_laps) ? ' (' + trim(st.fuel_laps, 1) + ' laps)' : ''));
+  if (st.new_tyres != null) bits.push(st.new_tyres ? '4 new tyres' : 'keep tyres');
+  if (!st.made) return 'The one stop' + (st.lap != null ? ', at the end of lap ' + st.lap : '') + ': ' + bits.join(', ');
+  const got = [];
+  if (isNum(st.still_s)) got.push('stood still ' + num(st.still_s, 1) + ' s' + (isNum(st.game_s) ? ' (the game said ' + num(st.game_s, 1) + ' s)' : ''));
+  if (isNum(st.fuel_added_l)) got.push(num(st.fuel_added_l, 1) + ' L added');
+  if (isNum(st.energy_added_pct)) got.push('energy +' + num(st.energy_added_pct, 0) + '%');
+  if (st.new_tyres != null) got.push(st.new_tyres ? '4 new tyres' : 'tyres kept');
+  return 'The stop was made' + (st.lap != null ? ' on lap ' + st.lap : '') + (got.length ? ': ' + got.join(', ') : '.');
+}
+function drawRun(d, fromPost) {
+  if (!fromPost && Date.now() < runHold) return;     // just after a press, an older state in flight must not undo it
+  run = d && typeof d === 'object' ? d : null;
+  const on = !!run && run.on !== false, checks = run && Array.isArray(run.checks) ? run.checks : [];
+  $('d-go').textContent = on ? 'Stop the data run' : RUN_LABEL;
+  $('d-go').className = 'b' + (on ? '' : ' go');
+  $('d-chip').className = 'chip' + (on ? ' good' : '');
+  $('d-chip').textContent = !on ? 'Off' : checks.length
+    ? checks.filter(c => c.state === 'measured').length + ' of ' + checks.length + ' measured' : 'On';
+  $('d-body').style.display = run ? '' : 'none';
+  if (!run) return;
+  $('d-phase').textContent = PHASES[run.phase] || 'Data run on';
+  $('d-note').textContent = run.note || '';
+  const lines = loadLines(run.start);
+  $('d-start').replaceChildren(...lines.map(t => el('div', '', t)));
+  $('d-start-box').style.display = lines.length ? '' : 'none';
+  // What the car left the pits with (state.data_run.start.seen): to check against what was to be set.
+  const seen = run.start && run.start.seen ? run.start.seen : null;
+  const left = !seen ? [] : [isNum(seen.energy_pct) ? 'Virtual Energy ' + trim(seen.energy_pct, 1) + '%' : '',
+                             isNum(seen.fuel_l) ? trim(seen.fuel_l, 1) + ' L' : ''].filter(Boolean);
+  $('d-seen').textContent = left.length ? 'The car left the pits with: ' + left.join(' · ') : '';
+  $('d-stop').textContent = run.stop ? runStopLine(run.stop)
+    : run.phase === 'done' ? '' : 'The one stop: Bernie calls it. Drive in and out of the pit lane: going back to the garage from the menu is not a pit stop.';
+  const l = run.laps || {}, plan = Array.isArray(l.plan) ? l.plan.filter(isNum) : [];
+  $('d-laps').textContent = [run.car ? String(run.car) : '', run.car && run.car_known === false ? 'car model not known: kept under its class' : '',
+    isNum(l.done) ? plural(l.done, 'lap') + ' done' : '', isNum(l.clean) ? l.clean + ' clean' : '',
+    plan.length ? 'planned stints: ' + plan.join(' and ') + ' laps' : ''].filter(Boolean).join(' · ');
+  $('d-checks').replaceChildren(...checks.map(c => {
+    const li = el('li'), [cls, words] = CHECK[c.state] || ['', String(c.state || '–')];
+    li.append(el('span', 'name', c.label || c.key || ''), el('span', 'val', checkValue(c)),
+              el('span', 'chip' + (cls ? ' ' + cls : ''), words), el('span', 'small', checkWhy(c)));
+    return li;
+  }));
+}
+$('d-go').addEventListener('click', async () => {
+  if (runSending) return;                            // one press, one request
+  runSending = true;
+  $('d-go').disabled = true;
+  const on = !(run && run.on !== false);
+  say('d-msg', on ? 'Starting the data run…' : 'Stopping the data run…');
+  try {
+    const j = await ask('/api/datarun', { on });
+    runHold = Date.now() + 1500;
+    drawRun(j.data_run || null, true);
+    say('d-msg', on ? 'Data run on. Set the car in the garage as below.' : 'Data run stopped.');
+    if (!on) loadPlan();                             // what it measured is in the car list now
+  } catch (e) {
+    say('d-msg', (on ? 'The data run was not started: ' : 'The data run was not stopped: ') + e.message, true);
+  }
+  runSending = false;
+  $('d-go').disabled = false;
+});
+
+// -- the live state, once a second ------------------------------------------------------------------
+// For the pit call on the Pit tab (tabs.js: a BOX call still shows while this page is open), the
+// data run's checklist and how the plan in use stands in the race. The car list is read again when
+// the session changes or a data run moves on.
+let busy = false, fails = 0, planKey = null;
+async function tick() {
+  if (busy) return; busy = true;
+  try {
+    const s = await (await fetch('/api/state', { cache: 'no-store' })).json();
+    if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
+    drawRun(s.data_run || null);
+    baseline = s.baseline || null;
+    drawUse();
+    const ses = s.session && !s.waiting ? s.session : null;
+    const key = JSON.stringify([ses ? ses.track : null, ses ? ses.kind : null, s.data_run ? s.data_run.phase : null,
+                                baseline ? baseline.n : null]);
+    if (key !== planKey) { planKey = key; loadPlan(); }
+    fails = 0;
+  } catch (e) { fails++; }
+  $('offline').style.display = fails > 3 ? 'inline-block' : 'none';
+  busy = false;
+}
+drawFigs(); drawUse(); drawSpreads();
+say('p-spread-msg', 'Give the race length to see the plans.');
+loadPlan();
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>

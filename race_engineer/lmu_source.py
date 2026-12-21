@@ -1279,6 +1279,9 @@ class LmuSource:
                    "fuel_ratio_set": menu.get("fuel_ratio"), "fuel_ratio_max": menu.get("fuel_ratio_max"),
                    "energy_target_set_pct": menu.get("energy_target_pct"),
                    "pit_menu_fuel_item": menu.get("fuel_item"),
+                   # The player's car MODEL (never the entry name: that holds the team's) and its
+                   # tank, for the car book (datarun.py). None until the model has been read.
+                   "car": tele.get("car"), "capacity_l": tele["capacity_l"],
                    # Team races: the drivers the pit menu lists (one for a solo car), who it is set
                    # to hand over to, who is driving now, and the swap time from the menu's estimate.
                    "team_drivers": crew.get("drivers"), "pit_menu_driver": crew.get("next"),
@@ -1371,6 +1374,9 @@ class LmuSource:
                 "fuel_l": max(0.0, t.mFuel),
                 "capacity_l": t.mFuelCapacity if t.mFuelCapacity > 0 else max(prev_cap, t.mFuel),
                 "energy_pct": energy, "tread": tread,
+                # The car MODEL (mVehicleModel), for the car book (datarun.py). Never mVehicleName:
+                # that is the entry's name, which holds the team's.
+                "car": _text(t.mVehicleModel) or None,
                 "compound": (front if front == rear or not rear else f"{front} / {rear}") or None,
                 "lap_invalid": bool(t.mLapInvalidated),
                 # Track limits: the player's points in steps (limits.py). NOT YET SEEN LIVE.

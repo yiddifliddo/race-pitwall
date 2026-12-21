@@ -1,0 +1,1500 @@
+"""The practice data run: one practice session with one pit stop that measures a car's figures.
+
+The race plan (raceplan.py) is worked out from figures: the burn, the fuel ratio, how fast the tyres
+wear and fade, what a litre of fuel costs in lap time, what a stop takes. The game works none of
+them out for the driver, and each car is different. A data run finds them: the driver sets the car
+as told in the garage, drives a first stint, makes one stop for four new tyres and LESS energy than
+the car started on, and drives a second stint. Two stints on different loads at the same tyre ages
+are what make the lap time per litre measurable; clean laps give the rest.
+
+Three parts, none of which knows the engineer (it feeds them plain numbers):
+
+  CarBook   the figures kept per game, track, car and kind of tyre in one small file
+            (logs\\car-book.json), in the shape raceplan.figures takes as its `car_entry`.
+  the fits  fuel_ratio (litres per 1% of energy, with the margin the ratio calls already carry),
+            load_fit (lap time per litre and fade per lap of tyre age, one least-squares fit over
+            both stints), stand_check (the time stood still against the game's own estimate).
+  DataRun   the run itself: garage -> run1 -> box -> run2 -> done. It says what to set in the
+            garage, gives the engineer the one stop to call (a baseline plan), counts the laps, says
+            what it measured, and at the end gives the figures for the car book.
+
+The app only reads the game: every number here is advice the driver sets by hand, so a load is given
+in the order the game's garage shows it (virtual energy %, the laps beside it, the fuel ratio, the
+litres carried; litres = energy % x ratio). A car without virtual energy gets litres and laps.
+
+The driver must drive into and out of the pit lane for the stop. Going back to the garage by the
+menu measures nothing: the run says so, and plans the stop again from where the session is (or ends
+with what it has when there is no time left).
+
+The car is the car MODEL as the game names it, never an entry or team name and never a driver's.
+When the model is not known the class stands in and the entry says so ("car_known" false).
+
+The file: versioned, written to a temporary file of its own and moved into place (tried again a few
+times when Windows refuses the move because another thread holds the file). A file that cannot be
+used (damaged, or another version's) is put aside as car-book.bad.json (a later one as
+car-book.bad.2.json and on: the first is never written over) and a new book begun; a row
+of the wrong shape is dropped on its own. Nothing here raises for what a file holds.
+
+Standard library only. Pure sums: no clock (the date a run was made is given by the caller), no
+threads of its own, no network, and no file touched but the car book's own.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import statistics
+import threading
+import time
+from pathlib import Path
+
+from . import plans, raceplan
+from . import undercut as uc
+
+BOOK_NAME = "car-book.json"
+BAD_NAME = "car-book.bad.json"
+BAD_KEEP = 5                   # damaged books kept put aside: the first, then .2 to .5 (the last replaced)
+BOOK_VERSION = 1
+BOOK_MAX_BYTES = 2_000_000     # a file larger than this is not a car book
+BOOK_MAX_CARS = 400            # the newest entries kept
+KINDS = ("dry", "inter", "wet")            # the kind of tyre a run was made on
+FROM = ("measured", "game")                # where a figure in the book came from
+CAR_MAX = 60                               # a car or class name is at most this long
+
+MIN_CLEAN = 5              # clean laps before the burn and the fuel ratio are measured (uc.MIN_LAPS on a set)
+RATIO_LAPS = 5             # the thirstiest lap is looked for among this many recent ones (as Engineer.ratio_laps)
+WEAR_MIN_LAPS = 2          # counted laps before the tyre wear is a figure (tyres.MIN_LAPS)
+LOAD_GAP_L = 10.0          # the two stints' loads must be this far apart for the lap time per litre
+SINGULAR = 0.02            # tyre age and fuel explain each other to within this share: they cannot be told apart
+OUTLIER_K = 4.0            # a lap further off the lap-time fit than this many of the laps' own spread is left out
+OUTLIER_MIN_S = 1.0        # ... but never one closer to it than this
+# A lap time per litre or a fade is kept as measured only when its give or take (one standard error)
+# is no more than this share of it, or this much, whichever is larger: a figure the lap-to-lap noise
+# could have made is not a measurement. The share of a lap time per litre is taken of no more than
+# FUEL_SE_OF (a usual figure), so a figure the noise made too big does not widen what is allowed.
+FUEL_SE_SHARE, FUEL_SE_MIN, FUEL_SE_OF = 0.25, 0.004, 0.03
+FADE_SE_SHARE, FADE_SE_MIN = 0.5, 0.01
+STAND_APART_S = 3.0        # the stand measured replaces the game's estimate when they differ by more than this
+STINT_MIN_LAPS = 8         # the first stint is at least this long
+FULL_LOAD_SPARE_LAPS = 0.3     # ... and never longer than a full load reaches, less this
+PIT_OUT_CLEAN = 3          # clean laps wanted after the out-lap, for the pit lane
+MIN_PLAN_LAPS = STINT_MIN_LAPS + PIT_OUT_CLEAN + 1     # fewer laps left than this: no stop is planned
+STOP_LAPS = 1              # laps of the session kept for the stop itself
+DEFAULT_RUN_S = 3600.0     # a session with no clock is planned as a 60 minute run
+LIGHTER_SHARE = 0.25       # the stop's load is this share of the start load lighter, or 1.5 x LOAD_GAP_L if more
+SERVED = 0.5               # this much more fuel (L) or energy (%) at the pit exit: the car was serviced
+START_WAIT_S = 5.0         # the start line waits this long in the garage for the pit menu's ratio to be read
+# What a fill carries over the laps it is for (the margin every fill has, and the extra lap the last
+# fill has: the same two the engineer's own plan for the stop uses).
+STOP_MARGIN_LAPS = raceplan.MARGIN_LAPS + plans.Assumptions().finish_margin_laps
+
+_LOCK = threading.RLock()  # one reader or writer of a book file at a time
+_DATE = re.compile(r"^(\d{4})-(\d\d)-(\d\d)$")
+_PIT = ("stationary_s", "refuel_l_per_s", "energy_pct_per_s", "tyre_change_s")
+
+
+def _num(v) -> float | None:
+    """The number as a float; None for anything that is not one (a bool, not finite, a whole number
+    too large to be a float)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        x = float(v)
+    except OverflowError:
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _pos(v) -> float | None:
+    x = _num(v)
+    return x if x is not None and x > 0 else None
+
+
+def _ok(name: str, v) -> float | None:
+    """The figure when it is a number inside raceplan's range for it, else None."""
+    return raceplan.values({name: v})[name] if name in raceplan.FIGURES else None
+
+
+def _date(text) -> str | None:
+    """"YYYY-MM-DD" when the text is a date, else None."""
+    m = _DATE.match(text) if isinstance(text, str) else None
+    if not m or not (1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31):
+        return None
+    return text
+
+
+def _name(text) -> str | None:
+    """A car or class name as the book keeps it (raceplan.short_name, at most CAR_MAX long)."""
+    kept = raceplan.short_name(text)
+    return kept[:CAR_MAX].strip() or None if kept else None
+
+
+def _again(do):
+    """`do()`, tried again while Windows refuses it with a PermissionError (another thread has the
+    file open at that instant): raceplan's own rule, its tries and its wait."""
+    for left in range(raceplan.RETRIES, -1, -1):
+        try:
+            return do()
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(raceplan.RETRY_S)
+
+
+def _bad_names() -> list[str]:
+    """The names a book that cannot be used is put aside as: car-book.bad.json, then
+    car-book.bad.2.json and on, BAD_KEEP of them."""
+    stem, dot, ext = BAD_NAME.rpartition(".")
+    return [BAD_NAME] + [f"{stem}.{n}{dot}{ext}" for n in range(2, BAD_KEEP + 1)]
+
+
+def _put_aside(path: Path) -> str:
+    """Move a book that cannot be used out of the way, never over one put aside before (the first
+    damaged copy is the one most worth having): the first of _bad_names that is free, and when they
+    are all taken the last of them is replaced. The name used."""
+    names = _bad_names()
+    for name in names[:-1]:
+        if path.with_name(name).exists():
+            continue
+        try:
+            os.rename(path, path.with_name(name))       # (refused on Windows when the name is taken)
+            return name
+        except FileExistsError:
+            continue
+    os.replace(path, path.with_name(names[-1]))
+    return names[-1]
+
+
+# -- the car book ------------------------------------------------------------------------------------
+
+def _figure(name: str, got, at: str | None = None) -> dict | None:
+    """One figure as the book keeps it: {"v", "n", "from", "at"}, or None when it is not one (an
+    unknown name, a value outside its range, a word that is not "measured" or "game"). A plain
+    number is taken as measured."""
+    if isinstance(got, dict):
+        v, n, src, when = got.get("v"), got.get("n"), got.get("from"), got.get("at")
+    else:
+        v, n, src, when = got, None, "measured", None
+    v = _ok(name, v)
+    if v is None or src not in FROM:
+        return None
+    n = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 100000 else None
+    return {"v": round(v, 5), "n": n, "from": src, "at": _date(when) or at}
+
+
+def _key(game, track, car, kind) -> str | None:
+    """game | track | car | kind of tyre, or None when one of them is not known. The names hold no
+    "|" (raceplan.short_name drops it), so a key reads one way only."""
+    track, car = raceplan.short_name(track), _name(car)
+    if game not in raceplan.GAMES or kind not in KINDS or not track or not car:
+        return None
+    return f"{game}|{track}|{car}|{kind}"
+
+
+def _entry(row) -> dict | None:
+    """An entry as read from the file, checked (the file can be edited): the known keys only, each
+    of the kind it must be. None when it is not an entry."""
+    if not isinstance(row, dict):
+        return None
+    track, car, cls = raceplan.short_name(row.get("track")), _name(row.get("car")), _name(row.get("cls"))
+    at = _date(row.get("at"))
+    if _key(row.get("game"), track, car, row.get("kind")) is None or at is None:
+        return None
+    got = row.get("fig") if isinstance(row.get("fig"), dict) else {}
+    fig = {}
+    for name in raceplan.FIGURES:
+        f = _figure(name, got.get(name), at) if isinstance(got.get(name), dict) else None
+        if f is not None:
+            fig[name] = f
+    if not fig:
+        return None
+    runs = row.get("runs")
+    runs = runs if isinstance(runs, int) and not isinstance(runs, bool) and 1 <= runs <= 100000 else 1
+    return {"game": row["game"], "track": track, "car": car, "cls": cls, "kind": row["kind"],
+            "car_known": row.get("car_known") is not False, "runs": runs, "at": at, "fig": fig}
+
+
+class CarBook:
+    """The car book: what data runs measured, per game, track, car and kind of tyre.
+
+    `folder` is the logs folder (the file in it is BOOK_NAME), or None: then nothing is read and
+    nothing is written, ever. `problem` is None, or plain words when the file there could not be
+    used: a damaged file, or one of another version, is put aside as BAD_NAME and a new book begun
+    (it is never raised). An entry is {"car", "cls", "runs", "at", "fig": {name: {"v", "n", "from",
+    "at"}}} with the names of raceplan.FIGURES, which is what raceplan.figures takes as `car_entry`.
+
+    Any number of CarBook objects may be open on one file, from any thread: each put reads the file
+    again before it merges, and the readers notice a file that changed."""
+
+    def __init__(self, folder):
+        try:
+            self.folder = Path(folder) if folder else None
+        except TypeError:
+            self.folder = None
+        self._cars: dict[str, dict] = {}         # key -> entry, the oldest first
+        self._sig = None                         # the file as last read: (changed at, size); None: no file
+        self._blocked = False                    # the file is there and cannot be read or put aside: never written over
+        self._aside: str | None = None           # what happened to a file that was put aside
+        self._unread: str | None = None          # ... and to one that cannot be read now
+        with _LOCK:
+            self._load()
+
+    @property
+    def problem(self) -> str | None:
+        return self._unread or self._aside
+
+    # -- the file ----------------------------------------------------------------------------------
+    def _path(self) -> Path:
+        return self.folder / BOOK_NAME
+
+    def _read(self) -> tuple[dict | None, str, tuple | None]:
+        """(the entries, what the file was, its signature): "ok", "none" (no file), "damaged",
+        "version" (another version's) or "unreadable" (it could not be opened). Never raises."""
+        def get():
+            with open(self._path(), "rb") as f:
+                st = os.fstat(f.fileno())
+                return f.read(BOOK_MAX_BYTES + 1), (st.st_mtime_ns, st.st_size)
+        try:
+            raw, sig = _again(get)
+        except FileNotFoundError:
+            return None, "none", None
+        except (OSError, ValueError, TypeError):
+            return None, "unreadable", None
+        try:
+            if len(raw) > BOOK_MAX_BYTES:
+                raise ValueError("too large to be a car book")
+            data = json.loads(raw.decode("utf-8-sig"))        # (a byte order mark is how Notepad saves)
+        except (ValueError, RecursionError):                  # not UTF-8, not JSON, too deep, too large
+            return None, "damaged", sig
+        v = data.get("v") if isinstance(data, dict) else None
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1 or not isinstance(data.get("cars"), list):
+            return None, "damaged", sig
+        if v != BOOK_VERSION:
+            return None, "version", sig
+        cars: dict[str, dict] = {}
+        for row in data["cars"][-2 * BOOK_MAX_CARS:]:
+            e = _entry(row)
+            if e is not None:
+                key = _key(e["game"], e["track"], e["car"], e["kind"])
+                cars.pop(key, None)
+                cars[key] = e
+        return cars, "ok", sig
+
+    def _load(self) -> None:
+        """Read the file into memory (called under the lock). A file that cannot be used is put
+        aside (_put_aside: never over one put aside before); one that cannot be read now, or cannot
+        be put aside, blocks the saves."""
+        if self.folder is None:
+            return
+        cars, was, sig = self._read()
+        if was == "ok":
+            self._cars, self._sig, self._blocked, self._unread = cars, sig, False, None
+        elif was == "none":
+            self._cars, self._sig, self._blocked, self._unread = {}, None, False, None
+        elif was == "unreadable":
+            self._sig, self._blocked = False, True       # (False: read again at the next look)
+            self._unread = "The car book could not be read: nothing is saved to it for now."
+        else:
+            what = "was damaged" if was == "damaged" else "is from another version"
+            self._cars, self._unread = {}, None
+            try:
+                path = self._path()
+                name = _again(lambda: _put_aside(path))
+                self._sig, self._blocked = None, False
+                self._aside = f"The car book {what}: put aside as {name}, a new one begun."
+            except OSError:
+                self._sig, self._blocked = sig, True
+                self._aside = f"The car book {what} and could not be put aside: nothing is saved to it."
+
+    def _sync(self) -> None:
+        """Read the file again when it is not the file last read (called under the lock)."""
+        if self.folder is None:
+            return
+        try:
+            st = os.stat(self._path())
+            sig = (st.st_mtime_ns, st.st_size)
+        except FileNotFoundError:
+            sig = None
+        except OSError:
+            return
+        if sig != self._sig:
+            self._load()
+
+    def _write(self, cars: dict[str, dict]) -> bool:
+        """The book written: to a temporary file of its own, then moved into place."""
+        path = self._path()
+        tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            text = json.dumps({"v": BOOK_VERSION, "cars": list(cars.values())}, separators=(",", ":"))
+            tmp.write_text(text, encoding="utf-8")
+            _again(lambda: os.replace(tmp, path))
+        except (OSError, ValueError, TypeError):
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            return False
+        try:
+            st = os.stat(path)
+            self._sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            self._sig = False
+        return True
+
+    # -- reading -----------------------------------------------------------------------------------
+    def entry(self, game, track, car, kind="dry") -> dict | None:
+        """The entry for this car at this track on this kind of tyre, a copy: {"car", "cls", "runs",
+        "at", "fig": {name: {"v", "n", "from", "at"}}} (and "car_known", "kind"), or None. `track`
+        as the game names it (it is kept as raceplan.short_name(track)); `car` the car model, or
+        the class name when the model is not known."""
+        key = _key(game, track, car, kind)
+        if key is None or self.folder is None:
+            return None
+        with _LOCK:
+            self._sync()
+            e = self._cars.get(key)
+            return None if e is None else {
+                "car": e["car"], "cls": e["cls"], "runs": e["runs"], "at": e["at"], "kind": e["kind"],
+                "car_known": e["car_known"], "fig": {k: dict(f) for k, f in e["fig"].items()}}
+
+    def rows(self) -> list:
+        """Every entry in short, the newest first: [{"game", "track", "car", "cls", "kind", "at",
+        "runs", "car_known"}]. Copies."""
+        if self.folder is None:
+            return []
+        with _LOCK:
+            self._sync()
+            got = [(e["at"], i, e) for i, e in enumerate(self._cars.values())]
+        got.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        return [{k: e[k] for k in ("game", "track", "car", "cls", "kind", "at", "runs", "car_known")} for _, _, e in got]
+
+    # -- writing -----------------------------------------------------------------------------------
+    def put(self, game, track, car, kind, cls, fig, at) -> bool:
+        """Merge one run's figures into the entry for this car and save the book. `fig`: {name:
+        {"v", "n", "from": "measured" or "game"}} by raceplan.FIGURES' names (a plain number is taken
+        as measured); `at`: the day of the run, "YYYY-MM-DD". Each figure the run gives replaces the
+        entry's, the figures it does not give stay, and the entry's runs go up by one. `car` is the
+        car MODEL; None, or the class name, when the model is not known (the class is then the
+        entry's car and it says "car_known" false).
+
+        False when nothing was saved: no folder, a game, track, kind or date that is not one, no
+        figure in range, a file that cannot be read or moved now. Never raises."""
+        try:
+            when, cls_name, model = _date(at), _name(cls), _name(car)
+            known = bool(model) and (cls_name is None or model.lower() != cls_name.lower())
+            key = _key(game, track, model or cls_name, kind)
+            if self.folder is None or key is None or when is None or not isinstance(fig, dict):
+                return False
+            new = {}
+            for name in raceplan.FIGURES:
+                f = _figure(name, fig.get(name), when) if fig.get(name) is not None else None
+                if f is not None:
+                    new[name] = dict(f, at=when)
+            if not new:
+                return False
+            with _LOCK:
+                self._load()                     # the file as it is now: another book may have written
+                if self._blocked:
+                    return False
+                old = self._cars.get(key)
+                entry = {"game": game, "track": raceplan.short_name(track), "car": model or cls_name,
+                         "cls": cls_name, "kind": kind, "car_known": known,
+                         "runs": min(100000, (old["runs"] if old else 0) + 1), "at": when,
+                         "fig": {**(old["fig"] if old else {}), **new}}
+                cars = {k: e for k, e in self._cars.items() if k != key}
+                cars[key] = entry                # the newest last
+                for k in list(cars)[:-BOOK_MAX_CARS]:
+                    del cars[k]
+                if not self._write(cars):
+                    return False
+                self._cars = cars
+                return True
+        except (OSError, TypeError, ValueError, AttributeError, KeyError):
+            return False
+
+
+# -- the fits ----------------------------------------------------------------------------------------
+
+def fuel_ratio(laps, *, capacity_l=None, ratio_max=None, energy_to_pct: float = 100.0) -> dict | None:
+    """The fuel ratio from clean laps: `laps` is [(fuel used L, energy used %), ...], the oldest
+    first. Returns {"lap": litres per 1% of energy on the thirstiest of the last RATIO_LAPS laps (the
+    figure plans.build_plans takes as fuel_ratio_lap), "say": the ratio to set for a stint started on
+    `energy_to_pct`, which is that with the margin the ratio calls already carry (plans.stint_ratio:
+    fuel to last plans.RESERVE_LAPS longer than the energy, up to the menu's next 0.01), "capped":
+    the top of the menu or the tank is too low for it, "mid": the middle lap's, "give": the give or
+    take (half the spread of the laps), "n", "fuel_per_lap", "energy_per_lap"}; None with fewer
+    than MIN_CLEAN laps that used both."""
+    good = []
+    for row in laps or ():
+        try:
+            f, e = _pos(row[0]), _pos(row[1])
+        except (TypeError, IndexError, KeyError):
+            continue
+        if f is not None and e is not None:
+            good.append((f, e))
+    if len(good) < MIN_CLEAN:
+        return None
+    ratios = [f / e for f, e in good]
+    lap = max(ratios[-RATIO_LAPS:])
+    fpl, epl = statistics.median(f for f, _ in good), statistics.median(e for _, e in good)
+    say, capped = plans.stint_ratio(energy_to_pct=energy_to_pct, fuel_per_lap=fpl, energy_per_lap=epl,
+                                    lap_ratio=lap, capacity_l=_pos(capacity_l) or 1e6, ratio_max=_pos(ratio_max))
+    return {"lap": lap, "say": say, "capped": capped, "mid": statistics.median(ratios),
+            "give": (max(ratios) - min(ratios)) / 2.0, "n": len(good), "fuel_per_lap": fpl, "energy_per_lap": epl}
+
+
+def _rows(stint) -> list[tuple[float, float, float]]:
+    """A stint's laps as (tyre age, lap time, fuel on board), the ones with all three a number."""
+    out = []
+    for row in stint or ():
+        try:
+            a, t, f = _num(row[0]), _pos(row[1]), _num(row[2])
+        except (TypeError, IndexError, KeyError):
+            continue
+        if a is not None and t is not None and f is not None:
+            out.append((a, t, f))
+    return out
+
+
+def _solve(rows: list[tuple[float, float, float]]) -> tuple | None:
+    """The least-squares fit of lap time on tyre age and fuel over `rows` [(age, time, fuel), ...]:
+    (fade, per litre, base, residual variance, saa, sff, det); None when age and fuel cannot be
+    told apart (or there are too few laps)."""
+    n = len(rows)
+    if n < 4:
+        return None
+    ma, mt, mf = (sum(r[i] for r in rows) / n for i in range(3))
+    saa = sum((a - ma) ** 2 for a, _, _ in rows)
+    sff = sum((f - mf) ** 2 for _, _, f in rows)
+    saf = sum((a - ma) * (f - mf) for a, _, f in rows)
+    sat = sum((a - ma) * (t - mt) for a, t, _ in rows)
+    sft = sum((f - mf) * (t - mt) for _, t, f in rows)
+    det = saa * sff - saf * saf
+    if saa <= 0 or sff <= 0 or det <= SINGULAR * saa * sff:
+        return None
+    fade = (sff * sat - saf * sft) / det
+    c = (saa * sft - saf * sat) / det
+    base = mt - fade * ma - c * mf
+    rss = sum((t - base - fade * a - c * f) ** 2 for a, t, f in rows)
+    return fade, c, base, rss / (n - 3), saa, sff, det
+
+
+def load_fit(stints, *, min_laps: int = MIN_CLEAN, gap_l: float = LOAD_GAP_L) -> tuple[dict | None, str | None]:
+    """Lap time per litre of fuel on board and fade per lap of tyre age, from ONE least-squares fit
+    of lap time on tyre age and fuel over every stint: lap time = base + fade x age + per litre x
+    fuel. `stints` is [[(tyre age in laps, lap time s, fuel on board at mid lap L), ...], ...], clean
+    laps only, one list for each time the car left the pits.
+
+    Within one stint the fuel falls as the tyres age, lap for lap, so one stint cannot tell the two
+    apart. Two stints on different loads at the same tyre ages can: the fit needs two stints of
+    `min_laps` clean laps each whose loads, taken back to tyre age 0, are `gap_l` litres or more
+    apart. Every set is taken as new at age 0 and the track as the same for both stints.
+
+    Returns (fit, None) or (None, why in plain words). fit: {"fuel_s_per_l", "fuel_se", "fade_s_per_lap"
+    (None when the laps got quicker as the tyres aged), "fade_se", "base_s" (the lap with new tyres
+    and no fuel), "n" (laps used), "gap_l", "stints"}. The two "se" are the give or take (one standard
+    error). A lap far slower than its stint's middle one is left out (undercut.pace_laps), and so,
+    once, is a lap far off the fit itself (OUTLIER_K, OUTLIER_MIN_S: a spin the 4% rule let through);
+    a fit that cannot tell age from fuel is refused, and so is a result no car shows
+    (undercut.FUEL_C_RANGE). How sure the figures are is the caller's to judge, from the "se"."""
+    legs = [rows for rows in (uc.pace_laps(_rows(s)) for s in stints or ()) if len(rows) >= max(3, min_laps)]
+    if len(legs) < 2:
+        return None, f"Needs two stints with {max(3, min_laps)} clean laps each."
+    # The burn a lap, from how the fuel falls with age inside the stints, takes each stint's load
+    # back to tyre age 0: the loads at the same ages are what must differ.
+    sxx = sxy = 0.0
+    for rows in legs:
+        ma, mf = sum(a for a, _, _ in rows) / len(rows), sum(f for _, _, f in rows) / len(rows)
+        sxx += sum((a - ma) ** 2 for a, _, _ in rows)
+        sxy += sum((a - ma) * (f - mf) for a, _, f in rows)
+    burn = -sxy / sxx if sxx > 0 else 0.0
+    loads = [sum(f for _, _, f in rows) / len(rows) + burn * sum(a for a, _, _ in rows) / len(rows) for rows in legs]
+    gap = max(loads) - min(loads)
+    if gap < gap_l:
+        return None, (f"The fuel loads of the stints were {gap:.0f} litres apart at the same tyre age: "
+                      f"{gap_l:.0f} or more are needed.")
+    rows = [r for leg in legs for r in leg]
+    got = _solve(rows)
+    if got is not None:
+        # A lap far off the fit (a spin, an off, a slow car in the way that the 4% rule let
+        # through) is left out, once: more than OUTLIER_K times the laps' own spread from it
+        # (the median distance, as a standard deviation), and never closer than OUTLIER_MIN_S.
+        fade, c, base = got[0], got[1], got[2]
+        off = [abs(t - base - fade * a - c * f) for a, t, f in rows]
+        cut = max(OUTLIER_K * 1.4826 * statistics.median(off), OUTLIER_MIN_S)
+        if max(off) > cut:
+            legs = [kept for kept in ([r for r in leg if abs(r[1] - base - fade * r[0] - c * r[2]) <= cut]
+                                      for leg in legs) if len(kept) >= max(3, min_laps)]
+            if len(legs) < 2:
+                return None, f"Needs two stints with {max(3, min_laps)} clean laps each."
+            rows = [r for leg in legs for r in leg]
+            got = _solve(rows)
+    if got is None:
+        return None, "Tyre age and fuel moved together in these laps: the two cannot be told apart."
+    fade, c, base, var, saa, sff, det = got
+    n = len(rows)
+    if not uc.FUEL_C_RANGE[0] <= c <= uc.FUEL_C_RANGE[1]:
+        return None, f"The laps gave {c:.3f} seconds a litre, which is not a figure a car shows: not kept."
+    return {"fuel_s_per_l": c, "fuel_se": math.sqrt(max(0.0, var * saa / det)),
+            "fade_s_per_lap": fade if fade >= 0.0 else None, "fade_se": math.sqrt(max(0.0, var * sff / det)),
+            "base_s": base, "n": n, "gap_l": gap, "stints": len(legs)}, None
+
+
+def stand_estimate(times, *, add_l: float = 0.0, energy_added_pct: float | None = None,
+                   new_tyres: bool = False) -> float | None:
+    """The seconds stood still the game's own pit figures give for what went in, as plans.py adds
+    them up: the hose and the litres, or the energy, whichever is longer, and four tyres on top.
+    `times`: the game's figures by plans.Assumptions' names (the source's extra["pit_times"]); a
+    figure the game did not give is the assumed one. None when it gave none of them."""
+    given = {k: _pos(times.get(k)) for k in _PIT} if isinstance(times, dict) else {}
+    if not any(v is not None for v in given.values()):
+        return None
+    a = plans.Assumptions()
+    get = lambda k: given[k] if given[k] is not None else getattr(a, k)     # noqa: E731
+    add = max(0.0, _num(add_l) or 0.0)
+    fuel_s = get("stationary_s") + add / get("refuel_l_per_s") if round(add, 1) > 0 else 0.0
+    energy = max(0.0, _num(energy_added_pct) or 0.0)
+    return max(fuel_s, energy / get("energy_pct_per_s")) + (get("tyre_change_s") if new_tyres else 0.0)
+
+
+def stand_check(still_s, game_s, apart_s: float = STAND_APART_S) -> dict | None:
+    """The time stood still at the stop against the game's estimate of it. {"still_s", "game_s",
+    "diff_s" (measured less estimate), "replace": they differ by more than `apart_s`, so the stand
+    measured takes the estimate's place for this car, "v": the stand to use, "from": "measured" or
+    "game", "scale": measured over estimate when it replaces, else 1.0}. With no estimate the stand
+    measured is all there is (nothing to check it against); None when no stand was measured."""
+    still, game = _pos(still_s), _pos(game_s)
+    if still is None:
+        return None
+    if game is None:
+        return {"still_s": still, "game_s": None, "diff_s": None, "replace": False, "v": still,
+                "from": "measured", "scale": 1.0}
+    replace = abs(still - game) > apart_s
+    return {"still_s": still, "game_s": game, "diff_s": still - game, "replace": replace,
+            "v": still if replace else game, "from": "measured" if replace else "game",
+            "scale": still / game if replace else 1.0}
+
+
+# -- the run plan ------------------------------------------------------------------------------------
+
+def _up(litres: float) -> float:
+    return math.ceil(litres * 10.0 - 1e-9) / 10.0       # the next 0.1 L
+
+
+def session_laps(time_left_s, lap_s) -> int | None:
+    """The laps the session still allows at this lap time, STOP_LAPS of them kept for the stop. A
+    session with no clock is taken as DEFAULT_RUN_S long. None without a lap time."""
+    lap = _ok("lap_s", lap_s)
+    if lap is None:
+        return None
+    left = _pos(time_left_s) or DEFAULT_RUN_S
+    return max(0, int(left / lap + 1e-9) - STOP_LAPS)
+
+
+def start_load(*, has_energy: bool, capacity_l=None, fuel_per_lap=None, energy_per_lap=None, ratio_lap=None,
+               ratio_set=None, ratio_max=None, fuel_item: bool | None = None) -> dict:
+    """What to set in the garage, in the game's own order: {"energy_pct", "energy_laps",
+    "fuel_ratio", "fuel_l", "fuel_laps", "ratio_from", "full_laps"}; what is not known is None.
+
+    A car with virtual energy starts on 100%. Its ratio is the measured one with its margin when
+    there is one (`ratio_lap`: litres per 1% of energy, from the car book; "ratio_from" "measured"),
+    else the ratio the pit menu is set to now (`ratio_set`, "menu": the game's own, which is
+    cautious), else none. Litres = energy x ratio, never over the tank. A car whose menu has a fuel
+    item (`fuel_item` True) gets the litres for the same laps. A car without virtual energy starts
+    on a full tank. "full_laps" is the laps the load lasts."""
+    cap, fpl, epl = _ok("capacity_l", capacity_l), _ok("fuel_per_lap", fuel_per_lap), _ok("energy_per_lap", energy_per_lap)
+    out = {"energy_pct": None, "energy_laps": None, "fuel_ratio": None, "fuel_l": None, "fuel_laps": None,
+           "ratio_from": None, "full_laps": None}
+    if not has_energy:
+        out["fuel_l"] = None if cap is None else round(cap, 1)
+        if cap is not None and fpl:
+            out["fuel_laps"] = out["full_laps"] = round(cap / fpl, 1)
+        return out
+    out["energy_pct"] = 100
+    if epl:
+        out["energy_laps"] = out["full_laps"] = round(100.0 / epl, 1)
+    ratio, lap_ratio = None, _ok("fuel_ratio_lap", ratio_lap)
+    top = _ok("fuel_ratio_max", ratio_max)
+    if fuel_item is not True and lap_ratio is not None:
+        both = bool(fpl and epl)                 # (without the burn the margin is worked on the ratio alone)
+        ratio = plans.stint_ratio(energy_to_pct=100.0, fuel_per_lap=fpl if both else lap_ratio,
+                                  energy_per_lap=epl if both else 1.0, lap_ratio=lap_ratio,
+                                  capacity_l=cap or 1e6, ratio_max=top)[0]
+        out["ratio_from"] = "measured"
+    elif fuel_item is not True and _ok("fuel_ratio_lap", ratio_set) is not None:
+        ratio = _ok("fuel_ratio_lap", ratio_set)
+        out["ratio_from"] = "menu"
+    if ratio is not None:
+        out["fuel_ratio"] = round(ratio, 2)
+        out["fuel_l"] = round(100.0 * ratio if cap is None else min(cap, 100.0 * ratio), 1)
+    elif fuel_item is True and cap is not None:
+        out["fuel_l"] = round(min(cap, _up((100.0 / epl + plans.RESERVE_LAPS) * fpl)) if fpl and epl else cap, 1)
+    if out["fuel_l"] is not None and fpl:
+        out["fuel_laps"] = round(out["fuel_l"] / fpl, 1)
+        out["full_laps"] = out["fuel_laps"] if out["full_laps"] is None else min(out["full_laps"], out["fuel_laps"])
+    return out
+
+
+def stop_load(*, stint_laps: float, has_energy: bool, capacity_l=None, fuel_per_lap=None, energy_per_lap=None,
+              ratio_lap=None, ratio_set=None, ratio_max=None, fuel_item: bool | None = None,
+              margin_laps: float = STOP_MARGIN_LAPS) -> dict:
+    """What the one stop takes: four new tyres and only what a stint of `stint_laps` needs, with its
+    margin: {"energy_to_pct", "energy_laps", "fuel_ratio", "fuel_l" (in the tank after the stop),
+    "fuel_laps", "ratio_from", "new_tyres": True}; what is not known is None. The energy is a whole
+    percent, rounded up; the ratio is plans.stint_ratio's for that energy (a short stint needs a
+    higher ratio than a full one)."""
+    cap, fpl, epl = _ok("capacity_l", capacity_l), _ok("fuel_per_lap", fuel_per_lap), _ok("energy_per_lap", energy_per_lap)
+    out = {"energy_to_pct": None, "energy_laps": None, "fuel_ratio": None, "fuel_l": None, "fuel_laps": None,
+           "ratio_from": None, "new_tyres": True}
+    laps = max(0.0, _num(stint_laps) or 0.0) + margin_laps
+    litres = None if not fpl else _up(laps * fpl) if cap is None else min(cap, _up(laps * fpl))
+    if not has_energy:
+        out["fuel_l"] = litres
+    elif epl:
+        energy = int(min(100, max(1, math.ceil(laps * epl - 1e-9))))
+        out.update(energy_to_pct=energy, energy_laps=round(energy / epl, 1))
+        lap_ratio = _ok("fuel_ratio_lap", ratio_lap)
+        if fuel_item is True:
+            out["fuel_l"] = litres
+        elif lap_ratio is not None and fpl:
+            ratio = plans.stint_ratio(energy_to_pct=float(energy), fuel_per_lap=fpl, energy_per_lap=epl,
+                                      lap_ratio=lap_ratio, capacity_l=cap or 1e6, ratio_max=_ok("fuel_ratio_max", ratio_max))[0]
+            out.update(fuel_ratio=round(ratio, 2), ratio_from="measured")
+        elif _ok("fuel_ratio_lap", ratio_set) is not None:
+            out.update(fuel_ratio=round(_ok("fuel_ratio_lap", ratio_set), 2), ratio_from="menu")
+        if out["fuel_ratio"] is not None:
+            out["fuel_l"] = round(energy * out["fuel_ratio"] if cap is None else min(cap, energy * out["fuel_ratio"]), 1)
+    if out["fuel_l"] is not None and fpl:
+        out["fuel_laps"] = round(out["fuel_l"] / fpl, 1)
+    return out
+
+
+def lighter_laps(load_l, fuel_per_lap) -> int | None:
+    """The longest second stint whose load (with its margin) is lighter than the first stint's
+    `load_l` by LIGHTER_SHARE of it, or 1.5 x LOAD_GAP_L if that is more: the two stints must carry
+    different loads. At least 1; None without the load or the burn."""
+    load, fpl = _pos(load_l), _pos(fuel_per_lap)
+    if load is None or fpl is None:
+        return None
+    lighter = max(1.5 * LOAD_GAP_L, LIGHTER_SHARE * load)
+    return max(1, math.floor((load - lighter) / fpl - STOP_MARGIN_LAPS + 1e-9))
+
+
+def run_plan(*, time_left_s, lap_s, laps_done: int = 0, stint_done: int = 0, reach_laps=None,
+             load_l=None, fuel_per_lap=None) -> dict | None:
+    """The run: two stints and one stop. {"laps": [stint 1, stint 2], "stop_lap" (box at the end of
+    this lap), "end_lap" (the run is complete at the end of this lap), "session_laps"}.
+
+    Stint 1 is about half the laps the session allows (session_laps, with the `stint_done` laps of
+    it already driven), at least STINT_MIN_LAPS, and never more than the load reaches less
+    FULL_LOAD_SPARE_LAPS (`reach_laps`: the laps the load the stint began on lasts). Stint 2 is the
+    rest, but no longer than leaves its load lighter than the first one's (`load_l`, `fuel_per_lap`):
+    the two stints must carry different loads. `laps_done`: the laps completed now.
+
+    None without a lap time, and when fewer than MIN_PLAN_LAPS laps are left: no time for a stop."""
+    left = session_laps(time_left_s, lap_s)
+    done = max(0, int(stint_done))
+    if left is None or left + done < MIN_PLAN_LAPS or left < PIT_OUT_CLEAN + 2:
+        return None
+    total = done + left
+    stint1 = max(STINT_MIN_LAPS, -(-total // 2))
+    reach = _pos(reach_laps)
+    if reach is not None:
+        stint1 = min(stint1, max(1, math.floor(reach - FULL_LOAD_SPARE_LAPS + 1e-9)))
+    stint1 = max(min(stint1, total - 1), done + 1)       # (the lap in progress is the soonest there is)
+    stint2 = total - stint1
+    light = lighter_laps(load_l, fuel_per_lap)
+    if light is not None:
+        stint2 = min(stint2, light)
+    if stint2 < 1:
+        return None
+    at = max(0, int(laps_done)) - done                   # the laps completed when the stint began
+    return {"laps": [stint1, stint2], "stop_lap": at + stint1, "end_lap": at + stint1 + stint2, "session_laps": left}
+
+
+# -- the words ---------------------------------------------------------------------------------------
+
+def _laps(x: float) -> str:
+    n = int(round(x))
+    return "1 lap" if n == 1 else f"{n} laps"
+
+
+def start_words(start: dict, stop: bool = True) -> str:
+    """The start line, in the game's order: "Practice data run. Virtual energy 100 percent, 33
+    laps. Fuel ratio 0.99. You should see 96 litres. One stop, I will call it." A car without
+    virtual energy: "Practice data run. Fuel 60 litres, 22 laps. One stop, I will call it." What is
+    not known is left out. `stop` False: the session is too short for a stop."""
+    out = ["Practice data run."]
+    energy, litres = start.get("energy_pct"), start.get("fuel_l")
+    if energy is not None:
+        laps = start.get("energy_laps")
+        out.append(f"Virtual energy {int(round(energy))} percent" + (f", {_laps(laps)}." if laps else "."))
+        if start.get("fuel_ratio") is not None:
+            out.append(f"Fuel ratio {start['fuel_ratio']:.2f}.")
+            if litres is not None:
+                out.append(f"You should see {int(round(litres))} litres.")
+        elif litres is not None:
+            out.append(f"Fuel {int(round(litres))} litres.")
+    elif litres is not None:
+        laps = start.get("fuel_laps")
+        out.append(f"Fuel {int(round(litres))} litres" + (f", {_laps(laps)}." if laps else "."))
+    else:
+        out.append("Full tank.")
+    out.append("One stop, I will call it." if stop else "Not enough time for a stop.")
+    return " ".join(out)
+
+
+def _said_as(key: str, v):
+    """A load figure as the words say it (the energy and the litres whole, the ratio to 0.01)."""
+    x = _num(v)
+    if x is None:
+        return None
+    return round(x, 2) if key == "fuel_ratio" else int(round(x))
+
+
+def load_words(start: dict) -> str:
+    """The load to set, short, in the game's order: "Set virtual energy 100 percent. Fuel ratio 0.88.
+    You should see 88 litres." (a car without virtual energy, or with a fuel item: "Set fuel 60
+    litres."). Empty when nothing is known."""
+    energy, ratio, litres = start.get("energy_pct"), start.get("fuel_ratio"), start.get("fuel_l")
+    out = []
+    if energy is not None:
+        out.append(f"Set virtual energy {int(round(energy))} percent.")
+        if ratio is not None:
+            out.append(f"Fuel ratio {ratio:.2f}.")
+            if litres is not None:
+                out.append(f"You should see {int(round(litres))} litres.")
+        elif litres is not None:
+            out.append(f"Fuel {int(round(litres))} litres.")
+    elif litres is not None:
+        out.append(f"Set fuel {int(round(litres))} litres.")
+    return " ".join(out)
+
+
+RATIO_WORDS = "Fuel ratio measured: {ratio:.2f}."
+GARAGE_WORDS = "That was the garage, not a pit stop."
+DONE_WORDS = "Data run complete."
+ENDED_WORDS = "Data run ended."
+NOT_STARTED_WORDS = "It never started: it starts in the pits or the garage."
+WAIT_WORDS = "Data run: box to start it."
+# What was measured, in the words the last call uses, the most useful first.
+_SAID = (("fuel_ratio_lap", "fuel ratio"), ("fuel_per_lap", "fuel use"), ("wear_per_lap", "tyre wear"),
+         ("fade_s_per_lap", "tyre fade"), ("fuel_s_per_l", "lap time per litre"), ("pit_lane_loss_s", "the pit lane"))
+
+# The checklist: key, label, unit, what it needs.
+CHECKS = (("fuel_ratio_lap", "Fuel ratio", "", "5 clean laps"),
+          ("fuel_per_lap", "Fuel per lap", "L", "5 clean laps"),
+          ("energy_per_lap", "Energy per lap", "%", "5 clean laps"),
+          ("lap_s", "Lap time", "s", "5 clean laps"),
+          ("wear_per_lap", "Tyre wear per lap", "%", "2 counted laps"),
+          ("fade_s_per_lap", "Tyre fade per lap", "s", "5 clean laps on a set"),
+          ("fuel_s_per_l", "Lap time per litre", "s", "Both stints, 5 clean laps each"),
+          ("cold_tyre_s", "Cold tyre out-lap", "s", "New tyres at the stop"),
+          ("pit_lane_loss_s", "Pit lane time", "s", "Clean laps both sides of the stop"),
+          ("stand", "Time stood still", "s", "The stop"),
+          ("capacity_l", "Tank size", "L", "Read from the game"),
+          ("fuel_ratio_max", "Top of the fuel ratio menu", "", "Read from the game"))
+_ENERGY_ONLY = ("fuel_ratio_lap", "energy_per_lap", "fuel_ratio_max")
+_DECIMALS = {"fuel_s_per_l": 3, "fade_s_per_lap": 3, "wear_per_lap": 2, "lap_s": 1, "stand": 1,
+             "pit_lane_loss_s": 1, "cold_tyre_s": 1, "capacity_l": 1}
+
+
+# -- the run -----------------------------------------------------------------------------------------
+
+class DataRun:
+    """One practice data run, fed plain numbers by the engineer: update() once every update, lap()
+    once for every lap the car completes. It never reads the game and never writes a file.
+
+    Phases (`phase`): "garage" (the car is in the garage or the pits: the load to set is worked out
+    and said) -> "run1" (the first stint) -> "box" (the lap of the stop, and the stop) -> "run2" ->
+    "done". What it gives back:
+
+      take_words()     the lines to say now, [(key, text)], each once a run: "datarun_start",
+                       "datarun_ratio", "datarun_garage" (a second return: "datarun_garage2", and so on),
+                       "datarun_wait" (turned on out on the track), "datarun_done"
+      take_baseline()  (plan,) or (None,) when the plan for the engineer changed, else None: the
+                       plan is {"key": "datarun", "name": "Practice data run", "shape": "even",
+                       "stop_laps": [lap], "new_tyres": [True], "start": {...}}
+      state()          state["data_run"]
+      result()         the figures for the car book once the run is done (take_result(): once)
+
+    `car` is the car MODEL (None, or the class name, when it is not known: the class then stands
+    in); `car_entry` the car book's entry for this car here (CarBook.entry), for the ratio to start
+    on. `game`, `track`, `cls` and `kind` (the kind of tyre: "dry", "inter", "wet") only name the
+    result."""
+
+    def __init__(self, *, game=None, track=None, car=None, cls=None, kind="dry", car_entry: dict | None = None):
+        self.game = game if game in raceplan.GAMES else None
+        self.track = raceplan.short_name(track)
+        self.cls = _name(cls)
+        model = _name(car)
+        self.car_known = bool(model) and (self.cls is None or model.lower() != self.cls.lower())
+        self.car = model or self.cls
+        self.kind = kind if kind in KINDS else "dry"
+        book = car_entry.get("fig") if isinstance(car_entry, dict) and isinstance(car_entry.get("fig"), dict) else {}
+        self._book: dict[str, float] = {}        # the car book's figures, measured or the game's
+        self._book_measured: set[str] = set()
+        for name in raceplan.FIGURES:
+            f = _figure(name, book.get(name)) if isinstance(book.get(name), dict) else None
+            if f is not None:
+                self._book[name] = f["v"]
+                if f["from"] == "measured":
+                    self._book_measured.add(name)
+        self.phase = "garage"
+        self.complete = False                    # done with both stints driven (else it was ended early)
+        self._f: dict = {}                       # the latest of each number fed (update)
+        self._energy_car: bool | None = None     # the car has virtual energy (None: not seen yet)
+        self._seen_pit = False                   # the car has been in the pits since the run was started
+        self._pit_since = None                   # the session time it was first seen there
+        self._was_in_pit = False
+        self._plan: dict | None = None
+        self._start: dict | None = None          # the load to set in the garage
+        self._seen: dict | None = None           # ... and what the car left the pits with
+        self._stop: dict | None = None           # the stop: what to take, then what was made of it
+        self._stand: dict | None = None          # stand_check at the stop
+        self._pit_fig: dict = {}                 # the pit figures from the stop: name -> {"v", "n", "from"}
+        self._visit: dict | None = None          # the pit visit under way
+        self._legs: list[dict] = []              # one for each time the car left the pits
+        self._done = self._clean = 0             # laps completed in the run, and the clean ones
+        self._lap_times: list[float] = []
+        self._fuel_used: list[float] = []
+        self._energy_used: list[float] = []
+        self._both: list[tuple[float, float]] = []   # (fuel used, energy used) on the laps that gave both
+        self._wear: list[float] = []
+        self._ratio: dict | None = None          # fuel_ratio() of the laps so far
+        self._fit: dict | None = None            # load_fit() of the stints so far
+        self._fit_why: str | None = None
+        self._fade_why: str | None = None        # why no fade was kept, when there are laps for one
+        self._fig: dict = {}                     # what is measured so far: name -> {"v", "n", "from"}
+        self._fed_sig = None
+        self._checks: list[dict] = []
+        self._note = ""
+        self._garage_note = False                # the car went back to the garage instead of stopping
+        self._garages = 0                        # ... how many times
+        self._start_said: dict | None = None     # the load the start line said
+        self._said: set[str] = set()
+        self._words: list[tuple[str, str]] = []
+        self._base_laps: list | None = None      # the stop laps of the plan last handed out
+        self._base_out: tuple | None = None
+        self._result: dict | None = None
+        self._result_taken = False
+        self._measure()
+
+    # -- what the engineer asks ----------------------------------------------------------------------
+    @property
+    def active(self) -> bool:
+        """The run is under way (not done): the practice plans and their box calls stay quiet."""
+        return self.phase != "done"
+
+    @property
+    def measured_ratio(self) -> float | None:
+        """Litres per 1% of energy as this run's own laps measure it (fuel_ratio's "lap": the
+        thirstiest of the recent clean laps, the figure plans.build_plans takes as fuel_ratio_lap);
+        None before MIN_CLEAN clean laps, and for a car without virtual energy. The engineer keeps it
+        for its ordinary ratio calls for the rest of the session."""
+        return None if self._ratio is None else self._ratio["lap"]
+
+    def take_words(self) -> list[tuple[str, str]]:
+        """The lines to say now: [(key, text)], handed out once."""
+        out, self._words = self._words, []
+        return out
+
+    def baseline(self) -> dict | None:
+        """The plan for Engineer.set_baseline as it stands: the one stop still to make, or None
+        (no stop planned, the stop made, or the run done)."""
+        if self._plan is None or self.phase not in ("garage", "run1", "box"):
+            return None
+        start = {k: v for k, v in (self._start or {}).items() if _num(v) is not None and k != "full_laps"}
+        return {"key": "datarun", "name": "Practice data run", "shape": "even",
+                "stop_laps": [self._plan["stop_lap"]], "new_tyres": [True], "start": start}
+
+    def take_baseline(self) -> tuple | None:
+        """(plan,) when the plan to follow changed since it was last taken ((None,): take it away),
+        else None. The engineer hands it to set_baseline."""
+        out, self._base_out = self._base_out, None
+        return out
+
+    def result(self) -> dict | None:
+        """Once the run is done: {"game", "track", "car", "cls", "kind", "fig": {name: {"v", "n",
+        "from"}}} for CarBook.put (which wants the day as well), with raceplan.FIGURES' names and
+        "from" "measured" or "game". None while the run is on, and when nothing was measured."""
+        return None if self._result is None else dict(self._result, fig={k: dict(v) for k, v in self._result["fig"].items()})
+
+    def take_result(self) -> dict | None:
+        """result(), handed out once."""
+        if self._result is None or self._result_taken:
+            return None
+        self._result_taken = True
+        return self.result()
+
+    def end(self) -> None:
+        """The run is ended now (the driver switched it off, or the session is going): it is done
+        with what it has."""
+        if self.phase != "done":
+            self._finish()
+
+    def state(self) -> dict:
+        """state["data_run"]: {"on", "phase", "start": the load to set in the garage, in the game's
+        order ({"energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps", "ratio_from",
+        "seen": what the car left the pits with}), "stop": the stop ({"lap", "energy_to_pct",
+        "energy_laps", "fuel_ratio", "fuel_l", "new_tyres", "made", and once made "still_s",
+        "game_s", "fuel_added_l", "energy_added_pct"}) or None, "laps": {"done", "clean", "plan":
+        [stint 1, stint 2]}, "checks": [{"key", "label", "state": "measured" / "waiting" / "game" /
+        "assumed", "v", "unit", "n", "need"}], "note", "car", "car_known"}."""
+        start = None
+        if self._start is not None:
+            start = {k: v for k, v in self._start.items() if k != "full_laps"}
+            start["seen"] = None if self._seen is None else dict(self._seen)
+        return {"on": True, "phase": self.phase, "start": start,
+                "stop": None if self._stop is None else dict(self._stop),
+                "laps": {"done": self._done, "clean": self._clean,
+                         "plan": list(self._plan["laps"]) if self._plan else []},
+                "checks": [dict(c) for c in self._checks], "note": self._note,
+                "car": self.car, "car_known": self.car_known}
+
+    # -- the feed ------------------------------------------------------------------------------------
+    def update(self, *, laps: int = 0, in_pit: bool = False, in_garage: bool | None = None, entry_seen: bool = True,
+               standing: bool | None = None, elapsed_s=None, time_left_s=None, over: bool = False,
+               fuel_l=None, energy_pct=None, capacity_l=None, tyre_age=None, tyre_set=None,
+               lap_s=None, fuel_per_lap=None, energy_per_lap=None,
+               ratio_set=None, ratio_max=None, fuel_item: bool | None = None,
+               still_s=None, est_stop_s=None, pit_times: dict | None = None,
+               lane_loss_s=None, cold_tyre_s=None, wear_per_lap=None) -> None:
+        """Once every update, with what the engineer has (leave out, or give None for, what it has
+        not):
+
+          laps          laps the car has completed
+          in_pit        in the pit lane, its box or the garage
+          in_garage     in its garage stall (None when the game does not say)
+          entry_seen    False when the car is in the pits without having been seen to drive in (put
+                        there by the menu: rejoin.entry_seen)
+          standing      stood still (under the pit-stop log's speed for it)
+          elapsed_s, time_left_s, over      the session clock, and the session is over
+          fuel_l, energy_pct, capacity_l    in the car now (energy None: a car without it), the tank
+          tyre_age, tyre_set                laps on the set fitted, and which set it is (a count)
+          lap_s, fuel_per_lap, energy_per_lap   the lap time and burn the engineer plans on
+          ratio_set, ratio_max, fuel_item   the pit menu: the fuel ratio set, its top, a fuel item
+          still_s       the stop under way: seconds stood still so far (else `standing` is timed)
+          est_stop_s    the game's estimate of the time stood still at the next stop, as the pit menu
+                        is set now (the last one read before the car stands is the one checked)
+          pit_times     the game's own pit figures (the source's extra["pit_times"])
+          lane_loss_s, cold_tyre_s, wear_per_lap    measured by the engineer's own trackers, once
+                                            they have them: the pit lane, the cold out-lap, the
+                                            wear of the fastest-wearing wheel"""
+        f = self._f
+        for key, v in (("elapsed_s", elapsed_s), ("time_left_s", time_left_s), ("fuel_l", fuel_l),
+                       ("energy_pct", energy_pct), ("capacity_l", capacity_l), ("tyre_age", tyre_age),
+                       ("tyre_set", tyre_set), ("lap_s", lap_s), ("fuel_per_lap", fuel_per_lap),
+                       ("energy_per_lap", energy_per_lap), ("ratio_set", ratio_set), ("ratio_max", ratio_max),
+                       ("lane_loss_s", lane_loss_s), ("cold_tyre_s", cold_tyre_s), ("wear_per_lap", wear_per_lap),
+                       ("est_stop_s", est_stop_s)):
+            x = _num(v)
+            if x is not None:
+                f[key] = x
+            elif key in ("fuel_l", "energy_pct", "time_left_s", "tyre_age", "tyre_set"):
+                f.pop(key, None)                 # a reading of now: not kept when it is not given
+        if isinstance(fuel_item, bool):
+            f["fuel_item"] = fuel_item
+        if isinstance(pit_times, dict):
+            f["pit_times"] = {k: _pos(pit_times.get(k)) for k in _PIT if _pos(pit_times.get(k)) is not None}
+        n = _num(laps)
+        f["laps"] = max(0, int(n)) if n is not None else f.get("laps", 0)
+        if "energy_pct" in f:
+            self._energy_car = True              # (and it stays one when a reading drops out for a moment)
+        elif self._energy_car is None and "fuel_l" in f:
+            self._energy_car = False
+        if self.phase == "done":
+            return
+        in_pit = bool(in_pit)
+        if over:
+            self._finish()
+        elif self.phase == "garage":
+            self._in_garage(in_pit)
+        elif self.phase == "run2":
+            if in_pit:
+                self._finish()                   # in again: the second stint is over
+        elif in_pit:
+            self._in_pits(in_garage, entry_seen, standing, still_s)
+        else:
+            if self._visit is not None:
+                self._left_pits()
+            if self.phase in ("run1", "box"):
+                self._on_track()
+        self._was_in_pit = in_pit
+        sig = (f.get("capacity_l"), f.get("ratio_max"), f.get("lane_loss_s"), f.get("cold_tyre_s"),
+               f.get("wear_per_lap"), self.phase)
+        if sig != self._fed_sig:
+            self._fed_sig = sig
+            self._measure()
+
+    def lap(self, *, lap: int | None = None, lap_s=None, clean: bool = False, fuel_l=None, fuel_used_l=None,
+            energy_used=None, tyre_age=None, wear=None) -> None:
+        """Once for every lap the car completes, after that update's update(): `lap` the laps
+        completed now, `lap_s` its time, `clean` the engineer's own rule for a lap that counts (no
+        pit time, not the lap out of the garage), `fuel_l` the fuel on board at the line,
+        `fuel_used_l` and `energy_used` what the lap used (None when it was not a whole lap),
+        `tyre_age` the laps on the set at the line, `wear` the tread the fastest-wearing wheel lost
+        on the lap."""
+        if self.phase not in ("run1", "box", "run2") or not self._legs:
+            return
+        n = _num(lap)
+        if n is not None:
+            self._f["laps"] = max(0, int(n))
+        leg = self._legs[-1]
+        self._done += 1
+        leg["laps"] += 1
+        t = _ok("lap_s", lap_s)
+        if clean and t is not None:
+            self._clean += 1
+            leg["clean"] += 1
+            self._lap_times.append(t)
+            used, energy = _pos(fuel_used_l), _pos(energy_used)
+            if used is not None:
+                self._fuel_used.append(used)
+            if energy is not None and self._energy_car:
+                self._energy_used.append(energy)
+                if used is not None:
+                    self._both.append((used, energy))
+            if _pos(wear) is not None:
+                self._wear.append(_pos(wear))
+            age, fuel = _num(tyre_age), _num(fuel_l)
+            if fuel is not None and used is not None:
+                fuel += used / 2.0               # on board at the middle of the lap
+            leg["rows"].append((float(leg["laps"]) if age is None else age, t, fuel))
+        self._measure()
+        if self._ratio is not None and "datarun_ratio" not in self._said:
+            self._say("datarun_ratio", RATIO_WORDS.format(ratio=self._ratio["say"]))
+        if self.phase == "run2":
+            if self._plan is not None and self._f["laps"] >= self._plan["end_lap"]:
+                self._finish(reached=True)       # the end of the plan
+            else:
+                self._run2_note()
+        else:
+            self._fit_plan()
+            if self._visit is None:              # (on the track: the stop may have been planned, or moved, just now)
+                self._run1_note()
+
+    # -- the phases ----------------------------------------------------------------------------------
+    def _have(self, name: str, fed: str | None = None) -> float | None:
+        """A figure to plan on: what the engineer fed, else the car book's."""
+        return _ok(name, self._f.get(fed or name)) or self._book.get(name)
+
+    def _ratio_lap(self) -> float | None:
+        """The measured litres per 1% of energy: this run's, else the car book's (never an assumed one)."""
+        if self._ratio is not None:
+            return self._ratio["lap"]
+        return self._book.get("fuel_ratio_lap") if "fuel_ratio_lap" in self._book_measured else None
+
+    def _burn(self) -> tuple[float | None, float | None]:
+        return self._have("fuel_per_lap"), (self._have("energy_per_lap") if self._energy_car else None)
+
+    def _say(self, key: str, text: str) -> None:
+        if key not in self._said:
+            self._said.add(key)
+            self._words.append((key, text))
+
+    def _emit(self) -> None:
+        """Hand the plan to the engineer when its stop lap is not the one last handed out."""
+        plan = self.baseline()
+        laps = plan["stop_laps"] if plan else None
+        if laps != self._base_laps:
+            self._base_laps, self._base_out = laps, (plan,)
+
+    def _in_garage(self, in_pit: bool) -> None:
+        if in_pit:
+            now = self._f.get("elapsed_s")
+            if not self._seen_pit:
+                self._seen_pit, self._pit_since = True, now
+            self._work_garage()
+            # The start line, once the load is known: at once for a car that is read in full, else
+            # after a short wait for the pit menu (the ratio is read a moment after the car is).
+            st = self._start
+            read = self._energy_car is not None and (st["fuel_ratio"] is not None or st["energy_pct"] is None
+                                                     or self._f.get("fuel_item") is True)
+            waited = now is None or self._pit_since is None or now - self._pit_since >= START_WAIT_S
+            if (read or (waited and self._energy_car is not None)) and "datarun_start" not in self._said:
+                self._say("datarun_start", start_words(st, stop=not self._no_time()))
+                self._start_said = dict(st)
+            if self._garage_note:
+                self._note = GARAGE_WORDS + " Set the car as shown and drive out: the stop is planned again."
+            else:
+                self._note = "Set the car as shown, then drive out."
+        elif self._seen_pit and self._was_in_pit:
+            self._begin_leg()                    # out of the pits: the first stint
+            self.phase = "run1"
+            f = self._f
+            self._seen = {"energy_pct": None if f.get("energy_pct") is None else round(f["energy_pct"], 1),
+                          "fuel_l": None if f.get("fuel_l") is None else round(f["fuel_l"], 1)}
+            self._fit_plan()
+            self._run1_note()
+        else:
+            # Turned on out on the track: the engineer's own calls go on meanwhile (Engineer), and
+            # the driver is told once how the run begins.
+            self._say("datarun_wait", WAIT_WORDS)
+            self._note = "Go to the pits or the garage to start the data run."
+
+    def _no_time(self) -> bool:
+        """The session is known to be too short for a stop (not: the lap time is not known yet)."""
+        lap = self._have("lap_s") or self._median_lap()
+        return self._plan is None and lap is not None
+
+    def _work_garage(self) -> None:
+        """The load to set and the run, from the time left and what is known now."""
+        f = self._f
+        fpl, epl = self._burn()
+        cap = self._have("capacity_l")
+        self._start = start_load(has_energy=bool(self._energy_car), capacity_l=cap, fuel_per_lap=fpl,
+                                 energy_per_lap=epl, ratio_lap=self._ratio_lap(), ratio_set=f.get("ratio_set"),
+                                 ratio_max=self._have("fuel_ratio_max", "ratio_max"), fuel_item=f.get("fuel_item"))
+        self._plan = run_plan(time_left_s=f.get("time_left_s"), lap_s=self._have("lap_s"), laps_done=f.get("laps", 0),
+                              reach_laps=self._start["full_laps"],
+                              load_l=self._start["fuel_l"] or f.get("fuel_l"), fuel_per_lap=fpl)
+        self._work_stop()
+        self._emit()
+
+    def _work_stop(self) -> None:
+        """What the stop takes, from the plan and the figures as they stand."""
+        if self._stop is not None and self._stop.get("made"):
+            return
+        if self._plan is None:
+            self._stop = None
+            return
+        f = self._f
+        fpl, epl = self._burn()
+        take = stop_load(stint_laps=self._plan["laps"][1], has_energy=bool(self._energy_car),
+                         capacity_l=self._have("capacity_l"), fuel_per_lap=fpl, energy_per_lap=epl,
+                         ratio_lap=self._ratio_lap(), ratio_set=f.get("ratio_set"),
+                         ratio_max=self._have("fuel_ratio_max", "ratio_max"), fuel_item=f.get("fuel_item"))
+        self._stop = dict(take, lap=self._plan["stop_lap"], made=False)
+
+    def _begin_leg(self) -> None:
+        f = self._f
+        self._legs.append({"from": f.get("laps", 0), "laps": 0, "clean": 0, "rows": [],
+                           "fuel": f.get("fuel_l"), "energy": f.get("energy_pct")})
+
+    def _reach(self) -> float | None:
+        """The laps the car goes on what it carries now (None when the burn is not known)."""
+        f = self._f
+        fpl, epl = self._burn()
+        fuel, energy = f.get("fuel_l"), f.get("energy_pct")
+        got = [x for x in (fuel / fpl if fuel is not None and fpl else None,
+                           energy / epl if energy is not None and epl else None) if x is not None]
+        return min(got) if got else None
+
+    def _fit_plan(self, missed: bool = False) -> None:
+        """The first stint under way: plan the stop when there is none yet (no lap time was known
+        in the garage) or its lap went by, and bring it forward when the car does not reach it on
+        what it carries. A stop that still fits stays where it is."""
+        f = self._f
+        laps = f.get("laps", 0)
+        leg = self._legs[-1]
+        done = max(0, laps - leg["from"])
+        reach = self._reach()
+        if self._plan is None or missed:
+            fpl = self._burn()[0]
+            self._plan = run_plan(time_left_s=f.get("time_left_s"), lap_s=self._have("lap_s"), laps_done=laps,
+                                  stint_done=done, reach_laps=None if reach is None else done + reach,
+                                  load_l=leg["fuel"], fuel_per_lap=fpl)
+            if missed and self._plan is not None and self._plan["stop_lap"] <= laps + 1 \
+                    and self._plan["laps"][1] > 1 and (reach is None or reach >= 2.0 + FULL_LOAD_SPARE_LAPS):
+                # Not on the lap the car is on when it goes further: the call needs a lap's notice.
+                p = self._plan
+                p.update(laps=[p["laps"][0] + 1, p["laps"][1] - 1], stop_lap=p["stop_lap"] + 1)
+        else:
+            p = self._plan
+            if reach is not None:
+                last = laps + max(1, math.floor(reach - FULL_LOAD_SPARE_LAPS + 1e-9))     # the last lap it can box on
+                if p["stop_lap"] > last:
+                    cut = p["stop_lap"] - last
+                    p.update(laps=[p["laps"][0] - cut, p["laps"][1]], stop_lap=last, end_lap=p["end_lap"] - cut)
+            # A plan made in the garage before the burn was known (a first run: nothing in the car
+            # book) could not keep the second stint's load lighter than the first's: it is kept so
+            # now (run_plan's rule), so the stop takes less than the car started on.
+            light = lighter_laps(leg["fuel"], self._burn()[0])
+            if light is not None and light < p["laps"][1]:
+                p.update(laps=[p["laps"][0], light], end_lap=p["stop_lap"] + light)
+        self._work_stop()
+        self._emit()
+
+    def _on_track(self) -> None:
+        laps = self._f.get("laps", 0)
+        if self._plan is not None and laps + 1 > self._plan["stop_lap"]:
+            self._fit_plan(missed=True)          # the lap of the stop went by
+        self.phase = "box" if self._plan is not None and laps + 1 >= self._plan["stop_lap"] else "run1"
+        self._run1_note()
+
+    def _run1_note(self) -> None:
+        if self._plan is None:
+            self._note = ("Not enough time for a stop: the run measures what it can." if self._no_time()
+                          else "Stint 1 of 2. The stop is planned once a lap time is known.")
+        elif self.phase == "box":
+            self._note = "Box this lap: the data run's stop."
+        else:
+            self._note = f"Stint 1 of 2. Box at the end of lap {self._plan['stop_lap']}."
+
+    def _run2_note(self) -> None:
+        left = max(0, self._plan["end_lap"] - self._f.get("laps", 0)) if self._plan else 0
+        self._note = f"Stint 2 of 2. {_laps(left)} to go."
+
+    def _in_pits(self, in_garage, entry_seen, standing, still_s) -> None:
+        """In the pit lane in the first stint: the stop, unless it turns out to be the garage."""
+        f = self._f
+        if self._visit is None:
+            self._visit = {"lap": f.get("laps", 0) + 1, "fuel": f.get("fuel_l"), "energy": f.get("energy_pct"),
+                           "age": f.get("tyre_age"), "set": f.get("tyre_set"), "still": 0.0,
+                           "est": _pos(f.get("est_stop_s")),
+                           "t": f.get("elapsed_s")}
+            self.phase = "box"
+            self._note = "In the pits: the data run's stop."
+        v = self._visit
+        if v.get("closed"):
+            return
+        if in_garage is True or entry_seen is False:
+            # Serviced in its box before it went to the garage: the stop was made, and counts (by
+            # what had gone in before the garage, which may change the load again by itself).
+            if entry_seen is not False and v["still"] > 0.0 and v.get("was") and v["was"][0]:
+                v["closed"] = True
+            else:
+                self._garage_return()
+            return
+        v["was"] = self._served(v)
+        now, was = f.get("elapsed_s"), v["t"]
+        if _pos(still_s) is not None:
+            v["still"] = max(v["still"], _pos(still_s))
+        elif standing and now is not None and was is not None and now > was:
+            v["still"] += min(1.0, now - was)    # (a step is counted as a second at most, as the pit-stop log does)
+        v["t"] = now
+        if _pos(f.get("est_stop_s")) is not None and v["still"] <= 0.0:
+            v["est"] = _pos(f["est_stop_s"])     # the game's estimate as last read before the car stood
+
+    def _garage_return(self) -> None:
+        """The car went back to the garage by the menu instead of making the stop: nothing was
+        measured by it. The stop is planned again from where the session is, or the run ends with
+        what it has when there is no time left for one."""
+        self._visit = None
+        self._garage_note = True
+        self._garages += 1
+        key = "datarun_garage" if self._garages == 1 else f"datarun_garage{self._garages}"
+        f = self._f
+        self._plan = None
+        self._stop = None
+        left = session_laps(f.get("time_left_s"), self._have("lap_s") or self._median_lap())
+        if left is not None and left < MIN_PLAN_LAPS:
+            self._say(key, GARAGE_WORDS)
+            self._finish()
+            return
+        self.phase = "garage"
+        self._seen_pit = True
+        self._work_garage()
+        # The load to set is worked out again (the ratio may be measured by now): said with the line
+        # when it is not the one said before, so the driver does not set the old one.
+        st, was = self._start or {}, self._start_said or {}
+        new = any(_said_as(k, st.get(k)) != _said_as(k, was.get(k)) for k in ("energy_pct", "fuel_ratio", "fuel_l"))
+        words = load_words(st) if new else ""
+        self._say(key, f"{GARAGE_WORDS} {words}".strip())
+        if words:
+            self._start_said = dict(st)
+        self._note = GARAGE_WORDS + " Set the car as shown and drive out: the stop is planned again."
+
+    def _served(self, v: dict) -> tuple[bool, bool, float | None, float | None]:
+        """What the pit visit has done to the car so far: (it was serviced, a new set went on, the
+        litres that went in, the energy that went in)."""
+        f = self._f
+        fuel, energy = f.get("fuel_l"), f.get("energy_pct")
+        added = None if fuel is None or v["fuel"] is None else fuel - v["fuel"]
+        e_added = None if energy is None or v["energy"] is None else energy - v["energy"]
+        age, tyre_set = f.get("tyre_age"), f.get("tyre_set")
+        new = (tyre_set is not None and v["set"] is not None and tyre_set != v["set"]) or \
+              (age is not None and v["age"] is not None and age < v["age"])
+        return bool(new or (added or 0.0) > SERVED or (e_added or 0.0) > SERVED), bool(new), added, e_added
+
+    def _left_pits(self) -> None:
+        """Out of the pit lane in the first stint: the stop is made when the car was serviced (fuel
+        or energy went in, or a new set went on); a drive through the lane is not the stop."""
+        f = self._f
+        v, self._visit = self._visit, None
+        served, new, added, e_added = v["was"] if v.get("closed") else self._served(v)
+        if not served:
+            self._note = "Nothing went on or in: that was not the stop."
+            return
+        laps = f.get("laps", 0)
+        planned = dict(self._stop or {"new_tyres": True})
+        est = v["est"]
+        if est is None:
+            est = stand_estimate(f.get("pit_times"), add_l=max(0.0, added or 0.0),
+                                 energy_added_pct=max(0.0, e_added or 0.0), new_tyres=new)
+        self._stand = stand_check(v["still"], est)
+        self._pit_fig = {}
+        times = f.get("pit_times") or {}
+        if self._stand is not None and self._stand["game_s"] is not None:
+            # The game's own figures, checked against the stand: kept as the game's when it was
+            # right, else scaled so that the same sum gives the stand measured (which part of the
+            # stop was out cannot be told from one stop).
+            k, src = self._stand["scale"], self._stand["from"]
+            for name, v0 in times.items():
+                x = v0 / k if name in ("refuel_l_per_s", "energy_pct_per_s") else v0 * k
+                if _ok(name, x) is not None:
+                    self._pit_fig[name] = {"v": _ok(name, x), "n": 1 if src == "measured" else None, "from": src}
+        self._stop = dict(planned, made=True, lap=v["lap"], new_tyres=bool(new),
+                          still_s=None if self._stand is None else round(self._stand["still_s"], 1),
+                          game_s=None if self._stand is None or self._stand["game_s"] is None
+                          else round(self._stand["game_s"], 1),
+                          fuel_added_l=None if added is None else round(max(0.0, added), 1),
+                          energy_added_pct=None if e_added is None else round(max(0.0, e_added), 1))
+        self._begin_leg()
+        self.phase = "run2"
+        # The second stint: as planned, but no longer than the session and the load now allow.
+        stint2 = self._plan["laps"][1] if self._plan else None
+        left = session_laps(f.get("time_left_s"), self._have("lap_s") or self._median_lap())
+        if left is not None:
+            left += STOP_LAPS                    # the stop is behind: its lap is free again
+            stint2 = left if stint2 is None else min(stint2, left)
+        reach = self._reach()
+        if reach is not None and stint2 is not None:
+            stint2 = min(stint2, max(1, math.floor(reach - FULL_LOAD_SPARE_LAPS + 1e-9)))
+        stint2 = max(1, stint2 if stint2 is not None else STINT_MIN_LAPS)
+        self._plan = {"laps": [self._legs[-2]["laps"], stint2], "stop_lap": v["lap"], "end_lap": laps + stint2,
+                      "session_laps": left}
+        self._emit()                             # (the stop is made: the plan is taken away)
+        self._run2_note()
+
+    def _median_lap(self) -> float | None:
+        return statistics.median(self._lap_times) if self._lap_times else None
+
+    def _finish(self, reached: bool = False) -> None:
+        """Done, with what the run has: the figures for the car book, the last call, the plan taken
+        away. The run is complete when the stop was made and the second stint was driven to the end
+        of the plan (`reached`) or has the clean laps the fits need; else it was ended early."""
+        self._visit = None
+        stop_made = bool(self._stop and self._stop.get("made"))
+        self.complete = stop_made and len(self._legs) >= 2 and (reached or self._legs[-1]["clean"] >= MIN_CLEAN)
+        self.phase = "done"
+        self._measure()
+        measured = {k: v for k, v in self._fig.items() if v["from"] == "measured"}
+        self._result = None if not measured else {
+            "game": self.game, "track": self.track, "car": self.car, "cls": self.cls, "kind": self.kind,
+            "fig": {k: dict(v) for k, v in self._fig.items()}}
+        names = []
+        for key, word in _SAID:
+            if key in measured:
+                names.append(f"{word} {self._ratio['say']:.2f}" if key == "fuel_ratio_lap" and self._ratio else word)
+        if not names:
+            told = NOT_STARTED_WORDS if not self._legs else "Nothing could be measured: not enough clean laps."
+        else:
+            told = "Measured " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]) + "."
+        self._say("datarun_done", f"{DONE_WORDS if self.complete else ENDED_WORDS} {told}")
+        self._note = f"{DONE_WORDS if self.complete else ENDED_WORDS} {told}"
+        self._base_laps, self._base_out = None, (None,)
+
+    # -- what is measured ----------------------------------------------------------------------------
+    def _measure(self) -> None:
+        """Work out again what the laps and the stop have measured so far (once a lap, and when a
+        figure the engineer feeds changes), and the checklist from it."""
+        f = self._f
+        fig: dict = {}
+
+        def put(name: str, v, n, src: str = "measured") -> None:
+            x = _ok(name, v)
+            if x is not None:
+                fig[name] = {"v": x, "n": n, "from": src}
+
+        if len(self._lap_times) >= MIN_CLEAN:
+            put("lap_s", statistics.median(self._lap_times), len(self._lap_times))
+        if len(self._fuel_used) >= MIN_CLEAN:
+            put("fuel_per_lap", statistics.median(self._fuel_used), len(self._fuel_used))
+        if self._energy_car and len(self._energy_used) >= MIN_CLEAN:
+            put("energy_per_lap", statistics.median(self._energy_used), len(self._energy_used))
+        cap, top = f.get("capacity_l"), f.get("ratio_max")
+        self._ratio = fuel_ratio(self._both, capacity_l=cap or self._book.get("capacity_l"),
+                                 ratio_max=top or self._book.get("fuel_ratio_max")) if self._energy_car else None
+        if self._ratio is not None:
+            put("fuel_ratio_lap", self._ratio["lap"], self._ratio["n"])
+        if self._clean >= WEAR_MIN_LAPS and (f.get("wear_per_lap") or len(self._wear) >= WEAR_MIN_LAPS):
+            put("wear_per_lap", f.get("wear_per_lap") or statistics.median(self._wear), len(self._wear) or self._clean)
+        stints = [leg["rows"] for leg in self._legs]
+        self._fit, self._fit_why = load_fit(stints)
+        self._fade_why = None
+        fpl = fig["fuel_per_lap"]["v"] if "fuel_per_lap" in fig else None
+        fit = self._fit
+        if fit is not None:
+            # Kept only when the laps pin it down (FUEL_SE_SHARE, FADE_SE_SHARE): else it is left
+            # to the assumed figure, and the checklist says why.
+            c, c_se = fit["fuel_s_per_l"], fit["fuel_se"]
+            if c_se <= max(FUEL_SE_MIN, FUEL_SE_SHARE * min(c, FUEL_SE_OF)):
+                put("fuel_s_per_l", c, fit["n"])
+            else:
+                self._fit_why = (f"The laps gave {c:.3f} seconds a litre, give or take {c_se:.3f}: "
+                                 "too unsure to keep.")
+            fade, fade_se = fit["fade_s_per_lap"], fit["fade_se"]
+            if fade is not None and fade_se <= max(FADE_SE_MIN, FADE_SE_SHARE * fade):
+                put("fade_s_per_lap", fade, fit["n"])
+            elif fade is not None:
+                self._fade_why = (f"The laps gave {fade:.3f} seconds a lap of tyre age, give or take "
+                                  f"{fade_se:.3f}: too unsure to keep.")
+        elif "fuel_s_per_l" in self._book_measured:
+            # No fit over two stints: each set on its own (undercut.fit_fade), with the fuel's effect
+            # taken off at the lap time per litre an earlier run measured for this car. (Never at an
+            # assumed one: within a stint the fuel falls as the tyres age, so a wrong figure for the
+            # fuel is a wrong fade, by that error times the burn.) The sets together by their laps.
+            c = self._book["fuel_s_per_l"]
+            got = [x for x in (uc.fit_fade(rows, c, fpl) for rows in stints) if x is not None]
+            if got:
+                n = sum(x["laps"] for x in got)
+                fade = sum(x["s_per_lap"] * x["laps"] for x in got) / n
+                fade_se = math.sqrt(sum((x["se"] * x["laps"]) ** 2 for x in got)) / n
+                if fade >= 0.0 and fade_se <= max(FADE_SE_MIN, FADE_SE_SHARE * fade):
+                    put("fade_s_per_lap", fade, n)
+                else:
+                    self._fade_why = (f"The laps gave {fade:.3f} seconds a lap of tyre age, give or take "
+                                      f"{fade_se:.3f}: too unsure to keep.")
+        else:
+            self._fade_why = "Needs both stints for the lap time per litre, or a car book figure for it."
+        made = self._stop if self._stop and self._stop.get("made") else None
+        if made is not None:
+            if made.get("new_tyres"):
+                put("cold_tyre_s", f.get("cold_tyre_s"), 1)
+            put("pit_lane_loss_s", f.get("lane_loss_s"), 1)
+            fig.update({k: dict(v) for k, v in self._pit_fig.items() if k not in fig})
+        put("capacity_l", cap, None, "game")
+        if self._energy_car:
+            put("fuel_ratio_max", top, None, "game")
+        self._fig = fig
+        self._checks = self._checklist()
+
+    def _checklist(self) -> list[dict]:
+        out = []
+        over = self.phase == "done"
+        made = self._stop if self._stop and self._stop.get("made") else None
+        for key, label, unit, need in CHECKS:
+            if key in _ENERGY_ONLY and self._energy_car is False:
+                continue
+            row = {"key": key, "label": label, "state": "assumed" if over else "waiting", "v": None,
+                   "unit": unit, "n": None, "need": need}
+            got = self._fig.get(key)
+            if key == "stand":
+                s = self._stand
+                if s is not None:
+                    row.update(state=s["from"], v=round(s["still_s"], 1), n=1)
+                    if s["game_s"] is None:
+                        row["need"] = "The game gave no estimate to check it against."
+                    elif s["replace"]:
+                        row["need"] = (f"The game said {s['game_s']:.1f} s: more than {STAND_APART_S:.0f} s out, "
+                                       "so the time measured is used for this car.")
+                    else:
+                        row["need"] = f"The game said {s['game_s']:.1f} s: it agrees."
+            elif got is not None:
+                # (The ratio shown is the one to set, with its margin: the one Bernie says. The car
+                # book keeps the lap's own, and the margin is added again when it is used.)
+                v = self._ratio["say"] if key == "fuel_ratio_lap" and self._ratio else got["v"]
+                row.update(state=got["from"], v=round(v, _DECIMALS.get(key, 2)), n=got["n"])
+            elif key == "fuel_s_per_l" and self._fit_why and (over or (made is not None
+                                                                         and self._legs[-1]["clean"] >= MIN_CLEAN)):
+                row.update(state="assumed", need=self._fit_why)
+            elif key == "fade_s_per_lap" and self._fade_why and over:
+                row.update(state="assumed", need=self._fade_why)
+            elif key == "cold_tyre_s" and made is not None and not made.get("new_tyres"):
+                row.update(state="assumed", need="The stop kept the tyres: not measured.")
+            out.append(row)
+        return out

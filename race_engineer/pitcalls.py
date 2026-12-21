@@ -33,6 +33,20 @@ The undercut and cover calls (uc_calls): a lock called off ("Undercut on #93 off
 Now plan B, box lap 24."), the cover call ("#12 has boxed. Cover: box this lap.": one a lap at
 most) and a cover taken back (only once its call was said) go at once, without the settling wait:
 the engineer has held them already. The cover call is LIVE: dropped rather than said late.
+
+The race plan the engineer follows (state["baseline"], baseline_calls): the box countdown and the
+box call follow it as they follow a locked plan. Its own calls, each once: "Race plan: long first.
+First stop lap 29." when it is first followed in a race (with the settled calls, when the voice is
+free), "Plan changed. Box lap 16." at once when it has been spread again over the rest of the race
+(no more than one a lap), and "Race plan off. Following the best plan." at once when it no longer
+fits at all.
+
+The practice data run (state["data_run_calls"], datarun_calls): its own lines, each once a run and
+never urgent: what to set in the garage ("Practice data run. Virtual energy 100 percent, 33 laps.
+Fuel ratio 0.99. You should see 96 litres. One stop, I will call it."), "Fuel ratio measured: 0.86.",
+"That was the garage, not a pit stop." and "Data run complete." with what was measured. They are
+said in the pits and the garage too, and the last one after the flag, where no other call is made.
+The run's one stop is called by the box countdown like any stop.
 """
 from __future__ import annotations
 
@@ -231,6 +245,76 @@ def uc_calls(state: dict) -> dict:
     return out
 
 
+def baseline_fill(state: dict) -> int | None:
+    """Whether "Plan changed. Box lap N." says what the car takes too: the stop it names is the one
+    the countdown is on, this lap (0) or the next (1). None otherwise."""
+    b, stop = state.get("baseline") or {}, state.get("next_stop") or {}
+    until = stop.get("laps_until")
+    if b.get("next_lap") is None or stop.get("lap") != b["next_lap"] or stop.get("phase") not in ("run", "box") \
+            or until is None or until > 1 or not stop.get("take"):
+        return None
+    return until
+
+
+def baseline_calls(state: dict) -> dict:
+    """The race plan's own calls (state["baseline"], engineer.set_baseline), each said once. When
+    the plan picked for the race is first followed in a race: "Race plan: long first. First stop lap
+    29." ("Race plan: no stop." with none); the practice data run's plan has no such call (the data
+    run has its own words). When the plan has been spread again over the rest of the race: "Plan
+    changed. Box lap 16.", with what the car takes when that stop is this lap or the next ("Plan
+    changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. New tyres."), or "Plan changed. No
+    more stops."; a plan first followed as spread again is given this call and no start call. When
+    it no longer fits at all and was let go: "Race plan off. Following the best plan." {key: words}."""
+    b = state.get("baseline") or {}
+    n, status, nxt = b.get("n"), b.get("status"), b.get("next_lap")
+    if status == "done":
+        if not b.get("note"):
+            return {}                        # the session is over: nothing was let go
+        return {("plan_off", n): ("Data run plan" if b.get("key") == "datarun" else "Race plan")
+                + " off. Following the best plan."}
+    if status != "following":
+        return {}
+    ch = b.get("changed")
+    if ch:
+        words = "Plan changed. No more stops." if nxt is None else f"Plan changed. Box lap {nxt}."
+        if baseline_fill(state) is not None:
+            words = f"{words} {take_words(state['next_stop']['take'])}".strip()
+        return {("plan_changed", n, ch.get("n")): words}
+    if b.get("key") == "raceplan" and (state.get("session") or {}).get("race"):
+        return {("plan_start", n): "Race plan: no stop." if nxt is None else
+                f"Race plan: {str(b.get('name') or '').lower()}. First stop lap {nxt}."}
+    return {}
+
+
+DATARUN_KEEP_S = 120.0     # a data run's line not said this long after it was made is not said
+DATARUN_PIT_ONLY = ("datarun_start", "datarun_garage")     # lines for the garage: never said on the track
+
+
+def datarun_calls(state: dict, in_pit: bool) -> dict:
+    """The practice data run's own lines (state["data_run_calls"], engineer.py), each said once a
+    run, in the order the run made them: the load to set in the garage, the ratio measured, a
+    return to the garage that was not the stop, and the end of the run with what was measured. The
+    words are the run's (datarun.py). The two lines for the garage are for a car in the pits only:
+    once it is on the track they are let go. The others are let go DATARUN_KEEP_S after they were
+    made. {key: words}."""
+    d = state.get("data_run_calls")
+    if not isinstance(d, dict):
+        return {}
+    now = (state.get("session") or {}).get("elapsed_s")
+    out = {}
+    for line in d.get("lines") or []:
+        kind, text, at = line.get("key"), line.get("text"), line.get("at_s")
+        if not kind or not text:
+            continue
+        if kind in DATARUN_PIT_ONLY or str(kind).startswith("datarun_garage"):
+            if not in_pit:
+                continue
+        elif now is not None and at is not None and now - at > DATARUN_KEEP_S:
+            continue
+        out[("datarun", d.get("n"), kind)] = text
+    return out
+
+
 def out_place_words(r: dict | None, multi_class: bool) -> str:
     """Where the car comes out, said from the pit box when it has moved since it was last said:
     "Out P14." ("Out P5 in class." with more than one class; a range or "if the cars ahead stay
@@ -376,7 +460,8 @@ def recheck_words(state: dict, n: int) -> str:
     """Claude has answered the re-check asked for after incident `n`: "Plans re-checked after the
     spin. Plan B recommended." -- the plan's letter, never Claude's headline (free text, which may
     say "pit" where a spoken stop call says "box"). With a locked plan: "... Locked plan still
-    recommended." or "... Claude now suggests plan B."."""
+    recommended." or "... Claude now suggests plan B."; with the race plan followed and nothing
+    locked: "... Race plan still followed."."""
     inc = state.get("incident")
     noun = incident_noun(inc) if isinstance(inc, dict) and inc.get("n") == n else "the incident"
     head = f"Plans re-checked after {noun}."
@@ -385,6 +470,9 @@ def recheck_words(state: dict, n: int) -> str:
     guide = state.get("guide")
     if guide:
         locked = next((p for p in state.get("plans") or [] if p.get("key") == guide.get("key")), None)
+        if guide.get("key") in ("raceplan", "datarun") and rec is None:
+            # The race plan the engineer follows with nothing locked: nobody locked it.
+            return f"{head} {'Data run plan' if guide['key'] == 'datarun' else 'Race plan'} still followed."
         if rec is None or (locked is not None and locked.get("id") == rec):
             return f"{head} Locked plan still recommended."
         return f"{head} Claude now suggests plan {rec}."
@@ -463,8 +551,15 @@ class PitCalls:
     names the tyres ("Box, box. New slicks.") and never comes in the same moment as the box call
     (nor at all when the box call itself came that late in the lap: it was the reminder).
     A driver who stays out hears the full crossover call once, then only "Box, box. Box for wets."
-    once a lap. With a locked plan that stops later, the lap times are news, not a second
-    instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown).
+    once a lap. With a plan the driver locked that stops later, the lap times are news, not a second
+    instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown). A
+    race plan that is followed with nothing locked is not a lock: the engineer makes the stop this
+    lap, and the call is "Box for wets." as with no plan.
+
+    While the race plan is followed (state["baseline"]), a box call for this lap that has been said
+    is said again, "Box this lap." with what the car takes, when what it takes is no longer what
+    was said (the engineer holds a stop's fill through its lap, so this is rare): once for each
+    change, after it has settled. The fill the driver heard last is the fill the car takes.
 
     After an incident (hits.py) the engineer asks Claude to re-check the plans; its answer is said
     once, not urgent: "Plans re-checked after the spin. Plan B recommended." (see recheck_words),
@@ -484,12 +579,15 @@ class PitCalls:
     SECTOR_FRESH_S = 8.0         # a new best sector is said as the sector ends (or just after a pit call), or not at all
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
-    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck")
+    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "datarun")
     # No settling: they do not flicker (or are held already), or belong to their moment (the rejoin).
     # (A lock called off is held by the engineer already, and the lock has gone back to the plan by
     # the next update: said at once. So is a cover call -- the engineer offers it only once the car has
     # stood in its box, and holds it -- and a cover taken back: it was said, and the driver may box on it.)
-    AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off")
+    # (The race plan spread again, or let go: the engineer has held that too, BASELINE_HOLD_S.)
+    # (A data run's line is made once by the run and does not change: nothing to settle.)
+    AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
+               "plan_changed", "plan_off", "datarun")
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
     # call too: "box this lap" said late is the wrong lap).
     LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now")
@@ -519,6 +617,9 @@ class PitCalls:
         self._rejoin_pending: dict[int, int] = {}   # call number -> the place it says: handed over, not yet heard
         self._pit_key: tuple | None = None    # (session time, lap) the car went into the pit lane
         self._cover_lap: int | None = None    # the lap a cover call ("#12 has boxed. Cover: ...") was last said on
+        self._plan_lap: int | None = None     # the lap "Plan changed." was last said on (one a lap at most)
+        self._plan_to: tuple | None = None    # ... and what it said: (which plan, the lap to box on; None: no more stops)
+        self._box_take: tuple | None = None   # (lap, what the car takes as said) of the last box call for a lap
 
     def _recheck_latch(self, state: dict, now: float) -> None:
         """Latch the re-check call for Claude's answer to an incident, the first time it shows."""
@@ -567,7 +668,9 @@ class PitCalls:
         speaker_free = voice_free if speaker_free is None else speaker_free
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
             self._forget("race over")
-            return []                        # nothing to call once the flag is out or the car has finished
+            # Nothing to call once the flag is out or the car has finished, but a practice data run
+            # the session's end has ended: what it measured, once.
+            return self._datarun_now(state, voice_free) if state.get("session") else []
         player, stop = state["player"], state.get("next_stop") or {}
         now = state["session"]["elapsed_s"]
         in_pit = bool(player.get("in_pit"))
@@ -579,7 +682,8 @@ class PitCalls:
         if in_pit:
             self._pit_lap = lap
         if self._was_in_pit and not in_pit:  # back out: the countdown to the next stop starts again
-            self._said = {k for k in self._said if k[0] in ("tyres", "failed", "penalty", "penalty_done") + self.INFO}
+            self._said = {k for k in self._said if k[0] in ("tyres", "failed", "penalty", "penalty_done",
+                                                           "plan_changed", "plan_off") + self.INFO}
             self._recheck_let_go(state)
             self._rejoin_said = None
             self._rejoin_pending.clear()
@@ -594,7 +698,9 @@ class PitCalls:
         if in_pit:
             self._pending.clear()
             self._forget("in the pits")
-            return self._out_call(state, lap, speaker_free)
+            # "Out P14." first; else a practice data run's line that is due (what to set in the
+            # garage is said in the garage).
+            return self._out_call(state, lap, speaker_free) or self._datarun_now(state, voice_free)
         self._recheck_latch(state, now)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
@@ -638,6 +744,22 @@ class PitCalls:
             if key[0] == "cover_off" and ("cover_now", key[1], key[2]) not in self._said:
                 continue
             wanted[key] = words
+        # The race plan spread again ("Plan changed. Box lap 16."), or let go: at once, once each, and
+        # no more than one "Plan changed" a lap (a later change waits for the next lap, and is said as
+        # the plan stands then). With what the car takes in it, it is the stop's own call: on the
+        # stop's lap the box call for the lap, on the lap before it "Box next lap.", not said again.
+        plan_said = baseline_calls(state)
+        plan_to = (state.get("baseline") or {}).get("n"), (state.get("baseline") or {}).get("next_lap")
+        for key, words in plan_said.items():
+            if key[0] == "plan_start" or (key[0] == "plan_changed" and key not in self._said and self._plan_lap == lap):
+                continue
+            if key[0] == "plan_changed" and key not in self._said and self._plan_to == plan_to:
+                self._said.add(key)          # changed and changed back since it was said: the driver knows this
+                continue
+            wanted[key] = words
+            if key[0] == "plan_changed" and baseline_fill(state) == 0:
+                together[key] = ("box", lap)
+                kinds[key] = take_kind
         box_lap = until is not None and until <= 0 and stop.get("phase") in ("run", "box")
         if stop.get("phase") == "box" and until is None:
             wanted[("now", lap)] = "Box now. " + (stop.get("warning") or "")
@@ -676,6 +798,15 @@ class PitCalls:
                         together[up] = cross_key
                 elif cross_on:
                     self._said.add(cross_key)    # the box call already said these tyres: not again
+                fill = take_words(take)
+                if (box_said and self._box_take is not None and self._box_take[0] == lap and fill
+                        and fill != self._box_take[1] and (state.get("baseline") or {}).get("status") == "following"
+                        and not any(k[0] == "box_for" and k not in self._said for k in wanted)):
+                    # The race plan's stop for this lap was called, and what the car takes is no
+                    # longer what was said: the box call again, with the fill as it is now.
+                    again = ("box_again", lap, fill)
+                    wanted[again] = f"Box this lap. {fill}"
+                    kinds[again] = new_kind
                 # The reminder, with the kind of tyre: never in the same moment as the box call itself,
                 # nor after a box call that came this late in the lap (that call was the reminder).
                 if frac >= self.REMIND_FRAC and ((box_said and (said_frac or 0.0) < self.REMIND_FRAC)
@@ -727,6 +858,8 @@ class PitCalls:
             wanted[("tyres", tyres.get("sets_used"))] = f"Tyre warning. The {wheel} is nearly at the wear limit."
 
         # The calls not about the stop: after the pit calls in `wanted`, in this order.
+        # A practice data run's own lines, each once ("Fuel ratio measured: 0.86.", "Data run complete.").
+        wanted.update(datarun_calls(state, False))
         sector = state.get("fastest_sector") if self.sector_calls else None
         if sector and 0 <= now - sector["at_s"] <= self.SECTOR_FRESH_S:
             # Said at once (no settling: a sector time does not flicker), but after any pit call.
@@ -740,6 +873,8 @@ class PitCalls:
             wanted[("rain_stop", eps["rain_stop"])] = "Rain stopping."
         if wx.get("drying") and eps.get("drying"):
             wanted[("drying", eps["drying"])] = "Track drying."
+        # The race plan, once when it is first followed: "Race plan: long first. First stop lap 29."
+        wanted.update({k: w for k, w in plan_said.items() if k[0] == "plan_start"})
         if (self.plan_calls and state["session"].get("race") and state.get("plans") and not state.get("guide")
                 and state["player"].get("laps_done", lap - 1) >= 1 and not (state.get("call") or {}).get("thinking")):
             # Only while none is locked, after one lap is done (the fuel use is measured): PLAN_READ_LAPS
@@ -812,8 +947,20 @@ class PitCalls:
                     self._said.add(together[key])
                 if key[0] == "cover_now":
                     self._cover_lap = lap
+                if key[0] == "plan_changed":
+                    self._plan_lap, self._plan_to = lap, plan_to
+                    # The countdown is to the new lap from here: its calls are due again, but for the
+                    # one this call stands in for ("Box lap 16." on lap 15 is "Box next lap.").
+                    for k, n in ((("three",), 3), (("next",), 1)):
+                        if until == n and stop.get("lap") == plan_to[1]:
+                            self._said.add(k)
+                        else:
+                            self._said.discard(k)
                 if key in kinds:             # what the box call for this lap said about the tyres
-                    self._box_kind = (lap, kinds[key], frac)
+                    if key[0] != "box_for":  # ... and about what the car takes
+                        self._box_take = (lap, take_words(take))
+                        self._said -= {k for k in self._said if k[0] == "box_again" and k != key}
+                    self._box_kind = (lap, kinds[key], frac if key[0] != "box_again" or said_frac is None else said_frac)
                     if key[0] == "box" and cross_on:
                         self._said.add(("cross_box", to, ep))   # the full crossover call: once an episode
                 del self._made[key]
@@ -866,6 +1013,22 @@ class PitCalls:
         elif status in ("dropped", "interrupted"):
             self._rejoin_pending.pop(cid, None)
 
+    def _datarun_now(self, state: dict, voice_free: bool = True) -> list[Call]:
+        """In the pits, the garage or after the flag, where no other call is made: the practice data
+        run's line that is due (datarun_calls), one an update, handed to the voice only when it is
+        free. Not urgent. A line said here is not said again on the track, nor one said there here."""
+        player = state.get("player") or {}
+        wanted = datarun_calls(state, bool(player.get("in_pit")))
+        key = next((k for k in wanted if k not in self._said), None)
+        if key is None or not voice_free:
+            return []
+        self._said.add(key)
+        words = wanted[key].strip()
+        figs = {"lap": player.get("lap"), "line": key[2]}
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="pit", tag="datarun", priority=INFO_LEVEL, words=words, figures=figs)
+        return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs)]
+
     def _out_call(self, state: dict, lap: int, voice_free: bool = True) -> list[Call]:
         """In the pit lane: "Out P14." once the car has stopped, and again leaving the box, when the
         place it comes out in (state["pit_rejoin"], worked out afresh every update) has moved
@@ -897,7 +1060,7 @@ class PitCalls:
             pr = state.get("pit_rejoin") or {}
             return {"lap": lap, **{k: pr.get(k) for k in ("place", "class_place", "t_s", "phase", "stand_s",
                                                          "stand_from", "stood_s", "lane_loss_s", "repair_s")}}
-        if key[0] in ("rejoin", "box"):
+        if key[0] in ("rejoin", "box", "box_again"):
             stop = state.get("next_stop") or {}
             take = stop.get("take") or {}
             r = take.get("rejoin") or {}

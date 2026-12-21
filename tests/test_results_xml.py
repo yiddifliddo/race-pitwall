@@ -313,11 +313,17 @@ class Extraction(unittest.TestCase):
     def test_samples_are_shaped_per_class(self):
         sm = rx.samples(self.ex, None, True)
         self.assertEqual(set(sm), {"Hyper", "GT3"})
-        self.assertEqual(set(sm["GT3"]), {"loss", "lane", "fill", "tyres", "swap", "repair"})
+        self.assertEqual(set(sm["GT3"]), {"loss", "lane", "fill", "tyres", "swap", "repair", "drive_through"})
         self.assertEqual(len(sm["GT3"]["swap"]), 1)
         self.assertEqual(sm["GT3"]["repair"][0]["contacts"], 1)
         self.assertNotIn(5, [x["lap"] for x in sm["GT3"]["loss"] if x["model"] == "Made-up GT3 E"])  # penalty stop
         self.assertEqual(sm["GT3"]["loss"][0].keys() >= {"contacts", "max_force", "control"}, True)
+        # A drive-through penalty served (that stop, were it one): all it lost is the pit lane.
+        ex = copy.deepcopy(self.ex)
+        stops_of(ex, "52")[0]["penalty"] = {"kind": "drive-through", "s": None}
+        self.assertEqual(rx.samples(ex, None, True)["GT3"]["drive_through"],
+                         [{"loss_s": 34.0, "control": "ai", "model": "Made-up GT3 E", "lap": 5, "contacts": 0,
+                           "max_force": None}])
 
     def test_a_slow_stop_after_contact_is_a_repair_only(self):
         ex = copy.deepcopy(self.ex)

@@ -29,6 +29,12 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:1
 .bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--text2);border-radius:2px}
 button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}
+/* The way to the Race plan page: a link that looks like the buttons beside it. */
+.vrow a.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;min-height:36px;
+  display:inline-flex;align-items:center;text-decoration:none}
+button.b:disabled{opacity:.5;cursor:default}
+/* The hint in an empty box ("Found automatically, nothing to set"): grey, on the dark box. */
+.vrow input::placeholder{color:var(--text2);opacity:1}
 .vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
 .vrow select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;margin-left:4px}
 .vrow input{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;flex:1;min-width:140px}
@@ -90,6 +96,17 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
       </form>
       <div class="small" id="c-msg"></div>
     </section>
+    <section class="panel" id="plan-panel">
+      <h2>Race plan <span class="chip" id="rp-chip">–</span></h2>
+      <div class="small">Give the race length, see the pit plans side by side and pick one: the engineer follows it in the race.</div>
+      <div id="rp-text">No race plan</div>
+      <div class="vrow" style="margin-top:4px">
+        <a class="b" id="rp-open" href="/plan">Open the Race plan page</a>
+        <button class="b" type="button" id="rp-run">Practice data run (60 to 90 minute session, 1 pit stop)</button>
+      </div>
+      <div class="small" id="rp-run-text"></div>
+      <div class="small" id="rp-msg"></div>
+    </section>
     <section class="panel" id="res-panel">
       <h2>Le Mans Ultimate results folder <span class="chip" id="r-chip">–</span></h2>
       <div class="small" id="r-text">After each race the game's own results file is read (never changed) to check the Stops guesses.</div>
@@ -99,6 +116,15 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
         <button class="b" type="button" id="r-clear">Find it automatically</button>
       </form>
       <div class="small" id="r-msg"></div>
+    </section>
+    <section class="panel" id="learn-panel">
+      <h2>Pit times learnt <span class="chip" id="l-chip">–</span></h2>
+      <div class="small" id="l-text">What a stop takes (fuel, tyres, a driver swap, the pit lane) is learnt from the game's results files, which are read and never changed.</div>
+      <div class="vrow" id="l-row" style="display:none;margin-top:4px">
+        <button class="b" type="button" id="l-go">Learn from past races</button>
+      </div>
+      <div class="small" id="l-msg"></div>
+      <div class="small" id="l-problem" style="color:var(--warn)"></div>
     </section>
     <section class="panel" id="upd-panel" style="display:none">
       <h2>Updates <span class="chip" id="u-chip">–</span><span class="small" id="u-version"></span></h2>
@@ -242,6 +268,8 @@ fetch('/api/claude').then(r => r.json()).then(c => { claudeCanSet = !!c.can_set_
 // found and how, never the path. The box sets it by hand, on the race PC only (the path stays in
 // settings.json); a tablet sees the status only.
 const RES_HOW = { setting: 'set by hand', game: 'from the running game', steam: 'from Steam' };
+const RES_FOUND_HINT = 'Found automatically, nothing to set';
+const RES_SET_HINT = 'Set by hand: the game\'s folder or its UserData\\Log\\Results';
 function drawResults(r) {
   if (!r) return;
   $('r-chip').className = 'chip' + (r.found ? ' good' : ' warn');
@@ -253,6 +281,9 @@ function drawResults(r) {
   $('r-text').textContent = words;
   $('r-form').style.display = r.can_set ? '' : 'none';
   $('r-clear').style.display = r.set ? '' : 'none';
+  // The box is always empty (the path is never sent back): when the folder was found without one
+  // being set, the grey hint in it says there is nothing to do.
+  $('r-folder').placeholder = r.found && !r.set ? RES_FOUND_HINT : RES_SET_HINT;
 }
 function postResults(folder) {
   $('r-msg').textContent = folder ? 'Looking for the folder…' : 'Clearing…';
@@ -267,6 +298,40 @@ $('r-form').addEventListener('submit', ev => {
 });
 $('r-clear').addEventListener('click', () => postResults(null));
 fetch('/api/results-folder').then(r => r.json()).then(drawResults).catch(() => {});
+
+// Pit times learnt (pitbook.py, GET and POST /api/stops/backfill): the stand book in short, and Learn
+// from past races, which reads the results files already on the race PC, in the background, only with
+// no game running. The button is on the race PC only; a tablet sees the status. Never a path or a name.
+let learnTimer = null;
+function drawLearn(j) {
+  if (!j) return;
+  const book = j.book || {}, running = !!j.running;
+  $('l-chip').className = 'chip' + (running ? '' : book.stops ? ' good' : ' warn');
+  $('l-chip').textContent = !j.on ? 'Off' : running ? 'Reading' : book.stops ? 'Learnt' : 'Nothing yet';
+  let words = '';
+  if (!j.on) words = j.words || 'Logs are off: nothing is learnt.';
+  else if (running) words = 'Reading past races: ' + ((j.read || 0) + (j.skipped || 0)) + ' of ' + (j.files || 0) + ', ' + (j.stops || 0) + ' stops learnt so far.';
+  else {
+    const cls = Object.keys(book.classes || {}).map(k => k + ' ' + book.classes[k]).join(', ');
+    words = book.stops ? book.stops + ' stops from ' + (book.files || 0) + ' races' + (cls ? ' (' + cls + ')' : '') + '.'
+                       : 'Nothing learnt yet: the figures in use are the game\'s own and the assumed ones.';
+    if (j.words) words += ' Last: ' + j.words + '.';
+    if (book.note) words += ' ' + book.note + '.';
+  }
+  $('l-text').textContent = words;
+  $('l-row').style.display = j.on && j.can_start ? '' : 'none';
+  $('l-go').disabled = running;
+  clearTimeout(learnTimer);
+  if (running) learnTimer = setTimeout(loadLearn, 1500);
+}
+function loadLearn() { fetch('/api/stops/backfill').then(r => r.json()).then(drawLearn).catch(() => {}); }
+$('l-go').addEventListener('click', () => {
+  $('l-msg').textContent = 'Asking…';
+  fetch('/api/stops/backfill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start' }) })
+    .then(r => r.json()).then(j => { $('l-msg').textContent = j.message || ''; drawLearn(j); })
+    .catch(() => { $('l-msg').textContent = 'No answer from the app.'; });
+});
+loadLearn();
 
 // Updates (updater.py, GET and POST /api/update). Garage only: nothing shows while a game runs or a
 // session is live (the server hides it too). Main shows no version and no update news, only a plain
@@ -414,6 +479,65 @@ $('sd-copy').addEventListener('click', () => {
 });
 fetch('/api/streamdeck').then(r => r.json()).then(d => { sdInfo = d; drawStreamDeck(); }).catch(() => {});
 
+// The race plan (raceplan.py; the page is /plan): the plan in use in one line (GET /api/plan's
+// "saved": its name and first stop) or "No race plan", how it stands in the race going on
+// (state.baseline), and the same Practice data run button as the Race plan page (POST /api/datarun;
+// state.data_run while one is on). Every answer that is a refusal, and no answer, is said here.
+const RUN_LABEL = 'Practice data run (60 to 90 minute session, 1 pit stop)';
+const RUN_PHASE = { garage: 'in the garage', run1: 'first stint', box: 'the one stop', run2: 'second stint', done: 'complete' };
+let planInfo = null, planProblem = '', baseline = null, dataRun = null, runSending = false, runHold = 0;
+function drawPlan() {
+  const p = planInfo && planInfo.saved ? planInfo.saved : null, b = baseline && baseline.key === 'raceplan' ? baseline : null;
+  $('rp-chip').className = 'chip' + (p ? ' good' : '');
+  $('rp-chip').textContent = planProblem ? 'Problem' : p ? 'In use' : 'None';
+  const laps = p && Array.isArray(p.stop_laps) ? p.stop_laps : [];
+  let words = planProblem || (!p ? 'No race plan' : (p.name || 'Race plan') + ': ' + (laps.length ? 'first stop lap ' + laps[0] : 'no stop') +
+    [p.track, p.car || p.cls].filter(Boolean).map(t => ' · ' + t).join(''));
+  if (p && b) words += ' · ' + ({ following: 'followed now', suspended: 'paused: a plan you locked comes first',
+                                  waiting: 'waiting for a lap' }[b.status] || b.note || 'finished');
+  $('rp-text').textContent = words;
+}
+function loadPlanInfo() {
+  fetch('/api/plan', { cache: 'no-store' }).then(r => r.json())
+    .then(j => {
+      const ok = !!j && typeof j === 'object' && j.ok !== false && 'saved' in j;
+      planInfo = ok ? j : null;
+      planProblem = ok ? '' : 'The race plan could not be read: ' + (j && j.error ? String(j.error) : 'the app gave no race plan') + '.';
+    })
+    .catch(() => { planInfo = null; planProblem = 'The race plan could not be read: no answer from the app.'; })
+    .then(drawPlan);
+}
+function drawRun(d, fromPost) {
+  if (!fromPost && Date.now() < runHold) return;     // just after a press, an older state in flight must not undo it
+  dataRun = d && typeof d === 'object' ? d : null;
+  const on = !!dataRun && dataRun.on !== false, checks = dataRun && Array.isArray(dataRun.checks) ? dataRun.checks : [];
+  $('rp-run').textContent = on ? 'Stop the data run' : RUN_LABEL;
+  $('rp-run-text').textContent = !on ? '' : 'Data run: ' + (RUN_PHASE[dataRun.phase] || 'on') +
+    (checks.length ? ' · ' + checks.filter(c => c.state === 'measured').length + ' of ' + checks.length + ' measured' : '') +
+    '. What to set in the garage and the checklist are on the Race plan page.';
+}
+$('rp-run').addEventListener('click', () => {
+  if (runSending) return;                            // one press, one request
+  runSending = true;
+  $('rp-run').disabled = true;
+  const on = !(dataRun && dataRun.on !== false);
+  $('rp-msg').textContent = on ? 'Starting the data run…' : 'Stopping the data run…';
+  fetch('/api/datarun', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) })
+    .then(r => r.json()).then(j => {
+      if (!j || j.ok !== true) {
+        $('rp-msg').textContent = (on ? 'The data run was not started: ' : 'The data run was not stopped: ') +
+          (j && (j.error || j.message) ? String(j.error || j.message) : 'the app said no') + '.';
+        return;
+      }
+      runHold = Date.now() + 1500;
+      drawRun(j.data_run || null, true);
+      $('rp-msg').textContent = on ? 'Data run on.' : 'Data run stopped.';
+    })
+    .catch(() => { $('rp-msg').textContent = 'No answer from the app.'; })
+    .then(() => { runSending = false; $('rp-run').disabled = false; });
+});
+setInterval(loadPlanInfo, 10000); loadPlanInfo();
+
 // The voice and the Claude link come from the state, once a second; a live session hides the Updates
 // and Stream Deck panels at once (garage only).
 let busy = false, fails = 0;
@@ -425,6 +549,11 @@ async function tick() {
     drawVoice(s.voice);
     if (s.traffic && document.activeElement !== $('v-traffic') && Date.now() > voiceHold) $('v-traffic').checked = !!s.traffic.on;
     drawClaude(s.claude);
+    drawRun(s.data_run || null);
+    if (JSON.stringify(s.baseline || null) !== JSON.stringify(baseline)) { baseline = s.baseline || null; drawPlan(); }
+    // The pit times learnt could not be read (state.stops.learnt.problem): said in their panel.
+    const learnt = s.stops && s.stops.learnt ? s.stops.learnt : null;
+    $('l-problem').textContent = learnt && learnt.problem ? String(learnt.problem) : '';
     const live = !!(s.session && !s.waiting);
     if (live !== liveSession) { liveSession = live; if (live) upd = null; drawUpdate(); drawStreamDeck(); }
     $('live-note').style.display = liveSession ? '' : 'none';

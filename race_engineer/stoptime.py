@@ -467,9 +467,11 @@ def _agreed(values: list[float]) -> tuple[float, bool] | None:
 LANE_LISTS = ("loss_s", "to_box_s")          # the player's own measurements, plain seconds
 # Other samples of the pit lane's loss, each tagged with where it came from (`src`): other cars'
 # live visits ("field_s"), drive-throughs ("drive_through_s") and the game's results files
-# ("results_s"). Kept for pitbook.py (0.7.3): recorded now, not yet used for the figure.
+# ("results_s"). Three or more results-file and drive-through samples that agree give the lane
+# before the player has two stops of its own here that agree (LaneBook.learnt).
 FIELD_LISTS = {"field": "field_s", "drive_through": "drive_through_s", "results": "results_s"}
 FIELD_KEEP = 20                                  # the latest samples kept per list and class
+LANE_LEARNT_MIN = 3                              # results-file and drive-through samples that must agree
 LANE_SOURCES = ("ai", "online", "own")          # offline AI, online, or the player's own car
 
 
@@ -626,6 +628,21 @@ class LaneBook:
         key = FIELD_LISTS.get(kind)
         return [(float(x["s"]), str(x.get("src") or "unknown"))
                 for x in (self.by_class.get(cls or "") or {}).get(key) or [] if isinstance(x, dict)]
+
+    def learnt(self, cls: str | None) -> tuple[float, int] | None:
+        """The pit lane's loss for the class from the game's results files and drive-throughs (any
+        car's): (the middle of the largest group within LANE_AGREE_S of one another, how many), once
+        LANE_LEARNT_MIN of them agree; else None. Used when the player has no two stops of its own
+        here that agree (engineer._pit_times)."""
+        values = [v for kind in ("results", "drive_through") for v, _src in self.field_samples(cls, kind)]
+        best: list[float] = []
+        for v in values:
+            group = [x for x in values if abs(x - v) <= LANE_AGREE_S / 2]
+            if len(group) > len(best):
+                best = group
+        if len(best) < LANE_LEARNT_MIN:
+            return None
+        return round(statistics.median(best), 1), len(best)
 
     def save_if_dirty(self) -> None:
         if self.dirty:

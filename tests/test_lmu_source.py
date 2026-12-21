@@ -173,6 +173,20 @@ class LmuSourceTests(unittest.TestCase):
         with self.assertRaises(SourceNotReady):
             self.src.poll()
 
+    def test_the_players_car_model_and_tank_are_given_and_never_the_entry_name(self):
+        # For the car book (datarun.py): the car MODEL, read from the telemetry. The entry's name
+        # holds the team's, so it is never what is given.
+        self.game.publish(500.0)
+        s = self.src.poll()
+        self.assertIsNone(s.extra["car"])                       # the model not read yet: None, not the entry name
+        self.assertAlmostEqual(s.extra["capacity_l"], 100.0)
+        self.tele.mVehicleModel = b"Model GT3 Evo"
+        self.game.publish(501.0)
+        s = self.src.poll()
+        self.assertEqual(s.extra["car"], "Model GT3 Evo")
+        self.assertAlmostEqual(s.extra["capacity_l"], 100.0)
+        self.assertNotIn("Custom Team", json.dumps(s.extra, default=str))
+
     def test_snapshot_fields(self):
         self.me.mLastLapTime, self.me.mLastSector1, self.me.mLastSector2 = 100.0, 30.0, 70.0
         self.me.mBestLapTime, self.me.mNumPitstops, self.me.mInPits = 99.5, 2, False

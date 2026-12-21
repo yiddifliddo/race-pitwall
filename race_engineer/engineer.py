@@ -13,6 +13,7 @@ import json
 import math
 import statistics
 import time
+import traceback
 from collections import deque
 from dataclasses import replace
 from pathlib import Path
@@ -26,13 +27,13 @@ from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, session_kind
 from .pitcalls import WHEEL_WORDS, next_stop, rejoin_point, to_entry
-from .plans import TYRE_CHANGE_PCT, Assumptions, build_plans, follow_plan, stint_ratio
+from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
                      own_cost_se, pit_lane_car, player_in_pit)
 from .limits import TrackLimits
 from .penalties import PenaltyTracker
-from .pitlog import PitStopTracker
+from .pitlog import STILL_KPH, PitStopTracker
 from .sectors import SectorBests
 from .strategist import Strategist
 from .strategist import pick as strategist_pick
@@ -40,6 +41,9 @@ from .tyres import TyreTracker
 from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
 from . import __version__
 from . import bernie
+from . import datarun
+from . import pitbook
+from . import raceplan
 from . import stoptime
 from . import stopwatch
 from . import team as teammod
@@ -66,12 +70,58 @@ LANE_SEEN_MAX_VISIT_S = 300.0
 # No game estimate of the stop and no plan locked: a full fill this much longer than the plan's widens
 # the range of the place out (_plan_fill).
 PLAN_FILL_MIN_S = 3.0
+# The race plan the engineer follows (Engineer.set_baseline): "raceplan" is the plan picked before a
+# race, followed only in a race; "datarun" is the practice data run's one stop, followed only in a
+# session that is not a race.
+BASELINE_KEYS = ("raceplan", "datarun")
+# The margin every fill carries (plans.build_plans' margin_laps) is there for a race that drifts a
+# little: the plan is worked with it, and where it does not fit with it, with less and less of it,
+# down to none. Only a plan that does not fit with none is off the race (_base_guide).
+BASELINE_MARGINS = (0.5, 0.4, 0.3, 0.2, 0.1, 0.0)
+# The race has to stay off the plan this long (session time) before anything is done about it: one
+# bad reading of the fuel is not a race that has changed. And that is not enough by itself: the burn
+# figure only changes once a lap, so the plan is spread again at the first moment of a lap, when it
+# has been off the race since some point of an earlier lap. Only a car that reads as unable to go
+# past the end of this lap is not kept waiting for the line.
+BASELINE_HOLD_S = 3.0
+# ... and this long before a plan that cannot be spread again either is let go (that is not taken
+# back), and a plan that was given one more stop has to fit as it was for this long before it is put
+# back (at the first moment of a lap, like every change that can wait).
+BASELINE_DROP_S = 10.0
+# A stop that was added and then taken back is not added again until the plan is this much further
+# from fitting than it was when the stop was added (a share of the burn: _base_short), or the car
+# cannot wait.
+BASELINE_GROW = 0.01
+BASELINE_SHORT_MAX = 0.6                      # (how far from fitting is not measured past this)
+# On the lap of a stop, what the stop takes is held as it was first shown unless it changes by more
+# than the figures are said to (a percent of energy, a litre, 0.01 of ratio), and from this far round
+# the lap it is not changed at all: the fill called is the fill taken.
+BASELINE_FREEZE_FRAC = 0.75
+# This much more fuel (L) or energy (%) in the car at the pit exit than at the pit entry, or a new set
+# of tyres: the car was serviced, so the visit was a stop of the plan (a drive-through is not).
+BASELINE_SERVED = 0.5
+BASELINE_MAX_STOPS = 60
+# A race run to the clock: the plan is taken to fit when it fits the race this many laps shorter
+# than it reads (the reading leaves out the time the stops still to come will cost).
+BASELINE_CLOCK_LAPS = 1.0
+# The stand book's fuel stint lengths (_checked_stint): one shorter than this is not a stint length.
+STINT_MIN_LAPS = 0.5
+BASELINE_OFF = {"raceplan": "Race plan no longer fits: back to the engineer's own plans",
+                "datarun": "Data run plan no longer fits: back to the engineer's own plans"}
+# The practice data run (Engineer.data_run, datarun.py): the sessions it is not for (model.session_kind),
+# and what its note says of the car book once the run is done.
+DATARUN_NOT_IN = ("Race", "Qualifying")
+DATARUN_SAVED = "Saved in the car book."
+DATARUN_NOT_SAVED = "The car book could not be written: these figures are not saved."
+DATARUN_NO_BOOK = "Not saved: the app has no logs folder to keep a car book in."
+DATARUN_FAULT = "The data run was stopped by a fault in the app. Nothing it measured was saved."
+DATARUN_WRITE_TRIES = 4                       # a write that fails is tried this many times in all
 
 
 class Engineer:
     def __init__(self, strategist: Strategist | None = None, log_dir: str | Path | None = "logs",
                  tyre_sets: int | None = None, team: teammod.Rules | None = None,
-                 tracks_dir: str | Path | None = None):
+                 tracks_dir: str | Path | None = None, book: pitbook.Book | None = None):
         self.tyres = TyreTracker(allocation_sets=tyre_sets)
         # Team races: who is driving and for how long, and the race's driver rules (team.py).
         self.team = teammod.Tracker(team)
@@ -96,6 +146,19 @@ class Engineer:
         self._tracks_dir = Path(tracks_dir) if tracks_dir else None
         self.lanes: stoptime.LaneBook | None = None
         self._lane_key: tuple | None = None      # (track, game) the LaneBook is for
+        # The stand book (pitbook.py): what past stops took, learnt from the game's results files.
+        # The Engineer only reads a frozen copy for this game and track (`_view`), taken when the
+        # track is first seen; a book that changes after that is taken up only with no plan locked
+        # and no car in the pit lane (_book_now), so no figure changes under a stop being judged.
+        self.book = book
+        self._view: pitbook.View | None = None
+        self._view_rev: int | None = None        # the book's rev the view was taken at
+        self._view_key: tuple | None = None
+        self._seeded: set = set()                # (game, class) whose starting figures the book was given
+        self._left: dict[int, dict] = {}         # car id -> its stops still to make (pitbook.stops_left)
+        self._learnt_cache: tuple | None = None  # (key, state["stops"]["learnt"])
+        # The book could not be read (_book_read): in words, for state["stops"]["learnt"]["problem"].
+        self._book_problem: str | None = None
         self._game_stop: dict | None = None      # the game's estimate of the stop, this update
         self._cross_at: dict[int, float] = {}    # lap -> session time the player finished it
         self._spoiled_laps: set[int] = set()     # laps with a full-course yellow or a hit in them
@@ -180,6 +243,31 @@ class Engineer:
         self._last_until: int | None = None
         self._last_guide: dict | None = None     # the guide as last worked out, for when it cannot be
         self._left_pit = False                   # back out of the pits, the plan not yet re-worked
+        # The race plan to follow (set_baseline): a whole plan's stop laps and tyre choices, kept
+        # until it can be used and worked again every update (_base_guide). `_base_in` is the one
+        # thing another thread sets: (the plan,) or (None,) waiting to be taken up by update().
+        self._base_in: tuple | None = None
+        self._baseline: dict | None = None
+        self._base_n = 0                         # the plans given so far (state["baseline"]["n"])
+        self._base_changes = 0                   # ... and the times one was spread again (its "changed"["n"])
+        # The practice data run (data_run, set_car_book; datarun.py), worked inside update() only
+        # (_run_tick). `_run_in` and `_book_in` are the two things another thread sets: (True,) or
+        # (False,) asked for, and (the car book,) given, each waiting to be taken up by update().
+        self._run_in: tuple | None = None
+        self._book_in: tuple | None = None
+        self._car_book = None                    # datarun.CarBook, or None: nothing is kept
+        self._run: datarun.DataRun | None = None  # the run that is on (done or not), None when off
+        self._run_n = 0                          # the runs started this session
+        self._run_lines: list[dict] = []         # the latest run's lines for the voice: {"key", "text", "at_s"}
+        self._run_result: dict | None = None     # a finished run's figures, still to be written to the car book
+        self._run_saved: str | None = None       # what became of them, in plain words (DATARUN_SAVED, ...)
+        self._run_fault: str | None = None       # the run was dropped after a fault (DATARUN_FAULT)
+        self._run_base = False                   # the plan followed now (_baseline) is the run's own
+        self._run_hold: tuple | None = None      # ((lap, the stop), what it takes) as shown on the stop's lap
+        self._run_ratio: float | None = None     # litres per 1% of energy as a run measured it this session
+        self._run_was_pit = False                # the car was in the pits at the last update (a write tried again)
+        # The stops made and the cold out-laps measured before the run's own stop: not the run's.
+        self._run_marks: dict = {"stops": 0, "cold": ()}
         self.orders: dict | None = None
         self._last_state: dict | None = None     # kept for an update that has no player car in it
         self._fracs: dict[int, float] = {}       # car id -> last lap position that was a number
@@ -263,6 +351,117 @@ class Engineer:
         if chosen:
             self._select = chosen                 # the plan as the driver saw it when they tapped
         return chosen
+
+    def set_baseline(self, plan: dict | None) -> dict | None:
+        """Give the engineer a whole plan to follow (or take it away with None): {"key": "raceplan"
+        (the race plan, followed only in a race) or "datarun" (the practice data run's stop, followed
+        only in a session that is not a race), "name", "shape" (one of raceplan.NAMES), "stop_laps",
+        "new_tyres" (one a stop: True, False, or None for the tyre rules to decide), "start", and
+        optionally "fig" (the plan's figures, for spreading it again) and "timed" (True: the race
+        is run to the clock, so a plan spread again also fits a race one lap longer)}.
+
+        It is kept until it can be used: with no burn figure yet it waits, it is never dropped for
+        that. While it is followed the stop laps and the tyre choices are the plan's and every fill
+        and ratio is worked out live (plans.fixed_plan); state["guide"] follows it, so the calls and
+        the screens do. A plan locked by the driver comes first and suspends it. Returns the plan as
+        kept (a copy of its own: the engineer works on another), or None when it was taken away or
+        is not a plan (nothing changes then; never raises). Safe to call from another thread: the
+        plan is handed over to update() the way select_plan's is."""
+        if plan is None:
+            self._base_in = (None,)
+            return None
+        try:
+            kept = self._checked_baseline(plan)
+        except Exception:                          # noqa: BLE001 - what cannot be read as a plan is not a plan
+            kept = None
+        if kept is not None:
+            self._base_in = (self._base_copy(kept),)
+        return kept
+
+    @staticmethod
+    def _base_copy(plan: dict) -> dict:
+        """A plan as _checked_baseline gives it, copied through: its lists and blocks are its own."""
+        return {k: list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v for k, v in plan.items()}
+
+    @staticmethod
+    def _checked_baseline(plan) -> dict | None:
+        """A plan for set_baseline as it is kept: a copy with only what is used, each of the kind it
+        must be. None when it is not a plan: no known key, stop laps that are not whole laps in order."""
+        if not isinstance(plan, dict) or plan.get("key") not in BASELINE_KEYS:
+            return None
+        laps = plan.get("stop_laps")
+        if not isinstance(laps, (list, tuple)) or len(laps) > BASELINE_MAX_STOPS \
+                or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in laps) \
+                or any(b <= a for a, b in zip(laps, laps[1:])):
+            return None
+        tyres = plan.get("new_tyres") if isinstance(plan.get("new_tyres"), (list, tuple)) else []
+        tyres = [t if isinstance(t, bool) else None for t in tyres[:len(laps)]]
+        # A shape that is not known (or not given) is spread evenly when the plan has to be spread
+        # again. One that is not text at all (a list, a number) is not a plan's.
+        shape = plan.get("shape")
+        if shape is not None and not isinstance(shape, str):
+            return None
+        shape = shape if shape in raceplan.NAMES else "even"
+        name = plan.get("name") if isinstance(plan.get("name"), str) and plan["name"].strip() else None
+        if name is None:
+            name = raceplan.NAMES[shape] if plan["key"] == "raceplan" else "Practice data run"
+
+        def numbers(block) -> dict:
+            out = {}
+            for k, v in (block.items() if isinstance(block, dict) else ()):
+                try:
+                    if isinstance(k, str) and _num(v) is not None:
+                        out[k] = v
+                except OverflowError:            # a whole number too large to be a float
+                    pass
+            return out
+
+        return {"key": plan["key"], "name": name.strip()[:80], "shape": shape, "stop_laps": list(laps),
+                "new_tyres": tyres + [None] * (len(laps) - len(tyres)),
+                "start": numbers(plan.get("start")), "fig": numbers(plan.get("fig")),
+                "timed": plan.get("timed") is True}
+
+    # -- the practice data run (datarun.py) ---------------------------------
+    def set_car_book(self, book) -> None:
+        """Give the engineer the car book (a datarun.CarBook, or None: nothing is kept). A practice
+        data run reads this car's entry from it, for the fuel ratio to start on, and writes what it
+        measured into it once, when the run is done. Safe to call from another thread, before the
+        first update too: the book is handed over to update() the way select_plan's plan is."""
+        self._book_in = (book,)
+
+    def data_run(self, on: bool) -> bool:
+        """Start a practice data run (True) or stop the one that is on (False): two stints on
+        different loads with one stop between them, to measure this car (datarun.DataRun;
+        state["data_run"]). Only in a session that is not a race or qualifying: there, and before
+        the first update has shown which session this is, it returns False and nothing changes
+        (state["data_run"] stays None). A run is not started once the session is over either.
+
+        Returns True when it was taken: the run starts, or stops, at the next update. Starting
+        while a run is under way leaves that run as it is; stopping keeps what was measured (it goes
+        to the car book). Safe to call from another thread: the wish is handed over to update() the
+        way select_plan's plan is."""
+        session = (self._last_state or {}).get("session") or {}
+        if session.get("kind") is None or session["kind"] in DATARUN_NOT_IN:
+            return False
+        if on and session.get("finished"):
+            return False
+        self._run_in = (bool(on),)
+        return True
+
+    def close(self) -> None:
+        """This engineer is done with (a new session's takes its place, the game went away, the app
+        stops): a data run still under way is ended with what it has, and what a run measured is
+        written to the car book if it has not been. Call it on the update loop's thread. Never
+        raises; calling it again does nothing more."""
+        try:
+            run = self._run
+            if run is not None and run.active:
+                run.end()
+                self._run_collect(None)
+                self._run_base_sync()
+            self._run_write()
+        except Exception:                          # noqa: BLE001 - never stops the app on its way out
+            traceback.print_exc()
 
     # -- Ask Bernie (bernie.py) ---------------------------------------------
     def ask_in_pit(self) -> bool:
@@ -407,6 +606,7 @@ class Engineer:
         else:
             self.weather.update(snap.elapsed_s, snap.weather, None)
         self.detector.update(snap)
+        self._book_now(snap, player, order)
         pit = self._pit_times(snap, player)
         self._note_car_laps(order, fcy)
         self._stops_start(snap, player, order)
@@ -554,12 +754,17 @@ class Engineer:
         xo = None
         if not over:
             xo, plans = self._crossover(snap, player, order, ref_lap, race, plans)
-        guide = self._guide(snap, player, plans, race, plan.get("limiting"), over)
-        if xo and guide and xo.get("call") == "box" and (guide.get("stop_lap") is None
-                                                         or guide["stop_lap"] > race["current_lap"]):
+        # The practice data run (data_run): fed and worked here, so the guide of this same update
+        # follows its stop.
+        self._run_tick(snap, player, lap_done, over, ref_lap, fuel_rate, energy_rate, pit)
+        guide = self._guide(snap, player, plans, race, plan.get("limiting"), over, xo)
+        if self._locked is not None and xo and guide and xo.get("call") == "box" \
+                and (guide.get("stop_lap") is None or guide["stop_lap"] > race["current_lap"]):
             # A locked plan is the driver's: its countdown stays the one instruction (screen, voice and
             # the stop), and the lap times are said as news, "Wets quicker: locked plan stops lap 13",
             # with the "Box for wets" plan offered to lock instead (guide["alt"]). Never "box" twice.
+            # (Only a plan the driver locked: a race plan that is followed with nothing locked gives
+            # way to the call, as if there were no plan: _base_guide.)
             xo["call"] = None
             xo["locked_stop_lap"] = guide.get("stop_lap")
         self._walk = None
@@ -630,6 +835,14 @@ class Engineer:
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),
             "guide": guide,
+            # The race plan the engineer was given and how it stands (set_baseline, _baseline_state);
+            # None with no plan.
+            "baseline": self._baseline_state(snap),
+            # The practice data run (data_run; datarun.py): where it is, what to set in the garage,
+            # its one stop and what it has measured so far; None when no run is on. And its lines
+            # for the voice, each said once (pitcalls.datarun_calls); None before any run.
+            "data_run": self._run_state(),
+            "data_run_calls": self._run_calls_state(),
             # The stop under way (any stop, locked or not): where the car comes out, worked out afresh
             # every update from the time since the pit entry and the game's live estimate (rejoin.py).
             "pit_rejoin": self.pit_rejoin,
@@ -652,8 +865,28 @@ class Engineer:
         if not over:
             self._note_weather_events(player, xo)
             self._hist_summary = self._history_summary(snap, player, state)
-            self.strategist.maybe_ask(self.summary(state), plans, self._trigger)
+            base = state["baseline"] or {}
+            # (A data run that is on is quiet from the garage to the end of its second stint, with
+            # its stop planned or not: the run's own stop is the plan. Not one turned on out on the
+            # track, until the car comes in: _run_live.)
+            run_on = self._run_live(player) is not None
+            quiet = run_on or base.get("status") == "following" or (base.get("key") == "datarun"
+                                                                    and base.get("status") == "waiting")
+            if quiet:
+                # A race plan is followed (or a data run is on): the choice among the plans is made,
+                # so the plan picker is not asked to make it, and a re-check waiting to be sent is not sent later.
+                drop = getattr(self.strategist, "drop_pending", None)
+                if drop is not None:
+                    drop()
+            else:
+                self.strategist.maybe_ask(self.summary(state), plans, self._trigger)
         state["call"] = self.strategist.current(plans)
+        if not over and quiet and state["call"].get("source") == "calculated" \
+                and getattr(self.strategist, "available", False) \
+                and getattr(self.strategist, "state", None) in ("ready", "no_key"):
+            # (Not the link's own "waiting" note: no answer is on its way.)
+            state["call"]["note"] = "Not asked while the " + (
+                "data run is on" if run_on or base.get("key") == "datarun" else "race plan is followed")
         state["claude_status"] = self.strategist.status
         state["next_stop"] = next_stop(state)
         if not over:
@@ -736,10 +969,19 @@ class Engineer:
 
     # -- locked plan --------------------------------------------------------
     def _guide(self, snap: Snapshot, player: CarSnap, plans: list[dict], race: dict,
-               limiting: str | None, over: bool = False) -> dict | None:
-        """Countdown and pit instruction for the plan the driver locked, re-worked every update."""
+               limiting: str | None, over: bool = False, xo: dict | None = None) -> dict | None:
+        """Countdown and pit instruction for the plan the driver locked, re-worked every update. With
+        nothing locked, the same for the race plan the engineer was given (set_baseline, _base_guide).
+        `xo`: the lap-time crossover's call of this update (a race plan nobody locked gives way to
+        its "Box for wets")."""
+        if self._base_in is not None:              # a race plan handed over, or taken away
+            (given,), self._base_in = self._base_in, None
+            self._base_give(given)
+            self._run_base = False                 # (not the data run's own: it gives its plan again, _run_base_sync)
         if over:
             self._locked = self.orders = self._select = self._last_guide = self._locked_cost = None
+            if self._baseline is not None:
+                self._baseline.update(status="done", drift=None)
             return None
         if self._select is not None:
             chosen, self._select = self._select, None
@@ -775,15 +1017,33 @@ class Engineer:
                 self._pit_take = None
                 self._last_guide = None
         entered = player.in_pit and not self._was_in_pit
-        if self._was_in_pit and not player.in_pit:
+        left = self._was_in_pit and not player.in_pit
+        if left:
             self._left_pit = True                  # dealt with below, once there are numbers to do it with
         self._was_in_pit = player.in_pit
+        base = self._base_on(snap)
+        # A practice data run that is on: its one stop is the plan, and the run itself says when that
+        # stop is made, moved or given up (datarun.DataRun; _run_tick keeps the plan as the run has it).
+        run = self._run_live(player)
+        mine = run is not None and base is not None and base["key"] == "datarun"
+        if base is not None and not mine:
+            self._base_pit(base, snap, player, race["current_lap"], entered, left)
         lk = self._locked
+        if lk is None and run is not None:         # nothing locked: the data run is the plan
+            self._locked_cost = None
+            self._left_pit = False
+            return self._run_guide(base if mine else None, snap, player, race, entered, left)
+        if lk is None and base is not None:        # nothing locked: the race plan is the plan
+            self._locked_cost = None
+            self._left_pit = False
+            return self._base_guide(base, snap, player, plans, race, limiting, entered, left, xo)
         if lk is None:
             self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
             self._locked_cost = None
             self._left_pit = False
             return None
+        if base is not None:
+            base.update(status="suspended", drift=None)   # the driver's own choice comes first
 
         lap = race["current_lap"]
         save = 0.0
@@ -902,6 +1162,890 @@ class Engineer:
         self._last_guide = out
         return out
 
+    # -- the race plan (set_baseline) ---------------------------------------
+    def _base_on(self, snap: Snapshot) -> dict | None:
+        """The race plan while it is this session's to follow: the plan picked for a race only in a
+        race, the practice data run's only in a session that is not one. None with no plan, with one
+        for the other kind of session, and once it is done with."""
+        b = self._baseline
+        if b is None or b["status"] == "done":
+            return None
+        return b if (snap.extra.get("session", 10) >= 10) == (b["key"] == "raceplan") else None
+
+    def _base_pit(self, b: dict, snap: Snapshot, player: CarSnap, lap: int, entered: bool, left: bool) -> None:
+        """A visit to the pit lane against the race plan, followed or not (a plan locked meanwhile):
+        a visit the car was serviced in (fuel or energy went in, or a new set went on) is the plan's
+        next stop made, on its lap or before it, with any stop whose lap the visit had passed. A
+        drive-through makes none, nor a car first seen in its box or the garage. The stop is taken
+        off as the car leaves the pit lane: in its box on the stop's lap it is still at that stop,
+        whichever side of the line the box is."""
+        if entered:
+            b["pit"] = None if player.id in self._pit_unseen else {
+                "lap": lap, "fuel": snap.fuel_l, "energy": snap.energy_pct, "sets": self.tyres.sets_used}
+        elif left and b["pit"]:
+            p, b["pit"] = b["pit"], None
+            served = snap.fuel_l > p["fuel"] + BASELINE_SERVED or self.tyres.sets_used > p["sets"] or (
+                snap.energy_pct is not None and p["energy"] is not None
+                and snap.energy_pct > p["energy"] + BASELINE_SERVED)
+            ts, b["tyre_stop"] = b["tyre_stop"], None
+            before = list(b["stop_laps"])
+            if served and b["stop_laps"]:
+                made = max(1, sum(1 for n in b["stop_laps"] if n <= p["lap"]))
+                del b["stop_laps"][:made], b["new_tyres"][:made]
+            if served:
+                # A stop made: the plan as it was before is behind, and so is what was held against it.
+                b.update(was=None, spare=None, back=None, drift=None)
+                if ts is not None and ts["lap"] == p["lap"]:
+                    # The stop was the crossover's ("Box for wets"), not one of the plan's on its lap:
+                    # the plan is spread again from here, and says so once (_base_guide).
+                    b["again"] = {"why": f"Stopped for {ts['word']} on lap {ts['lap']}.", "from": ts["from"] or before}
+        if left:
+            b.update(at_lap=None, hold=None, called=None)      # back on the track: the plan is looked at afresh
+
+    def _base_guide(self, b: dict, snap: Snapshot, player: CarSnap, plans: list[dict], race: dict,
+                    limiting: str | None, entered: bool, left: bool, xo: dict | None = None) -> dict | None:
+        """The guide for the race plan (nothing locked): the countdown and pit instruction a locked
+        plan gets, from plans.fixed_plan with the plan's stops still ahead, their tyre choices and
+        the live race numbers, so every fill and ratio is worked out now and the next planned lap is
+        kept after each stop. None while the plan waits (the data run's plan gives a guide with no
+        stop instead: the practice plans stay quiet while it is on).
+
+        A race in which nothing happens follows the plan as given. The rules that keep it so:
+
+        - The plan fits while fixed_plan takes it with the margin every fill carries, or with less
+          of it, down to none (BASELINE_MARGINS): a shortfall the margin covers changes nothing.
+        - A race run to the clock reads long (its length is counted at racing pace, without the
+          time the stops still to come will cost, and with a lap of caution): there the plan also
+          fits when it fits the race BASELINE_CLOCK_LAPS shorter than it reads, and a re-spread is
+          made for that race and the race as it reads, both. With no stop left and the finish out
+          of reach only as the race reads, nothing is done until the car's last chance to stop is
+          this lap or the next.
+        - A plan that does not fit even so is spread again over what is left of the race, in its own
+          shape (raceplan.respread, with the driver's tyre choices and, in a race run to the clock,
+          room for one lap more), and `changed` says so. Not on a few seconds of a reading: the burn
+          figure changes once a lap, so the plan is spread again at the first moment of a lap, when
+          it has not fitted since some point of an earlier lap (and for BASELINE_HOLD_S). Only a car
+          that reads as unable to go past the end of this lap is not kept waiting for the line
+          (_base_urgent: BASELINE_HOLD_S then). A stop that was missed spreads it again at once.
+          Until then the plan is shown as far as it goes (the same stops, the race a lap or two
+          shorter), so the countdown stays live.
+        - When that cannot be done either (for BASELINE_DROP_S; at once after a missed stop) the
+          plan is let go (status "done", with its note) and the engineer's own plans take over.
+        - A plan is spread again or let go only on a burn figure of this session's own (a lap
+          counted): until then one that does not fit waits.
+        - A stop that was added is taken back when the plan as it was fits again (for
+          BASELINE_DROP_S, and at the first moment of a lap) before any stop is made, and is not
+          added again unless the plan is further from fitting than it was then (BASELINE_GROW of
+          the burn: _base_short) or the car cannot wait.
+        - A plan that was spread again and has more stops than the live numbers need is spread
+          again to the fewest, at the first moment of a lap.
+        - On a lap whose stop has been shown as "box this lap" the plan is not changed: the stop is
+          made, and the plan is looked at again after it. What that stop takes is held as first
+          shown unless it changes by more than it is said to (_same_take), and not at all from
+          BASELINE_FREEZE_FRAC of the lap: the fill called is the fill taken.
+        - The lap-time crossover's "Box for wets" (`xo`) comes before a plan nobody locked: the
+          stop is this lap, as with no plan, and after it the plan is spread again from there.
+
+        Kept in `b` beside the plan: "drift" {"t", "lap"} (since when it has not fitted), "was" (the
+        plan before a stop was added, with how far it was from fitting), "spare" (since when that
+        one fits again), "back" (how far from fitting the plan was when a stop that has been taken
+        back was added), "spread" (its laps are a re-spread's), "at_lap" (the lap last worked on
+        the track), "called" (the lap whose stop has been shown), "hold" (that stop's take as
+        held), "tyre_stop" and "again" (the crossover's stop, and the re-spread due after it)."""
+        lap, now = race["current_lap"], snap.elapsed_s
+        silent = b["status"] == "waiting"          # taken up now: stops whose lap has gone are behind
+        back = b["status"] == "suspended"
+        if back:                                   # unlocked: back to the plan, from where the race is now
+            self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
+            self._alt_seen = None
+            b.update(status="following" if b.get("followed") else "waiting", at_lap=None, hold=None, called=None)
+        if left:                                   # stop done: the countdown to the next planned one
+            self._pit_take = self._last_take = self._last_until = None
+        name = f"Race plan: {b['name']}" if b["key"] == "raceplan" else b["name"]
+        out = {"key": b["key"], "name": name, "phase": "run", "headline": "", "sub": "",
+               "stop_lap": None, "laps_until": None, "take": None, "then": [], "stops": [], "stop_count": 0,
+               "tyre_risk": None, "warning": None, "alt": None, "drivers": None, "drivers_note": None, "save": None}
+        laps, tyres = b["stop_laps"], b["new_tyres"]
+
+        # A race run to the clock reads long: its length is counted at racing pace, without the time
+        # the stops still to come will cost (and with a lap of caution: racelength.py). So there the
+        # plan is taken to fit when it fits the race one lap shorter than it reads.
+        slack = BASELINE_CLOCK_LAPS if self._clock_race(snap) else 0.0
+
+        def worked(stop_laps: list[int], new_tyres: list, shorter: float | None = None) -> dict | None:
+            """plans.fixed_plan for these stops from the live numbers, with the margin every fill
+            carries and, where it does not fit with it, with less (BASELINE_MARGINS); then, in a
+            race run to the clock, the same for the race a lap shorter than it reads. `shorter`:
+            the race taken exactly this many laps shorter (0: as it reads, and no shorter)."""
+            for less in ((0.0, slack) if slack else (0.0,)) if shorter is None else (shorter,):
+                for margin in BASELINE_MARGINS:
+                    numbers = dict(race, margin_laps=margin)
+                    if less and race["laps_to_finish"] is not None:
+                        numbers["laps_to_finish"] = race["laps_to_finish"] - less
+                    # (made_now: a stop at the end of this lap is to be made, so it is taken while the
+                    # car reaches the pits at all, and its fill is sized from what it will have left.)
+                    got = fixed_plan(stop_laps=stop_laps, new_tyres=new_tyres, key=b["key"], name=name,
+                                     made_now=True, **numbers)
+                    if got is not None:
+                        return got
+            return None
+
+        if player.in_pit:
+            if b["status"] != "following":
+                return self._base_idle(b, out)
+            if self._pit_take is None or entered:
+                on_plan = self._last_take is not None and self._last_until is not None and self._last_until <= 0
+                early = None
+                if not on_plan:                    # in before the planned lap: this stop in its place
+                    rest = [(n, t) for n, t in zip(laps[1:], tyres[1:]) if n > lap]
+                    first = tyres[0] if tyres else None
+                    early = worked([lap] + [n for n, _ in rest], [first] + [t for _, t in rest]) \
+                        or follow_plan(stop_lap=lap, fresh_tyres=bool(first), **race)
+                self._pit_take = self._last_take if on_plan else (
+                    early["stops"][0] if early and early["stops"] else self._last_take)
+            out.update(phase="pit", headline="In the pits", sub="This stop:", take=self._pit_take, stop_lap=None)
+            self.orders = {"stop_lap": lap, "take": self._pit_take, "fuel_target": None}
+            self._last_guide = None                # what was shown before the stop is spent
+            return out
+        if not race["fuel_per_lap"] or race["laps_to_finish"] is None:
+            # No burn figure or race length yet (the first lap): the plan is kept, and waits. Only
+            # a planned stop at the end of this very lap is not left to wait for figures that come
+            # too late for it: it is worked on the plan's own figures (_base_stand_in).
+            stand_in = self._base_stand_in(b, snap, race, lap) if laps and laps[0] == lap else None
+            if stand_in is None:
+                return self._base_idle(b, out)
+            race = stand_in
+
+        why = None
+        if laps and laps[0] < lap:
+            entry = self.lanes.entry_frac()[0] if self.lanes is not None else stoptime.ENTRY_FRAC_DEFAULT
+            go = to_entry(laps[0], lap, race["lap_frac"], entry)
+            if silent:
+                behind = sum(1 for n in laps if n < lap)
+                del laps[:behind], tyres[:behind]
+            elif go is not None and go >= 0.0:
+                return self._base_idle(b, out)     # over the line, the pit entry still ahead: at that stop
+            else:
+                why = f"Lap {laps[0]} went by with another plan locked." if back else \
+                    f"Missed the stop planned for lap {laps[0]}."
+                self._last_guide = self.orders = None      # (it said box this lap: not on the lap after)
+        # The first moment of a lap on the track (or of being back on it: after a stop, after a lock):
+        # when a change that can wait is made, so it is made on a whole lap's burn figure and before
+        # anything is said about the lap. Not on a lap whose stop has been shown: that stop is made.
+        fresh = b["at_lap"] != lap
+        b["at_lap"] = lap
+        if b["called"] != lap:
+            b["called"] = b["hold"] = None
+        steady = b["called"] == lap
+        own = bool(self.fuel.samples and (race["energy_pct"] is None or self.energy.samples))
+        timed = b["timed"] or self._clock_race(snap)
+
+        def fits(stop_laps: list[int], new_tyres: list) -> dict | None:
+            """`worked`, for a plan the car is to go on with. With no stop in it, the finish out of
+            reach as the race reads (in reach only if it is a lap shorter), and the car's last
+            chance to stop this lap or the next, it does not fit: that is not left to chance."""
+            got = worked(stop_laps, new_tyres)
+            if got is not None and not stop_laps and slack and own and worked(stop_laps, new_tyres, 0.0) is None \
+                    and self._base_urgent(race, lap, 1):
+                return None
+            return got
+
+        def let_go() -> None:
+            b.update(status="done", drift=None, note=BASELINE_OFF[b["key"]])
+            self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
+            self._alt_seen = None
+
+        def take_up(got: dict, reason: str, old: list[int] | None = None) -> dict:
+            """The plan's laps and tyre choices replaced by a re-spread's (`got`: _base_spread), and
+            `changed` saying so when the laps are not the ones the driver had (`old`: else the
+            plan's as they were)."""
+            old = list(laps) if old is None else list(old)
+            laps[:], tyres[:] = got["laps"], got["tyres"]
+            b.update(spread=True, drift=None)
+            if list(laps) != old:
+                self._base_changes += 1
+                b["changed"] = {"n": self._base_changes, "at_lap": lap, "why": reason, "from": old, "to": list(laps)}
+            return got["live"]
+
+        b["tyre_stop"] = None                      # (set again below while the crossover says box)
+        again, b["again"] = b["again"], None
+        if again is not None and why is None and not silent:
+            # The stop just made was the crossover's, not one of the plan's on its lap: the plan is
+            # spread again from where the race is, and when that cannot be done the stops it has
+            # left are kept if they fit, else it is let go.
+            got = self._base_spread(b, race, worked, timed, slack) if own else None
+            if got is None and worked(laps, tyres) is None:
+                let_go()
+                return None
+            live = take_up(got or {"laps": list(laps), "tyres": list(tyres), "live": worked(laps, tyres)},
+                           again["why"], again["from"])
+        else:
+            live = None if why else fits(laps, tyres)
+        was = b["was"]
+        if was is not None and (why or (was["laps"] and was["laps"][0] < lap)):
+            b.update(was=None, spare=None)         # a stop missed, or the plan as it was has had its lap
+        elif was is not None:
+            # A stop was added when the plan stopped fitting, and none has been made since. When the
+            # plan as it was fits again, and has for BASELINE_DROP_S, it is put back at the first
+            # moment of a lap and the added stop is not made (whether or not the plan with the stop
+            # in it still fits: a race back to its length can end before that stop's lap). How far
+            # it was from fitting when the stop was added is kept: the stop is not added again for
+            # less (see below).
+            as_it_was = fits(was["laps"], was["tyres"])
+            if as_it_was is None:
+                b["spare"] = None
+            else:
+                if b["spare"] is None:
+                    b["spare"] = now
+                if fresh and not steady and now - b["spare"] >= BASELINE_DROP_S:
+                    if list(laps) != list(was["laps"]):
+                        self._base_changes += 1
+                        b["changed"] = {"n": self._base_changes, "at_lap": lap, "from": list(laps),
+                                        "to": list(was["laps"]),
+                                        "why": "The stop that was added is not needed after all."}
+                    laps[:], tyres[:] = was["laps"], was["tyres"]
+                    b.update(was=None, spare=None, back=was["short"], spread=was["spread"], drift=None)
+                    live = as_it_was
+        if live is not None and fresh and not steady and own and b["spread"] and laps \
+                and not (b["was"] is not None and b["spare"] is not None):
+            # A plan that was spread again, with a stop still to make: when the live numbers need
+            # fewer stops than it has, it is spread again to the fewest. (A re-spread counts its
+            # stops with more in hand than the plan needs to go on fitting, so this does not go
+            # back and forth. Not while the plan as it was is on its way back: see above.)
+            got = self._base_spread(b, race, worked, timed, slack)
+            if got is not None and len(got["laps"]) < len(laps):
+                if b["was"] is not None:           # (an added stop goes this way too: not added again for less)
+                    b.update(was=None, spare=None, back=b["was"]["short"])
+                live = take_up(got, "Fewer stops are needed now.")
+        meanwhile = False
+        if live is None:
+            # The plan does not fit the race as it reads, or a stop was missed.
+            if why is None and b["drift"] is None:
+                b["drift"] = {"t": now, "lap": lap}
+            held = None if why else now - b["drift"]["t"]
+            if not own and not b.get("followed"):
+                b["status"] = "waiting"            # not on a figure that is not this session's own
+            # A missed stop is dealt with at once. A plan off the race, at the first moment of a lap
+            # when it has been off since an earlier lap; at once only when the car cannot wait.
+            urgent = bool(own and why is None and self._base_urgent(race, lap, 0 if laps else 1))
+            due = own and (bool(why) or (held >= BASELINE_HOLD_S and not steady
+                                          and (urgent or (fresh and lap > b["drift"]["lap"]))))
+            got = self._base_spread(b, race, worked, timed, slack) if due else None
+            if due and why is None and got is not None and not urgent and b["back"] is not None \
+                    and len(got["laps"]) > len(laps) \
+                    and self._base_short(race, laps, tyres) <= b["back"] + BASELINE_GROW:
+                due = False                        # the stop that was taken back: not again for the same shortfall
+            if not due or (got is None and why is None and held < BASELINE_DROP_S):
+                # Not yet (letting go cannot be taken back: that is held longer). Meanwhile the plan
+                # is shown as far as it goes, so its countdown stays live; one never followed waits.
+                live = (worked(laps, tyres, 1.0) or worked(laps, tyres, 2.0)) if b.get("followed") and not why else None
+                if live is None:
+                    return self._base_idle(b, out, lap)
+                meanwhile = True
+            elif got is None:
+                let_go()
+                return None
+            else:
+                before = {"laps": list(laps), "tyres": list(tyres), "spread": b["spread"]}
+                if why is None and b["was"] is None and len(got["laps"]) > len(laps):
+                    # A stop more than the plan had: the plan as it was is kept, with how far it was
+                    # from fitting, for putting back (see above).
+                    b.update(was=dict(before, short=self._base_short(race, laps, tyres)), spare=None)
+                live = take_up(got, why or self._base_why(before["laps"], race, limiting))
+                if b["was"] is not None and len(laps) <= len(b["was"]["laps"]):
+                    b.update(was=None, spare=None)     # no stop more than the plan had, after all
+        b.update(status="following", followed=True)
+        if not meanwhile:
+            b["drift"] = None
+
+        out.update(stop_count=live["stop_count"], tyre_risk=live["tyre_risk"],
+                   drivers=live.get("drivers"), drivers_note=live.get("drivers_note"))
+        ch = b["changed"]
+        if ch and lap - ch["at_lap"] <= 1:         # shown through the lap after the change
+            out["warning"] = f"Plan changed. {ch['why']}"
+        # The lap-time crossover says box for the other tyres now, and the plan does not stop this
+        # lap. Nobody locked the plan, so the call goes through as it does with no plan: the stop is
+        # this lap, with what the engineer's own "Box for wets" plan takes (state["crossover"] keeps
+        # its call, so the voice and the big call say "Box for wets"). The stop made, the plan is
+        # spread again from there (_base_pit, `again`).
+        first = live["stops"][0] if live["stops"] else None
+        boxed = None
+        if xo and xo.get("call") == "box" and (first is None or first["lap"] > lap):
+            boxed = next((p for p in plans if p.get("crossover_box") and p.get("stops")), None) \
+                or follow_plan(stop_lap=lap, fresh_tyres=True, **race)
+        if boxed is not None and boxed.get("stops") and boxed["stops"][0]["lap"] == lap:
+            b["tyre_stop"] = {"lap": lap, "from": list(laps), "word": xo.get("to_word") or "tyres"}
+            live = dict(live, stops=boxed["stops"], stop_count=boxed["stop_count"], tyre_risk=boxed["tyre_risk"])
+            first = boxed["stops"][0]
+            out.update(stop_count=live["stop_count"], tyre_risk=live["tyre_risk"])
+        if first is None:
+            out.update(phase="done", headline="No more stops",
+                       sub="The fuel lasts, but the tyres go past the wear limit before the finish."
+                       if live["tyre_risk"] else "Run to the finish on what you have.")
+            self._last_take = self._last_until = None
+            self.orders = {"stop_lap": None, "take": None, "fuel_target": None}
+        else:
+            stop = first
+            until = stop["lap"] - lap
+            if until <= 0:
+                # The stop is this lap: it is made as shown (see the rules above), and what it takes
+                # is held unless it changes by more than it is said to, and from late in the lap
+                # whatever it does.
+                if b["hold"] is not None and self._same_take(b["hold"], stop, race["lap_frac"] >= BASELINE_FREEZE_FRAC):
+                    stop = b["hold"]
+                b.update(called=lap, hold=stop)
+            out.update(
+                phase="box" if until <= 0 else "run",
+                headline="BOX THIS LAP" if until <= 0 else "Box next lap" if until == 1 else f"Box in {until} laps",
+                sub=f"Pit at the end of lap {stop['lap']}.",
+                stop_lap=stop["lap"], laps_until=max(0, until), take=stop,
+                then=[s["lap"] for s in live["stops"][1:]], stops=[stop] + list(live["stops"][1:]))
+            self._last_take, self._last_until = stop, until
+            self.orders = {"stop_lap": stop["lap"], "take": stop, "fuel_target": None}
+
+        # A quicker plan among the engineer's own is pointed out on the screen as for a locked plan,
+        # once it has stayed quicker by 10 s or more for a while: never said.
+        best = min(plans, key=lambda p: p["est_time_cost_s"]) if plans else None
+        gain = live["est_time_cost_s"] - best["est_time_cost_s"] if best else 0.0
+        if best and gain >= 10.0 and b["tyre_stop"] is None:
+            if not self._alt_seen or self._alt_seen[0] != best["key"]:
+                self._alt_seen = (best["key"], snap.elapsed_s)
+            if snap.elapsed_s - self._alt_seen[1] >= 8.0:
+                out["alt"] = {"id": best["id"], "name": best["name"], "gain_s": round(gain)}
+        else:
+            self._alt_seen = None
+        self._last_guide = out
+        return out
+
+    def _base_idle(self, b: dict, out: dict, lap: int | None = None) -> dict | None:
+        """The race plan cannot be worked at this moment. While it is followed, what was last shown
+        stays, and the orders with it, as for a locked plan (the countdown to its stop still counts
+        the laps: `lap`, the lap the car is on). While it waits there is no guide and the engineer's
+        own plans show; but the data run's plan gives a guide with no stop in it, so the practice
+        plans and their box calls stay quiet."""
+        if b["status"] == "following":
+            g = self._last_guide
+            if g is None:
+                self.orders = None
+            elif lap is not None and g.get("stop_lap") is not None and g.get("phase") in ("run", "box"):
+                until = g["stop_lap"] - lap
+                if until >= 0 and until != g.get("laps_until"):
+                    g = self._last_guide = dict(
+                        g, phase="box" if until <= 0 else "run", laps_until=until,
+                        headline="BOX THIS LAP" if until <= 0 else "Box next lap" if until == 1 else f"Box in {until} laps")
+                    self._last_until = until
+            return g
+        self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
+        if b["key"] != "datarun":
+            return None
+        out.update(headline="Waiting for a lap")
+        return out
+
+    def _base_stand_in(self, b: dict, snap: Snapshot, race: dict, lap: int) -> dict | None:
+        """The race numbers for a planned stop at the end of this lap before the session has the
+        figures to work it out (the first lap of a race: no burn figure or no race length yet).
+        What is missing is taken from the plan's own figures: the burn, and the race length from the
+        lap limit or the clock at the plan's lap time (the car finishes at the first time past the
+        line after the clock runs out). Only on the track before BASELINE_FREEZE_FRAC of the lap
+        (a car on the grid behind the line reads the end of the lap): later, what was shown stays.
+        None when the plan has no such figures."""
+        fig, frac = b["fig"], race["lap_frac"]
+        if frac is None or not 0.0 <= frac < BASELINE_FREEZE_FRAC:
+            return None
+        got = dict(race)
+        if not got["fuel_per_lap"]:
+            fpl, epl = _num(fig.get("fuel_per_lap")), _num(fig.get("energy_per_lap"))
+            if not fpl or fpl <= 0 or (race["energy_pct"] is not None and (not epl or epl <= 0)):
+                return None
+            got.update(fuel_per_lap=fpl, energy_per_lap=epl if race["energy_pct"] is not None else None)
+            if got.get("fuel_ratio_lap") is None and _num(fig.get("fuel_ratio_lap")):
+                got["fuel_ratio_lap"] = _num(fig["fuel_ratio_lap"])
+        if got["laps_to_finish"] is None:
+            rest, ends = 1.0 - frac, []
+            max_laps = snap.extra.get("max_laps")
+            if isinstance(max_laps, (int, float)) and not isinstance(max_laps, bool) and max_laps >= lap:
+                ends.append(max_laps - (lap - 1) - frac)
+            lap_s = _num(fig.get("lap_s"))
+            if snap.time_left_s is not None and lap_s and lap_s > 0:
+                ends.append(rest + max(0, math.ceil((snap.time_left_s - rest * lap_s) / lap_s - 1e-9)))
+            if not ends:
+                return None
+            got["laps_to_finish"] = min(ends)
+        return got
+
+    def _base_why(self, laps: list[int], race: dict, limiting: str | None) -> str:
+        """Why the race plan no longer fits the race, in words for the screens."""
+        what = limiting or "fuel"
+        if not laps:
+            return f"Not enough {what} to reach the finish without another stop."
+        if follow_plan(stop_lap=laps[0], **race) is None:
+            return f"Cannot reach lap {laps[0]} on the {what} you have."
+        if self._race_laps_now is not None and laps[-1] >= self._race_laps_now:
+            return "The race is shorter than planned."
+        return "A stint is now longer than the car can go on a full load."
+
+    @staticmethod
+    def _same_take(held: dict, now: dict, late: bool) -> bool:
+        """Whether what a stop takes now is what was shown for it (`held`), near enough to leave what
+        was shown alone: the same tyres (new or kept, the kind, a driver change), and the figures no
+        further off than they are said to: a percent of energy, under a litre of fuel, 0.01 of
+        ratio. `late`: late in the stop's lap the figures are held whatever they do."""
+        if any(held.get(k) != now.get(k) for k in ("new_tyres", "compound", "compound_change", "swap_to")):
+            return False
+        if late:
+            return True
+
+        def near(key: str, by: float) -> bool:
+            a, b = held.get(key), now.get(key)
+            return a == b or (a is not None and b is not None and abs(a - b) <= by)
+
+        return near("energy_to_pct", 1.0) and near("add_l", 0.95) and near("fuel_ratio", 0.0101)
+
+    def _clock_race(self, snap: Snapshot) -> bool:
+        """The session ends at the clock, not at a lap limit: its length can still turn out a lap
+        longer, and a plan spread again leaves room for that (raceplan.respread's `timed`)."""
+        max_laps = snap.extra.get("max_laps")
+        return bool(snap.time_left_s is not None and (not max_laps or self.race_length.clock_binds))
+
+    @staticmethod
+    def _base_urgent(race: dict, lap: int, ahead: int = 0) -> bool:
+        """Whether the car, as its numbers read, cannot wait for the line: the last time past the pits
+        it reaches is the end of this lap (or of one `ahead` laps on), or it reaches none."""
+        latest = follow_plan(stop_lap=None, **race)
+        if latest is None:
+            return True
+        return bool(latest["stops"]) and latest["stops"][0]["lap"] <= lap + ahead
+
+    @staticmethod
+    def _base_short(race: dict, laps: list[int], tyres: list) -> float:
+        """How far the plan is from fitting the race: the share of the burn (fuel and energy alike)
+        that would have to go for plans.fixed_plan to take these stops with no margin. 0 when it
+        fits; BASELINE_SHORT_MAX when not even that much less would do (stops after the finish)."""
+        def fits(less: float) -> bool:
+            numbers = dict(race, margin_laps=0.0, fuel_per_lap=race["fuel_per_lap"] * (1.0 - less))
+            if race["energy_per_lap"]:
+                numbers["energy_per_lap"] = race["energy_per_lap"] * (1.0 - less)
+            return fixed_plan(stop_laps=laps, new_tyres=tyres, **numbers) is not None
+
+        if fits(0.0):
+            return 0.0
+        lo, hi = 0.0, BASELINE_SHORT_MAX
+        if not fits(hi):
+            return hi
+        for _ in range(8):                         # (to about a thousandth of the burn)
+            mid = (lo + hi) / 2.0
+            lo, hi = (lo, mid) if fits(mid) else (mid, hi)
+        return hi
+
+    def _base_spread(self, b: dict, race: dict, worked, timed: bool, shorter: float = 0.0) -> dict | None:
+        """The race plan's shape spread again over what is left of the race, from the live numbers
+        (raceplan.respread), and worked (`worked`: plans.fixed_plan): {"laps", "tyres", "live"}.
+        The driver's own tyre choices for the stops still to make go with it (kept where the stops
+        are as many and the choices safe), and `timed` (a race run to the clock: the stops also fit
+        a race one lap longer). `shorter` (a race that ends at the clock now: its length reads long,
+        see _base_guide): spread for the race this much shorter than it reads and for the race as
+        it reads, both; where that cannot be done, for the race as it reads. Nothing of the plan
+        is changed here. None when the shape cannot be spread again, or cannot be followed as
+        spread."""
+        a = race["assume"]
+        energy = race["energy_pct"] is not None
+        fig = dict(b["fig"], fuel_per_lap=race["fuel_per_lap"], capacity_l=race["capacity_l"],
+                   energy_per_lap=race["energy_per_lap"] if energy else None,
+                   fuel_ratio_lap=race["fuel_ratio_lap"], tyre_limit_pct=race["tyre_threshold"],
+                   pit_lane_loss_s=a.pit_lane_loss_s, stationary_s=a.stationary_s,
+                   refuel_l_per_s=a.refuel_l_per_s, energy_pct_per_s=a.energy_pct_per_s,
+                   tyre_change_s=a.tyre_change_s)
+        if race["fuel_ratio_max"] is not None:
+            fig["fuel_ratio_max"] = race["fuel_ratio_max"]
+        tread, rate = race["tyre_tread"], race["tyre_rate"]
+        if rate:
+            fig["wear_per_lap"] = rate
+        # The set's age as its tread says it (so the wear limit is judged from the tread there is),
+        # else the laps it has done.
+        age = (100.0 - tread) / rate if tread is not None and rate else self.tyres.set_laps + race["lap_frac"]
+        ends = [(race["laps_to_finish"], bool(timed))]
+        if shorter and race["laps_to_finish"] - shorter > 1.0:
+            ends.insert(0, (race["laps_to_finish"] - shorter, True))
+        try:
+            got = None
+            for to_go, one_more in ends:
+                got = got or raceplan.respread(
+                    b["shape"], fig=fig, current_lap=race["current_lap"],
+                    lap_frac=min(max(race["lap_frac"], 0.0), 0.999), laps_to_finish=to_go,
+                    fuel_l=race["fuel_l"], energy_pct=race["energy_pct"], tyre_laps=max(0.0, age),
+                    tyre_sets_left=race["tyre_sets_left"], timed=one_more, keep_tyres=list(b["new_tyres"]))
+            laps = [int(n) for n in got["stop_laps"]] if got else None
+            tyres = [t if isinstance(t, bool) else None for t in got["new_tyres"]] if got else None
+        except Exception:                          # noqa: BLE001 - a plan that cannot be spread never stops an update
+            traceback.print_exc()
+            return None
+        if laps is None:
+            return None
+        tyres = (tyres + [None] * len(laps))[:len(laps)]
+        live = worked(laps, tyres)
+        if live is None:
+            return None
+        return {"laps": laps, "tyres": tyres, "live": live}
+
+    def _baseline_state(self, snap: Snapshot) -> dict | None:
+        """state["baseline"]: the race plan the engineer was given, for the screens and the calls:
+        {"key", "name", "shape", "status": "waiting" (no burn figure it can be worked on yet) /
+        "following" / "suspended" (a plan the driver locked comes first) / "done" (let go, with
+        `note` saying why; or the session is over), "stop_laps" (the planned stops still to make),
+        "next_lap", "changed": {"n", "at_lap", "why", "from", "to"} once it has been spread again
+        (the latest time), "note", "n" (which plan this is of those given this session)}. None with
+        no plan, or one that is for the other kind of session (set_baseline)."""
+        b = self._baseline
+        if b is None or (snap.extra.get("session", 10) >= 10) != (b["key"] == "raceplan"):
+            return None
+        ch = b["changed"]
+        return {"key": b["key"], "name": b["name"], "shape": b["shape"], "status": b["status"],
+                "stop_laps": list(b["stop_laps"]),
+                "next_lap": b["stop_laps"][0] if b["stop_laps"] and b["status"] != "done" else None,
+                "changed": None if ch is None else dict(ch, **{"from": list(ch["from"]), "to": list(ch["to"])}),
+                "note": b["note"], "n": b["n"]}
+
+    def _base_give(self, given: dict | None) -> None:
+        """Take up a plan to follow (as _checked_baseline gives it), or take the one there away
+        (None). On the update loop's thread only."""
+        self._base_n += 1
+        # (What _base_guide and _base_pit keep beside the plan: see _base_guide.)
+        self._baseline = None if given is None else dict(
+            self._base_copy(given), n=self._base_n, status="waiting", changed=None, note=None, pit=None,
+            drift=None, was=None, spare=None, back=None, spread=False, at_lap=None,
+            called=None, hold=None, tyre_stop=None, again=None)
+        if self._locked is None:                   # what the plan before it showed is spent
+            self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
+
+    # -- the practice data run, inside update() (datarun.py) -----------------
+    def _run_live(self, player: CarSnap):
+        """The data run when it is the plan: on, and begun (the car has been in the pits or the
+        garage since it was turned on). One turned on out on the track waits for the car to come in,
+        and meanwhile the engineer's own plans and their box calls go on as without it: a car on the
+        track is never left without its fuel calls. None otherwise."""
+        run = self._run
+        if run is None or not run.active or (run.phase == "garage" and not player.in_pit):
+            return None
+        return run
+
+    def _run_tick(self, snap: Snapshot, player: CarSnap, lap_done: dict | None, over: bool,
+                  ref_lap: float | None, fuel_rate: float | None, energy_rate: float | None, pit: dict) -> None:
+        """The practice data run, once an update, after the lap bookkeeping and before the guide.
+        What another thread handed over is taken up (the car book, the wish to start or stop); the
+        run is fed what this update already has (_run_feed); its lines for the voice, its plan and,
+        once it is done, its figures are taken from it (_run_collect, _run_base_sync); and the
+        figures go to the car book (_run_write). Everything is in memory but that one write, which
+        is made when the run is done (it completed, it was stopped, the session ended): never
+        while the run is still counting laps.
+
+        A fault in any of it never stops an update: the run is dropped and the state says so."""
+        try:
+            if self._book_in is not None:
+                (self._car_book,), self._book_in = self._book_in, None
+            if self._run_in is not None:
+                (on,), self._run_in = self._run_in, None
+                run = self._run
+                if not on:
+                    if run is not None:
+                        run.end()                  # (a run that is done already stays as it ended)
+                        self._run_collect(snap)
+                        self._run = None
+                elif session_kind(snap.extra) not in DATARUN_NOT_IN and not over \
+                        and (run is None or not run.active):
+                    self._run_begin(snap, player)
+            if self._run is not None:
+                self._run_feed(snap, player, lap_done, over, ref_lap, fuel_rate, energy_rate, pit)
+                self._run_collect(snap)
+            self._run_base_sync()
+            went_in = player.in_pit and not self._run_was_pit
+            self._run_was_pit = player.in_pit
+            held = self._run_result
+            if held is not None and (held["tries"] == 0 or went_in):
+                self._run_write()                  # at once; one that failed, again as the car comes in
+        except Exception:                          # noqa: BLE001 - a data run never stops an update
+            traceback.print_exc()
+            self._run = self._run_result = self._run_hold = None
+            self._run_fault = DATARUN_FAULT
+            if self._run_base:                     # its plan goes with it
+                self._run_base = False
+                self._base_give(None)
+
+    def _run_begin(self, snap: Snapshot, player: CarSnap) -> None:
+        """A new data run for the car and session as they are now. The car is its MODEL as the source
+        gives it (extra["car"]; never an entry or team name), else the class stands in."""
+        game, car = snap.extra.get("game"), snap.extra.get("car")
+        car = car.strip() if isinstance(car, str) and car.strip() else None
+        cat = self.compounds.player_cat
+        kind = cat if cat in datarun.KINDS else "dry"
+        entry = None
+        if self._car_book is not None:
+            try:
+                entry = self._car_book.entry(game, snap.track_name, car or player.cls, kind)
+            except Exception:                      # noqa: BLE001 - a book that cannot be read is no book
+                entry = None
+        if self._run_result is not None:
+            self._run_write()                      # the run before it, if its figures are still waiting
+            self._run_result = None
+        self._run = datarun.DataRun(game=game, track=snap.track_name, car=car, cls=player.cls, kind=kind,
+                                    car_entry=entry)
+        self._run_n += 1
+        self._run_lines = []
+        self._run_saved = self._run_fault = self._run_hold = None
+        self._run_marks = {"stops": len(self.pitstops.stops), "cold": tuple(self._cold_samples)}
+
+    def _run_feed(self, snap: Snapshot, player: CarSnap, lap_done: dict | None, over: bool,
+                  ref_lap: float | None, fuel_rate: float | None, energy_rate: float | None, pit: dict) -> None:
+        """Feed the run from what the update loop already has: the laps and the session clock, the
+        fuel, energy and tyre trackers, the pit lane and the garage, the pit menu (its ratio, its
+        top, a fuel item), the game's estimate of the stand and its pit figures, and what the
+        engineer's own trackers measure at the run's stop (the pit lane, the cold out-lap, the wear)."""
+        run = self._run
+        x = snap.extra
+        detail = player.pit_detail if isinstance(player.pit_detail, dict) else {}
+        garage = detail.get("garage")
+        marks = self._run_marks
+        stops = self.pitstops.stops
+        if run.phase not in ("run2", "done"):
+            # Before the run's stop: the stops and cold out-laps there are now are not the run's.
+            marks.update(stops=len(stops), cold=tuple(self._cold_samples))
+        cat = self.compounds.player_cat
+        if not player.in_pit and run.phase in ("run1", "box") and cat in datarun.KINDS:
+            run.kind = cat                         # the kind of tyre the first stint is driven on
+        energy_car = snap.energy_pct is not None
+        rates = [r for r in self.tyres.rates(self.tyres.condition) if r]
+        run.update(
+            laps=player.laps, in_pit=player.in_pit, in_garage=garage if isinstance(garage, bool) else None,
+            entry_seen=player.id not in self._pit_unseen,
+            standing=player.in_pit and player.speed_kph < STILL_KPH,
+            elapsed_s=snap.elapsed_s, time_left_s=snap.time_left_s, over=over,
+            fuel_l=snap.fuel_l, energy_pct=snap.energy_pct, capacity_l=snap.fuel_capacity_l,
+            tyre_age=self.tyres.set_laps, tyre_set=self.tyres.sets_used,
+            lap_s=ref_lap, fuel_per_lap=fuel_rate, energy_per_lap=energy_rate if energy_car else None,
+            ratio_set=x.get("fuel_ratio_set"), ratio_max=x.get("fuel_ratio_max"),
+            fuel_item=x.get("pit_menu_fuel_item"),
+            # The game's estimate of the time stood still as the menu is set now, with the repair.
+            est_stop_s=pit["shown"].get("game_stand_s"), pit_times=x.get("pit_times"),
+            lane_loss_s=stops[-1].get("lane_loss_s") if len(stops) > marks["stops"] else None,
+            cold_tyre_s=self._cold_samples[-1] if self._cold_samples
+            and tuple(self._cold_samples) != marks["cold"] else None,
+            wear_per_lap=max(rates) if rates else None)
+        if lap_done:
+            wear = [tr.last_lap_used for tr in self.tyres.trackers if tr.last_lap_counted and tr.last_lap_used]
+            # A lap with a spin, an off, a hit, a yellow where the car was or the game's lap-invalid
+            # flag in it (_spoiled_laps, kept for the pit lane) is no lap to fit a lap time on either.
+            clean = bool(lap_done["clean"]) and player.laps not in self._spoiled_laps
+            run.lap(lap=player.laps, lap_s=player.last_lap_s, clean=clean, fuel_l=snap.fuel_l,
+                    fuel_used_l=self.fuel.last_lap_used if self.fuel.last_lap_counted else None,
+                    energy_used=self.energy.last_lap_used if energy_car and self.energy.last_lap_counted else None,
+                    tyre_age=self.tyres.set_laps, wear=max(wear) if wear else None)
+
+    def _run_collect(self, snap: Snapshot | None) -> None:
+        """Take from the run what it has to give: its lines for the voice (kept for
+        state["data_run_calls"], with the session time each was made), the ratio it has measured
+        (the ordinary ratio calls use it for the rest of the session: _thirstiest_ratio) and, once
+        it is done, its figures for the car book."""
+        run = self._run
+        now = None if snap is None else round(snap.elapsed_s, 1)
+        for key, text in run.take_words():
+            self._run_lines.append({"key": key, "text": text, "at_s": now})
+        run.take_baseline()                        # (its plan is read as it stands: _run_base_sync)
+        ratio = run.measured_ratio
+        if ratio is not None:
+            self._run_ratio = ratio
+        res = run.take_result()
+        if res is not None:
+            self._run_result = {"res": res, "tries": 0}
+
+    def _run_base_sync(self) -> None:
+        """The plan the engineer follows kept as the data run has it: given when the run has planned
+        its stop, given again when the stop moves to another lap (the car went back to the garage,
+        the stop's lap went by), taken away when the stop is made or the run is over. So a planned
+        lap that goes by is never a race plan's missed stop, and nothing says "Plan changed"."""
+        run = self._run
+        want = run.baseline() if run is not None and run.active else None
+        b = self._baseline
+        mine = self._run_base and b is not None and b["key"] == "datarun"
+        if want is None:
+            if mine:
+                self._base_give(None)
+            self._run_base = False
+        elif not mine or b["stop_laps"] != want["stop_laps"] or b["status"] == "done":
+            kept = self._checked_baseline(want)
+            if kept is not None:
+                self._base_give(kept)
+                self._run_base = True
+
+    def _run_write(self) -> None:
+        """A finished run's figures into the car book: one put (CarBook.put merges this run into the
+        car's entry and saves the file), and what became of it in plain words for the state. A put
+        that fails is tried again as the car next comes into the pits and at close(), a few times
+        at most; until one succeeds the note says the figures are not saved. Never raises."""
+        held = self._run_result
+        if held is None:
+            return
+        book = self._car_book
+        if book is None:
+            self._run_result, self._run_saved = None, DATARUN_NO_BOOK
+            return
+        held["tries"] += 1
+        res = held["res"]
+        try:
+            ok = bool(book.put(res["game"], res["track"], res["car"], res["kind"], res["cls"], res["fig"],
+                               time.strftime("%Y-%m-%d")))
+        except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
+            ok = False
+        if ok:
+            self._run_result, self._run_saved = None, DATARUN_SAVED
+            return
+        problem = getattr(book, "problem", None)
+        self._run_saved = f"{problem} {DATARUN_NOT_SAVED}" if isinstance(problem, str) and problem else DATARUN_NOT_SAVED
+        if held["tries"] >= DATARUN_WRITE_TRIES:
+            self._run_result = None
+
+    def _run_state(self) -> dict | None:
+        """state["data_run"]: the run as datarun.DataRun.state gives it ({"on", "phase", "start",
+        "stop", "laps", "checks", "note", "car", "car_known"}), its note saying as well what became
+        of its figures once it is done; None when no run is on."""
+        run = self._run
+        if run is None:
+            return None
+        st = run.state()
+        if run.phase == "done" and self._run_saved:
+            st["note"] = f"{st['note']} {self._run_saved}".strip()
+        return st
+
+    def _run_calls_state(self) -> dict | None:
+        """state["data_run_calls"]: the lines of the latest data run of this session for the voice
+        (pitcalls.datarun_calls says each once): {"n": which run, "lines": [{"key": "datarun_start" /
+        "datarun_ratio" / "datarun_garage" (and "datarun_garage2", ...) / "datarun_wait" / "datarun_done",
+        "text", "at_s": the session time it was made}], "note": what became of its figures, or of the
+        run after a fault, in plain words (None while there is nothing to say)}. It stays after the
+        run is switched off, so the last line is still said and a write that failed still shows.
+        None before any run."""
+        if not self._run_n:
+            return None
+        return {"n": self._run_n, "lines": [dict(x) for x in self._run_lines],
+                "note": self._run_fault or self._run_saved}
+
+    def _run_guide(self, b: dict | None, snap: Snapshot, player: CarSnap, race: dict,
+                   entered: bool, left: bool) -> dict:
+        """The guide while a practice data run is on and nothing is locked: the run's one stop, with
+        the countdown and pit instruction a locked plan gets, and nothing else. So the practice
+        plans' own box-for-fuel calls are quiet from the garage to the end of the second stint.
+
+        The stop is the run's own, read from it every update (datarun.DataRun.state): its lap, and
+        what it takes (_run_take: four new tyres and only what the second stint needs, never the
+        fill a race would take). The run says when the stop is made, when it moves and when there is
+        none: in the garage (the start, or back there by the menu) and in the second stint there is
+        no stop to count down to, and the guide says where the run is. On the stop's lap what it
+        takes is held as first shown: the fill called is the fill taken. `b`: the run's plan as the
+        engineer keeps it (state["baseline"]), for its status."""
+        run = self._run
+        lap = race["current_lap"]
+        st = run.state()
+        # The pit menu has a fuel ratio (and no fuel item): the stop is set as energy and ratio. Else
+        # it is set in litres, whatever ratio the run has measured (the engineer's own rule: update).
+        menu_ratio = (snap.energy_pct is not None and snap.extra.get("pit_menu_fuel_item") is False
+                      and snap.extra.get("fuel_ratio_set") is not None)
+        stop = st["stop"] if st["stop"] and not st["stop"].get("made") else None
+        out = {"key": "datarun", "name": "Practice data run", "phase": "run", "headline": "Data run",
+               "sub": st["note"] or "", "stop_lap": None, "laps_until": None, "take": None, "then": [],
+               "stops": [], "stop_count": 0, "tyre_risk": None, "warning": None, "alt": None, "drivers": None,
+               "drivers_note": None, "save": None}
+        if b is not None and b["status"] == "suspended":   # unlocked: back to the run, from where it is now
+            self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
+            self._alt_seen = None
+        if left:                                   # out of the pits: what the visit showed is spent
+            self._pit_take = self._last_take = self._last_until = None
+        if player.in_pit and run.phase == "box":
+            # The stop under way: what it takes is what was shown on the way in, else (in before
+            # the planned lap) the run's stop as it stands, worked for the car as it is now.
+            if self._pit_take is None or entered:
+                on_plan = self._last_take is not None and self._last_until is not None and self._last_until <= 0
+                self._pit_take = self._last_take if on_plan else (
+                    self._run_take(stop, lap, race, at_stop=True, menu_ratio=menu_ratio) if stop else self._last_take)
+            out.update(phase="pit", headline="In the pits", sub="This stop:", take=self._pit_take)
+            self.orders = {"stop_lap": lap, "take": self._pit_take, "fuel_target": None}
+            self._last_guide = self._run_hold = None
+            if b is not None:
+                b.update(status="following", followed=True)
+            return out
+        if player.in_pit or stop is None or run.phase not in ("run1", "box"):
+            # The garage, the second stint, or no stop planned (no lap time to plan it on yet, or
+            # no time left for one): nothing to count down to.
+            self._pit_take = self._last_take = self._last_until = self._run_hold = None
+            self.orders = None if player.in_pit else {"stop_lap": None, "take": None, "fuel_target": None}
+            if b is not None:
+                b["status"] = "waiting"
+            self._last_guide = out
+            return out
+        stop_lap = max(int(stop["lap"]), lap)
+        until = stop_lap - lap
+        what = (lap, stop_lap, stop.get("energy_to_pct"), stop.get("fuel_ratio"), stop.get("fuel_l"))
+        if until <= 0 and self._run_hold is not None and self._run_hold[0] == what:
+            take = dict(self._run_hold[1])
+        else:
+            take = self._run_take(stop, stop_lap, race, menu_ratio=menu_ratio)
+            self._run_hold = (what, dict(take)) if until <= 0 else None
+        out.update(
+            phase="box" if until <= 0 else "run",
+            headline="BOX THIS LAP" if until <= 0 else "Box next lap" if until == 1 else f"Box in {until} laps",
+            sub=f"Pit at the end of lap {stop_lap}.", stop_lap=stop_lap, laps_until=until, take=take,
+            stops=[take], stop_count=1)
+        self._last_take, self._last_until = take, until
+        self.orders = {"stop_lap": stop_lap, "take": take, "fuel_target": None}
+        if b is not None:
+            b.update(status="following", followed=True)
+        self._last_guide = out
+        return out
+
+    @staticmethod
+    def _run_take(stop: dict, stop_lap: int, race: dict, at_stop: bool = False, menu_ratio: bool = True) -> dict:
+        """What the data run's stop takes, with the keys a stop of a plan has (plans.build_plans),
+        so the box call, the Pit screen and a simulated driver read it as any other stop. The load
+        is the run's own (datarun.stop_load): the energy target and the ratio as they are, four new
+        tyres, and for the litres the load in the tank after the stop less what will be on board
+        when the car gets there (`at_stop`: it is there now). A car with a fuel item gets its litres
+        up to the next 0.1 L, as they are set by hand. The time stopped is the plans' own sum.
+        `menu_ratio` False: the pit menu has no fuel ratio (a fuel item, or not known), so no ratio
+        is given, only the energy and the litres."""
+        a = race["assume"]
+        cap = race["capacity_l"]
+        fpl, epl = race["fuel_per_lap"] or 0.0, race["energy_per_lap"] or 0.0
+        to_go = 0.0 if at_stop else max(0.0, stop_lap - race["current_lap"] + 1.0 - race["lap_frac"])
+        fuel_in = max(0.0, race["fuel_l"] - fpl * to_go)
+        energy = race["energy_pct"]
+        energy_in = None if energy is None else max(0.0, energy - epl * to_go)
+        energy_to = ratio = None
+        if energy is not None:
+            energy_to = stop.get("energy_to_pct") if stop.get("energy_to_pct") is not None else 100
+            ratio = stop.get("fuel_ratio") if menu_ratio else None
+        if ratio is not None:
+            load = energy_to * ratio               # the game fills the tank to the target x the ratio
+        elif stop.get("fuel_l") is not None:
+            load = stop["fuel_l"]
+        elif stop.get("energy_laps") and fpl:      # no litres worked out: fuel for the laps the energy lasts
+            load = (stop["energy_laps"] + RESERVE_LAPS) * fpl
+        else:
+            load = cap                             # nothing to work the load from: a full tank
+        add = max(0.0, min(cap, load) - fuel_in)
+        if ratio is None:                          # set by hand: the next 0.1 L up, and never past the tank
+            room = max(0.0, math.floor(round((cap - fuel_in) * 10.0, 6)) / 10.0)
+            add = min(math.ceil(round(add * 10.0, 6)) / 10.0, room)
+        fill_s = a.stationary_s + add / a.refuel_l_per_s if round(add, 1) > 0 else 0.0
+        if energy_in is not None:
+            fill_s = max(fill_s, max(0.0, energy_to - energy_in) / a.energy_pct_per_s)
+        repair = max(0.0, race.get("repair_s") or 0.0)
+        take = {"lap": stop_lap, "in_laps": round(to_go, 1), "add_l": round(add, 1), "energy_to_pct": energy_to,
+                "new_tyres": True, "est_stop_s": round(a.pit_lane_loss_s + fill_s + a.tyre_change_s + repair),
+                "fuel_ratio": ratio, "fuel_after_l": None if ratio is None else round(fuel_in + add, 1),
+                "swap_to": None, "swap_extra_s": None, "compound": None, "compound_name": None,
+                "compound_change": False,
+                "energy_laps": None if energy_to is None or not epl else round(energy_to / epl, 1)}
+        if repair > 0:
+            take["repair_s"] = round(repair)
+        return take
+
     # -- helpers ------------------------------------------------------------
     def _pit_times(self, snap: Snapshot, player: CarSnap) -> dict:
         """Pit timing for the plans: the game's own figures when the source has them, else assumptions.
@@ -920,8 +2064,20 @@ class Engineer:
         # the app's assumption, even when the rest is the game's -- unless a source sends it.
         lane_from = "game" if source == "game" and "pit_lane_loss_s" in given else "assumed"
         lanes = self.lanes
-        if lane_from != "game" and lanes is not None and lanes.loss(player.cls) is not None:
-            # "measured" once two stops agree; "measured once" until then (stoptime.LaneBook).
+        lane_n = lane_how = None
+        learnt = None if lane_from == "game" else self._learnt_lane(player.cls)
+        if lane_from != "game" and lanes is not None and lanes.loss_from(player.cls) == "measured":
+            # Two of the player's own stops here agree (stoptime.LaneBook).
+            a, lane_from = replace(a, pit_lane_loss_s=lanes.loss(player.cls)), "measured"
+        elif learnt is not None:
+            # Learnt: three or more results-file and drive-through samples that agree (the track's
+            # LaneBook), else the stand book's figure for this track and class (pitbook.View.lane).
+            # Before one stop of the player's own that nothing agrees with yet, and before what the
+            # lane cost the other cars as timed live.
+            a, lane_from = replace(a, pit_lane_loss_s=learnt[0]), "learnt"
+            lane_n, lane_how = learnt[1], learnt[2]
+        elif lane_from != "game" and lanes is not None and lanes.loss(player.cls) is not None:
+            # "measured once": one stop of the player's own, until a second agrees.
             a, lane_from = replace(a, pit_lane_loss_s=lanes.loss(player.cls)), lanes.loss_from(player.cls)
         elif lane_from != "game" and len(self._seen_lanes.get(player.cls) or []) >= LANE_SEEN_MIN:
             # None of the player's own yet: the middle of what the lane cost the class's other cars this
@@ -945,6 +2101,9 @@ class Engineer:
             "source": source, "refuel_l_per_s": a.refuel_l_per_s, "energy_pct_per_s": a.energy_pct_per_s,
             "tyre_change_s": a.tyre_change_s, "stationary_s": a.stationary_s,
             "pit_lane_loss_s": a.pit_lane_loss_s, "pit_lane_loss_source": lane_from,
+            # "learnt": the samples that carry it, and what they were ("results and drive-throughs" /
+            # "drive-throughs" / "stops less the base"). None otherwise.
+            "pit_lane_loss_n": lane_n, "pit_lane_loss_how": lane_how,
             # The drive from the pit entry to the box (measured, else None: the lane is split in half),
             # and where the pit lane begins as a share of the lap ("measured", "game" or "assumed").
             "to_box_s": lanes.to_box(player.cls) if lanes is not None else None,
@@ -955,6 +2114,188 @@ class Engineer:
             "game_stop": gs, "game_stand_s": None if gs is None else round(gs["base_s"] + repair, 1),
             "driver_swap_s": a.driver_swap_s, "driver_swap_source": "game" if a.driver_swap_s == swap else "assumed",
             "swap_with_fuel": a.swap_with_fuel, "swap_with_fuel_source": "assumed" if along is None else "game"}}
+
+    # -- the stand book (pitbook.py) ---------------------------------------------------------------
+    def _book_now(self, snap: Snapshot, player: CarSnap, order: list[CarSnap]) -> None:
+        """The stand book's figures for this game and track: a frozen copy, taken when the track is
+        first seen. A book that has changed since (a race checked, past races read, the game's own
+        figures seen) is taken up only with no plan locked and no car in the pit lane: a stop under
+        way, or a plan the driver has locked, is always worked with the figures it began with."""
+        if self.book is None:
+            return
+        game = snap.extra.get("game")
+        key = (snap.track_name, game)
+        fresh = key != self._view_key
+        if not fresh and self.book.rev == self._view_rev:
+            return
+        if not fresh and (self._locked is not None or any(c.in_pit for c in order)):
+            return
+        self._view_key, self._view_rev = key, self.book.rev
+        self._learnt_cache = None
+        self._book_problem = None                # a book that has changed is tried again
+        try:
+            self._view = self.book.view(game, snap.track_name)
+        except Exception as exc:                 # noqa: BLE001 - a bad book never stops an update
+            self._book_failed(exc)
+
+    def _book_read(self, read, default=None):
+        """One read of the stand book's frozen copy: `read(view)`, or `default` (not known) with no
+        copy. No read may raise out of an update: a book file that parses but holds one figure of the
+        wrong shape (it can be edited by hand) raises from inside the sums, and would stop every
+        update of the race ("Data stopped"). On any error the copy is dropped, so every sum carries
+        on with today's figures (the game's own and the assumed ones) and they all agree; it is
+        counted once (_book_failed) and the book is tried again only when it has changed (_book_now)."""
+        view = self._view
+        if view is None:
+            return default
+        try:
+            return read(view)
+        except Exception as exc:                 # noqa: BLE001 - a bad book never stops an update
+            self._book_failed(exc)
+            return default
+
+    def _book_failed(self, exc: Exception, keep_view: bool = False) -> None:
+        """The stand book raised: said once, in words (state["stops"]["learnt"]["problem"]) and with
+        the error's trace in the console log. The copy is dropped, unless (`keep_view`) it was the
+        book that could not take the game's own figures: what was read before that is still good."""
+        if not keep_view:
+            self._view = None
+        self._learnt_cache = None
+        self._book_problem = (f"The stand book could not take the game's own pit times ({type(exc).__name__})"
+                              if keep_view else
+                              f"The pit times learnt could not be read ({type(exc).__name__}): today's figures are used")
+        traceback.print_exc()
+
+    @staticmethod
+    def _checked_model(view: pitbook.View, cls: str, today: stopwatch.PitModel) -> stopwatch.PitModel:
+        """pitbook.View.model, checked where it is read (inside _book_read): the model is used in sums
+        all through the update, outside the guard. So an answer that is not a PitModel with a number
+        for every time (None where a model may have none) and its learnt parts each named in full
+        raises here, and today's model stays."""
+        got = view.model(cls, today)
+        if not isinstance(got, stopwatch.PitModel):
+            raise TypeError(f"the stand book's model is a {type(got).__name__}")
+        for name, needed in (("base_s", True), ("tyres4_s", True), ("swap_s", True), ("fuel_tank_s", False),
+                             ("energy_tank_s", False), ("tyres2_s", False), ("burn_frac", False)):
+            v = getattr(got, name)
+            if v is None and not needed:
+                continue
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise TypeError(f"the stand book's model has {name} {v!r}")
+        if any(not isinstance(p, tuple) or len(p) < 4 or not isinstance(p[0], str) for p in got.parts):
+            raise TypeError("the stand book's model has a part not named in full")
+        for p in got.parts:
+            # What a part says goes to the screens as it is (PitModel.shown): words and a count, or
+            # nothing there. Anything else (a set, a list, a number that is not one) cannot be sent.
+            count_ok = p[2] is None or (not isinstance(p[2], bool) and isinstance(p[2], (int, float))
+                                        and math.isfinite(p[2]))
+            if not count_ok or any(x is not None and not isinstance(x, str) for x in (p[1], p[3])):
+                raise TypeError(f"the stand book's model has a part that cannot be shown: {p[0]}")
+        return got
+
+    @staticmethod
+    def _checked_stint(view: pitbook.View, cls: str, race_min: float | None) -> dict | None:
+        """The fuel stint lengths learnt for a class (pitbook.View.stint), checked where they are read
+        (inside _book_read): {"laps", "lo", "hi"} as numbers, None with no fuel stint. They are used
+        in _stops_left, outside the guard, so a length that is not a number raises here; and so does
+        one under half a lap (no car stops that often: the stops still to make are the laps left
+        over the stint length, and a length next to nothing makes that a number too large to be
+        one)."""
+        fuel = (view.stint(cls, race_min) or {}).get("fuel")
+        if not fuel:
+            return None
+        got = {k: float(fuel[k]) for k in ("laps", "lo", "hi")}
+        if not all(math.isfinite(v) and v >= STINT_MIN_LAPS for v in got.values()):
+            raise ValueError(f"the stand book's stint lengths are {got}")
+        return got
+
+    def _seed_book(self, snap: Snapshot, player: CarSnap, model: stopwatch.PitModel) -> None:
+        """The game's own pit timing for the player's class, given to the book once a session as its
+        starting figures (what a figure the stops cannot show is held at)."""
+        game = snap.extra.get("game")
+        if self.book is None or model.source != "game" or (game, player.cls) in self._seeded:
+            return
+        self._seeded.add((game, player.cls))
+        try:
+            self.book.seed(game, player.cls, model.shown())
+        except Exception as exc:                 # noqa: BLE001 - the book's own sums: never stop an update
+            self._book_failed(exc, keep_view=True)
+
+    def _learnt_lane(self, cls: str | None) -> tuple[float, int, str] | None:
+        """The pit lane's loss as learnt: (seconds, samples, what they were), or None."""
+        got = self.lanes.learnt(cls) if self.lanes is not None else None
+        if got is not None:
+            return got[0], got[1], "results and drive-throughs"
+
+        def book_lane(view: pitbook.View) -> tuple[float, int, str] | None:
+            lane = view.lane(cls)
+            if lane is not None and stoptime.LANE_RANGE[0] <= lane["v"] <= stoptime.LANE_RANGE[1]:
+                return float(lane["v"]), int(lane["n"]), str(lane.get("how") or "stops")
+            return None
+        return self._book_read(book_lane)
+
+    def learn_lanes(self, track: str | None, game: str | None, rows: list) -> int:
+        """Pit lane samples from a race's results file ([(class, "results" or "drive_through", seconds,
+        "ai" / "online" / "own"), ...]), kept through the track's LaneBook: the only code that writes
+        the track file's pit lane (this track's own book when it is the one loaded). Called from the
+        update loop's thread (server.App), never while a stop is being measured."""
+        if not rows or not track:
+            return 0
+        if self.lanes is not None and self._lane_key == (track, game):
+            book = self.lanes
+        else:
+            book = stoptime.LaneBook(stoptime.track_file(self._tracks_dir, track, game))
+        n = sum(1 for cls, kind, loss, src in rows if book.add_field(cls, kind, loss, src, save=False))
+        book.save_if_dirty()
+        return n
+
+    def _learnt_service(self, snap: Snapshot, cls: str, same_class: bool, tank: float | None, lane_s: float,
+                        base_s: float):
+        """For undercut.rival_stop: what a car of the class is expected to stand at a stop by the
+        stand book's figures, or None when the book has none sure enough for the class. The service
+        (pitbook.next_service): fuel to the finish or a whole fill, four tyres when its set will have
+        run about as long as sets run here, a swap when it has swapped before. `due`: the lap of the
+        stop asked about: its next, or the one under way for a car in the pit lane (then the laps
+        after it and the age of the set it came in on are that stop's own). Every read of the book
+        goes through _book_read: a book that cannot be read gives None, never an error."""
+        race_min = self._race_s / 60.0 if self._race_s else None
+
+        def figures(view: pitbook.View) -> tuple | None:
+            if view.part(cls, "fill") is None:
+                return None
+            stint = view.stint(cls, race_min) or {}
+            return ((stint.get("tyre") or {}).get("laps"), (stint.get("fuel") or {}).get("laps"),
+                    (view.part(cls, "tyres4") or {}).get("v"))
+        got = self._book_read(figures)
+        if got is None:
+            return None
+        tyre_stint, fuel_stint, t4 = got
+        stint_laps = tank if same_class and tank else fuel_stint
+        end = self._race_laps_now if same_class else None
+        t4 = t4 or self._tyre_change_s or 18.0
+        ids = {id(st): cid for cid, st in self.stints.cars.items()}
+
+        def service(view: pitbook.View, st: uc.CarStint, due: int | None) -> dict | None:
+            at = due if due is not None else st.laps + 1
+            age = st.age() + max(0, at - (st.laps + 1)) if st.age_known else None
+            changed = None if not st.kept or st.kept[-1] is None else not st.kept[-1]
+            book = self.stopwatch.cars.get(ids.get(id(st)))
+            swapped = bool(book and any((r.get("verdict") or {}).get("swap") for r in book.stops))
+            fill, tyres, swap, sure = pitbook.next_service(
+                laps_after=None if end is None or due is None else max(0.0, end - due), stint_laps=stint_laps,
+                tyre_age=age, tyre_stint=tyre_stint, changed_last=changed, swapped=swapped)
+            got = view.stand(cls, fill, tyres, swap, base_s=base_s)
+            if got is None:
+                return None
+            stand, se, n = float(got[0]), float(got[1]), int(got[2])
+            if not sure:
+                se = math.hypot(se, t4 / 2.0)     # tyres or not: not known, so either way
+            total = view.total(cls, fill, tyres, swap)
+            return {"stand_s": stand, "se": se, "n": n, "total_s": None if total is None else float(total[0])}
+
+        def learnt(st: uc.CarStint, due: int | None) -> dict | None:
+            return self._book_read(lambda view: service(view, st, due))
+        return learnt
 
     # -- what a stop costs (stoptime.py) ---------------------------------------------------------
     def _lanes_for(self, snap: Snapshot) -> None:
@@ -1570,7 +2911,28 @@ class Engineer:
         for cid, row in out["cars"].items():
             st = self.stints.cars.get(int(cid))
             row["age_known"] = st.age_known if st is not None else None
+            # Stops still to make, an estimate with its range (pitbook.stops_left); None: not known.
+            row["stops_left"] = self._left.get(int(cid))
+        out["learnt"] = self._learnt_state(models)
         return out
+
+    def _learnt_state(self, models: dict) -> dict | None:
+        """state["stops"]["learnt"]: the stand book's figures for the classes in the field at this
+        track, each with where it came from, the stops that carry it and how sure (pitbook.View.summary).
+        None with no book. Made again only when the view or the classes change. "problem": None, or
+        in words why the book's figures are not in use (it could not be read: _book_read)."""
+        if self._view is not None:
+            race_min = round(self._race_s / 60.0) if self._race_s else None
+            key = (id(self._view), tuple(sorted(models)), race_min)
+            if self._learnt_cache is None or self._learnt_cache[0] != key:
+                got = self._book_read(lambda view: {**view.summary([c for c in sorted(models) if c], race_min),
+                                                    "problem": self._book_problem})
+                self._learnt_cache = None if got is None else (key, got)
+            if self._learnt_cache is not None:
+                return self._learnt_cache[1]
+        if self.book is None:
+            return None
+        return {"track": None, "rev": self.book.rev, "classes": {}, "problem": self._book_problem}
 
     def _stop_model(self, cls: str | None) -> stopwatch.PitModel | None:
         """What standing in the box takes for a class, this update (stopwatch.PitModel): the game's own
@@ -1596,6 +2958,12 @@ class Engineer:
             base_s=a.stationary_s, fuel_tank_s=fuel_tank, energy_tank_s=energy_tank, tyres4_s=a.tyre_change_s,
             swap_s=a.driver_swap_s, swap_alongside=a.swap_with_fuel, burn_frac=max(burns) if burns else None,
             source=pit["shown"]["source"] if mine else "assumed", concurrent=snap.extra.get("game") == "iracing")
+        if mine:
+            self._seed_book(snap, player, got)
+        if self._view is not None:
+            # The figures learnt from past stops, where they are sure enough (pitbook.View.model): the
+            # game's own for the player's class stay; each learnt figure is named in the model's parts.
+            got = self._book_read(lambda view, today=got: self._checked_model(view, cls, today), got)
         self._stop_models[cls] = got
         return got
 
@@ -1646,7 +3014,7 @@ class Engineer:
             x_now = c.laps + tf(c.lap_frac)
             # The rival-stop model (undercut.rival_stop): its stand, and when it is due in.
             m = self._rmodel.get(c.id) or uc.RivalStop()
-            stop_s = a.pit_lane_loss_s + m.stand_s
+            stop_s = m.stop_s(a.pit_lane_loss_s)     # (the player's own lane + its stand: one lane on both sides)
             if c.in_pit and c.id in self._pit_in:
                 went_in, x_in, stood = self._pit_in[c.id]
                 seen_in, after_c = c.id not in self._pit_unseen, after
@@ -1740,8 +3108,19 @@ class Engineer:
         # rejoin sums' bound on a car whose next stop is not known.
         self._tank_due = {}
         self._early_seen = False
+        self._left = {}
+        pit = self._stop_ctx[2] if getattr(self, "_stop_ctx", None) else None
+        cars = {c.id: c for c in order}
+        race_min = self._race_s / 60.0 if self._race_s else None
+        me_x = player.laps + player.lap_frac
         for cls, ids in by_cls.items():
             stats = uc.class_stops(self.stints, ids)
+            learnt = None
+            if self._view is not None and pit is not None:
+                m0 = self._stop_model(cls)
+                learnt = self._learnt_service(snap, cls, cls == player.cls, tank, pit["assume"].pit_lane_loss_s,
+                                              m0.base_s if m0 is not None else pit["assume"].stationary_s)
+            seen_stint = self._book_read(lambda view: self._checked_stint(view, cls, race_min))
             # Earlier races here, when they can be this kind of race: never stops later than the
             # player's own range on a tank (same class only: another class runs another car).
             hist = self._class_history(snap, cls)
@@ -1751,10 +3130,42 @@ class Engineer:
             for cid in ids:
                 st = self.stints.cars.get(cid)
                 if st is not None:
-                    out[cid] = uc.rival_stop(st, stats, hist, tank if cls == player.cls else None)
+                    out[cid] = uc.rival_stop(st, stats, hist, tank if cls == player.cls else None, learnt=learnt)
                     if cls == player.cls:
                         self._tank_due[cid] = uc.tank_stop(st, tank)
+                    left = self._stops_left(cars[cid], st, stats, seen_stint, tank if cls == player.cls else None, me_x)
+                    if left is not None:
+                        self._left[cid] = left
         return out
+
+    def _stops_left(self, c: CarSnap, st: uc.CarStint, stats: dict, seen_stint: dict | None, tank: float | None,
+                    me_x: float) -> dict | None:
+        """A car's stops still to make (pitbook.stops_left): (laps left - laps still on its tank) over
+        its stint length, rounded up, with the range its shortest and longest stints give. The stint:
+        its own this race, else its class's this race, else the lengths learnt for the class at this
+        track, else a tank's laps (the player's class). Its laps left: the race's laps for the player
+        (as of the last update), scaled by how far it has run against the player. None when a figure
+        is missing, or for a car first seen mid-stint with no stop since."""
+        end = self._race_laps_now
+        if end is None or (not st.stops and st.first_laps > 1):
+            return None
+        x = c.laps + c.lap_frac
+        if me_x > 2.0 and x > 0:
+            end = end * x / me_x
+        own = st.lengths()
+        pool = uc._usable(stats, "lengths") or uc._usable(stats, "first")
+        if own:
+            length, lo, hi, src = statistics.median(own), min(own), max(own), "its stints"
+        elif pool:
+            length, lo, hi, src = statistics.median(pool), min(pool), max(pool), "class"
+        elif seen_stint:
+            length, lo, hi, src = seen_stint["laps"], seen_stint["lo"], seen_stint["hi"], "learnt"
+        elif tank:
+            length, lo, hi, src = tank, tank, tank, "tank"
+        else:
+            return None
+        got = pitbook.stops_left(end - x, x - (st.stops[-1] if st.stops else 0), length, lo, hi)
+        return None if got is None else {**got, "from": src}
 
     def _tank_laps(self, snap: Snapshot) -> float | None:
         """The player's laps on a full tank (and full energy): what a car of its class can run
@@ -2186,6 +3597,10 @@ class Engineer:
                 "side": side, "id": car.id, "number": car.number, "in_pit": car.in_pit,
                 "due_lap": m.due, "due_from": m.src, "due_lo": m.lo, "due_hi": m.hi, "overdue": m.overdue,
                 "stand_s": round(m.stand_s, 1), "stand_from": m.stand_from, "stops": len(st.stops) if st else 0,
+                # "learnt": the past stops that carry the stand, and the whole stop (the lane and the
+                # stand) when this track has a figure of its own; else None. To show only: every sum
+                # uses the player's own lane + the stand (undercut.RivalStop.stop_s).
+                "stand_n": m.stand_n, "stop_s": None if m.total_s is None else round(m.total_s, 1),
                 "fade_s_per_lap": None if not proj else round(proj[2], 3),
                 "fade_se": round(fades[car.id]["se"], 3) if car.id in fades else None,
                 "fade_from": None if not proj else proj[3]})
@@ -2246,7 +3661,7 @@ class Engineer:
                 res["known"] = False
                 return res
             res.update(gap=gap, gap_se=gap_se)
-            their_stop = lane + m.stand_s
+            their_stop = m.stop_s(lane)
             laps = [fixed] if fixed is not None else [due - k for k in range(1, uc.MAX_EARLY_LAPS + 1)]
             best = None
             far = False
@@ -2647,7 +4062,7 @@ class Engineer:
             stint = (statistics.median(own) if own else (m.due - (st.stops[-1] if st.stops else 0)) if m.due
                      else None)
             add_r = burn * stint if burn and stint else (take.get("add_l") or 0.0)
-            their_stop = lane + m.stand_s
+            their_stop = m.stop_s(lane)
             for d in laps_d:
                 k = plan_lap - d
                 if k < 1:
@@ -2878,7 +4293,9 @@ class Engineer:
         """Litres per 1% of energy on the thirstiest recent clean lap; before there is one, the
         ratio of the two rates (early estimates included)."""
         if self.ratio_laps:
-            return max(self.ratio_laps)
+            # A practice data run's measured ratio (its thirstiest clean lap) holds for the rest of
+            # the session: the ratio asked for is never below what the run measured and said.
+            return max(self.ratio_laps) if self._run_ratio is None else max(max(self.ratio_laps), self._run_ratio)
         fpl, epl = self.fuel.per_lap, self.energy.per_lap
         return fpl / epl if fpl and epl else None
 
@@ -3513,7 +4930,14 @@ class Engineer:
                       "session_kind": session_kind(snap.extra),     # "Practice", "Qualifying", "Race", ...
                       # Its length (s) and lap limit, so a later race of another length is told apart.
                       "race_s": None if self._race_s is None else round(self._race_s),
-                      "max_laps": snap.extra.get("max_laps")}
+                      "max_laps": snap.extra.get("max_laps"),
+                      # The car MODEL as the source gives it (extra["car"]: never an entry or team name;
+                      # None when it is not known) and its tank, so a log says which car it measured.
+                      "car": _car_model(snap.extra.get("car")),
+                      "capacity_l": _r(snap.fuel_capacity_l, 1)}
+            top = _num(snap.extra.get("fuel_ratio_max"))
+            if top is not None:                  # the top of the pit menu's fuel ratio, when it was read
+                header["fuel_ratio_max"] = top
             self._log_file.write_text(json.dumps(header) + "\n", encoding="utf-8")
         with self._log_file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
@@ -3596,7 +5020,26 @@ class Engineer:
             # The undercut on the car ahead and the risk of one from behind, as worked out at the last
             # update (they come after Claude is asked in an update): see strategist.SYSTEM.
             "undercut": self._uc_summary,
+            # What pit stops take here by the stand book, and the stops so far of the class cars
+            # around (pitbook.prompt_block: never over pitbook.PROMPT_CAP bytes): see strategist.SYSTEM.
+            "pit_book": self._pit_book(state),
         }
+
+    def _pit_book(self, state: dict) -> dict | None:
+        """The stand book's block for the plan picker and Ask Bernie: car numbers only, never a name."""
+        p = state.get("player") or {}
+        cls = p.get("cls")
+        rows = sorted((r for r in state.get("cars") or [] if r.get("cls") == cls),
+                      key=lambda r: r.get("class_place") or 999)
+        und = state.get("undercut") or (self._last_state or {}).get("undercut") or {}
+        targets = {r.get("id") for r in und.get("rivals") or []}
+        try:
+            return pitbook.prompt_block(
+                self._view, cls, state.get("stops"),
+                [{"id": r.get("id"), "number": r.get("number"), "player": r.get("id") == p.get("id")} for r in rows],
+                targets=targets, race_min=self._race_s / 60.0 if self._race_s else None)
+        except Exception:                         # noqa: BLE001 - extra context only: never stop a question
+            return None
 
     @staticmethod
     def _weather_summary(w: dict | None) -> dict | None:
@@ -3616,6 +5059,12 @@ def _slug(name: str) -> str:
 
 def _r(v: float | None, nd: int) -> float | None:
     return None if v is None else round(v, nd)
+
+
+def _car_model(v) -> str | None:
+    """The car model a source gives (extra["car"]) as the lap log keeps it: its text, trimmed and no
+    longer than a car name in the car book; None when it is not text."""
+    return v.strip()[:datarun.CAR_MAX] or None if isinstance(v, str) else None
 
 
 def _num(v) -> float | None:

@@ -96,6 +96,24 @@ class ResultsFolderTests(unittest.TestCase):
             self.assertIn("not there", launcher.results_words(str(Path(d) / "nope"), finder=lambda s: (None, None)))
             self.assertNotIn(d, launcher.results_words(d, finder=lambda s: (Path(d), "setting")))
 
+    def test_the_hint_in_the_empty_box_only_when_the_folder_was_found(self):
+        self.assertEqual(launcher.RESULTS_HINT, "Found automatically, nothing to set")
+        self.assertEqual(launcher.results_hint("", "Found (from Steam)"), launcher.RESULTS_HINT)
+        self.assertEqual(launcher.results_hint(None, "Found (from the running game)"), launcher.RESULTS_HINT)
+        self.assertEqual(launcher.results_hint("   ", "Found (from Steam)"), launcher.RESULTS_HINT)
+        # A folder typed in the box: the box shows that, never the hint over it.
+        self.assertEqual(launcher.results_hint("D:\\Games\\LMU", "Found (set here)"), "")
+        # Not found: there is something to set.
+        self.assertEqual(launcher.results_hint("", launcher.results_words(None, finder=lambda s: (None, None))), "")
+        self.assertEqual(launcher.results_hint("", ""), "")
+        self.assertEqual(launcher.results_hint("", None), "")
+        # The box emptied, but the words are still about the folder that was set by hand: they say
+        # nothing of whether the game's folder is found without it, so no hint yet.
+        self.assertEqual(launcher.results_hint("", "Found (set here)", "D:\\Games\\LMU"), "")
+        self.assertEqual(launcher.results_hint("", "Found (from Steam)", ""), launcher.RESULTS_HINT)
+        # It is no folder: saved as one it would be refused, so it must never reach the box itself.
+        self.assertIsNotNone(launcher.results_problem(launcher.RESULTS_HINT))
+
     def test_a_folder_that_is_not_there_is_a_problem_and_empty_is_fine(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(launcher.results_problem(""))
@@ -331,6 +349,15 @@ class ScreenButtonTests(unittest.TestCase):
         for (words, _), (_, tab) in zip(launcher.PAGE_BUTTONS, tabs):
             self.assertTrue(words.startswith(tab), (words, tab))
         self.assertNotIn("Past laps", [words for words, _ in launcher.PAGE_BUTTONS])
+
+    def test_the_race_plan_button_is_one_of_its_own(self):
+        # The Race plan page is not a tab, so its button is not one of the four screen buttons.
+        self.assertEqual(launcher.PLAN_BUTTON, ("Race plan", "/plan"))
+        self.assertEqual(len(launcher.PAGE_BUTTONS), 4)
+        self.assertNotIn(launcher.PLAN_BUTTON, launcher.PAGE_BUTTONS)
+        self.assertNotIn("/plan", [path for _, path in launcher.PAGE_BUTTONS])
+        self.assertNotIn("Race plan", [words for words, _ in launcher.PAGE_BUTTONS])
+        self.assertTrue((ROOT / "race_engineer" / "web" / "plan.html").is_file())
 
 
 class WindowTests(TempSettings):
@@ -1119,6 +1146,133 @@ class SetupWindowTests(TempSettings):
     @staticmethod
     def shown(root):
         return [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TButton" and w.winfo_manager()]
+
+    def test_the_race_plan_button_opens_the_page_of_the_running_race_engineer(self):
+        opened = []
+
+        def drive(root, seen):
+            plan = self.button(root, "Race plan")
+            screens = [self.button(root, words) for words, _ in launcher.PAGE_BUTTONS]
+            seen["beside"] = all(plan.master is b.master for b in screens)
+            seen["own"] = plan not in screens and len(screens) == 4
+            seen["off"] = plan.instate(["disabled"]) and all(b.instate(["disabled"]) for b in screens)
+            plan.invoke()                                # off: a press does nothing
+            seen["opened_while_off"] = list(opened)
+            self.button(root, "Start").invoke()
+            seen["on"] = pump(root, lambda: plan.instate(["!disabled"]))
+            plan.invoke()
+            seen["opened"] = list(opened)
+            self.button(root, "Stop").invoke()
+            seen["off_again"] = pump(root, lambda: plan.instate(["disabled"]))
+        with mock.patch.object(launcher.webbrowser, "open", side_effect=opened.append):
+            seen = self.run_window(drive)
+        self.assertTrue(seen["beside"])
+        self.assertTrue(seen["own"])
+        self.assertTrue(seen["off"])
+        self.assertEqual(seen["opened_while_off"], [])
+        self.assertTrue(seen["on"])
+        self.assertEqual(seen["opened"], [f"http://localhost:{PORT}/plan"])
+        self.assertTrue(seen["off_again"])
+        self.assertEqual(self.posts, [])                    # it only opens a page: nothing is sent
+
+    def results_box(self, root):
+        """The results folder row's hint label and its box."""
+        hint = next(w for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                    and w.cget("text") == launcher.RESULTS_HINT)
+        box = next(w for w in hint.master.winfo_children() if w.winfo_class() == "TEntry")
+        return hint, box
+
+    def test_the_results_folder_box_says_found_automatically_and_saves_nothing_of_it(self):
+        found = tempfile.TemporaryDirectory()
+        self.addCleanup(found.cleanup)
+        before = self.path.read_bytes()
+
+        def drive(root, seen):
+            hint, box = self.results_box(root)
+            seen["shown"] = hint.winfo_manager()
+            seen["box"] = box.get()
+            seen["words"] = [w.cget("text") for w in hint.master.winfo_children() if w.winfo_class() == "TLabel"]
+            seen["untouched"] = self.path.read_bytes() == before         # opening the window wrote nothing
+            # Typing in the box takes the hint away; emptying it brings it back.
+            box.insert(0, "D")
+            root.update()
+            seen["typing"] = hint.winfo_manager()
+            box.delete(0, "end")
+            root.update()
+            seen["emptied"] = hint.winfo_manager()
+            # Start saves the settings: the hint is not among them.
+            self.button(root, "Start").invoke()
+            pump(root, lambda: bool(FakeEngine.starts))
+            seen["box_after"] = box.get()
+        with mock.patch.object(launcher, "find_results", return_value=(Path(found.name), "steam")):
+            seen = self.run_window(drive)
+        self.assertEqual(seen["shown"], "place")
+        self.assertEqual(seen["box"], "")                   # the hint is over the box, not in it
+        self.assertIn("Found (from Steam)", seen["words"])
+        self.assertTrue(seen["untouched"])
+        self.assertEqual(seen["typing"], "")
+        self.assertEqual(seen["emptied"], "place")
+        self.assertEqual(seen["box_after"], "")
+        self.assertTrue(FakeEngine.starts)
+        self.assertIsNone(launcher.results_xml.saved_dir(self.path))
+        self.assertNotIn("Found automatically", self.path.read_text(encoding="utf-8"))
+        self.assertNotIn("Found automatically", " ".join(FakeEngine.starts[0]))
+
+    def test_no_hint_when_the_folder_was_not_found_or_is_set_by_hand(self):
+        def drive(root, seen):
+            hint, box = self.results_box(root)
+            seen["shown"] = hint.winfo_manager()
+            seen["box"] = box.get()
+        seen = self.run_window(drive)                       # not found (TempSettings)
+        self.assertEqual(seen["shown"], "")
+        self.assertEqual(seen["box"], "")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        launcher.results_xml.save_dir(self.path, folder.name)
+        with mock.patch.object(launcher, "find_results", return_value=(Path(folder.name), "setting")):
+            seen = self.run_window(drive)
+        self.assertEqual(seen["shown"], "")                 # the folder set by hand is what the box shows
+        self.assertEqual(Path(seen["box"]), Path(folder.name))
+
+    def emptied_after_a_folder_set_by_hand(self, found_without):
+        """The folder set by hand, the box emptied, then the box left (focus out): what the hint and
+        the words were at each step. `found_without`: the game's folder is found with none set."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        launcher.results_xml.save_dir(self.path, folder.name)
+
+        def finder(setting):
+            if setting:
+                return Path(folder.name), "setting"
+            return (Path(folder.name), "steam") if found_without else (None, None)
+
+        def drive(root, seen):
+            hint, box = self.results_box(root)
+            words = next(w for w in hint.master.winfo_children()
+                         if w.winfo_class() == "TLabel" and w is not hint)
+            seen["at_start"] = (hint.winfo_manager(), words.cget("text"))
+            box.delete(0, "end")
+            root.update()
+            seen["emptied"] = (hint.winfo_manager(), words.cget("text"))
+            box.event_generate("<FocusOut>")
+            root.update()
+            seen["left"] = (hint.winfo_manager(), words.cget("text"))
+        with mock.patch.object(launcher, "find_results", side_effect=finder):
+            return self.run_window(drive)
+
+    def test_emptying_a_folder_set_by_hand_never_says_found_automatically_before_it_is_looked_for(self):
+        seen = self.emptied_after_a_folder_set_by_hand(found_without=False)
+        self.assertEqual(seen["at_start"], ("", "Found (set here)"))
+        # Emptied: the words are still the hand-set folder's, so the hint does not claim the game's
+        # folder is found without it.
+        self.assertEqual(seen["emptied"][0], "")
+        # Left: looked for with nothing set, and not found: the words say so, and still no hint.
+        self.assertEqual(seen["left"], ("", "Not found: start the game once, or set the folder here"))
+
+    def test_emptying_a_folder_set_by_hand_shows_the_hint_once_it_is_found_without_one(self):
+        seen = self.emptied_after_a_folder_set_by_hand(found_without=True)
+        self.assertEqual(seen["emptied"][0], "")
+        self.assertEqual(seen["left"], ("place", "Found (from Steam)"))
 
     def test_test_voice_with_the_race_engineer_stopped(self):
         def drive(root, seen):

@@ -180,6 +180,11 @@ tr.me td{background:var(--panel2);font-weight:600}
 #g-alt{display:none;margin-top:4px}
 button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}
 #guide.box button.b{background:#2b1d00;color:#fff;border-color:#2b1d00}
+/* A race plan picked on the Race plan page is followed like a locked plan, but it is not a lock
+   the driver made here: in place of Unlock plan, a plain link to the page it is changed on. It
+   takes the place of the button (one or the other is shown), so the countdown is no taller. */
+#g-plan{color:var(--text2)}
+#guide.box #g-plan{color:#2b1d00}
 .vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
 .plan{cursor:pointer}
 .plan.locked{box-shadow:0 0 0 2px var(--text)}
@@ -242,6 +247,8 @@ html:not(.stack) #bn-lock{min-height:max(56px, calc(64px / var(--fit-z,1)));orde
 html:not(.stack) #bernie .bn-side{order:2}
 html:not(.stack) #g-unlock,html:not(.stack) #g-switch{min-height:calc(48px / var(--fit-z,1));min-width:calc(96px / var(--fit-z,1));
   margin:calc(-5px / var(--fit-z,1)) 0}
+html:not(.stack) #g-plan{display:inline-flex;align-items:center;min-height:calc(48px / var(--fit-z,1));
+  font-size:max(12px, calc(13px / var(--fit-z,1)));margin:calc(-5px / var(--fit-z,1)) 0}
 html:not(.stack) #bernie .bn-side label{display:flex;align-items:center;gap:.4em;min-height:calc(44px / var(--fit-z,1));
   font-size:max(12px, calc(13px / var(--fit-z,1)));cursor:pointer}
 html:not(.stack) #bn-on{width:calc(22px / var(--fit-z,1));height:calc(22px / var(--fit-z,1));margin:0}
@@ -285,7 +292,7 @@ html.stack #map{height:60vw}
   <div class="g-main"><div class="g-lbl" id="g-lbl"></div><div id="g-head"></div><div class="small" id="g-sub"></div></div>
   <div class="g-mid"><div id="g-take"></div><div class="small" id="g-then"></div><div class="small" id="g-save"></div>
     <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
-  <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button></div>
+  <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button><a class="small" id="g-plan" href="/plan" style="display:none">Change on the Race plan page</a></div>
 </section>
 <div id="deck">
 <button class="pg" id="pg-prev" type="button" aria-label="Previous window">&#8249;</button>
@@ -294,7 +301,7 @@ html.stack #map{height:60vw}
     <section id="bernie" aria-live="polite">
       <button id="bn-ask" type="button"><img src="/bernie.png" alt=""><span>ASK BERNIE<small id="bn-sub"></small></span></button>
       <div class="vrow bn-side">
-        <span class="chip claude" id="bn-claude">&#10003; Claude</span>
+        <span class="chip claude" id="bn-claude">&#10003; API</span>
         <label class="small"><input type="checkbox" id="bn-on"> Ask Bernie</label>
       </div>
       <div class="bn-mid" id="bn-mid" style="display:none"><div id="bn-head"></div><div class="small" id="bn-take"></div><div class="small" id="bn-out"></div><div class="small" id="bn-then"></div></div>
@@ -675,7 +682,8 @@ function drawStrategy(s) {
   const pt = s.pit_times;
   // Where the pit lane loss comes from: the game, the player's own stops here, or the app's figure.
   const LANE_FROM = {game: 'from the game', measured: 'measured from your stops',
-                     'measured once': 'measured from one stop', seen: "from the other cars' stops", assumed: 'assumed'};
+                     'measured once': 'measured from one stop', seen: "from the other cars' stops", assumed: 'assumed',
+                     learnt: 'learnt from past races' + (pt && pt.pit_lane_loss_n ? ', n=' + pt.pit_lane_loss_n : '')};
   $('s-pit').textContent = !pt ? '' : (pt.source === 'game'
       ? `Pit timing from the game: fuel ${num(pt.refuel_l_per_s, 1)} L/s · four tyres ${num(pt.tyre_change_s, 0)} s`
       : 'Pit timing: assumed')
@@ -885,26 +893,53 @@ function drawTeam(s) {
   $('d-rules').textContent = rules.join(' · ');
 }
 
+// The race plan picked on the Race plan page (/plan; state.baseline, guide key "raceplan") and a
+// practice data run's one stop ("datarun") are followed like a locked plan, but they are not a lock
+// the driver made here: the line says "Race plan: Long first", not "Locked plan", and there is no
+// Unlock (a race plan is changed on its own page; a data run is stopped there or on Setup). While a
+// plan the driver locked comes first, the race plan is paused and the line says so.
+const OWN_PLANS = ['raceplan', 'datarun'];
+function planLabel(g, b) {
+  if (g.key === 'raceplan') return 'Race plan: ' + (b && b.name ? b.name : String(g.name || '').replace(/^Race plan: /, ''));
+  if (g.key === 'datarun') return g.name || 'Practice data run';
+  return 'Locked plan: ' + g.name + (b && b.status === 'suspended' ? ' · ' + (b.key === 'datarun' ? 'Data run paused' : 'Race plan paused') : '');
+}
+// The race plan was spread again (state.baseline.changed): why, and the new next stop lap. Shown on
+// the lap it happened and the one after, as the engine's own "Plan changed" warning is. '' with none.
+function planChange(b, lap) {
+  const ch = b && b.status !== 'done' ? b.changed : null;
+  if (!ch || lap == null || lap < ch.at_lap || lap - ch.at_lap > 1) return '';
+  const to = Array.isArray(ch.to) ? ch.to : [];
+  return 'Plan changed. ' + (ch.why ? ch.why + ' ' : '') + (to.length ? 'Next stop lap ' + to[0] + '.' : 'No more stops.');
+}
 let altId = null;
 function drawGuide(s) {
   const g = s.guide, box = $('guide');
   $('s-hint').style.display = g ? 'none' : '';
   if (!g) { box.className = ''; return; }
   box.className = 'on ' + g.phase;
-  $('g-lbl').textContent = 'Locked plan: ' + g.name;
+  $('g-lbl').textContent = planLabel(g, s.baseline);
+  $('g-unlock').style.display = OWN_PLANS.includes(g.key) ? 'none' : '';
+  $('g-plan').style.display = g.key === 'raceplan' ? '' : 'none';
   $('g-head').textContent = g.headline;
   $('g-sub').textContent = g.sub;
   $('g-take').textContent = takeText(g.take, multiClass(s));
   $('g-then').textContent = g.phase === 'done' || g.phase === 'pit' ||           // "done" says so in g.sub
-      (g.phase === 'box' && g.laps_until == null) ? '' :                          // "BOX NOW": nothing comes "then"
+      (g.phase === 'box' && g.laps_until == null) ||                              // "BOX NOW": nothing comes "then"
+      (g.phase === 'run' && g.stop_lap == null) ? '' :                            // a data run waiting for a lap: no stop yet
     (g.then.length ? 'Then stops on lap ' + g.then.join(', ') : 'Then to the finish') +
     (g.tyre_risk ? '  ·  tyres go past the wear limit on this plan' : '');
   const sv = g.save;
   $('g-save').textContent = !sv ? '' : 'Saving target: ' + num(sv.fuel_target, 2) + ' L a lap' +
     (sv.energy_target != null ? ', ' + num(sv.energy_target, 2) + '% energy a lap' : '') +
     (sv.still_to_find_pct > 0.2 ? '  ·  still ' + num(sv.still_to_find_pct, 1) + '% to find' : '  ·  on target');
-  $('g-warn').style.display = g.warning ? 'inline-block' : 'none';
-  $('g-warn').textContent = g.warning ? 'Warning: ' + g.warning : '';
+  // The change note stands in for the engine's own "Plan changed. <why>" (it says that and the new
+  // stop lap), in the same place: one line, so the countdown is no taller for it.
+  const change = planChange(s.baseline, s.player ? s.player.lap : null);
+  const other = g.warning && !(change && g.warning.startsWith('Plan changed.')) ? 'Warning: ' + g.warning : '';
+  const warn = [change, other].filter(Boolean).join(' · ');
+  $('g-warn').style.display = warn ? 'inline-block' : 'none';
+  $('g-warn').textContent = warn;
   altId = g.alt ? g.alt.id : null;
   $('g-alt').style.display = g.alt ? 'block' : 'none';
   if (g.alt) {
@@ -1041,7 +1076,7 @@ function drawBernie(b, stopped) {
     : p ? (left == null ? 'saying the plan…' : 'press again to lock') : '';
   // The box words first, as said and locked ("Box this lap" once the line is crossed), then Claude's
   // headline if it adds something: p.head (bernie.head_words), never Claude's own "Box next lap".
-  $('bn-head').textContent = p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (Claude)' : '') : '';
+  $('bn-head').textContent = p ? (p.head || p.box_words || '') + (p.source === 'claude' ? ' (API)' : '') : '';
   $('bn-take').textContent = p ? bernieTake(p) : '';
   $('bn-out').textContent = p ? bernieOut(p) : '';
   const last = b.on && b.last ? b.last : null;      // how the last offer ended: locked, or lapsed (the plan in force stayed)

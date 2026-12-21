@@ -99,6 +99,8 @@ CREATE_NO_WINDOW = 0x08000000
 # The start window's screen buttons: the same four screens, in the same order, as the touch tabs at the
 # top of every page (web/tabs.css). Words on the button, the page's address.
 PAGE_BUTTONS = (("Main screen", "/"), ("Pit screen", "/pit"), ("Stops", "/stops"), ("Review", "/review"))
+# The Race plan page (web/plan.html) is not a tab: a button of its own beside those four.
+PLAN_BUTTON = ("Race plan", "/plan")
 # The race engineer's own icon (tools/make_app_icon.py draws it), next to the pages that use it too.
 ICON_DIR = Path(__file__).resolve().parent / "web"
 
@@ -339,6 +341,17 @@ def api_post(port: int, path: str, body: dict, *, urlopen=None, timeout: float =
         return None
 
 
+def api_get(port: int, path: str, *, urlopen=None, timeout: float = 3.0) -> dict | None:
+    """GET `path` from the race engineer running on this PC (127.0.0.1): its JSON answer, or None
+    when it does not answer (or answers an error)."""
+    try:
+        with (urlopen or urllib.request.urlopen)(f"http://127.0.0.1:{int(port)}{path}", timeout=timeout) as r:
+            answer = json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
 def piper_ready() -> bool:
     """The Piper voice is installed for this copy ("auto" then means Piper, as at Start)."""
     return find_piper(ROOT, PACKAGED)[0] is not None
@@ -466,6 +479,83 @@ def results_words(setting: str | None, finder=None) -> str:
     if found is None:
         return "Not found: start the game once, or set the folder here"
     return f"Found ({RESULTS_HOW.get(how, how)})"
+
+
+RESULTS_HINT = "Found automatically, nothing to set"
+
+
+def results_hint(setting: str | None, words: str, words_for: str | None = None) -> str:
+    """The grey hint in the start window's EMPTY results folder box: the folder was found without one
+    being set, so there is nothing to do ("" with a folder typed, or with none found). `words` is
+    results_words' line and `words_for` the folder it was worked out for (None or "": none set):
+    words about a folder set by hand say nothing of whether the game's folder is found without it,
+    so the box emptied after them shows no hint until the words are worked out again. It is laid
+    over the box and is never the box's own text, so it can never be saved as a folder."""
+    return RESULTS_HINT if not (setting or "").strip() and not (words_for or "").strip() \
+        and (words or "").startswith("Found") else ""
+
+
+LEARN_NOT_RUNNING = "Start the race engineer first: it reads the past races (with no game running)"
+LEARN_READING = "Reading past races in the background"
+LEARN_POLL_S = 2.0              # while past races are read, the start window asks how far it has got this often
+LEARN_FOLLOW_S = 900.0          # ... and for no longer than this after one press
+
+
+def learn_words(answer: dict | None) -> str:
+    """The start window's words for Learn from past races, from the running race engineer's answer
+    (POST or GET /api/stops/backfill): what it said, and the stand book in short. No answer: said so.
+    While a pass is under way, how far it has got, once the files are counted. The answer to the
+    press itself comes before that ("ok": the pass has only just begun, and any count in it is not
+    this pass's): shown as a count it read "Reading past races: 0 of 0", as if nothing was found."""
+    if not isinstance(answer, dict):
+        return LEARN_NOT_RUNNING
+    words = str(answer.get("message") or answer.get("words") or "").strip()
+    book = answer.get("book") if isinstance(answer.get("book"), dict) else {}
+    if answer.get("running"):
+        total = int(answer.get("files") or 0)
+        if total and not answer.get("ok"):
+            done = int(answer.get("read") or 0) + int(answer.get("skipped") or 0)
+            words = f"Reading past races: {done} of {total}"
+        else:
+            words = words or LEARN_READING
+    elif book.get("stops"):
+        words = (words + ". " if words else "") + f"The book holds {book['stops']} stops from {book.get('files') or 0} races"
+    return words or "Nothing learnt yet"
+
+
+def learn_past_races(port: int | None, post=None) -> str:
+    """Learn from past races, asked of the race engineer running on this PC (it reads the game's
+    results files, read only, in the background, only with no game running). The words to show."""
+    if port is None:
+        return LEARN_NOT_RUNNING
+    return learn_words((post or api_post)(port, "/api/stops/backfill", {"action": "start"}))
+
+
+def learn_follow(port: int | None, say, *, post=None, get=None, sleep=time.sleep, going=None,
+                 poll_s: float = LEARN_POLL_S, max_s: float = LEARN_FOLLOW_S) -> None:
+    """Learn from past races from the press to the end of the pass, for a worker thread (never the
+    window's own): the race engineer is asked to start (POST), and while it says a pass is under way
+    it is asked how far that has got every `poll_s` seconds (GET). `say(words)` gets the words of the
+    first answer and then each change, so the window's line is right at once, is corrected as the
+    count arrives and ends on what was learnt. It stops when the pass does, when the race engineer
+    no longer answers, when `going()` says no (another press, the window closing), or after `max_s`."""
+    if port is None:
+        say(LEARN_NOT_RUNNING)
+        return
+    answer = (post or api_post)(port, "/api/stops/backfill", {"action": "start"})
+    said = learn_words(answer)
+    say(said)
+    waited = 0.0
+    while isinstance(answer, dict) and answer.get("running") and waited < max_s:
+        sleep(poll_s)
+        waited += poll_s
+        if going is not None and not going():
+            return
+        answer = (get or api_get)(port, "/api/stops/backfill")
+        words = learn_words(answer)
+        if words != said:
+            said = words
+            say(words)
 
 
 def results_problem(text: str) -> str | None:
@@ -802,14 +892,62 @@ def main() -> None:
     r_dir = tk.StringVar(value=results_xml.saved_dir(SETTINGS) or "")
     rrow = ttk.Frame(g)
     rrow.columnconfigure(0, weight=1)
-    ttk.Entry(rrow, textvariable=r_dir).grid(row=0, column=0, sticky="ew")
+    r_entry = ttk.Entry(rrow, textvariable=r_dir)
+    r_entry.grid(row=0, column=0, sticky="ew")
     r_words = ttk.Label(rrow, foreground="#666", font=("Segoe UI", 9))
     r_words.grid(row=1, column=0, sticky="w")
     row(g, 4, "LMU results folder", rrow)
+    # The grey hint in the empty box when the folder was found (results_hint): a label laid over the
+    # box, never the box's own text (r_dir), so Start and closing the window never save it as a folder.
+    r_hint = ttk.Label(rrow, text=RESULTS_HINT, foreground="#888", cursor="xterm",
+                       background=ttk.Style().lookup("TEntry", "fieldbackground") or "white")
+    r_typing = {"on": False}                             # the box has the keyboard: the hint is out of the way
+    r_for = {"dir": None}                                # the folder r_words was worked out for (None: none set)
+
+    def show_hint(*_) -> None:
+        if not r_typing["on"] and results_hint(r_dir.get(), r_words.cget("text"), r_for["dir"]):
+            r_hint.place(in_=r_entry, x=5, rely=0.5, anchor="w")
+        else:
+            r_hint.place_forget()
+
+    def r_focus(on: bool) -> None:
+        r_typing["on"] = on
+        if not on and (r_dir.get().strip() or None) != r_for["dir"]:
+            show_results()                               # the box was changed: the words for what is in it now
+        else:
+            show_hint()
+    r_entry.bind("<FocusIn>", lambda _e: r_focus(True))
+    r_entry.bind("<FocusOut>", lambda _e: r_focus(False))
+    r_hint.bind("<Button-1>", lambda _e: r_entry.focus_set())    # a click on the hint is a click in the box
+    r_dir.trace_add("write", show_hint)
 
     def show_results() -> None:
-        r_words.config(text=results_words(r_dir.get().strip() or None))
+        r_for["dir"] = r_dir.get().strip() or None
+        r_words.config(text=results_words(r_for["dir"]))
+        show_hint()
     show_results()
+    # Learn from past races (pitbook.py): the running race engineer reads the results files already
+    # on this PC into its stand book, in the background, only with no game running.
+    lrow = ttk.Frame(g)
+    lrow.columnconfigure(1, weight=1)
+    l_words = ttk.Label(lrow, foreground="#666", font=("Segoe UI", 9), wraplength=330, justify="left")
+
+    learn_run = {"n": 0}                                 # the press being followed: a later one takes over
+
+    def learn() -> None:
+        port = running_port()
+        l_words.config(text="Asking the race engineer…" if port is not None else LEARN_NOT_RUNNING)
+        if port is not None:
+            # Asked, and then followed until the pass ends, off the window's thread (learn_follow):
+            # each answer's words come back through `answers`, as the other answers do.
+            learn_run["n"] += 1
+            n = learn_run["n"]
+            threading.Thread(target=lambda: learn_follow(
+                port, lambda words: answers.put(("learn", words, None)),
+                going=lambda: learn_run["n"] == n and not closing.is_set()), daemon=True).start()
+    ttk.Button(lrow, text="Learn from past races", command=learn).grid(row=0, column=0, sticky="w")
+    l_words.grid(row=0, column=1, sticky="w", padx=(8, 0))
+    row(g, 5, "Pit times", lrow)
 
     vf = frame("Voice")
     tick(vf, 0, "Speak the calls", v["speak"])
@@ -895,6 +1033,12 @@ def main() -> None:
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))
         page_btns.append(b)
+    # The Race plan page (/plan): not one of the four tabs, so a button of its own, set a little apart.
+    # Like the screen buttons it opens the page of the running race engineer, and is off until Start.
+    plan_btn = ttk.Button(pages, text=PLAN_BUTTON[0],
+                          command=lambda: webbrowser.open(
+                              f"http://localhost:{int(started_with.get('port', 8765))}{PLAN_BUTTON[1]}"))
+    plan_btn.pack(side="left", padx=(12, 0))
     # Updates: the choice, then only the buttons that can be used now (update_view), then its line.
     uf = ttk.Frame(right)
     uf.pack(anchor="w", pady=(0, 4))
@@ -1271,13 +1415,15 @@ def main() -> None:
             elif kind == "removed":
                 loaded["key"] = key_loaded()
                 tell(what)
+            elif kind == "learn":                        # Learn from past races: what the race engineer said
+                l_words.config(text=what)
         if closing.is_set():                             # Install or Go back: the updater's program has it now
             on_close()
             return
         running = engine.running
         start_btn.config(text="Stop" if running else "Start")
         restart_btn.state(["!disabled"] if running else ["disabled"])
-        for b in page_btns:
+        for b in (*page_btns, plan_btn):
             b.state(["!disabled"] if running else ["disabled"])
         if running:
             h = last["health"]
