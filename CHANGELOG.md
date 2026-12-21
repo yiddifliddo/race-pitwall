@@ -8,6 +8,23 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- The race uses your practice data run by itself: in every later session in
+  that car at that track, the plans, the pit window and the box calls start
+  from lap 1 on what the run measured (fuel and energy a lap, the fuel ratio,
+  lap time, tyre wear, fade, lap time a litre, the cold out-lap, the pit lane
+  and the pit stop times), until your own laps and stops in the session have
+  measured them again. The lap time, burn, wear, fade and out-lap of a run
+  on slicks are used on a dry track only, and of a run on inters or wets on
+  a wet one. The first box call gives the run's fuel ratio. Main and Pit
+  show where it came from: "practice data run (20 Dec)".
+- "Practice Track Data Required" in amber on the main screen and, large, on
+  the Race plan page when no practice data is stored for the car at the
+  track. It goes once there is some.
+- The car book keeps the mean track and air temperature of each data run's
+  counted laps; the Race plan page says "measured 20 Dec, track 31°C".
+
 ### Changed
 
 - The Race plan page starts with the practice data run, the step done
@@ -26,6 +43,11 @@ While the version starts with 0, anything can still change between versions.
   this plan, the backtick key and the start window's tick work as before.
   Main no longer turns to window 1 or holds its arrows while Bernie has a plan
   on offer.
+- The car book keeps every practice data run for good: the limit of 400
+  cars is gone, and nothing deletes an entry. A write is still whole or not
+  at all.
+- The Race plan page's small "No practice data run for this car at this
+  track yet" note is replaced by the large "Practice Track Data Required".
 
 ### Fixed
 

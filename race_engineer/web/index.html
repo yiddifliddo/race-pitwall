@@ -111,6 +111,8 @@ main.paged[data-page="3"] > .col-b > .panel{flex:1 !important}
 .advice{margin:6px 0 8px;font-size:15px}
 .ratio-warn{display:block;margin-top:2px;font-weight:650}
 .ratio-warn.low{color:var(--crit)}
+/* No practice data stored for this car at this track (state.practice.required): glanceable, amber. */
+.practice-req{display:none;margin:4px 0 6px;font-size:22px;font-weight:750;color:var(--warn)}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .tile{background:var(--panel2);border-radius:8px;padding:7px 9px;min-width:0}
 .tile .k{color:var(--text2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -312,6 +314,7 @@ html.stack #map{height:60vw}
       <h2>Fuel and energy <span class="chip" id="f-status">No data</span></h2>
       <div class="hero"><span class="n" id="f-laps">–</span><span class="u"><span id="f-laps-u">laps left</span><br><span id="f-limit"></span></span></div>
       <div class="advice" id="f-advice"></div>
+      <div class="practice-req" id="f-practice">Practice Track Data Required</div>
       <div class="advice" id="f-ratio" style="display:none"><span id="f-ratio-v"></span> <span class="ratio-warn" id="f-ratio-w"></span></div>
       <div class="tiles">
         <div class="tile"><div class="k">Burn rate</div><div class="v" id="f-burn">–</div><div class="s" id="f-burn-s">L per lap</div></div>
@@ -501,7 +504,13 @@ function drawLimits(tl) {
     : fig(tl.left) + (tl.left === 1 ? ' point' : ' points') + ' to the penalty');
 }
 
-function drawFuel(p) {
+// Where the figures come from when a practice data run measured them: "practice data run (20 Dec)".
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function practiceWords(pr) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec((pr && pr.at) || '');
+  return 'practice data run' + (m && MONTHS[+m[2] - 1] ? ' (' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ')' : '');
+}
+function drawFuel(p, pr) {
   const st = { ok: ['good', 'OK'], tight: ['warn', 'Tight'], short: ['crit', 'Stop needed'], unknown: ['', 'No data'],
                finished: ['', 'Finished'] }[p.status] || ['', '–'];
   // Out of the race with the race still on (retired, put out): it stopped, it did not finish.
@@ -511,16 +520,18 @@ function drawFuel(p) {
     : p.finished ? 'laps were left in the car at the finish' : 'laps left';
   $('f-limit').textContent = p.limiting ? 'limited by ' + p.limiting : '';
   $('f-advice').textContent = p.advice || '';
+  // No practice data stored for this car at this track: the figures are not this car's measured ones.
+  $('f-practice').style.display = pr && pr.required && !p.finished ? 'block' : 'none';
   $('f-burn').textContent = num(p.fuel_per_lap, 2);
   // Until three laps have been measured, one odd lap can still show: say how many it rests on.
-  $('f-burn-s').textContent = 'L per lap' + (p.burn_from === 'history' ? ' · from earlier sessions' : p.burn_provisional ? ' · provisional' : p.burn_laps < 3 ? ' · from ' + plural(p.burn_laps, 'lap') : '') +
+  $('f-burn-s').textContent = 'L per lap' + (p.burn_from === 'book' ? ' · ' + practiceWords(pr) : p.burn_from === 'history' ? ' · from earlier sessions' : p.burn_provisional ? ' · provisional' : p.burn_laps < 3 ? ' · from ' + plural(p.burn_laps, 'lap') : '') +
     (p.fuel_last_lap != null ? ' · last ' + num(p.fuel_last_lap, 2) : '');
   $('f-fuel').textContent = num(p.fuel_l) + ' L';
   $('f-fuel-bar').style.width = Math.round(100 * p.fuel_l / p.fuel_capacity_l) + '%';
   $('f-energy').textContent = p.energy_pct == null ? 'n/a' : num(p.energy_pct, 0) + '%';
   $('f-energy-s').textContent = p.energy_per_lap == null ? '' : num(p.energy_per_lap, 1) + '% per lap · ' + num(p.laps_left_energy) + ' laps';
   $('f-tofinish').textContent = num(p.laps_to_finish);
-  const lapFrom = { history: ' (from earlier sessions)', class: ' (class best so far)', own: ' (your only lap)', expected: ' (expected on these tyres)' }[p.avg_lap_from] || '';
+  const lapFrom = { book: ' (' + practiceWords(pr) + ')', history: ' (from earlier sessions)', class: ' (class best so far)', own: ' (your only lap)', expected: ' (expected on these tyres)' }[p.avg_lap_from] || '';
   $('f-avglap').textContent = p.finished ? 'race over' : p.avg_lap_s == null ? '' : 'at ' + lapTime(p.avg_lap_s) + lapFrom;
   $('f-need').textContent = p.fuel_to_finish_l == null ? '–' : num(p.fuel_to_finish_l, 0) + ' L';
   $('f-delta').textContent = p.fuel_delta_l == null ? '' : (p.fuel_delta_l >= 0 ? num(p.fuel_delta_l, 0) + ' L spare' : num(-p.fuel_delta_l, 0) + ' L short in tank');
@@ -544,7 +555,7 @@ const TYRE_LETTER = { dry: 'S', inter: 'I', wet: 'W', unknown: '?' };
 const CAT_NAME = { dry: 'slicks', inter: 'intermediates', wet: 'wets', unknown: 'not known' };
 const TYRE_FROM = { game: 'from the game', mapped: 'from the game (another car model: a guess)',
                     inferred: 'worked out from its stop and lap times', assumed: 'assumed' };
-const WEAR_FROM = { history: 'wear from earlier sessions', 'other conditions': 'wear from other conditions' };
+const WEAR_FROM = { book: 'wear from the practice data run', history: 'wear from earlier sessions', 'other conditions': 'wear from other conditions' };
 
 function drawWeather(s) {
   const w = s.weather, chip = $('h-wx');
@@ -681,11 +692,11 @@ function drawStrategy(s) {
   $('s-watch').textContent = c.watch ? 'Switch if: ' + c.watch : '';
   const pt = s.pit_times;
   // Where the pit lane loss comes from: the game, the player's own stops here, or the app's figure.
-  const LANE_FROM = {game: 'from the game', measured: 'measured from your stops',
+  const LANE_FROM = {game: 'from the game', measured: 'measured from your stops', book: 'from the practice data run',
                      'measured once': 'measured from one stop', seen: "from the other cars' stops", assumed: 'assumed',
                      learnt: 'learnt from past races' + (pt && pt.pit_lane_loss_n ? ', n=' + pt.pit_lane_loss_n : '')};
-  $('s-pit').textContent = !pt ? '' : (pt.source === 'game'
-      ? `Pit timing from the game: fuel ${num(pt.refuel_l_per_s, 1)} L/s · four tyres ${num(pt.tyre_change_s, 0)} s`
+  $('s-pit').textContent = !pt ? '' : (pt.source === 'game' || pt.source === 'book'
+      ? `Pit timing from the ${pt.source === 'book' ? 'practice data run' : 'game'}: fuel ${num(pt.refuel_l_per_s, 1)} L/s · four tyres ${num(pt.tyre_change_s, 0)} s`
       : 'Pit timing: assumed')
     + ` · pit lane ${num(pt.pit_lane_loss_s, 0)} s (${LANE_FROM[pt.pit_lane_loss_source] || 'assumed'})`
     // The game's estimate as the menu is set now, with the repair (state.damage): the time stood still.
@@ -803,8 +814,8 @@ function drawUndercut(uc) {
   if (!f) { $('uc-fade').textContent = ''; return; }
   const bits = [f.s_per_lap == null ? 'Tyre fade: ' + f.laps + ' of ' + f.needed + ' clean laps on this set'
     : 'Tyre fade ' + num(f.s_per_lap, 2) + ' s a lap ± ' + num(f.se, 2)];
-  bits.push('fuel ' + num(f.fuel_s_per_l, 3) + ' s a lap per L (' + (f.fuel_from === 'laps' ? 'measured' : 'assumed') + ')');
-  bits.push('cold tyres ' + num(f.cold_tyre_s, 1) + ' s (' + (f.cold_from === 'laps' ? 'measured' : 'assumed') + ')');
+  bits.push('fuel ' + num(f.fuel_s_per_l, 3) + ' s a lap per L (' + (f.fuel_from === 'laps' ? 'measured' : f.fuel_from === 'book' ? 'practice data run' : 'assumed') + ')');
+  bits.push('cold tyres ' + num(f.cold_tyre_s, 1) + ' s (' + (f.cold_from === 'laps' ? 'measured' : f.cold_from === 'book' ? 'practice data run' : 'assumed') + ')');
   // Each rival's next stop and where it came from: its own stints, else an estimate from the class's
   // stops or earlier races here ('est.'), else not known (never the player's own plan).
   const FROM = {'its stints': '', 'class': ' (est., class)', 'history': ' (est., earlier races)'};
@@ -1273,7 +1284,7 @@ async function tick() {
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
     lastState = s;
-    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
+    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player, s.practice); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     drawPractice(s.data_run);                    // the Practice Session button: the data run on or off
     const live = !!(s.session && !s.waiting);    // a session on the screens: the Setup chip hides at once
     if (live !== liveSession) { liveSession = live; drawSetupChip(); }

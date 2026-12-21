@@ -1568,7 +1568,8 @@ class View:
         """Today's pit model for a class (stopwatch.PitModel: the game's own timing for the player's
         class, else assumed) with the learnt figures that are sure enough put in: the fuel's time for
         a whole tank, four tyres, two tyres, the base, a swap. `keep_game`: figures the game itself
-        gave (today.source "game") stay, and only what the game does not give (two tyres) is added.
+        gave (today.source "game"), or a practice data run measured for this car here (today.source
+        "book": the car book, datarun.CarBook), stay, and only what neither gives (two tyres) is added.
         Each learnt figure is named in the model's `parts` (figure, "learnt", stops, source)."""
         if today.concurrent or not self.figures(cls):
             return today
@@ -1582,7 +1583,7 @@ class View:
                 parts.append((show, "learnt", f["n"], f["src"]))
 
         put("tyres2_s", "tyres2", "tyres2")
-        if not (keep_game and today.source == "game"):
+        if not (keep_game and today.source in ("game", "book")):
             put("fuel_tank_s", "fuel", "fuel")
             if "fuel_tank_s" in change:
                 change["energy_tank_s"] = None    # the fuel's share of the tank times the stand (as the live reading)

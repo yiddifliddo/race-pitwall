@@ -33,7 +33,10 @@ The file: versioned, written to a temporary file of its own and moved into place
 times when Windows refuses the move because another thread holds the file). A file that cannot be
 used (damaged, or another version's) is put aside as car-book.bad.json (a later one as
 car-book.bad.2.json and on: the first is never written over) and a new book begun; a row
-of the wrong shape is dropped on its own. Nothing here raises for what a file holds.
+of the wrong shape is dropped on its own. Nothing here raises for what a file holds. Every entry is
+kept for good, with the track and air temperature its latest run was measured at: nothing is ever
+dropped for being old. The engineer reads this car's entry by itself in every session (practice,
+qualifying and the race), so a race plans from what the data run measured from lap 1.
 
 Standard library only. Pure sums: no clock (the date a run was made is given by the caller), no
 threads of its own, no network, and no file touched but the car book's own.
@@ -56,8 +59,12 @@ BOOK_NAME = "car-book.json"
 BAD_NAME = "car-book.bad.json"
 BAD_KEEP = 5                   # damaged books kept put aside: the first, then .2 to .5 (the last replaced)
 BOOK_VERSION = 1
-BOOK_MAX_BYTES = 2_000_000     # a file larger than this is not a car book
-BOOK_MAX_CARS = 400            # the newest entries kept
+# A file larger than this is not a car book. Every entry is kept for good (there is no cap on how
+# many): an entry is about 2 kB, so this is room for some 25,000 cars, tracks and kinds of tyre. A
+# put that would make the file larger than this is refused (the file stays as it was), so the book
+# never grows into a file it would itself put aside as damaged.
+BOOK_MAX_BYTES = 50_000_000
+TEMP_RANGE_C = (-40.0, 90.0)   # a track or air temperature outside this is not one
 KINDS = ("dry", "inter", "wet")            # the kind of tyre a run was made on
 FROM = ("measured", "game")                # where a figure in the book came from
 CAR_MAX = 60                               # a car or class name is at most this long
@@ -123,6 +130,12 @@ def _date(text) -> str | None:
     if not m or not (1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31):
         return None
     return text
+
+
+def _temp(v) -> float | None:
+    """A track or air temperature (degrees C) as the book keeps it, to 0.1; None when it is not one."""
+    x = _num(v)
+    return round(x, 1) if x is not None and TEMP_RANGE_C[0] <= x <= TEMP_RANGE_C[1] else None
 
 
 def _name(text) -> str | None:
@@ -213,7 +226,8 @@ def _entry(row) -> dict | None:
     runs = row.get("runs")
     runs = runs if isinstance(runs, int) and not isinstance(runs, bool) and 1 <= runs <= 100000 else 1
     return {"game": row["game"], "track": track, "car": car, "cls": cls, "kind": row["kind"],
-            "car_known": row.get("car_known") is not False, "runs": runs, "at": at, "fig": fig}
+            "car_known": row.get("car_known") is not False, "runs": runs, "at": at,
+            "track_temp_c": _temp(row.get("track_temp_c")), "air_temp_c": _temp(row.get("air_temp_c")), "fig": fig}
 
 
 class CarBook:
@@ -222,8 +236,12 @@ class CarBook:
     `folder` is the logs folder (the file in it is BOOK_NAME), or None: then nothing is read and
     nothing is written, ever. `problem` is None, or plain words when the file there could not be
     used: a damaged file, or one of another version, is put aside as BAD_NAME and a new book begun
-    (it is never raised). An entry is {"car", "cls", "runs", "at", "fig": {name: {"v", "n", "from",
-    "at"}}} with the names of raceplan.FIGURES, which is what raceplan.figures takes as `car_entry`.
+    (it is never raised). An entry is {"car", "cls", "runs", "at", "track_temp_c", "air_temp_c",
+    "fig": {name: {"v", "n", "from", "at"}}} with the names of raceplan.FIGURES, which is what
+    raceplan.figures takes as `car_entry`. The temperatures are the latest run's (degrees C as the
+    game gives them, the mean over its counted laps; None when the game gave none).
+
+    Every entry is kept for good: nothing is ever dropped for being old, however many there are.
 
     Any number of CarBook objects may be open on one file, from any thread: each put reads the file
     again before it merges, and the readers notice a file that changed."""
@@ -274,7 +292,7 @@ class CarBook:
         if v != BOOK_VERSION:
             return None, "version", sig
         cars: dict[str, dict] = {}
-        for row in data["cars"][-2 * BOOK_MAX_CARS:]:
+        for row in data["cars"]:
             e = _entry(row)
             if e is not None:
                 key = _key(e["game"], e["track"], e["car"], e["kind"])
@@ -329,6 +347,8 @@ class CarBook:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             text = json.dumps({"v": BOOK_VERSION, "cars": list(cars.values())}, separators=(",", ":"))
+            if len(text.encode("utf-8")) > BOOK_MAX_BYTES:
+                return False                     # (it would no longer read as a car book: the file stays)
             tmp.write_text(text, encoding="utf-8")
             _again(lambda: os.replace(tmp, path))
         except (OSError, ValueError, TypeError):
@@ -347,9 +367,10 @@ class CarBook:
     # -- reading -----------------------------------------------------------------------------------
     def entry(self, game, track, car, kind="dry") -> dict | None:
         """The entry for this car at this track on this kind of tyre, a copy: {"car", "cls", "runs",
-        "at", "fig": {name: {"v", "n", "from", "at"}}} (and "car_known", "kind"), or None. `track`
-        as the game names it (it is kept as raceplan.short_name(track)); `car` the car model, or
-        the class name when the model is not known."""
+        "at", "track_temp_c", "air_temp_c", "fig": {name: {"v", "n", "from", "at"}}} (and
+        "car_known", "kind"), or None. `track` as the game names it (it is kept as
+        raceplan.short_name(track)); `car` the car model, or the class name when the model is not
+        known."""
         key = _key(game, track, car, kind)
         if key is None or self.folder is None:
             return None
@@ -358,30 +379,40 @@ class CarBook:
             e = self._cars.get(key)
             return None if e is None else {
                 "car": e["car"], "cls": e["cls"], "runs": e["runs"], "at": e["at"], "kind": e["kind"],
-                "car_known": e["car_known"], "fig": {k: dict(f) for k, f in e["fig"].items()}}
+                "car_known": e["car_known"], "track_temp_c": e.get("track_temp_c"),
+                "air_temp_c": e.get("air_temp_c"), "fig": {k: dict(f) for k, f in e["fig"].items()}}
+
+    def newest(self, game, track, car) -> dict | None:
+        """The newest entry for this car at this track on any kind of tyre (entry()'s copy), or
+        None: whether a practice data run was ever made with it there."""
+        got = [e for e in (self.entry(game, track, car, kind) for kind in KINDS) if e is not None]
+        return max(got, key=lambda e: e["at"]) if got else None
 
     def rows(self) -> list:
         """Every entry in short, the newest first: [{"game", "track", "car", "cls", "kind", "at",
-        "runs", "car_known"}]. Copies."""
+        "runs", "car_known", "track_temp_c", "air_temp_c"}]. Copies."""
         if self.folder is None:
             return []
         with _LOCK:
             self._sync()
             got = [(e["at"], i, e) for i, e in enumerate(self._cars.values())]
         got.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        return [{k: e[k] for k in ("game", "track", "car", "cls", "kind", "at", "runs", "car_known")} for _, _, e in got]
+        return [{k: e.get(k) for k in ("game", "track", "car", "cls", "kind", "at", "runs", "car_known",
+                                       "track_temp_c", "air_temp_c")} for _, _, e in got]
 
     # -- writing -----------------------------------------------------------------------------------
-    def put(self, game, track, car, kind, cls, fig, at) -> bool:
+    def put(self, game, track, car, kind, cls, fig, at, temps: dict | None = None) -> bool:
         """Merge one run's figures into the entry for this car and save the book. `fig`: {name:
         {"v", "n", "from": "measured" or "game"}} by raceplan.FIGURES' names (a plain number is taken
         as measured); `at`: the day of the run, "YYYY-MM-DD". Each figure the run gives replaces the
         entry's, the figures it does not give stay, and the entry's runs go up by one. `car` is the
         car MODEL; None, or the class name, when the model is not known (the class is then the
-        entry's car and it says "car_known" false).
+        entry's car and it says "car_known" false). `temps`: {"track_temp_c", "air_temp_c"} as the
+        run measured them (the entry then has this run's; None for one the game did not give).
 
         False when nothing was saved: no folder, a game, track, kind or date that is not one, no
-        figure in range, a file that cannot be read or moved now. Never raises."""
+        figure in range, a file that cannot be read or moved now, or a book that would grow past
+        BOOK_MAX_BYTES. Never raises."""
         try:
             when, cls_name, model = _date(at), _name(cls), _name(car)
             known = bool(model) and (cls_name is None or model.lower() != cls_name.lower())
@@ -400,14 +431,15 @@ class CarBook:
                 if self._blocked:
                     return False
                 old = self._cars.get(key)
+                temps = temps if isinstance(temps, dict) else {}
                 entry = {"game": game, "track": raceplan.short_name(track), "car": model or cls_name,
                          "cls": cls_name, "kind": kind, "car_known": known,
                          "runs": min(100000, (old["runs"] if old else 0) + 1), "at": when,
+                         "track_temp_c": _temp(temps.get("track_temp_c")),
+                         "air_temp_c": _temp(temps.get("air_temp_c")),
                          "fig": {**(old["fig"] if old else {}), **new}}
                 cars = {k: e for k, e in self._cars.items() if k != key}
-                cars[key] = entry                # the newest last
-                for k in list(cars)[:-BOOK_MAX_CARS]:
-                    del cars[k]
+                cars[key] = entry                # the newest last; every other entry is kept as it is
                 if not self._write(cars):
                     return False
                 self._cars = cars
@@ -875,6 +907,7 @@ class DataRun:
         self._energy_used: list[float] = []
         self._both: list[tuple[float, float]] = []   # (fuel used, energy used) on the laps that gave both
         self._wear: list[float] = []
+        self._temps: dict[str, list[float]] = {"track_temp_c": [], "air_temp_c": []}   # on the counted laps
         self._ratio: dict | None = None          # fuel_ratio() of the laps so far
         self._fit: dict | None = None            # load_fit() of the stints so far
         self._fit_why: str | None = None
@@ -930,9 +963,12 @@ class DataRun:
 
     def result(self) -> dict | None:
         """Once the run is done: {"game", "track", "car", "cls", "kind", "fig": {name: {"v", "n",
-        "from"}}} for CarBook.put (which wants the day as well), with raceplan.FIGURES' names and
-        "from" "measured" or "game". None while the run is on, and when nothing was measured."""
-        return None if self._result is None else dict(self._result, fig={k: dict(v) for k, v in self._result["fig"].items()})
+        "from"}}, "temps": {"track_temp_c", "air_temp_c"}} for CarBook.put (which wants the day as
+        well), with raceplan.FIGURES' names and "from" "measured" or "game"; the temperatures are
+        the mean over the run's counted laps (None when the game gave none). None while the run is
+        on, and when nothing was measured."""
+        return None if self._result is None else dict(self._result, fig={k: dict(v) for k, v in self._result["fig"].items()},
+                                                      temps=dict(self._result["temps"]))
 
     def take_result(self) -> dict | None:
         """result(), handed out once."""
@@ -1044,13 +1080,14 @@ class DataRun:
             self._measure()
 
     def lap(self, *, lap: int | None = None, lap_s=None, clean: bool = False, fuel_l=None, fuel_used_l=None,
-            energy_used=None, tyre_age=None, wear=None) -> None:
+            energy_used=None, tyre_age=None, wear=None, track_temp_c=None, air_temp_c=None) -> None:
         """Once for every lap the car completes, after that update's update(): `lap` the laps
         completed now, `lap_s` its time, `clean` the engineer's own rule for a lap that counts (no
         pit time, not the lap out of the garage), `fuel_l` the fuel on board at the line,
         `fuel_used_l` and `energy_used` what the lap used (None when it was not a whole lap),
         `tyre_age` the laps on the set at the line, `wear` the tread the fastest-wearing wheel lost
-        on the lap."""
+        on the lap, `track_temp_c` and `air_temp_c` the temperatures as the game gives them (degrees
+        C; None when it does not)."""
         if self.phase not in ("run1", "box", "run2") or not self._legs:
             return
         n = _num(lap)
@@ -1073,6 +1110,9 @@ class DataRun:
                     self._both.append((used, energy))
             if _pos(wear) is not None:
                 self._wear.append(_pos(wear))
+            for key, v in (("track_temp_c", track_temp_c), ("air_temp_c", air_temp_c)):
+                if _temp(v) is not None:
+                    self._temps[key].append(_temp(v))
             age, fuel = _num(tyre_age), _num(fuel_l)
             if fuel is not None and used is not None:
                 fuel += used / 2.0               # on board at the middle of the lap
@@ -1404,7 +1444,8 @@ class DataRun:
         measured = {k: v for k, v in self._fig.items() if v["from"] == "measured"}
         self._result = None if not measured else {
             "game": self.game, "track": self.track, "car": self.car, "cls": self.cls, "kind": self.kind,
-            "fig": {k: dict(v) for k, v in self._fig.items()}}
+            "fig": {k: dict(v) for k, v in self._fig.items()},
+            "temps": {k: round(statistics.fmean(v), 1) if v else None for k, v in self._temps.items()}}
         names = []
         for key, word in _SAID:
             if key in measured:

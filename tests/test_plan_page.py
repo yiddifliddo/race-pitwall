@@ -381,6 +381,31 @@ class ReadTests(ServerCase):
         entry = datarun.CarBook(self.logs_dir).entry("sim", TRACK, CAR, "dry")
         self.assertEqual(got["fig"], json.loads(json.dumps(raceplan.figures(car_entry=entry))))
 
+    def test_practice_track_data_required_until_practice_data_is_stored_and_then_when_it_was_measured(self):
+        q = dict(game="sim", track=TRACK, car=CAR, cls=CLS, kind="dry")
+        got = self.figures(**q)
+        self.assertEqual((got["practice_required"], got["measured"]), (True, None))
+        # A practice session in the lap logs here in this class is practice data: not required.
+        folder = self.logs_dir / server.track_slug(TRACK)
+        folder.mkdir()
+        rows = [{"type": "session", "track": TRACK, "cls": CLS, "game": "sim", "session_kind": "Practice"}]
+        rows += [{"lap": n + 1, "clean": True, "lap_time_s": 104.0} for n in range(3)]
+        (folder / "20261201-100000.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        with mock.patch.object(server, "PLAN_SEED_KEEP_S", 0.0):
+            self.assertEqual(self.figures(**q)["practice_required"], False)
+            self.assertEqual(self.figures(**dict(q, cls="LMP2", car="Sim LMP2"))["practice_required"], True)
+        # A data run in the car book: not required, and when it was measured with the track's temperature.
+        self.assertTrue(datarun.CarBook(self.logs_dir).put(
+            "sim", "Other Track", CAR, "wet", CLS, {"fuel_per_lap": {"v": 3.2, "n": 9, "from": "measured"}},
+            "2026-12-20", temps={"track_temp_c": 31.0, "air_temp_c": 22.0}))
+        got = self.figures(**dict(q, track="Other Track"))
+        self.assertEqual((got["practice_required"], got["measured"]), (False, None))      # (on wets only)
+        got = self.figures(**dict(q, track="Other Track", kind="wet"))
+        self.assertEqual((got["practice_required"], got["measured"]),
+                         (False, {"at": "2026-12-20", "runs": 1, "track_temp_c": 31.0, "air_temp_c": 22.0}))
+        book = self.request("GET", "/api/plan")[1]["book"]
+        self.assertEqual((book[0]["track_temp_c"], book[0]["air_temp_c"]), (31.0, 22.0))
+
     def test_a_damaged_car_book_is_said_in_plain_words_with_no_path(self):
         self.put()
         self.assertIsNone(self.request("GET", "/api/plan")[1]["book_problem"])

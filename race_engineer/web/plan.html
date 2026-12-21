@@ -48,6 +48,8 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
 .msg{min-height:1.35em}
 .msg.bad{color:#fff;background:var(--crit);border-radius:6px;padding:.1em .6em;font-weight:600;display:inline-block}
 .note{color:var(--warn);font-weight:600}
+/* No practice data stored for this car at this track: a big amber warning by the car pick. */
+.practice-req{font-size:26px;font-weight:750;color:var(--warn);margin:6px 0}
 /* The figures: a name, a box to type over, the unit and where the value came from. */
 #p-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,27em),1fr));gap:0 2em}
 .fig{display:flex;align-items:center;gap:.2em .6em;flex-wrap:wrap;border-top:1px solid var(--line);padding:.3em 0}
@@ -119,6 +121,7 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
     <div class="row">
       <label>Track and car <select id="p-car" aria-label="Track and car"></select></label>
     </div>
+    <div class="practice-req" id="p-practice" style="display:none">Practice Track Data Required</div>
     <div class="small" id="p-car-note"></div>
     <div class="row">
       <label>Race length <input type="text" id="p-len" inputmode="decimal" autocomplete="off" maxlength="6" aria-label="Race length"></label>
@@ -254,12 +257,17 @@ function carWords(c) {
   const model = modelOf(c), cls = c.cls || (c.carKnown ? null : c.car);
   const what = [c.track || 'track not known', model || (cls ? cls + ' (class)' : 'car not known')].join(' · ');
   if (c.src === 'now') return (c.live ? 'This session: ' : 'Last session: ') + what;
-  return what + ' · ' + (KIND[c.kind] || c.kind || 'dry tyres') + (shortDate(c.at) ? ' · measured ' + shortDate(c.at) : '');
+  return what + ' · ' + (KIND[c.kind] || c.kind || 'dry tyres') + (shortDate(c.at) ? ' · ' + measuredWords(c.at, c.trackTemp) : '');
+}
+// When a practice data run measured the car, and the track temperature then: "measured 20 Dec, track 31°C".
+function measuredWords(at, trackTemp) {
+  return shortDate(at) ? 'measured ' + shortDate(at) + (isNum(trackTemp) ? ', track ' + Math.round(trackTemp) + '°C' : '') : '';
 }
 function drawRace() {
   const list = [];
   const take = (src, r) => ({ src, game: r.game || null, track: r.track || null, car: r.car || null, cls: r.cls || null,
                               kind: r.kind || 'dry', live: !!r.live, at: r.at || null, runs: r.runs || 0,
+                              trackTemp: isNum(r.track_temp_c) ? r.track_temp_c : null,
                               carKnown: !!r.car && r.car_known !== false });
   if (info && info.now) list.push(take('now', info.now));
   for (const r of (info && info.book) || []) if (r && typeof r === 'object') list.push(take('book', r));
@@ -291,9 +299,13 @@ function drawRace() {
 }
 function drawCarNote() {
   const c = pick, cls = c ? c.cls || (c.carKnown ? null : c.car) : null;
+  const runs = c ? c.runs || (measured && measured.runs) || 0 : 0, when = measured ? measuredWords(measured.at, measured.track_temp_c) : '';
+  // No practice data stored for this car at this track at all: the big warning takes the small note's place.
+  const required = !!(info && c && fig && practiceRequired);
+  $('p-practice').style.display = required ? '' : 'none';
   $('p-car-note').textContent = !info ? '' : !c ? 'No car yet: join a session in the game (the track and car are read from it), or do a practice data run.'
     : [GAME[c.game] || '', modelOf(c) ? '' : cls ? 'The car model is not known: the class (' + cls + ') is used.' : 'The car is not known yet.',
-       !fig ? '' : known ? (modelOf(c) ? 'This car' : 'This class') + ' has been measured at this track in a practice data run' + (c.runs ? ' (' + plural(c.runs, 'run') + ')' : '') + '.'
+       !fig || required ? '' : known ? (modelOf(c) ? 'This car' : 'This class') + ' has been measured at this track in a practice data run' + (runs ? ' (' + plural(runs, 'run') + ')' : '') + (when ? ': ' + when : '') + '.'
                          : 'No practice data run for this car at this track yet: the figures below are the game\'s, earlier sessions\' and assumed ones.']
       .filter(Boolean).join(' · ');
 }
@@ -358,6 +370,7 @@ const FIGS = [
 const PIT_FIGS = ['pit_lane_loss_s', 'stationary_s', 'refuel_l_per_s', 'energy_pct_per_s', 'tyre_change_s'];   // rest on stops, not laps
 const NEEDS_RUN = 'needs a practice data run';
 let fig = null, known = false, typed = {}, badTyped = {}, figSeq = 0;
+let practiceRequired = false, measured = null;     // GET /api/plan/figures: "practice_required", "measured"
 const rows = {};
 for (const [name, label, unit] of FIGS) {
   const row = el('div', 'fig'), input = el('input');
@@ -416,7 +429,7 @@ function drawFigs() {
 async function loadFigures(again) {
   const c = pick, seq = ++figSeq, was = JSON.stringify(fig);
   if (!again || !fig) {
-    fig = null; known = false;
+    fig = null; known = false; practiceRequired = false; measured = null;
     drawFigs(); drawCarNote(); wantSpreads();
   }
   if (!c) return;
@@ -426,6 +439,8 @@ async function loadFigures(again) {
     if (seq !== figSeq) return;                      // another car was chosen meanwhile
     fig = j.fig && typeof j.fig === 'object' ? j.fig : {};
     known = !!j.known;
+    practiceRequired = !!j.practice_required;
+    measured = j.measured && typeof j.measured === 'object' ? j.measured : null;
     say('p-fig-msg', '');
   } catch (e) {
     if (seq !== figSeq) return;

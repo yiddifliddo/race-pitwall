@@ -3169,6 +3169,14 @@ class TheView(Folder):
         over = a_view().model("Hyper", today, keep_game=False)
         self.assertEqual((over.fuel_tank_s, over.tyres4_s, over.source), (37.5, 12.0, "learnt"))
 
+    def test_a_practice_data_runs_figures_stay_as_the_games_do(self):
+        """A practice data run's stand for this car here (the car book, source "book") is the measured
+        car: nothing learnt replaces it either; only the two-tyre time is added."""
+        today = PitModel(base_s=11.0, fuel_tank_s=45.0, energy_tank_s=40.0, tyres4_s=15.0, swap_s=22.0, source="book")
+        got = a_view().model("Hyper", today)
+        self.assertEqual(got, PitModel(base_s=11.0, fuel_tank_s=45.0, energy_tank_s=40.0, tyres4_s=15.0, tyres2_s=5.0,
+                                       swap_s=22.0, source="book", parts=(("tyres2", "learnt", 30, "online"),)))
+
     def test_a_model_is_left_alone_when_nothing_sure_is_known(self):
         today = PitModel()
         self.assertIs(a_view().model("GT3", today), today)                     # a class the book has not seen

@@ -63,6 +63,7 @@ class TyreTracker:
         self.samples: dict[str | None, list[deque]] = {}
         self.condition: str | None = None      # the key of the lap in progress
         self.seeds: dict[str, list[float | None]] = {}   # earlier sessions' wear per lap, per key
+        self.seed_words: dict[str, str] = {}     # ... and where each came from ("history", "book")
         # The game's new tyres per compound ({"Wet": 8}), and the compound names to fit per kind of
         # tyre ({"dry": "Medium", "wet": "Wet"}): set by the Engineer when the game gives them.
         self.new_by_compound: dict[str, int] | None = None
@@ -153,11 +154,13 @@ class TyreTracker:
                 window.pop()
         self._last_added = []
 
-    def seed(self, key: str, wear_per_lap: list[float | None] | None) -> None:
-        """Earlier sessions' wear per lap for this condition (history.seed), used until this
-        session has a rate of its own for it."""
+    def seed(self, key: str, wear_per_lap: list[float | None] | None, word: str = "history") -> None:
+        """Earlier sessions' wear per lap for this condition (history.seed; `word` "history"), or a
+        practice data run's ("book": the car book), used until this session has a rate of its own
+        for it."""
         if wear_per_lap and any(w is not None for w in wear_per_lap):
             self.seeds[key] = list(wear_per_lap)
+            self.seed_words[key] = word
 
     def rates(self, key: str | None) -> list[float | None]:
         """This session's wear per lap for one condition, per wheel (None: not enough laps)."""
@@ -198,7 +201,7 @@ class TyreTracker:
         if any(r is not None for r in own):
             return own, "laps"
         if key in self.seeds:
-            return list(self.seeds[key]), "history"
+            return list(self.seeds[key]), self.seed_words.get(key, "history")
         if key and "-" in key:
             cat, track = key.rsplit("-", 1)
             other = self.rates(f"{cat}-{'dry' if track == 'wet' else 'wet'}")
@@ -212,9 +215,10 @@ class TyreTracker:
 
     @property
     def wear_from(self) -> str | None:
-        """Where the rate in use comes from: "laps" (this session, these conditions), "history"
-        (earlier sessions in these conditions), "other conditions" (this session, the same tyres
-        on the other track state) or None (no rate yet)."""
+        """Where the rate in use comes from: "laps" (this session, these conditions), "book" (a
+        practice data run for this car here: the car book), "history" (earlier sessions in these
+        conditions), "other conditions" (this session, the same tyres on the other track state) or
+        None (no rate yet)."""
         return self._current()[1]
 
     @property

@@ -162,6 +162,30 @@ def reference_lap(log_dir: str | Path, slug: str, cls: str, skip_file: str | Non
     return None
 
 
+# The sessions that are practice ("Practice Track Data Required" asks for one): a practice session
+# or a test day, and an older log that only says it was not a race (logged before the kind of session
+# was kept).
+PRACTICE_WORDS = ("Practice", "Test day", "Not a race")
+
+
+def has_practice(log_dir: str | Path, slug: str, cls: str | None, game: str | None = None,
+                 skip_file: str | None = None, min_laps: int = SEED_MIN_LAPS) -> bool:
+    """Whether the lap logs hold a practice session (PRACTICE_WORDS) at this track in this class
+    with `min_laps` clean laps or more: practice data the plans can start from. With `game`, a
+    session logged in another game is left out (a log that does not say which game is kept). False
+    without a class. Reads the logs; nothing is written."""
+    if not cls:
+        return False
+    for _name, header, laps in _sessions(log_dir, slug, skip_file):
+        if header.get("cls") != cls or (game and header.get("game") and header.get("game") != game):
+            continue
+        if session_word(header) not in PRACTICE_WORDS:
+            continue
+        if sum(1 for l in laps if l.get("clean")) >= min_laps:
+            return True
+    return False
+
+
 def seed(log_dir: str | Path, slug: str, cls: str, cat: str, band: str, track_temp_c: float | None = None,
          skip_file: str | None = None, max_sessions: int = SEED_MAX_SESSIONS,
          min_laps: int = SEED_MIN_LAPS, game: str | None = None) -> dict | None:
