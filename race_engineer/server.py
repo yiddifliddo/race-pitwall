@@ -47,6 +47,11 @@ SAFETY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DE
 ICONS = {"/favicon.ico": ("favicon.ico", "image/x-icon"), "/favicon.png": ("favicon.png", "image/png"),
          # The ASK BERNIE buttons' icon: a copy of streamdeck/png/bernie.png (tools/make_streamdeck_icons.py).
          "/bernie.png": ("bernie.png", "image/png")}
+# The chequered flag the Main and Pit screens play once when the player finishes a race
+# (state["chequered"], engineer.py), and its still for the video's poster. GET and HEAD only,
+# with byte ranges (send_media): Chrome and Edge ask for a video in pieces to play it reliably.
+MEDIA = {"/chequered-flag.mp4": ("chequered-flag.mp4", "video/mp4"),
+         "/chequered-flag.jpg": ("chequered-flag.jpg", "image/jpeg")}
 BERNIE_BODY_MAX = 200           # POST /api/bernie: {"action": "ask"} or {"on": false}
 CLAUDE_BODY_MAX = 4096          # POST /api/claude: a key is at most 300 characters
 RESULTS_BODY_MAX = 1024         # POST /api/results-folder: {"folder": "D:\\..."} or {"folder": null}
@@ -281,6 +286,31 @@ def read_json_body(headers, read_body, limit: int):
     except (ValueError, UnicodeDecodeError):
         return None
     return body if isinstance(body, dict) else None
+
+
+# The unit in any case ("bytes", "Bytes", "BYTES": HTTP says it is not case-sensitive), spaces or
+# tabs allowed round "=" and "-"; plain 0-9 digits only.
+_RANGE = re.compile(r"bytes[ \t]*=[ \t]*([0-9]{0,15})[ \t]*-[ \t]*([0-9]{0,15})", re.IGNORECASE)
+
+
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None | bool:
+    """The part of a file of `size` bytes a Range header asks for, as (first, last), both counted
+    from 0 and both included. None: no Range header, so the whole file (200). False: a range this
+    app does not answer (416): not one plain "bytes=a-b", "bytes=a-" or "bytes=-n" (several ranges
+    in one header included), or one that starts past the end. A last byte past the end is cut to it."""
+    if header is None:
+        return None
+    m = _RANGE.fullmatch(header.strip())
+    if not m or not (m.group(1) or m.group(2)) or size <= 0:
+        return False
+    if not m.group(1):                                  # "bytes=-n": the last n bytes
+        n = int(m.group(2))
+        return (max(0, size - n), size - 1) if n > 0 else False
+    first = int(m.group(1))
+    last = int(m.group(2)) if m.group(2) else size - 1
+    if first >= size or last < first:
+        return False
+    return first, min(last, size - 1)
 
 
 # -- What the Race plan page may send (/api/plan, /api/plan/figures, /api/plan/spreads, /api/datarun) ------
@@ -752,8 +782,9 @@ class App:
                     and plan["game"] == snap.extra.get("game") and plan.get("track")
                     and plan["track"] == raceplan.short_name(snap.track_name))
         if fits:
-            # "timed": the race was given in minutes, so it can turn out a lap longer than planned
-            # (a plan spread again leaves room for that lap: raceplan.respread).
+            # "timed": the race was given in minutes. Kept and passed on, but every plan, laps or
+            # minutes, has room for the race to run up to raceplan.EXTRA_LAPS laps longer, and a plan
+            # spread again with a stop still to make keeps that room (raceplan.respread).
             race = plan.get("race")
             eng.set_baseline({"key": "raceplan", "name": plan["name"], "shape": plan["shape"],
                               "stop_laps": plan["stop_laps"], "new_tyres": plan["new_tyres"],
@@ -1826,9 +1857,10 @@ class App:
         """POST /api/plan/spreads {"game", "track", "car", "cls", "kind", "race": {"laps": n} or
         {"minutes": n}, "typed": {name: number}, "tyre_sets": whole number or null (no limit),
         "formation_laps": 0 or 1}: {"ok", "race_laps", "timed" (given in minutes: planned as the laps
-        a car alone does in the time, and every spread fits a race one lap longer too), "fig": the
-        figures used, "spreads": raceplan.spreads' list, quickest first (empty when there is no fuel
-        use or tank size to plan on)}. It works the sums out and changes nothing, on disk or in the
+        a car alone does in the time), "extra_laps" (raceplan.EXTRA_LAPS: every spread, laps or
+        minutes, also fits the race up to this many laps longer, its last stint taking them), "fig":
+        the figures used, "spreads": raceplan.spreads' list, quickest first (empty when there is no
+        fuel use or tank size to plan on)}. It works the sums out and changes nothing, on disk or in the
         app. Refused in plain words: a bad body (spreads_question), or a race in minutes with no lap
         time to turn them into laps (409)."""
         try:
@@ -1844,7 +1876,8 @@ class App:
         timed = race["from"] == "minutes"
         spreads = raceplan.spreads(race_laps=race["laps"], fig=fig, tyre_sets=q["tyre_sets"],
                                    formation_laps=q["formation_laps"], timed=timed)
-        return 200, {"ok": True, "race_laps": race["laps"], "timed": timed, "fig": fig, "spreads": spreads}
+        return 200, {"ok": True, "race_laps": race["laps"], "timed": timed, "extra_laps": raceplan.EXTRA_LAPS,
+                     "fig": fig, "spreads": spreads}
 
     def plan_post(self, headers, read_body) -> tuple[int, dict]:
         """POST /api/plan: {"plan": {...}} keeps the plan as the race plan (the plan is what
@@ -1980,8 +2013,53 @@ def make_handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()                   # with the safety headers (end_headers)
-            self.wfile.write(body)
+            if self.command != "HEAD":           # (a HEAD answer has no body)
+                self.wfile.write(body)
             return True
+
+        def _send_media(self, path: str) -> None:
+            """The chequered flag's video or still (MEDIA): the whole file (200), or the one byte
+            range asked for (206 with Content-Range; byte_range), or 416 for a range not answered.
+            HEAD gets the same headers and no body. Never cached, like the other files."""
+            name, ctype = MEDIA[path]
+            try:
+                with open(WEB / name, "rb") as f:
+                    size = os.fstat(f.fileno()).st_size
+                    want = byte_range(self.headers.get("Range"), size)
+                    if want is False:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        return
+                    first, last = want if want else (0, size - 1)
+                    f.seek(first)
+                    body = f.read(last - first + 1) if self.command != "HEAD" else b""
+            except OSError:
+                return self._json({"error": "not found"}, 404)
+            self.send_response(206 if want else 200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(last - first + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if want:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if body:
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass                         # the browser had what it wanted and let go: normal for video
+
+        def do_HEAD(self):
+            """HEAD: the chequered flag's files only (MEDIA); anything else as before (501)."""
+            if self._refused_host():
+                return
+            path = urlparse(self.path).path
+            if path in MEDIA:
+                return self._send_media(path)
+            self.send_error(501, "Unsupported method (%r)" % self.command)
 
         def do_GET(self):
             if self._refused_host():
@@ -1996,6 +2074,8 @@ def make_handler(app: App):
                     return self._send((WEB / name).read_bytes(), ctype)
                 except OSError:
                     return self._json({"error": "not found"}, 404)
+            if path in MEDIA:
+                return self._send_media(path)
             if path == "/api/state":
                 with app.lock:
                     return self._send(app.state_json, "application/json")
@@ -2090,6 +2170,8 @@ def make_handler(app: App):
                 return self._json(reply, status)
             if path == "/api/plan/figures":
                 return self._wrong_method("GET")
+            if path in MEDIA:                           # the chequered flag's files: GET and HEAD only
+                return self._wrong_method("GET, HEAD")
             if path not in ("/api/select", "/api/voice"):
                 return self._json({"error": "not found"}, 404)
             # An empty, oversize, non-JSON or non-object body is refused (400) and changes nothing: it is
@@ -2137,7 +2219,8 @@ def make_handler(app: App):
             everywhere else the standard answer, as before (501)."""
             if self._refused_host():
                 return
-            allow = PLAN_METHODS.get(urlparse(self.path).path)
+            path = urlparse(self.path).path
+            allow = PLAN_METHODS.get(path) or ("GET, HEAD" if path in MEDIA else None)
             if allow:
                 return self._wrong_method(allow)
             self.send_error(501, "Unsupported method (%r)" % self.command)

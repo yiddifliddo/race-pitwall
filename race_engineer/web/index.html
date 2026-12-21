@@ -261,6 +261,10 @@ html.stack #deck{display:block}
 html.stack main{display:block}
 html.stack .col{margin-bottom:10px;overflow:visible}
 html.stack #map{height:60vw}
+/* The chequered flag: full screen over everything (the tabs and Ask Bernie too) when the player finishes a race */
+#chequered{position:fixed;inset:0;z-index:2147483000;background:#000;cursor:pointer}
+#chequered[hidden]{display:none}
+#chequered video{display:block;width:100%;height:100%;object-fit:cover}
 </style>
 <link rel="stylesheet" href="/tabs.css">
 <script src="/tabs.js" defer></script>
@@ -272,6 +276,8 @@ html.stack #map{height:60vw}
   <a class="tab" href="/stops">Stops</a>
   <a class="tab" href="/review">Review</a>
 </nav>
+<div id="chequered" hidden><video id="chequered-video" muted playsinline disablepictureinpicture preload="none"
+  aria-label="Chequered flag"></video></div>
 <div id="fit-slot"><div id="fit">
 <header>
   <span><span class="lbl">Track</span><span id="h-track">–</span></span>
@@ -1251,6 +1257,38 @@ let lastState = null;
 drawView();
 try { fitScreen(true); } catch (e) {}           // a fault in the layout must not stop the data below from starting
 
+// The chequered flag (state.chequered, engineer.py): when the player crosses the line to finish a race,
+// the video full screen, once from the start, muted (Bernie speaks through the PC), gone when it ends; a
+// tap closes it at once. Once for each finish (its id; remembered for this browser tab, so another
+// screen opened in the same tab does not play it again). The app offers a finish for 15 s only: a page
+// opened later plays nothing. Not while the data has stopped or the app is between sessions. If the
+// video cannot play, nothing is shown.
+let flagSeen = null;
+try { flagSeen = sessionStorage.getItem('chequered-seen'); } catch (e) {}
+function flagClose() {
+  const box = $('chequered'), v = $('chequered-video');
+  box.hidden = true;
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+}
+function drawChequered(s) {
+  const c = s.chequered;
+  if (!c || c.id == null || s.error || s.waiting || String(c.id) === flagSeen) return;
+  flagSeen = String(c.id);
+  try { sessionStorage.setItem('chequered-seen', flagSeen); } catch (e) {}
+  const v = $('chequered-video'), id = flagSeen;
+  v.muted = true; v.loop = false;
+  v.poster = '/chequered-flag.jpg';             // set here, not in the tag: fetched at a finish, not on every page load
+  v.src = '/chequered-flag.mp4';
+  let p;
+  try { p = v.play(); } catch (e) { flagClose(); return; }
+  Promise.resolve(p).then(() => { if (flagSeen === id && !v.ended && v.getAttribute('src')) $('chequered').hidden = false; })
+    .catch(flagClose);
+  setTimeout(() => { if (flagSeen === id) flagClose(); }, 20000);   // a video that stalls: never left on screen
+}
+$('chequered-video').addEventListener('ended', flagClose);
+$('chequered-video').addEventListener('error', flagClose);
+$('chequered').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); flagClose(); });
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
@@ -1258,6 +1296,7 @@ async function tick() {
   try {
     const s = await (await fetch('/api/state')).json();
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
+    try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
     lastState = s;
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     drawBernie(s.bernie, !!s.error);             // (an error in the app: the state is the last good one, not moving)

@@ -340,7 +340,9 @@ have no sector times.
   leader at the flag first), so a winner who pits on the slowing-down lap stays
   first. A car is finished when it crosses the line after the flag;
   `extra["player_finished"]` is set when your car does (or when `SessionState`
-  reaches cool-down).
+  reaches cool-down). `extra["player_took_flag"]` says whether your car really
+  crossed the line under the flag: a car parked, retired or in the garage is
+  "finished" at the cool-down too, and gets no chequered flag on the screens.
 - Before the green, and in practice and qualifying: iRacing's own
   `CarIdxPosition`; cars without one come last.
 

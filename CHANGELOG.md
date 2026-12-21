@@ -11,16 +11,27 @@ While the version starts with 0, anything can still change between versions.
 ## [0.7.3] - 2026-12-21
 
 - New Race plan page: pick a pit spread before the race (long first, short
-  first, even and more) and Bernie follows it, box call by box call.
+  first, even and more) and Bernie follows it, box call by box call, even if
+  the race runs up to 2 laps longer.
 - New practice data run: press the button in a 60 to 90 minute practice and
   Bernie gives the fuel to set, calls the one stop and measures your car's
   fuel ratio and fuel use.
 - Pit stop times are learnt from your past LMU races, for every car's stops.
 - Big touch tabs for Main, Pit, Stops and Review, and the main screen fits
   on one screen.
+- A chequered flag waves full screen on Main and Pit when you finish a
+  race.
 - This update comes by itself, with the game closed.
 
 ### Added
+
+- A chequered flag when you finish a race: as your own car crosses the line
+  at the end of a race (Le Mans Ultimate and iRacing), the Main and Pit
+  screens play a 10 second chequered flag video full screen, muted, once.
+  Tap anywhere to close it. Never in practice, qualifying or warm-up, never
+  for the leader's finish while you still have a lap to drive, and never if
+  you retired, were disqualified or parked before the line. A screen opened
+  more than 15 seconds after your finish does not play it.
 
 - For finding faults: everything the app prints is now also saved, with the
   time, to `app.log` in the logs folder (the black window's lines were lost
@@ -291,6 +302,19 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- Every race plan now has room for the race to run up to 2 laps longer,
+  whether the race is given in laps or minutes (it was 1 lap for a race in
+  minutes and none for a race in laps). The room is in the last stint only, so
+  a race that runs 1 or 2 laps long is followed as planned: same box laps, no
+  "Plan changed", and the last fill reaches the real finish. A Short first
+  plan's first stint is a lap or two longer to make that room, and a plan with
+  no stop starts with 2 laps more fuel. A race within 2 laps of needing one
+  more stop now gets that stop in its plans.
+- In a race run to the clock, Bernie now allows for the time of the stops
+  still to come when he checks the race plan still fits (the race length reads
+  long until they are made), so a plan is not changed early in the race for
+  laps that the stops will take away.
+
 - The tick beside Ask Bernie on the main and pit screens now reads "✓ API",
   and a plan worked out that way is marked "(API)".
 - The main page no longer has the Voice, Claude link, Updates and Stream Deck
@@ -407,6 +431,12 @@ While the version starts with 0, anything can still change between versions.
   3 of 12 measured".
 
 ### Fixed
+
+- In a race run to the clock that read longer than the race plan, the fills
+  before the last could be called with less than their usual half lap to
+  spare (in one simulated race the car reached its next stop with a tenth of
+  a lap in hand). They keep the half lap now, and the last fill is still
+  sized to reach the finish as the race reads.
 
 - Starting the app (or resuming a saved race) with the car already standing
   in its pit box no longer gives a place far too low. At Barcelona on 18

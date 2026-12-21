@@ -342,6 +342,67 @@ class LmuSourceTests(unittest.TestCase):
         self.assertTrue(s.extra["player_finished"])
         self.assertIsNone(s.extra["clock_left_s"])                  # the clock has run out
 
+    def test_the_chequered_flag_at_the_players_finish(self):
+        # state["chequered"] (engineer.py): from mFinishStatus, the player's own; never the leader's.
+        eng = Engineer(log_dir=None)
+        self.game.publish(3500.0)
+        self.assertIsNone(eng.update(self.src.poll())["chequered"])
+        self.game.data.scoring.scoringInfo.mGamePhase = 8            # the leader takes the flag
+        self.game.place_car(self.other, 20.0, 5)
+        self.game.publish(3650.0)
+        st = eng.update(self.src.poll())
+        self.assertTrue(st["session"]["finished"])
+        self.assertIsNone(st["chequered"])
+        self.me.mFinishStatus = 1                                   # now the player
+        self.game.place_car(self.me, 15.0, 4)
+        self.game.publish(3700.0)
+        st = eng.update(self.src.poll())
+        self.assertTrue(st["player"]["finished"])
+        self.assertIsInstance(st["chequered"]["id"], int)
+        # The app started after the line: the game already says finished, and that is an old finish.
+        late = Engineer(log_dir=None)
+        self.game.publish(3710.0)
+        self.assertIsNone(late.update(self.src.poll())["chequered"])
+
+    def test_no_chequered_flag_for_a_car_out_of_the_race(self):
+        # A DNF (2) or DQ (3) the game gives as the leader takes the flag: the car is "finished" but
+        # never crossed the line to finish (CarSnap.out, engineer._note_chequered).
+        info = self.game.data.scoring.scoringInfo
+        for status in (2, 3):
+            with self.subTest(status=status):
+                info.mGamePhase, self.me.mFinishStatus = 5, 0
+                self.game.place_car(self.other, 900.0, 3)
+                src = lmu.LmuSource(cache_dir=self.tmp.name, map_name=self.game.name, web_api_port=None)
+                eng = Engineer(log_dir=None)
+                for et, dist in ((3300.0, 600.0), (3400.0, 3000.0), (3500.0, 5000.0)):
+                    self.game.place_car(self.me, dist, 3)
+                    self.game.publish(et)
+                    self.assertIsNone(eng.update(src.poll())["chequered"])
+                info.mGamePhase, self.me.mFinishStatus = 8, status
+                self.game.place_car(self.other, 20.0, 5)
+                self.game.publish(3650.0)
+                st = eng.update(src.poll())
+                self.assertTrue(st["player"]["finished"])
+                self.assertFalse(eng._final["early"])            # not caught by the stopped-early rule
+                self.assertIsNone(st["chequered"])
+
+    def test_no_chequered_flag_outside_a_race(self):
+        info = self.game.data.scoring.scoringInfo
+        for session in (1, 5, 9):                                   # practice, qualifying, warm-up
+            with self.subTest(session=session):
+                info.mSession, info.mGamePhase, self.me.mFinishStatus = session, 5, 0
+                src = lmu.LmuSource(cache_dir=self.tmp.name, map_name=self.game.name, web_api_port=None)
+                eng = Engineer(log_dir=None)
+                self.game.place_car(self.me, 600.0, 3)
+                self.game.publish(3500.0)
+                eng.update(src.poll())
+                info.mGamePhase, self.me.mFinishStatus = 8, 1
+                self.game.place_car(self.me, 15.0, 4)
+                self.game.publish(3700.0)
+                st = eng.update(src.poll())
+                self.assertTrue(st["player"]["finished"])
+                self.assertIsNone(st["chequered"])
+
     def test_lap_limited_race_estimates_time_left(self):
         info = self.game.data.scoring.scoringInfo
         info.mEndET, info.mMaxLaps = 0.0, 10

@@ -16,6 +16,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [Moving between screens](#moving-between-screens)
 - [The main screen](#the-main-screen)
 - [The pit screen](#the-pit-screen)
+- [The chequered flag](#the-chequered-flag)
 - [The stops page](#the-stops-page)
 - [The review page](#the-review-page)
 - [Race plan](#race-plan)
@@ -992,6 +993,27 @@ outside it: on a short screen it is smaller, not cut off.
   taken: press again.
 - Under the buttons: "Last call: ..." the last thing the voice said.
 
+## The chequered flag
+
+When your own car crosses the line to finish a race, the main screen and the
+pit screen play a chequered flag video, about 10 seconds long, over the whole
+screen (the tabs and Ask Bernie too). It is muted: Bernie still speaks
+through the PC as usual. It goes away by itself at its end; tap or click
+anywhere on it to close it at once.
+
+- Le Mans Ultimate and iRacing alike, and at the end of the demo race.
+- A race only: never in practice, qualifying, warm-up or a test day.
+- Your finish, not the leader's: when the leader takes the flag and you still
+  have a lap to drive, it waits for your own crossing of the line.
+- Not if you retired, were disqualified or stopped before the line (in
+  iRacing every car is called "finished" when the session ends; a car that
+  never crossed the line gets no flag).
+- Once for each finish, on each screen. A screen opened, or the app started,
+  more than about 15 seconds after your finish plays nothing, so an old finish
+  never plays later. Changing tabs in that time does not play it again.
+- If the browser cannot play the video, nothing is shown and the screen is as
+  it was.
+
 ## The stops page
 
 Address `/stops`, the **Stops** tab. It will show rivals' pit stops once the
@@ -1114,10 +1136,15 @@ yellow, so every stop is planned at racing speed.
   earlier sessions' and assumed ones."
 - **Race length**: a number, and **laps** or **minutes**. A race in minutes is
   turned into laps with the lap time in the figures, and the page says
-  "Planned as 35 laps. A timed race is a guess until it is run: the last fill
-  carries a lap more for that." Every spread for a timed race also fits a race
-  one lap longer. With no lap time yet it says "A race in minutes needs a lap
-  time: type one in, or do a practice data run".
+  "Planned as 35 laps. A timed race is a guess until it is run. Every plan has
+  room for the race to run up to 2 laps longer." (A race in laps shows the
+  last sentence only.) Every spread, whether the race is in laps or minutes,
+  also fits the race 1 or 2 laps longer: the last stint is kept 2 laps short of
+  what a full load reaches, so a race that runs long needs no extra stop. Only
+  the last stint has that room: the other stints, and their fills, are as they
+  would be without it. A plan with no stop starts with 2 laps more fuel.
+  With no lap time yet it says "A race in minutes needs a lap time: type one
+  in, or do a practice data run".
 - **Tyre sets**: the sets you have for the race, counting the set the car
   starts on (1 to 99). Leave it empty for no limit.
 - **Formation lap**: tick it when a formation lap is driven on the load the
@@ -3925,10 +3952,14 @@ says why.
   races), does not work out where each spread would put you among the other
   cars, and keeps one set of figures for each kind of tyre (dry, intermediate,
   wet), not one for each compound.
-- **A lap race longer than the race plan was made for.** A **Short first**
-  plan is placed again with a short stop added early in what is left, and
-  Bernie says "Plan changed. Box lap 16." (A plan for a race in minutes
-  already allows one lap more.)
+- **A race 3 or more laps longer than the race plan was made for.** Every
+  plan has room for 1 or 2 laps more. A race longer than that can need a stop
+  the plan does not have: when the last stint cannot reach the flag, the plan
+  is placed again with a short stop added, and Bernie says "Plan changed. Box
+  lap 16." (or calls a short top-up near the end). In a race to the clock the
+  length reads long until the stops are made, so now and then a race only 2
+  laps longer is taken for 3 and the plan is changed the same way (once in 93
+  simulated races 2 laps longer).
 - **Practice data run figures.** The lap time a litre costs and the tyre fade
   are kept as measured only when their give or take is small enough;
   otherwise the figures from before stay (an earlier run's, else the assumed

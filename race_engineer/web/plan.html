@@ -477,7 +477,9 @@ async function askSpreads() {
   try {
     const j = await ask('/api/plan/spreads', q.body);
     if (seq !== spreadSeq) return;
-    shown = { asked: q.body, race_laps: j.race_laps, timed: !!j.timed, fig: j.fig && typeof j.fig === 'object' ? j.fig : {},
+    shown = { asked: q.body, race_laps: j.race_laps, timed: !!j.timed,
+              extra_laps: Number.isInteger(j.extra_laps) && j.extra_laps > 0 ? j.extra_laps : 0,
+              fig: j.fig && typeof j.fig === 'object' ? j.fig : {},
               spreads: Array.isArray(j.spreads) ? j.spreads : [] };
     say('p-spread-msg', shown.spreads.length ? '' : noSpreadWords(shown.fig), !shown.spreads.length);
   } catch (e) {
@@ -516,9 +518,9 @@ const quickest = v => !isNum(v) || v < 0.05;
 function gapWords(v) { return quickest(v) ? 'quickest' : '+' + (v < 10 ? trim(v, 1) : num(v, 0)) + ' s'; }
 function drawSpreads() {
   const list = shown ? shown.spreads : [];
-  $('p-len-note').textContent = !shown ? '' : shown.timed
-    ? 'Planned as ' + plural(shown.race_laps, 'lap') + '. A timed race is a guess until it is run: the last fill carries a lap more for that.'
-    : '';
+  $('p-len-note').textContent = !shown ? '' : (shown.timed
+    ? 'Planned as ' + plural(shown.race_laps, 'lap') + '. A timed race is a guess until it is run. '
+    : '') + (shown.extra_laps ? 'Every plan has room for the race to run up to ' + plural(shown.extra_laps, 'lap') + ' longer.' : '');
   $('p-spreads').replaceChildren(...list.map(sp => {
     const used = inUse(sp), card = el('div', 'spread' + (used ? ' used' : ''));
     const top = el('div', 'top');

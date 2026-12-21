@@ -31,8 +31,9 @@ from race_engineer import engineer as engineer_mod
 from race_engineer import raceplan
 from race_engineer.engineer import Engineer
 from race_engineer.pitcalls import PitCalls, baseline_calls, next_stop, ratio_words, recheck_words, take_words
+from race_engineer.plans import Assumptions
 from race_engineer.server import App
-from race_engineer.simulator import Simulator
+from race_engineer.simulator import CLASSES as SIM_CLASSES, Simulator
 from race_engineer.strategist import Strategist
 
 SHORT_FIRST = {"key": "raceplan", "name": "Short first", "shape": "short_first",
@@ -65,14 +66,14 @@ class LinkUp(Strategist):
 
 
 def drive(plan=None, *, minutes=60, until_lap=None, practice=False, fuel_ratio=None, obey=None, see=None,
-          each=None, seed=3, strategist=None, tune=None, prepare=None, sim_kw=None, advise=False):
+          each=None, seed=3, strategist=None, tune=None, prepare=None, sim_kw=None, advise=False, until=None):
     """A simulated session driven through the real Engineer and PitCalls, the simulated driver doing
     as Engineer.orders say. `plan` is given before the first update. `obey(orders)` changes what the
     driver is told, `see(snap)` what the engineer is shown, `each(eng, state)` runs after every update,
     `tune(sim)` before every step of the simulator, `prepare(eng)` once before the first update.
     `sim_kw`: more for the Simulator (the grid, the weather). `advise`: the simulated driver is told
     what the screen says too (Simulator.advise: with follow_calls and nothing in its orders it boxes
-    on the crossover's call).
+    on the crossover's call). `until(eng, sim)`: True ends the session there (after that update).
 
     Returns {"rows": one an update, "said": [(lap, words)], "stops": [the car's pit visits]}."""
     kw = {"fuel_ratio": fuel_ratio, "follow_ratio": True} if fuel_ratio else {}
@@ -120,7 +121,8 @@ def drive(plan=None, *, minutes=60, until_lap=None, practice=False, fuel_ratio=N
                      "note": state["call"].get("note"), "frac": player_of(snap).lap_frac,
                      "headline": state["call"].get("headline"), "crossover": state["crossover"],
                      "orders": eng.orders})
-        if state["session"]["finished"] or (until_lap is not None and p["lap"] >= until_lap):
+        if state["session"]["finished"] or (until_lap is not None and p["lap"] >= until_lap) \
+                or (until is not None and until(eng, sim)):
             return {"rows": rows, "said": said, "stops": stops}
         if len(rows) > minutes * 150:            # (two updates a second: well past the flag)
             raise AssertionError("the simulated session did not end")
@@ -572,26 +574,28 @@ class DriftTests(unittest.TestCase):
         self.assertEqual(run["rows"][-1]["base"]["stop_laps"], second["to"][1:])
 
     def test_a_plan_spread_again_keeps_the_drivers_tyre_choices(self):
-        # Lap 9's stop is missed: the stops move to laps 11 and 23, and each still fits the tyres the
-        # driver chose for it, whichever way round they chose.
+        # Lap 9's stop is missed: the stops move to laps 11 and 24, and each still fits the tyres the
+        # driver chose for it, whichever way round they chose. (Lap 24, not 23: the last stint of a
+        # plan spread again keeps room for two laps more, raceplan.EXTRA_LAPS, not one.)
         for tyres, words in (("10", "New tyres."), ("01", "Keep these tyres."), ("00", "Keep these tyres.")):
             with self.subTest(tyres=tyres):
                 run = race(f"missed with tyres {tyres}")
                 ch, = changes(run["rows"])
-                self.assertEqual((ch["from"], ch["to"]), ([9, 22], [11, 23]))
+                self.assertEqual((ch["from"], ch["to"]), ([9, 22], [11, 24]))
                 stop, = run["stops"]
                 self.assertEqual((stop["lap"], stop["take"]["new_tyres"]), (11, tyres[0] == "1"))
                 self.assertEqual((stop["sets_after"] - stop["sets"]), int(tyres[0]))
                 self.assertTrue(plan_calls(run["said"])[-1][1].endswith(words), plan_calls(run["said"]))
-                later = [r["guide"]["take"]["new_tyres"] for r in run["rows"] if r["guide"] and r["guide"]["stop_lap"] == 23]
+                later = [r["guide"]["take"]["new_tyres"] for r in run["rows"] if r["guide"] and r["guide"]["stop_lap"] == 24]
                 self.assertGreater(len(later), 50)
                 self.assertEqual(set(later), {tyres[1] == "1"})
 
-    def test_a_race_to_the_clock_is_spread_again_with_room_for_a_lap_more_and_a_lap_race_is_not(self):
+    def test_a_race_to_the_clock_is_spread_again_for_the_race_a_lap_shorter_first_and_a_lap_race_as_it_is(self):
         # What raceplan.respread is asked: in a race run to the clock the race a lap shorter than it
-        # reads first (the reading is long) with room for a lap more, then, when that cannot be
-        # spread, the race as it reads with room for a lap more too. In a race of so many laps the
-        # race as it is, once. The driver's tyre choices go with every one.
+        # reads first (the reading is long), then, when that cannot be spread, the race as it reads.
+        # In a race of so many laps the race as it is, once. The driver's tyre choices go with every
+        # one. (`timed` says which race it is; respread gives every race, timed or not, room for
+        # raceplan.EXTRA_LAPS laps more with a stop still to make, so a lap race has that room too.)
         real = raceplan.respread
 
         def asked(see, minutes):
@@ -744,6 +748,218 @@ class SteadyPlanTests(unittest.TestCase):
                 # The stop is this lap or the next, so the call says what the car takes.
                 self.assertRegex(told[0][1], rf"^Plan changed\. Box lap {ch['to'][0]}\. Energy to \d+ percent\. ")
                 self.assertGreater(run["stops"][-1]["energy_out"], run["stops"][-1]["take"]["energy_to_pct"] - 1.5)
+
+
+LONG_CARS = {"hypercar": ("Hypercar", None), "lmp2": ("LMP2", None), "gt3": ("LMGT3", True)}
+
+
+@lru_cache(maxsize=None)
+def long_race(car: str, shape: str, seed: int, planned: int, more: int, old: tuple | None = None) -> dict:
+    """A race of `planned` + `more` laps (the game's lap limit) on the race plan raceplan.spreads
+    gives for `planned` laps, in the shape given, worked on the simulated car's own figures (its
+    burn, tank and wear, as a practice data run would measure them) and started on the plan's own
+    start load: "hypercar" (virtual energy and a fuel item), "lmp2" (litres) or "gt3" (virtual
+    energy and a fuel ratio). Every car on the grid is of that class, at the same pace (so the
+    player is not lapped and runs every lap of the limit). `old`: the stop laps of a plan made
+    before every plan kept room for two laps more, followed in place of the spread's.
+
+    Returns drive()'s, with "plan" (the plan given), "laps" (the laps the car ran) and "low" (the
+    fewest laps the car had in hand on fuel or energy at any moment of the race)."""
+    cls, ratio = LONG_CARS[car]
+    minutes = (planned + more + 8) * SIM_CLASSES[cls][0] * 1.1 / 60.0       # (the clock never ends it)
+    p = Simulator(race_minutes=minutes, seed=seed, grid=[(cls, 6)], pace_spread=0.0).player
+    fig = {"fuel_per_lap": round(p.burn, 3), "capacity_l": p.tank, "wear_per_lap": round(max(p.wear), 3)}
+    if p.eburn:
+        fig["energy_per_lap"] = p.eburn
+    if ratio:
+        fig["fuel_ratio_lap"] = round(p.burn / p.eburn, 3)
+    spread = next(s for s in raceplan.spreads(race_laps=planned, fig=fig) if s["key"] == shape)
+    plan = {"key": "raceplan", "name": spread["name"], "shape": shape, "stop_laps": list(old or spread["stop_laps"]),
+            "new_tyres": list(spread["new_tyres"]) if old is None else [False] * len(old), "start": spread["start"],
+            "fig": fig}
+    start, low, total, ran = spread["start"], [], planned + more, []
+
+    def tune(sim):                           # the start load the plan says, set once before the start
+        car = sim.player
+        if not low:
+            if car.energy is not None:
+                car.energy = float(start["energy_pct"])
+            car.fuel = min(car.tank, car.energy * sim.fuel_ratio) if ratio else float(start["fuel_l"])
+            low.append(99.0)
+        hand = car.fuel / car.burn if car.energy is None else min(car.fuel / car.burn, car.energy / car.eburn)
+        low[0] = min(low[0], hand)
+        if car.laps >= total - 1:
+            # The simulated driver pits when the car cannot do a lap past this one: it does not
+            # know the race ends at this lap's line. On the last lap of a lap race it does not.
+            car.laps_left = lambda: 99.0
+
+    run = drive(plan, minutes=minutes, seed=seed, fuel_ratio=start["fuel_ratio"] if ratio else None,
+                sim_kw={"grid": [(cls, 6)], "pace_spread": 0.0}, see=lap_race(total), tune=tune,
+                until=lambda eng, sim: ran.append(sim.player.laps) or sim.player.laps >= total)
+    return dict(run, plan=plan, laps=ran[-1], low=low[0])
+
+
+@lru_cache(maxsize=None)
+def clock_race(car: str, shape: str, seed: int, planned: int, aim: int, run_to: int, stops_laps: bool = True) -> dict:
+    """A race to the clock on the race plan raceplan.spreads gives for `planned` laps (timed), in
+    the shape given, on the simulated car's own figures and started on the plan's own start load,
+    as long_race. The clock is set to run out `aim` - 1.5 laps of racing pace past `planned` laps,
+    with 70 s on top for each of the plan's stops, so the race reads long by the stops still to come
+    until they are made. Driven to the end of lap `run_to` (the simulated driver making no stop on
+    that last lap). `stops_laps` False: Engineer._stops_laps counts nothing (the race is taken only a
+    lap shorter than it reads).
+
+    Returns drive()'s, with "plan", "low" (the fewest laps the car had in hand on fuel or energy at
+    any moment), "clock_s" (when the clock runs out) and "lines" ({laps done: the time the car
+    crossed the line of that lap})."""
+    cls, ratio = LONG_CARS[car]
+    p = Simulator(race_minutes=60, seed=seed, grid=[(cls, 6)], pace_spread=0.0).player
+    fig = {"fuel_per_lap": round(p.burn, 3), "capacity_l": p.tank, "wear_per_lap": round(max(p.wear), 3)}
+    if p.eburn:
+        fig["energy_per_lap"] = p.eburn
+    if ratio:
+        fig["fuel_ratio_lap"] = round(p.burn / p.eburn, 3)
+    spread = next(s for s in raceplan.spreads(race_laps=planned, fig=fig, timed=True) if s["key"] == shape)
+    plan = {"key": "raceplan", "name": spread["name"], "shape": shape, "stop_laps": list(spread["stop_laps"]),
+            "new_tyres": list(spread["new_tyres"]), "start": spread["start"], "fig": fig, "timed": True}
+    start, low, lines = spread["start"], [], {}
+    clock_s = (planned + aim - 1.5) * p.pace + 70.0 * len(spread["stop_laps"])
+
+    def tune(sim):
+        car_ = sim.player
+        if not low:
+            if car_.energy is not None:
+                car_.energy = float(start["energy_pct"])
+            car_.fuel = min(car_.tank, car_.energy * sim.fuel_ratio) if ratio else float(start["fuel_l"])
+            low.append(99.0)
+        lines.setdefault(car_.laps, sim.t)
+        hand = car_.fuel / car_.burn if car_.energy is None else min(car_.fuel / car_.burn, car_.energy / car_.eburn)
+        low[0] = min(low[0], hand)
+        if car_.laps >= run_to - 1:
+            car_.laps_left = lambda: 99.0
+
+    def done(eng, sim) -> bool:
+        lines.setdefault(sim.player.laps, sim.t)
+        return sim.player.laps >= run_to
+
+    with contextlib.ExitStack() as stack:
+        if not stops_laps:
+            stack.enter_context(mock.patch.object(Engineer, "_stops_laps", lambda self, race, stop_laps: 0.0))
+        run = drive(plan, minutes=(clock_s + 6 * p.pace) / 60.0, seed=seed,
+                    fuel_ratio=start["fuel_ratio"] if ratio else None,
+                    sim_kw={"grid": [(cls, 6)], "pace_spread": 0.0}, tune=tune,
+                    see=lambda snap: replace(snap, time_left_s=max(0.0, clock_s - snap.elapsed_s)),
+                    until=done)
+    return dict(run, plan=plan, low=low[0], clock_s=clock_s, lines=dict(lines))
+
+
+class ExtraLapsTests(unittest.TestCase):
+    """Races are only ever timed, and run up to two laps longer than planned: every race plan has
+    room for that (raceplan.EXTRA_LAPS). A race one or two laps longer than its plan is followed as
+    given: no plan changed, no "Plan changed", every box call on its planned lap with a fill that
+    is what the car then takes and reaches the real finish. (The same, over 30 seeds of each car
+    and shape, was run as a study: see docs/RACE-PLAN-PLAN.md.)"""
+
+    def assertFollowed(self, run):
+        planned, said = run["plan"]["stop_laps"], run["said"]
+        self.assertEqual(changes(run["rows"]), [])
+        self.assertEqual([w for _, w in plan_calls(said) if not w.startswith("Race plan:")], [])
+        self.assertEqual([s["lap"] for s in run["stops"]], planned)              # no stop more, none missed
+        self.assertEqual([lap for lap, _ in box_calls(said)], planned)           # a box call on each, and no other
+        for stop in run["stops"]:
+            called = [w for lap, w in said if lap == stop["lap"] and w.startswith("Box this lap.")]
+            self.assertTrue(called[-1].endswith(take_words(stop["take"])), (called, stop["take"]))
+            target = stop["take"]["energy_to_pct"]
+            if target is not None:                   # what was called is what went in
+                self.assertTrue(target - 1.5 <= stop["energy_out"] <= target + 0.5, (target, stop["energy_out"]))
+        self.assertGreater(run["low"], 0.0)          # never dry: the last fill reached the real finish
+        self.assertTrue(all(r["base"]["note"] is None for r in run["rows"] if r["base"]))     # never let go
+
+    def test_a_race_two_laps_longer_than_planned_is_followed_as_given_in_each_kind_of_car(self):
+        for car, shape, seed, planned in (("hypercar", "short_first", 3, 34), ("lmp2", "even", 5, 58),
+                                          ("gt3", "long_first", 7, 40)):
+            with self.subTest(car=car, shape=shape):
+                run = long_race(car, shape, seed, planned, 2)
+                self.assertEqual(run["laps"], planned + 2)
+                self.assertFollowed(run)
+
+    def test_a_race_one_lap_longer_or_as_planned_is_followed_as_given(self):
+        for car, shape, seed, planned, more in (("gt3", "short_first", 2, 39, 1), ("hypercar", "even", 11, 33, 0)):
+            with self.subTest(car=car, shape=shape, more=more):
+                run = long_race(car, shape, seed, planned, more)
+                self.assertEqual(run["laps"], planned + more)
+                self.assertFollowed(run)
+
+    def test_the_race_planned_at_34_laps_that_ran_to_36(self):
+        # The fault this is for: short first planned at 34 laps had its stops at laps 9 and 22, and
+        # in a race of 36 laps it was spread again ("Plan changed. Box lap ..."). The plan now has
+        # its stops at laps 11 and 24, and the race of 36 laps goes as planned.
+        self.assertEqual(long_race("hypercar", "short_first", 3, 34, 2)["plan"]["stop_laps"], [11, 24])
+        old = long_race("hypercar", "short_first", 3, 34, 2, old=(9, 22))
+        self.assertEqual(len(changes(old["rows"])), 1)
+        self.assertTrue(any(w.startswith("Plan changed. Box lap") for _, w in plan_calls(old["said"])))
+
+
+class ClockReadsLongTests(unittest.TestCase):
+    """A race run to the clock reads long by the time of the stops still to come (its length is
+    counted at racing pace): the plan is taken to fit the race shorter by that too
+    (Engineer._stops_laps), so a plan with room for two laps more is not spread again early."""
+
+    def test_the_stops_to_come_are_counted_in_laps_of_the_race(self):
+        eng = Engineer(log_dir=None)
+        eng._base_lap_s = 100.0
+        race = {"assume": Assumptions(), "current_lap": 5, "lap_frac": 0.0, "laps_to_finish": 46.0,
+                "fuel_per_lap": 3.0, "energy_per_lap": None, "capacity_l": 90.0}
+        # Stop at lap 10: 32 s of pit lane, 8 s of hose, 20 laps of fuel (60 L at 2.2 L a second);
+        # at lap 30: the same, and 19 laps to the finish (the race read a lap shorter, lap 49):
+        # 133.2 s, 1.33 laps of 100 s, so 1 whole lap (it may take 1 lap off the race or 2).
+        self.assertEqual(eng._stops_laps(race, [10, 30]), 1.0)
+        eng._base_lap_s = 66.0                       # 2.02 laps of 66 s
+        self.assertEqual(eng._stops_laps(race, [10, 30]), 2.0)
+        # A fill is no more than a full tank (40 + 22.7 s: 0.95 of a 66 s lap, so none), and the
+        # energy takes as long as it takes (40 + 40 s: 1.21 laps, so 1).
+        self.assertEqual(eng._stops_laps(dict(race, capacity_l=50.0), [30]), 0.0)
+        self.assertEqual(eng._stops_laps(dict(race, energy_per_lap=7.0), [30]), 1.0)
+        eng._base_lap_s = 100.0
+        # Nothing with no stop to come, no lap time or no race length.
+        self.assertEqual(eng._stops_laps(race, []), 0.0)
+        self.assertEqual(eng._stops_laps(dict(race, laps_to_finish=None), [30]), 0.0)
+        eng._base_lap_s = None
+        self.assertEqual(eng._stops_laps(race, [10, 30]), 0.0)
+
+    def test_a_race_that_reads_long_by_its_stops_is_not_spread_again_on_lap_3(self):
+        # A Hypercar, short first for 64 laps: five stops. The clock runs out on lap 66, two laps
+        # more than planned (room the plan has). On lap 3 the race reads 69 laps, the time of five
+        # stops still to come: taken a lap shorter and shorter again by those stops (3 laps of
+        # time), it is 65 laps, which the plan fits. Followed as given to the flag. Counted only a
+        # lap shorter (68 laps), it did not fit, and on lap 3 the plan was spread again with a
+        # short stop added on lap 6 ("Plan changed. Box lap 6.").
+        run = clock_race("hypercar", "short_first", 201, 64, 2, 66)
+        planned = [3, 15, 28, 41, 54]
+        self.assertEqual(run["plan"]["stop_laps"], planned)
+        self.assertEqual(changes(run["rows"]), [])
+        self.assertEqual([w for _, w in plan_calls(run["said"])], ["Race plan: short first. First stop lap 3."])
+        self.assertLess(run["lines"][65], run["clock_s"])                # the clock runs out on lap 66
+        self.assertGreaterEqual(run["lines"][66], run["clock_s"])
+        self.assertEqual([s["lap"] for s in run["stops"]], planned)
+        self.assertEqual([lap for lap, _ in box_calls(run["said"])], planned)
+        self.assertGreater(run["low"], 0.0)
+        bare = clock_race("hypercar", "short_first", 201, 64, 2, 4, stops_laps=False)
+        self.assertEqual([(c["at_lap"], c["to"][:2]) for c in changes(bare["rows"])], [(3, [3, 6])])
+
+    def test_a_fill_before_the_last_keeps_its_margin_in_a_race_that_reads_long(self):
+        # An LMP2, short first for 46 laps: stops at laps 3 and 25, and a race to the clock that
+        # runs to lap 48 (two more) and reads longer still until the stops are made. On lap 3 the
+        # plan fits the race as it reads only with the margin cut, and the race a lap shorter less
+        # the stops with the full margin. The fill at lap 3 is for the stint to lap 25, which the
+        # race's length does not change, so it keeps the full margin: the car reaches lap 25 with
+        # 0.6 lap in hand. (Tried the other way round, the margin was cut on that fill too, and the
+        # car reached lap 25 with 0.12 lap in hand.)
+        run = clock_race("lmp2", "short_first", 203, 46, 3, 26)
+        self.assertEqual(run["plan"]["stop_laps"], [3, 25])
+        self.assertEqual(changes(run["rows"]), [])
+        self.assertEqual([s["lap"] for s in run["stops"]], [3, 25])
+        self.assertGreater(run["low"], 0.5)
 
 
 class RainTests(unittest.TestCase):

@@ -578,15 +578,16 @@ class SpreadsTests(ServerCase):
 
     def test_the_spreads_for_94_laps_are_the_ones_the_sums_give(self):
         got = self.ask()
-        self.assertEqual(set(got), {"ok", "race_laps", "timed", "fig", "spreads"})
+        self.assertEqual(set(got), {"ok", "race_laps", "timed", "extra_laps", "fig", "spreads"})
         self.assertEqual((got["race_laps"], got["timed"]), (94, False))
+        self.assertEqual(got["extra_laps"], raceplan.EXTRA_LAPS)
         fig = raceplan.figures(typed=TYPED)
         self.assertEqual(got["fig"], json.loads(json.dumps(fig)))
         self.assertEqual(got["fig"]["fuel_per_lap"], {"v": 3.24, "from": "typed", "n": None, "at": None})
         self.assertEqual(got["spreads"], json.loads(json.dumps(raceplan.spreads(race_laps=94, fig=fig))))
         stints = {s["key"]: [x["laps"] for x in s["stints"]] for s in got["spreads"]}
         self.assertEqual(stints["long_first"], [30, 30, 30, 4])          # the owner's example
-        self.assertEqual(stints["short_first"], [4, 30, 30, 30])
+        self.assertEqual(stints["short_first"], [6, 30, 30, 28])         # (room for two laps more at the finish)
         self.assertEqual(stints["even"], [24, 23, 24, 23])
         for sp in got["spreads"]:
             self.assertEqual(set(sp), SPREAD_KEYS)
@@ -596,12 +597,19 @@ class SpreadsTests(ServerCase):
         got = self.ask(race={"minutes": 60})
         self.assertEqual((got["race_laps"], got["timed"]), (35, True))   # 3600 s at 104 s a lap, and the lap after
         fig = raceplan.figures(typed=TYPED)
-        timed = json.loads(json.dumps(raceplan.spreads(race_laps=35, fig=fig, timed=True)))
-        untimed = json.loads(json.dumps(raceplan.spreads(race_laps=35, fig=fig)))
-        self.assertNotEqual(timed, untimed)                              # (the short first stint is a lap longer)
-        self.assertEqual(got["spreads"], timed)
-        # The same laps given as laps are not a race to the clock.
-        self.assertEqual(self.ask(race={"laps": 35})["spreads"], untimed)
+        # Every race plan has room for two laps more (raceplan.EXTRA_LAPS), whether the race was
+        # given in minutes or in laps: the same laps given as laps are the same spreads. (A race in
+        # laps used to have no room, and one in minutes room for one lap.)
+        spreads = json.loads(json.dumps(raceplan.spreads(race_laps=35, fig=fig)))
+        self.assertEqual(got["spreads"], spreads)
+        self.assertEqual(self.ask(race={"laps": 35})["spreads"], spreads)
+
+    def test_the_room_for_laps_more_the_page_says_is_raceplans_own(self):
+        # The plan page builds "Every plan has room for the race to run up to 2 laps longer." from
+        # this number, so the words follow raceplan.EXTRA_LAPS when it changes.
+        self.assertEqual(self.ask(race={"laps": 35})["extra_laps"], raceplan.EXTRA_LAPS)
+        with mock.patch.object(raceplan, "EXTRA_LAPS", 3):
+            self.assertEqual(self.ask(race={"minutes": 60})["extra_laps"], 3)
 
     def test_tyre_sets_null_is_no_limit_and_a_number_is_the_limit(self):
         typed = dict(TYPED, wear_per_lap=1.5)

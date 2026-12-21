@@ -1090,6 +1090,10 @@ class IracingSource:
                    # own (time_left_s folds the two together), and whether the player is over the line.
                    "max_laps": max_laps, "clock_left_s": clock if clock and clock > 0 else None,
                    "player_finished": player_id in self._finished or (is_race and state >= STATE_COOLDOWN),
+                   # Whether the player has crossed the line under the flag (the chequered flag on the
+                   # screens, engineer._note_chequered): at the cool-down every car is "finished", one
+                   # parked or in the garage too. None before the flag and outside a race.
+                   "player_took_flag": player_id in self._finished if finished and is_race else None,
                    "session": 10 if is_race else 9 if "warm" in kind else 5 if "qual" in kind
                    else 1 if "practice" in kind else 0,
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,

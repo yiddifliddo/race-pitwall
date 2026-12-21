@@ -949,7 +949,7 @@ nothing, on disk or in the app.
 The answer:
 
 ```json
-{"ok": true, "race_laps": 61, "timed": false, "fig": {"...": "the figures used"},
+{"ok": true, "race_laps": 61, "timed": false, "extra_laps": 2, "fig": {"...": "the figures used"},
  "spreads": [
   {"key": "long_first", "name": "Long first",
    "idea": "Full stints from the start, then one short stint to the finish.",
@@ -970,7 +970,8 @@ The answer:
 | Key | Meaning |
 |---|---|
 | `race_laps` | The laps planned. For a race in minutes: the laps a car alone does in the time, `floor(minutes x 60 / lap_s) + 1`. |
-| `timed` | The race was given in minutes: every spread also fits a race one lap longer, from the same start load and with the same stop laps, the last stint taking the extra lap. The times listed are for `race_laps`. |
+| `timed` | The race was given in minutes (`race_laps` is then a guess until it is run). It changes no spread: every spread, laps or minutes, has the room in `extra_laps`. |
+| `extra_laps` | `raceplan.EXTRA_LAPS` (2): every spread, whether the race was given in laps or minutes, also fits the race up to this many laps longer, from the same start load and with the same stop laps, the last stint taking the extra laps (and still 0.3 lap inside its load). Only the last stint is shortened for them: the other stints and their fills are as they would be without. The times listed are for `race_laps`. The plan page says "Every plan has room for the race to run up to 2 laps longer." with this number. |
 | `fig` | The figures used, as in [GET /api/plan/figures](#get-apiplanfigures), with what was typed marked `"typed"`. |
 | `spreads` | The spreads, quickest first; those that run a set of tyres below the wear limit come last. Empty when there is no fuel use or tank size to plan on, or nothing fits. No stint is planned to the very edge of a load: each keeps 0.3 lap in hand over its reserve or margin (the start load too), and no stop is planned before the end of lap 3. "One more stop" is listed only when it comes within 30 s of the quickest. No spread counts on a cheap stop under a yellow. |
 
@@ -1407,6 +1408,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked. Also the countdown of a race plan that is followed (`key` `"raceplan"`) and of a practice data run (`key` `"datarun"`), with nothing locked. |
 | `baseline` | object or null | The race plan the engineer follows, or the practice data run's plan ([baseline](#baseline)); null with none. Always there, also in the waiting state. |
 | `data_run` | object or null | The practice data run ([data_run](#data_run)); null when none is on. Always there, also in the waiting state. |
+| `chequered` | object or null | The player's own finish of a race, for the chequered flag on the Main and Pit screens: `{"id", "age_s"}`. `id` is the same on every update of one finish and new for the next (the wall clock at the line, in milliseconds); `age_s` the seconds since. Only for about 15 s after the line, then null; null before it. Never in practice, qualifying, warm-up or a test day, for the leader's finish, for a car out of the race (DNF, DQ, or iRacing's reason out), for a car that never crossed the line under the flag (`player_took_flag` false, iRacing's cool-down), for a car stopped early, or for a finish that happened before the app saw the car racing. The pages play the flag once per `id`. |
 | `data_run_calls` | object or null | The practice data run's lines for the voice ([data_run_calls](#data_run_calls)); null before any run this session |
 | `pit_times` | object | Pit timing the plans use, and where it came from |
 | `call` | object | The recommendation and a verdict per plan |

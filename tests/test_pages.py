@@ -1254,6 +1254,16 @@ class RacePlanPageTests(unittest.TestCase):
         for words in ("'Start on'", "'Tyre sets used: '", "'Time in the pits: '", "'Use this plan'", "'In use'", "'Clear'"):
             self.assertIn(words, draw)
 
+    def test_the_room_for_laps_more_is_the_number_the_app_sends(self):
+        # "Every plan has room for the race to run up to 2 laps longer.": the number is the spreads
+        # answer's extra_laps (raceplan.EXTRA_LAPS), never one written into the page, and nothing is
+        # said of it when the answer has none.
+        self.assertIn("extra_laps: Number.isInteger(j.extra_laps) && j.extra_laps > 0 ? j.extra_laps : 0", self.page)
+        draw = func(self.page, "drawSpreads")
+        self.assertIn("(shown.extra_laps ? 'Every plan has room for the race to run up to ' + "
+                      "plural(shown.extra_laps, 'lap') + ' longer.' : '')", draw)
+        self.assertNotRegex(self.code, r"up to \d+ laps? longer")
+
     def test_the_plan_sent_is_one_the_app_keeps(self):
         """What "Use this plan" posts, built here the way the page builds it from a real spread, is
         kept whole by raceplan.clean: every key the page sends is one clean reads."""

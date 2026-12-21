@@ -623,6 +623,7 @@ All optional. Leave a key out if the game does not give it.
 | `max_laps` | int or None | Lap limit of a lap-limited race | yes | yes | no |
 | `clock_left_s` | float or None | The clock alone, used with `max_laps` | yes | yes | no |
 | `player_finished` | bool | The player's own race is over. Without it, `Snapshot.finished` is taken as the player's finish (right for the simulator, where all cars stop at once). | yes | yes | no |
+| `player_took_flag` | bool or None | The player's car has crossed the line under the chequered flag. `False` stops the chequered flag on the screens (`state["chequered"]`) for a car the game calls finished without that crossing; `None` or left out: not said, `player_finished` is taken. | no (a DNF or DQ is `CarSnap.out`) | yes, in a race once the flag is out (iRacing calls every car finished at the cool-down) | no |
 | `new_tyres_left` | int or None | Unused single tyres left; beats counting tyre changes | from the web API | when the series limits tyres | no |
 | `pit_times` | dict or None | The game's pit timing, keyed by `plans.Assumptions` field names (`refuel_l_per_s`, `energy_pct_per_s`, `tyre_change_s`, `stationary_s`, and `pit_lane_loss_s` if the game gives it). A name `Assumptions` does not have makes the app ignore the whole dict. | from the web API | no | no |
 | `pit_menu_stop_s` | float or None | The game's own estimate of the stop as set in its pit menu (shown, not used in the sums) | from the web API | no | no |

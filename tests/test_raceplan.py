@@ -1,9 +1,10 @@
 """The race plan (raceplan.py): the figures, the race length, the pit spreads and the plan kept.
 
 The owner's example runs through these tests: a race of 94 laps in a car whose full load does 30
-laps is three full stints and four laps (long first), four laps and three full stints (short
-first), or four stints of 23 or 24 laps (even). And the owner's own garage screen: a GT3 on virtual
-energy 88% (29.7 laps), fuel ratio 0.84, 73.9 L carried.
+laps is three full stints and four laps (long first), six laps, two full stints and 28 laps (short
+first: the last stint keeps room for the two laps more every race plan allows, EXTRA_LAPS), or four
+stints of 23 or 24 laps (even). And the owner's own garage screen: a GT3 on virtual energy 88%
+(29.7 laps), fuel ratio 0.84, 73.9 L carried.
 
 Nothing here opens a port, plays a sound or writes outside a temporary folder.
 """
@@ -157,8 +158,10 @@ class OwnersExampleTests(unittest.TestCase):
                 self.assertEqual(set(found), {"long_first", "short_first", "even"})
                 self.assertEqual(stint_laps(found["long_first"]), [30, 30, 30, 4])
                 self.assertEqual(found["long_first"]["stop_laps"], [30, 60, 90])
-                self.assertEqual(stint_laps(found["short_first"]), [4, 30, 30, 30])
-                self.assertEqual(found["short_first"]["stop_laps"], [4, 34, 64])
+                # (Four laps and three full stints before every plan kept room for two laps more:
+                # the stint to the finish is 28 now, so the race of 96 laps fits it too.)
+                self.assertEqual(stint_laps(found["short_first"]), [6, 30, 30, 28])
+                self.assertEqual(found["short_first"]["stop_laps"], [6, 36, 66])
                 self.assertEqual(stint_laps(found["even"]), [24, 23, 24, 23])
                 self.assertEqual(found["even"]["stop_laps"], [24, 47, 71])
                 for spread in found.values():
@@ -211,12 +214,13 @@ class OwnersExampleTests(unittest.TestCase):
         found = by_key(raceplan.spreads(race_laps=94, fig=LITRES))
         # 30 laps with the margin and the reserve: 30.65 x 3.24 = 99.31 L, the next 0.1 L up.
         self.assertEqual(found["long_first"]["start"]["fuel_l"], 99.4)
-        # Four laps with the margin and the reserve: 4.65 x 3.24 = 15.07 L, the next 0.1 L up.
-        self.assertEqual(found["short_first"]["start"]["fuel_l"], 15.1)
+        # Six laps with the margin and the reserve: 6.65 x 3.24 = 21.55 L, the next 0.1 L up. (Four
+        # laps and 15.1 L before every plan kept room for two laps more at the finish.)
+        self.assertEqual(found["short_first"]["start"]["fuel_l"], 21.6)
         # Then the 99.31 L for 30 laps, with 2.14 L left in the car: 97.17 L, the next 0.1 L up.
         self.assertEqual(found["short_first"]["stops"][0]["add_l"], 97.2)
         more = sum(s["add_l"] for s in found["short_first"]["stops"]) - sum(s["add_l"] for s in found["long_first"]["stops"])
-        self.assertGreater(more, 75.0)                      # most of the 84.3 L it started without
+        self.assertGreater(more, 75.0)                      # most of the 77.8 L it started without
         self.assertGreater(found["short_first"]["pit_time_s"], found["long_first"]["pit_time_s"] + 30)
 
     def test_the_same_race_gives_the_same_spreads_every_time(self):
@@ -227,13 +231,14 @@ class OwnersExampleTests(unittest.TestCase):
 
 class StartLoadTests(unittest.TestCase):
     def test_a_gt3_starts_on_the_energy_the_laps_the_ratio_and_the_litres_the_garage_shows(self):
-        # A full load is 33.78 laps: 33 laps to a stop, and 32 to the finish (33.78 less the 0.5
-        # margin and the 0.3 slack is 32.98). So 61 laps short first is 29 laps then 32. (It was 62
-        # laps, 29 and 33, before the spreads kept their slack.) For 29 laps with the margin and
-        # the reserve, 29.65 x 2.96 = 87.8%: 88%, which the game shows as 29.7 laps. The ratio is 0.84
-        # and the game carries 88 x 0.84 = 73.9 L.
-        spread = by_key(raceplan.spreads(race_laps=61, fig=GT3))["short_first"]
-        self.assertEqual(stint_laps(spread), [29, 32])
+        # A full load is 33.78 laps: 33 laps to a stop, and 30 to the finish (33.78 less the 0.5
+        # margin and the 0.3 slack is 32.98, less the two laps more every race plan has room for).
+        # So 59 laps short first is 29 laps then 30. (It was 62 laps, 29 and 33, before the spreads
+        # kept their slack, and 61 laps, 29 and 32, before they kept room for two laps more.) For 29
+        # laps with the margin and the reserve, 29.65 x 2.96 = 87.8%: 88%, which the game shows as
+        # 29.7 laps. The ratio is 0.84 and the game carries 88 x 0.84 = 73.9 L.
+        spread = by_key(raceplan.spreads(race_laps=59, fig=GT3))["short_first"]
+        self.assertEqual(stint_laps(spread), [29, 30])
         self.assertEqual(spread["start"], {"energy_pct": 88, "energy_laps": 29.7, "fuel_ratio": 0.84, "fuel_l": 73.9,
                                            "fuel_laps": 30.2})
         # In the game's own order: energy, laps, fuel ratio, litres.
@@ -250,9 +255,13 @@ class StartLoadTests(unittest.TestCase):
 
     def test_the_start_energy_is_the_next_whole_percent_up_never_the_nearest(self):
         # Four laps with the margin and the reserve: 4.65 x 3.24 = 15.1%. 15% would not last them: 16%.
+        # (92 laps, short first four laps then 30, 30 and 28: at 94 laps the short stint is six laps
+        # now that every plan keeps room for two laps more, and 21.5% rounds up either way.)
         for car, fig in (("energy", ENERGY), ("ratio", RATIO)):
             with self.subTest(car=car):
-                start = by_key(raceplan.spreads(race_laps=94, fig=fig))["short_first"]["start"]
+                found = by_key(raceplan.spreads(race_laps=92, fig=fig))["short_first"]
+                self.assertEqual(stint_laps(found), [4, 30, 30, 28])
+                start = found["start"]
                 self.assertEqual((start["energy_pct"], start["energy_laps"]), (16, 4.9))
                 self.assertGreaterEqual(start["energy_pct"], (4 + MARGIN + RESERVE_LAPS) * 3.24)
                 self.assertLess(round((4 + MARGIN + RESERVE_LAPS) * 3.24), (4 + MARGIN + RESERVE_LAPS) * 3.24)
@@ -275,18 +284,20 @@ class StartLoadTests(unittest.TestCase):
             self.assertEqual(start["fuel_laps"], round(start["fuel_l"] / 3.24, 1))
 
     def test_a_formation_lap_is_in_the_start_load(self):
-        none = by_key(raceplan.spreads(race_laps=61, fig=GT3))["short_first"]
-        one = by_key(raceplan.spreads(race_laps=61, fig=GT3, formation_laps=1))["short_first"]
-        self.assertEqual(stint_laps(one), [29, 32])
+        # (59 laps, not 61: the race of the test above, which moved when every plan kept room for
+        # two laps more at the finish.)
+        none = by_key(raceplan.spreads(race_laps=59, fig=GT3))["short_first"]
+        one = by_key(raceplan.spreads(race_laps=59, fig=GT3, formation_laps=1))["short_first"]
+        self.assertEqual(stint_laps(one), [29, 30])
         self.assertEqual(one["start"]["energy_pct"], 91)                # 30.65 laps x 2.96% = 90.7%
         self.assertEqual(one["start"]["energy_pct"] - none["start"]["energy_pct"], 3)
         self.assertEqual(one["stints"][0]["tyre_laps_at_end"], 30.0)    # the tyres did the formation lap too
         at_stops, _ = in_hand(GT3, one, formation=1.0)
         self.assertGreaterEqual(at_stops[0], RESERVE_LAPS)
         # A full load goes a lap less far into the race.
-        self.assertEqual(stint_laps(by_key(raceplan.spreads(race_laps=61, fig=GT3))["long_first"]), [33, 28])
-        self.assertEqual(stint_laps(by_key(raceplan.spreads(race_laps=61, fig=GT3, formation_laps=1))["long_first"]),
-                         [32, 29])
+        self.assertEqual(stint_laps(by_key(raceplan.spreads(race_laps=59, fig=GT3))["long_first"]), [33, 26])
+        self.assertEqual(stint_laps(by_key(raceplan.spreads(race_laps=59, fig=GT3, formation_laps=1))["long_first"]),
+                         [32, 27])
 
     def test_the_energy_the_driver_has_set_is_what_every_spread_starts_on(self):
         found = raceplan.spreads(race_laps=62, fig=GT3, start_energy_pct=60)
@@ -303,8 +314,11 @@ class StartLoadTests(unittest.TestCase):
         self.assertEqual([s["key"] for s in found], ["no_stop"])
         only = found[0]
         self.assertEqual((only["stop_laps"], only["stops"], only["stop_count"], only["pit_time_s"]), ([], [], 0, 0.0))
-        # 20 laps, the margin and the lap a timed race can add: 21.5 x 3.24 = 69.66 L.
-        self.assertEqual(only["start"]["fuel_l"], 69.7)
+        # 20 laps, the margin and the two laps more every race plan has room for: 22.5 x 3.24 =
+        # 72.9 L. (69.7 L, a lap more only, before every race was taken as run to the clock.)
+        self.assertEqual(only["start"]["fuel_l"], 72.9)
+        self.assertIsNotNone(from_the_start(LITRES, only, 22))
+        self.assertIsNone(from_the_start(LITRES, only, 23))
         self.assertEqual(only["stints"], [{"laps": 20, "tyres": "new", "tyre_laps_at_end": 20.0}])
         self.assertEqual(only["tyre_sets_used"], 1)
 
@@ -437,13 +451,16 @@ class TyreTests(unittest.TestCase):
             self.assertEqual(spread["warnings"], [])
 
     @staticmethod
-    def choices(fig, spread, formation):
+    def choices(fig, spread, formation, extra=raceplan.EXTRA_LAPS):
         """Every keep / change combination for a spread's stints, added up here and not by the plan:
         [(the least tread any set is run down to, the new sets fitted, the time lost to the changes
         and to the fade, the choice)], those that change later first. The tread comes off stint by
         stint, as the race works it; the fade over a stint is the sum of fade x the age of the set
-        at the middle of each lap, which is fade x (age x laps + laps x laps / 2)."""
+        at the middle of each lap, which is fade x (age x laps + laps x laps / 2). The stint to the
+        finish is taken `extra` laps longer: the tyres are chosen for the longest race the plan
+        allows (EXTRA_LAPS more), and the warnings are for the race as given (0)."""
         laps, wear, fade = stint_laps(spread), fig["wear_per_lap"], fig["fade_s_per_lap"]
+        laps = laps[:-1] + [laps[-1] + extra]
         out = []
         for picks in product((False, True), repeat=len(laps) - 1):
             tread, age, low, lost = 100.0 - formation * wear, formation, 100.0, 0.0
@@ -492,7 +509,11 @@ class TyreTests(unittest.TestCase):
                         top = max(c[0] for c in there)
                         self.assertGreaterEqual(mine[0], top - 1e-6)
                         self.assertLessEqual(mine[2], min(c[2] for c in there if c[0] >= top - 1e-7) + 1e-6)
-                        self.assertIn("A set of tyres is run below the wear limit.", spread["warnings"])
+                        # The warning is for the race as given: a set that goes below the limit only
+                        # if the race runs two laps long is not warned of.
+                        given = next(c for c in self.choices(fig, spread, form, 0) if c[3] == spread["new_tyres"])
+                        self.assertEqual("A set of tyres is run below the wear limit." in spread["warnings"],
+                                         given[0] < raceplan.TYRE_LIMIT_PCT)
                     need = min((c[1] for c in every if c[0] >= raceplan.TYRE_LIMIT_PCT), default=None)
                     short = sets is not None and need is not None and need + 1 > sets
                     self.assertEqual([w for w in spread["warnings"] if w.startswith("Needs")],
@@ -500,17 +521,21 @@ class TyreTests(unittest.TestCase):
         for stops in range(3, 11):                           # every count was looked at, and more than once
             self.assertGreaterEqual(seen.get(stops, 0), 8, seen)
 
-    def test_nine_stops_take_the_five_new_sets_they_need_and_not_nine(self):
+    def test_nine_stops_take_the_new_sets_they_need_and_not_nine(self):
         # 4.79 L a lap from a 60 L tank is 12 laps a stint, so 112 laps are nine stops. At 3.38% a lap
         # a set lasts 22 laps: two stints of 11, but not 12 and 11. No fade: a change only costs time.
+        # The stint to the finish has room for two laps more (9 laps, 11 if the race runs long), so
+        # the even split is four of 12 first, on a new set each, then two stints a set: 11 and 9 on
+        # the last set is 20 laps, 22 if the race runs two laps long. (Before every plan kept that
+        # room it was 12, then 11s, on six sets: five new.)
         fig = {"fuel_per_lap": 4.79, "capacity_l": 60.0, "wear_per_lap": 3.38, "fade_s_per_lap": 0.0}
         found = by_key(raceplan.spreads(race_laps=112, fig=fig))
         even = found["even"]
-        self.assertEqual(stint_laps(even), [12, 11, 11, 11, 11, 12, 11, 11, 11, 11])
-        self.assertEqual(even["new_tyres"], [True, False, True, False, True, True, False, True, False])
-        self.assertEqual((sum(even["new_tyres"]), even["tyre_sets_used"], even["warnings"]), (5, 6, []))
-        self.assertEqual([s["tyre_laps_at_end"] for s in even["stints"]], [12.0, 11.0, 22.0, 11.0, 22.0, 12.0, 11.0, 22.0,
-                                                                         11.0, 22.0])
+        self.assertEqual(stint_laps(even), [12, 12, 12, 12, 11, 11, 11, 11, 11, 9])
+        self.assertEqual(even["new_tyres"], [True, True, True, True, False, True, False, True, False])
+        self.assertEqual((sum(even["new_tyres"]), even["tyre_sets_used"], even["warnings"]), (6, 7, []))
+        self.assertEqual([s["tyre_laps_at_end"] for s in even["stints"]], [12.0, 12.0, 12.0, 12.0, 11.0, 22.0, 11.0, 22.0,
+                                                                         11.0, 20.0])
         # No new set for a last stint that does not need one: four laps after twelve are 16 on the set.
         self.assertEqual(stint_laps(found["long_first"]), [12] * 9 + [4])
         self.assertEqual(found["long_first"]["new_tyres"], [True] * 8 + [False])
@@ -518,10 +543,10 @@ class TyreTests(unittest.TestCase):
         self.assertEqual(found["short_first"]["new_tyres"], [False] + [True] * 8)
         for spread in found.values():
             self.assertEqual(spread["warnings"], [])
-        # Six sets are what the even split needs: with five it says so.
-        self.assertEqual(by_key(raceplan.spreads(race_laps=112, fig=fig, tyre_sets=6))["even"]["warnings"], [])
-        self.assertEqual(by_key(raceplan.spreads(race_laps=112, fig=fig, tyre_sets=5))["even"]["warnings"][0],
-                         "Needs 6 sets of tyres, you have 5.")
+        # Seven sets are what the even split needs: with six it says so.
+        self.assertEqual(by_key(raceplan.spreads(race_laps=112, fig=fig, tyre_sets=7))["even"]["warnings"], [])
+        self.assertEqual(by_key(raceplan.spreads(race_laps=112, fig=fig, tyre_sets=6))["even"]["warnings"][0],
+                         "Needs 7 sets of tyres, you have 6.")
 
     def test_sixty_stops_are_planned_too_with_no_set_run_past_the_limit(self):
         # The most stops a race is planned with (every combination would be 2^60 of them): 545 laps
@@ -590,9 +615,10 @@ class FadeTests(unittest.TestCase):
                 with self.subTest(fig=fig, key=spread["key"]):
                     want = lap_by_lap(fig, spread, formation=form, cold=fig.get("cold_tyre_s", COLD_TYRE_S))
                     self.assertAlmostEqual(spread["track_time_s"], want, delta=0.15)
-        # A race without a stop on tyres that do not fade: only the fuel, 69.7 L burning down over 20 laps.
+        # A race without a stop on tyres that do not fade: only the fuel, 72.9 L burning down over 20
+        # laps (the start load holds the two laps more every race plan has room for).
         only = raceplan.spreads(race_laps=20, fig=dict(LITRES, fade_s_per_lap=0.0))[0]
-        self.assertAlmostEqual(only["track_time_s"], FUEL_S_PER_L * (69.7 * 20 - 3.24 * 20 * 20 / 2.0), delta=0.06)
+        self.assertAlmostEqual(only["track_time_s"], FUEL_S_PER_L * (72.9 * 20 - 3.24 * 20 * 20 / 2.0), delta=0.06)
 
     def test_a_measured_pit_lane_already_holds_the_cold_out_lap(self):
         # The pit lane measured from the driver's own stops is the in-lap and the out-lap against
@@ -769,9 +795,11 @@ class FiguresTests(unittest.TestCase):
         self.assertTrue(found)
         self.assertEqual(found, raceplan.spreads(race_laps=62, fig=raceplan.values(fig)))
         # The game's tyre change time (15 s in the book) is in the stops: a stop with new tyres against one without.
-        slow, fast = (by_key(raceplan.spreads(race_laps=62, fig=dict(raceplan.values(fig), tyre_change_s=s)))["even"]
+        # (Long first: with room for two laps more at the finish, 62 laps on this load are 32 and 30
+        # whatever the shape, listed once. It was the even split, 31 and 31.)
+        slow, fast = (by_key(raceplan.spreads(race_laps=62, fig=dict(raceplan.values(fig), tyre_change_s=s)))["long_first"]
                       for s in (15.0, 1.0))
-        self.assertEqual(slow, by_key(found)["even"])
+        self.assertEqual(slow, by_key(found)["long_first"])
         self.assertTrue(slow["new_tyres"][0] and fast["new_tyres"][0])
         self.assertEqual(slow["stops"][0]["est_stop_s"] - fast["stops"][0]["est_stop_s"], 14)
 
@@ -786,10 +814,11 @@ class RespreadTests(unittest.TestCase):
 
     def test_the_same_shape_is_spread_again_over_what_is_left_of_the_race(self):
         # The finish is the end of lap 94. 18.5 laps in the car, 18.8 from the line: lap 57 is reached
-        # with the reserve and the slack in hand (and 0.37 of a lap more), lap 58 not at all.
+        # with the reserve and the slack in hand (and 0.37 of a lap more), lap 58 not at all. The stint
+        # to the finish keeps room for two laps more (EXTRA_LAPS): 28 laps at the most, not 30.
         want = {"long_first": [57, 87],          # as far as the car goes now, a full stint, then 7 laps
-                "short_first": [41, 64],         # the last stint a full one, and a lap's notice of the first stop
-                "even": [57, 76]}                # 18, 19 and 18 times past the pits
+                "short_first": [41, 66],         # the last stint as long as it may be, and a lap's notice of the first stop
+                "even": [57, 75]}                # 18, 18 and 19 times past the pits (it was 18, 19, 18)
         for shape, laps in want.items():
             with self.subTest(shape=shape):
                 got = raceplan.respread(shape, fig=LITRES, **self.NOW)
@@ -799,7 +828,7 @@ class RespreadTests(unittest.TestCase):
                 self.assertEqual([s["lap"] for s in plan["stops"]], laps)       # the race's own sums take it
         # 3 L is not enough for another lap: then the short stint does end on the lap the car is on.
         low = raceplan.respread("short_first", fig=LITRES, **dict(self.NOW, fuel_l=3.0))
-        self.assertEqual(low["stop_laps"], [40, 64])
+        self.assertEqual(low["stop_laps"], [40, 66])
         self.assertEqual(raceplan.respread("long_first", fig=LITRES, **dict(self.NOW, fuel_l=3.0))["stop_laps"], [40, 70])
 
     def test_a_thirstier_race_gets_the_stop_it_now_needs(self):
@@ -844,7 +873,7 @@ class RespreadTests(unittest.TestCase):
                                            fuel_l=40.0)["stop_laps"], [])
         # One more stop than needed, while there is room for it.
         self.assertEqual(raceplan.respread("even_more", fig=LITRES, **self.NOW)["stop_laps"], [53, 67, 81])
-        self.assertEqual(raceplan.respread("even", fig=LITRES, **self.NOW)["stop_laps"], [57, 76])
+        self.assertEqual(raceplan.respread("even", fig=LITRES, **self.NOW)["stop_laps"], [57, 75])
 
     def test_nothing_to_spread_is_none_and_never_an_error(self):
         self.assertIsNone(raceplan.respread("sideways", fig=LITRES, **self.NOW))
@@ -867,9 +896,11 @@ class SlackTests(unittest.TestCase):
         # A 100 L tank and 94 laps. At 3.24 L a lap a load is 30.86 laps: 30 to a stop, 30 to the finish.
         # At 3.27 it is 30.58 laps: 30 to a stop still (30.13 with the reserve and the slack off it),
         # 29 to the finish (29.78 with the margin and the slack off it). At 3.29 it is 30.40 laps: 29 to
-        # a stop (29.95), where the reserve alone would allow 30.
-        want = {3.24: ([30, 30, 30, 4], [4, 30, 30, 30]), 3.27: ([30, 30, 30, 4], [5, 30, 30, 29]),
-                3.29: ([29, 29, 29, 7], [7, 29, 29, 29])}
+        # a stop (29.95), where the reserve alone would allow 30. The stint to the finish keeps room for
+        # the two laps more every race plan allows (EXTRA_LAPS): 28, 27 and 27 laps, which short first
+        # shows. (It was 30, 29 and 29 before that room was kept.)
+        want = {3.24: ([30, 30, 30, 4], [6, 30, 30, 28]), 3.27: ([30, 30, 30, 4], [7, 30, 30, 27]),
+                3.29: ([29, 29, 29, 7], [9, 29, 29, 27])}
         for burn, (long_first, short_first) in want.items():
             with self.subTest(burn=burn):
                 found = by_key(raceplan.spreads(race_laps=94, fig={"fuel_per_lap": burn, "capacity_l": 100.0}))
@@ -904,9 +935,10 @@ class SlackTests(unittest.TestCase):
                         fuel = start["fuel_l"] if start["fuel_ratio"] is None else \
                             min(fig["capacity_l"], start["energy_pct"] * start["fuel_ratio"])
                         first = min(fuel / fpl, start["energy_pct"] / epl)
-                    to_finish = full - margin - SLACK - (1 if timed else 0)
+                    # (The room for EXTRA_LAPS more at the finish, timed or not: every race is.)
+                    to_finish = full - margin - SLACK - raceplan.EXTRA_LAPS
                     if len(laps) == 1:
-                        self.assertLessEqual(laps[0] + form, first - margin - SLACK - (1 if timed else 0) + 1e-9)
+                        self.assertLessEqual(laps[0] + form, first - margin - SLACK - raceplan.EXTRA_LAPS + 1e-9)
                         continue
                     self.assertLessEqual(laps[0] + form, first - RESERVE_LAPS - SLACK + 1e-9)
                     for n in laps[1:-1]:
@@ -941,8 +973,9 @@ class SlackTests(unittest.TestCase):
     def test_no_spread_stops_before_the_end_of_lap_three(self):
         # Short first used to be a stint of a lap or two on a start load of two laps: a stop on lap 1
         # is called before there is a lap of figures. 61 laps on a 30.9 lap load: 1, 30 and 30 it was.
+        # (Then 3, 28 and 30; the stint to the finish now keeps room for two laps more: 3, 30, 28.)
         found = by_key(raceplan.spreads(race_laps=61, fig=LITRES))
-        self.assertEqual(stint_laps(found["short_first"]), [3, 28, 30])
+        self.assertEqual(stint_laps(found["short_first"]), [3, 30, 28])
         self.assertEqual(found["short_first"]["start"]["fuel_l"], 11.9)        # 3 laps, the reserve and the margin
         self.assertEqual(raceplan.SHORT_FIRST_LAPS, 3)
         rng = random.Random(20261223)
@@ -961,8 +994,9 @@ class SlackTests(unittest.TestCase):
         # The case that was found: 34 laps at 7.40% of energy a lap, a load of 13.51 laps. The burn
         # figure read 7.42 a lap later (13.48 laps a load) and the plan was thrown over.
         fig = {"fuel_per_lap": 5.5, "capacity_l": 100.0, "energy_per_lap": 7.4}
+        # (Short first was 9, 13 and 12 before every plan kept room for two laps more at the finish.)
         found = by_key(raceplan.spreads(race_laps=34, fig=fig))
-        self.assertEqual(stint_laps(found["short_first"]), [9, 13, 12])
+        self.assertEqual(stint_laps(found["short_first"]), [11, 13, 10])
         self.assertEqual(stint_laps(found["long_first"]), [13, 13, 8])
         for key, spread in found.items():
             for burn in (7.4, 7.42, 7.45, 7.5):
@@ -996,45 +1030,55 @@ class SlackTests(unittest.TestCase):
         self.assertGreater(seen, 700)
 
 
-class TimedRaceTests(unittest.TestCase):
-    """A race run to the clock can read a lap longer in the race than it was planned at, until the
-    stops are made: a spread for a timed race fits both lengths."""
+class ExtraLapsTests(unittest.TestCase):
+    """Races are only ever timed, and a race can run up to two laps longer than it was planned at
+    (the pace, the stops and the leader all move it): every spread fits the race as given and the
+    race up to EXTRA_LAPS laps longer, its last stint taking them, whether the race was given in laps
+    or in minutes. (Before this, only a race given in minutes had room, for one lap.)"""
 
-    def test_a_timed_race_leaves_the_last_stint_room_for_one_more_lap(self):
-        plain, timed = (by_key(raceplan.spreads(race_laps=94, fig=LITRES, timed=t)) for t in (False, True))
-        self.assertEqual(stint_laps(plain["short_first"]), [4, 30, 30, 30])
-        self.assertEqual(stint_laps(timed["short_first"]), [5, 30, 30, 29])       # 30 to the finish if it is 95 laps
-        self.assertEqual(stint_laps(timed["long_first"]), [30, 30, 30, 4])        # (five then: room enough as it was)
-        self.assertEqual(stint_laps(timed["even"]), [24, 23, 24, 23])
-        for key, spread in timed.items():
-            for laps in (94, 95):
+    def test_every_race_leaves_the_last_stint_room_for_two_laps_more(self):
+        self.assertEqual(raceplan.EXTRA_LAPS, 2)
+        found = by_key(raceplan.spreads(race_laps=94, fig=LITRES))
+        self.assertEqual(stint_laps(found["short_first"]), [6, 30, 30, 28])       # 30 to the finish if it is 96 laps
+        self.assertEqual(stint_laps(found["long_first"]), [30, 30, 30, 4])        # (six then: room enough as it is)
+        self.assertEqual(stint_laps(found["even"]), [24, 23, 24, 23])
+        for key, spread in found.items():
+            for laps in (94, 95, 96):
                 with self.subTest(key=key, laps=laps):
                     plan = from_the_start(LITRES, spread, laps)
                     self.assertEqual([s["lap"] for s in plan["stops"]], spread["stop_laps"])
-        # Planned as a race of so many laps, short first has no room for the lap more.
-        self.assertIsNotNone(from_the_start(LITRES, plain["short_first"], 94))
-        self.assertIsNone(from_the_start(LITRES, plain["short_first"], 95))
-        # Anything but True is a race of so many laps.
-        for odd in (None, 0, 1, "yes", [True]):
+        # Three laps more is past the room: 31 laps to the finish on a 30.86-lap load.
+        self.assertIsNone(from_the_start(LITRES, found["short_first"], 97))
+        # The plan short first used to be (four laps, then three full stints) had no room at all.
+        old = {"stop_laps": [4, 34, 64], "new_tyres": [False] * 3, "start": {"fuel_l": 15.1, "fuel_ratio": None}}
+        self.assertIsNotNone(from_the_start(LITRES, old, 94))
+        self.assertIsNone(from_the_start(LITRES, old, 95))
+        # Given in laps or in minutes, the same: `timed` is kept for the callers, and changes nothing.
+        for odd in (True, False, None, 0, 1, "yes", [True]):
             self.assertEqual(raceplan.spreads(race_laps=94, fig=LITRES, timed=odd), raceplan.spreads(race_laps=94, fig=LITRES))
 
-    def test_the_race_that_read_35_laps_where_34_were_planned(self):
-        # A 60 minute race planned at 34 laps read 35 in the race until the stops were made. At 7.40%
-        # a lap a load is 13.51 laps: short first was stops at laps 9 and 22, and the 13 laps to the
-        # finish of a 35-lap race are at the very edge (13.5 with the margin).
+    def test_the_race_planned_at_34_laps_that_ran_to_36(self):
+        # The fault this room is for: a race planned at 34 laps ran to 36, and the plan short first
+        # had (stops at laps 9 and 22, 9, 13 and 12 laps) was spread again with a short stop early:
+        # "Plan changed. Box lap 4." At 7.40% a lap a load is 13.51 laps; 12 laps to the finish of a
+        # 34-lap race is 14 in a 36-lap one, past a load.
         fig = {"fuel_per_lap": 5.5, "capacity_l": 100.0, "energy_per_lap": 7.4}
-        plain = by_key(raceplan.spreads(race_laps=34, fig=fig))["short_first"]
-        timed = by_key(raceplan.spreads(race_laps=34, fig=fig, timed=True))["short_first"]
-        self.assertEqual((plain["stop_laps"], stint_laps(plain)), ([9, 22], [9, 13, 12]))
-        self.assertEqual((timed["stop_laps"], stint_laps(timed)), ([10, 23], [10, 13, 11]))
-        self.assertIsNone(from_the_start(dict(fig, energy_per_lap=7.42), plain, 35))
-        for laps in (34, 35):
-            for burn in (7.4, 7.42, 7.45, 7.5):
-                with self.subTest(laps=laps, burn=burn):
-                    plan = from_the_start(dict(fig, energy_per_lap=burn), timed, laps)
-                    self.assertEqual([s["lap"] for s in plan["stops"]], [10, 23])
+        old = {"stop_laps": [9, 22], "new_tyres": [False, False],
+               "start": {"energy_pct": 72, "fuel_ratio": None, "fuel_l": 53.1}}
+        self.assertIsNotNone(from_the_start(fig, old, 34))
+        self.assertIsNone(from_the_start(fig, old, 36))
+        self.assertIsNone(from_the_start(dict(fig, energy_per_lap=7.42), old, 35))
+        found = by_key(raceplan.spreads(race_laps=34, fig=fig))
+        self.assertEqual((found["short_first"]["stop_laps"], stint_laps(found["short_first"])), ([11, 24], [11, 13, 10]))
+        self.assertEqual((found["long_first"]["stop_laps"], found["even"]["stop_laps"]), ([13, 26], [12, 24]))
+        for key, spread in found.items():
+            for laps in (34, 35, 36):
+                for burn in (7.4, 7.42, 7.45, 7.5):
+                    with self.subTest(key=key, laps=laps, burn=burn):
+                        plan = from_the_start(dict(fig, energy_per_lap=burn), spread, laps)
+                        self.assertEqual([s["lap"] for s in plan["stops"]], spread["stop_laps"])
 
-    def test_every_spread_of_a_timed_race_is_taken_at_its_length_and_one_lap_longer(self):
+    def test_every_spread_is_taken_at_its_length_and_up_to_two_laps_longer(self):
         rng = random.Random(20261222)
         seen = moved = no_stop = 0
         for case in range(400):
@@ -1044,12 +1088,13 @@ class TimedRaceTests(unittest.TestCase):
             form, margin = rng.choice([0.0, 0.0, 1.0, 2.0]), rng.choice([0.5, 0.5, 0.0, 1.0])
             sets = rng.choice([None, None, rng.randint(1, 6)])
             kw = dict(race_laps=total, fig=fig, formation_laps=form, margin_laps=margin, tyre_sets=sets)
-            timed = raceplan.spreads(timed=True, **kw)
-            moved += [s["stop_laps"] for s in timed] != [s["stop_laps"] for s in raceplan.spreads(**kw)]
-            for spread in timed:
+            found = raceplan.spreads(timed=case % 2 == 0, **kw)
+            with mock.patch.object(raceplan, "EXTRA_LAPS", 0):             # as a race given in laps was planned
+                moved += [s["stop_laps"] for s in found] != [s["stop_laps"] for s in raceplan.spreads(**kw)]
+            for spread in found:
                 seen += 1
                 no_stop += not spread["stop_laps"]
-                for laps in (total, total + 1):
+                for laps in range(total, total + raceplan.EXTRA_LAPS + 1):
                     with self.subTest(case=case, kind=kind, fig=fig, form=form, margin=margin, sets=sets, key=spread["key"],
                                       stops=spread["stop_laps"], laps=laps):
                         plan = from_the_start(fig, spread, laps, form, margin_laps=margin,
@@ -1058,29 +1103,46 @@ class TimedRaceTests(unittest.TestCase):
                         self.assertEqual([s["lap"] for s in plan["stops"]], spread["stop_laps"])
                         self.assertEqual([bool(s["new_tyres"]) for s in plan["stops"]], spread["new_tyres"])
         self.assertGreater(seen, 900)
-        self.assertGreater(moved, 60)                        # the lap more moved the stops of many of them
+        self.assertGreater(moved, 60)                        # the room moved the stops of many of them
         self.assertGreater(no_stop, 10)                      # and races without a stop were looked at too
 
-    def test_the_tyres_of_a_timed_race_are_chosen_for_the_lap_more(self):
+    def test_only_the_last_stint_carries_the_laps_more(self):
+        # The stints that end at a stop, and their fills, are sized for the stint to the next stop:
+        # the room for two laps more is in the stint to the finish alone. The start load of a race
+        # with a stop holds the first stint (the reserve and the margin in hand, and no more), and
+        # the fills worked out for the race as given are as heavy as ever.
+        for car, fig in CARS.items():
+            for spread in raceplan.spreads(race_laps=94, fig=fig):
+                with self.subTest(car=car, key=spread["key"]):
+                    at_stops, at_finish = in_hand(fig, spread)
+                    self.assertLessEqual(max(at_stops), RESERVE_LAPS + MARGIN + 0.35)
+                    # The last fill as listed is for the race as given (in the race it is worked out
+                    # on the length the race then reads): the margin and the finish margin, no more.
+                    self.assertLessEqual(at_finish, MARGIN + FINISH + 0.2)
+        # Without a stop the start load is the whole race: it holds the two laps more, and the margin.
+        only = raceplan.spreads(race_laps=20, fig=LITRES)[0]
+        self.assertEqual(only["start"]["fuel_l"], 72.9)                 # 22.5 x 3.24
+
+    def test_the_tyres_are_chosen_for_the_race_two_laps_longer(self):
         # A 110 L tank at 3.24 L a lap, and tyres that wear 1.25% a lap and do not fade: a set is at
-        # the 25% limit after 60 laps exactly, and a change only costs time. A race of 60 laps with one
-        # stop keeps its set. Run to the clock it may be 61 laps, the set would end below the limit,
-        # and so the stop fits a new one.
+        # the 25% limit after 60 laps exactly, and a change only costs time. A race of 58 laps with one
+        # stop keeps its set: 60 laps if it runs two long. A race of 59 laps could be 61: the stop
+        # fits a new set. (A lap race of 60 laps used to keep its set, a timed one to change it.)
         fig = {"fuel_per_lap": 3.24, "capacity_l": 110.0, "wear_per_lap": 1.25, "fade_s_per_lap": 0.0}
-        plain, timed = raceplan.spreads(race_laps=60, fig=fig), raceplan.spreads(race_laps=60, fig=fig, timed=True)
-        self.assertEqual(len(plain), 3)
-        self.assertEqual(len(timed), 3)
-        for spread in plain:
+        kept, changed = raceplan.spreads(race_laps=58, fig=fig), raceplan.spreads(race_laps=59, fig=fig)
+        self.assertEqual((len(kept), len(changed)), (3, 3))
+        for spread in kept:
             self.assertEqual((spread["new_tyres"], spread["warnings"]), ([False], []))
-        for spread in timed:
+            self.assertFalse(from_the_start(fig, spread, 60)["tyre_risk"])
+        for spread in changed:
             self.assertEqual((spread["new_tyres"], spread["warnings"]), ([True], []))
             self.assertFalse(from_the_start(fig, spread, 61)["tyre_risk"])
             self.assertTrue(from_the_start(fig, dict(spread, new_tyres=[False]), 61)["tyre_risk"])
 
 
 class RespreadRulesTests(unittest.TestCase):
-    """What the engineer counts on when it spreads a plan again in the race: the slack, the race a
-    lap longer, a splash stop made late, the driver's own tyre choices, and never a stop too many."""
+    """What the engineer counts on when it spreads a plan again in the race: the slack, the race up
+    to two laps longer, a splash stop made late, the driver's own tyre choices, and never a stop too many."""
 
     # Lap 40, a third of the way round, 60 L in the car and 54.7 laps to the finish (see RespreadTests).
     NOW = dict(current_lap=40, lap_frac=0.3, laps_to_finish=54.7, fuel_l=60.0)
@@ -1151,12 +1213,14 @@ class RespreadRulesTests(unittest.TestCase):
             return raceplan.respread(shape, fig=fig, **self.NOW, keep_tyres=keep, **more)["stop_laps"]
 
         # The race needs two more stops. One more stop: three, while the plan has three or more left.
-        self.assertEqual(stops("even", None), [57, 76])
+        # (Stints of 18, 18 and 19, where they were 18, 19 and 18: the even split shares the laps from
+        # the stint that may be the shortest, and the last one's limit is two laps lower now.)
+        self.assertEqual(stops("even", None), [57, 75])
         self.assertEqual(stops("even_more", None), [53, 67, 81])        # the plan not given: one more, as before
         self.assertEqual(stops("even_more", 3), [53, 67, 81])
         self.assertEqual(stops("even_more", 4), [53, 67, 81])           # never two more
-        self.assertEqual(stops("even_more", 2), [57, 76])               # its extra stop is behind it
-        self.assertEqual(stops("even_more", 1), [57, 76])
+        self.assertEqual(stops("even_more", 2), [57, 75])               # its extra stop is behind it
+        self.assertEqual(stops("even_more", 1), [57, 75])
         # Tyre life, on tyres that last 25 laps and fade fast: two stops are the fewest, three the quickest.
         fig = dict(LITRES, wear_per_lap=3.0, fade_s_per_lap=0.5)
         self.assertEqual(stops("tyres", None, fig, tyre_laps=9.3), [53, 67, 81])
@@ -1170,24 +1234,27 @@ class RespreadRulesTests(unittest.TestCase):
             for planned in (None, 0, 1, 2, 3, 5):
                 self.assertEqual(len(stops(shape, planned)), 2, (shape, planned))
 
-    def test_in_a_timed_race_the_stops_still_fit_a_race_one_lap_longer(self):
+    def test_with_a_stop_to_make_the_stops_still_fit_a_race_two_laps_longer(self):
+        # Timed or not (every race is taken as run to the clock): 28 laps from lap 66 to the finish,
+        # 30 if the race runs two laps long. (A race in laps used to be spread with 30 from lap 64,
+        # and a timed one with 29 from lap 65.)
         plain = raceplan.respread("short_first", fig=LITRES, **self.NOW)
         timed = raceplan.respread("short_first", fig=LITRES, **self.NOW, timed=True)
-        # 30 laps from lap 64 to the finish; in a timed race 29, from lap 65.
-        self.assertEqual((plain["stop_laps"], timed["stop_laps"]), ([41, 64], [41, 65]))
-        longer = dict(self.NOW, laps_to_finish=55.7)
+        self.assertEqual((plain, timed["stop_laps"]), (timed, [41, 66]))
 
-        def taken(got, now):
-            return fixed_plan(stop_laps=got["stop_laps"], new_tyres=got["new_tyres"], fuel_per_lap=3.24, capacity_l=100.0, **now)
+        def taken(stop_laps, more):
+            return fixed_plan(stop_laps=stop_laps, new_tyres=plain["new_tyres"], fuel_per_lap=3.24, capacity_l=100.0,
+                              **dict(self.NOW, laps_to_finish=self.NOW["laps_to_finish"] + more))
 
-        self.assertIsNotNone(taken(plain, self.NOW))
-        self.assertIsNone(taken(plain, longer))
-        self.assertIsNotNone(taken(timed, self.NOW))
-        self.assertIsNotNone(taken(timed, longer))
+        for more in range(raceplan.EXTRA_LAPS + 1):
+            self.assertIsNotNone(taken(plain["stop_laps"], more), more)
+        self.assertIsNone(taken(plain["stop_laps"], 3))
+        self.assertIsNone(taken([41, 64], 1))                             # what a race in laps was spread as
         # With no stop to make nothing is added: the length read in the race has settled by then.
         # 51 L is 15.74 laps: the 14.7 to the finish with the margin and the slack, not 15.7.
         late = dict(self.LATE, fuel_l=51.0)
         self.assertEqual(raceplan.respread("even", fig=LITRES, **late, timed=True)["stop_laps"], [])
+        self.assertEqual(raceplan.respread("even", fig=LITRES, **late)["stop_laps"], [])
         self.assertEqual(raceplan.respread("even", fig=LITRES, **dict(late, laps_to_finish=15.7), timed=True)["stop_laps"],
                          [87])
 
@@ -1207,15 +1274,15 @@ class RespreadRulesTests(unittest.TestCase):
                 now["energy_pct"] = min(100.0, carried * epl)
             reach = now["fuel_l"] / fpl if epl is None else min(now["fuel_l"] / fpl, now["energy_pct"] / epl)
             # The fewest stops, from the rule: a stop is reached with the reserve and the slack in
-            # hand, the finish with the margin and the slack (a lap more in a timed race with a stop
-            # to make), and the pits at the end of this lap without the slack when they must be, and
+            # hand, the finish with the margin and the slack (and EXTRA_LAPS more with a stop to make,
+            # timed or not), and the pits at the end of this lap without the slack when they must be, and
             # without the reserve when the car reaches them on less (it must stop there).
             first = math.floor(reach + frac - RESERVE_LAPS - SLACK + 1e-9)
             must = first < 1 <= math.floor(reach + frac + 1e-9)
             seen["no reserve"] += must and math.floor(reach + frac - RESERVE_LAPS + 1e-9) < 1
             first = 1 if must else first
             most = math.floor(full - RESERVE_LAPS - SLACK + 1e-9)
-            last = math.floor(full - margin - SLACK + 1e-9) - (1 if timed else 0)
+            last = math.floor(full - margin - SLACK + 1e-9) - raceplan.EXTRA_LAPS
             if math.floor(reach + frac - margin - SLACK + 1e-9) >= crossings:
                 fewest = 0
             elif first < 1 or last < 1:
@@ -1242,8 +1309,8 @@ class RespreadRulesTests(unittest.TestCase):
                     else:
                         self.assertEqual(len(laps), fewest)              # never a stop more than it needs
                     # The race's own sums take them (a stop this lap as one to be made, as the
-                    # engineer works it), and in a timed race with a lap more too.
-                    for extra in ((0, 1) if timed and laps else (0,)):
+                    # engineer works it), and with a stop to make up to EXTRA_LAPS more too.
+                    for extra in (range(raceplan.EXTRA_LAPS + 1) if laps else (0,)):
                         plan = fixed_plan(stop_laps=laps, new_tyres=got["new_tyres"], made_now=True,
                                           **dict(race, laps_to_finish=now["laps_to_finish"] + extra))
                         self.assertIsNotNone(plan, extra)
@@ -1259,7 +1326,7 @@ class RespreadRulesTests(unittest.TestCase):
                         self.assertLessEqual(stints[0] - frac, reach - RESERVE_LAPS - SLACK + 1e-9)
                     for n in stints[1:-1]:
                         self.assertLessEqual(n, full - RESERVE_LAPS - SLACK + 1e-9)
-                    self.assertLessEqual(stints[-1] + (1 if timed else 0), full - margin - SLACK + 1e-9)
+                    self.assertLessEqual(stints[-1] + raceplan.EXTRA_LAPS, full - margin - SLACK + 1e-9)
         for key, least in (("none", 5), (0, 40), (1, 100), ("more", 100), ("this lap", 5), ("no reserve", 3)):
             self.assertGreaterEqual(seen[key], least, seen)       # every kind of race was looked at
 
@@ -1632,6 +1699,52 @@ class ModuleTests(unittest.TestCase):
                 others.update(a.name for a in node.names)
         self.assertEqual(ours, {"plans", "undercut"})
         self.assertEqual(others, {"__future__", "dataclasses", "json", "math", "os", "pathlib", "re", "threading", "time"})
+
+
+class ExtraLapsDocsTests(unittest.TestCase):
+    """The worked examples in docs/STRATEGY.md and the spreads answer in docs/API.md say what the
+    sums give now that every plan has room for EXTRA_LAPS laps more (they said short first 4, 30, 30,
+    30, a GT3 in 61 laps, and room for one lap in a race given in minutes only)."""
+
+    @staticmethod
+    def text(name: str) -> str:
+        return " ".join((ROOT / "docs" / name).read_text(encoding="utf-8").split())
+
+    def says(self, text: str, words: str, name: str = "STRATEGY.md") -> None:
+        # (Not assertIn: a failure would print the whole document.)
+        self.assertTrue(words in text, f"{name} does not say: {words}")
+
+    def test_the_owners_example_is_what_the_spreads_give(self):
+        found = by_key(raceplan.spreads(race_laps=94, fig=LITRES))
+        words = {key: ", ".join(map(str, stint_laps(found[key])[:-1])) + " and " + str(stint_laps(found[key])[-1])
+                 for key in found}
+        stops = {key: ", ".join(map(str, found[key]["stop_laps"][:-1])) + " and " + str(found[key]["stop_laps"][-1])
+                 for key in found}
+        doc = self.text("STRATEGY.md")
+        self.says(doc, f"{words['long_first']} (long first, stops at the end of laps {stops['long_first']})")
+        self.says(doc, f"{words['short_first']} (short first: {stops['short_first']};")
+        self.says(doc, f"{words['even']} (even: {stops['even']})")
+        self.says(doc, f"so it starts on {found['short_first']['start']['fuel_l']} L")
+
+    def test_the_gt3_garage_example_is_what_the_spreads_give(self):
+        short = by_key(raceplan.spreads(race_laps=59, fig=GT3))["short_first"]
+        first, last = stint_laps(short)
+        doc = self.text("STRATEGY.md")
+        self.says(doc, f"in a 59-lap race, short first (stints of {first} and {last} laps")
+        self.says(doc, f"**Virtual Energy {short['start']['energy_pct']}% ({short['start']['energy_laps']} laps)**, "
+                       f"**Fuel Ratio {short['start']['fuel_ratio']}**, **{short['start']['fuel_l']} L Fuel Carried**")
+
+    def test_no_doc_or_comment_still_gives_a_timed_race_one_lap_and_a_lap_race_none(self):
+        api = self.text("API.md")
+        self.says(api, "| `extra_laps` | `raceplan.EXTRA_LAPS` (2): every spread, whether the race was given in laps "
+                       "or minutes, also fits the race up to this many laps longer", "API.md")
+        self.assertEqual(raceplan.EXTRA_LAPS, 2)       # (the docs give the number: change them with it)
+        server = " ".join((ROOT / "race_engineer" / "server.py").read_text(encoding="utf-8").split())
+        for name, text in (("API.md", api), ("STRATEGY.md", self.text("STRATEGY.md")), ("server.py", server)):
+            for stale in ("fits a race one lap longer", "fits the race one lap longer", "one lap longer too",
+                          "also fit a race one lap longer",
+                          "taking the extra lap.", "it can turn out a lap longer than planned"):
+                self.assertFalse(stale in text, f"{name} still says: {stale}")
 
 
 if __name__ == "__main__":

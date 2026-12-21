@@ -50,10 +50,13 @@ yellow, and every stop is planned at racing speed.
 No spread plans a stint to the very edge of a load. A burn figure moves a little from lap to lap
 (7.40% a lap, then 7.42%), and a plan with a stint right at a full load is knocked over by that. So
 the longest stint a spread has is what a full load reaches, less the reserve the stop is reached
-with (the margin, for the stint to the finish), less SLACK_LAPS. And a race run to the clock can
-read a lap longer in the race than it was planned at, until the stops are made: a spread for a
-timed race (`timed`) fits the race as given and the race one lap longer, its last stint taking the
-extra lap. (What is guaranteed, exactly: see spreads and respread.)
+with (the margin, for the stint to the finish), less SLACK_LAPS. And a race can run longer than
+it was planned at: races are run to the clock, and the laps a clock gives move with the pace, the
+stops and the leader, by two laps at the most. So every spread, and every spread made again in the
+race with a stop still to make, fits the race as given and the race up to EXTRA_LAPS laps longer,
+its last stint taking the extra laps, whether the race was given in laps or in minutes. Only the
+last stint is sized for them: the stints that end at a stop, and their fills, are as they would be
+without. (What is guaranteed, exactly: see spreads and respread.)
 
 Standard library only. Pure sums: no clock but the one "saved" stamp (and the short wait before a
 file another thread holds is tried again), no network, nothing of the engineer imported. The one
@@ -82,6 +85,9 @@ TYRE_LIMIT_PCT = 25.0      # assumed: tread below this is a finished set (tyres.
 FADE_S_PER_LAP = 0.03      # assumed: lap time lost per lap of tyre age, until a data run measures it
 MARGIN_LAPS = 0.5          # the margin every fill carries (build_plans' own margin_laps)
 SLACK_LAPS = 0.3           # no stint is planned closer than this to what a full load reaches (less its reserve)
+# Every race plan fits the race this many laps longer than it was planned at (the last stint takes
+# them): the owner's rule, races are only ever timed and run two laps longer at the most.
+EXTRA_LAPS = 2
 SHORT_FIRST_LAPS = 3       # the short-first spread's first stint, before the start, is never shorter than this
 MAX_STOPS = 60             # no race is planned with more stops than this
 MORE_STOPS = 2            # the tyre-life spread looks at up to this many stops more than it needs
@@ -234,8 +240,9 @@ def values(fig) -> dict:
 def race_laps(laps=None, minutes=None, lap_s=None) -> dict | None:
     """The laps to plan: {"laps": whole laps, "from": "laps" or "minutes"}. The laps as given, else
     the laps a car alone completes in the time at `lap_s`: it crosses the line once more after the
-    clock runs out, so floor(time / lap) + 1. A timed race is a guess until it is run (the pace, the
-    stops and the leader all move it); the last fill's extra lap is there for that. None with
+    clock runs out, so floor(time / lap) + 1. (That lap is not room to spare: it is the lap the car
+    runs to the flag.) A timed race is a guess until it is run (the pace, the stops and the leader
+    all move it); every spread's room for EXTRA_LAPS more is there for that. None with
     neither, or a length that is not one: laps outside 1 to MAX_RACE_LAPS, minutes outside 1 to
     6000 (the saved plan's own range), a lap time outside its range (_RANGES)."""
     n = _num(laps)
@@ -379,9 +386,9 @@ def _caps(car: _Car, env: dict, n: int, shrink: int = 0, tyre_life: bool = False
     carries: when the pits at the end of this lap are all it reaches, that stop is allowed without
     the slack, and without the reserve when it reaches them on less (it has to be made: there is
     no later one; plans.fixed_plan's made_now). `tyre_life`: and no stint longer than a set lasts
-    to the wear limit (the set on the car has its laps already). A timed race (env["timed"]) with
-    a stop still to make, or not yet started: the last stint a lap shorter, so it can take the lap
-    the race may turn out longer."""
+    to the wear limit (the set on the car has its laps already). With a stop still to make, or
+    before the start: the last stint EXTRA_LAPS shorter, so it can take the laps the race may turn
+    out longer (_longer)."""
     reach, full, frac, margin = env["reach"], env["full"], env["frac"], env["margin"]
     if n == 0:
         caps = [math.floor(reach - margin - SLACK_LAPS + frac + 1e-9)]
@@ -396,15 +403,17 @@ def _caps(car: _Car, env: dict, n: int, shrink: int = 0, tyre_life: bool = False
         # (A set already past its laps in a race under way: the next time past the pits.)
         life = (100.0 - car.limit) / car.wear
         caps = [min(c, max(1, math.floor(life - (env["age"] if i == 0 else 0.0) + 1e-9))) for i, c in enumerate(caps)]
-    if _longer(env, n):
-        caps[-1] -= 1
+    caps[-1] -= _longer(env, n)
     return caps
 
 
-def _longer(env: dict, stops: int) -> bool:
-    """Whether a spread must fit the race one lap longer as well: a timed race, before the start or
-    with a stop still to make. (With every stop made the race length read in the race has settled.)"""
-    return bool(env["timed"]) and (stops > 0 or not env["live"])
+def _longer(env: dict, stops: int) -> int:
+    """How many laps longer than the race as given a spread must fit as well, its last stint taking
+    them: EXTRA_LAPS before the start or with a stop still to make, whether the race was given in
+    laps or in minutes (every race is taken as run to the clock); 0 in a race under way with every
+    stop made (the race length read in the race has settled by then, and the last fill was sized
+    on it)."""
+    return EXTRA_LAPS if stops > 0 or not env["live"] else 0
 
 
 def _tyres_ok(car: _Car, runs: list[float], age: float, sets: int | None, picks: list[bool]) -> bool:
@@ -530,9 +539,9 @@ def _race(car: _Car, st: dict) -> dict:
 def _evaluate(car: _Car, st: dict, crossings: list[int], key: str, keep: list | None = None) -> dict | None:
     """One spread worked out: its stops from plans.fixed_plan with the tyre choice searched, and
     what it costs. None when fixed_plan cannot make it (a stint the car does not reach), or, where
-    the race may turn out a lap longer (_longer), cannot make it at that length too: the same
-    stops, the last stint a lap longer. There the tyres are chosen for the longer race, so a set
-    that is safe is safe at either length. `keep`: the driver's own choice at each stop (True,
+    the race may turn out longer (_longer), cannot make it at each length up to that too: the same
+    stops, the last stint taking the laps more. There the tyres are chosen for the longest race, so
+    a set that is safe is safe at every length. `keep`: the driver's own choice at each stop (True,
     False, or None for none): with one for each stop of this spread it is kept, stop for stop,
     when it keeps every set above the wear limit and fits no more sets than there are."""
     stop_laps, lap = [], st["lap"] - 1
@@ -546,7 +555,7 @@ def _evaluate(car: _Car, st: dict, crossings: list[int], key: str, keep: list | 
     runs = [crossings[0] - st["frac"]] + [float(k) for k in crossings[1:-1]]
     runs = runs + [st["to_go"] - sum(runs)] if stop_laps else [st["to_go"]]
     longer = _longer(st, len(stop_laps))
-    worn = runs[:-1] + [runs[-1] + 1.0] if longer else runs
+    worn = runs[:-1] + [runs[-1] + float(longer)]
     picks, need = _tyre_choice(car, worn, st["age"], st["sets"])
     if keep is not None and len(keep) == len(picks):
         own = [k if isinstance(k, bool) else p for k, p in zip(keep, picks)]
@@ -556,8 +565,8 @@ def _evaluate(car: _Car, st: dict, crossings: list[int], key: str, keep: list | 
         plan = plans.fixed_plan(stop_laps=stop_laps, new_tyres=picks, **race)
         if plan is None:
             return None
-    if longer:
-        more = plans.fixed_plan(stop_laps=stop_laps, new_tyres=picks, **dict(race, laps_to_finish=st["to_go"] + 1.0))
+    for extra in range(1, longer + 1):               # each length up to the longest, not the longest alone
+        more = plans.fixed_plan(stop_laps=stop_laps, new_tyres=picks, **dict(race, laps_to_finish=st["to_go"] + extra))
         if more is None or more["stop_count"] != len(stop_laps):
             return None
     new = [bool(s["new_tyres"]) for s in plan["stops"]]
@@ -586,7 +595,9 @@ def _state(car: _Car, env: dict, crossings: list[int]) -> tuple[dict, dict | Non
     """The car at the point the spread is planned from, and the start load when that is the garage:
     a race under way has what the car carries now; before the start the load is sized for the first
     stint (with the formation lap and the reserves fixed_plan sizes every fill with), unless the
-    driver gave the energy."""
+    driver gave the energy. A load that is to last to the finish (no stop) holds the laps the race
+    may turn out longer too (EXTRA_LAPS; the finish margin the last fill carries when that is more);
+    a load for a stint that ends at a stop does not: those laps fall in the last stint only."""
     if "fuel" in env:
         return env, None
     form = env["formation"]
@@ -595,8 +606,8 @@ def _state(car: _Car, env: dict, crossings: list[int]) -> tuple[dict, dict | Non
     else:
         # (The margin, never less than SLACK_LAPS: the first stint keeps the slack every stint has,
         # whatever margin the spreads are asked for.)
-        spare = max(env["margin"], SLACK_LAPS) \
-            + (car.assume.finish_margin_laps if len(crossings) == 1 else plans.RESERVE_LAPS)
+        last = max(car.assume.finish_margin_laps, float(_longer(env, 0)))
+        spare = max(env["margin"], SLACK_LAPS) + (last if len(crossings) == 1 else plans.RESERVE_LAPS)
         shown, fuel, energy = _start(car, crossings[0] + form + spare)
     return dict(env, fuel=fuel - form * car.fpl, energy=None if energy is None else energy - form * car.epl), shown
 
@@ -711,7 +722,8 @@ def spreads(*, race_laps: float, fig: dict, tyre_sets: int | None = None, format
     limited). `formation_laps`: laps driven before the start on the load the car starts with.
     `start_energy_pct`: the energy the car starts on, when the driver has set it (else the load is
     sized for the first stint). `timed`: the race is run to the clock (the saved plan's race has
-    "minutes") and `race_laps` is race_laps()'s estimate; only True counts.
+    "minutes") and `race_laps` is race_laps()'s estimate. Kept for the callers that give it, but it
+    changes nothing: every race is taken as run to the clock (EXTRA_LAPS).
 
     What is guaranteed of every spread listed:
       - plans.fixed_plan takes its stop laps and tyre choices from its start load (the formation
@@ -723,11 +735,13 @@ def spreads(*, race_laps: float, fig: dict, tyre_sets: int | None = None, format
         RESERVE_LAPS and the margin in hand, the margin never taken as less than SLACK_LAPS;
       - no stop is planned before the end of lap SHORT_FIRST_LAPS: the short-first spread's short
         stint is that long at least (or the spread is not listed);
-      - `timed`: the same stop laps and tyre choices are taken by plans.fixed_plan for a race of
-        `race_laps` + 1 laps too, from the same start load, the last stint taking the extra lap
-        (and that stint, a lap longer, is still SLACK_LAPS inside its load). The tyres are chosen
-        for the longer race, so a set above the wear limit there is above it in both. The times
-        listed are for `race_laps`.
+      - the same stop laps and tyre choices are taken by plans.fixed_plan for a race of
+        `race_laps` + 1 up to `race_laps` + EXTRA_LAPS laps too, from the same start load, the
+        last stint taking the extra laps (and that stint, EXTRA_LAPS longer, is still SLACK_LAPS
+        inside its load; with no stop, the start load holds them). The stints that end at a stop
+        are as long as they would be without, so no fill but the last is the heavier for them. The
+        tyres are chosen for the longest race, so a set above the wear limit there is above it at
+        every length. The times listed are for `race_laps`.
 
     Each spread: {"key", "name", "idea", "start": {"energy_pct", "energy_laps", "fuel_ratio",
     "fuel_l", "fuel_laps"} (the game's order; a car without virtual energy has the litres and their
@@ -736,7 +750,8 @@ def spreads(*, race_laps: float, fig: dict, tyre_sets: int | None = None, format
     "tyre_sets_used" (the set the car starts on counted), "pit_time_s", "track_time_s", "total_s",
     "vs_best_s" (0.0 for the first), "warnings"}.
 
-    A spread that runs a set below the wear limit is listed after those that do not, however quick
+    A spread that runs a set below the wear limit (in the race as given: one that would only in the
+    race run long is not warned of) is listed after those that do not, however quick
     it adds up: the fade is not a figure to trust past the limit. [] when there is nothing to plan on
     (no burn figure, no tank size, no race length). Never raises."""
     try:
@@ -750,7 +765,7 @@ def spreads(*, race_laps: float, fig: dict, tyre_sets: int | None = None, format
         margin = min(5.0, max(0.0, MARGIN_LAPS if _num(margin_laps) is None else _num(margin_laps)))
         env = {"lap": 1, "frac": 0.0, "to_go": float(total), "total": total, "age": form, "new_set": True,
                "sets": None if sets is None else sets - 1, "margin": margin, "full": _full_laps(car),
-               "formation": form, "given": None, "live": False, "timed": timed is True}
+               "formation": form, "given": None, "live": False}
         env["reach"] = env["full"] - form
         given = _num(start_energy_pct)
         if car.epl and given is not None and 1 <= given <= 100:
@@ -776,7 +791,8 @@ def respread(shape: str, *, fig: dict, current_lap: int, lap_frac: float, laps_t
     car is on and how far round it, the laps to the finish, the fuel (and energy) in the car now, the
     laps on the set of tyres now and the new sets still there (None: not limited). `fig`: the plan's
     figures with the live burn put in (plain numbers will do). `timed`: the race is run to the
-    clock (only True counts). `keep_tyres`: the plan as it stands, one entry for each planned stop
+    clock; kept for the callers that give it, it changes nothing (every race is taken as run to the
+    clock: see below). `keep_tyres`: the plan as it stands, one entry for each planned stop
     still to make: the driver's tyre choice there (True: new tyres, False: kept, None: no choice
     made); [] says no planned stop is left, None (no list) that the plan is not known.
 
@@ -815,10 +831,11 @@ def respread(shape: str, *, fig: dict, current_lap: int, lap_frac: float, laps_t
         each later stint that ends at a stop is no longer than a full load reaches, less
         RESERVE_LAPS, less SLACK_LAPS, and the stint to the finish no longer than a full load
         reaches (with no stop: what the car carries now), less the margin, less SLACK_LAPS;
-      - `timed`, with a stop still to make: plans.fixed_plan takes the same stops and tyre choices
-        with `laps_to_finish` + 1 too, the last stint taking the extra lap (still SLACK_LAPS
-        inside its load), and the tyres are chosen for the longer race. With no stop to make
-        nothing is added: the race length read in the race has settled once the stops are made.
+      - with a stop still to make: plans.fixed_plan takes the same stops and tyre choices with
+        `laps_to_finish` + 1 up to `laps_to_finish` + EXTRA_LAPS too, the last stint taking the
+        extra laps (still SLACK_LAPS inside its load), and the tyres are chosen for the longest
+        race. With no stop to make nothing is added: the race length read in the race has settled
+        once the stops are made.
 
     None when there is nothing to spread: an unknown shape, no figures, or no stop the car can reach
     on what it carries. Never raises."""
@@ -837,7 +854,7 @@ def respread(shape: str, *, fig: dict, current_lap: int, lap_frac: float, laps_t
                "age": max(0.0, _num(tyre_laps) or 0.0),
                "sets": None if tyre_sets_left is None else max(0, int(tyre_sets_left)),
                "margin": margin, "full": _full_laps(car), "reach": reach, "fuel": fuel, "energy": energy,
-               "live": True, "timed": timed is True}
+               "live": True}
         fewest = _fewest(car, env)
         if fewest is None:
             return None

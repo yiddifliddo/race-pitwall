@@ -136,6 +136,10 @@ button.side.on{border-color:var(--good)}
 #said{flex:none;color:var(--text2);font-size:.85em;min-height:1.3em}
 #msg{display:none;background:var(--warn);color:#3a2800;padding:.1em .8em;border-radius:8px;font-weight:650}
 #msg.bad{background:var(--crit);color:#fff}
+/* The chequered flag: full screen over everything (the tabs and Ask Bernie too) when the player finishes a race */
+#chequered{position:fixed;inset:0;z-index:2147483000;background:#000;cursor:pointer}
+#chequered[hidden]{display:none}
+#chequered video{display:block;width:100%;height:100%;object-fit:cover}
 </style>
 <link rel="stylesheet" href="/tabs.css">
 <script src="/tabs.js" defer></script>
@@ -147,6 +151,8 @@ button.side.on{border-color:var(--good)}
   <a class="tab" href="/stops">Stops</a>
   <a class="tab" href="/review">Review</a>
 </nav>
+<div id="chequered" hidden><video id="chequered-video" muted playsinline disablepictureinpicture preload="none"
+  aria-label="Chequered flag"></video></div>
 <div class="top">
   <span class="chip" id="h-kind" title="The kind of session: practice, qualifying, warm-up or race" style="display:none"></span>
   <span><span class="lbl" id="h-lap-lbl">Lap</span><b id="h-lap">–</b></span>
@@ -713,12 +719,45 @@ function post(url, body) {
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(tick);
 }
 
+// The chequered flag (state.chequered, engineer.py): when the player crosses the line to finish a race,
+// the video full screen, once from the start, muted (Bernie speaks through the PC), gone when it ends; a
+// tap closes it at once. Once for each finish (its id; remembered for this browser tab, so another
+// screen opened in the same tab does not play it again). The app offers a finish for 15 s only: a page
+// opened later plays nothing. Not while the data has stopped or the app is between sessions. If the
+// video cannot play, nothing is shown.
+let flagSeen = null;
+try { flagSeen = sessionStorage.getItem('chequered-seen'); } catch (e) {}
+function flagClose() {
+  const box = $('chequered'), v = $('chequered-video');
+  box.hidden = true;
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+}
+function drawChequered(s) {
+  const c = s.chequered;
+  if (!c || c.id == null || s.error || s.waiting || String(c.id) === flagSeen) return;
+  flagSeen = String(c.id);
+  try { sessionStorage.setItem('chequered-seen', flagSeen); } catch (e) {}
+  const v = $('chequered-video'), id = flagSeen;
+  v.muted = true; v.loop = false;
+  v.poster = '/chequered-flag.jpg';             // set here, not in the tag: fetched at a finish, not on every page load
+  v.src = '/chequered-flag.mp4';
+  let p;
+  try { p = v.play(); } catch (e) { flagClose(); return; }
+  Promise.resolve(p).then(() => { if (flagSeen === id && !v.ended && v.getAttribute('src')) $('chequered').hidden = false; })
+    .catch(flagClose);
+  setTimeout(() => { if (flagSeen === id) flagClose(); }, 20000);   // a video that stalls: never left on screen
+}
+$('chequered-video').addEventListener('ended', flagClose);
+$('chequered-video').addEventListener('error', flagClose);
+$('chequered').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); flagClose(); });
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
   const msg = $('msg');
   try {
     const s = await (await fetch('/api/state')).json();
+    try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
     if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); fitCall(); }
     drawBernie(s.bernie, s);
     noteButtons();                               // after everything that can move them is drawn

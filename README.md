@@ -701,6 +701,13 @@ is checking or has a plan on offer the screen turns to window 1, where **Lock th
 the arrows wait until it is done. Only an upright screen, or a very small one (a phone), stacks
 the panels and scrolls. See [The main screen](docs/USER-MANUAL.md#the-main-screen).
 
+**The chequered flag.** When your own car crosses the line to finish a race (not practice,
+qualifying or warm-up), Main and Pit play a 10 second chequered flag video full screen, over the
+tabs and Ask Bernie, muted and once; a tap closes it. Not for the leader's finish while you still
+have a lap to go, and not if you retired, were disqualified or never crossed the line. A screen
+opened more than 15 seconds after your finish plays nothing. See
+[The chequered flag](docs/USER-MANUAL.md#the-chequered-flag).
+
 The pages, the start window and `RaceEngineer.exe` carry the race engineer's own icon: a radio headset
 with an amber signal. `python tools/make_app_icon.py` draws it again ([docs/PACKAGING.md](docs/PACKAGING.md#the-icon)).
 
@@ -776,8 +783,9 @@ done ("Race plan off. Following the best plan."). Locking A, B, C, the
 undercut, the cover or an Ask Bernie plan pauses it; unlocking goes back to
 it. In the rain "Box for wets" goes through as with no plan, and the plan is
 placed again from that stop. No spread counts on a cheap stop under a yellow.
-Every stint keeps 0.3 of a lap in hand on top of the usual reserve, a spread
-for a race in minutes also fits a race one lap longer, and litres are planned
+Every stint keeps 0.3 of a lap in hand on top of the usual reserve, every
+spread (laps or minutes) also fits the race up to 2 laps longer, with the
+room in the last stint, and litres are planned
 to 0.1 L, as you set them (stop fills are shown and said in whole litres).
 
 ### Practice data run

@@ -2071,18 +2071,27 @@ a lap of figures to size it on, and a start load of two laps has nothing in
 hand. Example, the owner's: 3.24 L a lap and a 100 L tank
 is 30.86 laps a load, so no stint is longer than 30 laps. 94 laps then need three
 stops: 30, 30, 30 and 4 (long first, stops at the end of laps 30, 60 and 90),
-4, 30, 30 and 30 (short first: 4, 34 and 64) or 24, 23, 24 and 23 (even: 24, 47
-and 71).
+6, 30, 30 and 28 (short first: 6, 36 and 66; its last stint keeps room for the
+two laps more below, so it starts on 21.6 L, not 15.1 L) or 24, 23, 24 and 23
+(even: 24, 47 and 71).
 
-**Timed races.** A race run to the clock can read a lap longer in the race than it
-was planned at, until the stops are made (the reading leaves out the time the
-stops still to come will cost). So every spread for a race given in minutes also
-fits the race one lap longer: `fixed_plan` must take the same stop laps and tyres
-for both lengths, from the same start load, the last stint taking the extra lap
-(and still 0.3 lap inside its load). The tyres are chosen for the longer race, so
-a set above the wear limit there is above it in both. The times listed are for
-the race as planned. In the race the engineer takes the plan to fit when it fits
-the race one lap shorter than it reads (below).
+**Two laps more, every race.** Races are only ever timed, and a race runs two
+laps longer than it was planned at, at the most (the laps a clock gives move with
+the pace, the stops and the leader). So every spread, whether the race was given
+in laps or in minutes, also fits the race up to `raceplan.EXTRA_LAPS` (2) laps
+longer: `fixed_plan` must take the same stop laps and tyres for each length, from
+the same start load, the last stint taking the extra laps (and still 0.3 lap
+inside its load). Only the last stint is kept short for them: the stints that end
+at a stop, and their fills, are as they would be without. A plan with no stop
+starts with fuel for the race two laps longer. The tyres are chosen for the
+longest race, so a set above the wear limit there is above it in all of them; the
+tyre warning is for the race as given. The times listed are for the race as
+planned. A race in minutes is still planned as `floor(minutes x 60 / lap_s) + 1`
+laps: that "+1" is the lap the car runs to the flag after the clock, not room to
+spare. In the race a plan is followed as given while the race runs up to two laps
+longer, and in a race run to the clock the engineer also takes the plan to fit
+when it fits the race a lap shorter than it reads, less the time of the stops
+still to come (below).
 
 **The start load.** What to set in the garage, in the order the game's own garage
 screen shows it. With virtual energy: the energy for the first stint, the
@@ -2097,8 +2106,9 @@ the top of the menu gets more energy instead, as at a stop. A car with a fuel
 item in its pit menu beside the energy gets the litres for the same laps. A car
 without virtual energy gets the litres (the next 0.1 L up, never over the tank)
 and their laps. Example, a GT3
-at 2.45 L and 2.96% a lap with a ratio of 0.84 in a 61-lap race, short first
-(stints of 29 and 32 laps): 29.65 laps x 2.96 = 87.8%, so **Virtual Energy 88%
+at 2.45 L and 2.96% a lap with a ratio of 0.84 in a 59-lap race, short first
+(stints of 29 and 30 laps, the last with room for two laps more): 29.65 laps x
+2.96 = 87.8%, so **Virtual Energy 88%
 (29.7 laps)**, **Fuel Ratio 0.84**, **73.9 L Fuel Carried**.
 
 **The tyres.** At each stop new tyres or not: the quickest of every keep / change
@@ -2143,7 +2153,8 @@ every stop is planned at racing speed.
 The saved plan (`logs\race-plan.json`: the stop laps, the tyre at each stop,
 the start load and the figures, numbers and short names only) is given to every
 new Engineer whose session is a race in that game at that track (the car is
-not compared), marked "timed" when the race was given in minutes. The plan fixes
+not compared), marked "timed" when the race was given in minutes (kept, but it
+changes nothing now: every plan has room for two laps more). The plan fixes
 **the stop laps and the tyres**; on every update `fixed_plan` works every fill
 and ratio out from the live numbers for the stint to the next planned stop, and
 that is what the countdown, the box call, the pit screen and the BOX cue follow.
@@ -2160,10 +2171,22 @@ plan is spread again or let go only on a burn figure of the session's own.
 - The plan fits while `fixed_plan` takes it with the half lap of margin every fill
   carries, or with less of it, down to none (0.5, 0.4, ... 0.0). A shortfall the
   margin covers changes nothing.
-- A race run to the clock: the plan fits when it fits the race one lap shorter
-  than it reads. With no stop left and the finish out of reach only as the race
-  reads, nothing is done until the car's last chance to stop is this lap or the
-  next.
+- A race that runs one or two laps longer than the plan was made for fits it:
+  every plan has room for `raceplan.EXTRA_LAPS` (2) laps more in its last stint.
+  Each fill is worked out on the race as it reads, so the last one reaches the
+  real finish; the others are sized for the stint to the next stop as ever.
+- A race run to the clock reads long: its length is counted at racing pace,
+  without the time the stops still to come will cost, and with a lap of caution.
+  So there the plan fits when it fits the race one lap shorter than it reads, and
+  shorter again by the whole laps of time its stops still to come take (pit lane,
+  hose and fill at the assumed rates, rounded down: `Engineer._stops_laps`).
+  Without that a plan for a race that runs two laps long was spread again on
+  lap 3. With a stop after the next one still to come, that shorter race at the
+  full half lap of margin is tried before the margin is cut on the race as it
+  reads, so the next fill (for the stint to a stop, whatever the race's length)
+  keeps its half lap; the last fill still reaches the finish as the race reads
+  first. With no stop left and the finish out of reach only as the race reads,
+  nothing is done until the car's last chance to stop is this lap or the next.
 - Whole laps, not seconds: a plan that is off the race is spread again at the
   first moment of a lap, once it has been off since some point of an earlier lap
   and for at least 3 s. Only a car that cannot go past the end of this lap acts
@@ -2187,9 +2210,10 @@ tyre choice for each stop still to make kept when the stop count is the same and
 they are safe on wear and sets. Long first, short first, even and no stop take
 the fewest stops that now finish; one more stop keeps its extra stop only while
 the plan still has it; tyre life keeps its count when it can. A race run to the
-clock is spread for the race a lap shorter than it reads and for the race as
-it reads, both, and while a stop is still to make its stops also fit a race
-one lap longer. What a spread
+clock is spread for the race a lap shorter than it reads (less the time of the
+stops still to come) and for the race as it reads, both, and while a stop is
+still to make its stops also fit the race up to `raceplan.EXTRA_LAPS` (2) laps
+longer, whether the race was given in laps or minutes. What a spread
 made in the race guarantees: the first stop is reached with 0.15 and 0.3 lap in
 hand on what the car carries now (or, when the pits at the end of this lap are
 all it reaches, that stop with what is left), each later stint to a stop is no

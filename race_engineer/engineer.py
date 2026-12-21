@@ -116,6 +116,9 @@ DATARUN_NOT_SAVED = "The car book could not be written: these figures are not sa
 DATARUN_NO_BOOK = "Not saved: the app has no logs folder to keep a car book in."
 DATARUN_FAULT = "The data run was stopped by a fault in the app. Nothing it measured was saved."
 DATARUN_WRITE_TRIES = 4                       # a write that fails is tried this many times in all
+# The chequered flag (state["chequered"]): a finish is on offer to the pages for this long (seconds of
+# wall clock), so a page opened up to then still plays it, and one opened later never plays an old one.
+CHEQUERED_SHOW_S = 15.0
 
 
 class Engineer:
@@ -214,6 +217,11 @@ class Engineer:
         self._car_laps: dict[int, list] = {}     # car id -> [laps done, pitted this lap, recent lap times]
         self._flag_laps: int | None = None       # laps the player had done when the chequered flag came out
         self._final: dict | None = None          # the player's numbers as the car finished
+        # The chequered flag on the Main and Pit screens (state["chequered"], _chequered_state): the
+        # player seen racing before the flag (so a finish this engineer saw happen), and the finish.
+        self._racing_seen = False
+        self._chequered: dict | None = None      # {"id": a new number for each finish, "at": wall clock}
+        self._wall = time.time                   # (the clock the flag's age is taken from; tests set it)
         self._best_sectors: dict[int, list[float]] = {}
         # The player's own valid sector times this session, and the latest best beaten (sectors.py).
         self.sectors = SectorBests()
@@ -250,6 +258,7 @@ class Engineer:
         self._baseline: dict | None = None
         self._base_n = 0                         # the plans given so far (state["baseline"]["n"])
         self._base_changes = 0                   # ... and the times one was spread again (its "changed"["n"])
+        self._base_lap_s: float | None = None    # the lap time the race is planned on (_ref_lap), this update
         # The practice data run (data_run, set_car_book; datarun.py), worked inside update() only
         # (_run_tick). `_run_in` and `_book_in` are the two things another thread sets: (True,) or
         # (False,) asked for, and (the car book,) given, each waiting to be taken up by update().
@@ -358,7 +367,10 @@ class Engineer:
         only in a session that is not a race), "name", "shape" (one of raceplan.NAMES), "stop_laps",
         "new_tyres" (one a stop: True, False, or None for the tyre rules to decide), "start", and
         optionally "fig" (the plan's figures, for spreading it again) and "timed" (True: the race
-        is run to the clock, so a plan spread again also fits a race one lap longer)}.
+        was given in minutes; kept, and passed on, but it changes nothing now: every plan, and
+        every plan spread again with a stop still to make, fits the race up to
+        raceplan.EXTRA_LAPS laps longer, so a race that runs a lap or two longer than planned is
+        followed as given)}.
 
         It is kept until it can be used: with no burn figure yet it waits, it is never dropped for
         that. While it is followed the stop laps and the tyre choices are the plan's and every fill
@@ -542,7 +554,7 @@ class Engineer:
         if player is None:                       # no cars, or not the player's (a source between sessions)
             if self._last_state is None:
                 raise SourceNotReady(WAITING_FOR_CAR)
-            return dict(self._last_state, waiting=WAITING_FOR_CAR)
+            return dict(self._last_state, waiting=WAITING_FOR_CAR, chequered=self._chequered_state())
         if self._final is None and self._lap is not None and player.laps < self._lap:
             # The lap count went back: one bad sighting (a new session gets a new Engineer). Carry on
             # from the count already seen, or the laps either side of it are logged twice.
@@ -655,6 +667,7 @@ class Engineer:
 
         # After the lap bookkeeping, so the first update of a new lap already uses the lap just done.
         ref_lap, ref_from = self._ref_lap(snap, player, order)
+        self._base_lap_s = ref_lap
         rows = self._rows(order, player, ref_lap, race=snap.extra.get("session", 10) >= 10)
         me = next(r for r in rows if r["id"] == player.id)
         if self._final is None:                  # after the finish they stay as they were at the line
@@ -688,6 +701,9 @@ class Engineer:
             # whatever the car does next (a slowing-down lap, a reset to the garage).
             self._final = {"laps": player.laps, "fuel_l": snap.fuel_l, "energy_pct": snap.energy_pct,
                            "early": self._stopped_early(snap, order[0])}
+            self._note_chequered(snap, player)
+        elif self._final is None and not snap.finished:
+            self._racing_seen = True             # racing before the flag: a finish from here is one seen
         final = self._final
         over = snap.finished or bool(final)      # nothing left to plan or to call
         fuel_l = final["fuel_l"] if final else snap.fuel_l
@@ -813,6 +829,9 @@ class Engineer:
             },
             # The latest sector best beaten this session, for the spoken call: {sector, time_s, lap, at_s}.
             "fastest_sector": None if self.sectors.last_new is None else dict(self.sectors.last_new),
+            # The player has just crossed the line to finish a race: {"id", "age_s"} for CHEQUERED_SHOW_S,
+            # then None (_chequered_state). The Main and Pit screens play the flag once for each id.
+            "chequered": self._chequered_state(),
             "tyres": self.tyres.state(),
             # The player's latest hit while it still describes the car (hits.py), and the damage and
             # its repair time (None when the game says nothing about damage).
@@ -1214,17 +1233,24 @@ class Engineer:
 
         - The plan fits while fixed_plan takes it with the margin every fill carries, or with less
           of it, down to none (BASELINE_MARGINS): a shortfall the margin covers changes nothing.
+        - A race that runs a lap or two longer than the plan was made for fits it: every spread
+          has room for raceplan.EXTRA_LAPS laps more in its last stint. Each fill is worked out on
+          the race as it reads, so the last one reaches the real finish, and the others are sized
+          for the stint to the next stop as ever.
         - A race run to the clock reads long (its length is counted at racing pace, without the
           time the stops still to come will cost, and with a lap of caution): there the plan also
-          fits when it fits the race BASELINE_CLOCK_LAPS shorter than it reads, and a re-spread is
+          fits when it fits the race BASELINE_CLOCK_LAPS shorter than it reads, less the time of
+          each of its stops still to come (_stops_laps; without that a short-first plan for a
+          race that ran two laps long was spread again on lap 3), and a re-spread is
           made for that race and the race as it reads, both. With no stop left and the finish out
           of reach only as the race reads, nothing is done until the car's last chance to stop is
           this lap or the next.
         - A plan that does not fit even so is spread again over what is left of the race, in its own
-          shape (raceplan.respread, with the driver's tyre choices and, in a race run to the clock,
-          room for one lap more), and `changed` says so. Not on a few seconds of a reading: the burn
-          figure changes once a lap, so the plan is spread again at the first moment of a lap, when
-          it has not fitted since some point of an earlier lap (and for BASELINE_HOLD_S). Only a car
+          shape (raceplan.respread, with the driver's tyre choices and, with a stop still to make,
+          room for raceplan.EXTRA_LAPS laps more, whatever the race), and `changed` says so. Not
+          on a few seconds of a reading: the burn figure changes once a lap, so the plan is spread
+          again at the first moment of a lap, when it has not fitted since some point of an
+          earlier lap (and for BASELINE_HOLD_S). Only a car
           that reads as unable to go past the end of this lap is not kept waiting for the line
           (_base_urgent: BASELINE_HOLD_S then). A stop that was missed spreads it again at once.
           Until then the plan is shown as far as it goes (the same stops, the race a lap or two
@@ -1269,25 +1295,45 @@ class Engineer:
 
         # A race run to the clock reads long: its length is counted at racing pace, without the time
         # the stops still to come will cost (and with a lap of caution: racelength.py). So there the
-        # plan is taken to fit when it fits the race one lap shorter than it reads.
+        # plan is taken to fit when it fits the race one lap shorter than it reads, and shorter
+        # again by the time of each of its stops still to come (_stops_laps).
         slack = BASELINE_CLOCK_LAPS if self._clock_race(snap) else 0.0
 
         def worked(stop_laps: list[int], new_tyres: list, shorter: float | None = None) -> dict | None:
             """plans.fixed_plan for these stops from the live numbers, with the margin every fill
             carries and, where it does not fit with it, with less (BASELINE_MARGINS); then, in a
-            race run to the clock, the same for the race a lap shorter than it reads. `shorter`:
-            the race taken exactly this many laps shorter (0: as it reads, and no shorter)."""
-            for less in ((0.0, slack) if slack else (0.0,)) if shorter is None else (shorter,):
-                for margin in BASELINE_MARGINS:
-                    numbers = dict(race, margin_laps=margin)
-                    if less and race["laps_to_finish"] is not None:
-                        numbers["laps_to_finish"] = race["laps_to_finish"] - less
-                    # (made_now: a stop at the end of this lap is to be made, so it is taken while the
-                    # car reaches the pits at all, and its fill is sized from what it will have left.)
-                    got = fixed_plan(stop_laps=stop_laps, new_tyres=new_tyres, key=b["key"], name=name,
-                                     made_now=True, **numbers)
-                    if got is not None:
-                        return got
+            race run to the clock, the same for the race a lap shorter than it reads, less the
+            time of each stop still to come. `shorter`: the race taken exactly this many laps
+            shorter (0: as it reads, and no shorter).
+
+            In a race run to the clock with a stop after the next one still to come, the race a lap
+            shorter is tried at the full margin before the margin is cut on the race as it reads:
+            the next fill is then for the stint to a stop, which the race's length does not change,
+            and a margin cut for a race that only reads long would be cut on that fill too (a car
+            reached its next stop with 0.12 lap in hand that way). The last fill, made with no stop
+            after it, still takes the race as it reads, with less margin, first."""
+            ahead = [n for n in stop_laps if n >= lap]
+            clock = slack + self._stops_laps(race, ahead) if slack else 0.0
+            if shorter is not None:
+                tries = [(shorter, margin) for margin in BASELINE_MARGINS]
+            elif not slack:
+                tries = [(0.0, margin) for margin in BASELINE_MARGINS]
+            elif len(ahead) > 1:
+                full = BASELINE_MARGINS[0]
+                tries = [(0.0, full), (clock, full)] + [(less, margin) for less in (0.0, clock)
+                                                        for margin in BASELINE_MARGINS[1:]]
+            else:
+                tries = [(less, margin) for less in (0.0, clock) for margin in BASELINE_MARGINS]
+            for less, margin in tries:
+                numbers = dict(race, margin_laps=margin)
+                if less and race["laps_to_finish"] is not None:
+                    numbers["laps_to_finish"] = race["laps_to_finish"] - less
+                # (made_now: a stop at the end of this lap is to be made, so it is taken while the
+                # car reaches the pits at all, and its fill is sized from what it will have left.)
+                got = fixed_plan(stop_laps=stop_laps, new_tyres=new_tyres, key=b["key"], name=name,
+                                 made_now=True, **numbers)
+                if got is not None:
+                    return got
             return None
 
         if player.in_pit:
@@ -1601,9 +1647,37 @@ class Engineer:
 
         return near("energy_to_pct", 1.0) and near("add_l", 0.95) and near("fuel_ratio", 0.0101)
 
+    def _stops_laps(self, race: dict, stop_laps: list[int]) -> float:
+        """The laps a race run to the clock reads long by for these stops still to come (in order):
+        each one's time in the pit lane, with the hose on and filling for the stint after it, to
+        the next stop or the finish (Assumptions: pit_lane_loss_s, stationary_s, refuel_l_per_s,
+        energy_pct_per_s; a fill no more than a full tank), over the lap time the race is planned
+        on, in whole laps, rounded down: stops worth 2.4 laps of time take 2 or 3 laps off the
+        race, never fewer than 2. The time new tyres take is left out. Rounding down leaves up to a
+        lap for stops quicker than counted (each fill is counted for the whole stint after it, not
+        less what the car arrives with), so the race is not read shorter than it is while the
+        assumed pit lane loss and service are near the real ones. Where the real stops are much
+        quicker than assumed, with several still to come, the plan can be taken to fit a race a
+        lap shorter than the real one (not seen in the simulated races; to be watched in a real
+        LMU race to the clock). 0.0 with no lap time or race length yet."""
+        a, lap_s, left = race.get("assume"), self._base_lap_s, race.get("laps_to_finish")
+        if not stop_laps or a is None or not lap_s or lap_s <= 0.0 or left is None:
+            return 0.0
+        fuel, energy = race.get("fuel_per_lap") or 0.0, race.get("energy_per_lap") or 0.0
+        tank = race.get("capacity_l") or 0.0
+        end = (race.get("current_lap") or 1) - 1 + (race.get("lap_frac") or 0.0) + left - BASELINE_CLOCK_LAPS
+        lost = 0.0
+        for at, then in zip(stop_laps, list(stop_laps[1:]) + [end]):
+            stint = max(0.0, then - at)
+            litres = min(stint * fuel, tank) if tank > 0.0 else stint * fuel
+            fill_s = max(litres / a.refuel_l_per_s if a.refuel_l_per_s > 0.0 else 0.0,
+                         min(stint * energy, 100.0) / a.energy_pct_per_s if a.energy_pct_per_s > 0.0 else 0.0)
+            lost += a.pit_lane_loss_s + a.stationary_s + fill_s
+        return float(math.floor(lost / lap_s + 1e-9))
+
     def _clock_race(self, snap: Snapshot) -> bool:
-        """The session ends at the clock, not at a lap limit: its length can still turn out a lap
-        longer, and a plan spread again leaves room for that (raceplan.respread's `timed`)."""
+        """The session ends at the clock, not at a lap limit: its length as it reads now can still
+        move, and reads long (see _base_guide's BASELINE_CLOCK_LAPS)."""
         max_laps = snap.extra.get("max_laps")
         return bool(snap.time_left_s is not None and (not max_laps or self.race_length.clock_binds))
 
@@ -1641,8 +1715,9 @@ class Engineer:
         """The race plan's shape spread again over what is left of the race, from the live numbers
         (raceplan.respread), and worked (`worked`: plans.fixed_plan): {"laps", "tyres", "live"}.
         The driver's own tyre choices for the stops still to make go with it (kept where the stops
-        are as many and the choices safe), and `timed` (a race run to the clock: the stops also fit
-        a race one lap longer). `shorter` (a race that ends at the clock now: its length reads long,
+        are as many and the choices safe), and `timed` (a race run to the clock; passed on, though
+        raceplan.respread now gives every race room for EXTRA_LAPS laps more with a stop still to
+        make). `shorter` (a race that ends at the clock now: its length reads long,
         see _base_guide): spread for the race this much shorter than it reads and for the race as
         it reads, both; where that cannot be done, for the race as it reads. Nothing of the plan
         is changed here. None when the shape cannot be spread again, or cannot be followed as
@@ -4355,6 +4430,46 @@ class Engineer:
         # No clock running: a race to a lap count the leader has not reached, unless it
         # also had a clock and that has run out.
         return bool(max_laps) and not self.race_length.clock_seen
+
+    def _note_chequered(self, snap: Snapshot, player: CarSnap) -> None:
+        """The player's race has just ended (`_final` was set this update): the chequered flag for
+        the Main and Pit screens if the car crossed the line to finish a race, and this engineer saw
+        it happen. So never in practice, qualifying, warm-up or a test day; never for a car that
+        stopped early (retired or put out: it did not take the flag); never for the leader's finish
+        while the player still has a lap to drive (_player_done waits for the player's own); and
+        never when the app or a new engineer only arrived after the line (the game already saying
+        "finished" on the first look): the player must have been seen racing before the flag came
+        out, or the lap count must have gone up under the flag (the crossing itself was seen).
+
+        Nor for a car the game has put out of the race (CarSnap.out: Le Mans Ultimate's DNF or DQ,
+        iRacing's reason out), which the game may call "finished" when the leader takes the flag; nor
+        when the source says the car has not crossed the line under the flag (extra["player_took_flag"]
+        False: iRacing calls every car finished at the cool-down, a car parked or in the garage too).
+        A source that does not say (None, or no such key) is taken at its word on player_finished."""
+        if session_kind(snap.extra) != "Race" or self._final.get("early"):
+            return
+        if player.out or snap.extra.get("player_took_flag") is False:
+            return
+        seen = self._racing_seen or (self._flag_laps is not None and player.laps > self._flag_laps)
+        if not seen:
+            return
+        now = self._wall()
+        self._chequered = {"id": int(now * 1000), "at": now}
+
+    def _chequered_state(self) -> dict | None:
+        """state["chequered"]: {"id", "age_s"} from the player's finish for CHEQUERED_SHOW_S of wall
+        clock, then None, and None before it. "id" is the same on every update of one finish and new
+        for the next (milliseconds of the wall clock at the line, so never the same again even after
+        the app is restarted), so a page plays the flag once for each finish however often it asks.
+        A page opened late (more than CHEQUERED_SHOW_S after the line, or after the app was started
+        with the race already over) gets None and plays nothing. A new session's engineer has none."""
+        c = self._chequered
+        if c is None:
+            return None
+        age = self._wall() - c["at"]
+        if not -1.0 <= age <= CHEQUERED_SHOW_S:   # (a clock set back: not shown either)
+            return None
+        return {"id": c["id"], "age_s": round(max(0.0, age), 1)}
 
     def _player_done(self, snap: Snapshot, player: CarSnap) -> bool:
         """Whether the player's own race is over.

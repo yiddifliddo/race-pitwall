@@ -644,6 +644,86 @@ class IracingSourceTests(unittest.TestCase):
         s = self.poll(3700.0)
         self.assertEqual((self.car(s, 3).place, self.car(s, 7).place), (1, 2))
 
+    def test_the_chequered_flag_at_the_players_finish(self):
+        # state["chequered"] (engineer.py): at the player's own crossing, not the leader's.
+        eng = Engineer(log_dir=None)
+        self.place(3, LENGTH - 50.0, 9)
+        self.place(7, 5400.0, 9)
+        self.assertIsNone(eng.update(self.poll(3640.0, SessionTimeRemain=0.0))["chequered"])
+        self.place(3, 50.0, 10)                  # the leader crosses the line under the flag
+        self.place(7, 5500.0, 9)
+        st = eng.update(self.poll(3650.0, SessionState=5, SessionFlags=ir.FLAG_CHECKERED, SessionTimeRemain=-50.0))
+        self.assertTrue(st["session"]["finished"])
+        self.assertIsNone(st["chequered"])
+        self.place(7, 60.0, 10)                  # now the player
+        st = eng.update(self.poll(3660.0))
+        self.assertTrue(st["player"]["finished"])
+        cid = st["chequered"]["id"]
+        self.place(7, 300.0, 10)
+        self.assertEqual(eng.update(self.poll(3662.0))["chequered"]["id"], cid)   # once: the same finish
+
+    def test_no_chequered_flag_for_a_car_that_never_crosses_the_line(self):
+        # Retired, parked or in the garage when the leader takes the flag: at the cool-down iRacing
+        # calls every car finished, and that is not the player's finish (extra["player_took_flag"]).
+        eng = Engineer(log_dir=None)
+        self.place(3, LENGTH - 50.0, 9)
+        self.place(7, 5400.0, 8)
+        s = self.poll(3640.0, SessionTimeRemain=0.0)
+        self.assertIsNone(s.extra["player_took_flag"])                         # no flag yet: not said
+        self.assertIsNone(eng.update(s)["chequered"])
+        self.place(3, 50.0, 10)                  # the leader crosses the line under the flag
+        s = self.poll(3650.0, SessionState=5, SessionFlags=ir.FLAG_CHECKERED, SessionTimeRemain=-50.0)
+        self.assertIs(s.extra["player_took_flag"], False)
+        self.assertIsNone(eng.update(s)["chequered"])
+        s = self.poll(3760.0, SessionState=ir.STATE_COOLDOWN)                  # the player never crosses
+        self.assertEqual((s.extra["player_finished"], s.extra["player_took_flag"]), (True, False))
+        st = eng.update(s)
+        self.assertTrue(st["player"]["finished"])
+        self.assertFalse(eng._final["early"])                                  # not caught as stopped early
+        self.assertIsNone(st["chequered"])
+
+    def test_the_player_over_the_line_is_said_to_have_taken_the_flag(self):
+        self.place(7, 5400.0, 9)
+        self.poll(3640.0, SessionTimeRemain=0.0)
+        self.place(7, 5500.0, 9)
+        self.assertIs(self.poll(3650.0, SessionState=5, SessionFlags=ir.FLAG_CHECKERED).extra["player_took_flag"], False)
+        self.place(7, 60.0, 10)
+        self.assertIs(self.poll(3660.0).extra["player_took_flag"], True)
+        self.assertIs(self.poll(3760.0, SessionState=ir.STATE_COOLDOWN).extra["player_took_flag"], True)
+        # Outside a race: not said at all.
+        self.info(session_type="Practice")
+        src = ir.IracingSource(cache_dir=self.tmp.name, map_name=self.game.name)
+        self.game.publish(SessionTime=3770.0)
+        self.assertIsNone(src.poll().extra["player_took_flag"])
+
+    def test_no_chequered_flag_for_a_finish_before_the_app_started(self):
+        # The app and the reader start with the flag out and the player already over the line: the
+        # game calls the car finished only at the cool-down, and that is not a finish seen happen.
+        self.place(3, 900.0, 10)
+        self.place(7, 300.0, 10)
+        src = ir.IracingSource(cache_dir=self.tmp.name, map_name=self.game.name)
+        eng = Engineer(log_dir=None)
+        self.game.publish(SessionTime=3700.0, SessionState=5, SessionFlags=ir.FLAG_CHECKERED, SessionTimeRemain=-100.0)
+        self.assertIsNone(eng.update(src.poll())["chequered"])
+        self.game.publish(SessionTime=3760.0, SessionState=ir.STATE_COOLDOWN)
+        st = eng.update(src.poll())
+        self.assertTrue(st["player"]["finished"])
+        self.assertIsNone(st["chequered"])
+
+    def test_no_chequered_flag_outside_a_race(self):
+        self.info(session_type="Practice")
+        src = ir.IracingSource(cache_dir=self.tmp.name, map_name=self.game.name)
+        eng = Engineer(log_dir=None)
+        self.place(7, 5400.0, 9)
+        self.game.publish(SessionTime=3640.0, SessionTimeRemain=10.0)
+        eng.update(src.poll())
+        self.place(7, 60.0, 10)
+        self.game.publish(SessionTime=3660.0, SessionState=5, SessionFlags=ir.FLAG_CHECKERED, SessionTimeRemain=-10.0)
+        st = eng.update(src.poll())
+        self.assertEqual(st["session"]["kind"], "Practice")
+        self.assertTrue(st["session"]["finished"])
+        self.assertIsNone(st["chequered"])
+
     def test_before_the_green_and_in_practice_places_are_iracings_own(self):
         self.info(session_type="Practice")
         self.game.values["SessionNum"] = 0
