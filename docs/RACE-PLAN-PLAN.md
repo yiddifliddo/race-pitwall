@@ -482,17 +482,18 @@ own stop is the plan); everything else (gaps, tyres, flags) is as normal.
   in range), since the driver's tablet must be able to use them; nothing in them names a file.
 - `/api/state` gains `baseline` and `data_run`.
 - **plan.html**, top to bottom, big and glanceable:
-  1. Race: track and car (from this session, or picked from the car book), length (laps or minutes),
+  1. Practice data run (first, since it comes before the race): the button "Practice data run
+     (60 to 90 minute session, 1 pit stop)", what to set in the garage, and the checklist filling
+     in as the run goes.
+  2. Race: track and car (from this session, or picked from the car book), length (laps or minutes),
      tyre sets, formation lap yes / no.
-  2. The figures: one row each with its value in a box that can be typed over and a chip
+  3. The figures: one row each with its value in a box that can be typed over and a chip
      `measured (14 laps, 20 Dec)` / `game` / `history` / `assumed`. Assumed rows say how to measure
      them ("needs a practice data run").
-  3. The spreads side by side, quickest first. Each card: **Start on** in the game's order (Virtual
+  4. The spreads side by side, quickest first. Each card: **Start on** in the game's order (Virtual
      Energy 88% (29.7 laps), Fuel Ratio 0.84, 73.9 L Fuel Carried), then each stop ("Lap 29: energy
      to 100% (29 laps), ratio 0.84, 4 new tyres"), tyre sets, time in the pits, and "quickest" or
      "+12 s". One button: **Use this plan**. The plan in use is marked, with **Clear**.
-  4. Practice data run: the button "Practice data run (60 to 90 minute session, 1 pit stop)", what
-     to set in the garage, and the checklist filling in as the run goes.
 - **Setup page**: a "Race plan" panel with a link to `/plan` and the same data run button. Also: when
   the results folder is found, its box shows "Found automatically, nothing to set" in grey.
 - **Start window**: a "Race plan" button (its own widget, not in `PAGE_BUTTONS`), and the same

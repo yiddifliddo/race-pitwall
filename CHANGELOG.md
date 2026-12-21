@@ -8,6 +8,12 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Changed
+
+- The Race plan page starts with the practice data run, the step done
+  first, before the race: it is now part 1, then Race, The figures and The
+  plans.
+
 ### Fixed
 
 - At the finish, Main and Pit said "Finished: 1 laps." for a one-lap race;

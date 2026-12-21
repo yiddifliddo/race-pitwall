@@ -1170,7 +1170,7 @@ class RacePlanPageTests(unittest.TestCase):
         self.assertEqual(len(ids), len(re.findall(r'\bid="([^"]+)"', self.page)), "an id is on the page twice")
 
     def test_the_four_sections_in_order(self):
-        order = [self.page.index(f'id="{name}"') for name in ("race-panel", "fig-panel", "spread-panel", "run-panel")]
+        order = [self.page.index(f'id="{name}"') for name in ("run-panel", "race-panel", "fig-panel", "spread-panel")]
         self.assertEqual(order, sorted(order))
         for part in ('id="p-car"', 'id="p-len"', 'id="p-laps"', 'id="p-mins"', 'id="p-sets"', 'id="p-form"',
                      "> laps</label>", "> minutes</label>", "Tyre sets", "Formation lap"):

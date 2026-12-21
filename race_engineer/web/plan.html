@@ -94,12 +94,28 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
 </nav>
 <header>
   <h1>Race plan</h1>
-  <span class="small">Give the race length, check the figures, pick a plan. The app only reads the game: you set every number in the car yourself.</span>
+  <span class="small">First a practice data run, then give the race length, check the figures, pick a plan. The app only reads the game: you set every number in the car yourself.</span>
   <span id="offline">No data from the app</span>
 </header>
 <main>
+  <section class="panel" id="run-panel">
+    <h2>1. Practice data run <span class="chip" id="d-chip">Off</span></h2>
+    <div class="small">One practice session with one pit stop measures the figures below for this car at this track, above all the fuel ratio. Bernie says what to set in the garage, when to box and when the run has what it needs.</div>
+    <div class="row"><button class="b go" type="button" id="d-go">Practice data run (60 to 90 minute session, 1 pit stop)</button></div>
+    <div class="msg" id="d-msg"></div>
+    <div id="d-body" style="display:none">
+      <div id="d-phase"></div>
+      <div class="small" id="d-note"></div>
+      <div id="d-start-box"><div class="small">Set in the garage</div><div id="d-start"></div></div>
+      <div class="small" id="d-seen"></div>
+      <div id="d-stop"></div>
+      <div class="small" id="d-laps"></div>
+      <ul id="d-checks"></ul>
+    </div>
+  </section>
+
   <section class="panel" id="race-panel">
-    <h2>1. Race</h2>
+    <h2>2. Race</h2>
     <div class="row">
       <label>Track and car <select id="p-car" aria-label="Track and car"></select></label>
     </div>
@@ -120,13 +136,13 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
   </section>
 
   <section class="panel" id="fig-panel">
-    <h2>2. The figures <span class="small">type over any value; empty the box to go back to the one found</span></h2>
+    <h2>3. The figures <span class="small">type over any value; empty the box to go back to the one found</span></h2>
     <div id="p-figs"></div>
     <div class="msg" id="p-fig-msg"></div>
   </section>
 
   <section class="panel" id="spread-panel">
-    <h2>3. The plans, quickest first</h2>
+    <h2>4. The plans, quickest first</h2>
     <div id="p-use">
       <span class="chip" id="p-use-chip">No race plan</span>
       <div class="grow"><div id="p-use-text"></div><div class="small" id="p-use-start"></div><div class="small" id="p-use-race"></div></div>
@@ -136,22 +152,6 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
     <div class="msg" id="p-spread-msg"></div>
     <div id="p-spreads"></div>
     <div class="small" id="p-spread-foot"></div>
-  </section>
-
-  <section class="panel" id="run-panel">
-    <h2>4. Practice data run <span class="chip" id="d-chip">Off</span></h2>
-    <div class="small">One practice session with one pit stop measures the figures above for this car at this track, above all the fuel ratio. Bernie says what to set in the garage, when to box and when the run has what it needs.</div>
-    <div class="row"><button class="b go" type="button" id="d-go">Practice data run (60 to 90 minute session, 1 pit stop)</button></div>
-    <div class="msg" id="d-msg"></div>
-    <div id="d-body" style="display:none">
-      <div id="d-phase"></div>
-      <div class="small" id="d-note"></div>
-      <div id="d-start-box"><div class="small">Set in the garage</div><div id="d-start"></div></div>
-      <div class="small" id="d-seen"></div>
-      <div id="d-stop"></div>
-      <div class="small" id="d-laps"></div>
-      <ul id="d-checks"></ul>
-    </div>
   </section>
 </main>
 <script>

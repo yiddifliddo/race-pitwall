@@ -1154,7 +1154,12 @@ longer.
 
 ### The page, top to bottom
 
-**1. Race.**
+**1. Practice data run.** Do this first, in a practice session before the
+race: the button that starts one, what to set in the garage, and the
+checklist that fills in as you drive. See
+[Practice data run](#practice-data-run).
+
+**2. Race.**
 
 - **Track and car**: "This session: (track) · (car)" for the session the game
   is in now ("Last session:" once the game has gone), and one line for each
@@ -1185,7 +1190,7 @@ longer.
 - When team drivers are set: "Solo cars for now: team drivers are set, and the
   race plan does not plan driver changes yet."
 
-**2. The figures.** Sixteen rows, one for each figure the plans are worked out
+**3. The figures.** Sixteen rows, one for each figure the plans are worked out
 from: lap time, fuel per lap, virtual energy per lap, the fuel ratio (litres
 for each 1% of energy), the top of the fuel ratio menu, tank size, tyre wear
 per lap, the tyre wear limit, tyre fade, lap time per litre carried, cold
@@ -1210,7 +1215,7 @@ The plans need the fuel per lap and the tank size at least. Without them the
 page says "No plan can be worked out without the fuel per lap and the tank
 size: type them in above, or do a practice data run."
 
-**3. The plans, quickest first.** At the top, the plan in use (or "No race
+**4. The plans, quickest first.** At the top, the plan in use (or "No race
 plan"): its name, track, car, race length and stop laps, what to start on, and
 how it stands in the race going on, with a **Clear** button. Under it one card
 for each spread:
@@ -1240,10 +1245,6 @@ lap on the set) and the lap time a litre of fuel costs (0.02 s). **One more
 stop** is listed only when it comes within 30 seconds of the quickest. How the
 spreads are worked out, figure by figure, is in
 [STRATEGY.md](STRATEGY.md#the-race-plan).
-
-**4. Practice data run.** The button that starts one, what to set in the
-garage, and the checklist that fills in as you drive. See
-[Practice data run](#practice-data-run).
 
 ### Use this plan
 
@@ -1349,7 +1350,7 @@ fuel than the energy needs).
 
 Join a practice session of 60 to 90 minutes and stay in the garage. Then press
 **Practice data run (60 to 90 minute session, 1 pit stop)** on the
-[Race plan](#race-plan) page (part 4) or in the Setup page's Race plan panel.
+[Race plan](#race-plan) page (part 1, at the top) or in the Setup page's Race plan panel.
 The button then reads **Stop the data run**: press it to end the run early
 (what it has measured is kept).
 
