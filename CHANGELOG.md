@@ -8,6 +8,11 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- At the finish, Main and Pit said "Finished: 1 laps." for a one-lap race;
+  they now say "1 lap".
+
 ## [0.7.3] - 2026-12-21
 
 - New Race plan page: pick a pit spread before the race (long first, short
@@ -226,7 +231,7 @@ While the version starts with 0, anything can still change between versions.
   lists the ways to place the stops side by side, quickest first: **Long
   first**, **Short first**, **Even split**, and **Tyre life**, **One more
   stop** or **No stop** when they fit. A race of 94 laps on a 30-lap load is
-  30, 30, 30 and 4 laps, or 4, 30, 30 and 30, or 24, 23, 24 and 23. Each card
+  30, 30, 30 and 4 laps, or 6, 30, 30 and 28, or 24, 23, 24 and 23. Each card
   says what to set in the garage in the game's own order ("Virtual Energy 88%
   (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel Carried"; litres and laps for
   a car without virtual energy), each stop, the tyre sets, the time in the
@@ -234,8 +239,9 @@ While the version starts with 0, anything can still change between versions.
   are worked out from has a box you can type over and a chip that says where
   it came from: measured, game, history, assumed or typed. No spread counts on
   a cheap stop under a yellow, and none runs a stint to the very edge of a
-  load: every stint keeps 0.3 of a lap in hand. A race in minutes is planned
-  so every spread also reaches the end of one lap more. Litres are planned to
+  load: every stint keeps 0.3 of a lap in hand. Every spread, for a race in
+  laps or in minutes, also fits the race up to 2 laps longer, with the room
+  in the last stint (see Changed). Litres are planned to
   0.1 L, as you set them in the game; the start load shows them that way,
   while stop fills are shown and said in whole litres. **One more stop** is
   listed only when
@@ -253,9 +259,10 @@ While the version starts with 0, anything can still change between versions.
   go: "Race plan off. Following the best plan." Locking A, B, C, the
   undercut, the cover or an Ask Bernie plan pauses it ("Race plan paused");
   unlocking goes back to it. In the rain "Box for wets" goes through as with
-  no plan, and that stop counts as the plan's next one. A race in laps that
-  turns out longer than planned can bring a short extra stop early in a
-  **Short first** plan, said as "Plan changed". Main and Pit show "Race plan:
+  no plan, and that stop counts as the plan's next one. A race that turns out
+  3 or more laps longer than planned (in laps or minutes) can bring a short
+  extra stop, early in a **Short first** plan, said as "Plan changed"; 1 or 2
+  laps longer is followed as planned (see Changed). Main and Pit show "Race plan:
   Long first" with the usual countdown.
 - A **Practice data run** button (on the Race plan page and the Setup page):
   one practice session of 60 to 90 minutes with one pit stop, which measures
@@ -303,13 +310,16 @@ While the version starts with 0, anything can still change between versions.
 ### Changed
 
 - Every race plan now has room for the race to run up to 2 laps longer,
-  whether the race is given in laps or minutes (it was 1 lap for a race in
-  minutes and none for a race in laps). The room is in the last stint only, so
+  whether the race is given in laps or minutes (earlier builds of this
+  version gave 1 lap for a race in minutes and none for a race in laps). The
+  room is in the last stint only, so
   a race that runs 1 or 2 laps long is followed as planned: same box laps, no
   "Plan changed", and the last fill reaches the real finish. A Short first
   plan's first stint is a lap or two longer to make that room, and a plan with
   no stop starts with 2 laps more fuel. A race within 2 laps of needing one
-  more stop now gets that stop in its plans.
+  more stop now gets that stop in its plans. Known limit: rarely (about 1 in
+  93 simulated races to the clock that ran 2 laps long) the plan can still
+  change once.
 - In a race run to the clock, Bernie now allows for the time of the stops
   still to come when he checks the race plan still fits (the race length reads
   long until they are made), so a plan is not changed early in the race for

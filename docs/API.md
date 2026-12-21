@@ -20,7 +20,8 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 - All answers are JSON (`application/json`) except the pages
   (`text/html; charset=utf-8`), the touch tabs' files (`/tabs.css` as
   `text/css; charset=utf-8`, `/tabs.js` as `text/javascript; charset=utf-8`),
-  the icons (`image/x-icon`, `image/png`), the host refusal
+  the icons (`image/x-icon`, `image/png`), the chequered flag's video and
+  still (`video/mp4`, `image/jpeg`), the host refusal
   (`text/plain; charset=utf-8`) and the standard library's error pages, such
   as a 501 for an unknown method (`text/html`).
 - Every answer carries `Cache-Control: no-store`, so after an update a page
@@ -41,9 +42,12 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 - See [Security: names, origins and bodies](#security-names-origins-and-bodies)
   for what every request must carry: a `Host` the app answers to, and on a post
   no `Origin` or this app's own.
-- Only `GET` and `POST` are handled. `PUT`, `DELETE` and `PATCH` to one of the
+- Only `GET` and `POST` are handled, and `HEAD` for the chequered flag's two
+  files. `PUT`, `DELETE` and `PATCH` to one of the
   Race plan page's four API addresses get `405` with an `Allow` header (see
-  [The Race plan page's endpoints](#the-race-plan-pages-endpoints)); any other
+  [The Race plan page's endpoints](#the-race-plan-pages-endpoints)), and
+  `POST`, `PUT`, `DELETE` and `PATCH` to the chequered flag's files get `405`
+  with `Allow: GET, HEAD`; any other
   method, or any other address, gets the standard library's `501` answer. An
   unknown path answers `404 {"error": "not found"}`.
 - The state is worked out about ten times a second by the app's polling loop.
@@ -66,6 +70,7 @@ See also [ARCHITECTURE.md](ARCHITECTURE.md) for where the numbers come from.
 | POST | [`/api/datarun`](#post-apidatarun) | Start or stop the practice data run | `/plan`, `/setup` |
 | GET | `/setup` | The Setup page: voice, Claude link, the Race plan panel, the LMU results folder, the pit times learnt, updates, Stream Deck key (not a tab; the main page's **Setup** link leads to it, and the console prints its address at start-up) | browser |
 | GET | `/tabs.css`, `/tabs.js` | The touch tabs' look and script, shared by the pages | `/`, `/pit`, `/stops`, `/review`, `/setup`, `/plan` |
+| GET, HEAD | `/chequered-flag.mp4`, `/chequered-flag.jpg` | The chequered flag's 10 second video and its still, played full screen once at your own finish of a race (`chequered` in the state). The whole file (`200`), or one byte range (`Range: bytes=a-b`, `a-` or `-n`: `206` with `Content-Range`); several ranges, or one past the end, get `416`. `Accept-Ranges: bytes`, never cached. | `/`, `/pit` |
 | GET | [`/api/state`](#get-apistate) | Everything the screens show, live | `/`, `/pit`, `/stops` (the Pit tab's BOX cue), `/review` (the same, once a second from `tabs.js`), `/setup` (once a second: the voice, the Claude link, whether a session is live, and the Pit tab's BOX cue), `/plan` (the race plan followed, `baseline`, the data run, `data_run`, and the Pit tab's BOX cue) |
 | GET | [`/api/track`](#get-apitrack) | Track outline and sector ends | `/` |
 | GET | [`/api/info`](#get-apiinfo) | Where other PCs can open the app | `/`; every page's tabs, to check the app answers before moving |
@@ -971,7 +976,7 @@ The answer:
 |---|---|
 | `race_laps` | The laps planned. For a race in minutes: the laps a car alone does in the time, `floor(minutes x 60 / lap_s) + 1`. |
 | `timed` | The race was given in minutes (`race_laps` is then a guess until it is run). It changes no spread: every spread, laps or minutes, has the room in `extra_laps`. |
-| `extra_laps` | `raceplan.EXTRA_LAPS` (2): every spread, whether the race was given in laps or minutes, also fits the race up to this many laps longer, from the same start load and with the same stop laps, the last stint taking the extra laps (and still 0.3 lap inside its load). Only the last stint is shortened for them: the other stints and their fills are as they would be without. The times listed are for `race_laps`. The plan page says "Every plan has room for the race to run up to 2 laps longer." with this number. |
+| `extra_laps` | `raceplan.EXTRA_LAPS` (2): every spread, whether the race was given in laps or minutes, also fits the race up to this many laps longer, from the same start load and with the same stop laps, the last stint taking the extra laps (and still 0.3 lap inside its load). The last stint is never longer than a full load less this many laps; the stints that end at a stop are not cut short for it (Short first's first stint grows by a lap or two instead). The times listed are for `race_laps`. The plan page says "Every plan has room for the race to run up to 2 laps longer." with this number. |
 | `fig` | The figures used, as in [GET /api/plan/figures](#get-apiplanfigures), with what was typed marked `"typed"`. |
 | `spreads` | The spreads, quickest first; those that run a set of tyres below the wear limit come last. Empty when there is no fuel use or tank size to plan on, or nothing fits. No stint is planned to the very edge of a load: each keeps 0.3 lap in hand over its reserve or margin (the start load too), and no stop is planned before the end of lap 3. "One more stop" is listed only when it comes within 30 s of the quickest. No spread counts on a cheap stop under a yellow. |
 
@@ -1920,9 +1925,13 @@ plan in one.
 | `note` | string or null | Why it was let go: "Race plan no longer fits: back to the engineer's own plans" ("Data run plan no longer fits: ..." for a data run's) |
 | `n` | int | Which plan this is of those given this session (a new plan, or a clear, starts the calls afresh) |
 
-A lap race that turns out longer than the race plan was made for can have a
-short-first plan spread again with a short extra stop early; `changed` says so
-and the voice says "Plan changed". In the rain, with only a race plan followed,
+A race 1 or 2 laps longer than the race plan was made for (laps or minutes)
+is followed as given: every plan has room for `raceplan.EXTRA_LAPS` (2) laps
+more in its last stint, so `changed` stays null. One 3 or more laps longer can
+have the plan spread again with a short extra stop; `changed` says so and the
+voice says "Plan changed" (rarely, about once in 93 simulated races to the
+clock, a race only 2 laps longer reads 3 until its stops are made and does the
+same). In the rain, with only a race plan followed,
 "Box for wets" goes through as with no plan, and the plan is then spread again
 over the rest of the race ("Stopped for wets on lap 10.").
 

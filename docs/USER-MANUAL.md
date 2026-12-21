@@ -144,8 +144,10 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.7.2, the latest. It fixes the screens going
-blank at the start of a session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a
+**Which version has what.** Use 0.7.3, the latest. It adds the Race plan page
+(with room for a race up to 2 laps longer), the practice data run, pit times
+learnt, the touch tabs and the chequered flag at your finish. 0.7.2 fixed the
+screens going blank at the start of a session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a
 Stream Deck key that starts the race engineer, its own icon and safer screens
 on your home network. 0.7.0 and later update themselves, with the game closed
 (see [Updates](#updates)); 0.7.0 added the "Rejoin P7."
@@ -1008,9 +1010,11 @@ anywhere on it to close it at once.
 - Not if you retired, were disqualified or stopped before the line (in
   iRacing every car is called "finished" when the session ends; a car that
   never crossed the line gets no flag).
-- Once for each finish, on each screen. A screen opened, or the app started,
-  more than about 15 seconds after your finish plays nothing, so an old finish
-  never plays later. Changing tabs in that time does not play it again.
+- Once for each finish, on each screen. A screen opened more than about 15
+  seconds after your finish plays nothing, so an old finish never plays
+  later. Changing tabs in that time does not play it again.
+- The app must have seen your finish happen: started after you crossed the
+  line, however soon after, it plays nothing.
 - If the browser cannot play the video, nothing is shown and the screen is as
   it was.
 
@@ -1092,8 +1096,12 @@ are three plain ways to place them:
 | Spread | The stints | Stops at the end of lap |
 |---|---|---|
 | **Long first** | 30, 30, 30, then 4 laps | 30, 60, 90 |
-| **Short first** | 4 laps, then 30, 30, 30 | 4, 34, 64 |
+| **Short first** | 6 laps, then 30, 30, 28 | 6, 36, 66 |
 | **Even split** | 24, 23, 24, 23 | 24, 47, 71 |
+
+Short first's last stint is 28 laps, not 30: every plan keeps room in its last
+stint for the race to run 2 laps longer (see
+[Room for a race that runs long](#room-for-a-race-that-runs-long)).
 
 All three finish the race on three stops. They differ in the fuel you carry,
 the age of your tyres and the tyre sets you use, so they do not take the same
@@ -1120,6 +1128,30 @@ does not knock the plan over. No spread counts on a cheap stop under a yellow
 flag either: Le Mans Ultimate has no safety car and no working full-course
 yellow, so every stop is planned at racing speed.
 
+### Room for a race that runs long
+
+A race seldom runs exactly the laps you planned. A race to the clock moves
+with the pace, the stops and when the leader crosses the line. So every plan,
+for a race in laps or in minutes, has room for the race to run up to 2 laps
+longer.
+
+- The room is in the last stint only: it is never planned longer than a full
+  load less 2 laps. The stints that end at a stop are not cut short for it.
+  (Long first's last stint of 4 laps already has the room. Short first moves
+  a lap or two from its last stint to its first, so 4, 30, 30, 30 is now 6,
+  30, 30, 28.)
+- A race that runs 1 or 2 laps longer keeps the same box laps. There is no
+  "Plan changed" and no extra stop. The last fill is worked out live, so it
+  reaches the real finish.
+- What it costs: Short first starts a little heavier (its first stint is a
+  lap or two longer), a plan with no stop starts with 2 laps more fuel, and a
+  race within 2 laps of needing one more stop gets that stop in its plans.
+- In a race to the clock Bernie also allows for the time of the stops still
+  to come when he checks the plan still fits, so the plan is not changed
+  early for laps the stops will take away.
+- A race 3 or more laps longer can still need a stop the plan does not have
+  (see [Known limits](#known-limits)).
+
 ### The page, top to bottom
 
 **1. Race.**
@@ -1139,10 +1171,11 @@ yellow, so every stop is planned at racing speed.
   "Planned as 35 laps. A timed race is a guess until it is run. Every plan has
   room for the race to run up to 2 laps longer." (A race in laps shows the
   last sentence only.) Every spread, whether the race is in laps or minutes,
-  also fits the race 1 or 2 laps longer: the last stint is kept 2 laps short of
-  what a full load reaches, so a race that runs long needs no extra stop. Only
-  the last stint has that room: the other stints, and their fills, are as they
-  would be without it. A plan with no stop starts with 2 laps more fuel.
+  also fits the race 1 or 2 laps longer: the last stint is never longer than a
+  full load less 2 laps, so a race that runs long needs no extra stop. The
+  stints that end at a stop are not cut short for it (Short first's first
+  stint grows by a lap or two instead). A plan with no stop starts with 2 laps
+  more fuel.
   With no lap time yet it says "A race in minutes needs a lap time: type one
   in, or do a practice data run".
 - **Tyre sets**: the sets you have for the race, counting the set the car
@@ -1258,11 +1291,13 @@ over the big call ends "Race plan: waiting for a lap". Then:
 **When the plan changes.** A lap or two of drift in what the car uses changes
 nothing: the fills take it up. When the plan no longer fits the race (you
 cannot reach the planned lap, a stint is now longer than a full load, the race
-turned out shorter or longer, or you drove past a stop), the same spread is
-placed again over what is left of the race, with your tyre choices kept. A
-**Short first** plan stays short first: when a lap race turns out longer than
-the plan was made for and a stop has to be added, the stop added is a short
-one early in what is left, not one at the end. Then:
+turned out shorter or more than 2 laps longer, or you drove past a stop), the
+same spread is placed again over what is left of the race, with your tyre
+choices kept. A
+**Short first** plan stays short first: when a race turns out 3 or more laps
+longer than the plan was made for and a stop has to be added, the stop added
+is a short one early in what is left, not one at the end. (1 or 2 laps longer
+is not a change: the plan has room for it.) Then:
 
 - Bernie says at once "Plan changed. Box lap 16." When that stop is this lap
   or the next he adds what to take: "Plan changed. Box lap 16. Energy to 85

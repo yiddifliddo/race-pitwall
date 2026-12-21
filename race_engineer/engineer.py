@@ -121,6 +121,11 @@ DATARUN_WRITE_TRIES = 4                       # a write that fails is tried this
 CHEQUERED_SHOW_S = 15.0
 
 
+def laps_words(n) -> str:
+    """"1 lap", "4 laps": the finish line's lap count in words."""
+    return f"{n} lap" if n == 1 else f"{n} laps"
+
+
 class Engineer:
     def __init__(self, strategist: Strategist | None = None, log_dir: str | Path | None = "logs",
                  tyre_sets: int | None = None, team: teammod.Rules | None = None,
@@ -722,9 +727,9 @@ class Engineer:
             fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
             energy_pct=energy_pct, energy_per_lap=energy_rate, laps_after=laps_after)
         if final:
-            words = (f"Stopped after {final['laps']} laps. Fuel, energy and tyres are as the car stopped."
+            words = (f"Stopped after {laps_words(final['laps'])}. Fuel, energy and tyres are as the car stopped."
                      if final["early"] else
-                     f"Finished: {final['laps']} laps. Fuel, energy and tyres are as the car crossed the line.")
+                     f"Finished: {laps_words(final['laps'])}. Fuel, energy and tyres are as the car crossed the line.")
             plan.update(laps_to_finish=0.0, fuel_to_finish_l=0.0, fuel_delta_l=fuel_l,
                         margin_laps=plan["laps_left"], status="finished", pit_in_laps=None,
                         stops_needed=None, fuel_to_add_l=None, advice=words)
@@ -948,7 +953,7 @@ class Engineer:
         self._shown_offers = (state["undercut"] or {}).get("plans") or []
         # The headline follows the pit screen's big call, in the same order (pit.html drawCall).
         if final:
-            state["call"]["headline"] = f"{'Stopped' if final['early'] else 'Finished'}: {final['laps']} laps."
+            state["call"]["headline"] = f"{'Stopped' if final['early'] else 'Finished'}: {laps_words(final['laps'])}."
         elif over:
             state["call"]["headline"] = "Chequered flag. Finish this lap."
         elif player.in_pit and not plans:        # no fuel in yet, so nothing to plan from: not "need one clean lap"

@@ -114,8 +114,8 @@ def spreads(*, race_laps: float, fig: dict, tyre_sets: int | None = None,
 ```
 
 (**Changed from the design:** `margin_laps` and `timed` were added; `timed` is True for a race
-given in minutes. Since the change after 0.7.3 it changes nothing: every race gets the room for
-two laps more, see below.)
+given in minutes. Since the two-laps-more change (in 0.7.3) it changes nothing: every race gets
+the room for two laps more, see below.)
 
 For the fewest stops that finish the race (N), and N+1 when it is within reach, it builds these
 shapes and drops any that are the same laps as one already listed:
@@ -176,12 +176,15 @@ Each spread:
   on, the formation lap off it), and the stint to the finish no longer than a full load reaches
   less the margin (0.5) less 0.3. A burn figure moves a little from lap to lap (7.40% a lap, then
   7.42%), and a stint right at a full load was knocked over by that in the race.
-- **Two laps more (changed after 0.7.3; owner's rule, 21 December 2026: races are only ever
-  timed, and run two laps longer at the most).** Every spread, laps or minutes, also fits the race
+- **Two laps more (changed late in 0.7.3; owner's rule, 21 December 2026: races are only ever
+  timed, and run two laps longer at the most).** First planned for the release after 0.7.3, it
+  shipped in 0.7.3; before it, a spread had room for one lap more in a race in minutes and none in
+  a race in laps. Every spread, laps or minutes, also fits the race
   up to `EXTRA_LAPS` (2) laps longer: `fixed_plan` takes the same stop laps and tyre choices for
   `race_laps` + 1 and + 2 from the same start load, the last stint taking the extra laps and still
-  0.3 lap inside its load. Only the last stint is shortened for them (`_caps`), so the other
-  stints and their fills are as before. The tyres are chosen for the race two laps longer; the
+  0.3 lap inside its load. The last stint is never planned longer than a full load less the 2 laps
+  (`_caps`); the stints that end at a stop are not cut short for it (Short first's first stint
+  grows by a lap or two instead, below). The tyres are chosen for the race two laps longer; the
   tyre warning is judged on the race as given. A plan with no stop starts with fuel for the race
   two laps longer. `timed` is kept as an argument (the page and the Engineer still pass it) but no
   longer changes anything. The times listed are for `race_laps`. `race_laps` keeps its "+1" for a
@@ -274,7 +277,7 @@ a plan is refused (None) and nothing is raised; the plan kept and the plan given
     the stops still to come will cost, and with a lap of caution. So there the plan is taken to fit
     when it fits the race one lap shorter than it reads, and shorter again by the whole laps of
     time its stops still to come take (pit lane, hose and fill at the assumed rates, rounded down:
-    `Engineer._stops_laps`, added after 0.7.3), and a re-spread is made for the race a lap
+    `Engineer._stops_laps`, added late in 0.7.3), and a re-spread is made for the race a lap
     shorter and as it reads, both (`respread(timed=True)`). With no stop left and the finish out of
     reach only as the race reads, nothing is done until the car's last chance to stop is this lap
     or the next.
@@ -350,10 +353,11 @@ a plan is refused (None) and nothing is raised; the plan kept and the plan given
   with a 9 L stop on lap 11 and the last stop moved to lap 35 ("Plan changed. Box lap 11."). No
   car ran dry. Rounding to the nearest lap would have kept that plan, but takes the race shorter
   than it is wherever the stops are quicker than assumed, so it is left rounded down.
-- **The margin on a fill before the last (fixed after 0.7.3).** In a race to the clock that reads
-  long, a plan that fitted the race as it read only with less margin had that margin cut on every
-  fill, not only the last: `_base_guide`'s `worked` tried the race as it reads at every margin (0.5
-  down to 0) before the race shorter by `BASELINE_CLOCK_LAPS` and `_stops_laps` at the full margin.
+- **The margin on a fill before the last (fixed in 0.7.3, before it went out).** In a race to
+  the clock that reads long, a plan that fitted the race as it read only with less margin had
+  that margin cut on every fill, not only the last: `_base_guide`'s `worked` tried the race as
+  it reads at every margin (0.5 down to 0) before the race shorter by `BASELINE_CLOCK_LAPS` and
+  `_stops_laps` at the full margin.
   An LMP2 short first planned at 46 laps, in a race that ran 48 and read 49 after the stops,
   reached its second stop with 0.12 lap in hand against 0.6. Now, with a stop after the next one
   still to come, `worked` tries the race as it reads and then the shorter race at the full margin
@@ -500,9 +504,9 @@ own stop is the plan); everything else (gaps, tyres, flags) is as normal.
 
 - `tests/test_fixed_plan.py`: fills sized to the next stop; ratio cars and litres cars; None cases;
   build_plans unchanged.
-- `tests/test_raceplan.py`: the owner's example (94 laps, 30-lap load: 30/30/30/4, 4/30/30/30, even),
-  timed races, tyre sets limit, start load = energy x ratio, no yellow words, the saved file is
-  clean and atomic.
+- `tests/test_raceplan.py`: the owner's example (94 laps, 30-lap load: 30/30/30/4, 6/30/30/28 (was
+  4/30/30/30 before the room for two laps more), even), every race fitting two laps more, tyre
+  sets limit, start load = energy x ratio, no yellow words, the saved file is clean and atomic.
 - `tests/test_baseline.py`: a simulated race follows a short-first plan through every stop; a
   thirstier race re-spreads and says "Plan changed" once; a lock suspends and unlock resumes; a new
   session keeps the plan; nothing is said twice.
@@ -518,7 +522,8 @@ own stop is the plan); everything else (gaps, tyres, flags) is as normal.
 
 - A race 3 or more laps longer than the race plan was made for can need a stop the plan does
   not have: the plan is spread again with a short extra stop, and Bernie says "Plan changed". (1
-  or 2 laps longer is followed as given.)
+  or 2 laps longer is followed as given, except that a race to the clock 2 laps longer can read 3
+  longer until its stops are made: once in 93 simulated races it changed the plan once.)
 - Spoken fills are whole litres ("Fuel, 23 litres."); a plan for a car without a fuel ratio counts
   on the 0.1 L the driver sets, so the spoken figure can be up to half a litre under it.
 - The data run keeps the lap time per litre and the tyre fade as measured only when their give or
@@ -535,9 +540,3 @@ the plan then spread again.
 
 Rejoin traffic per spread (needs the field, so it stays a race-time sum), per-compound books, team
 races on the plan page (the page says "Solo cars for now" when team drivers are set).
-
-Done after 0.7.3 (owner's decision, 21 December 2026): races are only ever timed, so every race
-plan is treated as timed and every spread fits up to 2 laps more than the planned length (it was
-one more for a race in minutes, none for a race in laps). A race that runs one or two laps long
-stays inside the plan, with no early short stop added and no "Plan changed". See "Two laps more"
-above for the cost.

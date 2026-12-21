@@ -95,7 +95,8 @@ and troubleshooting, in plain words. This README is the project overview.
   where it came from (measured, game, history, assumed, typed) and can be
   typed over. **Use this plan** and the engineer follows it in the race
   ("Race plan: long first. First stop lap 30."), and places it again if the
-  race drifts away from it ("Plan changed. Box lap 16."). Locking a plan of
+  race drifts away from it ("Plan changed. Box lap 16."). Every plan has room
+  for the race to run up to 2 laps longer. Locking a plan of
   your own pauses it; rain still gets "Box for wets".
 - **Practice data run** (simulated only so far): one button, one practice
   session of 60 to 90 minutes with one pit stop. Bernie says what to set in
@@ -137,6 +138,11 @@ and troubleshooting, in plain words. This README is the project overview.
   Stops, Review), one tap each, at least 64 px tall, usable while driving. On
   the other screens the Pit tab carries the pit call: amber "BOX" to box this
   lap or next, red "BOX NOW" to box now.
+- **The chequered flag:** when your own car finishes a race, Main and Pit play
+  a 10 second chequered flag video full screen, muted, once. A tap closes it.
+  Only in a race (not practice, qualifying or warm-up), not if you retired or
+  were disqualified, and not on a screen opened more than 15 seconds after your
+  finish.
 - **Spoken pit calls** through the speakers or headset of the PC running the app,
   always with "box" wording, figures said the British way ("Fuel ratio nought
   point nine five.", "Rejoin P fourteen."). A pit call cuts in over a gap or
@@ -302,12 +308,12 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 20 December 2026 (version 0.7.2, plus any changes listed under
+As of 21 December 2026 (version 0.7.3, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
 |---|---|
-| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 2746 automated tests passed on 21 December 2026; counted again at each release. |
+| Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 2792 automated tests passed on 21 December 2026; counted again at each release. |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. In a real race at Barcelona on 18 December 2026 (31 LMGT3 cars within 72 s, so 2 to 3 seconds was a place) the app was started with the car standing in its box and said "Out P26", then "P27"; the car came out P9. The cause (the drive into the pits counted again from the moment the car was first seen) is fixed. In a made-up field with that stop's figures the app now says "Out P9 to P20" (P10 on the screen) where the old sum gave P26; the range is wide because the pit lane there is still only assumed. The fix has not been seen in a race. |
 | Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
@@ -402,7 +408,9 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.2, the latest. It fixes the screens going blank at the start of a
+Use 0.7.3, the latest. It adds the Race plan page (with room for a race up to 2 laps
+longer), the practice data run, pit times learnt, the touch tabs and the chequered flag
+at your finish. 0.7.2 fixed the screens going blank at the start of a
 session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a Stream Deck key that starts
 the race engineer, its own icon and safer screens on your home network.
 0.7.0 and later update themselves, with the game closed
@@ -766,8 +774,9 @@ Before a race, open `/plan` and give the race length in laps or minutes. The
 page fills in the figures (fuel and energy per lap, the fuel ratio, tyre wear
 and fade, what a stop takes), each marked measured, game, history or assumed
 and each open to typing over, and lists the pit spreads quickest first. A race
-of 94 laps on a 30-lap load is 30, 30, 30 and 4 laps (**Long first**), 4, 30,
-30 and 30 (**Short first**) or 24, 23, 24 and 23 (**Even split**); **Tyre
+of 94 laps on a 30-lap load is 30, 30, 30 and 4 laps (**Long first**), 6, 30,
+30 and 28 (**Short first**: its last stint keeps room for 2 laps more) or 24,
+23, 24 and 23 (**Even split**); **Tyre
 life**, **One more stop** and **No stop** are listed when they fit. Each card
 gives the start load in the game's own order, every stop ("Lap 29: energy to
 100% (29 laps), ratio 0.84, 4 new tyres"), the tyre sets and the time in the
@@ -785,7 +794,8 @@ it. In the rain "Box for wets" goes through as with no plan, and the plan is
 placed again from that stop. No spread counts on a cheap stop under a yellow.
 Every stint keeps 0.3 of a lap in hand on top of the usual reserve, every
 spread (laps or minutes) also fits the race up to 2 laps longer, with the
-room in the last stint, and litres are planned
+room in the last stint (a race that runs 1 or 2 laps long keeps the same box
+laps and gets no "Plan changed"), and litres are planned
 to 0.1 L, as you set them (stop fills are shown and said in whole litres).
 
 ### Practice data run
@@ -1084,7 +1094,7 @@ path to this PC only: a tablet never sees it.
 
 ## Options
 
-From `python run.py --help` (version 0.7.2). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.7.3). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |
@@ -1266,10 +1276,12 @@ help. A port already in use exits with code 3.
   for each lap on the set) and the lap time a litre of fuel costs (0.02 s).
   The Race plan page does not plan driver changes, does not say where each
   spread would put you among the other cars, and keeps one set of figures for
-  each kind of tyre (dry, intermediate, wet), not one for each compound. If a
-  lap race turns out longer than the plan was made for, a **Short first** plan
-  is placed again with a short stop added early, and Bernie says "Plan
-  changed. Box lap 16." A data run keeps the lap time per litre and the tyre
+  each kind of tyre (dry, intermediate, wet), not one for each compound. Every
+  plan has room for the race to run up to 2 laps longer; a race 3 or more laps
+  longer can get a short stop added, and Bernie says "Plan changed. Box lap
+  16." Rarely (once in 93 simulated races to the clock that ran 2 laps long)
+  a race to the clock only 2 laps longer reads as 3 until its stops are made,
+  and the plan changes once the same way. A data run keeps the lap time per litre and the tyre
   fade as measured only when their give or take is small enough; otherwise
   the figures from before stay: an earlier run's, else the assumed ones
   (0.02 s a litre, 0.03 s a lap of tyre age). Stop fills are shown and said

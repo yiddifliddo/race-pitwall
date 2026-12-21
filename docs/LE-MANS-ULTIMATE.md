@@ -93,7 +93,7 @@ the app searches the other slots.
 | Session type | Session number | Session numbers 10 and up are races. |
 | Time left | Session end time minus current time, or the game's "time remaining" when there is no end time | In a race with a lap limit, the time left is also worked out from the leader's laps left and best lap; the smaller of the two is used. |
 | Lap limit | Maximum laps, in races only | Ignored when it is 0 or absurdly large (no lap limit). |
-| Start and finish | Game phase, and your car's finish status | The green flag is when the game phase reaches "green". In a race, before the green flag and for 15 seconds after it, the app treats the field as not racing yet, so cars on the grid are not shown as incidents. The session counts as finished when the game phase says the session is over or your car has a finish status. |
+| Start and finish | Game phase, and your car's finish status | The green flag is when the game phase reaches "green". In a race, before the green flag and for 15 seconds after it, the app treats the field as not racing yet, so cars on the grid are not shown as incidents. The session counts as finished when the game phase says the session is over or your car has a finish status. Your own finish status (`mFinishStatus` not 0) is `extra["player_finished"]`: in a race it starts the chequered flag video on the Main and Pit screens, but not for a status of DNF (2) or DQ (3), which make your car "out" (`CarSnap.out`), not for a car stopped well short of the finish, and only if the app saw your finish happen: it saw your car racing before the flag, or saw you cross the line (an app started after your finish shows none). |
 | Every car | Position, completed laps, lap distance, speed, pit state, number of stops, last and best lap, last sector times, lap start time, driver, class | Speed is worked out from the car's velocity and shown in mph. Lap times of -1 (none) are ignored. |
 | Sector times | Last lap, last sector 1 and last sector 2 (`mLastLapTime`, `mLastSector1`, `mLastSector2`) | The game gives running totals; the app splits them into three sector times. Your sector 3 for the "Fastest sector" call comes from here at the line. |
 | Sectors of the lap in progress (`cur_sectors`) | Current sector 1 and current sector 2 (`mCurSector1`, `mCurSector2`, running totals) | Sent as each sector is done, for the "Fastest sector" call. A value equal to the last lap's (`mLastSector1`/`mLastSector2`) is taken as the lap before's still showing, not this lap's; and a sector 2 is taken only with the sector 1 already taken on that lap. **Not seen live yet:** when the game clears these for a new lap. |
@@ -649,7 +649,8 @@ These are still assumptions:
 - whether a car's slot id is handed to another car online after a driver
   leaves: the app starts that slot afresh when its car number or class changes;
 - a lap-limited race, a standing start, finishing behind the leader or a lap
-  down;
+  down (and the chequered flag video on Main and Pit at your own line, not the
+  leader's);
 - the track limits points (`mTrackLimitsSteps`, `mTrackLimitsStepsPerPoint`,
   `mTrackLimitsStepsPerPenalty`): whether they come through, what a session
   with track limits off gives, and whether the penalty comes on reaching the

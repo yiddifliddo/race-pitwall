@@ -541,7 +541,9 @@ python -m race_engineer.iracing_source
 - [ ] A full-course caution gives a yellow flag in all three sectors; a local
       yellow lights your own sector only.
 - [ ] The chequered flag, your own finish behind the leader, "Finished" on the
-      pit screen.
+      pit screen. The chequered flag video on Main and Pit at your own line
+      (not the leader's), and none for a car parked or in the garage at the
+      cool-down (`player_took_flag` False).
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
 - [ ] A spin and some contact: `PlayerCarMyIncidentCount` going up by the

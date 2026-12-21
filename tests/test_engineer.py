@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from race_engineer import history, strategist
-from race_engineer.engineer import Engineer
+from race_engineer.engineer import Engineer, laps_words
 from race_engineer.fuel import UsageTracker, plan
 from race_engineer.incidents import IncidentDetector
 from race_engineer.model import CarSnap, Snapshot, SourceNotReady
@@ -1447,6 +1447,11 @@ class StopsStateTests(unittest.TestCase):
             fresh.stopwatch._wall = lambda: base - 1200.0 + sim.t
             fresh.update(sim.snapshot())
             self.assertIsNone(fresh.stopwatch.resumed_from)
+
+
+class LapsWordsTests(unittest.TestCase):
+    def test_one_lap_is_a_lap_not_laps(self):
+        self.assertEqual([laps_words(n) for n in (0, 1, 2, 64)], ["0 laps", "1 lap", "2 laps", "64 laps"])
 
 
 if __name__ == "__main__":

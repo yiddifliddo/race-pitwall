@@ -15,6 +15,13 @@ NEW IN THIS VERSION (0.7.3)
     place your stops before a race, quickest first (Long first, Short first,
     Even split and more), each with what to set in the garage. Pick one and
     the engineer follows it in the race (more under RACE PLAN below).
+  - Every race plan has room for the race to run up to 2 laps longer, in
+    laps or minutes: same box laps, no "Plan changed", no extra stop.
+  - Chequered flag: when your own car finishes a race, the Main and Pit
+    screens play a short chequered flag video full screen, muted, once.
+    Tap it to close it. Only in a race (not practice, qualifying or
+    warm-up), not if you retired or were disqualified, and not on a screen
+    opened more than 15 seconds after your finish.
   - Practice data run: one button, one practice session of 60 to 90 minutes
     with one stop. Bernie says what to set in the garage, calls the stop, and
     measures your car's real fuel ratio, fuel use, tyre wear and fade, and
@@ -191,7 +198,8 @@ RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
      it: "Virtual Energy 88% (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel
      Carried", then each stop and the time in the pits.
   4. Press Use this plan. In a race at that track Bernie says "Race plan:
-     long first. First stop lap 30." once, then the usual box calls. If the
+     long first. First stop lap 30." once, then the usual box calls. A race
+     that runs 1 or 2 laps longer than planned stays on the plan. If the
      race drifts away from the plan he says "Plan changed. Box lap 16." once;
      if it cannot be placed again, "Race plan off. Following the best plan."
      Locking a plan of your own pauses it; unlocking goes back to it. In the
@@ -453,9 +461,11 @@ KNOWN LIMITS
   same guesses for every car, and a data run keeps those two as measured only
   when they come out sure enough (else the figures from before stay: an
   earlier run's, else the guesses). Stop fills are shown and said in whole
-  litres; the plans count on the litres to 0.1 L, as you set them. If a lap race
-  turns out longer than the race plan was made for, a Short first plan gets
-  a short stop added early and Bernie says "Plan changed. Box lap 16." The
+  litres; the plans count on the litres to 0.1 L, as you set them. Every
+  race plan has room for the race to run up to 2 laps longer. A race 3 or
+  more laps longer can get a short stop added and Bernie says "Plan changed.
+  Box lap 16." Rarely (about 1 in 93 simulated clock races that ran 2 laps
+  long) a race to the clock 2 laps longer changes the plan once too. The
   race plan does not plan driver changes yet. Still to be confirmed: One
   more stop is listed only within 30 seconds of the quickest, every stint
   keeps 0.3 of a lap in hand, and in the rain, with only a race plan

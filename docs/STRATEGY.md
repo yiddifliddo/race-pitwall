@@ -2081,8 +2081,9 @@ the pace, the stops and the leader). So every spread, whether the race was given
 in laps or in minutes, also fits the race up to `raceplan.EXTRA_LAPS` (2) laps
 longer: `fixed_plan` must take the same stop laps and tyres for each length, from
 the same start load, the last stint taking the extra laps (and still 0.3 lap
-inside its load). Only the last stint is kept short for them: the stints that end
-at a stop, and their fills, are as they would be without. A plan with no stop
+inside its load). The last stint is never longer than a full load less 2 laps;
+the stints that end at a stop are not cut short for it (Short first's first stint
+grows by a lap or two instead, as in the 6, 30, 30, 28 above). A plan with no stop
 starts with fuel for the race two laps longer. The tyres are chosen for the
 longest race, so a set above the wear limit there is above it in all of them; the
 tyre warning is for the race as given. The times listed are for the race as
@@ -2246,9 +2247,15 @@ said, and the plan picker is not asked.
 
 **Known limits of the race plan.**
 
-- If a race in laps turns out longer than the race plan was made for, a
-  short-first plan can be spread again with a short extra stop early, and
+- A race 1 or 2 laps longer than the race plan was made for is followed as
+  given (`raceplan.EXTRA_LAPS`). One 3 or more laps longer can need a stop the
+  plan does not have: the plan is spread again with a short extra stop, and
   Bernie says "Plan changed".
+- In a race to the clock, `Engineer._stops_laps` rounds the time of the stops
+  still to come down to whole laps, so a race 2 laps longer can read 3 longer
+  until its stops are made. Seen once in 93 simulated races to the clock that
+  ran 2 laps long: the plan was changed once, and no car ran dry (more in
+  [RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md)).
 - Spoken fills are whole litres ("Fuel, 23 litres."), while a plan for a car
   without a fuel ratio counts on the 0.1 L the driver sets: a driver who sets
   the spoken figure can carry up to half a litre less than the plan counts on.
@@ -2999,11 +3006,15 @@ Once your car has crossed the line (or the game says it has finished):
 - fuel, energy, tyres, laps and the rivals freeze as they were at the line;
 - the headline reads "Finished: N laps." and the fuel panel says the figures
   are as the car crossed the line;
-- the lap log stops at the last race lap.
+- the lap log stops at the last race lap;
+- in a race, the Main and Pit screens play the chequered flag video once, full
+  screen and muted, if the app saw the finish happen (a screen
+  opened more than 15 s after the line plays nothing). See
+  [The chequered flag](USER-MANUAL.md#the-chequered-flag).
 
 If the car's race ends while the race itself is still running (it retired or
-was put out), the headline reads "Stopped: N laps." instead, and the fuel panel
-says the figures are as the car stopped.
+was put out), the headline reads "Stopped: N laps." instead, the fuel panel
+says the figures are as the car stopped, and there is no chequered flag video.
 
 Being in the pit lane when the flag comes out is not finishing: you still have
 the line to cross. In the first race the app showed "lap 25" and then a full

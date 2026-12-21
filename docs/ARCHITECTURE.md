@@ -189,7 +189,7 @@ In words:
 | `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
 | `server.py` | The polling loop and the HTTP server | `App`, `make_handler()`, `serve()`, `when_ready()` |
 | `updater.py` | Updates (0.7.0): the check, download, unpack and self-test with no game running, the swap at the next start with a journal, the trial start, the rollback and Go back; tell only from source | `Updater`, `at_start()`, `apply_main()`, `mark_started()`, `game_running()`, `parse_manifest()`, `download()`, `unpack()`, `Swap`, `FolderLock`, `Launch` |
-| `web/*.html` | The four screens, the Setup page and the Race plan page (plain HTML and script, no build step), the touch tabs' look and script that all six link, the icon they link, and the ASK BERNIE buttons' icon | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `plan.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png` |
+| `web/*.html` | The four screens, the Setup page and the Race plan page (plain HTML and script, no build step), the touch tabs' look and script that all six link, the icon they link, the ASK BERNIE buttons' icon, and the chequered flag video (with its still) Main and Pit play at the player's finish | `index.html`, `pit.html`, `stops.html`, `review.html`, `setup.html`, `plan.html`, `tabs.css`, `tabs.js`, `favicon.ico`, `favicon.png`, `bernie.png`, `chequered-flag.mp4`, `chequered-flag.jpg` |
 
 ### run.py
 
@@ -550,6 +550,20 @@ Its parts:
   so the bests start again with each session.
 - **The finish freeze**: once the player's own race is over, fuel, energy, tyres
   and lap count stay as they were at the line; plans, guide and calls stop.
+- **The chequered flag** (`_note_chequered`, `_chequered_state`): at that same
+  moment (`_player_done`: the source's `extra["player_finished"]`, Le Mans
+  Ultimate's finish status or iRacing's crossing after the flag, or the car's
+  own crossing under the flag; or, before the game's flag arrives, the
+  Engineer's own reading that the clock or the lap count has run out, the
+  leader has crossed the line since (`race_length.flag_out`) and the player
+  has no lap left), in a race only, the player's finish is noted
+  with an `id` (the wall clock at the line, in milliseconds), and
+  `state["chequered"]` is `{"id", "age_s"}` for `CHEQUERED_SHOW_S` (15 s),
+  then null. None for a car stopped early, out of the race (`CarSnap.out`),
+  said by the source not to have crossed the line under the flag
+  (`extra["player_took_flag"]` False: iRacing's cool-down), or whose finish
+  the Engineer did not see happen. Main and Pit play the video once per `id`.
+  The waiting state carries it too.
 - **Bad readings**: a lap position that is not a number (NaN or infinite)
   becomes that car's last good one, else 0.0, before anything uses it. A lap
   count that goes down within a session is held at the count already seen. A
@@ -918,8 +932,12 @@ follow it with no code of their own. When it no longer fits, `raceplan.respread(
 places the same shape again and `state["baseline"]["changed"]` says what changed;
 `pitcalls.baseline_calls()` makes the start call, the "Plan changed" call and the
 "Race plan off" call, each once by its key (the plan's `n` and the change's `n`).
-A lap race that turns out longer than the plan was made for can have a
-short-first plan spread again with a short extra stop early ("Plan changed").
+Every spread keeps room in its last stint for the race to run up to
+`raceplan.EXTRA_LAPS` (2) laps longer, laps or minutes, so a race 1 or 2 laps
+long is followed as given; in a race to the clock `_base_guide` also takes off
+the time of the stops still to come (`Engineer._stops_laps`) before it judges
+the plan. A race 3 or more laps longer can have the plan spread again with a
+short extra stop ("Plan changed").
 In the rain, with only a race plan followed, "Box for wets" goes through as with
 no plan, that stop counts as the plan's next one, and the plan is then spread
 again over the rest of the race. A plan the driver locks comes first (`status` `"suspended"`); unlocking goes back
@@ -2318,7 +2336,12 @@ files, API, the host refusal and the standard library's error pages alike):
 `Content-Security-Policy: frame-ancestors 'none'`, so no answer is read as
 another type and no other site can frame a page. The pages are `PAGES`
 (`/stops` and `/setup` included); `/tabs.css` and `/tabs.js` come from the small `STATIC`
-map next to `ICONS`, with their own types; nothing else in `web/` is sent.
+map next to `ICONS`, with their own types; the chequered flag's video and
+still (`/chequered-flag.mp4`, `/chequered-flag.jpg`) come from `MEDIA` through
+`_send_media()`, to `GET` and `HEAD` only (any other method `405`), whole
+(`200`) or one byte range (`byte_range()`: `206`, or `416` for a range not
+answered), because Chrome and Edge ask for a video in pieces; nothing else in
+`web/` is sent.
 `serve()` binds the port, prints the
 start-up lines (with "Voice: Piper p254 (Surrey male), speed 0.85" or "Voice:
 Windows voice, ...") and serves forever. On Windows the port is taken with
@@ -2415,6 +2438,17 @@ are in [AUTO-UPDATE-PLAN.md](AUTO-UPDATE-PLAN.md).
 Five static pages (the four screens and `setup.html`), each with its own small script and no build step. Each links the race
 engineer's icon, `favicon.ico` (16 to 64 px; `favicon.png` is the 64), which the server sends at
 `/favicon.ico` and `/favicon.png` (`server.ICONS`); `tools/make_app_icon.py` draws both.
+
+**The chequered flag** (`chequered-flag.mp4`, 10 s, and `chequered-flag.jpg`, its still; sent
+by `server.MEDIA`). `index.html` and `pit.html` each have one `#chequered` box with a `<video>`
+in it (`muted playsinline preload="none"`, no `src`, `poster`, `loop` or `controls` in the tag),
+straight after the tabs, `position:fixed; inset:0` and above every other `z-index`, the tabs
+included. `drawChequered(s)` runs on every `/api/state` poll (in a `try`, so it never stops the
+rest of the screen): when `s.chequered` has an `id` not yet played (kept in `sessionStorage`, so
+a tab change does not play it again), and the state is neither `error` nor `waiting`, it sets the
+poster and the `src` then, plays it muted and once, and shows the box only once it plays. It goes
+on `ended`, on `error` (a browser that cannot play it shows nothing), at once on a tap or click,
+and after 20 s at most if the video stalls (the `setTimeout` in `drawChequered`).
 
 **The touch tabs** (`tabs.css`, `tabs.js`; plan in
 [TOUCH-TABS-PLAN.md](TOUCH-TABS-PLAN.md)). Every page starts its `<body>` with the same
