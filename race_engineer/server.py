@@ -879,7 +879,8 @@ class App:
                                           "claude": self.claude_state(),
                                           "bernie": self.bernie_state(),
                                           # No session: no race plan followed and no data run.
-                                          "baseline": None, "data_run": None}).encode()
+                                          "baseline": None, "data_run": None,
+                                          "data_run_sessions": None}).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -901,6 +902,7 @@ class App:
                 # null when there is none (the Engineer puts them in its state).
                 state.setdefault("baseline", None)
                 state.setdefault("data_run", None)
+                state.setdefault("data_run_sessions", None)
                 self._note_session(snap, state)        # the car and track, for the Race plan page
                 if snap.finished:
                     # The flag + RESULTS_AFTER_S: the race goes on the pending list for its results file.
@@ -1774,9 +1776,11 @@ class App:
         return now is not None and now["_eng"] is self.engineer and self.session_live()
 
     def plan_info(self) -> dict:
-        """GET /api/plan: {"ok", "now": {"game", "track", "car", "cls", "kind", "live"} (the session
-        under way; when the game has gone, the last one seen, with "live" false; null before any),
-        "book": the cars measured in practice data runs, newest first (datarun.CarBook.rows), "saved":
+        """GET /api/plan: {"ok", "now": {"game", "track", "car", "cls", "kind", "live", "sessions":
+        {"60": "YYYY-MM-DD" or null, "90": ...}: the practice sessions the car book has completed for
+        this car here} (the session under way; when the game has gone, the last one seen, with
+        "live" false; null before any), "book": the cars measured in practice data runs, newest
+        first (datarun.CarBook.rows, each with its "sessions" the same way), "saved":
         the race plan in use or null, "team": team drivers are set (the plans are for one driver for
         now), "book_problem": plain words when the car book's file was damaged or cannot be read
         (datarun.CarBook.problem: no path, only the name of the file put aside), else null}. It
@@ -1787,9 +1791,13 @@ class App:
         book = self.car_book
         rows = book.rows() if book is not None else []
         problem = book.problem if book is not None else None     # (after rows: the file as just read)
+        entry = None
+        if now is not None and book is not None and now["game"] and now["track"] and (now["car"] or now["cls"]):
+            entry = book.entry(now["game"], now["track"], now["car"] or now["cls"], now["kind"])
         return {"ok": True,
                 "now": None if now is None else {**{k: now[k] for k in PLAN_QUERY_FIELDS},
-                                                 "live": self._now_live(now)},
+                                                 "live": self._now_live(now),
+                                                 "sessions": datarun.sessions_of(entry)},
                 "book": rows,
                 "saved": None if saved is None else json.loads(json.dumps(saved)),
                 "team": bool(getattr(self.team, "drivers", None)),

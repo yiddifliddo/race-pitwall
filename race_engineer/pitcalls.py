@@ -175,6 +175,8 @@ def take_words(take: dict | None) -> str:
         # No fuel item in this car's pit menu: the ratio sets the fuel. Said "nought point nine
         # five" (voice.spoken).
         bits.append(f"Fuel ratio {ratio_words(take['fuel_ratio'])}.")
+    elif take.get("full_tank") and (take.get("add_l") or 0.0) > 0:
+        bits.append("Fuel, full tank.")          # (a practice data run's stop in a car without virtual energy)
     else:
         litres = _whole(take.get("add_l") or 0.0)
         bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")

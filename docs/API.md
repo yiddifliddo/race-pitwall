@@ -850,10 +850,12 @@ What the Race plan page starts from. It reads; it changes nothing.
 ```json
 {"ok": true,
  "now": {"game": "lmu", "track": "Example Circuit", "car": "Example GT3",
-         "cls": "GT3", "kind": "dry", "live": true},
+         "cls": "GT3", "kind": "dry", "live": true,
+         "sessions": {"60": "2026-12-20", "90": null}},
  "book": [{"game": "lmu", "track": "Example Circuit", "car": "Example GT3",
            "cls": "GT3", "kind": "dry", "at": "2026-12-20", "runs": 1,
-           "car_known": true, "track_temp_c": 31.0, "air_temp_c": 22.0}],
+           "car_known": true, "track_temp_c": 31.0, "air_temp_c": 22.0,
+           "sessions": {"60": "2026-12-20", "90": null}}],
  "saved": null,
  "team": false,
  "book_problem": null}
@@ -861,8 +863,8 @@ What the Race plan page starts from. It reads; it changes nothing.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `now` | object or null | The session under way: the game, the track, the car model (null when the game does not give it), the class, and the kind of tyre fitted. `live` is false once the game has gone: it is then the last session seen. Null before any session. |
-| `book` | list | The cars measured in practice data runs (the car book, `logs\car-book.json`), newest first: `game`, `track`, `car`, `cls`, `kind`, `at` (the day of the last run, `YYYY-MM-DD`), `runs` (how many runs went into the entry), `car_known` (false when the car model was not known and the entry is kept under its class: `car` is then the class), `track_temp_c` and `air_temp_c` (°C, the mean over the last run's counted laps; null when the game gave none). Every entry is kept for good. Empty with logs off. |
+| `now` | object or null | The session under way: the game, the track, the car model (null when the game does not give it), the class, and the kind of tyre fitted. `live` is false once the game has gone: it is then the last session seen. `sessions`: the practice data run sessions completed for this game, track, car model (else class) and kind of tyre, as in `book` (both null when there is no entry or no car book). Null before any session. |
+| `book` | list | The cars measured in practice data runs (the car book, `logs\car-book.json`), newest first: `game`, `track`, `car`, `cls`, `kind`, `at` (the day of the last run, `YYYY-MM-DD`), `runs` (how many runs went into the entry), `car_known` (false when the car model was not known and the entry is kept under its class: `car` is then the class), `sessions`: `{"60": date or null, "90": date or null}`, the day each of the two practice data run sessions was last completed by its plan (the stop made and the second stint driven to the end; a run ended early leaves it as it was). `track_temp_c` and `air_temp_c` (°C, the mean over the last run's counted laps; null when the game gave none). Every entry is kept for good. Empty with logs off. |
 | `saved` | object or null | The race plan in use, as [POST /api/plan](#post-apiplan) keeps it; null with none. |
 | `team` | bool | Team drivers are set: the plans are for one driver for now, and the page says so. |
 | `book_problem` | string or null | Plain words when the car book's file could not be used, else null: "The car book was damaged: put aside as car-book.bad.json, a new one begun.", "The car book is from another version: put aside as ...", "... and could not be put aside: nothing is saved to it." or "The car book could not be read: nothing is saved to it for now." Only the name of the file put aside, never a path. |
@@ -1074,12 +1076,18 @@ A clear with logs off is `200`: the plan in the app's memory is forgotten.
 Starts or stops the practice data run in the session under way. The body is
 exactly `{"on": true}` or `{"on": false}`, with an optional `"minutes"`: `60`
 or `90`, a whole number, the session length chosen on Main's **Practice
-Session** button. The run is planned on that length, counted from when it
-starts; when the game's clock shows less time left the clock wins, and with no
+Session** button. It is also the kind of run: `60` starts light and fills to
+100% at the stop, `90` starts full and tops up to 100% (see
+[data_run](#data_run)). The run is planned on that length, counted from when
+the car first leaves the pits (time in the garage before that does not
+count); when the game's clock shows less time left the clock wins, and with no
 clock it takes the place of the 60 minutes a run without a clock is planned on.
 It is kept by that run only, never saved. Without `"minutes"` (the Race plan
-page's button) the run is planned on the game's clock, as before. `"minutes"`
-with `{"on": false}` changes nothing.
+page's button) the run is planned on the game's clock, as before, and is the
+90 kind when the clock shows 75 minutes or more at the run's start (a minute
+less is allowed for the moment since the press), else the 60 kind. `"minutes"` with `{"on": false}` changes nothing. `{"on": true}` with
+a run that is done starts a new one (the answer can still show the old run
+done for a moment: the next state has the new one).
 
 | Request | Answer |
 |---|---|
@@ -1433,6 +1441,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `chequered` | object or null | The player's own finish of a race, for the chequered flag on the Main and Pit screens: `{"id", "age_s"}`. `id` is the same on every update of one finish and new for the next (the wall clock at the line, in milliseconds); `age_s` the seconds since. Only for about 15 s after the line, then null; null before it. Never in practice, qualifying, warm-up or a test day, for the leader's finish, for a car out of the race (DNF, DQ, or iRacing's reason out), for a car that never crossed the line under the flag (`player_took_flag` false, iRacing's cool-down), for a car stopped early, or for a finish that happened before the app saw the car racing. The pages play the flag once per `id`. |
 | `data_run_calls` | object or null | The practice data run's lines for the voice ([data_run_calls](#data_run_calls)); null before any run this session |
 | `practice` | object | The practice data for this car at this track: `{"book", "at", "track_temp_c", "air_temp_c", "required"}`. `book` true when the car book has an entry for this car here on the kind of tyre fitted (the engineer then plans on it from lap 1, see [STRATEGY.md](STRATEGY.md#a-practice-data-run-in-the-race)), with its day (`YYYY-MM-DD`) and mean temperatures (°C), else false and nulls. `required` true when no practice data is stored for this car here at all (no car book entry on any kind of tyre, no practice or test day session in the lap logs here in this class with 3 clean laps, and none this session): the main screen says "Practice Track Data Required". |
+| `data_run_sessions` | object or null | The two practice data run sessions for the session's own car ([data_run_sessions](#data_run_sessions)); null before the track and car are known, with logs off, or in the waiting state. Always there. |
 | `pit_times` | object | Pit timing the plans use, and where it came from |
 | `call` | object | The recommendation and a verdict per plan |
 | `claude_status` | string | Claude link status text |
@@ -1956,16 +1965,23 @@ over the rest of the race ("Stopped for wets on lap 10.").
 ### data_run
 
 The practice data run ([POST /api/datarun](#post-apidatarun)); null when none
-is on. This one is in the garage of a 60 minute session, before driving out:
+is on. There are two kinds of run, and both are needed for each car, track
+and kind of tyre: `"60"` starts light (the first stint's laps and a margin)
+and fills to 100% at the stop; `"90"` starts full and tops up to 100% at the
+stop. Both stops take four new tyres. This one is in the garage of a 60
+minute session, before driving out:
 
 ```json
 {"on": true, "phase": "garage",
- "start": {"energy_pct": 100, "energy_laps": 33.3, "fuel_ratio": 0.99,
-           "fuel_l": 99.0, "fuel_laps": 38.1, "ratio_from": "menu", "seen": null},
- "stop": {"energy_to_pct": 53, "energy_laps": 17.7, "fuel_ratio": 0.99,
-          "fuel_l": 52.5, "fuel_laps": 20.2, "ratio_from": "menu",
-          "new_tyres": true, "lap": 17, "made": false},
- "laps": {"done": 0, "clean": 0, "plan": [17, 16]},
+ "session": "60", "minutes": 60, "session_done": false,
+ "sessions": {"60": null, "90": "2026-12-18"},
+ "start": {"energy_pct": 53, "energy_laps": 17.7, "fuel_ratio": 0.99,
+           "fuel_l": 52.5, "fuel_laps": 20.2, "ratio_from": "menu",
+           "fill": "light", "margin_laps": 1.5, "fill_why": null, "seen": null},
+ "stop": {"energy_to_pct": 100, "energy_laps": 33.3, "fuel_ratio": 0.99,
+          "fuel_l": 99.0, "fuel_laps": 38.1, "ratio_from": "menu",
+          "new_tyres": true, "fill": "full", "lap": 16, "made": false},
+ "laps": {"done": 0, "clean": 0, "plan": [16, 16]},
  "checks": [{"key": "fuel_ratio_lap", "label": "Fuel ratio", "state": "waiting",
              "v": null, "unit": "", "n": null, "need": "5 clean laps"},
             {"key": "capacity_l", "label": "Tank size", "state": "game",
@@ -1980,8 +1996,12 @@ is on. This one is in the garage of a 60 minute session, before driving out:
 |---|---|---|
 | `on` | bool | A run is on. It stays true once the run is done (`phase` `"done"`), until it is switched off. |
 | `phase` | string | `"garage"` (set the car, drive out), `"run1"` (first stint), `"box"` (the stop is due or under way), `"run2"` (second stint), `"done"` |
-| `start` | object or null | Null until the run has read the car (its first update). Then what to set in the garage, in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (energy % x ratio: what the game should show), `fuel_laps`. A car without virtual energy has `fuel_l` and `fuel_laps` only, the rest null. `ratio_from`: `"measured"` (an earlier run in this car here), `"menu"` (what the pit menu is set to now) or null. `seen`: null in the garage, then `{"energy_pct", "fuel_l"}` as the car left the pits. A figure that is not known yet (the laps, before the burn is known) is null. |
-| `stop` | object or null | The one stop: `lap` (box at the end of it), `energy_to_pct`, `energy_laps`, `fuel_ratio`, `fuel_l`, `fuel_laps`, `ratio_from`, `new_tyres` (always true), `made`. Once made it also has `still_s` (time stood still, measured), `game_s` (the game's own estimate for it), `fuel_added_l` and `energy_added_pct`. Null when there is no time for a stop. |
+| `session` | string or null | The kind of run: `"60"` or `"90"`: the `minutes` posted, else worked out from the game's clock (74 minutes or more, 75 less a minute for the moment since the press: `"90"`; less, or no clock: `"60"`). With no clock read yet it shows `"60"` and is not fixed: a clock read while the car is still in the garage decides it; it is fixed once a clock is read, the start line is said (it waits up to 5 seconds for a clock) or the car leaves the pits. Null before the run's first update. |
+| `minutes` | int or null | The minutes posted (60 or 90); null for a run started without them |
+| `session_done` | bool | The run was completed by its plan (the stop made, the second stint driven to the end of the plan), and a `"60"` also started light (`start.fill` `"light"`) or measured the lap time per litre all the same. Only then does the car book count the session as done. False for a run stopped early or cut short by the session's end, and for a `"60"` that had to start full (`start.fill_why`): its end line says "A full start is not the 60 minute session." |
+| `sessions` | object | `{"60": date or null, "90": date or null}`: the sessions completed for this car here, from the car book when the run began, with this run's own day once `session_done` |
+| `start` | object or null | Null until the run has read the car (its first update). Then what to set in the garage, in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (energy % x ratio: what the game should show), `fuel_laps`. A car without virtual energy has `fuel_l` and `fuel_laps` only, the rest null. `ratio_from`: `"measured"` (an earlier run in this car here), `"menu"` (what the pit menu is set to now) or null. `fill`: `"light"` (the 60 kind: the first stint's laps and `margin_laps` more) or `"full"`. `margin_laps`: 1.5 when the burn is known (the car book's measured figures, or this session's own laps), 4.5 on a first run (earlier sessions' figures only); null for a full start. The light start is a quarter lighter than a full load at least (and 15 litres or more): the first stint (`laps.plan`) is cut shorter than half the session for that, to 7 laps at the least. Until this session has a counted lap of its own the burn planned on is the car book's measured one when there is one, not earlier sessions'. `fill_why`: for a 60 kind that has to start full, the words said: no lap time or no burn known yet ("Not enough known yet for a light start: start full."), or a light start would leave a first stint under 7 laps ("A light start would leave too short a first stint here: start full."); else null. The garage `note` starts with it too. `seen`: null in the garage, then `{"energy_pct", "fuel_l"}` as the car left the pits. A figure that is not known yet (the laps, before the burn is known) is null. |
+| `stop` | object or null | The one stop: `lap` (box at the end of it), `energy_to_pct` (always 100 for a car with virtual energy), `energy_laps`, `fuel_ratio`, `fuel_l` (in the tank after it: the full load), `fuel_laps`, `ratio_from`, `new_tyres` (always true), `fill` (always `"full"`: a fill to 100%, so fuel always goes in), `made`. Once made it also has `still_s` (time stood still, measured), `game_s` (the game's own estimate for it), `fuel_added_l` and `energy_added_pct`. Null when there is no time for a stop. When the laps show the load will not reach the planned stop, `lap` is brought earlier and Bernie says so (`datarun_moved` in [data_run_calls](#data_run_calls)). The box call's take for it carries `full_tank: true` for a car without virtual energy, said "Fuel, full tank." |
 | `laps` | object | `done` (laps completed in the run), `clean` (of those, counted), `plan` (the two stints' lengths) |
 | `checks` | list | The checklist, one row a figure: `key`, `label`, `state` (`"waiting"`, `"measured"`, `"game"`, or `"assumed"` once the run is done without it), `v`, `unit`, `n` (the laps it rests on), `need` (what it takes, in plain words). Twelve rows for a car with virtual energy, nine for one without (no fuel ratio, energy per lap or top of the ratio menu). Keys: `fuel_ratio_lap`, `fuel_per_lap`, `energy_per_lap`, `lap_s`, `wear_per_lap`, `fade_s_per_lap`, `fuel_s_per_l`, `cold_tyre_s`, `pit_lane_loss_s`, `stand`, `capacity_l`, `fuel_ratio_max`. |
 | `note` | string | Where the run is, in plain words ("Stint 1 of 2. Box at the end of lap 17."). Once the run is done it ends with what became of the figures: "Saved in the car book.", "The car book could not be written: these figures are not saved." or "Not saved: the app has no logs folder to keep a car book in." |
@@ -1995,8 +2015,28 @@ run is switched off, so the last line is still said. Null before any run.
 | Key | Type | Meaning |
 |---|---|---|
 | `n` | int | Which run of the session |
-| `lines` | list | `{"key", "text", "at_s"}`: `key` is `"datarun_start"` ("Practice data run. Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will call it."), `"datarun_ratio"` ("Fuel ratio measured: 0.88."), `"datarun_garage"` ("That was the garage, not a pit stop."; a second return is `"datarun_garage2"`, and so on), `"datarun_wait"` ("Data run: box to start it.", for a run turned on out on the track) or `"datarun_done"` ("Data run complete. ..." after both stints, "Data run ended. ..." when it ended early); `text` the words; `at_s` the session time the line was made. Each is said once a run. The litres in these lines are whole litres; the plan counts on the 0.1 L the driver sets. |
+| `lines` | list | `{"key", "text", "at_s"}`: `key` is `"datarun_start"` ("Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99. You should see 50 litres. One stop, I will call it."), `"datarun_ratio"` ("Fuel ratio measured: 0.88."), `"datarun_moved"` ("Box earlier, at the end of lap 11: the energy will not last to lap 14."; a second move is `"datarun_moved2"`, and so on), `"datarun_garage"` ("That was the garage, not a pit stop."; a second return is `"datarun_garage2"`, and so on), `"datarun_wait"` ("Data run: box to start it.", for a run turned on out on the track) or `"datarun_done"` ("Data run complete. ..." after both stints, "Data run ended. ..." when it ended early, then which sessions are done: "60 minute session done. 90 minute session still to do." or "Both practice sessions done."); `text` the words; `at_s` the session time the line was made. Each is said once a run. The litres in these lines are whole litres; the plan counts on the 0.1 L the driver sets. |
 | `note` | string or null | What became of the run's figures, or of the run after a fault, in plain words |
+
+### data_run_sessions
+
+The two practice data run sessions for the session's own car, track and kind
+of tyre, from the car book, whether or not a run is on. For a screen that
+wants to say what is still to do (a warning before a race, for example).
+Read again at most every 10 seconds and straight after a run is saved.
+
+```json
+{"track": "Example Circuit", "car": "Example GT3", "car_known": true,
+ "kind": "dry", "sessions": {"60": "2026-12-20", "90": null},
+ "missing": ["90"], "both_done": false}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `track`, `car`, `car_known`, `kind` | string, string, bool, string | The entry looked up: the car model, else the class (`car_known` false) |
+| `sessions` | object | `{"60": date or null, "90": date or null}`: the day each session was last completed by its plan (`YYYY-MM-DD`). A `"60"` counts only when it started light (or measured the lap time per litre): a 60 that had to start full leaves `"60"` as it was ([data_run](#data_run) `session_done`) |
+| `missing` | list | The sessions still to do, `"60"` first: `[]` when both are done |
+| `both_done` | bool | Both sessions are done |
 
 ### bernie
 

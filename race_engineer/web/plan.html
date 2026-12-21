@@ -50,6 +50,8 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
 .note{color:var(--warn);font-weight:600}
 /* No practice data stored for this car at this track: a big amber warning by the car pick. */
 .practice-req{font-size:26px;font-weight:750;color:var(--warn);margin:6px 0}
+.practice-ses{font-size:18px;font-weight:650;color:var(--warn);margin:0 0 6px}
+.practice-ses:empty{display:none}
 /* The figures: a name, a box to type over, the unit and where the value came from. */
 #p-figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,27em),1fr));gap:0 2em}
 .fig{display:flex;align-items:center;gap:.2em .6em;flex-wrap:wrap;border-top:1px solid var(--line);padding:.3em 0}
@@ -79,6 +81,9 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
 #d-phase{font-size:1.25em;font-weight:700;margin-top:.4em}
 #d-start-box{border:2px solid var(--line);border-radius:12px;padding:.4em .8em;margin:.4em 0;display:inline-block}
 #d-start div{font-size:1.3em;font-weight:700}
+#d-sessions{margin:.4em 0}
+#d-sessions .ses{font-size:1.15em;font-weight:650;margin-top:.2em}
+#d-sessions .ses.good{color:var(--good)}
 #d-checks{list-style:none;margin:.3em 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24em),1fr));gap:0 2em}
 #d-checks li{display:flex;align-items:center;gap:.6em;flex-wrap:wrap;border-top:1px solid var(--line);padding:.3em 0}
 #d-checks .name{flex:1 1 9em;font-weight:600}
@@ -102,13 +107,14 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
 <main>
   <section class="panel" id="run-panel">
     <h2>1. Practice data run <span class="chip" id="d-chip">Off</span></h2>
-    <div class="small">One practice session with one pit stop measures the figures below for this car at this track, above all the fuel ratio. Bernie says what to set in the garage, when to box and when the run has what it needs.</div>
+    <div class="small">Two practice sessions, both needed, each with one pit stop for four new tyres and a fill to 100%: 60 minutes starts light (the first stint and a margin), 90 minutes starts full. Together they measure the figures below for this car at this track, above all the fuel ratio and the lap time per litre. Bernie says what to set in the garage, when to box and when the run has what it needs.</div>
+    <div id="d-sessions"><div class="ses" id="d-ses-60"></div><div class="ses" id="d-ses-90"></div></div>
     <div class="row"><button class="b go" type="button" id="d-go">Practice data run (60 to 90 minute session, 1 pit stop)</button></div>
     <div class="msg" id="d-msg"></div>
     <div id="d-body" style="display:none">
       <div id="d-phase"></div>
       <div class="small" id="d-note"></div>
-      <div id="d-start-box"><div class="small">Set in the garage</div><div id="d-start"></div></div>
+      <div id="d-start-box"><div class="small" id="d-start-what">Set in the garage</div><div id="d-start"></div></div>
       <div class="small" id="d-seen"></div>
       <div id="d-stop"></div>
       <div class="small" id="d-laps"></div>
@@ -122,6 +128,7 @@ button.b.go{background:var(--good);border-color:var(--good);color:#04260a}
       <label>Track and car <select id="p-car" aria-label="Track and car"></select></label>
     </div>
     <div class="practice-req" id="p-practice" style="display:none">Practice Track Data Required</div>
+    <div class="practice-ses" id="p-ses"></div>
     <div class="small" id="p-car-note"></div>
     <div class="row">
       <label>Race length <input type="text" id="p-len" inputmode="decimal" autocomplete="off" maxlength="6" aria-label="Race length"></label>
@@ -268,6 +275,7 @@ function drawRace() {
   const take = (src, r) => ({ src, game: r.game || null, track: r.track || null, car: r.car || null, cls: r.cls || null,
                               kind: r.kind || 'dry', live: !!r.live, at: r.at || null, runs: r.runs || 0,
                               trackTemp: isNum(r.track_temp_c) ? r.track_temp_c : null,
+                              sessions: r.sessions && typeof r.sessions === 'object' ? r.sessions : null,
                               carKnown: !!r.car && r.car_known !== false });
   if (info && info.now) list.push(take('now', info.now));
   for (const r of (info && info.book) || []) if (r && typeof r === 'object') list.push(take('book', r));
@@ -297,12 +305,23 @@ function drawRace() {
   $('p-book').style.display = bookProblem ? '' : 'none';
   drawCarNote();
 }
+// The two practice sessions (60 and 90 minutes, both needed) still to do, in words: "60 minute session
+// done · 90 minute session still to do", "60 and 90 minute sessions still to do"; '' when both are done.
+function sesWords(missing) {
+  const left = ['60', '90'].filter(m => (missing || []).includes(m));
+  if (!left.length) return '';
+  if (left.length === 2) return '60 and 90 minute sessions still to do';
+  const done = left[0] === '60' ? '90' : '60';
+  return done + ' minute session done · ' + left[0] + ' minute session still to do';
+}
 function drawCarNote() {
   const c = pick, cls = c ? c.cls || (c.carKnown ? null : c.car) : null;
   const runs = c ? c.runs || (measured && measured.runs) || 0 : 0, when = measured ? measuredWords(measured.at, measured.track_temp_c) : '';
   // No practice data stored for this car at this track at all: the big warning takes the small note's place.
   const required = !!(info && c && fig && practiceRequired);
   $('p-practice').style.display = required ? '' : 'none';
+  // The two practice sessions (60 and 90 minutes) for the car picked: which are still to do.
+  $('p-ses').textContent = c && c.sessions ? sesWords(['60', '90'].filter(m => !c.sessions[m])) : '';
   $('p-car-note').textContent = !info ? '' : !c ? 'No car yet: join a session in the game (the track and car are read from it), or do a practice data run.'
     : [GAME[c.game] || '', modelOf(c) ? '' : cls ? 'The car model is not known: the class (' + cls + ') is used.' : 'The car is not known yet.',
        !fig || required ? '' : known ? (modelOf(c) ? 'This car' : 'This class') + ' has been measured at this track in a practice data run' + (runs ? ' (' + plural(runs, 'run') + ')' : '') + (when ? ': ' + when : '') + '.'
@@ -657,6 +676,8 @@ function runStopLine(st) {
   if (isNum(st.energy_to_pct))
     bits.push('energy to ' + num(st.energy_to_pct, 0) + '%' + (isNum(st.energy_laps) ? ' (' + plural(Math.floor(st.energy_laps + 1e-9), 'lap') + ')' : ''));
   if (isNum(st.fuel_ratio)) bits.push('ratio ' + num(st.fuel_ratio, 2));
+  else if (isNum(st.fuel_l) && st.fill === 'full' && !isNum(st.energy_to_pct))      // as Bernie says it: "Fuel, full tank"
+    bits.push('fuel: full tank (' + trim(st.fuel_l, 1) + ' L)');
   else if (isNum(st.fuel_l)) bits.push('fuel to ' + trim(st.fuel_l, 1) + ' L' + (isNum(st.fuel_laps) ? ' (' + trim(st.fuel_laps, 1) + ' laps)' : ''));
   if (st.new_tyres != null) bits.push(st.new_tyres ? '4 new tyres' : 'keep tyres');
   if (!st.made) return 'The one stop' + (st.lap != null ? ', at the end of lap ' + st.lap : '') + ': ' + bits.join(', ');
@@ -678,8 +699,15 @@ function drawRun(d, fromPost) {
     ? checks.filter(c => c.state === 'measured').length + ' of ' + checks.length + ' measured' : 'On';
   $('d-body').style.display = run ? '' : 'none';
   if (!run) return;
-  $('d-phase').textContent = PHASES[run.phase] || 'Data run on';
+  $('d-phase').textContent = (run.session ? run.session + ' minute session · ' : '') + (PHASES[run.phase] || 'Data run on');
   $('d-note').textContent = run.note || '';
+  // A light start (the 60 minute session): the first stint and a margin; else a full one, and for a
+  // 60 minute session that starts full, why (start.fill_why: Bernie's words).
+  const fill = run.start && typeof run.start === 'object' ? run.start : {};
+  const why = run.session === '60' && typeof fill.fill_why === 'string' ? fill.fill_why.trim() : '';
+  $('d-start-what').textContent = fill.fill === 'light'
+    ? 'Set in the garage: a light start, the first stint and ' + trim(fill.margin_laps, 1) + ' laps more'
+    : fill.fill === 'full' ? 'Set in the garage: a full start' + (why ? '. ' + why : '') : 'Set in the garage';
   const lines = loadLines(run.start);
   $('d-start').replaceChildren(...lines.map(t => el('div', '', t)));
   $('d-start-box').style.display = lines.length ? '' : 'none';
@@ -700,6 +728,18 @@ function drawRun(d, fromPost) {
               el('span', 'chip' + (cls ? ' ' + cls : ''), words), el('span', 'small', checkWhy(c)));
     return li;
   }));
+}
+// The two practice sessions for the session's own car, track and tyre (state.data_run_sessions,
+// null until the car is known): "60 minutes: ... · ✓ done 2026-12-21" or "... · still to do".
+const SES_WORDS = { '60': '60 minutes: start light, fill to 100% at the stop',
+                    '90': '90 minutes: start full, top up to 100% at the stop' };
+function drawSessions(d) {
+  const ses = d && typeof d === 'object' && d.sessions && typeof d.sessions === 'object' ? d.sessions : null;
+  for (const m of ['60', '90']) {
+    const at = ses ? ses[m] : null;
+    $('d-ses-' + m).textContent = SES_WORDS[m] + (ses ? ' · ' + (at ? '✓ done ' + at : 'still to do') : '');
+    $('d-ses-' + m).className = 'ses' + (at ? ' good' : '');
+  }
 }
 $('d-go').addEventListener('click', async () => {
   if (runSending) return;                            // one press, one request
@@ -731,6 +771,7 @@ async function tick() {
     const s = await (await fetch('/api/state', { cache: 'no-store' })).json();
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
     drawRun(s.data_run || null);
+    drawSessions(s.data_run_sessions);
     baseline = s.baseline || null;
     drawUse();
     const ses = s.session && !s.waiting ? s.session : null;
@@ -742,7 +783,7 @@ async function tick() {
   $('offline').style.display = fails > 3 ? 'inline-block' : 'none';
   busy = false;
 }
-drawFigs(); drawUse(); drawSpreads();
+drawFigs(); drawUse(); drawSpreads(); drawSessions(null);
 say('p-spread-msg', 'Give the race length to see the plans.');
 loadPlan();
 setInterval(tick, 1000); tick();

@@ -434,6 +434,23 @@ class PracticeRequiredTests(unittest.TestCase):
         self.assertIn("practice_required", plan)
         self.assertIn("!fig || required ? '' :", plan)        # the big warning takes the small note's place
 
+    def test_the_pages_say_which_practice_session_is_still_to_do(self):
+        main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
+        plan = (ROOT / "race_engineer" / "web" / "plan.html").read_text(encoding="utf-8")
+        for page in (main, plan):
+            # The same words on both pages, as the data run's end line has them (datarun.sessions_words).
+            self.assertIn("return '60 and 90 minute sessions still to do';", page)
+            self.assertIn("return done + ' minute session done · ' + left[0] + ' minute session still to do';", page)
+            self.assertIn(".practice-ses:empty{display:none}", page)   # both done: nothing at all
+        self.assertIn('<div class="practice-ses" id="f-practice-ses"></div>', main)
+        self.assertIn("drawFuel(s.player, s.practice, s.data_run_sessions);", main)
+        self.assertIn("Array.isArray(ses.missing) && !p.finished ? sesWords(ses.missing) : ''", main)
+        self.assertIn('<div class="practice-ses" id="p-ses"></div>', plan)
+        self.assertIn("c && c.sessions ? sesWords(['60', '90'].filter(m => !c.sessions[m])) : ''", plan)
+        words = datarun.sessions_words
+        self.assertEqual(words({"60": "2026-12-21", "90": None}), "60 minute session done. 90 minute session still to do.")
+        self.assertEqual(words({"60": None, "90": None}), "60 and 90 minute sessions still to do.")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,10 @@ While the version starts with 0, anything can still change between versions.
 - "Practice Track Data Required" in amber on the main screen and, large, on
   the Race plan page when no practice data is stored for the car at the
   track. It goes once there is some.
+- Under it, on the main screen and the Race plan page, which of the two
+  practice sessions is still to do for the car at the track: "60 minute
+  session done · 90 minute session still to do", or "60 and 90 minute
+  sessions still to do". Nothing once both are done.
 - The car book keeps the mean track and air temperature of each data run's
   counted laps; the Race plan page says "measured 20 Dec, track 31°C".
 
@@ -39,6 +43,38 @@ While the version starts with 0, anything can still change between versions.
   run is on the button says where it is ("Practice Session: stint 1"), and a
   tap offers **Stop the data run**. `POST /api/datarun` takes an optional
   `"minutes"`, 60 or 90.
+- The practice data run is now two sessions, and both are needed for each
+  car, track and kind of tyre. **60 minutes** starts light (the first stint's
+  laps and a margin: 1.5 laps when the car's fuel use is known, 4.5 laps on a
+  first run) and the stop fills to 100% with four new tyres. **90 minutes**
+  starts full and the stop tops up to 100% with four new tyres. The stop
+  always puts fuel in: "Energy to 100 percent.", or "Fuel, full tank." for a
+  car without virtual energy. A light start never runs dry: when the laps
+  show the load will not reach the planned stop, the stop comes earlier and
+  Bernie says so ("Box earlier, at the end of lap 11: the energy will not last
+  to lap 14."). Before your first lap of the session, a car the app has run
+  before is planned on its own measured fuel use, not on earlier sessions'
+  rougher figure. The light start is always really light (a quarter lighter
+  than full at least): for a thirsty car the first stint is made shorter, and
+  when even that is too short the 60 starts full and Bernie says why ("A light
+  start would leave too short a first stint here: start full."). The session's
+  minutes count from when the car first leaves the pits, not from the button
+  press.
+- The car book keeps which of the two sessions were completed, and when. Main's
+  60 and 90 minute buttons show a tick and the date for a session done, "still
+  to do" for the other, and both can be picked; part 1 of the Race plan page
+  shows the same two lines. A 60 that had to start full does not count as the
+  60 minute session ("A full start is not the 60 minute session."). Bernie's
+  end-of-run line adds "60 minute session done. 90 minute session still to
+  do." or "Both practice sessions done." Once a
+  run is done, Main's Practice Session button offers 60 and 90 again for the
+  next run.
+- New in the API: `data_run` has `session`, `minutes`, `session_done`,
+  `sessions`, `start.fill`, `start.margin_laps`, `start.fill_why` and
+  `stop.fill`; the state has `data_run_sessions` (the session's own car: its
+  `sessions`, `missing`, `both_done`); `GET /api/plan` has `sessions` in `now`
+  and in each `book` row; a stop's take can carry `full_tank`; the voice line
+  `datarun_moved`.
 - Ask Bernie is on the Pit screen now, not Main: the ASK BERNIE button, Lock
   this plan, the backtick key and the start window's tick work as before.
   Main no longer turns to window 1 or holds its arrows while Bernie has a plan

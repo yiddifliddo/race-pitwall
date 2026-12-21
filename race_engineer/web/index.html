@@ -113,6 +113,8 @@ main.paged[data-page="3"] > .col-b > .panel{flex:1 !important}
 .ratio-warn.low{color:var(--crit)}
 /* No practice data stored for this car at this track (state.practice.required): glanceable, amber. */
 .practice-req{display:none;margin:4px 0 6px;font-size:22px;font-weight:750;color:var(--warn)}
+.practice-ses{margin:0 0 6px;font-size:16px;font-weight:650;color:var(--warn)}
+.practice-ses:empty{display:none}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .tile{background:var(--panel2);border-radius:8px;padding:7px 9px;min-width:0}
 .tile .k{color:var(--text2);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -202,7 +204,9 @@ button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(
 /* Practice Session (POST /api/datarun; datarun.py): one big button at the top of the first column,
    above the map (Ask Bernie is on the Pit screen). A tap asks how long the practice session is, 60
    or 90 minutes, in a dialog over the page (#ps-dlg, never the browser's own box); while a data run
-   is on the button says so, with where the run is, and a tap offers to stop it. */
+   is on the button says so, with where the run is, and a tap offers to stop it. Once the run is done
+   a tap offers 60 or 90 again, for the next run. Each of the two buttons says whether that session
+   is done for this car, track and tyre (a tick and the date) or still to do; both can be picked. */
 #practice{display:flex;flex:none;align-items:center}
 #ps-go{font-size:26px;font-weight:750;padding:8px 18px;min-height:74px;background:var(--panel2);color:var(--text);
   border:2px solid var(--line);border-radius:10px;cursor:pointer;font-family:inherit;
@@ -229,6 +233,8 @@ button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(
 #ps-dlg button:disabled{opacity:.5;cursor:default}
 #ps-dlg button:focus-visible{outline:3px dashed #fff;outline-offset:2px}
 #ps-dlg [hidden]{display:none}
+#ps-dlg .ps-mark{display:block;margin-top:4px;font-size:17px;font-weight:650}
+#ps-dlg .ps-mark:empty{display:none}
 /* The things to press keep their size in real points when the canvas is scaled down (--fit-z, as
    the arrows do): scaled with the rest, on a 960 x 540 screen Unlock plan was 21 points tall and
    the Screen chip, the only way back from a size chosen by hand, 14 (8 on a phone on its side at
@@ -315,6 +321,7 @@ html.stack #map{height:60vw}
       <div class="hero"><span class="n" id="f-laps">–</span><span class="u"><span id="f-laps-u">laps left</span><br><span id="f-limit"></span></span></div>
       <div class="advice" id="f-advice"></div>
       <div class="practice-req" id="f-practice">Practice Track Data Required</div>
+      <div class="practice-ses" id="f-practice-ses"></div>
       <div class="advice" id="f-ratio" style="display:none"><span id="f-ratio-v"></span> <span class="ratio-warn" id="f-ratio-w"></span></div>
       <div class="tiles">
         <div class="tile"><div class="k">Burn rate</div><div class="v" id="f-burn">–</div><div class="s" id="f-burn-s">L per lap</div></div>
@@ -386,8 +393,8 @@ html.stack #map{height:60vw}
   <h2 id="ps-title">Practice Session</h2>
   <div id="ps-ask">How long is the practice session?</div>
   <div class="ps-row">
-    <button type="button" class="go" id="ps-60">60 minutes</button>
-    <button type="button" class="go" id="ps-90">90 minutes</button>
+    <button type="button" class="go" id="ps-60">60 minutes<span class="ps-mark" id="ps-60-mark"></span></button>
+    <button type="button" class="go" id="ps-90">90 minutes<span class="ps-mark" id="ps-90-mark"></span></button>
     <button type="button" class="stop" id="ps-stop" hidden>Stop the data run</button>
   </div>
   <div id="ps-msg" role="status" aria-live="polite"></div>
@@ -506,11 +513,20 @@ function drawLimits(tl) {
 
 // Where the figures come from when a practice data run measured them: "practice data run (20 Dec)".
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The two practice sessions (60 and 90 minutes, both needed) still to do, in words: "60 minute session
+// done · 90 minute session still to do", "60 and 90 minute sessions still to do"; '' when both are done.
+function sesWords(missing) {
+  const left = ['60', '90'].filter(m => (missing || []).includes(m));
+  if (!left.length) return '';
+  if (left.length === 2) return '60 and 90 minute sessions still to do';
+  const done = left[0] === '60' ? '90' : '60';
+  return done + ' minute session done · ' + left[0] + ' minute session still to do';
+}
 function practiceWords(pr) {
   const m = /^(\d{4})-(\d\d)-(\d\d)/.exec((pr && pr.at) || '');
   return 'practice data run' + (m && MONTHS[+m[2] - 1] ? ' (' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ')' : '');
 }
-function drawFuel(p, pr) {
+function drawFuel(p, pr, ses) {
   const st = { ok: ['good', 'OK'], tight: ['warn', 'Tight'], short: ['crit', 'Stop needed'], unknown: ['', 'No data'],
                finished: ['', 'Finished'] }[p.status] || ['', '–'];
   // Out of the race with the race still on (retired, put out): it stopped, it did not finish.
@@ -522,6 +538,8 @@ function drawFuel(p, pr) {
   $('f-advice').textContent = p.advice || '';
   // No practice data stored for this car at this track: the figures are not this car's measured ones.
   $('f-practice').style.display = pr && pr.required && !p.finished ? 'block' : 'none';
+  // ... and which of the two practice sessions for this car here are still to do (none known: nothing).
+  $('f-practice-ses').textContent = ses && typeof ses === 'object' && Array.isArray(ses.missing) && !p.finished ? sesWords(ses.missing) : '';
   $('f-burn').textContent = num(p.fuel_per_lap, 2);
   // Until three laps have been measured, one odd lap can still show: say how many it rests on.
   $('f-burn-s').textContent = 'L per lap' + (p.burn_from === 'book' ? ' · ' + practiceWords(pr) : p.burn_from === 'history' ? ' · from earlier sessions' : p.burn_provisional ? ' · provisional' : p.burn_laps < 3 ? ' · from ' + plural(p.burn_laps, 'lap') : '') +
@@ -864,7 +882,9 @@ function takeText(t, multi) {
   if (!t) return '';
   const litres = num(t.add_l, 0);                // as the pit screen and the voice: "No fuel" when it rounds to nothing
   // A fuel-ratio car (no fuel item in its pit menu): the energy target and the ratio set the fuel.
-  const bits = t.fuel_ratio != null ? [] : [Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L'];
+  // A practice data run's stop on a car without virtual energy fills the tank (full_tank): said so.
+  const bits = t.fuel_ratio != null ? [] : [t.full_tank && Number(litres) > 0 ? 'Fuel: full tank'
+    : Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L'];
   if (t.swap_to) bits.unshift('Driver change: ' + t.swap_to);   // team races: first, it matters most
   if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
   if (t.fuel_ratio != null) bits.push('Fuel ratio ' + num(t.fuel_ratio, 2) + ' (' + num(t.fuel_after_l, 0) + ' L)');
@@ -1041,7 +1061,10 @@ function drawSetupChip() { $('h-setup').style.display = liveSession ? 'none' : '
 // Practice Session (POST /api/datarun; datarun.py): the big button at the top left of window 1. A tap
 // opens the dialog (#ps-dlg, in the page: never the browser's own box). With no data run on it asks
 // how long the practice session is and starts the run with that length ({"on": true, "minutes": 60
-// or 90}); with one on it offers to stop it ({"on": false}). It closes once the app has taken it; a
+// or 90}); with one on it offers to stop it ({"on": false}); with one done it asks again, for a new
+// run. The 60 and 90 buttons each carry a tick and the date when that session is done for this car,
+// track and tyre (the state's data_run_sessions), else "still to do": both stay pickable. It closes
+// once the app has taken it; a
 // refusal (not a practice session, no session yet) is shown in it in the app's own words and it stays
 // open. Escape (the browser's own, for a dialog), a tap outside it or Cancel closes it. The app's
 // words go in with textContent.
@@ -1054,14 +1077,24 @@ function drawPractice(d, fromPost) {
   go.textContent = psRun ? 'Practice Session: ' + (PS_PHASE[psRun.phase] || 'on') : 'Practice Session';
   go.classList.toggle('on', !!psRun);
 }
+// The two sessions for the session's own car: "✓ done 2026-12-21" or "still to do"; nothing when the
+// car is not known yet.
+function drawSessions(d) {
+  const ses = d && typeof d === 'object' && d.sessions && typeof d.sessions === 'object' ? d.sessions : null;
+  for (const m of ['60', '90']) {
+    const at = ses ? ses[m] : undefined;
+    $('ps-' + m + '-mark').textContent = !ses ? '' : at ? '✓ done ' + at : 'still to do';
+  }
+}
 function psSay(words, bad) {
   $('ps-msg').textContent = words;
   $('ps-msg').classList.toggle('bad', !!bad);
 }
 function psOpen() {
-  const dlg = $('ps-dlg'), on = !!psRun;
+  const dlg = $('ps-dlg'), on = !!psRun && psRun.phase !== 'done';
   if (dlg.open) return;
-  $('ps-ask').textContent = on ? 'A data run is on.' : 'How long is the practice session?';
+  $('ps-ask').textContent = on ? 'A data run is on.'
+    : psRun ? 'Data run done. How long is the next practice session?' : 'How long is the practice session?';
   $('ps-60').hidden = $('ps-90').hidden = on;
   $('ps-stop').hidden = !on;
   if (!psSending) psSay('');
@@ -1080,7 +1113,9 @@ async function psSend(body) {
   psSending = false;
   for (const id of ['ps-60', 'ps-90', 'ps-stop']) $(id).disabled = false;
   if (r && r.ok && j && j.ok === true) {
-    psHold = Date.now() + 1500;
+    // (A new run asked for after one is done: an answer that still shows the old run done must not
+    // hold the button on it; the next state has the new run.)
+    if (!(body.on && j.data_run && j.data_run.phase === 'done')) psHold = Date.now() + 1500;
     drawPractice(j.data_run || null, true);
     psSay('');
     $('ps-dlg').close();
@@ -1284,8 +1319,9 @@ async function tick() {
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
     lastState = s;
-    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player, s.practice); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
+    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player, s.practice, s.data_run_sessions); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     drawPractice(s.data_run);                    // the Practice Session button: the data run on or off
+    drawSessions(s.data_run_sessions);           // ... and its 60 and 90: done (with the date) or still to do
     const live = !!(s.session && !s.waiting);    // a session on the screens: the Setup chip hides at once
     if (live !== liveSession) { liveSession = live; drawSetupChip(); }
     $('waiting').textContent = s.waiting || '';

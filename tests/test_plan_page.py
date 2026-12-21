@@ -525,10 +525,35 @@ class LiveReadTests(ServerCase):
         self.live()
         status, got, _ = self.request("GET", "/api/plan")
         self.assertEqual(status, 200)
-        self.assertEqual(got["now"], {"game": "sim", "track": TRACK, "car": CAR, "cls": CLS, "kind": "dry", "live": True})
+        self.assertEqual(got["now"], {"game": "sim", "track": TRACK, "car": CAR, "cls": CLS, "kind": "dry", "live": True,
+                                      "sessions": {"60": None, "90": None}})
         self.assertNotIn("Nobody", json.dumps(got))
         self.assertEqual(set(got), {"ok", "now", "book", "saved", "team", "book_problem"})
         self.assertIs(got["team"], False)
+
+    def test_the_practice_sessions_done_are_given_for_the_session_s_car_and_every_book_row(self):
+        self.live()
+        book = datarun.CarBook(self.logs_dir)
+        self.assertTrue(book.put("sim", TRACK, CAR, "dry", CLS, {"capacity_l": 88.0}, "2026-12-20", session="60"))
+        got = self.request("GET", "/api/plan")[1]
+        self.assertEqual(got["now"]["sessions"], {"60": "2026-12-20", "90": None})
+        row = next(r for r in got["book"] if r["car"] == CAR and r["track"] == TRACK)
+        self.assertEqual(row["sessions"], {"60": "2026-12-20", "90": None})
+        self.assertTrue(book.put("sim", TRACK, CAR, "dry", CLS, {"capacity_l": 88.0}, "2026-12-21", session="90"))
+        self.assertTrue(book.put("sim", TRACK, CAR, "dry", CLS, {"capacity_l": 88.0}, "2026-12-22"))   # ended early
+        got = self.request("GET", "/api/plan")[1]
+        self.assertEqual(got["now"]["sessions"], {"60": "2026-12-20", "90": "2026-12-21"})
+        self.assertEqual(next(r for r in got["book"] if r["car"] == CAR)["sessions"], {"60": "2026-12-20", "90": "2026-12-21"})
+        # Another tyre kind is its own entry: nothing done there.
+        self.assertTrue(book.put("sim", TRACK, CAR, "wet", CLS, {"capacity_l": 88.0}, "2026-12-22"))
+        rows = {r["kind"]: r["sessions"] for r in self.request("GET", "/api/plan")[1]["book"] if r["car"] == CAR}
+        self.assertEqual(rows["wet"], {"60": None, "90": None})
+        # The state carries the same for the session's own car, under its own name.
+        self.until(lambda: (self.request("GET", "/api/state")[1].get("data_run_sessions") or {}).get("sessions")
+                   == {"60": "2026-12-20", "90": "2026-12-21"}, "the state's sessions", seconds=20.0)
+        ses = self.request("GET", "/api/state")[1]["data_run_sessions"]
+        self.assertEqual((ses["track"], ses["car"], ses["kind"], ses["missing"], ses["both_done"]),
+                         (TRACK, CAR, "dry", [], True))
 
     def test_the_live_sessions_car_gets_the_games_own_pit_figures_tank_and_top_of_the_ratio(self):
         self.live()
@@ -573,7 +598,8 @@ class LiveReadTests(ServerCase):
         self.end_loop()
         self.app._wait("Waiting for the game")       # what the loop does when the game goes away
         got = self.request("GET", "/api/plan")[1]
-        self.assertEqual(got["now"], {"game": "sim", "track": TRACK, "car": CAR, "cls": CLS, "kind": "dry", "live": False})
+        self.assertEqual(got["now"], {"game": "sim", "track": TRACK, "car": CAR, "cls": CLS, "kind": "dry", "live": False,
+                                      "sessions": {"60": None, "90": None}})
         # ... and its figures are no longer the live game's.
         self.assertEqual(self.figures(game="sim", track=TRACK, car=CAR, cls=CLS)["fig"]["refuel_l_per_s"]["from"], "assumed")
 
