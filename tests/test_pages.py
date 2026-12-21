@@ -139,6 +139,9 @@ class PitPageOrderTests(unittest.TestCase):
         main = (Path(server.WEB) / "index.html").read_text(encoding="utf-8")   # the main screen agrees
         start = main.index("function takeText")
         self.assertIn("'No fuel'", main[start:main.index("\n}", start)])
+        # A practice data run's fill on a car without virtual energy: "Fuel, full tank", as the voice says.
+        self.assertIn("t.full_tank && Number(litres) > 0 ? 'Fuel: full tank'", body)
+        self.assertIn("t.full_tank && Number(litres) > 0 ? 'Fuel: full tank'", main[start:main.index("\n}", start)])
 
     def test_both_pages_say_when_the_data_has_stopped(self):
         self.assertIn("s.error ? 'Data stopped: ' + s.error", self.pit)
@@ -849,8 +852,8 @@ class MainPracticeSessionTests(unittest.TestCase):
         dlg = self.main[self.main.index('<dialog id="ps-dlg"'):self.main.index("</dialog>")]
         for part in ('aria-labelledby="ps-title"', '<h2 id="ps-title">Practice Session</h2>',
                      '<div id="ps-ask">How long is the practice session?</div>',
-                     '<button type="button" class="go" id="ps-60">60 minutes</button>',
-                     '<button type="button" class="go" id="ps-90">90 minutes</button>',
+                     '<button type="button" class="go" id="ps-60">60 minutes<span class="ps-mark" id="ps-60-mark"></span></button>',
+                     '<button type="button" class="go" id="ps-90">90 minutes<span class="ps-mark" id="ps-90-mark"></span></button>',
                      '<button type="button" class="stop" id="ps-stop" hidden>Stop the data run</button>',
                      '<div id="ps-msg" role="status" aria-live="polite"></div>',
                      '<button type="button" id="ps-cancel">Cancel</button>'):
@@ -866,10 +869,12 @@ class MainPracticeSessionTests(unittest.TestCase):
         # The button opens it; with no data run on it asks for the length, with one on it offers to stop it.
         self.assertIn("$('ps-go').addEventListener('click', psOpen);", self.main)
         opened = func(self.main, "psOpen")
-        for line in ("$('ps-ask').textContent = on ? 'A data run is on.' : 'How long is the practice session?';",
+        for line in ("$('ps-ask').textContent = on ? 'A data run is on.'\n"
+                     "    : psRun ? 'Data run done. How long is the next practice session?' : 'How long is the practice session?';",
                      "$('ps-60').hidden = $('ps-90').hidden = on;", "$('ps-stop').hidden = !on;", "dlg.showModal();"):
             self.assertIn(line, opened)
-        self.assertIn("const dlg = $('ps-dlg'), on = !!psRun;", opened)
+        # A run that is done is not "on": the tap offers 60 or 90 again (a new run) and Cancel, not Stop.
+        self.assertIn("const dlg = $('ps-dlg'), on = !!psRun && psRun.phase !== 'done';", opened)
         # Closed by Cancel, by a tap outside it (on the backdrop, which is the dialog itself), and by
         # Escape (a modal dialog's own: showModal). Never by the arrow keys turning the window under it.
         self.assertIn("$('ps-cancel').addEventListener('click', () => $('ps-dlg').close());", self.main)
@@ -890,6 +895,26 @@ class MainPracticeSessionTests(unittest.TestCase):
                       "body: JSON.stringify(body) });", send)
         self.assertIn("if (psSending) return;", send)                         # one press, one request
         self.assertEqual(self.code.count("'/api/datarun'"), 1)
+        # A new run asked for after one is done: an answer still showing the old run done does not
+        # hold the button on it (the next state has the new run).
+        self.assertIn("if (!(body.on && j.data_run && j.data_run.phase === 'done')) psHold = Date.now() + 1500;", send)
+        self.assertEqual(send.count("psHold = "), 1)
+
+    def test_the_60_and_90_buttons_say_which_session_is_done_and_which_is_still_to_do(self):
+        from race_engineer import datarun
+        draw = func(self.main, "drawSessions")
+        self.assertIn("for (const m of ['60', '90']) {", draw)
+        self.assertEqual(tuple(re.findall(r"'(\d+)'", draw)), datarun.SESSIONS)
+        self.assertIn("$('ps-' + m + '-mark').textContent = !ses ? '' : at ? '✓ done ' + at : 'still to do';", draw)
+        tick = self.main[self.main.index("async function tick"):self.main.index("setInterval(tick, 250)")]
+        self.assertIn("drawSessions(s.data_run_sessions);", tick)
+        self.assertEqual(self.code.count("drawSessions("), 2)              # the function and the tick
+        # Both stay pickable: nothing hides or disables one for being done.
+        self.assertNotIn("disabled", draw)
+        self.assertNotIn("hidden", draw)
+        self.assertIn("#ps-dlg .ps-mark{display:block;", self.main)
+        self.assertIn("#ps-dlg .ps-mark:empty{display:none}", self.main)
+        self.assertIn("min-height:72px", css_rule(self.main, "#ps-dlg button"))
 
     def test_a_refusal_is_shown_in_the_apps_own_words_and_the_dialog_stays_open(self):
         send = func(self.main, "psSend")
@@ -1493,6 +1518,27 @@ class RacePlanPageTests(unittest.TestCase):
         self.assertIn("drawRun(s.data_run || null);", self.page)
         self.assertIn("const on = !(run && run.on !== false);", self.page)
 
+    def test_part_1_shows_the_two_sessions_and_what_each_sets(self):
+        from race_engineer import datarun
+        self.assertIn('<div id="d-sessions"><div class="ses" id="d-ses-60"></div><div class="ses" id="d-ses-90"></div></div>',
+                      self.page)
+        draw = func(self.page, "drawSessions")
+        self.assertEqual(re.findall(r"'(\d+)'", draw), list(datarun.SESSIONS))
+        self.assertIn("(ses ? ' · ' + (at ? '✓ done ' + at : 'still to do') : '')", draw)
+        self.assertIn("'60': '60 minutes: start light, fill to 100% at the stop'", self.page)
+        self.assertIn("'90': '90 minutes: start full, top up to 100% at the stop'", self.page)
+        self.assertIn("drawSessions(s.data_run_sessions);", self.page)
+        # The garage load says which start it is, and the stop line says it as Bernie does.
+        run = func(self.page, "drawRun")
+        self.assertIn("? 'Set in the garage: a light start, the first stint and ' + trim(fill.margin_laps, 1) + ' laps more'", run)
+        self.assertIn("(run.session ? run.session + ' minute session · ' : '')", run)
+        # A 60 minute session that has to start full says why, in Bernie's words (start.fill_why).
+        self.assertIn("const why = run.session === '60' && typeof fill.fill_why === 'string' ? fill.fill_why.trim() : '';", run)
+        self.assertIn("'Set in the garage: a full start' + (why ? '. ' + why : '')", run)
+        line = func(self.page, "runStopLine")
+        self.assertIn("bits.push('fuel: full tank (' + trim(st.fuel_l, 1) + ' L)');", line)
+        self.assertIn("'energy to ' + num(st.energy_to_pct, 0) + '%'", line)      # "Energy to 100 percent"
+
     def test_every_field_of_a_data_run_the_page_reads_is_one_the_run_gives(self):
         from race_engineer import datarun
         run = datarun.DataRun(game="lmu", track="Sample Circuit", car="Sample GT3", cls="GT3").state()
@@ -1503,9 +1549,10 @@ class RacePlanPageTests(unittest.TestCase):
             self.assertIn(key, used)
         self.assertEqual(sorted(set(re.findall(r"\bl\.([a-z_]+)\b", draw)) - set(run["laps"])), [])
         # The one stop: what stop_load plans, then what was made of it (DataRun.state's own list).
-        planned = datarun.stop_load(stint_laps=12, has_energy=True, capacity_l=90.0, fuel_per_lap=2.61,
+        planned = datarun.fill_load(has_energy=True, capacity_l=90.0, fuel_per_lap=2.61,
                                     energy_per_lap=3.12, ratio_lap=0.84, ratio_max=1.2)
         stop = set(planned) | {"lap", "made", "still_s", "game_s", "fuel_added_l", "energy_added_pct"}
+        self.assertEqual(planned["fill"], "full")
         line = func(self.page, "runStopLine")
         self.assertEqual(sorted(set(re.findall(r"\bst\.([a-z_]+)\b", line)) - stop), [])
         self.assertIn("if (!st.made) return 'The one stop'", line)
@@ -1670,7 +1717,8 @@ class RacePlanOnTheDrivingScreensTests(unittest.TestCase):
     def test_a_data_run_on_the_pit_screen(self):
         call = func(self.pit, "drawCall")
         garage = call.index("else if (dr && dr.phase === 'garage') {")
-        self.assertIn("head = 'Data run'; take = ''; takeLines = loadLines(dr.start);", call[garage:garage + 200])
+        self.assertIn("head = 'Data run' + (dr.session ? ' · ' + dr.session + ' min' : ''); take = ''; "
+                      "takeLines = loadLines(dr.start);", call[garage:garage + 300])
         # After the red calls (a failed tyre, a penalty), before anything that counts a stop down.
         self.assertLess(call.index("s.penalty.outstanding > 0"), garage)
         self.assertLess(garage, call.index("p.in_pit && (!n.source || n.phase === 'done')"))

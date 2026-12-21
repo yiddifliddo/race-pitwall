@@ -2275,22 +2275,60 @@ The run (`datarun.py`, see the
 [user manual](USER-MANUAL.md#practice-data-run)) measures, per car, track and
 kind of tyre, what the plans above would otherwise assume.
 
+- **Two kinds of run, both needed.** `"60"`: a light start, then a fill to
+  100% at the stop. `"90"`: a full start, then a top-up to 100%. Both stops
+  take four new tyres. The kind is the minutes chosen on Main (60 or 90); a run
+  started without them is the 90 kind when the game's clock shows 75 minutes or
+  more at its start (`datarun.NINETY_FROM_S`, less `CLOCK_SLACK_S`, 60 s, for
+  the clock run since the press), else the 60 kind; with no clock read yet the
+  kind stays open in the garage until one is read, the start line is said or
+  the car leaves. The car book keeps, per entry, the day each kind was last
+  completed by its plan (the stop made and stint 2 driven to the end of the
+  plan); a 60 also has to have started light, or measured the lap time per
+  litre all the same, else it is not recorded and the end line says "A full
+  start is not the 60 minute session."
 - **The run plan.** The laps the session allows are `floor(time left / lap time)`
   less one lap for the stop (a session with no clock is taken as 60 minutes).
-  Stint 1 is half of them, at least 8, and never more than the starting load
-  reaches less 0.3 lap. Stint 2 is the rest, but no longer than leaves its load
-  lighter than the first one's by 15 L or a quarter of the starting load,
-  whichever is more.
+  With minutes chosen, the time left is those minutes counted from when the car
+  first leaves the pits (the full minutes until then), or the game's clock when
+  it shows less. Stint 1 is half of them, at least 8, and never more than the
+  starting load reaches less 0.3 lap (for a light start: the full load's reach,
+  so the stop lap is set first and the load worked from it). Stint 2 is the
+  rest, never more than the 100% fill reaches less 0.3 lap.
   With fewer than 12 laps left (8 + 3 clean laps after the out-lap + 1) there is
   no stop.
-- **The start load.** 100% energy; the ratio the car book measured, with its
-  margin, else the ratio the pit menu is set to now (the game's own, which is
-  cautious); litres = 100 x ratio, never over the tank. A car without virtual
-  energy starts on a full tank.
-- **The stop.** Four new tyres and only what stint 2 needs with 1.5 laps in hand
-  (the margin and the finish margin): the energy in whole percent rounded up,
-  and the ratio for that energy. When the car still holds more than that, nothing
-  goes in.
+- **The start load.** The 90 kind: 100% energy; the ratio the car book
+  measured, with its margin, else the ratio the pit menu is set to now (the
+  game's own, which is cautious); litres = 100 x ratio, never over the tank. A
+  car without virtual energy starts on a full tank. The 60 kind: stint 1's laps
+  plus a margin, worked as a stop's load is (`datarun.light_load`: the energy in
+  whole percent rounded up, the ratio for that energy, the litres for a car
+  without virtual energy). The margin is 1.5 laps (`STOP_MARGIN_LAPS`: the
+  margin and the finish margin) when the burn is known, from the car book's
+  measured figures or this session's own laps; on a first run (earlier
+  sessions' figures only) it is 3 laps more (`FIRST_RUN_EXTRA_LAPS`), 4.5 in
+  all. Until this session has a counted lap the burn planned on is the car
+  book's measured one when it has one (`DataRun._burn`), never the earlier
+  sessions' seed the engineer feeds then: the 1.5 laps are a margin over a
+  measured figure. The light load must be lighter than the full one by a
+  quarter of it, or 15 litres (1.5 x `LOAD_GAP_L`) if more
+  (`datarun.light_enough`; on the energy, 75% at most, when the litres are not
+  known): stint 1 is cut a lap at a time until it is, to 7 laps at the least
+  (`LIGHT_MIN_LAPS`: 5 clean laps, the out-lap and the in-lap), and stint 2 is
+  the rest as above. Shorter than that, the 60 kind starts full and says why
+  ("A light start would leave too short a first stint here: start full.").
+  With no lap time or no burn at all nothing is guessed: the 60 kind starts
+  full and says so.
+- **The stop.** Four new tyres and a fill to 100% (`datarun.fill_load`: the
+  full start load, the same ratio; a full tank for a car without virtual
+  energy), so fuel always goes in. The box call says "Energy to 100 percent.",
+  or "Fuel, full tank." for a car without virtual energy (the take's
+  `full_tank`).
+- **Never dry.** While stint 1 runs, the stop lap is checked against what the
+  load in the car reaches on the burn measured so far: when it will not reach
+  the planned stop, the stop is moved to the last lap it does reach (less 0.3
+  lap) and Bernie says "Box earlier, at the end of lap 11: the energy will not
+  last to lap 14."
 - **The fuel ratio.** After 5 clean laps that used both fuel and energy: litres
   per 1% of energy on the thirstiest of the last 5 laps (`fuel_ratio_lap`, the
   figure the plans take), and said as the ratio to set, with the margin the ratio
@@ -2324,7 +2362,13 @@ kind of tyre, what the plans above would otherwise assume.
   "game".
 - **The car book.** One entry per game, track, car model and kind of tyre. A run's
   figures replace the old ones they measured again; the others keep their own
-  date.
+  date. `sessions` keeps `{"60": date, "90": date}`: a completed run sets its
+  own kind's day, a run ended early leaves both as they were.
+- **Which load gives what.** The lap time per litre needs two stints on loads
+  10 L or more apart at the same tyre ages: the 60 kind gives that (a light
+  stint 1, a full stint 2). The 90 kind's two stints start on the same load, so
+  it gives long race-weight stints (fuel use, wear and fade over a long run,
+  the stop) but not the lap time per litre, unless an earlier run measured it.
 
 ## The spoken calls
 

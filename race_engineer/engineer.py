@@ -116,6 +116,7 @@ DATARUN_NOT_SAVED = "The car book could not be written: these figures are not sa
 DATARUN_NO_BOOK = "Not saved: the app has no logs folder to keep a car book in."
 DATARUN_FAULT = "The data run was stopped by a fault in the app. Nothing it measured was saved."
 DATARUN_WRITE_TRIES = 4                       # a write that fails is tried this many times in all
+DATARUN_SESSIONS_READ_S = 10.0                # the practice sessions done are read from the car book this often at most
 # The chequered flag (state["chequered"]): a finish is on offer to the pages for this long (seconds of
 # wall clock), so a page opened up to then still plays it, and one opened later never plays an old one.
 CHEQUERED_SHOW_S = 15.0
@@ -282,6 +283,11 @@ class Engineer:
         self._run_was_pit = False                # the car was in the pits at the last update (a write tried again)
         # The stops made and the cold out-laps measured before the run's own stop: not the run's.
         self._run_marks: dict = {"stops": 0, "cold": ()}
+        # The practice sessions done for this session's car (state["data_run_sessions"]): read from
+        # the car book only when the car, track or tyre kind changes, after a write, and every
+        # DATARUN_SESSIONS_READ_S (another copy of the app may write the file): (key, the book, when
+        # it was read, what it said).
+        self._ses_kept: tuple | None = None
         self.orders: dict | None = None
         self._last_state: dict | None = None     # kept for an update that has no player car in it
         self._fracs: dict[int, float] = {}       # car id -> last lap position that was a number
@@ -447,9 +453,10 @@ class Engineer:
         self._book_in = (book,)
 
     def data_run(self, on: bool, minutes: int | None = None) -> bool:
-        """Start a practice data run (True) or stop the one that is on (False): two stints on
-        different loads with one stop between them, to measure this car (datarun.DataRun;
-        state["data_run"]). Only in a session that is not a race or qualifying: there, and before
+        """Start a practice data run (True) or stop the one that is on (False): two stints with one
+        stop between them for four new tyres and a fill to 100%, to measure this car (datarun.DataRun;
+        state["data_run"]): the 60 kind starts light, the 90 kind full. Starting while the last run
+        is done begins a new one. Only in a session that is not a race or qualifying: there, and before
         the first update has shown which session this is, it returns False and nothing changes
         (state["data_run"] stays None). A run is not started once the session is over either.
         `minutes`: the session length chosen for the run (datarun.RUN_MINUTES: 60 or 90, from Main's
@@ -869,6 +876,12 @@ class Engineer:
             # for the voice, each said once (pitcalls.datarun_calls); None before any run.
             "data_run": self._run_state(),
             "data_run_calls": self._run_calls_state(),
+            # The practice sessions (kinds of data run: "60" light start, "90" full start, both needed)
+            # the car book has completed for this session's car at this track on this kind of tyre:
+            # {"track", "car", "car_known", "kind", "sessions": {"60": "YYYY-MM-DD" or None, "90": ...},
+            # "missing": the ones still to do, "both_done"}; None when the car or track is not known
+            # or there is no car book.
+            "data_run_sessions": self._sessions_state(snap, player),
             # The stop under way (any stop, locked or not): where the car comes out, worked out afresh
             # every update from the time since the pit entry and the game's live estimate (rejoin.py).
             "pit_rejoin": self.pit_rejoin,
@@ -1870,7 +1883,7 @@ class Engineer:
             self._run_write()                      # the run before it, if its figures are still waiting
             self._run_result = None
         self._run = datarun.DataRun(game=game, track=snap.track_name, car=car, cls=player.cls, kind=kind,
-                                    car_entry=entry, minutes=minutes)
+                                    car_entry=entry, minutes=minutes, day=time.strftime("%Y-%m-%d"))
         self._run_n += 1
         self._run_lines = []
         self._run_saved = self._run_fault = self._run_hold = None
@@ -1911,7 +1924,10 @@ class Engineer:
             lane_loss_s=stops[-1].get("lane_loss_s") if len(stops) > marks["stops"] else None,
             cold_tyre_s=self._cold_samples[-1] if self._cold_samples
             and tuple(self._cold_samples) != marks["cold"] else None,
-            wear_per_lap=max(rates) if rates else None)
+            wear_per_lap=max(rates) if rates else None,
+            # The burn is this session's own laps (_burn_rates), not earlier sessions': a light
+            # start then carries the usual margin, not a first run's.
+            burn_measured=bool(self.fuel.samples) and (not energy_car or bool(self.energy.samples)))
         if lap_done:
             wear = [tr.last_lap_used for tr in self.tyres.trackers if tr.last_lap_counted and tr.last_lap_used]
             # A lap with a spin, an off, a hit, a yellow where the car was or the game's lap-invalid
@@ -1974,11 +1990,12 @@ class Engineer:
         res = held["res"]
         try:
             ok = bool(book.put(res["game"], res["track"], res["car"], res["kind"], res["cls"], res["fig"],
-                               time.strftime("%Y-%m-%d")))
+                               time.strftime("%Y-%m-%d"), session=res.get("session")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:
             self._run_result, self._run_saved = None, DATARUN_SAVED
+            self._ses_kept = None                  # the sessions done are read again at once
             return
         problem = getattr(book, "problem", None)
         self._run_saved = f"{problem} {DATARUN_NOT_SAVED}" if isinstance(problem, str) and problem else DATARUN_NOT_SAVED
@@ -1996,6 +2013,41 @@ class Engineer:
         if run.phase == "done" and self._run_saved:
             st["note"] = f"{st['note']} {self._run_saved}".strip()
         return st
+
+    def _sessions_state(self, snap: Snapshot, player: CarSnap) -> dict | None:
+        """state["data_run_sessions"]: the practice sessions the car book has completed for this
+        session's car (its MODEL, else its class) at this track on the kind of tyre fitted:
+        {"track", "car", "car_known", "kind", "sessions": {"60": "YYYY-MM-DD" or None, "90": ...},
+        "missing": ["60", "90"] those still to do, "both_done"}. None with no car book, or when the
+        game, track or car is not known. Read from the book only now and then (_ses_kept); a book
+        that cannot be read is no sessions. Never raises."""
+        try:
+            book = self._car_book
+            game = snap.extra.get("game")
+            model = snap.extra.get("car")
+            model = model.strip() if isinstance(model, str) and model.strip() else None
+            cat = self.compounds.player_cat
+            kind = cat if cat in datarun.KINDS else "dry"
+            car = model or player.cls
+            key = datarun.book_key(game, snap.track_name, car, kind)
+            if book is None or key is None:
+                return None
+            now = time.monotonic()
+            kept = self._ses_kept
+            if kept is None or kept[0] != key or kept[1] is not book or now - kept[2] >= DATARUN_SESSIONS_READ_S:
+                entry = book.entry(game, snap.track_name, car, kind)
+                cls = raceplan.short_name(player.cls)
+                name = raceplan.short_name(model)
+                known = bool(name) and (not cls or name.lower() != cls.lower())
+                kept = self._ses_kept = (key, book, now, {
+                    "track": raceplan.short_name(snap.track_name), "car": name or cls,
+                    "car_known": known, "kind": kind, "sessions": datarun.sessions_of(entry)})
+            out = dict(kept[3], sessions=dict(kept[3]["sessions"]))
+            out["missing"] = [k for k in datarun.SESSIONS if not out["sessions"][k]]
+            out["both_done"] = not out["missing"]
+            return out
+        except Exception:                          # noqa: BLE001 - never stops an update
+            return None
 
     def _run_calls_state(self) -> dict | None:
         """state["data_run_calls"]: the lines of the latest data run of this session for the voice
@@ -2017,8 +2069,8 @@ class Engineer:
         plans' own box-for-fuel calls are quiet from the garage to the end of the second stint.
 
         The stop is the run's own, read from it every update (datarun.DataRun.state): its lap, and
-        what it takes (_run_take: four new tyres and only what the second stint needs, never the
-        fill a race would take). The run says when the stop is made, when it moves and when there is
+        what it takes (_run_take: four new tyres and a fill to 100%, in both kinds of run, so the
+        stop always puts fuel in). The run says when the stop is made, when it moves and when there is
         none: in the garage (the start, or back there by the menu) and in the second stint there is
         no stop to count down to, and the guide says where the run is. On the stop's lap what it
         takes is held as first shown: the fill called is the fill taken. `b`: the run's plan as the
@@ -2086,8 +2138,9 @@ class Engineer:
     def _run_take(stop: dict, stop_lap: int, race: dict, at_stop: bool = False, menu_ratio: bool = True) -> dict:
         """What the data run's stop takes, with the keys a stop of a plan has (plans.build_plans),
         so the box call, the Pit screen and a simulated driver read it as any other stop. The load
-        is the run's own (datarun.stop_load): the energy target and the ratio as they are, four new
-        tyres, and for the litres the load in the tank after the stop less what will be on board
+        is the run's own (datarun.fill_load: a fill to 100%): the energy target and the ratio as
+        they are, four new tyres ("full_tank" True for a car without virtual energy, whose stop
+        fills the tank), and for the litres the load in the tank after the stop less what will be on board
         when the car gets there (`at_stop`: it is there now). A car with a fuel item gets its litres
         up to the next 0.1 L, as they are set by hand. The time stopped is the plans' own sum.
         `menu_ratio` False: the pit menu has no fuel ratio (a fuel item, or not known), so no ratio
@@ -2127,6 +2180,8 @@ class Engineer:
                 "energy_laps": None if energy_to is None or not epl else round(energy_to / epl, 1)}
         if repair > 0:
             take["repair_s"] = round(repair)
+        if energy is None and stop.get("fill") == "full":
+            take["full_tank"] = True               # the stop fills the tank: said "Fuel, full tank."
         return take
 
     # -- helpers ------------------------------------------------------------

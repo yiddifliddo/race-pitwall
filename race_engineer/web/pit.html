@@ -222,7 +222,8 @@ function takeText(t) {
   } else {
     if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
     const litres = num(t.add_l, 0);              // as the voice says it: "No fuel" when it rounds to nothing
-    bits.push(Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
+    // A practice data run's stop on a car without virtual energy fills the tank: "Fuel: full tank".
+    bits.push(t.full_tank && Number(litres) > 0 ? 'Fuel: full tank' : Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
   }
   // A change of tyre kind at this stop (the lap-time crossover): 'NEW WETS', 'NEW SLICKS'.
   if (t.compound_change && t.compound) bits.push('NEW ' + (CAT_WORD[t.compound] || 'tyres').toUpperCase());
@@ -329,7 +330,8 @@ function drawCall(s) {
   }
   // A practice data run, still in the garage: what to set before driving out, in the game's own order.
   else if (dr && dr.phase === 'garage') {
-    head = 'Data run'; take = ''; takeLines = loadLines(dr.start);
+    // (Which of the two sessions: "Data run · 60 min", a light start; "Data run · 90 min", a full one.)
+    head = 'Data run' + (dr.session ? ' · ' + dr.session + ' min' : ''); take = ''; takeLines = loadLines(dr.start);
     sub = dr.note || (takeLines.length ? 'Set this in the garage, then drive out.' : 'Waiting for the car: join the session in the game.');
   }
   // In the pit lane with no stop planned (nothing to plan from yet, or a stop the plan did not ask for).
