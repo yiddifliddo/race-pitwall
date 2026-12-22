@@ -350,6 +350,22 @@ class CheckTests(unittest.TestCase):
         litres = raceday.check(entry(litres=True), self.RACE, stop_laps=[29], tyres=[True], start_fuel_l=40)
         self.assertRegex(litres["reasons"][0], r"^Lap 29 is too far on 40 litres: latest lap is \d+\.$")
 
+    def test_a_race_with_no_stop_passes_with_its_own_start_load_held(self):
+        # A saved no-stop plan is checked again with its start held: the load plan_race sized must pass,
+        # and a percent (or litres for a lap) less must not.
+        for car, key, less in ((entry(), "energy_pct", 1), (entry(litres=True), "fuel_l", 2.87)):
+            for minutes, form in ((20, 0), (30, 1), (30, 3), (35, 1)):
+                race = {"minutes": minutes, "formation_laps": form}
+                a = raceday.plan_race(car, race)["plans"][0]
+                self.assertEqual(a["stop_laps"], [], (key, minutes, form))
+                kw = "start_energy_pct" if key == "energy_pct" else "start_fuel_l"
+                held = raceday.check(car, race, stop_laps=[], tyres=a["tyres"], **{kw: a["start"][key]})
+                self.assertTrue(held["ok"], (key, minutes, form, held["reasons"]))
+                self.assertEqual(held["start"], a["start"])
+                short = raceday.check(car, race, stop_laps=[], tyres=a["tyres"], **{kw: a["start"][key] - less})
+                self.assertFalse(short["ok"], (key, minutes, form))
+                self.assertIn("No stop: the start load does not reach the flag with 2 laps room.", short["reasons"])
+
     def test_a_later_stop_too_far_on_a_full_load(self):
         got = raceday.check(entry(), {"minutes": 120}, stop_laps=[10, 50], tyres=[True, True])
         self.assertRegex(got["reasons"][0], r"^Box lap 50 is too far from box lap 10 on a full load: latest lap is \d+\.$")

@@ -23,6 +23,8 @@ The rules live in these files, all under `race_engineer/`:
 | `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate; `fixed_plan()`, a plan with its stops on given laps |
 | `raceplan.py` | the race plan: its figures and where each came from, the race length, the pit spreads, the plan kept |
 | `raceday.py` | the Race Day Brief's Plans A, B and C before the race, each corner's wear and tyres at every stop, and the change checker (see [The Race Day Brief's plans](#the-race-day-briefs-plans)) |
+| `schedule.py` | the Race Day Brief's race: Le Mans Ultimate's calendar, the race rules prefilled with their sources, the offline / private race |
+| `savedplans.py` | the Race Day Brief's saved plans, each with its race rules and their sources |
 | `datarun.py` | the practice data run: its plan, the loads to set, the fuel ratio and lap time per litre measured, the car book (read by the engineer in every session, see [A practice data run in the race](#a-practice-data-run-in-the-race)) |
 | `rejoin.py` | where you come out after a stop |
 | `stoptime.py` | the time to stand in the box, and the pit lane loss kept in the track file |
@@ -2531,6 +2533,25 @@ passes every check is the recommended one.
   before lap 3 or on the last lap, fewer stops than the fuel needs or more than
   2 over the fewest a plan passes with. A corner past the limit is never said
   as the limit: 75.4% worn reads "76% worn: limit 75%".
+
+**Where the race rules come from** (`schedule.py`). For a race picked from Le
+Mans Ultimate's calendar (lmuportal.com), only the length (minutes) comes from
+the calendar: it has no tyre, multiplier, warmer, formation-lap or weather
+field. The tyre sets come from the start window's Tyre sets setting (0 is no
+limit), the dry tyre and whether wets are allowed from the practice data (the
+tyres the car has; an older LMGT3 entry is Medium), and the multipliers (1x)
+and formation laps (1) are defaults for the driver to check. Each rule keeps
+its source ("calendar", "practice", "setting", "typed", "default"), and a saved
+plan keeps them all (`savedplans.py`). The multipliers are taken against the
+practice figures, as above. An offline / private race has every rule typed.
+On race day LMU's own count of new tyres still wins over the typed sets.
+
+A saved plan is checked again from what it keeps (`raceday.check` with its
+box laps, tyres and start load held). For a race with no stop the held load
+is checked with the room `plan_race` sizes it with (the margin, never less
+than the slack, and the 2 laps the race may run longer), so the plan's own
+start load always passes and a percent less does not; `fixed_plan` has the
+last word, as for every plan.
 
 No plan counts on a cheap stop: Le Mans Ultimate has no safety car and no
 working full-course yellow.

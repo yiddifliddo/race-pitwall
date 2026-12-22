@@ -108,6 +108,13 @@ and troubleshooting, in plain words. This README is the project overview.
   Race plan page. The tyre wear is kept for each corner, with the names of the
   car's tyres, so the coming Race Day Brief can plan which tyres to change at
   each stop (all four, a pair, one tyre or none).
+- **Race Day Brief** (being built): the race to plan for comes from Le Mans
+  Ultimate's online calendar (lmuportal.com, read only when you press
+  Refresh and never while a game runs; the last copy works offline) or from
+  **Offline / private race** for any other race, iRacing included. Each
+  calendar race has a Race info link to its lmuschedule.com page, where ▶ on
+  the race shows its tyre details. Plans are saved under your own names, as
+  many as you like, each with its race rules and where each came from.
 - **Fuel ratio** (Le Mans Ultimate cars with virtual energy and no fuel item in
   the pit menu, such as the GT3): reads the pit menu's ratio and energy target,
   works out the ratio each stint needs from your own laps, and warns when the
@@ -1233,6 +1240,16 @@ help. A port already in use exits with code 3.
   maps are never touched. Choose "Never check" or start with
   `--no-update-check` to stop it; from source it only tells you. See
   [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md).
+- **The race calendar** (the Race Day Brief, coming). Only when you press
+  Refresh, and never while a game runs, the app asks lmuportal.com for its
+  public schedule (`https://lmuportal.com/api/public-schedule/schedule`):
+  HTTPS, redirects followed to lmuportal.com only, at most 5 MB and 10 s,
+  with `RaceEngineer/<version>` as the User-Agent and nothing else about you.
+  The copy is kept in `logs\schedule-cache.json`. Race info opens the race's
+  lmuschedule.com page in your own browser: the app never fetches or reads
+  that site. Saved plans (`logs\race-plans.json`) hold numbers, the track,
+  the car model and class, the race's name and your names for the plans:
+  never a driver or team name.
 - **The Claude key** is kept as your Windows user's `ANTHROPIC_API_KEY`
   environment variable (in the registry under your user, as Windows keeps it),
   never in the project folder. The app never shows it, logs it or sends it to a

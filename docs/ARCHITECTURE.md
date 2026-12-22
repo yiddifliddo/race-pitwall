@@ -167,6 +167,8 @@ In words:
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
 | `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear, the tyres planned corner by corner, the windows, the "if wet" fills, and the change checker. Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()` |
+| `schedule.py` | The Race Day Brief's race: lmuportal.com's calendar fetched on Refresh only (never while a game runs; HTTPS to lmuportal.com only, gzip, JSON, 5 MB, 10 s, ETag), the copy kept (`logs\schedule-cache.json`), the races at a practised track for the car's class with their next starts (UTC, shown in local time) and "expected" weeks, the Race info link to lmuschedule.com, the race rules prefilled with their sources, the offline / private race checked | `refresh()`, `fetch()`, `load()`, `parse()`, `upcoming()`, `same_track()`, `class_key()`, `when_text()`, `row_text()`, `age_text()`, `info_url()`, `open_info()`, `race_rules()`, `offline_choices()`, `offline_race()` |
+| `savedplans.py` | The Race Day Brief's saved plans (`logs\race-plans.json`): many named plans, each with its race, race rules and their sources; written whole (temporary file, `os.replace`) under a lock held across programs; a damaged, too big or newer file never written over | `read()`, `get()`, `save()`, `delete()`, `put_aside()`, `make()`, `clean()`, `matching()`, `default_name()`, `summary()` |
 | `datarun.py` | The practice data run: the car book (`logs\car-book.json`), the fuel ratio and lap time per litre fits, the stand checked against the game's estimate, the run plan, and the run itself, fed plain numbers by the Engineer | `CarBook`, `DataRun`, `fuel_ratio()`, `load_fit()`, `stand_check()`, `run_plan()`, `start_load()`, `stop_load()`, `start_words()` |
 | `pitbook.py` | The stand book: what a stop takes per game and class (a whole fill, tyres, a swap, a repair, each track's fixed part and pit lane, stint lengths), learnt from the game's results files and the stops timed live (`logs\stand-book.json`); Learn from past races | `Book`, `View`, `Backfill`, `fit()`, `class_figures()`, `next_service()`, `stops_left()`, `prompt_block()` |
 | `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()`, `entry_seen()`, `after_box_unseen()`, `own_cost_se()` |
@@ -1062,6 +1064,68 @@ holds `App._loop_lock` (the update loop holds it for each pass) for at most
 `CLOSE_WAIT_S` (2 s), so the Engineer is not worked on by two threads at once and
 the way out never hangs; `_closing` then stops the loop's passes. The new Engineer gets the car book at once and the saved plan,
 read again from the file, at its first update (`_offer_plan`).
+
+### schedule.py, savedplans.py: the Race Day Brief's race and saved plans
+
+These are for the coming Race Day Brief in the start window; neither is used
+by the race engineer's loop yet.
+
+**The calendar** (`schedule.py`). lmuportal.com's public schedule
+(`GET https://lmuportal.com/api/public-schedule/schedule`) is fetched only by
+`refresh()`, which the Refresh button calls, and never while
+`updater.game_running()` says a game runs (a gate that cannot tell counts as a
+game running). The request is HTTPS to `lmuportal.com` or `www.lmuportal.com`
+on port 443 only, checked on every redirect (`_Redirects`, at most 3) and on
+the final address; it sends `Accept: application/json`, `Accept-Encoding:
+gzip` (any other encoding back is refused), `User-Agent:
+RaceEngineer/<version>` and the kept copy's ETag (`If-None-Match`; a 304 keeps
+the copy and stamps when it was checked), nothing else. The answer must be
+JSON, at most 5 MB as sent and unpacked, within 10 s. The copy is kept in
+`logs\schedule-cache.json` (`{"v": 1, "source", "fetched", "checked", "etag",
+"feed"}`, the feed as lmuportal sent it), written to a temporary file and moved
+into place; a fetch that fails keeps the copy there and says so, with its age
+(`age_text`). `parse()` keeps each race's known fields, checked: type (daily,
+weekly, special, championship), level, name, track, layout, slug, official
+name, classes, cars it is held to, minutes, setup, driver swap, the starts
+(`events[].race_starts_at`, else the `dates` × `times_utc` pairs), and a week
+to come's `todays_start_times_utc`. `upcoming()` gives the starts after now
+(never `race_starts_at` as given, which is the week's first); a week whose times
+are not out gets "expected" starts from its daily times, each day from the
+calendar's weekly change-over time (`metadata.switchover_started_at`'s time of
+day) and after the last start that is out. The track is matched with accents
+taken off and `pitbook.key` (letters and digits), the feed's track, official
+name and slug, and `TRACK_ALIASES` by slug, one name inside the other from 5
+letters; the class with `class_key` (`pitbook.class_key`, with "LMP2 (ELMS)"
+and "LMP2_ELMS" read as LMP2). A race whose classes are not listed is kept,
+marked. The feed has no tyre, multiplier, warmer, formation-lap or weather
+field, so `race_rules()` takes the length from the calendar and the rest from
+the practice data, the Tyre sets setting and defaults, each with its source.
+`info_url()` builds the Race info address from the race's type and level only
+(`https://www.lmuschedule.com/daily-races/beginner`; weekly-races,
+special-event and championship-races follow lmuschedule's menu), and
+`open_info()` hands it to the browser; lmuschedule.com is never fetched (its
+data link refuses every request). `offline_race()` checks the offline /
+private race's boxes against the practice data list (`raceday.practice_rows`).
+
+**The saved plans** (`savedplans.py`). `logs\race-plans.json` is `{"v": 1,
+"plans": [...]}`, each plan its id, name, saved stamp, game, track, car,
+class, kind, race (calendar or offline, series, type, level, start, layout,
+driver swap, Race info address), the rules (`raceday.rules()`) and each rule's
+source, the tyre names, and the plan (letter, shape, box laps, the corners
+changed at each stop, the start load, the figures with the multipliers in).
+Every change (`save`, `delete`, `put_aside`) takes the in-program lock and the
+file lock `race-plans.json.lock` (made create-only, so it holds across
+programs; one older than 30 s was left by a program that stopped and is
+taken), reads the file again, changes it, and writes it to a temporary file
+that is flushed and moved into place. Readers (`read`, `get`) take no lock: a
+move never leaves half a file. A damaged file, one over 8 MB, or one with a
+newer `v` is never written over: the change is refused with plain words, and
+only a damaged (or too big) one is put aside when asked (`race-plans.bad.json`,
+then `-2` and so on: a rename that never replaces a file). A plan in the file
+this version cannot read is not listed but stays in the file as it is when
+other plans are saved or deleted, and its name stays taken (saving over it is
+refused even when asked). `make()` builds a plan from the Race Day
+Brief's sums; `matching()` gives the plans for a game, track and class.
 
 ### team.py
 
@@ -2754,7 +2818,10 @@ book and the wish to start or stop a practice data run are handed over the same
 one-way way (`Engineer.set_car_book`, `Engineer.data_run`), and the
 published state is immutable bytes. The car book's file is the one thing both
 sides touch: the loop writes it once a run is done, the Race plan page's
-requests read it, each under the book's own lock.
+requests read it, each under the book's own lock. The saved plans file
+(`logs\race-plans.json`) is shared between programs, the start window and the
+race engineer: every change is made under its own lock file and moved into
+place whole (savedplans.py).
 
 ## Session changes
 

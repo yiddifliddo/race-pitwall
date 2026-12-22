@@ -42,6 +42,36 @@ While the version starts with 0, anything can still change between versions.
   line, for example "Front right 81% worn at the flag: limit 75%." A GT3 is
   only ever given Mediums and Wets. The window to use it comes in a later
   step.
+- Also behind the coming Race Day Brief: the race to plan for. Le Mans
+  Ultimate's online calendar is read from lmuportal.com only when you press
+  Refresh, never while a game is running, and the last copy is kept, so the
+  list works offline and says how old it is ("fetched Tue 22 Dec 09:11 (your
+  time)"). Only the races at the track you practised that have your car's
+  class are listed: daily, weekly and special races, this week and the next
+  two, with the start times in your own time. Races in the weeks to come are
+  marked "expected" until their times are out, and a race with no start left
+  this week says so. The calendar gives no tyre rules, so the race rules are
+  filled in from your practice data (the tyres the car has: a GT3 is Medium)
+  and the start window's Tyre sets, each saying where it came from, for you
+  to check. Each race has a Race info link that opens its page on
+  lmuschedule.com in your browser, for its type and level (for example Daily
+  · Beginner): press ▶ on the race there for its tyre details.
+- Offline / private race, for offline races, private lobbies, leagues,
+  iRacing or any race not on the calendar: a name, a track and car you have
+  practised, the length in minutes or laps, the tyre sets (blank for no
+  limit), the dry tyre and wets, the wear and fuel multipliers, the formation
+  laps and an optional start time. A track or car with no 60 or 90-minute
+  practice session says Practice Track Data Required and the sessions to do,
+  and every wrong box says what is wrong in one line ("Formation laps: a
+  whole number from 0 to 5.").
+- Saved race plans: as many named plans as you like, each with its own copy
+  of the race and the race rules and where each rule came from, so a plan
+  still works when the calendar changes later. The file is written whole each
+  time and is shared safely by the start window and the race engineer, even
+  when both save at once. A damaged file, or one from a newer version, is
+  never written over: saving says why, and a damaged one can be put aside to
+  start a new one. A saved plan is worked out again from what it keeps: a
+  race with no stop passes with its start load as saved.
 
 ### Changed
 

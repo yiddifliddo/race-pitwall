@@ -69,7 +69,8 @@ SERVER_FLAG = "--server"
 MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "datarun", "debuglog", "ducking",
            "engineer", "fuel", "history", "hits", "incidents", "iracing_source", "keys", "lapprofile", "launcher", "limits",
            "lmu_source", "model", "netinfo", "penalties", "pitbook", "pitcalls", "pitlog", "plans", "raceday", "racelength", "raceplan",
-           "radio", "radiolog", "rejoin", "results_xml", "sectors", "server", "simulator", "stoptime", "stopwatch", "strategist",
+           "radio", "radiolog", "rejoin", "results_xml", "savedplans", "schedule", "sectors", "server", "simulator", "stoptime",
+           "stopwatch", "strategist",
            "streamdeck", "team", "track", "traffic", "tyres", "undercut", "updater", "voice", "voice_helper", "weather")
 VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
 

@@ -106,7 +106,9 @@ is a beta**: it has not been checked in the real sim yet (see
   (the optional Claude link aside, and only once you have added a key). Since
   0.7.0 the downloaded app asks GitHub for new versions, with the game closed
   (see [Updates](#updates)); that sends nothing about you or your races, and
-  **Never check** stops it.
+  **Never check** stops it. The coming Race Day Brief reads Le Mans
+  Ultimate's race calendar from lmuportal.com when you press Refresh, with the
+  game closed: that sends nothing about you either.
 - It never changes your pit menu. When the app wants a setting changed (a fuel
   ratio, the next driver), it tells you, and you set it in the game.
 - The one thing it changes on your PC is the game's own volume in the Windows
@@ -1426,6 +1428,57 @@ stop, and the plan is placed again from there, with one "Plan changed. Box lap
 21." (on the screens: "Stopped for wets on lap 10."). A plan you locked
 yourself keeps its own lap, as before: "Wets quicker. Locked plan stops lap
 13."
+
+### Coming: the race and your saved plans (Race Day Brief)
+
+The Race Day Brief, coming to the start window, plans a race before you start
+the race engineer. The parts behind it that are done so far:
+
+- **The race calendar** (Le Mans Ultimate). The races come from
+  lmuportal.com's public schedule: daily, weekly and special races for this
+  week and the next two. Only the races at the track you practised that have
+  your car's class are listed, with their start times in your own time, for
+  example "Wed 23 Dec 18:50 (+3 more today)". Races in the weeks to come are
+  marked **expected** ("expected: Tue 22 Dec 05:30, daily, every 2 hours")
+  until their times are out; a weekly or special race with no times yet says
+  "expected: times not out yet", and a race with no start left this week says
+  "No starts left this week". A race whose classes are not listed yet is
+  shown with "Classes not listed yet: check the race's own info."
+- **Refresh.** The calendar is fetched only when you press Refresh, and never
+  while a game is running ("Not fetched: a game is running. The calendar is
+  only fetched with the game closed."). The last copy is kept, so the list
+  works offline and says where it came from and how old it is: "Schedule:
+  lmuportal.com - fetched Tue 22 Dec 09:11 (your time)", with "- 3 days old"
+  once it is a day old.
+- **Race info.** The calendar gives no tyre rules. Each race has a **Race
+  info** link ("Race info: Daily · Beginner") that opens that race's page on
+  lmuschedule.com in your browser: press ▶ on the race there for its tyre
+  details. The app never reads that page itself.
+- **The race rules**, filled in for you to check, each saying where it came
+  from: the race length from the calendar; the tyre sets from the start
+  window's Tyre sets (blank for no limit); the dry tyre and whether wets are
+  allowed from your practice data (a GT3 is Medium); the wear and fuel
+  multipliers 1x and one formation lap, which no calendar gives. The
+  multipliers are compared with your practice: if you practised at the
+  race's multiplier, set 1x.
+- **Offline / private race**, for offline races, private lobbies, leagues,
+  iRacing, or any race not on the calendar. You give a name, a track and a car
+  you have practised, the length in minutes or in laps, the tyre sets, the
+  dry tyre and wets, the multipliers, the formation laps and, if you like, a
+  start time ("2026-12-26 14:00", your time). A track or car with no 60 or
+  90-minute session says "Practice Track Data Required: do the 60 and
+  90-minute practice sessions at Spa in the McLaren 720S GT3 first." Every
+  wrong box says why in one line, for example "Give the race length in
+  minutes or in laps (one of them)." or "The McLaren 720S GT3 has no Soft
+  tyre: pick Medium."
+- **Saved plans.** You can keep as many named plans as you like
+  (`race-plans.json` in `logs`). Each keeps its own copy of the race and the
+  race rules and where each came from, so it still works if the calendar
+  changes later. Saving under a name another plan has asks for another name.
+  The start window and the race engineer share the file safely. If the file
+  is damaged, or is from a newer version of the app, it is never written over:
+  saving says so, and a damaged one can be put aside (as
+  `race-plans.bad.json`) to start a new one.
 
 ## Practice data run
 
@@ -4216,7 +4269,9 @@ says why.
   file. The results folder, if you set it, is kept in `settings.json` only.
   The race plan you picked (`race-plan.json`) and what practice data runs
   measured (`car-book.json`) are in `logs` too: numbers, the track's name,
-  the car model and its class, never a driver or team name.
+  the car model and its class, never a driver or team name. So are your saved
+  plans (`race-plans.json`: those, the race's name and your names for the
+  plans) and the last copy of the race calendar (`schedule-cache.json`).
   For finding faults, `logs` also holds `app.log` (what the black window said,
   without your network addresses, your folder's name or your PC's name),
   `errors.log` (where in the code an error happened) and, for each error, an
@@ -4231,6 +4286,10 @@ says why.
   as the project's GitHub account: see [Updates](#updates).
   **Never check** or `--no-update-check` stops it. From source it only tells
   you.
+- **The race calendar** (the coming Race Day Brief): only when you press
+  Refresh, with the game closed, the app asks lmuportal.com for its public
+  schedule, carrying the app's name and version and nothing else. Race info
+  opens a race's lmuschedule.com page in your own browser.
 - **On your network, anyone can open the screens** while other devices are
   allowed: they can lock or unlock a plan, and switch or change the voice. There is no
   password. Use it on a home network you trust, allowed through the firewall for

@@ -219,7 +219,7 @@ def practice_rows(entries) -> list[dict]:
     "track", "car", "cls", "kind", "at", "track_temp_c", "sessions": {"60", "90"}, "can_plan": a
     60 or a 90 minute session is done, "status": NO_DATA_WORDS, "60 only: 90 not done yet.", "90
     only: 60 not done yet." or "" (both done), "wear": "corners", "worst" or None, "wear_words",
-    "tyres": the car's compounds}."""
+    "tyres": the car's compounds, "tyre_name": the tyre the practice was driven on or None}."""
     out = []
     for e in entries if isinstance(entries, list) else []:
         if not isinstance(e, dict):
@@ -234,7 +234,8 @@ def practice_rows(entries) -> list[dict]:
                     "sessions": {k: ses.get(k) for k in ("60", "90")}, "can_plan": bool(done), "status": status,
                     "wear": wear, "wear_words": "Tyre wear: each corner." if wear == "corners"
                     else WORST_ONLY_WORDS if wear == "worst" else NO_WEAR_WORDS,
-                    "tyres": list(e.get("tyres") or [])})
+                    "tyres": list(e.get("tyres") or []),
+                    "tyre_name": e.get("tyre_name") if isinstance(e.get("tyre_name"), str) else None})
     return out
 
 
@@ -455,6 +456,12 @@ def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bo
     # Every stint inside what the load reaches, with the reserve and the slack, and the last one with
     # the laps the race may run longer (raceplan's own caps: what the plans are made inside).
     caps = raceplan._caps(car, env, n)
+    if n == 0 and env["given"] is not None:
+        # A held load with no stop is checked by the room plan_race sizes one with (raceplan._state:
+        # the margin, never less than the slack, and the laps the race may run longer), so a plan's
+        # own start load, held as it was saved, still passes. fixed_plan has the last word below.
+        last = max(car.assume.finish_margin_laps, float(raceplan._longer(env, 0)))
+        caps = [math.floor(env["reach"] - max(env["margin"], raceplan.SLACK_LAPS) - last + env["frac"] + 1e-9)]
     for i, (k, cap) in enumerate(zip(crossings, caps)):
         if k <= cap:
             continue
