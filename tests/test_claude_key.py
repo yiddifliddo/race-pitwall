@@ -888,6 +888,9 @@ class StateTests(WithSdk):
     def test_live_state_has_the_claude_link(self):
         app = App(lambda: Simulator(race_minutes=30, speed=20.0), log_dir=None, hz=1000.0,
                   strategist=Strategist(enabled=False))
+        # Closed at the end (close() stops the update loop): left running at 1000 passes a second it
+        # takes the CPU from every test after it in the same run.
+        self.addCleanup(app.close)
         app.start()
         for _ in range(500):
             state = json.loads(app.state_json)

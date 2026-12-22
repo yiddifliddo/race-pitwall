@@ -396,6 +396,11 @@ as `127.0.0.1`, `localhost` or another address (urllib does this by itself): any
 other `Host` is refused, and a post with an `Origin` must carry the same name
 and port (see `test_server_security.py`).
 
+A test that calls `app.start()` must close the app when it is done
+(`self.addCleanup(app.close)`): `close()` stops the update loop. Left running, its
+thread goes on for the rest of the test run and takes the CPU from every test after it
+(at `hz=1000` the whole suite slows to a crawl).
+
 ## Checking behaviour against a real race
 
 `tests/test_race_replay.py` replays the app's first real race (11 December 2026,
