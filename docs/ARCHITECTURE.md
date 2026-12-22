@@ -979,13 +979,32 @@ another version, is put aside as `car-book.bad.json` (a later one as
 `car-book.bad.2.json` up to `.bad.5.json`, the first never written over) and a
 new book begun; `CarBook.problem` says so in plain words, and `GET /api/plan`
 passes it on as `book_problem`. One entry per game, track, car model and kind of
-tyre, the newest 400 kept. Each run's figures replace the entry's, figure by
+tyre, every entry kept for good: nothing deletes one, and a `put` that would make
+the file larger than `BOOK_MAX_BYTES` (50 MB, some 25,000 entries) is refused and
+the file stays as it was. Each run's figures replace the entry's, figure by
 figure; what a run did not measure stays as an earlier run had it. The lap time
 a litre costs and the tyre fade are put in only when the run's laps pin them
 down (one standard error no more than a quarter of the lap time per litre,
 taken as 0.03 s at most, or 0.004 s, whichever is larger; and no more than half
 the fade, or 0.01 s, whichever is larger); otherwise the checklist says why and the
-earlier or assumed figure stays.
+earlier or assumed figure stays. Each entry also keeps the last run's mean track
+and air temperature (`track_temp_c`, `air_temp_c`, null when the game gave none)
+and `sessions` `{"60": date or null, "90": date or null}`: the day each of the two
+practice sessions was last completed by its plan (`put(..., session=)`; a run
+ended early leaves them as they were). `CarBook.sessions()` reads the dates only.
+
+In every session, a race included, the Engineer reads this car's entry
+(`CarBook.entry`, the car model, else the class) once a session for each kind
+of tyre (`_book_entry`): its figures come below the session's own and above
+earlier sessions' (`history.seed`), and `state["practice"]` says where they came
+from, with `required` when no practice data is stored for the car here at all
+(`_practice_stored`: a book entry on any kind of tyre, or a practice session in
+the lap logs). The sessions done are read on their own every
+`DATARUN_SESSIONS_READ_S` (10 s), as another copy of the app may write the book
+(`_sessions_state`, `state["data_run_sessions"]`); a session seen there for a car
+with no practice data found makes `_practice_stored` look again, so the two never
+disagree. `GET /api/plan` gives the same `sessions` for the session's car
+(`now.sessions`, null with no book or no car known) and for each book row.
 
 **Session changes.** The Engineer cannot see a session change or the app
 stopping, so `App._new_engineer()` and `App.close()` call `engineer_done()` on

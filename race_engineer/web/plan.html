@@ -297,6 +297,10 @@ function drawRace() {
     at = Math.max(0, at);
     sel.value = String(at);
     choose(list[at] || null);
+  } else {                                           // the same choices: the picked car as just read (its sessions done may have changed)
+    cars = list;
+    const now = pick ? list.find(c => carKey(c) === carKey(pick)) : null;
+    if (now) pick = now;
   }
   sel.disabled = !list.length;
   $('p-team').style.display = info && info.team ? '' : 'none';

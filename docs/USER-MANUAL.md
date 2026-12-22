@@ -1192,13 +1192,19 @@ checklist that fills in as you drive. See
   also says whether this car has been measured here: "This car has been
   measured at this track in a practice data run (1 run): measured 20 Dec,
   track 31°C" (the day and the mean track temperature of the run's counted
-  laps). When no practice data is stored for this car at this track at all (no
-  data run on any kind of tyre, and no practice session here in this class in
-  the lap logs) a large amber **Practice Track Data Required** shows under the
-  pick instead. It goes once practice data is stored. Under it, in smaller
-  amber type, which of the two practice sessions is still to do for the car
-  picked ("60 minute session done · 90 minute session still to do"); nothing
-  once both are done.
+  laps). With no data run for this car here on these tyres, but other
+  practice data stored (a practice session here in this class in the lap
+  logs, or a data run on another kind of tyre), it says "No practice data run
+  for this car at this track yet: the figures below are the game's, earlier
+  sessions' and assumed ones." When no practice data is stored for this car at
+  this track at all (no data run on any kind of tyre, and no practice session
+  here in this class in the lap logs) a large amber **Practice Track Data
+  Required** shows under the pick instead. It goes once practice data is
+  stored. Under it, in smaller amber type, which of the two practice sessions
+  is still to do for the car picked ("60 minute session done · 90 minute
+  session still to do"); nothing once both are done, and nothing while the
+  car is not known yet or with logs off. It changes as soon as a run is done,
+  with no reload.
 - **Race length**: a number, and **laps** or **minutes**. A race in minutes is
   turned into laps with the lap time in the figures, and the page says
   "Planned as 35 laps. A timed race is a guess until it is run. Every plan has

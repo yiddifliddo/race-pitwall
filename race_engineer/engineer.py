@@ -823,6 +823,9 @@ class Engineer:
         if not over:
             guide = self._add_rejoins(snap, order, player, ref_lap, pit["assume"], plans, guide)
         self._shown_plans = plans
+        # Read before "practice": a session the car book has just been seen to hold is practice data
+        # stored (_sessions_state), so the two never disagree in one update.
+        sessions = self._sessions_state(snap, player)
 
         state = {
             "session": {
@@ -905,7 +908,7 @@ class Engineer:
             # {"track", "car", "car_known", "kind", "sessions": {"60": "YYYY-MM-DD" or None, "90": ...},
             # "missing": the ones still to do, "both_done"}; None when the car or track is not known
             # or there is no car book.
-            "data_run_sessions": self._sessions_state(snap, player),
+            "data_run_sessions": sessions,
             # The stop under way (any stop, locked or not): where the car comes out, worked out afresh
             # every update from the time since the pit entry and the game's live estimate (rejoin.py).
             "pit_rejoin": self.pit_rejoin,
@@ -2064,6 +2067,13 @@ class Engineer:
             kept = self._ses_kept
             if kept is None or kept[0] != key or kept[1] is not book or now - kept[2] >= DATARUN_SESSIONS_READ_S:
                 done = datarun.sessions_of(book.sessions(game, snap.track_name, car, kind))
+                if any(done.values()):
+                    # The book has a session done for this car here (another copy of the app may
+                    # have written it): "Practice Track Data Required" is looked up again
+                    # (_practice_stored), never left showing above "90 minute session done".
+                    seen = (game, snap.track_name, _car_model(snap.extra.get("car")) or player.cls, player.cls)
+                    if self._practice_seen.get(seen) is False:
+                        del self._practice_seen[seen]
                 cls = raceplan.short_name(player.cls)
                 name = raceplan.short_name(model)
                 known = bool(name) and (not cls or name.lower() != cls.lower())
@@ -2781,7 +2791,8 @@ class Engineer:
         of tyre, or the lap logs hold an earlier practice session here in this class
         (history.has_practice), or this session is practice and has history.SEED_MIN_LAPS clean laps
         of its own, or a data run saved its figures this session. The book and the logs are read
-        once a session for each car here."""
+        once a session for each car here, and again when none was found and the car book is then
+        seen to hold a practice session done for it (_sessions_state)."""
         if self._run_saved == DATARUN_SAVED:
             return True
         if session_kind(snap.extra) in ("Practice", "Test day") \

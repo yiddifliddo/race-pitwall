@@ -25,7 +25,10 @@ While the version starts with 0, anything can still change between versions.
 - Under it, on the main screen and the Race plan page, which of the two
   practice sessions is still to do for the car at the track: "60 minute
   session done · 90 minute session still to do", or "60 and 90 minute
-  sessions still to do". Nothing once both are done.
+  sessions still to do". Nothing once both are done, and nothing while the
+  car is not known yet or with logs off. The Race plan page changes the line
+  as soon as a run is done, with no reload, and "Practice Track Data
+  Required" never shows above a session that is done.
 - The car book keeps the mean track and air temperature of each data run's
   counted laps; the Race plan page says "measured 20 Dec, track 31°C".
 
@@ -82,8 +85,12 @@ While the version starts with 0, anything can still change between versions.
 - The car book keeps every practice data run for good: the limit of 400
   cars is gone, and nothing deletes an entry. A write is still whole or not
   at all.
-- The Race plan page's small "No practice data run for this car at this
-  track yet" note is replaced by the large "Practice Track Data Required".
+- When no practice data is stored for the car at the track at all, the Race
+  plan page's small "No practice data run for this car at this track yet"
+  note gives way to the large "Practice Track Data Required". The small note
+  stays when other practice data is stored (an earlier practice session in
+  the lap logs, or a data run on another kind of tyre) but no data run for
+  this car here on these tyres.
 
 ### Fixed
 

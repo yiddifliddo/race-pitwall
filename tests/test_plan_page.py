@@ -555,6 +555,46 @@ class LiveReadTests(ServerCase):
         self.assertEqual((ses["track"], ses["car"], ses["kind"], ses["missing"], ses["both_done"]),
                          (TRACK, CAR, "dry", [], True))
 
+    def test_a_session_done_on_an_entry_already_there_reaches_the_car_picked_with_no_reload(self):
+        # The page's choices (plan.html carKey: where from, game, track, car, class, kind) stay the
+        # same when a 90 is done on a car the book already has, so the list is not rebuilt: the
+        # car picked must still be taken from the list as just read, or its line keeps "90 minute
+        # session still to do" until a reload.
+        self.live()
+        book = datarun.CarBook(self.logs_dir)
+        self.assertTrue(book.put("sim", TRACK, CAR, "dry", CLS, {"capacity_l": 88.0}, "2026-12-20", session="60"))
+
+        def keys_and_sessions():
+            got = self.request("GET", "/api/plan")[1]
+            rows = [("now", got["now"])] + [("book", r) for r in got["book"]]
+            keys = [(src, r["game"], r["track"], r["car"], r["cls"], r.get("kind") or "dry") for src, r in rows]
+            return keys, [r["sessions"] for _, r in rows]
+        keys, before = keys_and_sessions()
+        self.assertTrue(book.put("sim", TRACK, CAR, "dry", CLS, {"capacity_l": 88.0}, "2026-12-21", session="90"))
+        keys_after, after = keys_and_sessions()
+        self.assertEqual(keys_after, keys)
+        self.assertEqual(before, [{"60": "2026-12-20", "90": None}] * 2)
+        self.assertEqual(after, [{"60": "2026-12-20", "90": "2026-12-21"}] * 2)
+        page = (ROOT / "race_engineer" / "web" / "plan.html").read_text(encoding="utf-8")
+        same = page[page.index("if (sel.dataset.keys !== keys) {"):page.index("sel.disabled = !list.length;")]
+        self.assertIn("} else {", same)
+        self.assertIn("cars = list;\n    const now = pick ? list.find(c => carKey(c) === carKey(pick)) : null;\n"
+                      "    if (now) pick = now;\n  }", same)
+        self.assertIn("$('p-ses').textContent = c && c.sessions ?", page)     # (drawCarNote, from pick)
+        self.assertLess(page.index("if (now) pick = now;"), page.index("  drawCarNote();\n}"))
+
+    def test_with_the_car_not_known_there_are_no_sessions_to_speak_of(self):
+        # Main says nothing then (state data_run_sessions is null); the Race plan page neither.
+        self.app._now = {"game": "sim", "track": TRACK, "car": None, "cls": None, "kind": "dry", "_eng": None,
+                         "_slug": None, "_cls": None, "_stand": {}, "_lane": None}
+        got = self.request("GET", "/api/plan")[1]
+        self.assertEqual((got["now"]["car"], got["now"]["cls"], got["now"]["sessions"]), (None, None, None))
+        for gone in ("game", "track"):
+            self.app._now = {**self.app._now, "car": CAR, "cls": CLS, gone: None}
+            self.assertIsNone(self.request("GET", "/api/plan")[1]["now"]["sessions"], gone)
+        self.app._now = {**self.app._now, "game": "sim", "track": TRACK}
+        self.assertEqual(self.request("GET", "/api/plan")[1]["now"]["sessions"], {"60": None, "90": None})
+
     def test_the_live_sessions_car_gets_the_games_own_pit_figures_tank_and_top_of_the_ratio(self):
         self.live()
         for q in (dict(game="sim", track=TRACK, car=CAR, cls=CLS, kind="dry"), {}):    # (nothing asked: this session's car)
@@ -1098,6 +1138,14 @@ class NoLogsTests(ServerCase):
         self.assertIs(self.figures(game="sim", track=TRACK, car=CAR, cls=CLS)["known"], False)
         self.assertTrue(self.request("POST", "/api/plan/spreads", self.spread_question())[1]["spreads"])
         self.assertEqual(folder_now(self.tmp), {})
+
+    def test_with_logs_off_a_live_session_has_no_sessions_to_speak_of(self):
+        # No car book: nothing can be done or kept, so the Race plan page says nothing about the two
+        # sessions, as Main does (state data_run_sessions is null).
+        self.live()
+        got = self.request("GET", "/api/plan")[1]
+        self.assertEqual((got["now"]["car"], got["now"]["sessions"]), (CAR, None))
+        self.assertIsNone(self.state().get("data_run_sessions"))
 
 
 class RaceTakesThePlanTests(ServerCase):

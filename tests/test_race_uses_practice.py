@@ -17,11 +17,12 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from race_engineer import datarun, history, plans  # noqa: E402
+from race_engineer import datarun, engineer, history, plans  # noqa: E402
 from race_engineer import undercut as uc  # noqa: E402
 from race_engineer.engineer import Engineer, _slug  # noqa: E402
 from race_engineer.pitcalls import ratio_words  # noqa: E402
@@ -413,6 +414,27 @@ class PracticeRequiredTests(unittest.TestCase):
                     self.write_log(kind)
                 self.assertTrue(history.has_practice(self.logs, _slug(TRACK), CLS, game="sim"))
 
+    def test_a_session_another_copy_of_the_app_writes_mid_session_takes_the_warning_away_with_it(self):
+        # The sessions done are read from the book every DATARUN_SESSIONS_READ_S, the practice data
+        # once a session: once the book is seen to hold a session for this car, "Practice Track Data
+        # Required" goes in the same update, never shown above "90 minute session done".
+        folder = self.tmp / "book"
+        sim = Simulator(race_minutes=60, seed=3)
+        eng = Engineer(log_dir=self.logs, strategist=Strategist(enabled=False))
+        eng.set_car_book(datarun.CarBook(folder))
+        with mock.patch.object(engineer, "DATARUN_SESSIONS_READ_S", 0.0):
+            for _ in range(5):
+                sim.step(0.5)
+                st = eng.update(sim.snapshot())
+            self.assertIs(st["practice"]["required"], True)
+            self.assertEqual(st["data_run_sessions"]["missing"], ["60", "90"])
+            fig = {k: {"v": v, "n": 12, "from": "measured"} for k, v in MEASURED.items()}
+            self.assertTrue(datarun.CarBook(folder).put("sim", TRACK, CAR, "dry", CLS, fig, DAY, session="90"))
+            sim.step(0.5)
+            st = eng.update(sim.snapshot())
+        self.assertEqual(st["data_run_sessions"]["missing"], ["60"])
+        self.assertIs(st["practice"]["required"], False)
+
     def test_a_car_book_entry_on_any_kind_of_tyre_is_practice_data(self):
         book = book_with(self.tmp / "book", kind="wet")
         got = self.required(book=book)
@@ -433,6 +455,11 @@ class PracticeRequiredTests(unittest.TestCase):
         self.assertIn('id="p-practice" style="display:none">Practice Track Data Required<', plan)
         self.assertIn("practice_required", plan)
         self.assertIn("!fig || required ? '' :", plan)        # the big warning takes the small note's place
+        # ... only then: with other practice data stored but no run for this car here on these tyres,
+        # the small note stays (as CHANGELOG and the user manual say).
+        self.assertIn(": 'No practice data run for this car at this track yet: the figures below are", plan)
+        manual = (ROOT / "docs" / "USER-MANUAL.md").read_text(encoding="utf-8")
+        self.assertIn('"No practice data run\n  for this car at this track yet', manual)
 
     def test_the_pages_say_which_practice_session_is_still_to_do(self):
         main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")

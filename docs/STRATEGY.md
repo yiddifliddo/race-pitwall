@@ -417,6 +417,17 @@ source, and the Race plan page says it in large type by the Track and car pick
 practice session the line goes once the session has 3 clean laps of its own, or
 once a data run is saved.
 
+Under it, both screens say in smaller amber type which of the two practice
+sessions (60 and 90 minutes) is still to do for this car at this track on this
+kind of tyre: "60 minute session done · 90 minute session still to do", or "60
+and 90 minute sessions still to do" (`state["data_run_sessions"]["missing"]`;
+the Race plan page from `GET /api/plan`'s `sessions`, for the car picked). It
+shows in a race too, even when other practice data is stored, and is gone once
+both are done, or while the car is not known. The engineer reads the sessions
+from the car book every 10 seconds; when it sees a session done for a car it
+had found no practice data for, it looks again, so **Practice Track Data
+Required** never shows above a session that is done.
+
 The car book keeps every entry for good: nothing deletes one, and each run
 stores the mean track and air temperature over its counted laps beside the day
 (the Race plan page: "measured 20 Dec, track 31°C"). Each write is whole or

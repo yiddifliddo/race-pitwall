@@ -1778,8 +1778,9 @@ class App:
     def plan_info(self) -> dict:
         """GET /api/plan: {"ok", "now": {"game", "track", "car", "cls", "kind", "live", "sessions":
         {"60": "YYYY-MM-DD" or null, "90": ...}: the practice sessions the car book has completed for
-        this car here} (the session under way; when the game has gone, the last one seen, with
-        "live" false; null before any), "book": the cars measured in practice data runs, newest
+        this car here, or null with no car book or when the game, track or car is not known} (the
+        session under way; when the game has gone, the last one seen, with "live" false; null before
+        any), "book": the cars measured in practice data runs, newest
         first (datarun.CarBook.rows, each with its "sessions" the same way), "saved":
         the race plan in use or null, "team": team drivers are set (the plans are for one driver for
         now), "book_problem": plain words when the car book's file was damaged or cannot be read
@@ -1791,13 +1792,13 @@ class App:
         book = self.car_book
         rows = book.rows() if book is not None else []
         problem = book.problem if book is not None else None     # (after rows: the file as just read)
-        entry = None
+        sessions = None                          # (no car book, or the game, track or car not known: nothing to say)
         if now is not None and book is not None and now["game"] and now["track"] and (now["car"] or now["cls"]):
-            entry = book.entry(now["game"], now["track"], now["car"] or now["cls"], now["kind"])
+            sessions = datarun.sessions_of(book.entry(now["game"], now["track"], now["car"] or now["cls"], now["kind"]))
         return {"ok": True,
                 "now": None if now is None else {**{k: now[k] for k in PLAN_QUERY_FIELDS},
                                                  "live": self._now_live(now),
-                                                 "sessions": datarun.sessions_of(entry)},
+                                                 "sessions": sessions},
                 "book": rows,
                 "saved": None if saved is None else json.loads(json.dumps(saved)),
                 "team": bool(getattr(self.team, "drivers", None)),
