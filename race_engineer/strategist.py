@@ -75,7 +75,8 @@ only the driver's own laps, earlier sessions, or class rivals already on that ki
 the laps to the planned stop) less `extra_stop_s` (what stopping now costs over that stop) less `margin_s`, and `why`
 says the same in words. A change of tyre kind is already part of the
 plans (a stop with compound_change, and compound_cost_s for the laps run on the wrong tyres): do not add, remove or
-re-time one, only choose between the plans. Word it as "Box for wets" or "Box for slicks".
+re-time one, only choose between the plans. Word it as "Box for wets", or back to the dry kind by the car's dry
+compound, the crossover's `to_word` ("Box for Mediums"); "slicks" only when `to_word` says so.
 
 Yellow flags. `full_course_yellow` is true while the game has the whole field slowed (a full-course yellow, or a
 caution behind a pace car): only then is a stop cheap. It is false when there is none now, and null when this sim has

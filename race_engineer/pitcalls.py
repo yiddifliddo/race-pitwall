@@ -70,7 +70,7 @@ from .rejoin import after_phrase, place_phrase
 from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 from .penalties import penalty_words, short_words
-from .weather import CAT_WORDS, compound_category
+from .weather import CAT_WORDS, compound_category, first_up, tyre_plural as _plural
 from .keys import spoken
 from .radio import TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
@@ -253,15 +253,6 @@ def tyre_name(state: dict) -> str | None:
     return name
 
 
-def _plural(name: str) -> str:
-    """A compound's name as the tyres are called, each word with a capital: "Medium" -> "Mediums",
-    "Wet" -> "Wets", "Dry" -> "Dry Tyres", "Rain" -> "Rain Tyres" (not "Rains")."""
-    words = " ".join(w[:1].upper() + w[1:] for w in str(name).split())
-    if words.lower().endswith("s"):
-        return words
-    return words + " Tyres" if words.lower().endswith(("y", "rain")) else words + "s"
-
-
 KIND_NOUNS = {"dry": "Mediums", "inter": "Inters", "wet": "Wets"}   # with no name from the game
 
 
@@ -308,13 +299,12 @@ def tyre_words(take: dict | None, name: str | None = None) -> str:
     return f"All New {noun}" if take["new_tyres"] else "Keep These Tyres"
 
 
-def kind_noun(state: dict, cat: str | None, take: dict | None = None) -> str:
-    """One kind of tyre as the driver sets it, by the compound's own name: "Mediums", "Wets". The
-    name a stop's take fits when it changes to that kind (its "compound_name"), else the name of the
-    compound on the car when it is that kind (a car on Mediums with Softs in its list is "still on
-    Mediums"), else the first the car's own list has of that kind (a GT3 in Le Mans Ultimate: Medium
-    and Wet; as compounds.CompoundBook.name_for fits it); with none, the name the plans fit with
-    none ("Medium" for slicks). Never "Slicks": that is no compound."""
+def _known_name(state: dict, cat: str | None, take: dict | None = None) -> str | None:
+    """The compound's own name for one kind of tyre, as the tyres are called ("Mediums"), when the
+    game gives one: the name a stop's take fits when it changes to that kind (its "compound_name"),
+    else the name of the compound on the car when it is that kind (a car on Mediums with Softs in
+    its list is "still on Mediums"), else the first the car's own list has of that kind (a GT3 in
+    Le Mans Ultimate: Medium and Wet; as compounds.CompoundBook.name_for fits it). None otherwise."""
     def ok(n) -> bool:
         n = str(n or "").strip()
         return bool(n) and "/" not in n and compound_category(n) == cat
@@ -328,7 +318,24 @@ def kind_noun(state: dict, cat: str | None, take: dict | None = None) -> str:
     for n in comp.get("available") or []:
         if ok(n):
             return _plural(str(n).strip())
-    return KIND_NOUNS.get(cat or "", "Tyres")
+    return None
+
+
+def kind_noun(state: dict, cat: str | None, take: dict | None = None) -> str:
+    """One kind of tyre as the driver sets it, by the compound's own name: "Mediums", "Wets"
+    (_known_name); with none, the name the plans fit with none ("Medium" for slicks). Never
+    "Slicks": that is no compound."""
+    return _known_name(state, cat, take) or KIND_NOUNS.get(cat or "", "Tyres")
+
+
+def kind_word(state: dict, cat: str | None, take: dict | None = None) -> str:
+    """One kind of tyre as the crossover's calls say it: "wets", "inters", and the dry kind by the
+    car's own dry compound whenever the game gives it ("Box for Mediums.", "Mediums at the next
+    stop.", "No Mediums after all.": _known_name); "slicks" only when the dry compound is not known.
+    "new tyres" for no kind."""
+    if cat == "dry":
+        return _known_name(state, cat, take) or CAT_WORDS["dry"]
+    return CAT_WORDS.get(cat or "", "new tyres")
 
 
 def fuel_words(take: dict | None) -> str:
@@ -461,11 +468,13 @@ class StopBox:
                 "words": f"{head} {s.get('words', '')}".strip()}
 
 
-def cross_evidence_words(xo: dict) -> str:
+def cross_evidence_words(xo: dict, word: str | None = None) -> str:
     """The crossover's evidence as said after "Box for wets.": "Wets 4 seconds a lap quicker." from
-    rivals' lap times, rounded to whole seconds; thin evidence says where it comes from."""
+    rivals' lap times, rounded to whole seconds; thin evidence says where it comes from. `word`: the
+    kind as the call names it (kind_word: "Mediums 3 seconds a lap quicker."); else the kind's own
+    word ("slicks" for the dry kind)."""
     to = xo.get("to")
-    word = CAT_WORDS.get(to or "", "tyres").capitalize()
+    word = first_up(word or CAT_WORDS.get(to or "", "tyres"))
     if xo.get("evidence") == "assumed":
         return "Your lap times only."
     if xo.get("evidence") == "history":
@@ -1031,8 +1040,8 @@ class PitCalls:
     stop." while the change is for a stop more than a lap away, and, after either, "Set wets in the
     pit menu." when the game's pit menu is not set to them. Each once per crossover episode, and
     again after a stop that did not change the tyres. When the box call for this lap has been said
-    and the tyres change after it ("Keep These Tyres." and then the plan fits slicks, or the
-    crossover now says box), only "Box for slicks." is added, once; the reminder at REMIND_FRAC
+    and the tyres change after it ("Keep These Tyres." and then the plan fits Mediums, or the
+    crossover now says box), only "Box for Mediums." is added, once; the reminder at REMIND_FRAC
     names the tyres by the compound ("Box, box. All New Mediums.", never "Slicks": kind_noun) and
     never comes in the same moment as the box call (nor at all when the box call itself came that
     late in the lap: it was the reminder). The pit menu line for slicks names the compound too
@@ -1047,7 +1056,10 @@ class PitCalls:
     once a lap. With a plan the driver locked that stops later, the lap times are news, not a second
     instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown). A
     race plan that is followed with nothing locked is not a lock: the engineer makes the stop this
-    lap, and the call is "Box for wets." as with no plan.
+    lap, and the call is "Box for wets." as with no plan. Back to the dry kind every one of these
+    calls names the car's dry compound whenever it is known ("Box for Mediums. Mediums 3 seconds a
+    lap quicker.", "Mediums at the next stop.", "No Mediums after all.": kind_word); "slicks" only
+    when the car's dry compound is not known.
 
     While the race plan is followed (state["baseline"]), a box call for this lap that has been said
     is said again, "Box this lap." with what the car takes, when what it takes is no longer what
@@ -1249,7 +1261,9 @@ class PitCalls:
         name = tyre_name(state)              # the game's name for the tyres on the car ("Medium")
         xo = state.get("crossover") or {}
         to, ep = xo.get("to"), xo.get("episode")
-        word = CAT_WORDS.get(to or "", "tyres")
+        # The kind as the calls say it: "wets", "Mediums" (the car's dry compound), "slicks" only when
+        # the car's dry compound is not known.
+        word = kind_word(state, to) if to else "tyres"
         cross_on = xo.get("call") == "box" and bool(to)
         cross_key = ("cross", to, ep)
         # The kind of tyre this stop changes to, when the plan fits another kind here.
@@ -1322,7 +1336,7 @@ class PitCalls:
                     swap = "Driver change." if (take or {}).get("swap_to") else ""
                     # The crossover says box for the other tyres: one call, "Box for wets." with why.
                     head = f"Box for {word}." if cross_on else "Box this lap."
-                    why = cross_evidence_words(xo) if cross_on else ""
+                    why = cross_evidence_words(xo, word) if cross_on else ""
                     # Where the car comes out is not in it: it is a call of its own, straight after,
                     # worded when the voice is free (below), so its place is that of the moment.
                     wanted[box_key] = " ".join(w for w in (head, why, swap, take_words(take, name)) if w)
@@ -1331,9 +1345,9 @@ class PitCalls:
                         together[box_key] = cross_key
                 elif new_kind and new_kind != said_kind:
                     # The box call for this lap is said, and the tyres have changed since ("Keep These
-                    # Tyres." then the plan fits slicks, or the crossover now says box): said short, once.
+                    # Tyres." then the plan fits Mediums, or the crossover now says box): said short, once.
                     up = ("box_for", lap, new_kind)
-                    wanted[up] = f"Box for {CAT_WORDS.get(new_kind, 'new tyres')}."
+                    wanted[up] = f"Box for {kind_word(state, new_kind, take)}."
                     kinds[up] = new_kind
                     if cross_on:
                         together[up] = cross_key
@@ -1378,14 +1392,14 @@ class PitCalls:
         backs = self._xo_backs.get((to, ep), 0)
         next_key = ("cross_next", to, ep, backs)
         if cross_on and not box_lap and cross_key not in self._said:
-            wanted[cross_key] = f"Box for {word}. {cross_evidence_words(xo)}"
+            wanted[cross_key] = f"Box for {word}. {cross_evidence_words(xo, word)}"
         elif (xo.get("status") == "next_stop" and to and (until is None or until > 1)
               and cross_key not in self._said):
-            wanted[next_key] = f"{word.capitalize()} at the next stop."
+            wanted[next_key] = f"{first_up(word)} at the next stop."
         elif xo.get("status") == "box" and to and not cross_on:
             # A locked plan stops later: its countdown is the instruction, the lap times are news.
             n = xo.get("locked_stop_lap")
-            wanted[("cross_locked", to, ep)] = f"{word.capitalize()} quicker. " + (
+            wanted[("cross_locked", to, ep)] = f"{first_up(word)} quicker. " + (
                 f"Locked plan stops lap {n}." if n is not None else "Locked plan has no stop.")
         if (to and xo.get("status") in ("box", "next_stop") and xo.get("menu_warning")
                 and (cross_key in self._said or next_key in self._said
@@ -1406,7 +1420,7 @@ class PitCalls:
             if t_key not in self._said or ep != told["ep"]:
                 self._xo_told = None
             elif xo.get("status") not in ("next_stop", "box") or to != told["to"]:
-                words = f"No {CAT_WORDS.get(told['to'], 'new tyres')} after all."
+                words = f"No {kind_word(state, told['to'])} after all."
                 if stop.get("lap") is not None and stop.get("phase") in ("run", "box"):
                     words += f" Box lap {stop['lap']}."
                     tw = tyre_words(take, name)

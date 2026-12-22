@@ -205,7 +205,8 @@ def new_slicks_in(words: str) -> bool:
     return "All New Mediums." in words and "All New Slicks." not in words
 
 
-def call_state(*, lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, xo=None, weather=None, take=None):
+def call_state(*, lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, xo=None, weather=None, take=None,
+               compounds=None):
     stop = {"lap": stop_lap, "in_laps": 3.0, "add_l": 20.0, "energy_to_pct": 100, "new_tyres": True,
             "est_stop_s": 70, **(take or {})}
     plans = [{"id": "A", "key": "long", "name": "Run long", "stop_count": 1, "tyre_risk": False,
@@ -215,9 +216,13 @@ def call_state(*, lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, xo=None, 
                       "crossover_box": True, "stops": [dict(stop, lap=lap, compound="wet", compound_change=True)]})
     state = {"session": {"elapsed_s": t, "finished": False}, "player": {"id": 1, "lap": lap, "in_pit": in_pit},
              "cars": [{"id": 1, "frac": frac}], "plans": plans, "call": {"recommended": "A"}, "guide": None,
-             "tyres": None, "crossover": xo, "weather": weather}
+             "tyres": None, "crossover": xo, "weather": weather, "compounds": compounds}
     state["next_stop"] = next_stop(state)
     return state
+
+
+# A GT3 in Le Mans Ultimate on wets: Mediums and Wets only. Its dry compound is known: "Mediums".
+GT3_ON_WETS = {"player": {"name": "Wet", "cat": "wet"}, "available": ["Medium", "Wet"]}
 
 
 BOX = {"status": "box", "call": "box", "to": "wet", "to_word": "wets", "episode": 1, "gain_s_per_lap": 4.4,
@@ -242,7 +247,33 @@ class CrossoverCallTests(unittest.TestCase):
                          "Wets 1 second a lap quicker. Tyres not confirmed.")
         self.assertEqual(cross_evidence_words(dict(BOX, evidence="assumed", thin=True)), "Your lap times only.")
         self.assertEqual(cross_evidence_words(dict(BOX, evidence="history", thin=True)), "Earlier sessions only.")
+        # The dry kind by the car's own dry compound ("Mediums"); "Slicks" only when it is not known.
+        self.assertEqual(cross_evidence_words(dict(BOX, to="dry", gain_s_per_lap=3.6), "Mediums"),
+                         "Mediums 4 seconds a lap quicker.")
         self.assertEqual(cross_evidence_words(dict(BOX, to="dry", gain_s_per_lap=3.6)), "Slicks 4 seconds a lap quicker.")
+
+    def test_back_to_the_dry_kind_the_calls_name_the_dry_compound(self):
+        # "Box for Mediums. Mediums 3 seconds a lap quicker.", never "Box for slicks." when the car's
+        # dry compound is known; the reminder "Box, box. Box for Mediums.".
+        to_dry = dict(BOX, to="dry", to_word="Mediums", gain_s_per_lap=3.2)
+        calls = PitCalls()
+        said = run_calls(calls, call_state, xo=to_dry, compounds=GT3_ON_WETS)
+        self.assertEqual(len(said), 1)
+        self.assertTrue(said[0].startswith("Box for Mediums. Mediums 3 seconds a lap quicker. "), said)
+        calls = PitCalls()
+        said = run_calls(calls, call_state, xo=to_dry, compounds=GT3_ON_WETS, lap=10, frac=0.2)
+        self.assertTrue(said[0].startswith("Box for Mediums. Mediums 3 seconds a lap quicker."), said)
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, xo=to_dry, compounds=GT3_ON_WETS, lap=10, frac=0.8),
+                         ["Box, box. Box for Mediums."])
+        # At the next stop, and taken back: by the compound too.
+        calls = PitCalls()
+        nxt = dict(NEXT, to="dry", to_word="Mediums")
+        self.assertEqual(run_calls(calls, call_state, xo=nxt, compounds=GT3_ON_WETS, lap=6), ["Mediums at the next stop."])
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, xo=dict(nxt, status="watch"), compounds=GT3_ON_WETS,
+                                   lap=6), ["No Mediums after all. Box lap 10. All New Wets."])
+        # The car's dry compound not known (no name, no list): "slicks".
+        calls = PitCalls()
+        self.assertEqual(run_calls(calls, call_state, xo=dict(nxt, to_word="slicks"), lap=6), ["Slicks at the next stop."])
 
     def test_take_words_name_the_tyres(self):
         self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "wet", "compound_change": True}),
@@ -309,16 +340,28 @@ class CrossoverCallTests(unittest.TestCase):
                          ["Rain starting."])
 
     def test_a_change_of_tyres_after_the_box_call_is_said(self):
-        # F5: "Keep these tyres." said, then the plan fits slicks at this stop: "Box for slicks.", and
-        # the reminder names them by the compound's name ("All New Mediums.", never "All New Slicks.").
+        # F5: "Keep these tyres." said, then the plan fits the dry kind at this stop: "Box for
+        # Mediums." (the car's dry compound), and the reminder names them by the compound's name too
+        # ("All New Mediums.", never "All New Slicks.").
         calls = PitCalls()
-        said = run_calls(calls, call_state, lap=10, frac=0.2, take={"new_tyres": False})
+        said = run_calls(calls, call_state, lap=10, frac=0.2, take={"new_tyres": False}, compounds=GT3_ON_WETS)
         self.assertEqual(len(said), 1)
         self.assertTrue(said[0].startswith("Box this lap.") and said[0].endswith("Keep These Tyres."), said[0])
         slicks = {"new_tyres": True, "compound": "dry", "compound_change": True}
-        self.assertEqual(run_calls(calls, call_state, t0=110.0, lap=10, frac=0.4, take=slicks), ["Box for slicks."])
-        self.assertEqual(run_calls(calls, call_state, t0=120.0, lap=10, frac=0.8, take=slicks),
+        self.assertEqual(run_calls(calls, call_state, t0=110.0, lap=10, frac=0.4, take=slicks, compounds=GT3_ON_WETS),
+                         ["Box for Mediums."])
+        self.assertEqual(run_calls(calls, call_state, t0=120.0, lap=10, frac=0.8, take=slicks, compounds=GT3_ON_WETS),
                          ["Box, box. All New Mediums."])
+        # The stop's own compound name first ("Box for Softs.").
+        calls = PitCalls()
+        run_calls(calls, call_state, lap=10, frac=0.2, take={"new_tyres": False}, compounds=GT3_ON_WETS)
+        softs = dict(slicks, compound_name="Soft")
+        self.assertEqual(run_calls(calls, call_state, t0=110.0, lap=10, frac=0.4, take=softs, compounds=GT3_ON_WETS),
+                         ["Box for Softs."])
+        # With no compound known at all: "Box for slicks.".
+        calls = PitCalls()
+        run_calls(calls, call_state, lap=10, frac=0.2, take={"new_tyres": False})
+        self.assertEqual(run_calls(calls, call_state, t0=110.0, lap=10, frac=0.4, take=slicks), ["Box for slicks."])
         # No change: the reminder as before.
         calls = PitCalls()
         run_calls(calls, call_state, lap=10, frac=0.2)
@@ -450,9 +493,11 @@ class RaceTests(unittest.TestCase):
         stop = words.index("Rain stopping.")
         drying = words.index("Track drying.")
         # (Said with the stop when the change is for a stop a lap or less away: "Box this lap ... All New
-        # Mediums.", the game's name for the car's slicks.)
-        slicks = self.first(words, lambda w: w == "Slicks at the next stop." or w.startswith("Box for slicks")
+        # Mediums.", the game's name for the car's slicks. The calls name the dry compound too:
+        # "Mediums at the next stop.", "Box for Mediums.", never "slicks".)
+        slicks = self.first(words, lambda w: w == "Mediums at the next stop." or w.startswith("Box for Mediums")
                             or new_slicks_in(w))
+        self.assertFalse([w for w in words if "slicks" in w.lower()], words)
         new_slicks = self.first(words, new_slicks_in)
         self.assertLess(rain, wets)
         self.assertLessEqual(wets, new_wets)
@@ -588,7 +633,7 @@ class LockedPlanRaceTests(unittest.TestCase):
 class RivalsOnSlicksRaceTests(unittest.TestCase):
     """The planned stop comes while the track dries, class rivals already on slicks and none of
     their laps clean yet: slicks are fitted there. Before, the stop kept the wets and "Box for
-    slicks." came two laps later, a stop of its own (seed 4: three stops, now two)."""
+    Mediums." came two laps later, a stop of its own (seed 4: three stops, now two)."""
 
     @classmethod
     def setUpClass(cls):
@@ -599,12 +644,12 @@ class RivalsOnSlicksRaceTests(unittest.TestCase):
         words = [w for _t, w, _u in r["said"]]
         self.assertEqual(r["cats"], ["dry", "wet", "dry"])
         self.assertEqual(r["sim"].player.pit_stops, 2)
-        self.assertFalse([w for w in words if w.startswith("Box for slicks.")], words)
+        self.assertFalse([w for w in words if w.startswith(("Box for slicks.", "Box for Mediums."))], words)
         box = next(w for w in words if w.startswith("Box this lap.") and new_slicks_in(w))
         xo = r["xo_at_call"][box]
         self.assertEqual((xo["status"], xo["to"], xo["evidence"], xo["thin"]), ("next_stop", "dry", "switched", True))
         self.assertGreaterEqual(len(xo["cars"]), 2)
-        self.assertRegex(xo["text"], r"^Cars #\d+, #\d+.* on slicks already, track \d+ % wet and drying\. "
+        self.assertRegex(xo["text"], r"^Cars #\d+, #\d+.* on Mediums already, track \d+ % wet and drying\. "
                                      r"No lap times yet\. Thin evidence\.$")
 
 
@@ -692,9 +737,9 @@ class SlicksStopFuelRaceTests(unittest.TestCase):
 class BoxPlanCostRaceTests(unittest.TestCase):
     """The crossover weighs stopping now on the stops the plans will show: the laps after the change
     on the new kind (how many fit, its burn). Before, it weighed them on the old kind's laps, so it
-    could say "Box for slicks" when the plans, sized for slicks, cost that stop slower (a third stop
-    at start-wet:0.5 seed 15, 35 s slower than the cheapest plan), and "Slicks at the next stop."
-    came first on the same lap."""
+    could say "Box for Mediums" when the plans, sized for slicks, cost that stop slower (a third stop
+    at start-wet:0.5 seed 15, 35 s slower than the cheapest plan), and "Mediums at the next stop."
+    came first on the same lap. (Mediums: the simulated GT3's dry compound, as the calls name it.)"""
 
     @staticmethod
     def race(seed):
@@ -724,24 +769,24 @@ class BoxPlanCostRaceTests(unittest.TestCase):
             with self.subTest(seed=seed):
                 self.assertTrue(r["box"])
                 for lap, name, cost, other in r["box"]:
-                    self.assertEqual(name, "Box for slicks")
+                    self.assertEqual(name, "Box for Mediums")
                     if other is not None:
                         self.assertLessEqual(cost, other, (lap, cost, other))
 
     def test_the_box_call_is_not_on_the_lap_of_the_next_stop_call(self):
         for seed, r in self.runs.items():
             with self.subTest(seed=seed):
-                nxt = [lap for lap, w in r["said"] if w == "Slicks at the next stop."]
-                box = [lap for lap, w in r["said"] if w.startswith("Box for slicks.")]
+                nxt = [lap for lap, w in r["said"] if w == "Mediums at the next stop."]
+                box = [lap for lap, w in r["said"] if w.startswith("Box for Mediums.")]
                 if seed == 15:
                     # The pit lane is now the one the other cars lost in it (12 s, from their stops for
                     # slicks on laps 3 to 5), not the 32 s assumed: stopping now for slicks costs 20 s
                     # less, and on lap 7 it becomes worth it as the track dries (worth -4.8 s at the start
-                    # of the lap, +0.7 s at three quarters). "Slicks at the next stop." then "Box for
-                    # slicks." on that lap is that, said in that order -- not the stop costed slower.
+                    # of the lap, +0.7 s at three quarters). "Mediums at the next stop." then "Box for
+                    # Mediums." on that lap is that, said in that order -- not the stop costed slower.
                     said = [w for _lap, w in r["said"]]
-                    self.assertLess(said.index("Slicks at the next stop."),
-                                    next(i for i, w in enumerate(said) if w.startswith("Box for slicks.")))
+                    self.assertLess(said.index("Mediums at the next stop."),
+                                    next(i for i, w in enumerate(said) if w.startswith("Box for Mediums.")))
                 else:
                     self.assertFalse(set(nxt) & set(box), r["said"])
                 self.assertEqual(r["sim"].player.pit_stops, 2)

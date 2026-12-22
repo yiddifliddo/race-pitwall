@@ -409,7 +409,19 @@ The tyres are used for the crossover calls: a change to wets is called only if
 the car has them and new sets of them are offered (a used-up allocation of
 slicks does not block it), and when the pit menu is not set to the tyres called
 for, both screens say "Pit menu: set New Wet" and the voice "Set wets in the pit
-menu." The app never sets them.
+menu." The app never sets them. The calls back to the dry tyres name the car's
+dry compound from the same list, never "slicks": a GT3 has Mediums and Wets
+only, so "Box for Mediums. Mediums 3 seconds a lap quicker.", "Mediums at the
+next stop.", "No Mediums after all." and "BOX FOR MEDIUMS" on the screens
+("slicks" only if the game gave no compound names at all).
+
+When the tyres on the car will not reach the plan's next stop for tyres, or the
+flag, inside the wear limit at the wear the set has measured (wets kept on a
+drying track wear fast), Bernie boxes for the Mediums at once when that pays
+against the stop the tyres need anyway ("Box for Mediums."), and otherwise
+changes the plan so they do ("Plan changed. Box lap 31."). Le Mans Ultimate
+has no safety car and no working full-course yellow, so none of this waits for
+a cheap stop.
 
 The two garage screens are asked for rarely on purpose: they are the game's own
 menu pages, they are large, and what the app wants from them only changes at a
@@ -732,7 +744,8 @@ These are still assumptions:
   brief and the 5 and 2-minute reminders in a real practice and qualifying,
   whether the fuel can still be changed after qualifying, and the rain calls
   with a race plan ("Wets at the next stop.", "No wets after all.", "You're
-  still on Mediums.") and Bernie's re-check in the rain;
+  still on Mediums.", "Mediums at the next stop.", "Box for Mediums.", and the
+  plan changed for tyres that will not last) and Bernie's re-check in the rain;
 - a team race: the DRIVER item with more than one driver, the swap time in the
   stop estimate, and the driver name changing at a swap;
 - the sectors of the lap in progress (`mCurSector1`, `mCurSector2`): when the

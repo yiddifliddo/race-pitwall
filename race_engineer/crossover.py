@@ -37,7 +37,15 @@ count fits slicks too (thin evidence), rather than the stop going by and a stop 
 The same the other way: raining on a track SWITCHED_MIN_WETNESS wet or more, class rivals already on
 wets and the planned stop this lap or next, wets go on at that stop, even when the player's own
 laps on slicks (thin) do not yet say so; only the rivals' own lap times can say no. While a race
-plan is followed (engineer.py), the plan in force here is the race plan's own stops.
+plan is followed (engineer.py), the plan in force here is the race plan's own stops. When the tyres
+on the car will not reach the plan's next stop (or the flag) inside the wear limit at the wear this
+set has measured (wets on a drying track wear fast), the stop is needed for tyres anyway: the plan in
+force is then that stop for new tyres at the last lap they reach (engineer._crossover), so changing
+kind now is weighed against that stop, not against no stop.
+
+The calls name the dry kind by the car's own dry compound (`dry_name`: "Box for Mediums.", "Mediums
+4.9 s a lap quicker", as a GT3 in Le Mans Ultimate has Mediums and Wets only); "slicks" only when the
+car's dry compound is not known (weather.kind_word).
 
 There is no forecast: the horizon is the laps left in the race, cut to a few when the trend runs
 against the change. Every constant below is a reasoned guess, named so it can be tuned from the
@@ -50,7 +58,7 @@ import statistics
 from collections import deque
 from dataclasses import dataclass
 
-from .weather import CAT_WORDS, compound_category
+from .weather import compound_category, first_up, kind_word
 from .weather import band as band_of
 
 # -- the samples --------------------------------------------------------------------------------
@@ -176,8 +184,10 @@ def _drop_outliers(xs: list[float]) -> list[float]:
     return [x for x in xs if m * (1.0 - OUTLIER_FRAC) <= x <= m * (1.0 + OUTLIER_FRAC)]
 
 
-def cat_word(cat: str | None) -> str:
-    return CAT_WORDS.get(cat or "", cat or "tyres")
+def cat_word(cat: str | None, dry_name: str | None = None) -> str:
+    """The kind of tyre as the calls say it: "wets", "Mediums" (the car's dry compound), "slicks"
+    only when that is not known (weather.kind_word)."""
+    return kind_word(cat, dry_name)
 
 
 def _cars_words(numbers: list[str]) -> str:
@@ -457,7 +467,8 @@ class Crossover:
     def assess(self, now: float, *, ref_lap: float | None, player_cat: str, weather=None, plans=None,
                base: dict | None = None, race: dict | None = None, follow=None, in_pit: bool = False, has=None,
                sets_left=None, history_laps=None, history_dry_ref: float | None = None,
-               others_on: dict | None = None, available: list | None = None, size=None) -> dict:
+               others_on: dict | None = None, available: list | None = None, size=None,
+               dry_name: str | None = None) -> dict:
         """The call, every update. `weather`: the WeatherTracker; `plans`: the plans as built without
         any change of tyres, and `base` the one the driver is on (the locked plan, else the one
         recommended; the cheapest when not given); `race`: build_plans' arguments; `follow`:
@@ -466,7 +477,8 @@ class Crossover:
         stopping now and stopping later are weighed on the stops the plans will show; `has(cat)` and
         `sets_left(cat)`: whether the car has that kind of tyre and new sets of it left; `history_laps(cat,
         band)`: history.conditions_laps for this track and class; `others_on`: {cat: [numbers]} of the
-        class cars (not the player) on each kind of tyre now."""
+        class cars (not the player) on each kind of tyre now; `dry_name`: the game's name of the car's
+        dry compound ("Medium"), when known, so the calls say "Mediums" and not "slicks"."""
         has = has or (lambda cat: True)
         sets_left = sets_left or (lambda cat: None)
         others_on = others_on or {}
@@ -514,8 +526,8 @@ class Crossover:
         if self.to is not None and to != self.to:
             self._reset()
         self.to = to
-        word = cat_word(to)
-        Word = word.capitalize()
+        word = cat_word(to, dry_name)
+        Word = first_up(word)
         out.update(to=to, to_word=word)
         if not ev["enough"] and self._good is not None and self._good["to"] == to and \
                 now - self._good["t"] <= STALE_LAPS * ref_lap and ev["any"]:
@@ -567,9 +579,9 @@ class Crossover:
                     and not raining and trend in ("drying", "steady", None):
                 exp = dry_ref * (1.0 + ASSUMED_SLICK_DAMP * wet)
                 gain, source, thin = own - exp, "assumed", True
-                text = (f"Slicks likely quicker: track {wet * 100:.0f} % wet, your laps {own - dry_ref:.1f} s off "
+                text = (f"{Word} likely quicker: track {wet * 100:.0f} % wet, your laps {own - dry_ref:.1f} s off "
                         f"dry pace." if gain >= 0 else
-                        f"Slicks not yet quicker: track {wet * 100:.0f} % wet.")
+                        f"{Word} not yet quicker: track {wet * 100:.0f} % wet.")
                 step = self.own_trend(now, player_cat, ref_lap)
                 if step is not None and step > 0.05:
                     text += f" Your laps {step:.1f} s quicker each lap."
@@ -751,10 +763,11 @@ class Crossover:
     def _blocked(self, out: dict, has, sets_left) -> dict:
         to = out["to"]
         if to and out["status"] in ("watch", "next_stop", "box"):
+            word = out.get("to_word") or cat_word(to)
             if not has(to):
-                out.update(status="no_sets", text=f"No {cat_word(to)} for this car.")
+                out.update(status="no_sets", text=f"No {word} for this car.")
             elif sets_left(to) == 0:
-                out.update(status="no_sets", text=f"No new {cat_word(to)} left.")
+                out.update(status="no_sets", text=f"No new {word} left.")
         return self._finish(out)
 
     def _finish(self, out: dict) -> dict:

@@ -374,8 +374,23 @@ class DecisionTests(unittest.TestCase):
                      weather=wx(wetness=0.08, rain=0.0, raining=False, trend="drying"))
         for _ in range(6):
             out = d.sector()
+        # (No dry compound known: "slicks".)
         self.assertEqual((out["status"], out["to"], out["to_word"]), ("box", "dry", "slicks"))
         self.assertTrue(out["text"].startswith("Slicks 4.0 s a lap quicker"))
+
+    def test_back_to_the_dry_kind_by_the_cars_dry_compound(self):
+        # The car's dry compound known (a GT3 in Le Mans Ultimate: Medium): "Mediums", never "slicks"
+        # (the big call reads "BOX FOR MEDIUMS" from to_word).
+        d = Decision(self, player_cat="wet", to="dry", gain=4.0, dry_name="Medium",
+                     weather=wx(wetness=0.08, rain=0.0, raining=False, trend="drying"))
+        for _ in range(6):
+            out = d.sector()
+        self.assertEqual((out["status"], out["to"], out["to_word"]), ("box", "dry", "Mediums"))
+        self.assertTrue(out["text"].startswith("Mediums 4.0 s a lap quicker"), out["text"])
+        self.assertEqual(xomod.cat_word("dry", "Hard"), "Hards")
+        self.assertEqual(xomod.cat_word("dry", "Medium / Wet"), "slicks")      # not one dry compound
+        self.assertEqual(xomod.cat_word("dry", "Wet"), "slicks")
+        self.assertEqual(xomod.cat_word("wet", "Medium"), "wets")
 
     def test_going_against_the_trend_only_counts_a_few_laps(self):
         d = Decision(self, weather=wx(wetness=0.6, rain=0.0, raining=False, trend="drying"))

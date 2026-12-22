@@ -1020,7 +1020,25 @@ the plan. A race 3 or more laps longer can have the plan spread again with a
 short extra stop ("Plan changed").
 In the rain, with only a race plan followed, "Box for wets" goes through as with
 no plan, that stop counts as the plan's next one, and the plan is then spread
-again over the rest of the race. A plan the driver locks comes first (`status` `"suspended"`); unlocking goes back
+again over the rest of the race. Tyres that will not last: `_tyres_last_lap()`
+says, from the worst wheel's tread and the wear this set has measured (this
+session's laps in these conditions on the kind on the car, from the set's second
+lap: `TyreTracker.wear_from` "laps"), whether they reach the plan's next tyre
+stop or the flag (`_likely_to_go`) inside the wear limit, and if not the last lap
+they do; `_base_guide()` then changes the plan at the first moment of a lap
+(`_base_tyre_stop()`: new tyres at the latest stop by then, else the next stop
+brought forward, else a stop added, with a corner-by-corner plan's corners worked
+again by `_base_corners()`; "The tyres will not last to the finish.", a
+`changed` also when only the tyres changed; the race plan only),
+and "Fewer stops" never drops a stop they need. `_crossover()` weighs a change of
+kind against a stop for new tyres at that lap (`follow_plan(fresh_tyres=True)`)
+in place of the plan in force when its first stint runs them past the limit, and
+gives the crossover the car's dry compound (`_dry_name()`, so `to_word` is
+"Mediums", never "slicks" when it is known: `weather.kind_word`). While the
+crossover's box for the other kind is on its way (`_xo_tyres_coming()`: it says
+box, or watches with `worth_s` > 0, and the tyres reach past this lap) the plan
+is not first changed to new tyres of the kind on the car; it is looked at again
+through the lap (`tyre_wait`). A plan the driver locks comes first (`status` `"suspended"`); unlocking goes back
 to it. While a plan is followed the Strategist's pick is not asked
 (`state["call"]["note"]`) and the plans read-out begins "Race plan followed."
 (server.py).
@@ -2308,8 +2326,11 @@ nothing is saved until Start or the window closes.
   calls: "Box for wets." with the evidence (`cross_evidence_words()`; one call
   with the box call when the stop is this lap), "Wets at the next stop.", "Set
   wets in the pit menu.", the locked-plan news "Wets quicker. Locked plan stops
-  lap 13.", a short "Box for slicks." when the tyres change after "Box this
-  lap." was said, and a reminder that names the tyres by the compound ("Box, box.
+  lap 13.", a short "Box for Mediums." when the tyres change after "Box this
+  lap." was said (the dry kind always by the car's dry compound, `kind_word()`:
+  "Box for Mediums. Mediums 3 seconds a lap quicker.", "Mediums at the next
+  stop.", "No Mediums after all."; "slicks" only when the game gives no name for
+  it), and a reminder that names the tyres by the compound ("Box, box.
   All New Mediums.", never "Slicks": `kind_noun`; never in the same moment as the
   box call). "Wets at the next stop." is taken back once when the lap times turn
   back before the stop ("No wets after all. Box lap 12. Keep These Tyres."), and

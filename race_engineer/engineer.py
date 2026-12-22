@@ -38,7 +38,7 @@ from .pitlog import STILL_KPH, PitStopTracker
 from .sectors import SectorBests
 from .strategist import Strategist
 from .strategist import pick as strategist_pick
-from .tyres import TyreTracker
+from .tyres import MIN_LAPS as TYRE_MIN_LAPS, TyreTracker
 from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
 from . import __version__
 from . import bernie
@@ -207,6 +207,7 @@ class Engineer:
         self._fctx: dict | None = None           # this update's tyre fade (_fade_ctx), for the cycle and the undercut
         self._car_cls: dict[int, str] = {}       # car id -> class, this update
         self._race_laps_now: int | None = None   # the player's laps in the race, this update (a stop due after: none)
+        self._likely_to_go: float | None = None  # the laps to the flag as they most likely are, this update
         # The time to stand at the stop under way, latched in the pit lane (stoptime.StandClock: a
         # figure counting down as the crew works is not taken as a shorter stop). None on track.
         self._stand_clock: stoptime.StandClock | None = None
@@ -829,6 +830,7 @@ class Engineer:
                 and self.race_length.plain is not None):
             likely -= min(laps_after, max(0, race_laps - self.race_length.plain))
         plan["laps_to_finish_likely"] = likely
+        self._likely_to_go = likely              # (_tyres_last_lap: the flag the tyres are judged to)
         self._seed_tyres(snap, player)
         self._tyre_names()
         worst = self.tyres.worst()
@@ -1572,14 +1574,15 @@ class Engineer:
             self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
             self._alt_seen = None
 
-        def take_up(got: dict, reason: str, old: list[int] | None = None) -> dict:
+        def take_up(got: dict, reason: str, old: list[int] | None = None, tyres_too: bool = False) -> dict:
             """The plan's laps and tyre choices replaced by a re-spread's (`got`: _base_spread), and
             `changed` saying so when the laps are not the ones the driver had (`old`: else the
-            plan's as they were)."""
+            plan's as they were), or with `tyres_too` when only the tyres at its stops changed."""
             old = list(laps) if old is None else list(old)
+            old_tyres = list(tyres)
             laps[:], tyres[:] = got["laps"], got["tyres"]
             b.update(spread=True, drift=None, by_claude=False)
-            if list(laps) != old:
+            if list(laps) != old or (tyres_too and list(tyres) != old_tyres):
                 self._base_changes += 1
                 b["changed"] = {"n": self._base_changes, "at_lap": lap, "why": reason, "from": old, "to": list(laps)}
             return got["live"]
@@ -1633,7 +1636,8 @@ class Engineer:
             # (a shower has begun, or the car is on the other kind of tyre: _base_kind_moved):
             # slower wet laps cut a race run to the clock short, and a stop can go.
             got = self._base_spread(b, race, worked, timed, slack)
-            if got is not None and len(got["laps"]) < len(laps):
+            # (Never a stop the tyres on the car need: one added for them stays while they need it.)
+            if got is not None and len(got["laps"]) < len(laps) and self._tyres_last_lap(race, got["live"]) is None:
                 if b["was"] is not None:           # (an added stop goes this way too: not added again for less)
                     b.update(was=None, spare=None, back=b["was"]["short"])
                 live = take_up(got, "Fewer stops are needed now.")
@@ -1644,6 +1648,31 @@ class Engineer:
         rain, self._rain_take = self._rain_take, None
         if rain is not None:
             live = self._rain_apply(rain, b, lap, live, steady, why, worked, take_up, race)
+        # The tyres on the car will not reach the plan's next tyre stop (or the flag) inside the wear
+        # limit, at the wear this set has measured as the laps come in (wets kept on a drying track
+        # wear fast): the plan is changed so they do, rather than only warning. The latest stop by
+        # then takes new tyres, else the next stop comes forward to the last lap they reach, else a
+        # stop is added there (_base_tyre_stop). What it fits is new tyres of the kind on the car,
+        # or the other kind when the crossover says so (`race` carries the change: the Mediums back
+        # on a dry track); the crossover weighs boxing now for them against that stop.
+        # (A race plan only: the practice data run's plan is there to run laps and measure.)
+        # While the crossover's box for the other kind is on its way (boxing for it now already pays
+        # against that tyre stop, its hold still running) and the tyres reach past this lap, the plan
+        # is not changed to new tyres of the kind on the car first: "Plan changed. ... All New Wets."
+        # and then "Box for Mediums." in the same lap was two calls that said opposite things. It is
+        # looked at again through the lap (`tyre_wait`), and changed when the crossover drops it.
+        wait, b["tyre_wait"] = b.get("tyre_wait") == lap, None
+        if live is not None and (fresh or wait) and not steady and own and why is None and b["key"] == "raceplan":
+            short = self._tyres_last_lap(race, live)
+            if short is not None and self._xo_tyres_coming(xo, lap, short):
+                b["tyre_wait"] = lap
+                short = None
+            if short is not None:
+                got = self._base_tyre_stop(b, race, laps, tyres, short, worked)
+                if got is not None:
+                    end = next((n for n in laps if n > short), None)
+                    live = take_up(got, "The tyres will not last to the finish." if end is None else
+                                   f"The tyres will not last to lap {end}.", tyres_too=True)
         meanwhile = False
         if live is None:
             # The plan does not fit the race as it reads, or a stop was missed.
@@ -2207,7 +2236,7 @@ class Engineer:
             self._base_copy(given), n=self._base_n, status="waiting", changed=None, note=None, pit=None,
             drift=None, was=None, spare=None, back=None, spread=False, at_lap=None,
             called=None, hold=None, tyre_stop=None, again=None, wet_start=None, xo_next=None, xo_back=None,
-            by_claude=False)
+            by_claude=False, tyre_wait=None)
         if self._locked is None:                   # what the plan before it showed is spent
             self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
 
@@ -3305,6 +3334,15 @@ class Engineer:
             base = self._race_plan_base(snap, race)
         if plans and base is None:
             base = strategist_pick(plans)
+        # The tyres on the car will not reach that plan's next tyre stop (or the flag) inside the wear
+        # limit at the wear this set has measured (wets on a drying track wear fast): a stop for tyres
+        # is needed anyway, at the last lap they reach. Changing kind now is weighed against that stop
+        # (the tyre change is no extra cost of stopping now), not against a plan that has no stop.
+        short = self._tyres_last_lap(race, base) if plans and base is not None else None
+        if short is not None:
+            first = base["stops"][0]["lap"] if base["stops"] else None
+            at = short if first is None else min(short, first)
+            base = follow_plan(stop_lap=at, fresh_tyres=True, **race) or base
         sizing: dict = {}
 
         def size(to: str, gain: float | None) -> dict:
@@ -3336,7 +3374,7 @@ class Engineer:
             race=race, follow=follow_plan, in_pit=player.in_pit, has=book.has, sets_left=self.tyres.sets_left_for,
             history_laps=lambda kind, band_: self._xo_history_laps(snap, player, kind, band_),
             history_dry_ref=self._dry_reference(snap, player), others_on=others_on, available=book.available,
-            size=size)
+            size=size, dry_name=self._dry_name())
         to = xo.get("to")
         if xo["status"] in ("box", "next_stop") and to and to != cat:
             # The laps after the change are on the new kind: its lap time (in a timed race, how many
@@ -3354,6 +3392,101 @@ class Engineer:
             if book.pit_menu_known and not book.pit_menu_mixed and book.menu_cat != to:
                 xo["menu_warning"] = f"Pit menu: set New {change['name'] or CAT_WORDS.get(to, to)}"
         return xo, plans
+
+    def _dry_name(self) -> str | None:
+        """The game's name of the car's dry compound ("Medium"), so the crossover's calls say "Box for
+        Mediums" and never "slicks" when it is known: the compound on the car when it is a dry one,
+        else the first dry one the car's own list has (a GT3 in Le Mans Ultimate: Medium and Wet).
+        None when neither says (then "slicks")."""
+        book = self.compounds
+        for n in [book.player_name] + list(book.available or []):
+            n = str(n or "").strip()
+            if n and "/" not in n and compound_category(n) == "dry":
+                return n
+        return None
+
+    def _tyres_last_lap(self, race: dict, plan: dict | None) -> int | None:
+        """Whether the tyres on the car will not reach the first stop of `plan` that changes them (a
+        stop for new tyres, a change of kind, or the corners with the worst wheel in them), else the
+        flag (the laps to it as they most likely are), inside the wear limit, at the wear this set
+        has measured: the worst wheel's tread and wear a lap from this session's own laps in these
+        conditions (TyreTracker.wear_from "laps": wets on a drying track wear fast, and the rate
+        follows as the laps come in; never a rate from earlier sessions, the car book or the other
+        track state), on the kind of tyre on the car, once this set has run tyres.MIN_LAPS laps (just
+        out on a new set, the lap it began on another kind still reads as that kind's: the Mediums
+        fitted after wets are not judged on the wets' wear). The last lap whose end they reach inside
+        the limit (a stop at the end of it; this lap at the soonest), when they will not; None when
+        they will, or nothing is measured."""
+        tread, rate, limit = race.get("tyre_tread"), race.get("tyre_rate"), race.get("tyre_threshold")
+        to_go = self._likely_to_go
+        if to_go is None:
+            to_go = race.get("laps_to_finish")
+        t = self.tyres
+        if tread is None or not rate or rate <= 0 or limit is None or to_go is None or t.wear_from != "laps" \
+                or t.set_laps < TYRE_MIN_LAPS or not str(t.condition or "").startswith(self.compounds.player_cat + "-"):
+            return None
+        lap = race["current_lap"]
+        at = lap - 1 + (race.get("lap_frac") or 0.0)
+        reach = at + max(0.0, (tread - limit) / rate)
+        worst = self.tyres.worst()
+        wheel = raceplan.WHEELS[worst[0]] if worst else None
+        end = at + to_go
+        for s in (plan or {}).get("stops") or []:
+            corners = s.get("corners")
+            part = isinstance(corners, (list, tuple)) and 0 < len(corners) < 4
+            if s.get("compound_change") or (s.get("new_tyres") and (not part or wheel in corners)):
+                end = min(end, float(s["lap"]))
+                break
+        if reach >= end - 1e-6:
+            return None
+        return max(lap, int(math.floor(reach + 1e-9)))
+
+    def _xo_tyres_coming(self, xo: dict | None, lap: int, short: int) -> bool:
+        """Whether the crossover's change to the other kind of tyre will see to tyres that will not
+        last (_tyres_last_lap: they reach lap `short`), so the plan is not changed to new tyres of the
+        kind on the car first: it says box for that kind now, or it is watching it and boxing for it
+        now already pays (`worth_s` > 0: weighed against a tyre stop at `short`, _crossover) while its
+        hold runs, and the tyres reach past this lap (on the lap they must stop, the plan is changed
+        whatever)."""
+        if not xo or not xo.get("to") or xo["to"] == self.compounds.player_cat:
+            return False
+        if xo.get("call") == "box":
+            return True
+        return xo.get("status") == "watch" and (xo.get("worth_s") or 0.0) > 0.0 and short > lap
+
+    def _base_tyre_stop(self, b: dict, race: dict, laps: list[int], tyres: list, short: int,
+                        worked) -> dict | None:
+        """The race plan's stops with new tyres by lap `short` (the last lap the tyres on the car reach
+        inside the wear limit: _tyres_last_lap), worked (`worked`: plans.fixed_plan from the live
+        numbers): {"laps", "tyres", "live"}. The latest planned stop by then takes new tyres; else
+        the next stop is moved to that lap, with new tyres; else a stop for new tyres is added there
+        (no stop left, or the moved stop leaves a stint the car cannot run). A plan planned corner by
+        corner (the Race Day Brief's) has its corners worked again for those stops (_base_corners:
+        the plan's own where they now hold, else from the wear now by the brief's rule), and that is
+        taken when it keeps the tyres inside the limit; else all four. None when none of these can
+        be followed."""
+        laps, tyres = list(laps), list(tyres)
+        before = [i for i, n in enumerate(laps) if n <= short]
+        tries = []
+        if before:
+            i = before[-1]
+            tries.append((laps, tyres[:i] + [True] + tyres[i + 1:]))
+        else:
+            tries.append(([short] + laps[1:], [True] + tyres[1:]))
+            tries.append(([short] + laps, [True] + tyres))
+        first = None
+        for stop_laps, new_tyres in tries:
+            if not stop_laps or (len(stop_laps) > 1 and stop_laps[0] >= stop_laps[1]):
+                continue
+            for picked in (self._base_corners(b, race, stop_laps, new_tyres), new_tyres):
+                live = worked(stop_laps, picked)
+                if live is None:
+                    continue
+                got = {"laps": list(stop_laps), "tyres": list(picked), "live": live}
+                if self._tyres_last_lap(race, live) is None:
+                    return got
+                first = first or got
+        return first
 
     def _race_plan_base(self, snap: Snapshot, race: dict) -> dict | None:
         """The race plan as the crossover weighs a change of tyre kind against it: its own stops still
@@ -3450,7 +3583,7 @@ class Engineer:
         if seen != self._xo_status:
             self._xo_status = seen
             if seen and seen[0] in ("box", "next_stop"):
-                word = CAT_WORDS.get(seen[1], seen[1])
+                word = xo.get("to_word") or CAT_WORDS.get(seen[1], seen[1])
                 self._trigger = f"crossover: box for {word}" if seen[0] == "box" else f"crossover: {word} at the next stop"
 
     def _history_summary(self, snap: Snapshot, player: CarSnap, state: dict) -> dict | None:

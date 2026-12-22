@@ -57,8 +57,35 @@ def unit(v) -> float | None:
 # -- tyre compounds --------------------------------------------------------------------------
 
 CATS = ("dry", "inter", "wet")
-# Spoken and screen words: "Box for wets", "Box for slicks". "Slicks" is what a driver says, even for a Hard.
+# Spoken and screen words for a kind of tyre: "Box for wets", "Box for inters". The dry kind is said
+# by the car's own dry compound whenever that is known ("Box for Mediums": kind_word); "slicks" only
+# when it is not.
 CAT_WORDS = {"dry": "slicks", "inter": "inters", "wet": "wets"}
+
+
+def tyre_plural(name: str) -> str:
+    """A compound's name as the tyres are called, each word with a capital: "Medium" -> "Mediums",
+    "Wet" -> "Wets", "Dry" -> "Dry Tyres", "Rain" -> "Rain Tyres" (not "Rains")."""
+    words = " ".join(w[:1].upper() + w[1:] for w in str(name).split())
+    if words.lower().endswith("s"):
+        return words
+    return words + " Tyres" if words.lower().endswith(("y", "rain")) else words + "s"
+
+
+def kind_word(cat: str | None, dry_name: str | None = None) -> str:
+    """A kind of tyre as the crossover's calls say it: "wets", "inters", and the dry kind by the
+    car's own dry compound (`dry_name`, the game's name: "Medium" -> "Mediums", as a GT3 in Le Mans
+    Ultimate has them), "slicks" only when the car's dry compound is not known. "tyres" for none."""
+    if cat == "dry":
+        n = str(dry_name or "").strip()
+        if n and "/" not in n and compound_category(n) == "dry":
+            return tyre_plural(n)
+    return CAT_WORDS.get(cat or "", cat or "tyres")
+
+
+def first_up(words: str) -> str:
+    """The first letter a capital, the rest as it is ("wets" -> "Wets", "Dry Tyres" stays)."""
+    return words[:1].upper() + words[1:]
 
 
 def compound_category(name) -> str:

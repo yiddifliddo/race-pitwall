@@ -573,7 +573,8 @@ python -m race_engineer.iracing_source
       `PitSvTireCompound` with `PitSvFlags` when wets are ticked in the pit
       service.
 - [ ] The weather panel, the Tyre column, and the crossover calls ("Box for
-      wets.", "Box for slicks.") against what the field is doing.
+      wets.", and back by the car's own dry compound, such as "Box for
+      Mediums.") against what the field is doing.
 
 **With `--source auto`:** it picks iRacing when iRacing is running, switches
 correctly between the games, and prints the right start-up line. With both

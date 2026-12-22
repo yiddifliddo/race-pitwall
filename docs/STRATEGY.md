@@ -870,7 +870,7 @@ call):
   (`compound_cost_s`), so running long is not free.
 - **A box call offers a stop now** ("Pit now") even when the fuel would reach
   the finish. The plan that stops this lap is renamed **Box for wets** (or
-  slicks, or inters) and marked `crossover_box`.
+  **Box for Mediums**, by the car's dry compound, `to_word`; or inters) and marked `crossover_box`.
 - **The crossover weighs the same stops the plans show.** When it weighs
   stopping now against the planned stop, both are sized for the laps after the
   change on the new kind, as above (how many fit, its burn, its wear), so the
@@ -2301,6 +2301,51 @@ plan is spread again or let go only on a burn figure of the session's own.
   its fill sized from what the car will have left. When the stint after it no
   longer fits either, the plan is spread again with this lap's stop kept and
   the box call said again with the new fill.
+- **Tyres that will not last.** At the first moment of a lap, when the tyres on
+  the car will not reach the plan's next stop that changes them (new tyres, a
+  change of kind, or a part change with the worst corner in it), or the flag
+  (the laps to it as they most likely are), inside the wear limit, the plan is
+  changed so they do, rather than only warning (`Engineer._tyres_last_lap`,
+  `_base_tyre_stop`). It goes by the worst wheel's tread and the wear this set
+  has measured as the laps come in: this session's own laps in these conditions
+  on the kind of tyre on the car, once the set has run 2 laps (never a rate from
+  earlier sessions, the car book or the other track state, and never the old
+  kind's wear just after a change of kind: the out-lap still reads as the kind
+  it began on). The last lap the tyres reach inside the limit is worked out; the
+  latest planned stop by then takes new tyres, else the next stop comes forward
+  to that lap with new tyres, else a stop for new tyres is added there (no stop
+  left, or the stint after a stop brought forward is more than the car can run).
+  A plan from the Race Day Brief planned corner by corner has its corners worked
+  again for those stops (`_base_corners`: the plan's own where they now hold,
+  else from the wear now by the brief's rule), taken when that keeps every
+  corner inside the limit, else all four. "Plan changed. Box lap 31." on the
+  radio (also when only the tyres at a stop changed), "Plan changed. The tyres
+  will not last to the finish." ("... to lap 33.") on Main. The race plan only:
+  the practice data run's plan is there to run laps and measure. In the
+  simulated race where the plan changes the rears on lap 9 and the fronts wear
+  three times as fast, the corners are worked again on lap 4, as soon as the
+  fronts' wear says they will not last: the rears kept, "Front Mediums. Keep
+  Rears." at lap 22. What the stop fits is new
+  tyres of the kind on the car, or the other kind when the crossover says so
+  (the Mediums back on a drying track); and the crossover weighs boxing for them
+  now against that stop, not against no stop (see
+  [The decision](#the-decision)). While that box call is on its way (the
+  crossover says box for the other kind, or it is watching it with `worth_s` > 0
+  and its hold still running) and the tyres reach past this lap, the plan is not
+  first changed to new tyres of the kind on the car (`_xo_tyres_coming`): that
+  gave "Plan changed. Box lap 31. ... All New Wets." and then "Box for Mediums."
+  in the same lap, two calls that said opposite things. It is looked at again
+  through the lap (`tyre_wait`), and changed if the crossover drops the change;
+  on the last lap the tyres reach it is changed whatever. "Fewer stops are
+  needed now" never takes away a stop the tyres need. In the simulator's race
+  with rain from minute 10 to 30 and the even split (seed 3), the wets kept at
+  the lap 22 stop wore 6 to 8% a lap once the track was dry: before, the front
+  left went below the limit before the flag and only "Tyre warning." was said on
+  lap 28; now on lap 26, as their measured wear says they will not last, the
+  crossover weighs boxing for the Mediums against a stop for tyres on lap 30
+  (only stopping a few laps early, not a whole extra stop), and says "Box for
+  Mediums. Mediums 5 seconds a lap quicker." a quarter of the way into the lap:
+  the Mediums go on on lap 26 and last to the flag, with no "All New Wets" said.
 
 **A stop for some tyres.** A plan from the Race Day Brief can change a pair or
 one tyre at a stop. The race plan file keeps the corners of each stop
@@ -2318,7 +2363,7 @@ is worked on the new tyres left, four to a set, not the whole sets, so two
 left still make "Front Mediums. Keep Rears.": `Engineer._base_sets_left`). With each
 wheel's tread and wear rate (live, else `corner_wear`) every wheel is followed
 through the stop, and the stint's limit is the wheel with the fewest laps in
-hand. A change of kind (wets, or back to slicks) and every stop after one is
+hand. A change of kind (wets, or back to the dry compound) and every stop after one is
 always all four ("All New Wets"). When the plan is spread again (a missed stop,
 a stop fewer, the weather) the corners are worked out again for the new stops
 (`raceday.race_corners`): the plan's own corners, one list a stop still to make
@@ -2370,8 +2415,13 @@ again from there: one "Plan changed. Box lap N." on the radio, and "Plan
 changed. Stopped for wets on lap 10." on the screens.
 While the race plan is followed with nothing locked, the crossover's sums are
 made against the race plan's own stops (the plan in force: `plans.fixed_plan` on
-its stop laps and tyres, with the usual margins), not the engineer's own pick.
-"Wets at the next stop." taken back before that stop (the lap times turned
+its stop laps and tyres, with the usual margins), not the engineer's own pick,
+and when the tyres on the car will not reach its next tyre stop or the flag
+inside the wear limit, against a stop for new tyres at the last lap they reach
+(see Tyres that will not last, above). Back to the dry kind every call names the
+car's dry compound ("Box for Mediums.", "Mediums at the next stop.", "No Mediums
+after all.", "Stopped for Mediums on lap 26." on the screens); "slicks" only when
+the car's dry compound is not known. "Wets at the next stop." taken back before that stop (the lap times turned
 back) is said once with the stop as it now stands ("No wets after all. Box lap
 12. Keep These Tyres."), and the guide's `warning` says "No wets after all."
 through the lap after; wets due again in the same crossover episode are said
@@ -2797,11 +2847,11 @@ the pit calls (the weather calls have no switch).
 | "Box this lap." plus what to take, for example "Energy to 50 percent. Fuel, 45 litres. Keep These Tyres." In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. | the stop is at the end of this lap | once per lap |
 | "In the pits." plus what to take | the car came into the pit lane for the stop counted down before "Box this lap." was said for it (`next_stop.countdown.came_in_from` 1 or less: at the pit entry after "Box next lap.") | once per pit visit |
 | "Box, box. Box this lap." ("Box, box. All New Wets." when the stop changes the kind of tyre; "Box, box. Box for wets." while the crossover says box) | on the lap of the stop, once you are three-quarters of the way round; never in the same moment as the box call, nor on a lap whose box call itself came that late | once per lap |
-| "Box for wets. Wets 4 seconds a lap quicker." (or slicks, or inters) | the crossover says box (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) and no locked plan stops later. On the lap of the stop it replaces "Box this lap." as one call, with what to take ("All New Wets.") and where you come out. Evidence from your own laps says "Your lap times only.", from earlier sessions "Earlier sessions only.", from rivals whose tyres were worked out adds "Tyres not confirmed."; a gain under a second says "Wets quicker." | once per crossover episode (again after a stop that did not change the tyres); if you stay out, only the "Box, box. Box for wets." reminder after |
-| "Wets at the next stop." | the crossover says change at the stop already planned, more than a lap away | once per episode |
+| "Box for wets. Wets 4 seconds a lap quicker." (or inters; back to the dry kind by the car's dry compound: "Box for Mediums. Mediums 3 seconds a lap quicker.", "slicks" only when the dry compound is not known) | the crossover says box (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) and no locked plan stops later. On the lap of the stop it replaces "Box this lap." as one call, with what to take ("All New Wets.") and where you come out. Evidence from your own laps says "Your lap times only.", from earlier sessions "Earlier sessions only.", from rivals whose tyres were worked out adds "Tyres not confirmed."; a gain under a second says "Wets quicker." | once per crossover episode (again after a stop that did not change the tyres); if you stay out, only the "Box, box. Box for wets." reminder after |
+| "Wets at the next stop." ("Mediums at the next stop." back to the dry kind) | the crossover says change at the stop already planned, more than a lap away | once per episode |
 | "Set wets in the pit menu." ("Set Mediums in the pit menu." back to slicks: the compound's own name, never "slicks") | after either call above (or the locked-plan news, or a box call fitting them), while the game's pit menu is not set to those tyres (`crossover.menu_warning`) | once per episode |
 | "Wets quicker. Locked plan stops lap 13." ("Locked plan has no stop.") | the crossover says box, but a locked plan stops later: news, the locked countdown stays the instruction | once per episode |
-| "Box for slicks." | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
+| "Box for Mediums." ("Box for wets.") | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (`pitcalls.tyre_warning_words`: the tread as % left, never "worn"; "... is nearly at the limit, 25 percent left." with no tread figure) | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
@@ -2813,7 +2863,7 @@ the pit calls (the weather calls have no switch).
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 | "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |
 | "Plans re-checked after the spin. Plan B recommended." ("Locked plan still recommended." or "Claude now suggests plan B." with a locked plan) | Claude has answered the re-check asked for after your own spin, contact or tyre hit (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)) | once per hit, after the radio's own call about it; dropped at the pit exit, with new tyres or after 5 minutes |
-| "No wets after all. Box lap 12. Keep These Tyres." (and "Set Mediums in the pit menu." when the menu line was said) | "Wets at the next stop." (or the menu line) was said, and the crossover drops back before that stop with the stop not made and the tyres not changed: the stop as it now stands. Main's guide `warning` says "No wets after all." through the lap after | once per take-back; wets due again in the same episode are said again ("Wets at the next stop.") |
+| "No wets after all. Box lap 12. Keep These Tyres." (and "Set Mediums in the pit menu." when the menu line was said) | "Wets at the next stop." (or the menu line) was said, and the crossover drops back before that stop with the stop not made and the tyres not changed: the stop as it now stands. Main's guide `warning` says "No wets after all." through the lap after | once per take-back; wets due again in the same episode are said again ("Wets at the next stop."). Back to the dry kind: "No Mediums after all." |
 | "You're still on Mediums." (the tyres still on the car, by their own name: "You're still on Wets." after a stop meant for Mediums) | within a minute of the pit exit after a stop called for a change of tyre kind, with the car still on the kind it came in on (the pit menu was not changed); the crossover goes on watching and calls "Box for wets" again when it pays | once per stop |
 | "Race plan was made dry. Stops will be re-worked as it goes." | a race plan made dry (its `kind`) is followed in a race whose track is 10% wet or more at the start | once per race; the plan is still followed |
 | "The rain is building: Wets may be needed soon." ("The track is drying: Mediums may be needed soon.") | with the Claude link, Bernie's re-check of the race plan in the wet answers that the weather is swinging (see [The race plan](#the-race-plan)) | once per swing; the change of tyre kind itself stays with the crossover |
@@ -3126,10 +3176,10 @@ The spread of your own laps gives `se` (1% of a lap with one lap).
 the track drying and no wetter than 30%, at least 2 class rivals already on
 slicks, and the planned stop no more than 2 laps away: their laps cannot count
 and hold before that stop (the out-lap and the warm-up sector are left out).
-Rather than the stop going by on the old tyres and "Box for slicks" costing a
+Rather than the stop going by on the old tyres and "Box for Mediums" costing a
 stop of its own a few laps later, the status is `next_stop` and the planned
 stop fits slicks (`evidence` `"switched"`, thin, no gain): "Cars #43, #42 on
-slicks already, track 18 % wet and drying. No lap times yet. Thin evidence."
+Mediums already, track 18 % wet and drying. No lap times yet. Thin evidence."
 Once their lap times are enough they decide as usual: slicks slower lets the
 call go; slicks quicker keeps it.
 
@@ -3149,7 +3199,9 @@ rivals' own lap times can say no.
 benefit = gain a lap × laps (to the planned stop, or to the finish with none;
           at most 5 laps when going against the trend, wets while it dries)
 extra   = cost of stopping now with new tyres − cost of the planned stop with new tyres
-          (no stop planned: the whole stop)
+          (no stop planned: the whole stop; tyres on the car that will not reach the
+          planned stop or the flag inside the wear limit: a stop for new tyres at the
+          last lap they reach is the planned stop)
 margin  = 5 s (10 s for thin evidence or one car) + se × laps
 worth   = benefit − extra − margin
 ```
@@ -3158,8 +3210,8 @@ worth   = benefit − extra − margin
 |---|---|---|
 | `none` | nothing changing, nobody on other tyres | nothing |
 | `watch` | the weather is changing or a car is on other tyres, but no call | "Watching: #7 on wets, 2 sectors so far" |
-| `next_stop` | a stop is planned and gain − 2 se > 0.5% of a lap, held (or rivals already on slicks with the stop first: see above) | "Wets at the next stop": every plan fits wets there |
-| `box` | worth > 0, held | "BOX FOR WETS": the Box for wets plan |
+| `next_stop` | a stop is planned and gain − 2 se > 0.5% of a lap, held (or rivals already on slicks with the stop first: see above) | "Wets at the next stop" ("Mediums at the next stop" back to the dry kind): every plan fits them there |
+| `box` | worth > 0, held | "BOX FOR WETS" ("BOX FOR MEDIUMS"): the Box for wets (Box for Mediums) plan |
 | `no_sets` | the car has none of that kind, or none left | "No wets for this car." / "No new wets left." |
 
 **Held** means true for at least 15 s and over new evidence: 3 new sectors
@@ -3170,7 +3222,14 @@ could hold, the change is fitted at that stop on the evidence as it stands. Once
 called, "box" stays while worth ≥ −5 s, and "next stop" while gain − se > 0.
 
 Because the planned stop fits the new tyres anyway, `extra` charges only the
-extra stop, not the tyre change on top. Both stops are sized as the plans size
+extra stop, not the tyre change on top. When the tyres on the car will not reach
+the planned stop (or the flag) inside the wear limit at the wear this set has
+measured (`Engineer._tyres_last_lap`: wets on a drying track wear fast), a stop
+for tyres is needed anyway: the plan weighed against is that stop, at the last
+lap they reach (`follow_plan(stop_lap=..., fresh_tyres=True)`), so changing kind
+now costs only stopping a little earlier, and the gain counts for the laps to
+it. Before, the stop for the Mediums was weighed as a whole extra stop and never
+paid on the last laps, and the wets ran past the limit. Both stops are sized as the plans size
 them, for the laps after the change on the new kind (see
 [A change of tyre kind](#a-change-of-tyre-kind)), so the box call and the plans
 agree. The crossover's output (`crossover` in
@@ -3182,7 +3241,9 @@ agree. The crossover's output (`crossover` in
 - The plans (see [A change of tyre kind](#a-change-of-tyre-kind)) and the pick
   (see [How the recommended plan is chosen](#how-the-recommended-plan-is-chosen)).
 - The headline on both screens: "BOX FOR WETS" while the call is box and you
-  are not in the pits; the pit screen's sub line "· wets at this stop" (next
+  are not in the pits ("BOX FOR MEDIUMS" back to the dry kind: the car's own dry
+  compound, `to_word`; "BOX FOR SLICKS" only when the car's dry compound is not
+  known); the pit screen's sub line "· wets at this stop" (next
   stop) or "· wets quicker now" (a locked plan stops later).
 - `menu_warning` "Pit menu: set New Wet" while the game's pit menu is not set
   to those tyres. The app never changes the pit menu.

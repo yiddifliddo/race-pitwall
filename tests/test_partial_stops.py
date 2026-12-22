@@ -179,10 +179,14 @@ class ReWorkedInTheRaceTests(unittest.TestCase):
         self.assertEqual(r["stops"][0]["take"]["corners"], ["FL", "FR"])
 
     def test_corners_that_no_longer_hold_are_worked_again_from_the_wear_now(self):
-        # The plan changes the rears, but the fronts wear three times as fast: after the missed stop the
-        # tyres are worked again from the wear, and no corner goes past the limit.
+        # The plan changes the rears, but the fronts wear three times as fast. As soon as their
+        # measured wear says they will not last to the flag (lap 4), the corners are worked again from
+        # the wear (the rears kept at lap 9, the fronts at lap 22: "The tyres will not last to the
+        # finish."); after the missed stop again, and no corner goes past the limit.
         r = run("rears, fronts wearing")
-        self.assertEqual(len(changes(r["rows"])), 1)
+        self.assertEqual([c["why"] for c in changes(r["rows"])],
+                         ["The tyres will not last to the finish.", "Missed the stop planned for lap 9."])
+        self.assertFalse([w for lap, w in r["said"] if lap >= 4 and "Rear Mediums. Keep Fronts." in w])
         told = [w for lap, w in r["said"] if lap >= 10 and w.startswith(("Plan changed", "Box"))]
         self.assertTrue(told)
         self.assertFalse([w for w in told if "Rear Mediums. Keep Fronts." in w])
@@ -196,7 +200,8 @@ class ReWorkedInTheRaceTests(unittest.TestCase):
         # quicker than all four, so the stop re-worked from the wear says "Front Mediums. Keep Rears."
         # (never the plan's rears, never a new set by default).
         r = run("rears, fronts wearing, little fade")
-        self.assertEqual(len(changes(r["rows"])), 1)
+        self.assertEqual([c["why"] for c in changes(r["rows"])],
+                         ["The tyres will not last to the finish.", "Missed the stop planned for lap 9."])
         calls = [w for lap, w in r["said"] if lap >= 19 and w.startswith(("Box in", "Box next lap", "Box this lap"))]
         self.assertTrue(calls)
         for w in calls:

@@ -312,13 +312,42 @@ While the version starts with 0, anything can still change between versions.
   for a last lap the race most likely will not run: in a race to the clock
   the lap count the fuel is planned on stays a lap long while that lap could
   still come, and the warning came for it with the tyres lasting to the
-  flag. When wets kept on a track that has dried wear past the limit before
-  the flag, the warning is still said.
+  flag. When wets kept on a track that has dried would wear past the limit
+  before the flag, the plan is now changed instead (below).
 - A stop that changes back to slicks always names the compound: "All New
   Mediums." (the car's own dry tyre), never "All New Slicks.", also when
   the game gives no name for it, in Ask Bernie's plan and on the screens.
   Main's plan card says "new tyres (Mediums)" or "new tyres (Wets)", and
   the tyres header shows "Medium" without "slicks" after it.
+- Tyres that will not last get the plan changed, not only a warning. When
+  the tyres on the car will not reach the plan's next stop for tyres, or the
+  flag, inside the wear limit, Bernie changes the plan so they do: the
+  latest stop by then takes new tyres, else the next stop comes forward to
+  the last lap they reach, else a stop is added there ("Plan changed. Box
+  lap 31." on the radio, "Plan changed. The tyres will not last to the
+  finish." on Main). A Race Day Brief plan that changes some tyres only has
+  its corners worked again by the brief's own rule ("Front Mediums. Keep
+  Rears." when the fronts wear faster than planned). She goes by the wear
+  the set has measured as the laps come in, so wets kept on a drying track,
+  which wear fast, are caught as soon as their laps show it. The call for
+  the dry tyres now weighs boxing for them against that stop, not against no
+  stop at all, so on a dry track she says "Box for Mediums." when it pays.
+  While that call is on its way the plan is not first changed to new tyres
+  of the kind on the car, so you never hear "Plan changed. ... All New
+  Wets." and then "Box for Mediums." in the same lap. In the simulator's
+  race with rain from minute 10 to 30 and the even split, the wets kept at
+  the lap 22 stop went below the limit before the flag with only the tyre
+  warning on lap 28; now, on lap 26, she says "Box for Mediums. Mediums 5
+  seconds a lap quicker." and the Mediums go on that lap and last to the
+  flag.
+- The calls back to the dry tyres name your car's dry compound, never
+  "slicks": "Box for Mediums. Mediums 3 seconds a lap quicker.", "Mediums at
+  the next stop.", "No Mediums after all.", "BOX FOR MEDIUMS" on Main and the
+  Pit screen, "Stopped for Mediums on lap 26." and the crossover's lines on
+  Main ("Mediums 4.9 s a lap quicker"). A GT3 in Le Mans Ultimate has
+  Mediums and Wets only. "Slicks" is said only when the game gives no name
+  for the car's dry tyres. The counts of other cars on each kind of tyre
+  ("10 on slicks") and the Tyre column are as before.
 
 ## [0.7.4] - 2026-12-22
 

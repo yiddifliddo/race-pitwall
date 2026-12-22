@@ -53,7 +53,10 @@ and troubleshooting, in plain words. This README is the project overview.
   drying), track and air temperature and wind in mph, from both games; which
   kind of tyre every car is on (slicks, inters, wets); and the lap-time
   crossover: "Box for wets" when your class's lap times on wets beat slicks by
-  more than the extra stop costs, and "Box for slicks" on a drying track. No
+  more than the extra stop costs, and back to the dry tyres on a drying track,
+  named by your car's dry compound ("Box for Mediums"; "slicks" only when the
+  game gives no name). Tyres that will not last to the next stop or the flag at
+  the wear they have measured get the plan changed so they do. No
   forecast: it reacts to what is happening. Simulated only so far. New in
   0.6.0.
 - **Spins, contact and damage:** after your own spin, contact or a lock-up
@@ -344,7 +347,7 @@ As of 22 December 2026 (version 0.7.4, plus any changes listed under
 | Screens, fuel/energy/tyre maths, plans, pit countdown, lap logs | Working against the simulated race, and checked by replaying a real race. 2792 automated tests passed on 21 December 2026; counted again at each release. |
 | Fuel ratio (Le Mans Ultimate) | The pit menu's settings have been read from the game, and the race start matched energy x ratio. Plans and warnings work in the simulator. **A stop made with the ratio the app asks for has not been seen.** |
 | Where you come out, undercut, driver swaps | **Simulated only.** Where you come out was checked against simulated stops; the undercut and the swaps have not been seen in a real race. In a real race at Barcelona on 18 December 2026 (31 LMGT3 cars within 72 s, so 2 to 3 seconds was a place) the app was started with the car standing in its box and said "Out P26", then "P27"; the car came out P9. The cause (the drive into the pits counted again from the moment the car was first seen) is fixed. In a made-up field with that stop's figures the app now says "Out P9 to P20" (P10 on the screen) where the old sum gave P26; the range is wide because the pit lane there is still only assumed. The fix has not been seen in a race. |
-| Weather, every car's tyres, the crossover calls ("Box for wets", "Box for slicks") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
+| Weather, every car's tyres, the crossover calls ("Box for wets", "Box for Mediums") | **Simulated only, never seen live.** New in 0.6.0. Checked against the simulator's rain (`--weather`) and stand-ins for both games. Rain has not been driven in either game: how the games' rain, wetness and compound figures move, iRacing's `Precipitation` scale and whether Le Mans Ultimate names other cars' tyres are all unchecked, and every threshold is a reasoned guess. |
 | Spins, contact and damage on your own car, the repair on the stop, Claude's re-check | **Seen live once in Le Mans Ultimate**, at Barcelona on 16 December 2026 (LMGT3): a spin on lap 1 (damage 0 to 1, 1.6% of tread off the rear right), contact on laps 3 and 6 (damage 1 to 2, then 2 to 3), and the stop on lap 15 that repaired it (51.0 s stood still). The stop estimate the app read at the pit entry was 18.2 s and held no repair, and the car stood 33 s longer; whether the pit menu was set to repair at that moment is not known (the driver's screen showed 48.2 s with the repair). The app's plan in that race had no repair in it; since 0.7.0 the repair is added (the pit menu's "Repair Body (30s)", else about 11 s a dent, or what your repaired stops in that class took). Whether the kinds (spin or contact) were right, the game's web API giving the menu's seconds, and Claude's re-check have not been seen live. At Barcelona on 18 December 2026 the damage went 0 to 1 just after a stop with nothing touched and was called "Contact."; a rise with no impact recorded by the game and no tread lost is now "Body damage". How big a real hit reads in the game's impact record has not been measured (the app takes 50 or more, within 5 seconds, as a hit: a guess). iRacing: never seen live; it cannot see tyre loss on track, and its incident-point rules are tested only on made-up readings. |
 | Reading Le Mans Ultimate | **Working in solo practice and in one 45-minute race** (30 cars, no pit stops). The raw data matched the game's own results file exactly. A pit stop with refuelling and a repair was read live at Barcelona on 16 December 2026 (LMGT3): 76.8 s in the pit lane, 51.0 s stood still, 36.4 L and 45.6% energy added (the plan asked for 37.5 L and energy to 100%), no tyres. |
 | Reading iRacing | **Built from the public iRacing SDK, not yet checked in the real sim** (iRacing was not available). Tested against a stand-in that writes the SDK layout, including a whole simulated race read back through it. See [docs/IRACING.md](docs/IRACING.md). |
@@ -801,7 +804,7 @@ the one that stops latest wins, "Pit now" is not recommended while waiting a
 lap would cost next to nothing, and a plan that runs a set of tyres until it
 fails is not recommended if another plan avoids it. When the lap times say box
 for other tyres now (see [Weather and tyres](#weather-and-tyres)), the stop this
-lap becomes **Box for wets** (or slicks, or inters) and is the recommended plan;
+lap becomes **Box for wets** (or **Box for Mediums**, by the car's dry compound, or inters) and is the recommended plan;
 when they say change at the next stop, every plan fits the new tyres there.
 [docs/STRATEGY.md](docs/STRATEGY.md) has the detail.
 
@@ -1048,8 +1051,9 @@ the track is, and checked against its lap times. The **crossover** compares
 your class's lap and sector times on each kind of tyre like for like, and calls
 "Box for wets" (or inters) when the other tyres are quicker by more than the
 extra stop costs over the laps to the planned stop, with a margin, and only once
-the evidence has held. It works the other way on a drying track ("Box for
-slicks"). With nobody in your class on the other tyres yet, it uses your own lap
+the evidence has held. It works the other way on a drying track, naming your
+car's dry compound ("Box for Mediums"; "Box for slicks" only when the game
+gives no name for it). With nobody in your class on the other tyres yet, it uses your own lap
 times against earlier sessions or your dry pace, and says the evidence is thin.
 On a drying track with rivals already on slicks, a planned stop that comes
 before their lap times fits slicks, rather than a stop of its own later; in the
@@ -1095,11 +1099,11 @@ are in the pits, and never after the flag.
 | In the pit lane, when you came in before "Box this lap." was said | "In the pits." then what to take, once. |
 | One lap and half a lap before the pit entry | "Rejoin P14." ("Rejoin P5 in class." in a race with more than one class), a call of its own (straight after the box call when the pit lane begins late in the lap), said when the voice is free with the place of that moment, dropped rather than said late. |
 | Three-quarters of the way round that lap (not when the box call itself came that late) | "Box, box. Box this lap." ("Box, box. All New Wets." when the stop changes the kind of tyre) |
-| The lap times say the other kind of tyre is quicker by more than the extra stop costs (the crossover), with nothing locked that stops later | "Box for wets. Wets 4 seconds a lap quicker." as one call with the box call, then what to take ("All New Wets.") and where you come out. "Box for slicks." on a drying track, "Box for inters." for a car that has them. Thin evidence says "Your lap times only." or "Earlier sessions only." instead of the seconds, or adds "Tyres not confirmed." when the rivals' tyres were worked out. If you stay out: "Box, box. Box for wets." once a lap. |
-| The change is for a stop already planned more than a lap away | "Wets at the next stop." |
+| The lap times say the other kind of tyre is quicker by more than the extra stop costs (the crossover), with nothing locked that stops later | "Box for wets. Wets 4 seconds a lap quicker." as one call with the box call, then what to take ("All New Wets.") and where you come out. On a drying track by your car's dry compound, "Box for Mediums. Mediums 3 seconds a lap quicker." ("Box for slicks." only when the game gives no name for it); "Box for inters." for a car that has them. Thin evidence says "Your lap times only." or "Earlier sessions only." instead of the seconds, or adds "Tyres not confirmed." when the rivals' tyres were worked out. If you stay out: "Box, box. Box for wets." once a lap. |
+| The change is for a stop already planned more than a lap away | "Wets at the next stop." ("Mediums at the next stop." back to the dry tyres: the car's dry compound, "slicks" only when the game gives no name) |
 | After either, when the game's pit menu is not set to those tyres | "Set wets in the pit menu." |
 | A locked plan stops later than the lap times say | "Wets quicker. Locked plan stops lap 13." (news, not a second instruction) |
-| The tyres for this stop change after "Box this lap." was said | "Box for slicks." (once) |
+| The tyres for this stop change after "Box this lap." was said | "Box for Mediums." ("Box for wets.", once) |
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |

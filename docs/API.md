@@ -1747,7 +1747,7 @@ pits. **Simulated only.**
 | `status` | string | | `"none"`, `"watch"`, `"next_stop"`, `"box"` or `"no_sets"` |
 | `call` | string or null | | `"box"` when the screens and the voice say box for the other tyres; null otherwise, and null when a locked plan stops later (then `status` stays `"box"` and `locked_stop_lap` is set) |
 | `fitted` | string | | The player's kind of tyre now |
-| `to`, `to_word` | string or null | | The kind compared with, and its word ("wets", "slicks", "inters") |
+| `to`, `to_word` | string or null | | The kind compared with, and its word: "wets", "inters", and the dry kind by the car's own dry compound in the plural ("Mediums" for a GT3 in Le Mans Ultimate: the compound on the car when it is a dry one, else the first dry one in the car's list); "slicks" only when the car's dry compound is not known. The headline "BOX FOR MEDIUMS" and every call are made from it |
 | `gain_s_per_lap`, `gain_se_s` | number or null | s | What the other kind gains a lap (negative: loses), and its standard error |
 | `evidence` | string or null | | `"rivals"` (class cars' sector or lap times), `"history"` (your laps against earlier sessions), `"assumed"` (your laps against your dry pace) or `"switched"` (at least two class rivals already on slicks, the track drying and the planned stop too close for their lap times: `next_stop` with no gain; or the other way, at least two class rivals already on wets, raining on a track 30% wet or more and the planned stop this lap or next: then your own laps on slicks do not overrule it) |
 | `thin` | bool | | Thin evidence: your own laps only, rivals whose tyres were worked out, or `"switched"` |
@@ -1924,7 +1924,7 @@ now"), or the race is over.
 | `change_to` | string or null | | The kind of tyre this plan changes to (`"wet"`, `"inter"`, `"dry"`) when the crossover says change; null otherwise |
 | `compound_cost_s` | number | s | What the laps still run on the old kind of tyre cost (the gain a lap times the laps to the first stop, up to the crossover's horizon); part of `est_time_cost_s`. 0.0 with no change |
 | `change_blocked` | bool | | Only with a change: no new set of that kind is left, so nothing is changed |
-| `crossover_box` | bool | | Only on the plan the crossover's box call follows: the stop this lap, renamed "Box for wets" (or slicks, or inters). It is the calculated pick |
+| `crossover_box` | bool | | Only on the plan the crossover's box call follows: the stop this lap, renamed "Box for wets" (or "Box for Mediums", "Box for inters": `crossover.to_word`). It is the calculated pick |
 
 See [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind).
 
@@ -1999,7 +1999,7 @@ The locked plan, re-worked on every update; null when nothing is locked.
 | `stops` | list | Every stop to the finish on the locked plan, as in plans, each with its `rejoin`; `take` is the first. Empty in the pits, at "BOX NOW" and when no stop is left. |
 | `stop_count` | int | Stops left on the plan |
 | `tyre_risk` | bool or null | As in plans |
-| `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12."; with a race plan followed, "No wets after all." (or slicks) through the lap after the crossover's call for the other tyres at the next stop dropped before that stop |
+| `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12."; with a race plan followed, "No wets after all." ("No Mediums after all." back to the dry kind) through the lap after the crossover's call for the other tyres at the next stop dropped before that stop |
 | `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. When the crossover says box for other tyres and the locked plan stops later, the "Box for wets" plan is offered here at once. |
 | `save` | object or null | For a saving plan: `{fuel_target (L/lap), energy_target (%/lap or null), still_to_find_pct}` |
 | `drivers`, `drivers_note` | list or null, string or null | As in plans, for the locked plan; null with one driver |
@@ -2033,7 +2033,7 @@ plan in one.
 | `status` | string | `"waiting"` (no burn figure to work it on yet: the first clean lap has not been driven), `"following"`, `"suspended"` (a plan the driver locked comes first; unlocking goes back to it) or `"done"` (let go, with `note` saying why, or the session is over) |
 | `stop_laps` | list of int | The planned stops still to make |
 | `next_lap` | int or null | The first of them; null with none left or when `status` is `"done"` |
-| `changed` | object or null | The latest time the plan was placed again: `n` (which change, counted over the session), `at_lap`, `why` (plain words, for example "Cannot reach lap 22 on the fuel you have.", "Not enough energy to reach the finish without another stop.", "A stint is now longer than the car can go on a full load.", "The race is shorter than planned.", "Stopped for wets on lap 10.", "Lap 22 went by with another plan locked."), `from` and `to` (the stop laps before and after). Null until it has changed. The pages show it on `at_lap` and the lap after. |
+| `changed` | object or null | The latest time the plan was placed again: `n` (which change, counted over the session), `at_lap`, `why` (plain words, for example "Cannot reach lap 22 on the fuel you have.", "Not enough energy to reach the finish without another stop.", "A stint is now longer than the car can go on a full load.", "The race is shorter than planned.", "Stopped for wets on lap 10.", "Stopped for Mediums on lap 26.", "The tyres will not last to the finish." or "The tyres will not last to lap 33." (the tyres on the car will not reach the next tyre stop or the flag inside the wear limit at the wear this set has measured: a stop for new tyres is made, brought forward or added), "Lap 22 went by with another plan locked."), `from` and `to` (the stop laps before and after). Null until it has changed. The pages show it on `at_lap` and the lap after. |
 | `note` | string or null | Why it was let go: "Race plan no longer fits: back to the engineer's own plans" ("Data run plan no longer fits: ..." for a data run's) |
 | `n` | int | Which plan this is of those given this session (a new plan, or a clear, starts the calls afresh) |
 | `kind` | string | Only when the plan says the conditions it was made in: `"dry"` or `"wet"` (a saved plan's own `kind`) |
@@ -2306,7 +2306,7 @@ player is done; "Chequered flag. Finish this lap." once the flag
 is out; "In the pits." standing in the pits with nothing to plan on; "Box this
 lap: the front left tyre has failed." with a failed tyre; "BOX NOW" whenever
 `next_stop` says the car cannot get round to the pits again (`phase` `"box"`,
-`laps_until` null), a plan locked or not; "BOX FOR WETS" (or slicks, or inters)
+`laps_until` null), a plan locked or not; "BOX FOR WETS" (or "BOX FOR MEDIUMS", "BOX FOR INTERS": `crossover.to_word`)
 while `crossover.call` is `"box"` and the car is not in the pits. The order is
 the pit screen's, so the two always say the same thing.
 

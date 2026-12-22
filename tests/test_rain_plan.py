@@ -4,12 +4,18 @@
   back ("No wets after all. Box lap 17. Keep These Tyres."), and said again if wets come back; "You're
   still on Mediums." when a stop called for wets left the car on its slicks; the late reminder and
   the pit menu line name the compound ("Box, box. All New Mediums.", "Set Mediums in the pit menu."),
-  never "Slicks"; a plan made dry on a wet start says so once.
+  never "Slicks", and so do the crossover's calls back to the dry kind ("Mediums at the next stop.",
+  "No Mediums after all."); a plan made dry on a wet start says so once.
 - The sums (engineer._crossover, crossover.py): weighed against the race plan's own stops while it
   is followed; wets at a stop this lap or next when class rivals are already on them in the rain; a
   plan as saved drops a stop it no longer needs once the weather has changed.
 - The re-work after a change of tyre kind (engineer._base_spread): the new kind's own wear, burn and
   lap time until the new set has its own, never the plan's dry wear.
+- Tyres that will not last (engineer._tyres_last_lap, _base_tyre_stop): when the set on the car will
+  not reach the plan's next tyre stop or the flag inside the wear limit at its measured wear (wets
+  kept on a drying track), the plan is changed so it does, and the crossover weighs boxing for the
+  dry compound now against that stop; while that box call is on its way the plan is not first
+  changed to new tyres of the kind on the car (_xo_tyres_coming).
 
 The simulated races are driven as tests/test_baseline.py drives them (the simulated driver doing as
 the engineer says). The simulator's weather times are race minutes ("rain-at:5:0.6" is rain from
@@ -27,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from race_engineer.engineer import Engineer
-from race_engineer.pitcalls import PitCalls, WET_START_WORDS, baseline_calls, kind_noun, next_stop
+from race_engineer.pitcalls import PitCalls, WET_START_WORDS, baseline_calls, kind_noun, kind_word, next_stop
 from race_engineer.weather import Weather
 import test_baseline
 from test_baseline import SHORT_FIRST, drive
@@ -185,10 +191,28 @@ class CompoundNameTests(unittest.TestCase):
                          ["Box, box. All New Mediums."])
 
     def test_the_pit_menu_line_for_slicks(self):
+        # The call names the car's dry compound too: "Mediums at the next stop.", never "Slicks".
         calls = PitCalls()
-        xo = dict(NEXT, to="dry", to_word="slicks", menu_warning="Pit menu: set New Medium")
+        xo = dict(NEXT, to="dry", to_word="Mediums", menu_warning="Pit menu: set New Medium")
         self.assertEqual(run_calls(calls, xo=xo, compounds=ON_WETS),
-                         ["Slicks at the next stop.", "Set Mediums in the pit menu."])
+                         ["Mediums at the next stop.", "Set Mediums in the pit menu."])
+
+    def test_the_dry_kind_taken_back_by_its_compound(self):
+        calls = PitCalls()
+        xo = dict(NEXT, to="dry", to_word="Mediums")
+        self.assertEqual(run_calls(calls, xo=xo, compounds=ON_WETS), ["Mediums at the next stop."])
+        self.assertEqual(run_calls(calls, t0=120.0, xo=dict(xo, status="watch"), compounds=ON_WETS),
+                         ["No Mediums after all. Box lap 12. Keep These Tyres."])
+
+    def test_slicks_only_when_the_dry_compound_is_not_known(self):
+        calls = PitCalls()
+        xo = dict(NEXT, to="dry", to_word="slicks")
+        self.assertEqual(run_calls(calls, xo=xo, compounds={"player": {"name": None, "cat": "wet"}}),
+                         ["Slicks at the next stop."])
+        self.assertEqual(kind_word({"compounds": ON_WETS}, "dry"), "Mediums")
+        self.assertEqual(kind_word({"compounds": {"available": ["Hard", "Wet"]}}, "dry"), "Hards")
+        self.assertEqual(kind_word({}, "dry"), "slicks")
+        self.assertEqual(kind_word({"compounds": ON_WETS}, "wet"), "wets")
 
 
 class WetStartWordsTests(unittest.TestCase):
@@ -499,14 +523,81 @@ class WetFiguresTests(unittest.TestCase):
         self.assertAlmostEqual(seen["tyre_laps"], 5.0)               # (100 - 90) / 2.0
 
 
-# The tread said as % left, as the game shows it (pitcalls.tyre_warning_words): never "worn".
-WARNING = "Tyre warning. The front left is down to 40 percent left, the limit is 25."
+class TyresLastLapTests(unittest.TestCase):
+    """engineer._tyres_last_lap and _base_tyre_stop, on figures made by hand: the front left 60 %
+    left, wearing 6 % a lap on wets on a drying track (measured), the limit 25, lap 26 just begun,
+    7 laps to the flag. It reaches the end of lap 30 inside the limit (25 + 35 / 6 = 30.8)."""
+
+    RACE = {"tyre_tread": 60.0, "tyre_rate": 6.0, "tyre_threshold": 25.0, "current_lap": 26, "lap_frac": 0.0,
+            "laps_to_finish": 7.0}
+
+    def eng(self, *, wear_from="laps", set_laps=4, condition="wet-dry", cat="wet"):
+        eng = Engineer(log_dir=None)
+        eng.tyres = SimpleNamespace(wear_from=wear_from, set_laps=set_laps, condition=condition,
+                                    worst=lambda: (0, 60.0, 6.0))
+        eng.compounds = SimpleNamespace(player_cat=cat)
+        return eng
+
+    @staticmethod
+    def plan(*stops):
+        return {"stops": [dict({"lap": n, "new_tyres": True}, **kw) for n, kw in stops]}
+
+    def test_the_last_lap_they_reach(self):
+        eng = self.eng()
+        self.assertEqual(eng._tyres_last_lap(self.RACE, self.plan()), 30)                    # to the flag
+        self.assertEqual(eng._tyres_last_lap(self.RACE, self.plan((31, {}))), 30)            # to lap 31
+        self.assertIsNone(eng._tyres_last_lap(self.RACE, self.plan((30, {}))))               # they reach it
+        # A stop that keeps them, or changes corners without that wheel, is not the stop they need.
+        self.assertEqual(eng._tyres_last_lap(self.RACE, self.plan((29, {"new_tyres": False}))), 30)
+        self.assertEqual(eng._tyres_last_lap(self.RACE, self.plan((29, {"corners": ["RL", "RR"]}))), 30)
+        self.assertIsNone(eng._tyres_last_lap(self.RACE, self.plan((29, {"corners": ["FL", "FR"]}))))
+        # The flag as it most likely is: 4 laps to go, they reach it.
+        eng._likely_to_go = 4.0
+        self.assertIsNone(eng._tyres_last_lap(self.RACE, self.plan()))
+        # Worn past the limit already: this lap.
+        eng._likely_to_go = None
+        self.assertEqual(eng._tyres_last_lap(dict(self.RACE, tyre_tread=24.0), self.plan()), 26)
+
+    def test_only_on_this_sets_measured_wear(self):
+        for kw in ({"wear_from": "other conditions"}, {"wear_from": "history"}, {"set_laps": 1},
+                   {"condition": "wet-dry", "cat": "dry"}):          # just out on Mediums, the lap begun on wets
+            with self.subTest(**kw):
+                self.assertIsNone(self.eng(**kw)._tyres_last_lap(self.RACE, self.plan()))
+
+    def test_the_stop_by_that_lap(self):
+        eng = self.eng()
+        tried = []
+
+        def worked(laps, tyres):
+            tried.append((list(laps), list(tyres)))
+            return None if laps == [30, 40] else {"stops": [{"lap": n, "new_tyres": t} for n, t in zip(laps, tyres)]}
+
+        def stop(laps, tyres):
+            got = eng._base_tyre_stop({}, self.RACE, laps, tyres, 30, worked)
+            return None if got is None else (got["laps"], got["tyres"])
+        self.assertEqual(stop([], []), ([30], [True]))                                 # added
+        self.assertEqual(stop([33], [False]), ([30], [True]))                          # brought forward
+        self.assertEqual(stop([28, 33], [False, False]), ([28, 33], [True, False]))    # new tyres at lap 28
+        self.assertEqual(stop([33, 40], [False, True]), ([30, 33, 40], [True, False, True]))   # (moved: too long)
+
+    def test_not_new_wets_first_while_box_for_mediums_is_on_its_way(self):
+        # The crossover's change to the dry kind sees to the tyres: it says box, or it is watching
+        # and boxing now already pays (its hold still running) while the tyres reach past this lap.
+        eng = self.eng()
+        watch = {"to": "dry", "status": "watch", "call": None, "worth_s": 12.0}
+        self.assertTrue(eng._xo_tyres_coming(watch, 26, 30))
+        self.assertTrue(eng._xo_tyres_coming(dict(watch, status="box", call="box"), 26, 26))
+        self.assertFalse(eng._xo_tyres_coming(watch, 26, 26))                    # they must stop this lap
+        self.assertFalse(eng._xo_tyres_coming(dict(watch, worth_s=-3.0), 26, 30))  # it does not pay
+        self.assertFalse(eng._xo_tyres_coming(dict(watch, worth_s=None), 26, 30))
+        self.assertFalse(eng._xo_tyres_coming(dict(watch, to="wet"), 26, 30))      # the kind on the car
+        self.assertFalse(eng._xo_tyres_coming(None, 26, 30))
 
 
 class TyreWarningRaceTests(unittest.TestCase):
     """The tyre warning only when the tyres really will pass the wear limit before the stop or the
-    flag ("rain-at:10,dry-at:30" with a saved plan: the wets go on at the first stop, and wear fast
-    once the track is dry)."""
+    flag, and otherwise the tyres changed in time ("rain-at:10,dry-at:30" with a saved plan: the
+    wets go on at the first stop, and wear fast once the track is dry)."""
 
     def test_not_said_when_the_tyres_last_to_the_flag(self):
         run = wet_race("drying, short first")
@@ -519,16 +610,37 @@ class TyreWarningRaceTests(unittest.TestCase):
         _lap, _set, tread, _left, rate, _held, likely = run["tyres"][-1]
         self.assertGreater(tread - likely * rate, 25.0)
 
-    def test_said_when_they_will_not(self):
+    def test_box_for_mediums_when_they_will_not(self):
         # The plan keeps the wets at its stop on lap 22, sized on the wear the wets have on a wet
-        # track; on the dry track from lap 25 they wear four times as fast, and the front left goes
-        # past the limit before the flag. The warning is right, and said once.
+        # track; on the dry track from lap 25 they wear four times as fast. Before, the front left
+        # went past the limit before the flag and only the warning was said (lap 28). Now, as soon as
+        # the wets' measured wear says they will not reach the flag (lap 26), boxing for the dry
+        # compound is weighed against the stop for tyres they need anyway (not against no stop), it
+        # pays, and the crossover says "Box for Mediums.": the Mediums go on at once. The plan is not
+        # first changed to new wets on a dry track ("Plan changed. Box lap 31. ... All New Wets." and
+        # then "Box for Mediums." in the same lap: two calls that said opposite things).
         run = wet_race("drying, even split")
-        said = [(lap, w) for lap, w in run["said"] if w.startswith("Tyre warning")]
-        self.assertEqual(said, [(28, WARNING)])
-        last = run["tyres"][-1][1]
-        under = [r[0] for r in run["tyres"] if r[1] == last and r[2] < 25.0]
-        self.assertTrue(under and under[0] > 28, under)
+        self.assertFalse([w for _lap, w in run["said"] if w.startswith("Tyre warning")], run["said"])
+        self.assertEqual([s["lap"] for s in run["stops"]][:2], [11, 22])
+        last = run["stops"][-1]
+        self.assertGreater(last["lap"], 22)
+        self.assertEqual((last["take"]["compound"], last["take"]["compound_change"]), ("dry", True))
+        words = [w for _lap, w in run["said"]]
+        self.assertTrue([w for w in words if w.startswith("Box for Mediums. Mediums ")], words)
+        self.assertFalse([w for w in words if "slicks" in w.lower()], words)
+        after = [w for lap, w in run["said"] if 22 < lap <= last["lap"]]
+        self.assertFalse([w for w in after if "All New Wets" in w or w.startswith("Plan changed")], after)
+        # Weighed against the tyre stop: at the first box call the tyres on the car would not have
+        # reached the flag, and boxing now paid against stopping a few laps later all the same.
+        box = next(r["crossover"] for r in run["rows"] if (r["crossover"] or {}).get("status") == "box")
+        self.assertGreater(box["worth_s"], 0.0)
+        self.assertLess(box["extra_stop_s"], 15.0, box)                  # (not a whole extra stop)
+        # The wets were never run below the limit, and the set on at the flag is well above it.
+        wets = run["tyres"][-1][1] - 1
+        self.assertFalse([r for r in run["tyres"] if r[1] == wets and r[2] < 25.0])
+        self.assertGreater(run["tyres"][-1][2], 25.0)
+        # The headline said the dry compound by name.
+        self.assertIn("BOX FOR MEDIUMS", {r["headline"] for r in run["rows"]})
 
 
 class RivalsOnWetsRaceTests(unittest.TestCase):

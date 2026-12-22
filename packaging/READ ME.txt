@@ -143,8 +143,9 @@ FROM 0.7.0
     repair, held through the stop, and the pit lane is measured from your
     own clean stops at each track.
   - Weather: rain, track wetness, temperatures and wind (in mph), which tyres
-    every car is on, and "Box for wets" or "Box for slicks" when the lap
-    times say so. There is no forecast: it reacts to what is happening.
+    every car is on, and "Box for wets" or "Box for Mediums" (the car's
+    dry tyres by their own name) when the lap times say so. Tyres that will
+    not last to the next stop or the flag get the plan changed so they do. There is no forecast: it reacts to what is happening.
   - After a spin, contact or damage: the app shows what each tyre lost,
     measures the wear again from the laps after it, adds the repair to the
     next stop, and has Claude re-check the plans at once (with the Claude
