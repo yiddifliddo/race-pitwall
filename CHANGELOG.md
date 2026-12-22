@@ -87,12 +87,36 @@ While the version starts with 0, anything can still change between versions.
   take away a stop. A change that does not work turns red with one line
   saying why, and Save stays greyed until it works. Name it and save it, or
   Save as new; open, delete (it asks first) or keep many saved plans.
+- **Execute Race Plan** on Main, beside Practice Session and the same size.
+  It opens a big list of your saved plans for this game, track and class
+  (every saved plan before a session). Tap one and it becomes the race plan:
+  the race follows it, and in a race Bernie says "Race plan: ELMS Super 60
+  Spa. First stop lap 17." as before.
+- The **RACE BRIEF** card on Main in practice, qualifying and warm-up: the
+  plan as one line from lap 1 to the flag. At each box lap a circle with a
+  little car (its new tyres white), the box lap and its window above it, and
+  under it the fuel in the game's order (energy, laps, fuel ratio, litres),
+  the wear of each corner and the tyre call ("Keep These Tyres", "Front
+  Mediums. Keep Rears."). The start's load is on the left and PLAN A and its
+  name on the right.
+- Bernie says the race brief: the start load, then each stop with its fuel,
+  its wear and its tyres, once a session when you join a practice,
+  qualifying or warm-up at the plan's track (in the garage or the pits), and
+  again each time you press Execute Race Plan. With 5 and 2 minutes left in
+  practice and qualifying she reminds you: "Five minutes left in
+  qualifying. Load your race set-up. Race fuel: virtual energy 100 percent,
+  19 laps. Fuel ratio nought point ninety-two. You should see 92 litres."
+  The repeat key gives the short brief (the start load and the box laps). A
+  plan for another track or class, or made in another car of the class, gets
+  one line saying so. Nothing is said on a test day, and in a race only the
+  plan's first line.
 
 ### Changed
 
 - The start window's **Race plan** button is gone; the **Race Day Brief**
-  button beside Start and Restart takes its place. The Race plan page
-  (`/plan`) is still there from the Setup page.
+  button beside Start and Restart takes its place.
+- A race plan for another class at the same track is no longer followed in
+  the race (a GT3 plan in a Hypercar).
 
 - The Stream Deck start key opens the start window too. Tick "Start the race
   engineer when this window opens" so one press starts everything, as before.
@@ -107,6 +131,14 @@ While the version starts with 0, anything can still change between versions.
   voice answers.
 - The download packs the part of the window toolkit the Race Day Brief uses
   to measure its text (`tkinter.font`), beside the start window's own.
+
+### Removed
+
+- The Race plan web page (`/plan`) and its links on Main, the Pit screen and
+  Setup (Setup's Race plan panel too). Plans are made in the start window's
+  Race Day Brief and picked with Execute Race Plan on Main; the practice data
+  run is Main's Practice Session button. The race plan's addresses
+  (`/api/plan` and the rest) stay for scripts.
 
 ## [0.7.4] - 2026-12-22
 

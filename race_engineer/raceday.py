@@ -925,3 +925,129 @@ def wear_text(wear: dict | None) -> str:
     if all(wear.get(c) is None for c in WHEELS):
         return ""
     return "Wear " + "  ".join(f"{c} {'-' if wear.get(c) is None else format(wear[c], '.0f')}" for c in WHEELS)
+
+
+# -- the race brief (Main and Bernie, from a saved plan) ---------------------------------------------
+
+BRIEF_SESSIONS = range(1, 10)   # practice (1 to 4), qualifying (5 to 8) and warm-up (9): never test day or race
+
+
+def _brief_entry(saved: dict) -> dict:
+    """A car book entry made from a saved plan's own figures (they have the race's multipliers in
+    already), so the plan is worked out again with nothing but the plan: on any PC, and after the
+    practice data it was made from has gone."""
+    part = saved.get("plan") if isinstance(saved.get("plan"), dict) else {}
+    kept = part.get("fig") if isinstance(part.get("fig"), dict) else {}
+    fig = {name: {"v": v, "from": "game"} for name, v in raceplan.values(kept).items() if v is not None}
+    corners = kept.get("corners")
+    if isinstance(corners, list) and len(corners) == 4 and all(_num(c) is not None for c in corners):
+        for name, c in zip(raceplan.CORNER_FIGURES, corners):
+            fig[name] = {"v": _num(c), "from": "game"}
+    return {"game": saved.get("game"), "track": saved.get("track"), "car": saved.get("car"), "cls": saved.get("cls"),
+            "kind": saved.get("kind"), "sessions": {"60": "plan"}, "fig": fig,
+            "tyres": list(saved.get("tyres") or []), "tyre_name": saved.get("tyre_name")}
+
+
+def _brief_rules(saved: dict) -> dict:
+    """The plan's race rules with the multipliers taken as 1: its figures have them in already."""
+    return dict(rules(saved.get("rules")), wear_x=1.0, fuel_x=1.0)
+
+
+def brief(saved) -> dict | None:
+    """The race brief for a saved plan (savedplans.clean's form): the plan worked out again on its
+    own figures, start load held and tyres as saved, so the fills are those the race calls.
+
+    {"id", "title" (the plan's name), "game", "track", "car", "cls", "kind", "letter", "plan_name",
+    "race": {"laps", "minutes"}, "race_laps", "timed", "formation_laps", "ok", "reasons", "wear":
+    "corners", "worst" or None, "start": {"energy_pct", "energy_laps", "fuel_ratio", "fuel_l",
+    "fuel_laps", "tyres"}, "stops": [{"n", "lap", "window", "energy_pct", "energy_laps",
+    "fuel_ratio", "fuel_l", "fuel_laps", "add_l", "wear", "corners", "tyres"}], "stop_laps", "flag":
+    {"lap", "wear"} or None}. A plan that cannot be worked out (no fuel figure kept) still has its
+    box laps and tyres, with no fuel. None when it is not a saved plan. Never raises."""
+    if not isinstance(saved, dict) or not isinstance(saved.get("plan"), dict):
+        return None
+    try:
+        part = saved["plan"]
+        race = _brief_rules(saved)
+        entry = _brief_entry(saved)
+        names = tyre_names(entry, race)
+        laps = [int(x) for x in part.get("stop_laps") or [] if isinstance(x, int) and not isinstance(x, bool)]
+        tyres = [list(t) if isinstance(t, (list, tuple)) else [] for t in part.get("tyres") or []]
+        tyres = (tyres + [[]] * len(laps))[:len(laps)]
+        start = part.get("start") if isinstance(part.get("start"), dict) else {}
+        energy = _num(start.get("energy_pct"))
+        got = check(entry, race, stop_laps=laps, tyres=tyres, start_energy_pct=energy,
+                    start_fuel_l=None if energy is not None else _num(start.get("fuel_l")))
+        lap_s = _num((entry["fig"].get("lap_s") or {}).get("v"))
+        length = raceplan.race_laps(race.get("laps"), race.get("minutes"), lap_s)
+        letter = part.get("letter") if part.get("letter") in LETTERS else None
+        out = {"id": saved.get("id"), "title": saved.get("name") or "Race plan", "game": saved.get("game"),
+               "track": saved.get("track"), "car": saved.get("car"), "cls": saved.get("cls"),
+               "kind": saved.get("kind") or "dry", "letter": letter, "plan_name": PLAN_NAMES.get(letter),
+               "race": {"laps": race.get("laps"), "minutes": race.get("minutes")},
+               "race_laps": None if length is None else length["laps"], "timed": "laps" not in race,
+               "formation_laps": race["formation_laps"], "stop_laps": list(laps),
+               "ok": bool(got.get("ok")), "reasons": list(got.get("reasons") or [])[:3]}
+        corners_known = _corner_rates(entry) is not None
+        out["wear"] = "corners" if corners_known else "worst" if (entry["fig"].get("wear_per_lap") or {}).get("v") else None
+        if got.get("stops") is not None and isinstance(got.get("start"), dict):
+            keep = ("n", "lap", "window", "energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps", "add_l",
+                    "wear", "corners", "tyres")
+            out.update(start=dict(got["start"]), stops=[{k: s.get(k) for k in keep} for s in got["stops"]],
+                       flag=got.get("flag"))
+        else:
+            # The plan as saved, words only: its box laps and its tyres, the start load as kept.
+            out.update(start=dict({k: start.get(k) for k in raceplan._START},
+                                  tyres=tyre_words(OPTIONS[1], names["dry"])),
+                       stops=[{"n": i + 1, "lap": lap, "window": None, "energy_pct": None, "energy_laps": None,
+                               "fuel_ratio": None, "fuel_l": None, "fuel_laps": None, "add_l": None, "wear": None,
+                               "corners": [c for c in WHEELS if c in t], "tyres": tyre_words(t, names["dry"])}
+                              for i, (lap, t) in enumerate(zip(laps, tyres))], flag=None)
+        return out
+    except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError, IndexError):
+        return None
+
+
+def executed(saved) -> dict | None:
+    """A saved plan as the race follows it (raceplan.clean's form, for raceplan.save and the
+    engineer's set_baseline): its race length, tyre sets and formation laps, its box laps, a new
+    set at each stop that changes any tyre (the race counts any change as a set), its start load (as
+    its brief works it out, so the race starts from what Bernie said; as saved when it cannot be)
+    and its figures with the multipliers in; with its name ("title"), its id ("plan_id"), the
+    conditions it was made for ("kind") and the dry tyre's name. None when it is not one."""
+    if not isinstance(saved, dict) or not isinstance(saved.get("plan"), dict):
+        return None
+    part, race = saved["plan"], rules(saved.get("rules"))
+    start = part.get("start") if isinstance(part.get("start"), dict) else {}
+    worked = (brief(saved) or {}).get("start") or {}
+    if worked.get("energy_pct") is not None or worked.get("fuel_l") is not None:
+        start = {k: worked.get(k) for k in raceplan._START}
+    laps = part.get("stop_laps") or []
+    tyres = (list(part.get("tyres") or []) + [[]] * len(laps))[:len(laps)]
+    shape = part.get("shape") if part.get("shape") in raceplan.NAMES else ("even" if laps else "no_stop")
+    length = {"laps": race["laps"]} if "laps" in race else {"minutes": race.get("minutes")}
+    if race.get("tyre_sets") is not None:
+        length["tyre_sets"] = race["tyre_sets"]
+    length["formation_laps"] = race["formation_laps"]
+    fig = {k: v for k, v in raceplan.values(part.get("fig")).items() if v is not None}
+    return raceplan.clean({"game": saved.get("game"), "track": saved.get("track"), "car": saved.get("car"),
+                           "cls": saved.get("cls"), "race": length, "shape": shape, "stop_laps": list(laps),
+                           "new_tyres": [bool(t) for t in tyres], "start": start, "fig": fig,
+                           "title": saved.get("name"), "plan_id": saved.get("id"), "kind": saved.get("kind"),
+                           "tyre_name": saved.get("tyre_name")})
+
+
+def from_executed(plan) -> dict | None:
+    """The race plan as the race follows it (raceplan.clean's form) as a saved plan, for its brief
+    when the saved plan it came from is not there any more (or it was saved by an earlier version):
+    all four tyres at a stop that takes a new set, none at the others; the worst tyre's wear only."""
+    if not isinstance(plan, dict) or not isinstance(plan.get("stop_laps"), list):
+        return None
+    race = plan.get("race") if isinstance(plan.get("race"), dict) else {}
+    return {"id": plan.get("plan_id"), "name": plan.get("title") or plan.get("name"), "game": plan.get("game"),
+            "track": plan.get("track"), "car": plan.get("car"), "cls": plan.get("cls"),
+            "kind": plan.get("kind") or "dry", "rules": dict(race, dry_tyre=plan.get("tyre_name")),
+            "tyre_name": plan.get("tyre_name"), "tyres": [],
+            "plan": {"letter": None, "shape": plan.get("shape"), "stop_laps": list(plan["stop_laps"]),
+                     "tyres": [list(WHEELS) if t else [] for t in plan.get("new_tyres") or []],
+                     "start": plan.get("start"), "fig": dict(plan.get("fig") or {}, corners=None)}}

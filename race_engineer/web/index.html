@@ -179,11 +179,6 @@ tr.me td{background:var(--panel2);font-weight:600}
 #g-alt{display:none;margin-top:4px}
 button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}
 #guide.box button.b{background:#2b1d00;color:#fff;border-color:#2b1d00}
-/* A race plan picked on the Race plan page is followed like a locked plan, but it is not a lock
-   the driver made here: in place of Unlock plan, a plain link to the page it is changed on. It
-   takes the place of the button (one or the other is shown), so the countdown is no taller. */
-#g-plan{color:var(--text2)}
-#guide.box #g-plan{color:#2b1d00}
 /* The stop box (state.next_stop.countdown, pitcalls.StopBox): from 5 laps before a stop until the car
    leaves the pits, big enough to read from the driver's seat across the room on the projector. Above
    the windows like the countdown, so it is on whichever window is shown. The headline on the left,
@@ -253,6 +248,53 @@ button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(
 #ps-dlg [hidden]{display:none}
 #ps-dlg .ps-mark{display:block;margin-top:4px;font-size:17px;font-weight:650}
 #ps-dlg .ps-mark:empty{display:none}
+/* Execute Race Plan (GET /api/plans, POST /api/plan {"use": id}): beside Practice Session and the same
+   size, amber. A tap opens a big picker of the plans saved in the start window's Race Day Brief: those
+   for this game, track and class while a session is on, every plan before one. A tap on a plan makes it
+   the race plan: Bernie says its brief, the RACE BRIEF card shows it, and the race follows it. */
+#practice{gap:10px}
+#practice>button{flex:1 1 0;min-width:0}
+#rp-go{font-size:26px;font-weight:750;padding:8px 18px;min-height:74px;background:#3d2a00;color:#ffcc66;
+  border:2px solid #ffb000;border-radius:10px;cursor:pointer;font-family:inherit;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#rp-go.on{background:#ffb000;color:#2b1d00}
+#rp-go:focus-visible{outline:3px dashed #fff;outline-offset:2px}
+#rp-dlg{padding:0;border:2px solid #ffb000;border-radius:14px;background:var(--panel);color:var(--text);
+  width:min(820px, calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto}
+#rp-dlg::backdrop{background:rgba(0,0,0,.65)}
+#rp-dlg .rp-in{display:flex;flex-direction:column;gap:14px;padding:22px 24px}
+#rp-dlg h2{margin:0;font-size:28px;font-weight:750}
+#rp-ask{font-size:18px;color:var(--text2)}
+#rp-msg{font-size:17px;font-weight:600;color:var(--text2)}
+#rp-msg.bad{color:var(--crit)}
+#rp-msg:empty{display:none}
+#rp-list{display:flex;flex-direction:column;gap:10px}
+#rp-dlg button{min-height:72px;padding:10px 18px;font:750 24px/1.15 system-ui,"Segoe UI",Roboto,sans-serif;text-align:left;
+  border-radius:10px;border:2px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#rp-dlg button.pick.in{border-color:#ffb000}
+#rp-dlg button:disabled{opacity:.5;cursor:default}
+#rp-dlg button:focus-visible{outline:3px dashed #fff;outline-offset:2px}
+#rp-dlg .rp-sum{display:block;margin-top:4px;font-size:18px;font-weight:600;color:#ffcc66}
+#rp-dlg .rp-where{display:block;margin-top:2px;font-size:15px;font-weight:500;color:var(--text2)}
+#rp-cancel{text-align:center}
+/* The RACE BRIEF card (state.race_brief): in practice, qualifying and warm-up with a race plan for here,
+   the plan as one strategy line from lap 1 to the flag (as in the start window): at each box lap a circle
+   holding the car seen from above, its new tyres white; above it the box lap and its window; below it the
+   fuel in the game's order, each corner's wear and the tyre call; the start's load on the left; PLAN X and
+   its name on the right. A plan for another track or class: one line saying so. In the canvas, like the
+   stop box, so it scales with the screen and the panels under it get smaller (fitScreen). */
+#brief{display:none;flex:none;margin:10px 10px 0;padding:8px 14px 6px;border-radius:12px;border:3px solid #ffb000;
+  background:var(--panel)}
+#brief.on{display:block}
+#br-top{display:flex;gap:6px 18px;align-items:baseline;flex-wrap:wrap}
+#br-lbl{font-size:20px;font-weight:800;letter-spacing:.06em;color:#ffb000}
+#br-name{font-size:26px;font-weight:800}
+#br-sub{font-size:17px;color:var(--text2)}
+#br-line{display:block;width:100%;height:auto}
+#br-note{font-size:22px;font-weight:700;color:#ffcc66}
+#br-note:empty{display:none}
+#brief.off #br-line{display:none}
 /* The things to press keep their size in real points when the canvas is scaled down (--fit-z, as
    the arrows do): scaled with the rest, on a 960 x 540 screen Unlock plan was 21 points tall and
    the Screen chip, the only way back from a size chosen by hand, 14 (8 on a phone on its side at
@@ -262,11 +304,9 @@ button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(
    the size of everything on the screen. The Screen chip is as big as its words at 13 points. The
    margins let a button reach into the padding of the bar it is in, so the bar is no taller for it.
    Stacked (html.stack) nothing is scaled and all are as before. */
-html:not(.stack) #ps-go{min-height:max(74px, calc(64px / var(--fit-z,1)))}
+html:not(.stack) #ps-go,html:not(.stack) #rp-go{min-height:max(74px, calc(64px / var(--fit-z,1)))}
 html:not(.stack) #g-unlock,html:not(.stack) #g-switch{min-height:calc(48px / var(--fit-z,1));min-width:calc(96px / var(--fit-z,1));
   margin:calc(-5px / var(--fit-z,1)) 0}
-html:not(.stack) #g-plan{display:inline-flex;align-items:center;min-height:calc(48px / var(--fit-z,1));
-  font-size:max(12px, calc(13px / var(--fit-z,1)));margin:calc(-5px / var(--fit-z,1)) 0}
 html:not(.stack) #h-view{font-size:max(12px, calc(13px / var(--fit-z,1)));
   padding:calc(7px / var(--fit-z,1)) calc(12px / var(--fit-z,1));margin:calc(-5px / var(--fit-z,1)) 0}
 html.stack,html.stack body{height:auto}
@@ -313,10 +353,15 @@ html.stack #map{height:60vw}
   <div class="g-main"><div class="g-lbl" id="g-lbl"></div><div id="g-head"></div><div class="small" id="g-sub"></div></div>
   <div class="g-mid"><div id="g-take"></div><div class="small" id="g-then"></div><div class="small" id="g-save"></div>
     <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
-  <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button><a class="small" id="g-plan" href="/plan" style="display:none">Change on the Race plan page</a></div>
+  <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button></div>
 </section>
 <section id="stopbox" aria-live="assertive">
   <div id="sb-head"></div><div id="sb-lines"><div id="sb-fuel"></div><div id="sb-tyres"></div></div>
+</section>
+<section id="brief" aria-label="Race brief">
+  <div id="br-top"><span id="br-lbl">RACE BRIEF</span><span id="br-name"></span><span id="br-sub"></span></div>
+  <svg id="br-line" viewBox="0 0 1560 260" role="img" aria-label="The race plan from lap 1 to the flag"></svg>
+  <div id="br-note"></div>
 </section>
 <div id="deck">
 <button class="pg" id="pg-prev" type="button" aria-label="Previous window">&#8249;</button>
@@ -324,6 +369,7 @@ html.stack #map{height:60vw}
   <div class="col col-a">
     <section id="practice">
       <button id="ps-go" type="button" aria-haspopup="dialog">Practice Session</button>
+      <button id="rp-go" type="button" aria-haspopup="dialog">Execute Race Plan</button>
     </section>
     <section class="panel grow" id="map-panel">
       <h2>Track map <span class="legend">
@@ -420,6 +466,13 @@ html.stack #map{height:60vw}
   </div>
   <div id="ps-msg" role="status" aria-live="polite"></div>
   <div class="ps-row"><button type="button" id="ps-cancel">Cancel</button></div>
+</div></dialog>
+<dialog id="rp-dlg" aria-labelledby="rp-title"><div class="rp-in">
+  <h2 id="rp-title">Which plan for this race?</h2>
+  <div id="rp-ask"></div>
+  <div id="rp-list"></div>
+  <div id="rp-msg" role="status" aria-live="polite"></div>
+  <button type="button" id="rp-cancel">Cancel</button>
 </div></dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -947,10 +1000,11 @@ function drawTeam(s) {
   $('d-rules').textContent = rules.join(' · ');
 }
 
-// The race plan picked on the Race plan page (/plan; state.baseline, guide key "raceplan") and a
+// The race plan picked with Execute Race Plan (state.baseline, guide key "raceplan") and a
 // practice data run's one stop ("datarun") are followed like a locked plan, but they are not a lock
-// the driver made here: the line says "Race plan: Long first", not "Locked plan", and there is no
-// Unlock (a race plan is changed on its own page; a data run is stopped there or on Setup). While a
+// the driver made here: the line says "Race plan: ELMS Super 60 Spa", not "Locked plan", and there is
+// no Unlock (a race plan is changed by picking another with Execute Race Plan; a data run is stopped
+// with the Practice Session button). While a
 // plan the driver locked comes first, the race plan is paused and the line says so.
 const OWN_PLANS = ['raceplan', 'datarun'];
 function planLabel(g, b) {
@@ -990,7 +1044,6 @@ function drawGuide(s) {
   box.className = 'on ' + g.phase;
   $('g-lbl').textContent = planLabel(g, s.baseline);
   $('g-unlock').style.display = OWN_PLANS.includes(g.key) ? 'none' : '';
-  $('g-plan').style.display = g.key === 'raceplan' ? '' : 'none';
   $('g-head').textContent = g.headline;
   $('g-sub').textContent = g.sub;
   const su = (s.next_stop || {}).setup;
@@ -1174,6 +1227,186 @@ $('ps-cancel').addEventListener('click', () => $('ps-dlg').close());
 // .ps-in, which fills it): closed, as Cancel is.
 $('ps-dlg').addEventListener('click', ev => { if (ev.target === $('ps-dlg')) $('ps-dlg').close(); });
 
+// Execute Race Plan (GET /api/plans, POST /api/plan {"use": id}): the amber button beside Practice
+// Session. A tap opens the picker (#rp-dlg, in the page): the plans saved in the start window's Race
+// Day Brief for this game, track and class while a session is on, every saved plan before one, newest
+// first, each with its name, its stops and start load ("1 stop: box lap 17. Start 100%, ratio 0.92")
+// and where it is for. A tap on one makes it the race plan; the dialog closes once the app has taken it
+// (Bernie then says its brief). A refusal is shown in the app's own words and the dialog stays open.
+// Escape, a tap outside it or Cancel closes it. Every word from the app goes in with textContent.
+let rpSending = false, rpPlan = null;
+function rpSay(words, bad) {
+  $('rp-msg').textContent = words;
+  $('rp-msg').classList.toggle('bad', !!bad);
+}
+function rpList(j) {
+  const list = $('rp-list'), plans = j && Array.isArray(j.plans) ? j.plans : [];
+  list.replaceChildren();
+  const now = j && j.now, here = now ? [now.track, now.cls].filter(Boolean).join(', ') : '';
+  $('rp-ask').textContent = !plans.length
+    ? (now ? 'No saved plan for ' + here + '. Make one in the start window\u2019s Race Day Brief.'
+           : 'No saved plans yet. Make one in the start window\u2019s Race Day Brief.')
+    : now ? 'Saved plans for ' + here + '.' : 'Every saved plan (no session yet).';
+  for (const p of plans) {
+    const b = el('button', 'pick' + (p.in_use ? ' in' : ''));
+    b.type = 'button';
+    b.append(document.createTextNode((p.in_use ? '\u2713 ' : '') + p.name));
+    b.append(el('span', 'rp-sum', p.summary || ''));
+    b.append(el('span', 'rp-where', [p.track, p.car, p.cls].filter(Boolean).join(' \u00b7 ') + (p.saved ? ' \u00b7 saved ' + p.saved : '')));
+    b.addEventListener('click', () => rpUse(p.id));
+    list.append(b);
+  }
+  if (j && j.problem) rpSay(j.problem, true);
+}
+async function rpOpen() {
+  const dlg = $('rp-dlg');
+  if (dlg.open) return;
+  $('rp-list').replaceChildren();
+  $('rp-ask').textContent = 'Reading the saved plans\u2026';
+  if (!rpSending) rpSay('');
+  dlg.showModal();
+  let j = null;
+  try { j = await (await fetch('/api/plans')).json(); } catch (e) { j = null; }
+  if (!j || j.ok !== true) { $('rp-ask').textContent = ''; rpSay('No answer from the app.', true); return; }
+  rpList(j);
+}
+async function rpUse(id) {
+  if (rpSending) return;                             // one press, one request
+  rpSending = true;
+  for (const b of $('rp-list').querySelectorAll('button')) b.disabled = true;
+  rpSay('Setting the race plan\u2026');
+  let r = null, j = null;
+  try {
+    r = await fetch('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ use: id }) });
+    try { j = await r.json(); } catch (e) { j = null; }
+  } catch (e) { r = null; }
+  rpSending = false;
+  for (const b of $('rp-list').querySelectorAll('button')) b.disabled = false;
+  if (r && r.ok && j && j.ok === true) {
+    rpSay('');
+    $('rp-dlg').close();
+    return;
+  }
+  rpSay(j && typeof j.error === 'string' && j.error.trim() ? j.error.trim()
+    : !r ? 'No answer from the app.' : 'The app said no (' + r.status + ').', true);
+}
+$('rp-go').addEventListener('click', rpOpen);
+$('rp-cancel').addEventListener('click', () => $('rp-dlg').close());
+$('rp-dlg').addEventListener('click', ev => { if (ev.target === $('rp-dlg')) $('rp-dlg').close(); });
+
+// The RACE BRIEF card (state.race_brief, practice, qualifying and warm-up only): the plan as one strategy
+// line, drawn as the start window draws it (briefwindow.py). Lap 1 at BR_X0, the flag at BR_X1; each stop
+// at its box lap: the box lap and its window above, a circle with the car from above (new tyres white),
+// then below: the fuel in the game's order, each corner's wear, the tyre call. A stop too close to the one
+// before it puts its words a level further down. Drawn again only when the brief changes. Returns true
+// when the card came, went or changed size (the screen is fitted again).
+const BR_X0 = 270, BR_X1 = 1340, BR_W = 1560, BR_LH = 22, BR_COL = { A: '#3fb950', B: '#58a6ff', C: '#d2a8ff' };
+const BR_CORNER = { FL: [-14, -11], FR: [14, -11], RL: [-14, 11], RR: [14, 11] };
+let briefWas = '';
+function brFuel(load) {
+  if (!load) return [];
+  if (load.energy_pct != null) {
+    const first = 'Energy ' + Math.round(load.energy_pct) + '%' + (load.energy_laps != null ? ' \u00b7 ' + Math.floor(load.energy_laps + 1e-9) + ' laps' : '');
+    const second = [];
+    if (load.fuel_ratio != null) second.push('Ratio ' + Number(load.fuel_ratio).toFixed(2));
+    if (load.fuel_l != null) second.push(Math.round(load.fuel_l) + ' L');
+    return second.length ? [first, second.join(' \u00b7 ')] : [first];
+  }
+  // A car on litres only: at a stop the litres put in (as the stop's call says them), then the tank.
+  const out = load.add_l != null ? ['Fuel +' + Math.round(load.add_l) + ' L'] : [];
+  if (load.fuel_l != null) out.push(Math.round(load.fuel_l) + ' L' + (load.fuel_laps != null ? ' \u00b7 ' + Math.floor(load.fuel_laps + 1e-9) + ' laps' : ''));
+  return out;
+}
+function brWear(wear) {
+  if (!wear || typeof wear !== 'object') return [];
+  if ('worst' in wear) return wear.worst == null ? [] : ['Wear ' + Math.round(wear.worst) + '% (worst tyre)'];
+  const one = c => c + ' ' + (wear[c] == null ? '-' : Math.round(wear[c]) + '%');
+  return ['FL', 'FR', 'RL', 'RR'].every(c => wear[c] == null) ? [] : [one('FL') + '  ' + one('FR'), one('RL') + '  ' + one('RR')];
+}
+function brTyres(words) {
+  words = words || '';
+  const i = words.indexOf('. ');
+  return i < 0 ? (words ? [words] : []) : [words.slice(0, i + 1), words.slice(i + 2)];
+}
+function brText(g, x, y, text, size, fill, anchor, weight) {
+  const t = svg('text', { x, y, fill, 'font-size': size, 'text-anchor': anchor || 'middle', 'font-weight': weight || 600 });
+  t.textContent = text;
+  g.append(t);
+}
+function brStopLaps(b) {
+  return (b.stops || []).map(s => s.lap).filter(n => typeof n === 'number');
+}
+function drawBriefLine(b) {
+  const g = $('br-line');
+  g.replaceChildren();
+  const laps = brStopLaps(b);
+  const total = Math.max(b.race_laps || 0, (laps.length ? Math.max(...laps) : 0) + 1, 2);
+  const xOf = lap => BR_X0 + (Math.min(Math.max(lap, 1), total) - 1) / (total - 1) * (BR_X1 - BR_X0);
+  const y = 82, colour = BR_COL[b.letter] || '#ffb000';
+  // The start: its load and tyres on the left.
+  brText(g, 10, 40, 'START', 24, '#ffb000', 'start', 800);
+  [...brFuel(b.start), ...brTyres((b.start || {}).tyres)].forEach((t, i) => brText(g, 10, 70 + i * BR_LH, t, 19, '#e9ecf0', 'start'));
+  // The line from lap 1 to the flag, and the flag.
+  g.append(svg('line', { x1: BR_X0, y1: y, x2: BR_X1, y2: y, stroke: colour, 'stroke-width': 6, 'stroke-linecap': 'round' }));
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++)
+    g.append(svg('rect', { x: BR_X1 + 4 + c * 9, y: y - 9 + r * 9, width: 9, height: 9, fill: (r + c) % 2 ? '#0d1117' : '#e9ecf0' }));
+  brText(g, BR_X1 + 13, y - 26, 'FLAG L' + total, 19, '#9aa4b1', 'middle', 700);
+  const fw = brWear((b.flag || {}).wear);
+  fw.forEach((t, i) => brText(g, BR_X1 + 13, y + 40 + i * BR_LH, t, 16, '#9aa4b1'));
+  // PLAN X and its name on the right.
+  brText(g, BR_W - 10, 48, b.letter ? 'PLAN ' + b.letter : 'PLAN', 30, colour, 'end', 800);
+  if (b.plan_name) brText(g, BR_W - 10, 78, b.plan_name, 19, '#e9ecf0', 'end');
+  const n = (b.stops || []).length;
+  brText(g, BR_W - 10, 104, n === 0 ? 'No stop' : n === 1 ? '1 stop' : n + ' stops', 19, '#9aa4b1', 'end');
+  // Each stop: above, the box lap and its window; the circle with the car; below, fuel, wear, tyres.
+  let lastX = -1e9, level = 0, bottom = 150;
+  for (const s of b.stops || []) {
+    const x = xOf(s.lap);
+    level = x - lastX < 200 ? level + 1 : 0;
+    lastX = x;
+    const win = Array.isArray(s.window) && s.window[0] !== s.window[1] ? 'window L' + s.window[0] + '\u2013' + s.window[1] : '';
+    brText(g, x, y - 42 - (win ? 18 : 0), 'BOX L' + s.lap, 22, '#ffb000', 'middle', 800);
+    if (win) brText(g, x, y - 40, win, 15, '#9aa4b1');
+    g.append(svg('circle', { cx: x, cy: y, r: 28, fill: '#0d1117', stroke: '#ffb000', 'stroke-width': 3 }));
+    const k = 0.78, corners = Array.isArray(s.corners) ? s.corners : [];
+    g.append(svg('rect', { x: x - 9 * k, y: y - 16 * k, width: 18 * k, height: 32 * k, rx: 3, fill: '#30363d', stroke: '#8b949e', 'stroke-width': 1 }));
+    for (const c in BR_CORNER) {
+      const [dx, dy] = BR_CORNER[c];
+      g.append(svg('rect', { x: x + (dx - 4) * k, y: y + (dy - 7) * k, width: 8 * k, height: 14 * k, rx: 1.5,
+        fill: corners.includes(c) ? '#ffffff' : '#0d1117', stroke: '#ffffff', 'stroke-width': 1 }));
+    }
+    const lines = [...brFuel(s), ...brWear(s.wear), ...brTyres(s.tyres)];
+    const top = y + 54 + level * (lines.length * BR_LH + 6);
+    lines.forEach((t, i) => brText(g, x, top + i * BR_LH, t, 18, i >= lines.length - brTyres(s.tyres).length ? '#ffffff' : '#e9ecf0',
+      'middle', i >= lines.length - brTyres(s.tyres).length ? 800 : 600));
+    bottom = Math.max(bottom, top + lines.length * BR_LH);
+  }
+  const h = Math.max(bottom, 70 + 5 * BR_LH) + 6;
+  g.setAttribute('viewBox', '0 0 ' + BR_W + ' ' + Math.ceil(h));
+}
+function drawBrief(b) {
+  const box = $('brief'), ok = !!(b && b.status === 'ok'), note = !!(b && !ok && b.words);
+  const key = ok || note ? JSON.stringify(b, (k, v) => k === 'asked' ? undefined : v) : '';
+  if (key === briefWas) return false;
+  briefWas = key;
+  box.className = ok ? 'on' : note ? 'on off' : '';
+  $('rp-go').classList.toggle('on', ok);
+  if (!ok && !note) return true;
+  $('br-name').textContent = b.title || 'Race plan';
+  if (!ok) {
+    $('br-sub').textContent = '';
+    $('br-note').textContent = b.words;
+    return true;
+  }
+  const race = b.race || {};
+  $('br-sub').textContent = [race.minutes != null ? Math.round(race.minutes) + ' minutes' + (b.race_laps ? ', about ' + b.race_laps + ' laps' : '')
+    : race.laps != null ? Math.round(race.laps) + ' laps' : '', b.car, b.cls].filter(Boolean).join(' \u00b7 ');
+  $('br-note').textContent = [b.car_words, b.ok === false && b.reasons && b.reasons.length ? b.reasons[0] : '',
+    'Load your race set-up and race fuel before the race.'].filter(Boolean).join('  ');
+  drawBriefLine(b);
+  return true;
+}
+
 // One landscape screen with no scrolling. Everything under the tabs (#fit) is laid out on a canvas
 // and scaled to the window; then, while anything is taller than the screen, the scale comes down
 // until it fits (never under FIT_MIN: then that column scrolls). It shrinks at once and grows back
@@ -1248,7 +1481,7 @@ $('pg-next').addEventListener('click', () => turnPage(1));
 const typingIn = t => !!(t && t.matches && (t.isContentEditable || t.matches('input:not([type=checkbox]), textarea, select')));
 document.addEventListener('keydown', ev => {
   const by = ev.key === 'ArrowRight' || ev.key === 'PageDown' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'PageUp' ? -1 : 0;
-  if (!by || !paged || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target) || $('ps-dlg').open) return;
+  if (!by || !paged || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target) || $('ps-dlg').open || $('rp-dlg').open) return;
   ev.preventDefault();
   if (!ev.repeat) turnPage(by);                  // one window a press, not a spin while the key is held
 });
@@ -1364,6 +1597,7 @@ async function tick() {
     else refit = drawStopBox({});
     drawPractice(s.data_run);                    // the Practice Session button: the data run on or off
     drawSessions(s.data_run_sessions);           // ... and its 60 and 90: done (with the date) or still to do
+    if (drawBrief(s.session ? s.race_brief : null)) refit = true;   // the RACE BRIEF card came, went or changed
     const live = !!(s.session && !s.waiting);    // a session on the screens: the Setup chip hides at once
     if (live !== liveSession) { liveSession = live; drawSetupChip(); }
     $('waiting').textContent = s.waiting || '';

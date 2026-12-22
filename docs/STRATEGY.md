@@ -415,8 +415,9 @@ run (20 Dec)". When no practice data is stored for the car at the track at all
 (no car book entry on any kind of tyre, and no practice or test day session in
 the lap logs at this track in this class with 3 clean laps or more), the main
 screen says **Practice Track Data Required** where it shows the fuel figure's
-source, and the Race plan page says it in large type by the Track and car pick
-(`state["practice"]["required"]`, `/api/plan/figures` `practice_required`). In a
+source, and the start window's Race Day Brief says it in red on the car and
+track's row (`state["practice"]["required"]`, `/api/plan/figures`
+`practice_required`). In a
 practice session the line goes once the session has 3 clean laps of its own, or
 once a data run is saved.
 
@@ -424,7 +425,7 @@ Under it, both screens say in smaller amber type which of the two practice
 sessions (60 and 90 minutes) is still to do for this car at this track on this
 kind of tyre: "60 minute session done · 90 minute session still to do", or "60
 and 90 minute sessions still to do" (`state["data_run_sessions"]["missing"]`;
-the Race plan page from `GET /api/plan`'s `sessions`, for the car picked). It
+`GET /api/plan`'s `sessions` gives the same to a script, for the car asked about). It
 shows in a race too, even when other practice data is stored, and is gone once
 both are done, or while the car is not known. The engineer reads the sessions
 from the car book every 10 seconds; when it sees a session done for a car it
@@ -433,7 +434,7 @@ Required** never shows above a session that is done.
 
 The car book keeps every entry for good: nothing deletes one, and each run
 stores the mean track and air temperature over its counted laps beside the day
-(the Race plan page: "measured 20 Dec, track 31°C"). Each write is whole or
+(the Race Day Brief's step 1: "DONE 20 Dec" with the track temperature). Each write is whole or
 not at all: written to a temporary file and moved over the old one. A book that
 would grow past 50 MB (tens of thousands of entries) is not written to, and the
 old file is kept.
@@ -2060,9 +2061,14 @@ With no plan locked, the pit screen follows the recommended plan, labelled
 
 ## The race plan
 
-The Race plan page (`/plan`, see the
-[user manual](USER-MANUAL.md#race-plan)) lists the ways to place the stops in a
-race before it starts, and the engineer follows the one picked. The sums are in
+A race plan is made in the start window's Race Day Brief and picked on Main
+with Execute Race Plan (see the [user manual](USER-MANUAL.md#race-plan)); the
+engineer follows it in the race. (The Race plan page that listed the spreads,
+`/plan`, is gone; `POST /api/plan/spreads` still lists them for a script.) In
+practice, qualifying and warm-up the plan's brief is worked out again from the
+figures it was saved with (`raceday.brief`: its stop laps and tyres as saved,
+the start load held), so the fills Bernie reads out and the RACE BRIEF card
+shows are the ones the race will call. The sums are in
 `raceplan.py` (the figures, the spreads, the saved plan), `plans.fixed_plan()`
 (a plan with its stops on given laps) and `Engineer.set_baseline()` (following
 it). The design is [RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md).

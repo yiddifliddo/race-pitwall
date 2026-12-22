@@ -1,0 +1,458 @@
+"""The race brief and Execute Race Plan (plan phases 6 and 11): a plan saved in the start window's
+Race Day Brief picked on Main (GET /api/plans, POST /api/plan {"use": id}) becomes the race plan;
+its brief worked out again from the plan's own figures (raceday.brief), shown on Main's RACE BRIEF
+card and said by Bernie (pitcalls.brief_*): in full on joining a practice, qualifying or warm-up at
+the plan's track (in the garage or the pits) and at each press, the reminder at 5 and 2 minutes left
+in practice and qualifying, the short brief on the repeat key, one line for a plan made for another
+track, class or car. The Race plan web page is gone.
+
+The server tests run a real server on 127.0.0.1 on a port from RACE_ENGINEER_TEST_PORTS, over the
+demo race stepped by the test, with the voice off (nothing is played). Every file is written in a
+temporary folder: never the worktree's logs or tracks. No game, no network.
+"""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from race_engineer import raceday, raceplan, savedplans, server  # noqa: E402
+from race_engineer.pitcalls import (BRIEF_REMIND, SHAPE_NAMES, PitCalls, baseline_calls, brief_calls, brief_load_words,  # noqa: E402
+                                    brief_remind_words, brief_short_words, brief_stop_words, brief_wear_words,
+                                    brief_words, next_stop)
+from race_engineer.simulator import Simulator  # noqa: E402
+from test_plan_page import CLS, CAR, TRACK, ServerCase, Source  # noqa: E402
+
+SPA = "Circuit de Spa-Francorchamps"
+PLAN_ID = "0123456789ab"
+# A GT3 at Spa on 138 s laps: 5.2% of the virtual energy and 2.87 L a lap, fuel ratio 0.92 (92 L at
+# 100%), each corner's wear a lap (the front right the most).
+VE_FIG = {"lap_s": 138.0, "fuel_per_lap": 2.87, "capacity_l": 110.0, "energy_per_lap": 5.2, "fuel_ratio_lap": 0.92,
+          "wear_per_lap": 2.55, "corners": [2.4, 2.55, 1.75, 1.8]}
+# A car on litres only: 2.7 L a lap from a 60 L tank, the worst tyre's wear only.
+LITRES_FIG = {"lap_s": 138.0, "fuel_per_lap": 2.7, "capacity_l": 60.0, "wear_per_lap": 2.0}
+FULL_BRIEF = ("Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: virtual energy 100 "
+              "percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New Mediums. Stop 1, box lap 17: "
+              "energy to 60 percent, 11 laps. Fuel ratio 0.92. You should see 55 litres. Tyres about 46 percent "
+              "worn, front right the most. Keep These Tyres. That gets you to the flag. Load your race set-up and "
+              "set race fuel before qualifying ends. I'll call each stop in the race.")
+SHORT_BRIEF = ("Race plan: ELMS Super 60 Spa. Race start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. "
+               "You should see 92 litres. Box lap 17.")
+
+
+def saved(fig=None, start=None, *, stop_laps=(17,), tyres=((),), name="ELMS Super 60 Spa", game="lmu", track=SPA,
+          car="McLaren 720S GT3", cls="LMGT3", minutes=60, letter="A", shape="long_first", pid=PLAN_ID) -> dict:
+    """A plan as the saved plans keep it (savedplans.clean), with its id."""
+    p = {"name": name, "game": game, "track": track, "car": car, "cls": cls, "kind": "dry", "race": {"from": "typed"},
+         "rules": {"minutes": minutes, "tyre_sets": 3, "dry_tyre": "Medium", "wets": True, "formation_laps": 1},
+         "tyre_name": "Medium", "tyres": ["Medium", "Wet"],
+         "plan": {"letter": letter, "shape": shape, "stop_laps": list(stop_laps), "tyres": [list(t) for t in tyres],
+                  "start": start or {"energy_pct": 100.0}, "fig": dict(fig or VE_FIG)}}
+    got = savedplans.clean(p)
+    got["id"] = pid
+    return got
+
+
+def shown(b, session=6, asked=0, car_words=None) -> dict:
+    """A brief as state["race_brief"] carries it (server._brief_state)."""
+    return dict(b, status="ok", session=session, asked=asked, car_words=car_words)
+
+
+# -- the sums ----------------------------------------------------------------------------------------
+
+class BriefSumsTests(unittest.TestCase):
+    def test_the_plan_worked_out_again_on_its_own_figures(self):
+        b = raceday.brief(saved())
+        self.assertEqual((b["id"], b["title"], b["letter"], b["plan_name"]), (PLAN_ID, "ELMS Super 60 Spa", "A", "Fewest stops"))
+        self.assertEqual((b["game"], b["track"], b["car"], b["cls"]), ("lmu", SPA, "McLaren 720S GT3", "LMGT3"))
+        self.assertEqual((b["race"], b["race_laps"], b["timed"], b["stop_laps"]), ({"laps": None, "minutes": 60.0}, 27, True, [17]))
+        # The start in the game's order: energy, its laps, the ratio, the litres; then the tyres.
+        self.assertEqual(list(b["start"]), ["energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps", "tyres"])
+        self.assertEqual((b["start"]["energy_pct"], b["start"]["fuel_ratio"], b["start"]["fuel_l"], b["start"]["tyres"]),
+                         (100, 0.92, 92.0, "All New Mediums"))
+        stop = b["stops"][0]
+        self.assertEqual((stop["n"], stop["lap"], stop["energy_pct"], stop["fuel_ratio"], stop["tyres"], stop["corners"]),
+                         (1, 17, 60, 0.92, "Keep These Tyres", []))
+        self.assertEqual(b["wear"], "corners")
+        self.assertEqual(stop["wear"], {"FL": 43.2, "FR": 45.9, "RL": 31.5, "RR": 32.4})
+        self.assertEqual(b["flag"]["lap"], 27)
+
+    def test_each_stops_tyres_in_the_exact_words_and_never_a_compound_the_car_lacks(self):
+        b = raceday.brief(saved(stop_laps=(9, 18), tyres=(("FL", "FR"), ("FL",))))
+        self.assertEqual([(s["tyres"], s["corners"]) for s in b["stops"]],
+                         [("Front Mediums. Keep Rears.", ["FL", "FR"]), ("Just Front Left.", ["FL"])])
+        self.assertEqual(raceday.brief(saved(tyres=(("FL", "RL"),)))["stops"][0]["tyres"], "Left Mediums. Keep Rights.")
+        self.assertEqual(raceday.brief(saved(tyres=(("FR", "RR"),)))["stops"][0]["tyres"], "Right Mediums. Keep Lefts.")
+        self.assertEqual(raceday.brief(saved(tyres=(("RL", "RR"),)))["stops"][0]["tyres"], "Rear Mediums. Keep Fronts.")
+        self.assertEqual(raceday.brief(saved(tyres=(("FL", "FR", "RL", "RR"),)))["stops"][0]["tyres"], "All New Mediums")
+        said = brief_words(shown(b))
+        for compound in ("Soft", "Hard", "Inter"):          # a GT3 has Mediums and Wets only
+            self.assertNotIn(compound, said)
+
+    def test_a_car_on_litres_only_and_the_worst_tyre_only(self):
+        b = raceday.brief(saved(LITRES_FIG, {"fuel_l": 60.0}, stop_laps=(20,), tyres=(("FL", "FR", "RL", "RR"),)))
+        self.assertIsNone(b["start"]["energy_pct"])
+        self.assertEqual((b["start"]["fuel_l"], int(b["start"]["fuel_laps"])), (60.0, 22))
+        self.assertEqual(b["wear"], "worst")
+        self.assertEqual(b["stops"][0]["wear"], {"worst": 42.0})
+        self.assertEqual(b["stops"][0]["tyres"], "All New Mediums")
+
+    def test_the_plan_as_the_race_follows_it(self):
+        x = raceday.executed(saved(stop_laps=(9, 18), tyres=(("FL", "FR"), ())))
+        self.assertEqual((x["title"], x["plan_id"], x["kind"], x["tyre_name"]), ("ELMS Super 60 Spa", PLAN_ID, "dry", "Medium"))
+        self.assertEqual((x["shape"], x["name"], x["stop_laps"], x["new_tyres"]), ("long_first", "Long first", [9, 18], [True, False]))
+        self.assertEqual(x["race"], {"minutes": 60.0, "tyre_sets": 3, "formation_laps": 1.0})
+        self.assertNotIn("corners", x["fig"])
+        # The start load as the brief works it out (and Bernie says it).
+        self.assertEqual(x["start"], {k: raceday.brief(saved())["start"][k] for k in raceplan._START})
+        self.assertEqual((x["start"]["energy_pct"], x["start"]["fuel_ratio"], x["start"]["fuel_l"]), (100, 0.92, 92.0))
+        # Kept as it is by the race plan file, and read back the same.
+        self.assertEqual(raceplan.clean(x), x)
+        # A plan from before (no title): as it was, with no new keys.
+        old = raceplan.clean({k: v for k, v in x.items() if k not in ("title", "plan_id", "kind", "tyre_name")})
+        self.assertFalse({"title", "plan_id", "kind", "tyre_name"} & set(old))
+        # What cannot be kept is dropped, never kept wrong.
+        bad = raceplan.clean(dict(x, plan_id="../x", kind="snow", title=7))
+        self.assertFalse({"title", "plan_id", "kind"} & set(bad))
+
+    def test_the_brief_of_a_plan_whose_saved_plan_has_gone(self):
+        x = raceday.executed(saved(stop_laps=(9, 18), tyres=(("FL", "FR"), ())))
+        b = raceday.brief(raceday.from_executed(x))
+        self.assertEqual((b["title"], b["stop_laps"], b["wear"]), ("ELMS Super 60 Spa", [9, 18], "worst"))
+        self.assertEqual([s["tyres"] for s in b["stops"]], ["All New Mediums", "Keep These Tyres"])
+
+    def test_never_raises(self):
+        for junk in (None, 7, "x", [], {}, {"plan": "x"}, {"plan": {"stop_laps": "x"}}, {"plan": {"fig": [1]}}):
+            with self.subTest(junk=junk):
+                raceday.brief(junk)
+                raceday.executed(junk)
+                raceday.from_executed(junk)
+        self.assertIsNone(raceday.brief(None))
+        self.assertIsNone(raceday.executed(None))
+
+
+# -- the words ---------------------------------------------------------------------------------------
+
+class BriefWordsTests(unittest.TestCase):
+    def setUp(self):
+        self.b = raceday.brief(saved())
+
+    def test_the_full_brief_in_the_games_order(self):
+        self.assertEqual(brief_words(shown(self.b)), FULL_BRIEF)
+        # Warm-up: the race is next.
+        self.assertTrue(brief_words(shown(self.b, session=9)).endswith(
+            "Load your race set-up and set race fuel before the race starts. I'll call each stop in the race."))
+
+    def test_the_short_brief_and_the_reminders(self):
+        self.assertEqual(brief_short_words(shown(self.b)), SHORT_BRIEF)
+        two = raceday.brief(saved(stop_laps=(10, 19), tyres=((), ())))
+        self.assertTrue(brief_short_words(shown(two)).endswith("Box laps 10 and 19."))
+        self.assertEqual(brief_remind_words(shown(self.b, session=6), 5),
+                         "Five minutes left in qualifying. Load your race set-up. Race fuel: virtual energy 100 "
+                         "percent, 19 laps. Fuel ratio 0.92. You should see 92 litres.")
+        self.assertTrue(brief_remind_words(shown(self.b, session=2), 2).startswith("Two minutes left in practice."))
+
+    def test_a_car_on_litres_only(self):
+        b = raceday.brief(saved(LITRES_FIG, {"fuel_l": 60.0}, stop_laps=(20,), tyres=(("FL", "FR", "RL", "RR"),)))
+        said = brief_words(shown(b))
+        self.assertIn("Race start: fuel 60 litres, 22 laps. All New Mediums.", said)
+        self.assertIn("Stop 1, box lap 20: fuel, 20 litres. Tyres about 42 percent worn. All New Mediums.", said)
+        self.assertNotIn("energy", said.lower())
+
+    def test_the_parts(self):
+        self.assertEqual(brief_wear_words({"worst": 43.2}), "Tyres about 43 percent worn.")
+        self.assertEqual(brief_wear_words({"FL": 41, "FR": 43, "RL": 30, "RR": 31}),
+                         "Tyres about 43 percent worn, front right the most.")
+        self.assertEqual(brief_wear_words(None), "")
+        self.assertEqual(brief_load_words({"fuel_l": 60.0, "fuel_laps": 22.4}, "Race fuel:"), "Race fuel: fuel 60 litres, 22 laps.")
+        self.assertEqual(brief_load_words({}, "Race fuel:"), "")
+        self.assertEqual(brief_stop_words({"n": 2, "lap": 30, "tyres": "Keep These Tyres"}),
+                         "Stop 2, box lap 30: Keep These Tyres.")
+        for nothing in (None, {}, {"status": "wrong_track", "words": "x"}):
+            self.assertEqual(brief_words(nothing), "")
+            self.assertEqual(brief_short_words(nothing), "")
+
+    def test_the_race_start_line_says_a_saved_plans_own_name(self):
+        state = {"session": {"race": True}, "baseline": {"key": "raceplan", "status": "following", "n": 1, "next_lap": 17,
+                                                         "name": "ELMS Super 60 Spa"}}
+        self.assertEqual(baseline_calls(state), {("plan_start", 1): "Race plan: ELMS Super 60 Spa. First stop lap 17."})
+        state["baseline"]["name"] = "Long first"
+        self.assertEqual(baseline_calls(state), {("plan_start", 1): "Race plan: long first. First stop lap 17."})
+        # The names said in lower case are the shapes' own (raceplan.NAMES), every one of them.
+        self.assertEqual(SHAPE_NAMES, tuple(raceplan.NAMES.values()))
+
+
+# -- when it is said ---------------------------------------------------------------------------------
+
+def brief_state(brief, *, t=100.0, left=1800.0, in_pit=False, lap=3, lines=None):
+    """A state in practice or qualifying with the race brief and nothing else to call."""
+    state = {"session": {"elapsed_s": t, "finished": False, "time_left_s": left},
+             "player": {"id": 1, "lap": lap, "in_pit": in_pit},
+             "cars": [{"id": 1, "frac": 0.2}], "plans": [], "call": {}, "guide": None, "tyres": None,
+             "race_brief": brief, "data_run_calls": lines}
+    state["next_stop"] = next_stop(state)
+    return state
+
+
+class BriefTimingTests(unittest.TestCase):
+    def setUp(self):
+        self.b = raceday.brief(saved())
+
+    def hear(self, calls, brief, *, t=100.0, updates=12, voice_free=True, **kw):
+        """The same brief for six seconds of session time; everything said."""
+        said = []
+        for i in range(updates):
+            said += calls.update(brief_state(brief, t=t + i * 0.5, **kw), voice_free=voice_free)
+        return said
+
+    def test_on_joining_the_full_brief_once_in_the_garage_or_pits_never_on_track(self):
+        calls = PitCalls()
+        self.assertEqual(self.hear(calls, shown(self.b)), [])                     # on track: not yet
+        said = self.hear(calls, shown(self.b), t=110.0, in_pit=True)
+        self.assertEqual(said, [FULL_BRIEF])
+        self.assertIs(said[0].urgent, False)
+        self.assertEqual(self.hear(calls, shown(self.b), t=120.0, in_pit=True), [])     # once a session
+        self.assertEqual(self.hear(calls, shown(self.b), t=130.0), [])
+
+    def test_after_the_data_runs_lines_and_only_when_the_voice_is_free(self):
+        start = "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99."
+        lines = {"n": 1, "note": None, "lines": [{"key": "datarun_start", "text": start, "at_s": 99.0}]}
+        calls = PitCalls()
+        self.assertEqual(self.hear(calls, shown(self.b), in_pit=True, voice_free=False, lines=lines), [])
+        self.assertEqual(self.hear(calls, shown(self.b), t=110.0, in_pit=True, lines=lines), [start, FULL_BRIEF])
+
+    def test_each_press_says_it_again_wherever_the_car_is(self):
+        calls = PitCalls()
+        self.assertEqual(self.hear(calls, shown(self.b, asked=1)), [FULL_BRIEF])          # on track: at once
+        self.assertEqual(self.hear(calls, shown(self.b, asked=1), t=110.0, in_pit=True), [])   # it stood for the join
+        self.assertEqual(self.hear(calls, shown(self.b, asked=2), t=120.0), [FULL_BRIEF])
+        self.assertEqual(self.hear(calls, shown(self.b, asked=2), t=130.0), [])
+
+    def test_the_reminders_at_5_and_2_minutes_left_once_each(self):
+        calls = PitCalls()
+        lo5, hi5 = BRIEF_REMIND[5]
+        self.assertEqual(self.hear(calls, shown(self.b), left=hi5 + 30), [])
+        five = brief_remind_words(shown(self.b), 5)
+        self.assertEqual(self.hear(calls, shown(self.b), left=hi5 - 5, t=110.0), [five])
+        self.assertEqual(self.hear(calls, shown(self.b), left=lo5 + 5, t=120.0), [])
+        self.assertEqual(self.hear(calls, shown(self.b), left=200.0, t=130.0), [])
+        two = brief_remind_words(shown(self.b), 2)
+        self.assertEqual(self.hear(calls, shown(self.b), left=100.0, t=140.0), [two])
+        self.assertTrue(two.startswith("Two minutes left in qualifying. Load your race set-up. Race fuel: "))
+        self.assertEqual(self.hear(calls, shown(self.b), left=30.0, t=150.0), [])
+        # In the pits too (the full brief first: joining there).
+        calls = PitCalls()
+        self.assertEqual(self.hear(calls, shown(self.b), left=290.0, in_pit=True, updates=24), [FULL_BRIEF, five])
+
+    def test_no_reminder_in_warm_up_and_nothing_with_no_brief(self):
+        self.assertEqual(self.hear(PitCalls(), shown(self.b, session=9), left=290.0), [])
+        for nothing in (None, {}):
+            self.assertEqual(self.hear(PitCalls(), nothing, in_pit=True, left=290.0), [])
+            self.assertEqual(brief_calls(brief_state(nothing), True), {})
+
+    def test_one_line_for_another_track_class_or_car(self):
+        words = "Race plan ELMS Super 60 Spa is for Spa, not this track."
+        calls = PitCalls()
+        self.assertEqual(self.hear(calls, {"status": "wrong_track", "title": "ELMS Super 60 Spa", "words": words}), [words])
+        self.assertEqual(self.hear(calls, {"status": "wrong_track", "title": "x", "words": words}, t=110.0), [])
+        cls = "Race plan ELMS Super 60 Spa is for LMGT3, not this class."
+        self.assertEqual(self.hear(PitCalls(), {"status": "wrong_class", "words": cls}, in_pit=True), [cls])
+        car = "Plan made in the McLaren 720S GT3; you're in the Ferrari 296 GT3: fuel figures may differ."
+        self.assertEqual(self.hear(PitCalls(), shown(self.b, car_words=car), in_pit=True, updates=24), [FULL_BRIEF, car])
+
+
+# -- the server and the pages ------------------------------------------------------------------------
+
+def sim_plan(name, track=TRACK, cls=CLS, car=CAR, pid=None) -> dict:
+    """A saved plan for the demo race (60 minutes of 104 s laps, 3.6 L a lap, 90 L)."""
+    fig = {"lap_s": 104.0, "fuel_per_lap": 3.6, "capacity_l": 90.0, "wear_per_lap": 2.0}
+    p = saved(fig, {"fuel_l": 90.0}, stop_laps=(20,), tyres=(("FL", "FR", "RL", "RR"),), name=name, game="sim",
+              track=track, car=car, cls=cls, pid=pid or PLAN_ID)
+    p.pop("id")
+    return p
+
+
+class PracticeSource(ServerCase):
+    """The demo race as a practice session (LMU's session 3)."""
+    session = 3
+
+    def make_source(self):
+        return Source(Simulator(race_minutes=60, seed=3, session=self.session))
+
+    def keep(self, plan) -> dict:
+        got, words = savedplans.save(self.logs_dir, plan)
+        self.assertIsNotNone(got, words)
+        return got
+
+    def brief(self):
+        return self.state().get("race_brief")
+
+
+class ThePlanPageIsGoneTests(ServerCase):
+    def test_no_page_at_plan_and_no_link_to_it(self):
+        self.assertNotIn("/plan", server.PAGES)
+        self.assertNotIn("plan.html", server.PAGES.values())
+        self.assertFalse((ROOT / "race_engineer" / "web" / "plan.html").exists())
+        for path in ("/plan", "/plan.html", "/plan?x=1"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
+        for page in (ROOT / "race_engineer" / "web").glob("*.*"):
+            if page.suffix in (".html", ".js", ".css"):
+                text = page.read_text(encoding="utf-8")
+                self.assertNotIn('href="/plan"', text, page.name)
+                self.assertNotIn("'/plan'", text, page.name)
+                self.assertNotIn("Race plan page", text, page.name)
+
+
+class PlansListTests(PracticeSource):
+    def test_before_a_session_every_saved_plan(self):
+        for name, track, cls in (("Here", TRACK, CLS), ("Other class", TRACK, "LMP2"), ("Spa", SPA, CLS)):
+            self.keep(sim_plan(name, track=track, cls=cls))
+        status, got, head = self.request("GET", "/api/plans")
+        self.assertEqual(status, 200, got)
+        self.assertEqual(head["Cache-Control"], "no-store")
+        self.assertIsNone(got["now"])
+        self.assertEqual(sorted(p["name"] for p in got["plans"]), ["Here", "Other class", "Spa"])
+        row = got["plans"][0]
+        self.assertEqual(set(row), {"id", "name", "summary", "game", "track", "car", "cls", "saved", "stop_laps", "in_use"})
+        self.assertIsNone(got["problem"])
+
+    def test_in_a_session_the_plans_for_this_game_track_and_class(self):
+        here = self.keep(sim_plan("Here"))
+        self.keep(sim_plan("Other class", cls="LMP2"))
+        self.keep(sim_plan("Spa", track=SPA))
+        self.live()
+        got = self.until(lambda: (lambda j: j if j["now"] else None)(self.request("GET", "/api/plans")[1]),
+                         "the session to be known")
+        self.assertEqual(got["now"], {"game": "sim", "track": TRACK, "cls": CLS})
+        self.assertEqual([p["id"] for p in got["plans"]], [here["id"]])
+        self.assertEqual(got["plans"][0]["summary"], savedplans.summary(here))
+
+    def test_one_method_only_and_logs_off(self):
+        status, got, head = self.request("POST", "/api/plans", {})
+        self.refused(status, got, 405)
+        self.assertEqual(head["Allow"], "GET")
+        self.app.log_dir = None
+        got = self.request("GET", "/api/plans")[1]
+        self.assertEqual((got["plans"], got["problem"]), ([], server.NO_LOGS_PLANS))
+
+
+class ExecuteTests(PracticeSource):
+    def test_a_saved_plan_becomes_the_race_plan_and_its_brief_shows_and_is_said(self):
+        plan = self.keep(sim_plan("Demo 60"))
+        self.live()
+        status, got, _ = self.request("POST", "/api/plan", {"use": plan["id"]})
+        self.assertEqual(status, 200, got)
+        kept = json.loads((self.logs_dir / raceplan.FILE_NAME).read_text(encoding="ascii"))
+        self.assertEqual((kept["title"], kept["plan_id"], kept["stop_laps"], kept["new_tyres"]),
+                         ("Demo 60", plan["id"], [20], [True]))
+        self.assertEqual(got["saved"]["title"], "Demo 60")
+        self.assertEqual(got["brief"]["title"], "Demo 60")
+        b = self.until(lambda: (lambda x: x if x and x.get("asked") == 1 else None)(self.brief()), "the brief in the state")
+        self.assertEqual((b["status"], b["session"], b["track"], b["stop_laps"]), ("ok", 3, TRACK, [20]))
+        self.assertIsNone(b["car_words"])
+        # The repeat key: the short brief.
+        self.assertEqual(self.app.stop_words(), brief_short_words(b))
+        self.assertTrue(self.app.stop_words().startswith("Race plan: Demo 60. Race start: fuel 90 litres"))
+        # Pressed again: said again.
+        self.request("POST", "/api/plan", {"use": plan["id"]})
+        self.until(lambda: (self.brief() or {}).get("asked") == 2, "the second press")
+        # The list says which is in use.
+        self.assertTrue(self.request("GET", "/api/plans")[1]["plans"][0]["in_use"])
+
+    def test_refusals_change_nothing(self):
+        other = self.keep(sim_plan("Other class", cls="LMP2"))
+        self.live()
+        self.until(lambda: self.request("GET", "/api/plans")[1]["now"], "the session to be known")
+        for body, want in (({"use": "nope"}, 400), ({"use": 7}, 400), ({"use": "fedcba987654"}, 404),
+                           ({"use": other["id"]}, 409), ({"use": PLAN_ID, "clear": True}, 400)):
+            with self.subTest(body=body):
+                status, got, _ = self.request("POST", "/api/plan", body)
+                self.refused(status, got, want)
+        self.assertIn("LMP2", self.request("POST", "/api/plan", {"use": other["id"]})[1]["error"])
+        self.assertFalse(self.plan_file().exists())
+        self.assertIsNone(self.app._race_plan)
+
+    def test_logs_off(self):
+        self.app.log_dir = None
+        self.refused(*self.request("POST", "/api/plan", {"use": PLAN_ID})[:2], 409)
+
+    def test_a_plan_for_another_track_says_so_in_one_line(self):
+        plan = self.keep(sim_plan("Spa race", track=SPA))
+        status, got, _ = self.request("POST", "/api/plan", {"use": plan["id"]})       # (no session yet: any plan)
+        self.assertEqual(status, 200, got)
+        self.live()
+        b = self.until(self.brief, "the brief's line")
+        self.assertEqual(b, {"status": "wrong_track", "title": "Spa race",
+                             "words": f"Race plan Spa race is for {SPA}, not this track."})
+
+    def test_the_same_class_in_another_car(self):
+        plan = self.keep(sim_plan("Demo 60", car="Other Hypercar"))
+        self.request("POST", "/api/plan", {"use": plan["id"]})
+        self.live()
+        b = self.until(self.brief, "the brief")
+        self.assertEqual(b["car_words"], f"Plan made in the Other Hypercar; you're in the {CAR}: fuel figures may differ.")
+
+
+class NoBriefInARaceTests(PracticeSource):
+    session = None                         # the demo race: a race
+
+    def test_a_race_gives_no_brief(self):
+        plan = self.keep(sim_plan("Demo 60"))
+        self.request("POST", "/api/plan", {"use": plan["id"]})
+        self.live()
+        base = self.until(lambda: self.state().get("baseline"), "the race to follow the plan")
+        self.assertEqual((base["name"], base["stop_laps"]), ("Demo 60", [20]))
+        self.assertIsNone(self.brief())
+
+    def test_a_plan_for_another_class_is_not_followed(self):
+        plan = self.keep(sim_plan("Other class", cls="LMP2"))
+        self.request("POST", "/api/plan", {"use": plan["id"]})
+        self.live()
+        self.until(lambda: self.app._plan_given is not None and self.app._plan_given[1] == self.app._plan_rev,
+                   "the plan looked at by the loop")
+        self.assertIsNone(self.state().get("baseline"))
+
+
+class MainPageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
+
+    def test_execute_race_plan_beside_practice_session_the_same_size(self):
+        practice = self.main[self.main.index('<section id="practice">'):self.main.index("</section>", self.main.index('<section id="practice">'))]
+        self.assertIn('<button id="ps-go" type="button" aria-haspopup="dialog">Practice Session</button>', practice)
+        self.assertIn('<button id="rp-go" type="button" aria-haspopup="dialog">Execute Race Plan</button>', practice)
+        self.assertIn("#practice>button{flex:1 1 0;min-width:0}", self.main)
+        self.assertIn("html:not(.stack) #ps-go,html:not(.stack) #rp-go{min-height:max(74px, calc(64px / var(--fit-z,1)))}", self.main)
+
+    def test_the_picker(self):
+        self.assertIn('<dialog id="rp-dlg" aria-labelledby="rp-title">', self.main)
+        self.assertIn("Which plan for this race?", self.main)
+        self.assertIn("fetch('/api/plans')", self.main)
+        self.assertIn("body: JSON.stringify({ use: id })", self.main)
+        self.assertIn("$('ps-dlg').open || $('rp-dlg').open) return;", self.main)       # the arrow keys leave it alone
+        self.assertNotIn("innerHTML", self.main[self.main.index("function rpList"):self.main.index("// The RACE BRIEF card")])
+
+    def test_the_brief_card(self):
+        self.assertIn('<section id="brief" aria-label="Race brief">', self.main)
+        self.assertIn('<span id="br-lbl">RACE BRIEF</span>', self.main)
+        self.assertIn("if (drawBrief(s.session ? s.race_brief : null)) refit = true;", self.main)
+        card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
+        for bit in ("'BOX L' + s.lap", "'START'", "'PLAN ' + b.letter", "corners.includes(c) ? '#ffffff'", "'circle'",
+                    "'FLAG L' + total", "brWear(s.wear)", "brTyres(s.tyres)"):
+            self.assertIn(bit, card)
+        self.assertNotIn("innerHTML", card)
+
+    def test_no_link_to_the_old_page(self):
+        self.assertNotIn("g-plan", self.main)
+        setup = (ROOT / "race_engineer" / "web" / "setup.html").read_text(encoding="utf-8")
+        self.assertNotIn("plan-panel", setup)
+        pit = (ROOT / "race_engineer" / "web" / "pit.html").read_text(encoding="utf-8")
+        self.assertNotIn("Change on the Race plan page", pit)
+
+
+if __name__ == "__main__":
+    unittest.main()

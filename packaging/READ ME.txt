@@ -220,29 +220,35 @@ START
 
 RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
   Race plan, step by step:
-  1. Before the race, open http://localhost:8765/plan (or Open the Race plan
-     page on the Setup page).
-  2. Give the race length in laps or minutes, the tyre sets you have, and
-     tick Formation lap if one is driven on the load you start with. Every
-     figure the plans use has a box you can type over and a chip that says
-     where it came from: measured, game, history, assumed or typed.
-  3. It lists the ways to place your stops, quickest first: Long first, Short
-     first, Even split and, when they fit, Tyre life, One more stop and No
-     stop. Each says what to set in the garage, in the order the game shows
-     it: "Virtual Energy 88% (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel
-     Carried", then each stop and the time in the pits.
-  4. Press Use this plan. In a race at that track Bernie says "Race plan:
-     long first. First stop lap 30." once, then the usual box calls. A race
-     that runs 1 or 2 laps longer than planned stays on the plan. If the
-     race drifts away from the plan he says "Plan changed. Box lap 16." once;
-     if it cannot be placed again, "Race plan off. Following the best plan."
-     Locking a plan of your own pauses it; unlocking goes back to it. In the
-     rain "Box for wets" still comes, and the plan is placed again from that
-     stop.
+  1. Before the race, plan it in the start window: press Race Day Brief,
+     pick your practice data and the race, check the race rules, pick Plan
+     A, B or C, change it if you like, and save it under a name.
+  2. In the game's practice, qualifying or warm-up, press Execute Race Plan
+     on Main (beside Practice Session) and tap your plan. Bernie says the
+     brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One
+     stop. Race start: virtual energy 100 percent, 19 laps. Fuel ratio
+     nought point ninety-two. You should see 92 litres. All New Mediums.
+     Stop 1, box lap 17: ..." and the RACE BRIEF card on Main shows the
+     plan as one line from lap 1 to the flag. She says it again once a
+     session when you join at that track (in the garage or the pits), and
+     reminds you with 5 and 2 minutes left in practice and qualifying to
+     load your race set-up and race fuel. The repeat key gives the short
+     brief.
+  3. In a race at that track, in that class, Bernie says "Race plan: ELMS
+     Super 60 Spa. First stop lap 17." once, then the usual box calls. A
+     race that runs 1 or 2 laps longer than planned stays on the plan. If
+     the race drifts away from the plan she says "Plan changed. Box lap
+     16." once; if it cannot be placed again, "Race plan off. Following the
+     best plan." Locking a plan of your own pauses it; unlocking goes back to
+     it. In the rain "Box for wets" still comes, and the plan is placed again
+     from that stop.
+  (The Race plan web page, /plan, is gone: the Race Day Brief takes its
+  place.)
 
   Practice data run, step by step:
   1. Join a practice session of 60 to 90 minutes and stay in the garage.
-  2. Press Practice data run (Race plan page or Setup page).
+  2. Press Practice Session at the top left of Main and pick 60 or 90
+     minutes.
   3. Bernie says what to set, in the order the game shows it: "Practice data
      run. Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You should
      see 99 litres. One stop, I will call it." You set the energy and the
@@ -256,7 +262,7 @@ RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
   5. At the end: "Data run complete." and what was measured (the fuel ratio,
      fuel use, tyre wear, tyre fade, the lap time a litre costs, the pit
      lane). It is saved for that car at that track in logs\car-book.json, and
-     the Race plan page shows it as measured next time.
+     the Race Day Brief plans on it next time.
 
   Results folder: the app finds Le Mans Ultimate's results folder by itself.
   Then the empty box on the Setup page says "Found automatically, nothing to
@@ -410,15 +416,14 @@ ANTIVIRUS
   or download the new version by hand.
 
 PAGES  (every page has four big tabs at the top: Main, Pit, Stops, Review)
-  /        Main: map, fuel, tyres, plans, timing
+  /        Main: Practice Session, Execute Race Plan, the RACE BRIEF card,
+           map, fuel, tyres, plans, timing
   /pit     Pit: big pit screen for driving: tap a plan to lock it in
   /stops   Stops: rivals' pit stops (coming in this version)
   /review  Review: past laps, tyre wear and every pit stop
-  /plan    Race plan (not a tab; the Setup page opens it): the ways to place
-           your stops, Use this plan, and the practice data run
   /setup   Setup (not a tab; the Setup link on Main opens it): the voice,
-           the Claude link, the Race plan panel, the results folder, the pit
-           times learnt, updates and the Stream Deck key
+           the Claude link, the results folder, the pit times learnt,
+           updates and the Stream Deck key
   On Main, Stops, Review and Setup the Pit tab shows the pit call: amber BOX,
   red BOX NOW. It goes back to plain Pit if the app stops answering.
 

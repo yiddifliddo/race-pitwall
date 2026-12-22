@@ -109,9 +109,6 @@ button.plan.locked{border-color:var(--text);background:var(--text);color:var(--b
 button.plan.locked .d{color:#3a414d}
 button.side{flex:none;text-align:center}
 button.side.on{border-color:var(--good)}
-/* A race plan picked on the Race plan page is not a lock made here: no "tap to unlock" for it, but a
-   plain link to the page it is changed on, at the end of the row. */
-#buttons a{flex:none;align-self:center;color:var(--text2);padding:.3em .3em}
 /* A practice data run in the garage: what to set, a line each, in the game's own order. */
 #c-take div{white-space:nowrap}
 /* Ask Bernie (bernie.py): the big button, the plan on offer and "Lock this plan" with the seconds left. */
@@ -577,7 +574,7 @@ function noteButtons() {
 const justMoved = () => Date.now() - buttonsMoved < MOVED_MS;
 window.addEventListener('resize', noteButtons);
 
-// The race plan picked on the Race plan page (/plan; state.baseline, guide key "raceplan") and a
+// The race plan picked with Execute Race Plan on Main (state.baseline, guide key "raceplan") and a
 // practice data run's one stop ("datarun") are followed like a locked plan, but they are not a lock
 // made here: the line over the call says "Race plan: Long first", not "Locked plan", and while a
 // plan the driver locked comes first it says "Race plan paused". During a data run it is the
@@ -662,16 +659,9 @@ function drawButtons(s) {
     voice.onclick = () => { if (!justMoved()) post('/api/voice', { on: !v.on }); };
     const test = el('button', 'side', 'Test voice');
     test.onclick = () => { if (!justMoved()) post('/api/voice', { test: true }); };
-    // A race plan is followed like a locked plan but is not locked here: no button unlocks it. A plain
-    // link to the page it is changed on instead; a practice data run gets nothing.
-    const more = [];
-    if (locked === 'raceplan') {
-      const link = el('a', '', 'Change on the Race plan page');
-      link.href = '/plan';
-      link.onclick = ev => { if (justMoved()) ev.preventDefault(); };
-      more.push(link);
-    }
-    $('buttons').replaceChildren(...out, voice, test, ...more);
+    // A race plan (Execute Race Plan on Main) or a practice data run is followed like a locked plan but
+    // is not locked here: no button unlocks it.
+    $('buttons').replaceChildren(...out, voice, test);
   }
   $('said').textContent = v.last ? 'Last call: ' + v.last : v.on ? 'Pit calls are spoken through the speakers of the PC running the app.' : '';
 }

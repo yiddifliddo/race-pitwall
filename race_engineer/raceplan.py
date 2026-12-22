@@ -106,8 +106,8 @@ _RANGES = {"lap_s": (10.0, 1800.0), "fuel_per_lap": (0.05, 60.0), "energy_per_la
            "fuel_s_per_l": (0.0, 0.2), "cold_tyre_s": (0.0, 30.0), "pit_lane_loss_s": (0.0, 300.0),
            "stationary_s": (0.0, 60.0), "refuel_l_per_s": (0.1, 50.0), "energy_pct_per_s": (0.05, 100.0),
            "tyre_change_s": (0.0, 120.0)}
-# A corner's wear a lap: the worst tyre's range. (Not in _RANGES, which is FIGURES' own: what the
-# race plan page may type and send.)
+# A corner's wear a lap: the worst tyre's range. (Not in _RANGES, which is FIGURES' own: what may be
+# typed and sent to /api/plan.)
 CORNER_RANGE = _RANGES["wear_per_lap"]
 _PIT = ("pit_lane_loss_s", "stationary_s", "refuel_l_per_s", "energy_pct_per_s", "tyre_change_s")
 
@@ -896,6 +896,7 @@ GAMES = ("lmu", "iracing", "sim")
 NAME_MAX = 80
 MAX_LAP = 9999
 _STAMP = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
+_PLAN_ID = re.compile(r"^[0-9a-f]{12}$")     # a saved plan's id (savedplans.new_id)
 _NAME_MARKS = " -_.'&()"
 _RACE = {"laps": (1.0, float(MAX_RACE_LAPS)), "minutes": (1.0, 6000.0), "tyre_sets": (1.0, 99.0),
          "formation_laps": (0.0, 5.0)}
@@ -937,7 +938,8 @@ def clean(plan) -> dict | None:
     {"v": 1, "saved": "YYYY-MM-DD HH:MM" or None, "game": one of GAMES or None, "track", "car",
     "cls", "race": {"laps" or "minutes", "tyre_sets", "formation_laps"}, "shape", "name" (the
     shape's own), "stop_laps": [...], "new_tyres": [True / False / None, ...] (one a stop), "start":
-    {...}, "fig": {name: number}}."""
+    {...}, "fig": {name: number}}, and when given: "title" (a saved plan's own name), "plan_id"
+    (its id in the saved plans), "kind" ("dry" or "wet") and "tyre_name"."""
     if not isinstance(plan, dict) or not isinstance(plan.get("shape"), str) or plan["shape"] not in NAMES:
         return None
     laps = plan.get("stop_laps")
@@ -955,7 +957,22 @@ def clean(plan) -> dict | None:
     tyres = [t if isinstance(t, bool) else None for t in tyres[:len(laps)]]
     start = _numbers(plan.get("start"), _START)
     saved = plan.get("saved")
-    return {"v": FILE_VERSION, "saved": saved if isinstance(saved, str) and _STAMP.match(saved) else None,
+    # A plan from the Race Day Brief's saved plans (Execute Race Plan on Main) also keeps its own
+    # name, its id there, the conditions it was made for and the dry tyre's name. Each is left out
+    # when it is not given: an earlier version's clean() drops them, and its plans are as before.
+    more = {}
+    title = short_name(plan.get("title"))
+    if title:
+        more["title"] = title
+    pid = plan.get("plan_id")
+    if isinstance(pid, str) and _PLAN_ID.match(pid):
+        more["plan_id"] = pid
+    if plan.get("kind") in ("dry", "wet"):
+        more["kind"] = plan["kind"]
+    tyre = short_name(plan.get("tyre_name"))
+    if tyre:
+        more["tyre_name"] = tyre[:30].strip()
+    return {**more, "v": FILE_VERSION, "saved": saved if isinstance(saved, str) and _STAMP.match(saved) else None,
             "game": plan.get("game") if plan.get("game") in GAMES else None,
             "track": short_name(plan.get("track")), "car": short_name(plan.get("car")),
             "cls": short_name(plan.get("cls")), "race": race, "shape": plan["shape"], "name": NAMES[plan["shape"]],

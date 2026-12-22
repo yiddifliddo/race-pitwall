@@ -1,7 +1,7 @@
-"""The Race plan page and the practice data run's button, as the server gives them
-(race_engineer/server.py): the page at /plan, GET /api/plan, GET /api/plan/figures,
-POST /api/plan/spreads, POST /api/plan, POST /api/datarun, and "baseline" and "data_run" in
-/api/state.
+"""The race plan's addresses and the practice data run's button, as the server gives them
+(race_engineer/server.py): GET /api/plan, GET /api/plan/figures, POST /api/plan/spreads, POST
+/api/plan, POST /api/datarun, and "baseline" and "data_run" in /api/state. (The Race plan page that
+was at /plan is gone: tests/test_race_brief.py has Execute Race Plan and the brief.)
 
 A real server on 127.0.0.1 on a port from RACE_ENGINEER_TEST_PORTS, over the demo race stepped by
 the test (never the wall clock), with the voice off (nothing is played) and no plan picker link
@@ -244,27 +244,17 @@ class ServerCase(unittest.TestCase):
 # -- the page ----------------------------------------------------------------------------------------
 
 class ThePageTests(ServerCase):
-    def test_the_race_plan_page_is_served_at_plan_with_every_header_the_other_pages_get(self):
-        self.assertEqual(server.PAGES["/plan"], "plan.html")
-        self.assertNotIn("/plan.html", server.PAGES)
-        status, body, head = self.request("GET", "/plan")
-        self.assertEqual(status, 200)
-        self.assertEqual(body, (ROOT / "race_engineer" / "web" / "plan.html").read_bytes())
-        self.assertEqual(head["Content-Type"], "text/html; charset=utf-8")
-        self.assertEqual(head["Cache-Control"], "no-store")
-        self.assertEqual(head["Content-Length"], str(len(body)))
-        for name, value in SAFETY.items():
-            self.assertEqual(head[name], value)
-        # The same headers as Setup's page, name for name.
-        _, _, setup = self.request("GET", "/setup")
-        self.assertEqual(sorted(k for k in head if k not in ("Date", "Server", "Content-Length")),
-                         sorted(k for k in setup if k not in ("Date", "Server", "Content-Length")))
-        self.assertEqual(self.request("GET", "/plan?x=1")[0], 200)      # a query does not hide the page
-        for other in ("/plan.html", "/plan/", "/PLAN", "/web/plan.html"):
+    def test_the_race_plan_page_is_gone_and_its_addresses_stay(self):
+        # Plans are made in the start window's Race Day Brief and picked on Main (Execute Race Plan):
+        # the page is gone, the addresses below stay for scripts and for Main.
+        self.assertNotIn("/plan", server.PAGES)
+        self.assertFalse((ROOT / "race_engineer" / "web" / "plan.html").exists())
+        for other in ("/plan", "/plan?x=1", "/plan.html", "/plan/", "/PLAN", "/web/plan.html"):
             self.assertEqual(self.request("GET", other)[0], 404, other)
 
     def test_every_answer_of_the_race_plan_has_the_safety_headers_and_is_never_kept_by_a_browser(self):
-        asks = [("GET", "/api/plan", None), ("GET", "/api/plan/figures", None), ("GET", "/api/plan/figures?game=x", None),
+        asks = [("GET", "/api/plan", None), ("GET", "/api/plans", None), ("POST", "/api/plan", {"use": "0123456789ab"}),
+                ("GET", "/api/plan/figures", None), ("GET", "/api/plan/figures?game=x", None),
                 ("POST", "/api/plan/spreads", self.spread_question()), ("POST", "/api/plan/spreads", {}),
                 ("POST", "/api/plan", {"clear": True}), ("POST", "/api/plan", {}), ("POST", "/api/datarun", {"on": False}),
                 ("POST", "/api/datarun", {}), ("GET", "/api/datarun", None), ("PUT", "/api/plan", {})]
@@ -294,7 +284,8 @@ class ThePageTests(ServerCase):
         for method, path, allow in (("GET", "/api/plan/spreads", "POST"), ("GET", "/api/datarun", "POST"),
                                     ("POST", "/api/plan/figures", "GET"), ("PUT", "/api/plan", "GET, POST"),
                                     ("DELETE", "/api/plan", "GET, POST"), ("PATCH", "/api/plan/spreads", "POST"),
-                                    ("PUT", "/api/datarun", "POST"), ("DELETE", "/api/plan/figures", "GET")):
+                                    ("PUT", "/api/datarun", "POST"), ("DELETE", "/api/plan/figures", "GET"),
+                                    ("POST", "/api/plans", "GET"), ("DELETE", "/api/plans", "GET")):
             with self.subTest(method=method, path=path):
                 status, got, head = self.request(method, path, {"on": True} if method != "GET" else None)
                 self.refused(status, got, 405)
@@ -556,10 +547,9 @@ class LiveReadTests(ServerCase):
                          (TRACK, CAR, "dry", [], True))
 
     def test_a_session_done_on_an_entry_already_there_reaches_the_car_picked_with_no_reload(self):
-        # The page's choices (plan.html carKey: where from, game, track, car, class, kind) stay the
-        # same when a 90 is done on a car the book already has, so the list is not rebuilt: the
-        # car picked must still be taken from the list as just read, or its line keeps "90 minute
-        # session still to do" until a reload.
+        # The answer's keys (where from, game, track, car, class, kind) stay the same when a 90 is
+        # done on a car the book already has, and its sessions show the 90 at the next read, with
+        # no reload of anything.
         self.live()
         book = datarun.CarBook(self.logs_dir)
         self.assertTrue(book.put("sim", TRACK, CAR, "dry", CLS, {"capacity_l": 88.0}, "2026-12-20", session="60"))
@@ -575,16 +565,9 @@ class LiveReadTests(ServerCase):
         self.assertEqual(keys_after, keys)
         self.assertEqual(before, [{"60": "2026-12-20", "90": None}] * 2)
         self.assertEqual(after, [{"60": "2026-12-20", "90": "2026-12-21"}] * 2)
-        page = (ROOT / "race_engineer" / "web" / "plan.html").read_text(encoding="utf-8")
-        same = page[page.index("if (sel.dataset.keys !== keys) {"):page.index("sel.disabled = !list.length;")]
-        self.assertIn("} else {", same)
-        self.assertIn("cars = list;\n    const now = pick ? list.find(c => carKey(c) === carKey(pick)) : null;\n"
-                      "    if (now) pick = now;\n  }", same)
-        self.assertIn("$('p-ses').textContent = c && c.sessions ?", page)     # (drawCarNote, from pick)
-        self.assertLess(page.index("if (now) pick = now;"), page.index("  drawCarNote();\n}"))
 
     def test_with_the_car_not_known_there_are_no_sessions_to_speak_of(self):
-        # Main says nothing then (state data_run_sessions is null); the Race plan page neither.
+        # Main says nothing then (state data_run_sessions is null); GET /api/plan neither.
         self.app._now = {"game": "sim", "track": TRACK, "car": None, "cls": None, "kind": "dry", "_eng": None,
                          "_slug": None, "_cls": None, "_stand": {}, "_lane": None}
         got = self.request("GET", "/api/plan")[1]

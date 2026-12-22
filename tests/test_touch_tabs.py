@@ -159,51 +159,16 @@ class PageTests(unittest.TestCase):
         self.assertTrue(header.rstrip().endswith('<span id="remote" class="lbl" style="margin-left:auto"></span>'))
 
 
-class RacePlanPageBarTests(unittest.TestCase):
-    """The Race plan page (web/plan.html) is not a tab, like Setup: it carries the same bar with no tab
-    marked as the current one, and shows the pit call on the Pit tab."""
+class NoRacePlanPageTests(unittest.TestCase):
+    """The Race plan page (web/plan.html) is gone: no tab, no bar link and nothing in tabs.js for it."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.page = read("plan.html")
-
-    def test_the_same_bar_as_the_tabs_with_none_of_them_current(self):
-        self.assertEqual(self.page.count("<nav"), 1)
-        nav = nav_of(self.page)
-        self.assertEqual(nav, nav_of(read("setup.html")))
-        self.assertEqual(nav, nav_of(read("index.html")).replace(' aria-current="page"', ""))
-        self.assertNotIn("aria-current", self.page)
-        self.assertEqual(re.findall(r'<a class="tab" href="([^"]+)">([^<]+)</a>', nav), TABS)
-        after = self.page[self.page.index("<body>") + len("<body>"):].lstrip()
-        self.assertTrue(after.startswith(NAV_OPEN), after[:80])
-
-    def test_the_style_and_script_are_linked_after_the_pages_own_style(self):
-        head = self.page[:self.page.index("</head>")]
-        link = '<link rel="stylesheet" href="/tabs.css">'
-        self.assertEqual(head.count(link), 1)
-        self.assertGreater(head.index(link), head.rindex("</style>"))
-        self.assertIn('<script src="/tabs.js" defer></script>', head)
-        self.assertEqual(self.page.count("/tabs.js"), 1)
-        self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', self.page)
-        self.assertNotIn("viewport-fit", self.page)
-        self.assertIn('<meta name="theme-color" content="#0d0f12">', self.page)
-
-    def test_it_is_no_tab_of_its_own(self):
-        # tabs.js knows four homes: /plan is not one, so no tab is lit on it and a tap on any tab leaves it.
+    def test_no_page_and_no_way_to_it(self):
+        self.assertFalse((WEB / "plan.html").exists())
         js = read("tabs.js")
         self.assertNotIn("/plan", js)
         self.assertNotIn("/plan", read("tabs.css"))
         for name, _, _ in PAGES:
-            self.assertNotIn('href="/plan"', nav_of(read(name)), name)
-
-    def test_a_box_call_shows_on_its_pit_tab(self):
-        tick = self.page[self.page.index("async function tick"):self.page.index("setInterval(tick, 1000)")]
-        self.assertIn("if (window.tabsCall) window.tabsCall(s);", tick)
-        self.assertEqual(tick.count("window.tabsCall(s)"), 1)
-        # Straight after the state arrives, before any draw that could throw.
-        self.assertLess(tick.index("await fetch('/api/state'"), tick.index("window.tabsCall(s)"))
-        self.assertLess(tick.index("window.tabsCall(s)"), tick.index("drawRun("))
-        self.assertLess(tick.index("window.tabsCall(s)"), tick.index("drawUse("))
+            self.assertNotIn('href="/plan"', read(name), name)
 
 
 class ClearOfTheButtonsTests(unittest.TestCase):
@@ -311,7 +276,7 @@ class ClearOfTheButtonsTests(unittest.TestCase):
 
         # The Practice Session button: as tall as a tab, at least, and never under the 74 px Ask
         # Bernie's button had in its place.
-        sizes, value = px("html:not(.stack) #ps-go", "min-height")
+        sizes, value = px("html:not(.stack) #ps-go,html:not(.stack) #rp-go", "min-height")   # (Execute Race Plan the same)
         self.assertEqual(value, f"max(74px, calc({sizes[0]}px / var(--fit-z,1)))")
         self.assertGreaterEqual(sizes[0], tab)
         self.assertGreaterEqual(sizes[0], 64)
@@ -332,7 +297,7 @@ class ClearOfTheButtonsTests(unittest.TestCase):
         self.assertGreaterEqual(2 * pad[0] + 1.3 * sizes[0], 30)
         # Stacked, nothing is scaled and these rules are not applied: the sizes there are as before.
         sized = [s.strip() for s, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if "--fit-z" in body]
-        self.assertGreaterEqual(len(sized), 7)
+        self.assertGreaterEqual(len(sized), 6)       # (7 while the Race plan page's link was on the countdown)
         for selector in sized:
             self.assertTrue(selector.startswith(("html:not(.stack) ", ".pg", "main.paged")), selector)
         self.assertIn("wrap.style.removeProperty('--fit-z'); fitZ = 1; return; }", main)

@@ -75,6 +75,8 @@ from .keys import spoken
 from .radio import TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
 
+# The race plan's shapes by their own names (raceplan.NAMES), said in lower case in "Race plan: long first."
+SHAPE_NAMES = ("Long first", "Short first", "Even split", "Tyre life", "One more stop", "No stop")
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 
 
@@ -462,9 +464,194 @@ def baseline_calls(state: dict) -> dict:
             words = f"{words} {take_words(state['next_stop']['take'], tyre_name(state))}".strip()
         return {("plan_changed", n, ch.get("n")): words}
     if b.get("key") == "raceplan" and (state.get("session") or {}).get("race"):
+        # A shape's own name is said as words ("Race plan: long first."); a saved plan's own name
+        # (Execute Race Plan on Main) as it was written ("Race plan: ELMS Super 60 Spa.").
+        name = str(b.get("name") or "")
+        if name in SHAPE_NAMES:
+            name = name.lower()
         return {("plan_start", n): "Race plan: no stop." if nxt is None else
-                f"Race plan: {str(b.get('name') or '').lower()}. First stop lap {nxt}."}
+                f"Race plan: {name}. First stop lap {nxt}."}
     return {}
+
+
+# -- The race brief (state["race_brief"], server.py; the plan chosen with Execute Race Plan on Main) --
+
+BRIEF_REMIND = {5: (240.0, 300.0), 2: (60.0, 120.0)}   # minutes left: said while the time left is in (lo, hi]
+BRIEF_REMIND_WORDS = {5: "Five", 2: "Two"}
+STOP_COUNT_WORDS = {0: "No stop.", 1: "One stop.", 2: "Two stops.", 3: "Three stops."}
+
+
+def _floor_laps(x) -> int | None:
+    """The laps a load lasts as the brief says them: whole laps it lasts, never one it does not."""
+    if not isinstance(x, (int, float)) or isinstance(x, bool) or x <= 0:
+        return None
+    return int(x + 1e-9)
+
+
+def _laps_said(n: int) -> str:
+    return f"{n} {'lap' if n == 1 else 'laps'}"
+
+
+def brief_load_words(load: dict | None, head: str) -> str:
+    """A start load in the game's order, as said: "<head> virtual energy 100 percent, 19 laps.
+    Fuel ratio 0.92. You should see 92 litres." (the voice says the ratio "nought point
+    ninety-two"); a car on litres only: "<head> fuel 60 litres, 22 laps."; "" with no load."""
+    load = load if isinstance(load, dict) else {}
+    energy, litres = load.get("energy_pct"), load.get("fuel_l")
+    if energy is not None:
+        n = _floor_laps(load.get("energy_laps"))
+        bits = [f"{head} virtual energy {_whole(energy)} percent" + (f", {_laps_said(n)}." if n else ".")]
+        if load.get("fuel_ratio") is not None:
+            bits.append(f"Fuel ratio {ratio_words(load['fuel_ratio'])}.")
+            if litres is not None:
+                bits.append(f"You should see {_whole(litres)} litres.")
+        elif litres is not None:
+            bits.append(f"Fuel {_whole(litres)} litres.")
+        return " ".join(bits)
+    if litres is not None:
+        n = _floor_laps(load.get("fuel_laps"))
+        return f"{head} fuel {_whole(litres)} litres" + (f", {_laps_said(n)}." if n else ".")
+    return ""
+
+
+def brief_wear_words(wear: dict | None) -> str:
+    """The wear when the car boxes, as said: the worst tyre, with its corner when the plan has each
+    corner's wear: "Tyres about 43 percent worn, front right the most."; the worst tyre only:
+    "Tyres about 43 percent worn."; "" with no wear figure."""
+    if not isinstance(wear, dict):
+        return ""
+    if "worst" in wear:
+        return "" if wear["worst"] is None else f"Tyres about {_whole(wear['worst'])} percent worn."
+    got = [(wear.get(c), c) for c in ("FL", "FR", "RL", "RR") if isinstance(wear.get(c), (int, float))]
+    if not got:
+        return ""
+    pct, corner = max(got, key=lambda x: x[0])
+    return f"Tyres about {_whole(pct)} percent worn, {WHEEL_WORDS[corner]} the most."
+
+
+def brief_stop_words(stop: dict) -> str:
+    """One stop of the brief: the box lap, then the fuel in the game's order, then the wear, then
+    the tyres: "Stop 1, box lap 17: energy to 50 percent, 10 laps. Fuel ratio 0.92. You should see
+    46 litres. Tyres about 43 percent worn, front right the most. Keep These Tyres." A car on litres
+    only: "Stop 1, box lap 21: fuel, 45 litres. ..." (the litres put in, as the stop's call says)."""
+    bits = []
+    energy = stop.get("energy_pct")
+    if energy is not None:
+        n = _floor_laps(stop.get("energy_laps"))
+        bits.append(f"energy to {_whole(energy)} percent" + (f", {_laps_said(n)}." if n else "."))
+        if stop.get("fuel_ratio") is not None:
+            bits.append(f"Fuel ratio {ratio_words(stop['fuel_ratio'])}.")
+            if stop.get("fuel_l") is not None:
+                bits.append(f"You should see {_whole(stop['fuel_l'])} litres.")
+        elif stop.get("add_l") is not None:
+            bits.append(f"Fuel, {_whole(stop['add_l'])} litres.")
+    elif stop.get("add_l") is not None:
+        litres = _whole(stop["add_l"])
+        bits.append("no fuel." if litres <= 0 else f"fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
+    wear = brief_wear_words(stop.get("wear"))
+    if wear:
+        bits.append(wear)
+    tyres = str(stop.get("tyres") or "").strip()
+    if tyres:
+        bits.append(tyres if tyres.endswith(".") else tyres + ".")
+    head = f"Stop {stop.get('n')}, box lap {stop.get('lap')}:"
+    return f"{head} {' '.join(bits)}" if bits else head.rstrip(":") + "."
+
+
+def _session_word(session_n) -> str:
+    return "qualifying" if isinstance(session_n, int) and 5 <= session_n <= 8 else \
+        "warm-up" if session_n == 9 else "practice"
+
+
+def brief_words(b: dict | None) -> str:
+    """Bernie's full race brief (Execute Race Plan, or joining a practice, qualifying or warm-up at
+    the plan's track): "Race plan: ELMS Super 60 Spa. 60 minutes, about 26 laps. One stop. Race
+    start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New
+    Mediums. Stop 1, box lap 17: ... Keep These Tyres. That gets you to the flag. Load your race
+    set-up and set race fuel before qualifying ends. I'll call each stop in the race." "" with no
+    brief to give."""
+    if not isinstance(b, dict) or b.get("status") != "ok":
+        return ""
+    race = b.get("race") or {}
+    stops = [s for s in b.get("stops") or [] if isinstance(s, dict)]
+    n = len(stops)
+    length = []
+    if race.get("minutes") is not None:
+        length.append(f"{_whole(race['minutes'])} minutes" + (f", about {b['race_laps']} laps" if b.get("race_laps") else ""))
+    elif race.get("laps") is not None:
+        length.append(f"{_whole(race['laps'])} laps")
+    out = [f"Race plan: {b.get('title') or 'race plan'}." + (f" {length[0]}." if length else ""),
+           STOP_COUNT_WORDS.get(n, f"{n} stops.")]
+    start = brief_load_words(b.get("start"), "Race start:")
+    tyres = str((b.get("start") or {}).get("tyres") or "").strip()
+    if tyres and not tyres.endswith("."):
+        tyres += "."
+    if start:
+        out.append(f"{start} {tyres}".strip())
+    elif tyres:
+        out.append(f"Race start: {tyres}")
+    out += [brief_stop_words(s) for s in stops]
+    before = "before the race starts" if b.get("session") == 9 else "before qualifying ends"
+    out.append(f"That gets you to the flag. Load your race set-up and set race fuel {before}. "
+               "I'll call each stop in the race.")
+    return " ".join(x for x in out if x)
+
+
+def brief_short_words(b: dict | None) -> str:
+    """The short brief (the repeat key in practice, qualifying and warm-up): the start load and the
+    box laps. "Race plan: ELMS Super 60 Spa. Race start: virtual energy 100 percent, 19 laps. Fuel
+    ratio 0.92. You should see 92 litres. Box lap 17." "" with no brief."""
+    if not isinstance(b, dict) or b.get("status") != "ok":
+        return ""
+    laps = [s.get("lap") for s in b.get("stops") or [] if isinstance(s, dict) and s.get("lap") is not None]
+    box = "No stop." if not laps else f"Box lap {laps[0]}." if len(laps) == 1 else \
+        "Box laps " + ", ".join(str(x) for x in laps[:-1]) + f" and {laps[-1]}."
+    start = brief_load_words(b.get("start"), "Race start:")
+    return " ".join(x for x in (f"Race plan: {b.get('title') or 'race plan'}.", start, box) if x)
+
+
+def brief_remind_words(b: dict | None, minutes: int) -> str:
+    """The reminder at 5 and 2 minutes left in practice and qualifying: "Five minutes left in
+    qualifying. Load your race set-up. Race fuel: virtual energy 100 percent, 19 laps. Fuel ratio
+    0.92. You should see 92 litres." "" with no brief."""
+    if not isinstance(b, dict) or b.get("status") != "ok":
+        return ""
+    head = f"{BRIEF_REMIND_WORDS.get(minutes, str(minutes))} minutes left in {_session_word(b.get('session'))}."
+    load = brief_load_words(b.get("start"), "Race fuel:")
+    return " ".join(x for x in (head, "Load your race set-up.", load) if x)
+
+
+def brief_calls(state: dict, in_pit: bool) -> dict:
+    """The race brief's own lines (state["race_brief"]), each once a session. {key: words}:
+
+    - ("brief", n): the full brief. n 0 is the one for joining the session: said in the garage or
+      the pits only. n 1 and up is Execute Race Plan pressed (the n-th time this session): said
+      wherever the car is, once the voice and the driver are free.
+    - ("brief_note", what): the plan is for another track or class ("Race plan ELMS Super 60 Spa is
+      for Spa, not this track."), or the same class in another car ("Plan made in the McLaren 720S
+      GT3; you're in the Ferrari 296 GT3: fuel figures may differ."), once.
+    - ("brief_remind", 5) and ("brief_remind", 2): the reminder with 5 and 2 minutes left in
+      practice and qualifying (not warm-up), while the time left is in BRIEF_REMIND's range."""
+    b = state.get("race_brief")
+    if not isinstance(b, dict):
+        return {}
+    out = {}
+    if b.get("status") != "ok":
+        if b.get("words"):
+            out[("brief_note", b["status"])] = b["words"]
+        return out
+    asked = b.get("asked") or 0
+    words = brief_words(b)
+    if words and (asked or in_pit):
+        out[("brief", asked)] = words
+    if b.get("car_words"):
+        out[("brief_note", "car")] = b["car_words"]
+    left = (state.get("session") or {}).get("time_left_s")
+    if isinstance(b.get("session"), int) and 1 <= b["session"] <= 8 and isinstance(left, (int, float)):
+        for minutes, (lo, hi) in BRIEF_REMIND.items():
+            if lo < left <= hi:
+                out[("brief_remind", minutes)] = brief_remind_words(b, minutes)
+    return out
 
 
 DATARUN_KEEP_S = 120.0     # a data run's line not said this long after it was made is not said
@@ -760,15 +947,17 @@ class PitCalls:
     SECTOR_FRESH_S = 8.0         # a new best sector is said as the sector ends (or just after a pit call), or not at all
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
-    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "datarun")
+    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "datarun",
+            "brief", "brief_note", "brief_remind")
     # No settling: they do not flicker (or are held already), or belong to their moment (the rejoin).
     # (A lock called off is held by the engineer already, and the lock has gone back to the plan by
     # the next update: said at once. So is a cover call -- the engineer offers it only once the car has
     # stood in its box, and holds it -- and a cover taken back: it was said, and the driver may box on it.)
     # (The race plan spread again, or let go: the engineer has held that too, BASELINE_HOLD_S.)
     # (A data run's line is made once by the run and does not change: nothing to settle.)
+    # (The race brief's lines are made from the plan and the clock: nothing to settle either.)
     AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
-               "plan_changed", "plan_off", "datarun")
+               "plan_changed", "plan_off", "datarun", "brief", "brief_note", "brief_remind")
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
     # call too: "box this lap" said late is the wrong lap).
     LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now")
@@ -884,7 +1073,7 @@ class PitCalls:
             # the last call); "Out P14." next; else a practice data run's line that is due (what to set
             # in the garage is said in the garage).
             return self._pit_in_call(state, lap) or self._out_call(state, lap, speaker_free) \
-                or self._datarun_now(state, voice_free)
+                or self._datarun_now(state, voice_free) or self._brief_now(state, voice_free)
         self._recheck_latch(state, now)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
@@ -1046,6 +1235,12 @@ class PitCalls:
         # The calls not about the stop: after the pit calls in `wanted`, in this order.
         # A practice data run's own lines, each once ("This car needs fuel ratio 0.86. ...", "Data run complete.").
         wanted.update(datarun_calls(state, False))
+        # The race brief's lines (practice, qualifying and warm-up with a race plan picked): Execute
+        # Race Plan's brief, a note that the plan is for another track, class or car, the reminders.
+        for key, words in brief_calls(state, False).items():
+            wanted[key] = words
+            if key[0] == "brief":
+                together[key] = ("brief", 0)     # the brief asked for stands in for the one on joining
         sector = state.get("fastest_sector") if self.sector_calls else None
         if sector and 0 <= now - sector["at_s"] <= self.SECTOR_FRESH_S:
             # Said at once (no settling: a sector time does not flicker), but after any pit call.
@@ -1233,6 +1428,24 @@ class PitCalls:
         figs = {"lap": player.get("lap"), "line": key[2]}
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="datarun", priority=INFO_LEVEL, words=words, figures=figs)
+        return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs)]
+
+    def _brief_now(self, state: dict, voice_free: bool = True) -> list[Call]:
+        """In the garage or the pits, where no other call is made: the race brief's line that is due
+        (brief_calls; the full brief on joining the session is said here only), one an update,
+        handed to the voice only when it is free, after any practice data run line. Not urgent. A
+        brief asked for (Execute Race Plan) stands in for the one on joining."""
+        wanted = brief_calls(state, True)
+        key = next((k for k in wanted if k not in self._said), None)
+        if key is None or not voice_free:
+            return []
+        self._said.add(key)
+        if key[0] == "brief":
+            self._said.add(("brief", 0))
+        words = wanted[key].strip()
+        figs = {"lap": (state.get("player") or {}).get("lap"), "line": key[0], "what": key[1]}
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="pit", tag=key[0], priority=INFO_LEVEL, words=words, figures=figs)
         return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs)]
 
     def _out_call(self, state: dict, lap: int, voice_free: bool = True) -> list[Call]:

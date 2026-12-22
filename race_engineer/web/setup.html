@@ -30,9 +30,6 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:1
 .bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--text2);border-radius:2px}
 button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}
-/* The way to the Race plan page: a link that looks like the buttons beside it. */
-.vrow a.b{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;min-height:36px;
-  display:inline-flex;align-items:center;text-decoration:none}
 button.b:disabled{opacity:.5;cursor:default}
 /* The hint in an empty box ("Found automatically, nothing to set"): grey, on the dark box. */
 .vrow input::placeholder{color:var(--text2);opacity:1}
@@ -96,17 +93,6 @@ button.b:disabled{opacity:.5;cursor:default}
         <button class="b" type="button" id="c-cancel">Cancel</button>
       </form>
       <div class="small" id="c-msg"></div>
-    </section>
-    <section class="panel" id="plan-panel">
-      <h2>Race plan <span class="chip" id="rp-chip">–</span></h2>
-      <div class="small">Give the race length, see the pit plans side by side and pick one: the engineer follows it in the race.</div>
-      <div id="rp-text">No race plan</div>
-      <div class="vrow" style="margin-top:4px">
-        <a class="b" id="rp-open" href="/plan">Open the Race plan page</a>
-        <button class="b" type="button" id="rp-run">Practice data run (60 to 90 minute session, 1 pit stop)</button>
-      </div>
-      <div class="small" id="rp-run-text"></div>
-      <div class="small" id="rp-msg"></div>
     </section>
     <section class="panel" id="res-panel">
       <h2>Le Mans Ultimate results folder <span class="chip" id="r-chip">–</span></h2>
@@ -480,65 +466,6 @@ $('sd-copy').addEventListener('click', () => {
 });
 fetch('/api/streamdeck').then(r => r.json()).then(d => { sdInfo = d; drawStreamDeck(); }).catch(() => {});
 
-// The race plan (raceplan.py; the page is /plan): the plan in use in one line (GET /api/plan's
-// "saved": its name and first stop) or "No race plan", how it stands in the race going on
-// (state.baseline), and the same Practice data run button as the Race plan page (POST /api/datarun;
-// state.data_run while one is on). Every answer that is a refusal, and no answer, is said here.
-const RUN_LABEL = 'Practice data run (60 to 90 minute session, 1 pit stop)';
-const RUN_PHASE = { garage: 'in the garage', run1: 'first stint', box: 'the one stop', run2: 'second stint', done: 'complete' };
-let planInfo = null, planProblem = '', baseline = null, dataRun = null, runSending = false, runHold = 0;
-function drawPlan() {
-  const p = planInfo && planInfo.saved ? planInfo.saved : null, b = baseline && baseline.key === 'raceplan' ? baseline : null;
-  $('rp-chip').className = 'chip' + (p ? ' good' : '');
-  $('rp-chip').textContent = planProblem ? 'Problem' : p ? 'In use' : 'None';
-  const laps = p && Array.isArray(p.stop_laps) ? p.stop_laps : [];
-  let words = planProblem || (!p ? 'No race plan' : (p.name || 'Race plan') + ': ' + (laps.length ? 'first stop lap ' + laps[0] : 'no stop') +
-    [p.track, p.car || p.cls].filter(Boolean).map(t => ' · ' + t).join(''));
-  if (p && b) words += ' · ' + ({ following: 'followed now', suspended: 'paused: a plan you locked comes first',
-                                  waiting: 'waiting for a lap' }[b.status] || b.note || 'finished');
-  $('rp-text').textContent = words;
-}
-function loadPlanInfo() {
-  fetch('/api/plan', { cache: 'no-store' }).then(r => r.json())
-    .then(j => {
-      const ok = !!j && typeof j === 'object' && j.ok !== false && 'saved' in j;
-      planInfo = ok ? j : null;
-      planProblem = ok ? '' : 'The race plan could not be read: ' + (j && j.error ? String(j.error) : 'the app gave no race plan') + '.';
-    })
-    .catch(() => { planInfo = null; planProblem = 'The race plan could not be read: no answer from the app.'; })
-    .then(drawPlan);
-}
-function drawRun(d, fromPost) {
-  if (!fromPost && Date.now() < runHold) return;     // just after a press, an older state in flight must not undo it
-  dataRun = d && typeof d === 'object' ? d : null;
-  const on = !!dataRun && dataRun.on !== false, checks = dataRun && Array.isArray(dataRun.checks) ? dataRun.checks : [];
-  $('rp-run').textContent = on ? 'Stop the data run' : RUN_LABEL;
-  $('rp-run-text').textContent = !on ? '' : 'Data run: ' + (RUN_PHASE[dataRun.phase] || 'on') +
-    (checks.length ? ' · ' + checks.filter(c => c.state === 'measured').length + ' of ' + checks.length + ' measured' : '') +
-    '. What to set in the garage and the checklist are on the Race plan page.';
-}
-$('rp-run').addEventListener('click', () => {
-  if (runSending) return;                            // one press, one request
-  runSending = true;
-  $('rp-run').disabled = true;
-  const on = !(dataRun && dataRun.on !== false);
-  $('rp-msg').textContent = on ? 'Starting the data run…' : 'Stopping the data run…';
-  fetch('/api/datarun', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) })
-    .then(r => r.json()).then(j => {
-      if (!j || j.ok !== true) {
-        $('rp-msg').textContent = (on ? 'The data run was not started: ' : 'The data run was not stopped: ') +
-          (j && (j.error || j.message) ? String(j.error || j.message) : 'the app said no') + '.';
-        return;
-      }
-      runHold = Date.now() + 1500;
-      drawRun(j.data_run || null, true);
-      $('rp-msg').textContent = on ? 'Data run on.' : 'Data run stopped.';
-    })
-    .catch(() => { $('rp-msg').textContent = 'No answer from the app.'; })
-    .then(() => { runSending = false; $('rp-run').disabled = false; });
-});
-setInterval(loadPlanInfo, 10000); loadPlanInfo();
-
 // The voice and the Claude link come from the state, once a second; a live session hides the Updates
 // and Stream Deck panels at once (garage only).
 let busy = false, fails = 0;
@@ -550,8 +477,6 @@ async function tick() {
     drawVoice(s.voice);
     if (s.traffic && document.activeElement !== $('v-traffic') && Date.now() > voiceHold) $('v-traffic').checked = !!s.traffic.on;
     drawClaude(s.claude);
-    drawRun(s.data_run || null);
-    if (JSON.stringify(s.baseline || null) !== JSON.stringify(baseline)) { baseline = s.baseline || null; drawPlan(); }
     // The pit times learnt could not be read (state.stops.learnt.problem): said in their panel.
     const learnt = s.stops && s.stops.learnt ? s.stops.learnt : null;
     $('l-problem').textContent = learnt && learnt.problem ? String(learnt.problem) : '';

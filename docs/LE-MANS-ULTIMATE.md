@@ -424,7 +424,7 @@ the game's results files, or takes it from the other cars' stops this session,
 and assumes 32 s until then (see
 [STRATEGY.md](STRATEGY.md#the-pit-stop-time-estimate)). The race plan and the
 practice data run use these same pit timing figures while the session is live
-(the "game" chip on the Race plan page).
+(`/api/plan/figures` marks them "game").
 
 ### The fuel ratio
 
@@ -473,9 +473,11 @@ energy needs. Finding the real figure for each car is what the practice data
 run is for (see the [user manual](USER-MANUAL.md#practice-data-run)).
 
 So every fuel instruction the app gives, spoken or shown, is in the game's own
-order: **virtual energy %, its laps, fuel ratio, litres carried**. On the Race
-plan page a start load reads "Virtual Energy 88% (29.7 laps)", "Fuel Ratio
-0.84", "73.9 L Fuel Carried", so it can be read against the garage screen; the
+order: **virtual energy %, its laps, fuel ratio, litres carried**. The race
+brief says a start load "Race start: virtual energy 100 percent, 19 laps. Fuel
+ratio 0.92. You should see 92 litres.", and Main's RACE BRIEF card shows
+"Energy 100% · 19 laps", "Ratio 0.92 · 92 L", so it can be read against the
+garage screen; the
 data run says "Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You
 should see 99 litres." (the laps once the energy a lap is known). A stop is
 given as the pit menu takes it: "Lap 29: energy to 100% (29 laps), ratio 0.84,

@@ -86,27 +86,26 @@ and troubleshooting, in plain words. This README is the project overview.
   time cost. One is marked as recommended.
 - **Locked plan with a countdown:** tap a plan to lock it in. The app re-works it
   every update and counts down to the stop.
-- **Race plan** (`/plan`, simulated only so far): before a race, give the race
-  length and the page lists the sensible ways to place the stops side by side,
-  quickest first (long first, short first, an even split, and more), each with
-  what to set in the garage in the game's own order ("Virtual Energy 88%
-  (29.7 laps)", "Fuel Ratio 0.84", "73.9 L Fuel Carried"), every stop, the
-  tyre sets and the time in the pits. Every figure it is worked out from says
-  where it came from (measured, game, history, assumed, typed) and can be
-  typed over. **Use this plan** and the engineer follows it in the race
-  ("Race plan: long first. First stop lap 30."), and places it again if the
-  race drifts away from it ("Plan changed. Box lap 16."). Every plan has room
-  for the race to run up to 2 laps longer. Locking a plan of
-  your own pauses it; rain still gets "Box for wets".
+- **Race plan** (simulated only so far): a plan saved in the start window's
+  Race Day Brief, picked on the main screen with **Execute Race Plan**. The
+  engineer follows it in the race ("Race plan: ELMS Super 60 Spa. First stop
+  lap 30."), and places it again if the race drifts away from it ("Plan
+  changed. Box lap 16."). Every plan has room for the race to run up to 2
+  laps longer. Locking a plan of your own pauses it; rain still gets "Box for
+  wets". In practice, qualifying and warm-up the **RACE BRIEF** card on Main
+  draws it as one line from lap 1 to the flag, and Bernie says the brief: the
+  start load and each stop's fuel in the game's order, its wear and its tyres,
+  with a reminder at 5 and 2 minutes left ("Load your race set-up. Race
+  fuel: ...").
 - **Practice data run** (simulated only so far): one button, one practice
   session of 60 to 90 minutes with one pit stop. Bernie says what to set in
   the garage in the game's own order (virtual energy and laps, fuel ratio,
   litres carried), calls the stop, and says what was measured. It measures
   the figures the race plan uses for that car at that track, above all the
   fuel ratio, which the game never works out and starts conservative. The
-  figures are kept per car model in a car book and show as "measured" on the
-  Race plan page. The tyre wear is kept for each corner, with the names of the
-  car's tyres, so the coming Race Day Brief can plan which tyres to change at
+  figures are kept per car model in a car book, and the Race Day Brief plans
+  on them. The tyre wear is kept for each corner, with the names of the
+  car's tyres, so the Race Day Brief can plan which tyres to change at
   each stop (all four, a pair, one tyre or none).
 - **Race Day Brief**: the **Race Day Brief** button in the start window,
   beside Start and Restart, plans a race before you start the race engineer,
@@ -117,7 +116,8 @@ and troubleshooting, in plain words. This README is the project overview.
   **Offline / private race** for any other race, iRacing included. Each
   calendar race has a Race info link to its lmuschedule.com page, where ▶ on
   the race shows its tyre details. Plans are saved under your own names, as
-  many as you like, each with its race rules and where each came from.
+  many as you like, each with its race rules and where each came from. Pick
+  one on the main screen with **Execute Race Plan**.
 - **Fuel ratio** (Le Mans Ultimate cars with virtual energy and no fuel item in
   the pit menu, such as the GT3): reads the pit menu's ratio and energy target,
   works out the ratio each stint needs from your own laps, and warns when the
@@ -695,12 +695,11 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Main screen: the Practice Session button, map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
+| `/` | Main screen: the Practice Session and Execute Race Plan buttons, the RACE BRIEF card (practice, qualifying and warm-up with a race plan), map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
-| `/plan` | Race plan: the race length, the figures with where each came from, the pit spreads side by side with **Use this plan**, and the practice data run with its checklist. Not a tab: the Setup page's Race plan panel opens it. |
-| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Race plan panel (the plan in use, a link to `/plan` and the Practice data run button), the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. The start window has the same; this page is for a tablet, and for the race engineer started without the start window (`--server`). In the download, a race engineer the start window started leaves Download, Install and Go back to the window. |
+| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. The start window has the same; this page is for a tablet, and for the race engineer started without the start window (`--server`). In the download, a race engineer the start window started leaves Download, Install and Go back to the window. |
 
 Every page has the same bar of four touch tabs at the top, **Main**, **Pit**, **Stops** and
 **Review**, one tap each (`/tabs.css` and `/tabs.js`). On Main, Stops, Review and Setup the Pit tab
@@ -793,22 +792,30 @@ plan locked, the pit screen and the voice follow the recommended plan.
 
 ### Race plan
 
-Before a race, open `/plan` and give the race length in laps or minutes. The
-page fills in the figures (fuel and energy per lap, the fuel ratio, tyre wear
-and fade, what a stop takes), each marked measured, game, history or assumed
-and each open to typing over, and lists the pit spreads quickest first. A race
-of 94 laps on a 30-lap load is 30, 30, 30 and 4 laps (**Long first**), 6, 30,
-30 and 28 (**Short first**: its last stint keeps room for 2 laps more) or 24,
-23, 24 and 23 (**Even split**); **Tyre
-life**, **One more stop** and **No stop** are listed when they fit. Each card
-gives the start load in the game's own order, every stop ("Lap 29: energy to
-100% (29 laps), ratio 0.84, 4 new tyres"), the tyre sets and the time in the
-pits.
+Before a race, plan it in the start window's **Race Day Brief** and save it.
+Then, on the main screen, **Execute Race Plan** lists your saved plans for this
+game, track and class (every saved plan before a session); tap one. (The Race
+plan page that was at `/plan` is gone; its addresses, `/api/plan` and the
+rest, stay for scripts.) The spreads behind a plan: a race of 94 laps on a
+30-lap load is 30, 30, 30 and 4 laps (**Long first**), 6, 30, 30 and 28
+(**Short first**: its last stint keeps room for 2 laps more) or 24, 23, 24 and
+23 (**Even split**).
 
-**Use this plan** keeps it (one plan, in `logs\race-plan.json`), and the
-engineer follows it in a race at that track: the stop laps and tyres are the
+In practice, qualifying and warm-up the **RACE BRIEF** card on Main shows the
+plan, and Bernie says the brief once a session when you join at the plan's
+track (in the garage or the pits) and each time you press Execute Race Plan:
+"Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race
+start: virtual energy 100 percent, 19 laps. Fuel ratio nought point
+ninety-two. You should see 92 litres. All New Mediums. Stop 1, box lap 17:
+energy to 60 percent, 11 laps. ... Keep These Tyres. That gets you to the
+flag. ..." With 5 and 2 minutes left in practice and qualifying she reminds
+you to load the race set-up and race fuel; the repeat key gives the short
+brief; a plan for another track, class or car gets one line saying so.
+
+The plan picked is kept (one plan, in `logs\race-plan.json`), and the
+engineer follows it in a race at that track in that class: the stop laps and tyres are the
 plan's, every fill is worked out live for the stint to the next planned stop.
-Bernie says "Race plan: long first. First stop lap 30." once, then the usual
+Bernie says "Race plan: ELMS Super 60 Spa. First stop lap 30." once, then the usual
 box calls. When the plan no longer fits it is placed again over the rest of
 the race ("Plan changed. Box lap 16."), and let go only when that cannot be
 done ("Race plan off. Following the best plan."). Locking A, B, C, the
@@ -823,9 +830,8 @@ to 0.1 L, as you set them (stop fills are shown and said in whole litres).
 
 ### Practice data run
 
-The button **Practice data run (60 to 90 minute session, 1 pit stop)** is on
-the Race plan page and the Setup page. On the main screen the **Practice Session**
-button starts it too: it asks how long the session is, 60 or 90 minutes, and
+On the main screen the **Practice Session**
+button starts it: it asks how long the session is, 60 or 90 minutes, and
 plans the run on that (the game's clock wins when it shows less time left). In the garage Bernie says what to set,
 in the order the game shows it: "Practice data run. Virtual energy 100
 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will
@@ -841,8 +847,8 @@ target: set it as called and only the tyres go on.) Drive in and out of the
 pit lane: going back to the garage by the menu measures nothing ("That was the
 garage, not a pit stop."). At the end: "Data run complete." and what was
 measured, saved per game, track, car model and kind of tyre in
-`logs\car-book.json` (the car book). Next time the Race plan page shows those
-figures as **measured** for that car at that track, and the next data run
+`logs\car-book.json` (the car book). Next time the Race Day Brief plans on those
+figures for that car at that track, and the next data run
 starts on the measured ratio. The lap time per litre and the tyre fade are
 kept only when the laps pin them down; otherwise the checklist says "too
 unsure to keep" and the figures from before stay: an earlier run's, else
@@ -1318,7 +1324,7 @@ help. A port already in use exits with code 3.
   simulator so far.** Until a data run has measured a car, two figures the
   spreads are compared on are the same for every car: tyre fade (0.03 s a lap
   for each lap on the set) and the lap time a litre of fuel costs (0.02 s).
-  The Race plan page does not plan driver changes, does not say where each
+  The race plan does not plan driver changes, does not say where each
   spread would put you among the other cars, and keeps one set of figures for
   each kind of tyre (dry, intermediate, wet), not one for each compound. Every
   plan has room for the race to run up to 2 laps longer; a race 3 or more laps

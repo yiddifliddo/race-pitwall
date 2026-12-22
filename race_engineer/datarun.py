@@ -17,8 +17,8 @@ were completed, and when):
         race weight. Both stints carry the same load, so the lap time per litre is left assumed
         (unless an earlier run measured it).
 
-The kind is the minutes chosen on Main's Practice Session button; a run with none (the Race plan
-page's button) is the 90 kind when the game's clock shows NINETY_FROM_S or more at the run's start
+The kind is the minutes chosen on Main's Practice Session button; a run with none (a script's
+POST /api/datarun with no minutes) is the 90 kind when the game's clock shows NINETY_FROM_S or more at the run's start
 (less CLOCK_SLACK_S), else the 60 kind. A light start is never let run dry: it is worked on the car
 book's measured burn until this session has its own, its margin is bigger when neither is there
 (FIRST_RUN_EXTRA_LAPS: earlier sessions' figures at most), and when the laps show the load will not

@@ -751,7 +751,7 @@ class MainOneScreenTests(unittest.TestCase):
         # Any other key, a stacked or three-column screen, the browser's own Ctrl, Alt and Windows
         # combinations, and typing in a box are all left alone: the return comes before preventDefault.
         guard = ("if (!by || !paged || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target) || "
-                 "$('ps-dlg').open) return;")       # (and never behind the Practice Session dialog)
+                 "$('ps-dlg').open || $('rp-dlg').open) return;")   # (never behind the Practice Session or Execute Race Plan dialog)
         self.assertLess(keys.index(guard), keys.index("ev.preventDefault();"))
         self.assertIn("if (!ev.repeat) turnPage(by);", keys)                  # one window a press, not a spin
         self.assertIn("const typingIn = t => !!(t && t.matches && (t.isContentEditable || "
@@ -901,13 +901,20 @@ class MainPracticeSessionTests(unittest.TestCase):
     def test_the_button_is_big_and_at_the_top_left_of_window_1(self):
         self.assertIn('<div class="col col-a">\n    <section id="practice">\n'
                       '      <button id="ps-go" type="button" aria-haspopup="dialog">Practice Session</button>\n'
+                      '      <button id="rp-go" type="button" aria-haspopup="dialog">Execute Race Plan</button>\n'
                       '    </section>\n    <section class="panel grow" id="map-panel">', self.main)
         go = css_rule(self.main, "#ps-go")
         for part in ("font-size:26px", "font-weight:750", "min-height:74px", "touch-action:manipulation"):
             self.assertIn(part, go)
         # 64 real points tall at least whatever the canvas is scaled to, as the tabs are, and 40 real
         # points in from the left arrow, as the plan cards are.
-        self.assertEqual(css_rule(self.main, "html:not(.stack) #ps-go"), "min-height:max(74px, calc(64px / var(--fit-z,1)))")
+        # Execute Race Plan beside it is the same size (each takes half the row).
+        self.assertEqual(css_rule(self.main, "html:not(.stack) #ps-go,html:not(.stack) #rp-go"),
+                         "min-height:max(74px, calc(64px / var(--fit-z,1)))")
+        self.assertEqual(css_rule(self.main, "#practice>button"), "flex:1 1 0;min-width:0")
+        rp = css_rule(self.main, "#rp-go")
+        for part in ("font-size:26px", "font-weight:750", "min-height:74px", "touch-action:manipulation"):
+            self.assertIn(part, rp)
         self.assertEqual(css_rule(self.main, "main.paged #practice"), "padding-left:calc(40px / var(--fit-z,1))")
         self.assertEqual(css_rule(self.main, "#practice"), "display:flex;flex:none;align-items:center")
 
@@ -924,7 +931,7 @@ class MainPracticeSessionTests(unittest.TestCase):
         # In the page, over it (a modal dialog), outside the scaled canvas: its sizes are real points.
         self.assertIn("</div>\n</div></div>\n<dialog id=\"ps-dlg\"", self.main)         # after #fit closes
         self.assertIn("</div></dialog>\n<script>", self.main)                          # before the script that uses it
-        self.assertEqual(self.main.count("<dialog"), 1)
+        self.assertEqual(self.main.count("<dialog"), 2)                       # (and Execute Race Plan's)
         self.assertNotRegex(self.code, r"\b(window\.)?(confirm|prompt|alert)\(")
         self.assertIn("min-height:72px", css_rule(self.main, "#ps-dlg button"))
         self.assertIn("flex-wrap:wrap", css_rule(self.main, "#ps-dlg .ps-row"))
@@ -944,7 +951,7 @@ class MainPracticeSessionTests(unittest.TestCase):
         self.assertIn("$('ps-dlg').addEventListener('click', ev => { if (ev.target === $('ps-dlg')) $('ps-dlg').close(); });",
                       self.main)
         self.assertEqual(css_rule(self.main, "#ps-dlg").split(";")[0], "padding:0")    # the words fill it: only the backdrop is "outside"
-        self.assertIn("$('ps-dlg').open) return;", self.main)
+        self.assertIn("$('ps-dlg').open || $('rp-dlg').open) return;", self.main)
 
     def test_the_post_carries_the_minutes(self):
         from race_engineer import datarun
@@ -1176,11 +1183,10 @@ class PitShortScreenTests(unittest.TestCase):
         self.assertIn("b.onclick = () => {\n        if (justMoved()) return;", buttons.replace("\r\n", "\n"))
         self.assertIn("voice.onclick = () => { if (!justMoved()) post('/api/voice', { on: !v.on }); };", buttons)
         self.assertIn("test.onclick = () => { if (!justMoved()) post('/api/voice', { test: true }); };", buttons)
-        # And the link a race plan gets in the row (no Unlock for it): a press on it just after the
-        # row moved goes nowhere either.
-        self.assertIn("link.onclick = ev => { if (justMoved()) ev.preventDefault(); };", buttons)
-        self.assertEqual(buttons.count("onclick"), 4)
-        self.assertEqual(buttons.count("justMoved()"), 4)
+        # (A race plan gets nothing in the row: no Unlock, and no link to a page now gone.)
+        self.assertNotIn("link", buttons)
+        self.assertEqual(buttons.count("onclick"), 3)
+        self.assertEqual(buttons.count("justMoved()"), 3)
 
 
 class PartSeenStopTests(unittest.TestCase):
@@ -1242,7 +1248,6 @@ class PartSeenStopTests(unittest.TestCase):
 
 # -- the race plan: its own page, and its lines on Setup, Main and Pit ---------------------------------
 
-RUN_BUTTON = "Practice data run (60 to 90 minute session, 1 pit stop)"
 FOUND_HINT = "Found automatically, nothing to set"
 
 
@@ -1265,409 +1270,34 @@ def followed_race_plan():
     return state
 
 
-class RacePlanPageTests(unittest.TestCase):
-    """The Race plan page (web/plan.html, at /plan): the race in, the spreads side by side, one picked,
-    and the practice data run. It is read from the web folder here: serving it is the server's part."""
+class RacePlanPageGoneTests(unittest.TestCase):
+    """The Race plan page (web/plan.html, at /plan) is gone: plans are made in the start window's Race
+    Day Brief and picked on Main with Execute Race Plan (tests/test_race_brief.py)."""
 
-    @classmethod
-    def setUpClass(cls):
-        from race_engineer import raceplan
-        cls.raceplan = raceplan
-        cls.page = (WEB / "plan.html").read_text(encoding="utf-8")
-        cls.code = code_only(cls.page)
-        fig = raceplan.figures(typed={"lap_s": 104.2, "fuel_per_lap": 2.61, "energy_per_lap": 3.12,
-                                      "fuel_ratio_lap": 0.84, "capacity_l": 90.0, "wear_per_lap": 1.35})
-        cls.spreads = raceplan.spreads(race_laps=60, fig=fig, tyre_sets=3)
-        cls.fig = fig
-
-    def test_served_at_plan(self):
-        self.assertEqual(server.PAGES["/plan"], "plan.html")
-        self.assertNotIn("/plan.html", server.PAGES)
-
-    def test_it_is_a_whole_page_in_one_file(self):
-        self.assertTrue(self.page.lstrip().lower().startswith("<!doctype html>"))
-        self.assertIn("<title>Race engineer: race plan</title>", self.page)
-        self.assertIn('<link rel="icon" href="/favicon.ico">', self.page)
-        self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', self.page)
-        # Its own style and script, in the file: nothing fetched from anywhere but the app's two tab files.
-        self.assertEqual(re.findall(r'<script[^>]*\bsrc="([^"]+)"', self.page), ["/tabs.js"])
-        self.assertEqual(re.findall(r'<link[^>]*\bhref="([^"]+)"', self.page), ["/favicon.ico", "/tabs.css"])
-        self.assertNotRegex(self.page, r"(?i)https?://|//[a-z0-9-]+\.[a-z]{2,}/|@import|url\(")
-        for tag in ("<img", "<iframe", "<object", "<embed", "<form"):
-            self.assertNotIn(tag, self.page)
-
-    def test_every_text_goes_in_as_text_never_as_html(self):
-        for bad in ("innerHTML", "insertAdjacentHTML", "document.write", "outerHTML", "eval(", "new Function"):
-            self.assertNotIn(bad, self.page)
-        self.assertIn("e.textContent = text", self.page)
-
-    def test_it_speaks_plainly(self):
-        self.assertNotIn("km/h", self.page)
-        self.assertNotIn("kph", self.page.lower())
-        self.assertNotIn("Claude", self.page)
-        self.assertNotIn("\u2014", self.page)                # no long dash
-        self.assertNotRegex(self.page, r"192\.168\.|[A-Z]:\\+Users|/Users/")
-
-    def test_it_carries_the_four_tabs_and_is_not_one_of_them(self):
-        nav = self.page[self.page.index('<nav class="tabs"'):self.page.index("</nav>")]
-        self.assertEqual(re.findall(r'<a class="tab" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
-                         [("/", "Main"), ("/pit", "Pit"), ("/stops", "Stops"), ("/review", "Review")])
-        self.assertNotIn("aria-current", nav)
-        # The tabs' own style and script come after the page's style, as on every page.
-        self.assertLess(self.page.index("</style>"), self.page.index('<link rel="stylesheet" href="/tabs.css">'))
-        self.assertIn('<script src="/tabs.js" defer></script>', self.page)
-
-    def test_a_box_call_still_shows_on_the_pit_tab(self):
-        tick = self.page[self.page.index("async function tick"):self.page.index("setInterval(tick, 1000)")]
-        self.assertIn("if (window.tabsCall) window.tabsCall(s);", tick)
-        self.assertEqual(tick.count("window.tabsCall(s)"), 1)
-        self.assertLess(tick.index("await fetch('/api/state'"), tick.index("window.tabsCall(s)"))
-        # Before anything that could throw on a state it does not know.
-        self.assertLess(tick.index("window.tabsCall(s)"), tick.index("drawRun("))
-        self.assertIn("setInterval(tick, 1000); tick();", self.page)
-        self.assertIn("$('offline').style.display = fails > 3 ? 'inline-block' : 'none';", tick)
-
-    def test_every_id_the_script_uses_is_on_the_page(self):
-        ids = set(re.findall(r'\bid="([^"]+)"', self.page))
-        used = set(re.findall(r"\$\('([^']+)'\)", self.page)) | set(re.findall(r"say\('([^']+)'", self.page))
-        self.assertGreater(len(used), 20)
-        self.assertEqual(sorted(used - ids), [])
-        self.assertEqual(len(ids), len(re.findall(r'\bid="([^"]+)"', self.page)), "an id is on the page twice")
-
-    def test_the_four_sections_in_order(self):
-        order = [self.page.index(f'id="{name}"') for name in ("run-panel", "race-panel", "fig-panel", "spread-panel")]
-        self.assertEqual(order, sorted(order))
-        for part in ('id="p-car"', 'id="p-len"', 'id="p-laps"', 'id="p-mins"', 'id="p-sets"', 'id="p-form"',
-                     "> laps</label>", "> minutes</label>", "Tyre sets", "Formation lap"):
-            self.assertIn(part, self.page)
-        # Team drivers set: said, and nothing more is promised.
-        self.assertIn("Solo cars for now", self.page)
-        self.assertIn("$('p-team').style.display = info && info.team ? '' : 'none';", self.page)
-
-    def test_every_figure_has_a_row_in_plain_words(self):
-        table = self.page[self.page.index("const FIGS = ["):self.page.index("];", self.page.index("const FIGS = ["))]
-        rows = re.findall(r"\['([a-z_]+)', '([^']+)', '([^']*)', (\d)\]", table)
-        self.assertEqual([r[0] for r in rows], list(self.raceplan.FIGURES))
-        for name, label, _unit, _d in rows:
-            self.assertNotIn("_", label, name)               # a plain name, never the field's own
-            self.assertTrue(label[0].isupper(), label)
-        self.assertIn(("fuel_per_lap", "Fuel per lap", "L", "2"), rows)
-        # The pit figures rest on stops, not laps: "measured (1 stop, 20 Dec)".
-        pit = re.search(r"const PIT_FIGS = \[([^\]]+)\]", self.page).group(1)
-        self.assertEqual(re.findall(r"'([a-z_]+)'", pit), list(self.raceplan._PIT))
-
-    def test_each_figure_says_where_it_came_from(self):
-        words = func(self.page, "figWords")
-        for chip in ("'measured'", "'game'", "'history'", "'assumed'", "'typed'"):
-            self.assertIn(chip, words)
-        self.assertEqual(sorted(self.raceplan.WORDS), ["assumed", "game", "history", "measured", "typed"])
-        # "measured (14 laps, 20 Dec)": the laps or stops it rests on, and the day.
-        self.assertIn("'measured' + (bits.length ? ' (' + bits.join(', ') + ')' : '')", words)
-        self.assertIn("plural(f.n, PIT_FIGS.includes(name) ? 'stop' : 'lap')", words)
-        self.assertIn("const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];",
-                      self.page)
-        # An assumed figure says what would measure it.
-        self.assertIn("const NEEDS_RUN = 'needs a practice data run';", self.page)
-        self.assertIn("return ['warn', 'assumed', NEEDS_RUN];", words)
-        # What comes back from the app is a figure with "v", "from", "n" and "at", as raceplan gives it.
-        self.assertEqual(sorted(self.fig["fuel_per_lap"]), ["at", "from", "n", "v"])
-        for key in set(re.findall(r"\bf\.([a-z]+)\b", words)):
-            self.assertIn(key, self.fig["fuel_per_lap"])
-
-    def test_a_typed_figure_is_sent_and_a_box_being_typed_in_is_left_alone(self):
-        self.assertIn("if (document.activeElement !== r.input && !badTyped[name])", self.page)
-        self.assertIn("typed: Object.assign({}, typed)", self.page)
-        self.assertIn("if (Object.keys(badTyped).length) return { why: 'One of the figures is not a number.', bad: true };",
-                      self.page)
-        # A value the plans would not take is said, not passed off as used.
-        self.assertIn("'typed, not used'", self.page)
-
-    def test_the_start_load_is_in_the_games_own_order(self):
-        lines = func(self.page, "loadLines")
-        energy, ratio, litres = (lines.index(s) for s in ("'Virtual Energy '", "'Fuel Ratio '", "' L Fuel Carried'"))
-        self.assertLess(energy, ratio)
-        self.assertLess(ratio, litres)
-        self.assertIn("out.push('Virtual Energy ' + num(st.energy_pct, 0) + '%' + laps(st.energy_laps));", lines)
-        self.assertIn("out.push('Fuel Ratio ' + num(st.fuel_ratio, 2));", lines)
-        self.assertIn("out.push(num(st.fuel_l, 1) + ' L Fuel Carried');", lines)
-        # A car without virtual energy: litres and laps only.
-        self.assertIn("out.push('Fuel ' + trim(st.fuel_l, 1) + ' L' + laps(st.fuel_laps));", lines)
-        # Every field it reads is one a real spread's start load has.
-        self.assertTrue(self.spreads)
-        for key in set(re.findall(r"\bst\.([a-z_]+)\b", lines)):
-            self.assertIn(key, self.spreads[0]["start"])
-
-    def test_each_stop_reads_as_the_pit_menu_is_set(self):
-        line = func(self.page, "stopLine")
-        for words in ("'energy to ' + num(st.energy_to_pct, 0) + '%'", "'ratio ' + num(st.fuel_ratio, 2)",
-                      "st.new_tyres ? '4 new tyres' : 'keep tyres'", "'Lap ' + st.lap + ': '",
-                      "'no fuel' : 'fuel +' + num(st.add_l, 0) + ' L'"):
-            self.assertIn(words, line)
-        stop = self.spreads[0]["stops"][0]
-        for key in set(re.findall(r"\bst\.([a-z_]+)\b", line)):
-            self.assertIn(key, stop)
-
-    def test_every_field_of_a_spread_the_page_reads_is_one_the_plans_give(self):
-        used = set(re.findall(r"\bsp\.([a-z_]+)\b", self.code))
-        self.assertGreater(len(used), 8)
-        self.assertEqual(sorted(used - set(self.spreads[0])), [])
-        for key in ("name", "idea", "start", "stops", "tyre_sets_used", "pit_time_s", "vs_best_s", "warnings"):
-            self.assertIn(key, used)
-        # "quickest" for the first, "+12 s" for the rest.
-        self.assertIn("return quickest(v) ? 'quickest' : '+' + (v < 10 ? trim(v, 1) : num(v, 0)) + ' s';", self.page)
-        draw = func(self.page, "drawSpreads")
-        for words in ("'Start on'", "'Tyre sets used: '", "'Time in the pits: '", "'Use this plan'", "'In use'", "'Clear'"):
-            self.assertIn(words, draw)
-
-    def test_the_room_for_laps_more_is_the_number_the_app_sends(self):
-        # "Every plan has room for the race to run up to 2 laps longer.": the number is the spreads
-        # answer's extra_laps (raceplan.EXTRA_LAPS), never one written into the page, and nothing is
-        # said of it when the answer has none.
-        self.assertIn("extra_laps: Number.isInteger(j.extra_laps) && j.extra_laps > 0 ? j.extra_laps : 0", self.page)
-        draw = func(self.page, "drawSpreads")
-        self.assertIn("(shown.extra_laps ? 'Every plan has room for the race to run up to ' + "
-                      "plural(shown.extra_laps, 'lap') + ' longer.' : '')", draw)
-        self.assertNotRegex(self.code, r"up to \d+ laps? longer")
-
-    def test_the_plan_sent_is_one_the_app_keeps(self):
-        """What "Use this plan" posts, built here the way the page builds it from a real spread, is
-        kept whole by raceplan.clean: every key the page sends is one clean reads."""
-        build = func(self.page, "planFrom")
-        sent = re.search(r"return \{ ([^}]+) \};", build.replace("\n", " ")).group(1)
-        keys = [k.split(":")[0].strip() for k in sent.split(",")]
-        self.assertEqual(keys, ["game", "track", "car", "cls", "race", "shape", "stop_laps", "new_tyres", "start", "fig"])
-        self.assertIn("shape: sp.key", build)
-        self.assertIn("stop_laps: sp.stop_laps || [], new_tyres: sp.new_tyres || []", build)
-        sp = self.spreads[0]
-        plan = {"game": "lmu", "track": "Sample Circuit", "car": "Sample GT3", "cls": "GT3",
-                "race": {"laps": 60, "formation_laps": 1, "tyre_sets": 3}, "shape": sp["key"],
-                "stop_laps": sp["stop_laps"], "new_tyres": sp["new_tyres"],
-                "start": {k: v for k, v in sp["start"].items() if v is not None},
-                "fig": {k: f["v"] for k, f in self.fig.items() if f["v"] is not None}}
-        self.assertEqual(sorted(plan), sorted(keys))
-        kept = self.raceplan.clean(plan)
-        self.assertIsNotNone(kept)
-        for key in keys:
-            self.assertIn(key, kept)
-            self.assertTrue(kept[key] or kept[key] == [], key)
-        self.assertEqual((kept["stop_laps"], kept["name"], kept["race"]["tyre_sets"]),
-                         (sp["stop_laps"], sp["name"], 3))
-        # The fields of the kept plan the page shows.
-        for key in set(re.findall(r"\bsaved\.([a-z_]+)\b", self.code)):
-            self.assertIn(key, kept)
-
-    def test_what_it_asks_the_app(self):
-        for words in ("ask('/api/plan')", "ask('/api/plan/figures?' + q.toString())", "ask('/api/plan/spreads', q.body)",
-                      "ask('/api/plan', body)", "ask('/api/datarun', { on })",
-                      "changePlan({ plan: planFrom(sp, shown) }", "changePlan({ clear: true }"):
-            self.assertIn(words, self.page)
-        self.assertEqual(sorted(set(re.findall(r"'(/api/[a-z/]+)", self.page))),
-                         ["/api/datarun", "/api/plan", "/api/plan/figures", "/api/plan/spreads", "/api/state"])
-        ask = func(self.page, "spreadQuestion")
-        self.assertIn("race: mins ? { minutes: n } : { laps: n }", ask)
-        self.assertIn("formation_laps: $('p-form').checked ? 1 : 0", ask)
-        for key in ("game: c.game", "track: c.track", "car: c.car", "cls: c.cls", "kind: c.kind || 'dry'", "tyre_sets: sets"):
-            self.assertIn(key, ask)
-        # No limit on tyre sets is sent as none, never as 0 (which the plans would take as one set).
-        self.assertIn("let sets = null;", ask)
-        self.assertIn("if (!Number.isInteger(sets) || sets < 1 || sets > 99)", ask)
-        self.assertEqual(self.raceplan.spreads(race_laps=60, fig=self.fig, tyre_sets=0),
-                         self.raceplan.spreads(race_laps=60, fig=self.fig, tyre_sets=1))
-
-    def test_an_empty_tyre_sets_box_is_sent_as_null_never_as_0(self):
-        """The server refuses tyre_sets 0 (POST /api/plan/spreads: 1 to 99, or null for no limit), so a
-        0 sent for the empty box, the usual case, would leave the driver with no plans at all."""
-        ask = func(self.page, "spreadQuestion")
-        flat = " ".join(ask.split())
-        # `sets` starts as null and is given a value only from a box with something in it.
-        self.assertIn("let sets = null; // null: not limited", flat)
-        self.assertEqual(re.findall(r"\bsets\s*=[^=]", ask), ["sets = ", "sets = "])   # the null, and Number(setsRaw)
-        self.assertIn("if (setsRaw !== '') { sets = Number(setsRaw);", flat)
-        # ... and is sent as it is: no fallback that turns null into a number.
-        self.assertRegex(flat, r"tyre_sets: sets, formation_laps:")
-        self.assertNotRegex(ask, r"tyre_sets:\s*sets\s*(\|\||\?\?|\?)")
-        self.assertNotRegex(ask, r"tyre_sets:\s*(0|Number|parseInt|\+)")
-        # The server's own rule, which the page keeps to.
-        q = {"game": "sim", "track": "Demo Circuit", "car": None, "cls": "GT3", "kind": "dry", "race": {"laps": 30}}
-        self.assertIsNone(server.spreads_question(dict(q, tyre_sets=None))["tyre_sets"])
-        with self.assertRaises(server.Refusal):
-            server.spreads_question(dict(q, tyre_sets=0))
-
-    def test_clear_asks_first(self):
-        clear = func(self.page, "clearPlan")
-        self.assertIn("confirm('Clear the race plan? The engineer goes back to its own plans.')", clear)
-        self.assertRegex(" ".join(clear.split()), r"if \(!sending && confirm\('[^']+'\)\) changePlan\(\{ clear: true \}")
-        self.assertLess(clear.index("confirm("), clear.index("changePlan({ clear: true }"))
-        # The only way a clear is sent.
-        self.assertEqual(self.page.count("changePlan({ clear: true }"), 1)
-        self.assertIn("$('p-clear').addEventListener('click', clearPlan);", self.page)
-
-    def test_a_car_measured_without_its_model_is_shown_as_its_class(self):
-        """A car book row with "car_known" false holds the class as its car (datarun.CarBook.put): the
-        list and the note say it is the class, never pass it off as the car model."""
-        take = self.page[self.page.index("const take = (src, r) =>"):self.page.index("if (info && info.now)")]
-        self.assertIn("carKnown: !!r.car && r.car_known !== false", take)
-        self.assertIn("const modelOf = c => c.carKnown ? c.car : null;", self.page)
-        words = func(self.page, "carWords")
-        self.assertIn("const model = modelOf(c), cls = c.cls || (c.carKnown ? null : c.car);", words)
-        self.assertIn("model || (cls ? cls + ' (class)' : 'car not known')", words)
-        self.assertNotIn("c.car ||", words)
-        note = func(self.page, "drawCarNote")
-        self.assertIn("modelOf(c) ? '' : cls ? 'The car model is not known: the class (' + cls + ') is used.'", note)
-        self.assertIn("(modelOf(c) ? 'This car' : 'This class') + ' has been measured at this track", note)
-        # The rows the app sends say it: what the page reads is there.
-        from race_engineer import datarun
-        with tempfile.TemporaryDirectory() as tmp:
-            book = datarun.CarBook(tmp)
-            self.assertTrue(book.put("lmu", "Sample Circuit", None, "dry", "LMGT3", {"lap_s": 104.0}, "2026-12-20"))
-            self.assertTrue(book.put("lmu", "Sample Circuit", "Sample GT3", "dry", "LMGT3", {"lap_s": 103.0}, "2026-12-20"))
-            rows = {r["car"]: r for r in book.rows()}
-        self.assertIs(rows["LMGT3"]["car_known"], False)
-        self.assertIs(rows["Sample GT3"]["car_known"], True)
-
-    def test_a_damaged_car_book_is_said_on_the_page(self):
-        self.assertIn('<div class="note" id="p-book" style="display:none"></div>', self.page)
-        race = self.page[self.page.index('id="race-panel"'):self.page.index('id="fig-panel"')]
-        self.assertIn('id="p-book"', race)
-        draw = func(self.page, "drawRace")
-        self.assertIn("typeof info.book_problem === 'string' ? info.book_problem : ''", draw)
-        self.assertIn("$('p-book').textContent = bookProblem ? bookProblem + ' The figures it held are not used.' : '';", draw)
-        self.assertIn("$('p-book').style.display = bookProblem ? '' : 'none';", draw)
-
-    def test_nothing_fails_without_saying_so(self):
-        ask = func(self.page, "ask")
-        for words in ("throw new Error('No answer from the app.')", "if (j.ok === false || !r.ok) {",
-                      "String(j.error || j.message || '')", "could not read"):
-            self.assertIn(words, ask)
-        # Every question is asked through it but the state poll (whose failures show "No data from the app").
-        self.assertEqual(len(re.findall(r"\bfetch\(", self.code)), 2)
-        self.assertEqual(self.code.count("await ask("), 5)
-        for said in ("'The race plan could not be read: ' + e.message, true", "'The figures could not be read: ' + e.message, true",
-                     "'The plans could not be worked out: ' + e.message, true", "failed + e.message, true",
-                     "'The data run was not started: ' : 'The data run was not stopped: ') + e.message, true"):
-            self.assertIn(said, self.page)
-        self.assertEqual(self.code.count("catch (e) {"), self.code.count("await ask(") + 3)   # + fetch, json, tick
-
-    def test_a_button_cannot_be_sent_twice(self):
-        change = func(self.page, "changePlan")
-        self.assertLess(change.index("if (sending) return;"), change.index("sending = true;"))
-        self.assertLess(change.index("sending = true;"), change.index("await ask('/api/plan', body)"))
-        self.assertIn("b.disabled = sending;", self.page)
-        self.assertIn("$('p-clear').disabled = sending;", self.page)
-        run = self.page[self.page.index("$('d-go').addEventListener('click'"):self.page.index("// -- the live state")]
-        self.assertLess(run.index("if (runSending) return;"), run.index("runSending = true;"))
-        self.assertLess(run.index("$('d-go').disabled = true;"), run.index("await ask('/api/datarun'"))
-
-    def test_a_plan_is_never_picked_from_cards_for_other_numbers(self):
-        want = func(self.page, "wantSpreads")
-        self.assertLess(want.index("shown = null;"), want.index("drawSpreads();"))
-        self.assertIn("spreadSeq++;", want)
-        self.assertIn("if (seq !== spreadSeq) return;", func(self.page, "askSpreads"))
-        self.assertIn("function usePlan(sp) { if (shown) changePlan(", self.page)
-
-    def test_the_data_run_button_and_its_checklist(self):
-        self.assertIn(f'<button class="b go" type="button" id="d-go">{RUN_BUTTON}</button>', self.page)
-        self.assertIn(f"const RUN_LABEL = '{RUN_BUTTON}';", self.page)
-        draw = func(self.page, "drawRun")
-        self.assertIn("$('d-go').textContent = on ? 'Stop the data run' : RUN_LABEL;", draw)
-        self.assertIn("const lines = loadLines(run.start);", draw)         # the garage load, the game's order
-        self.assertIn("run.checks", draw)
-        self.assertIn("PHASES[run.phase]", draw)
-        self.assertIn("$('d-note').textContent = run.note || '';", draw)
-        phases = re.search(r"const PHASES = \{(.*?)\};", self.page, flags=re.S).group(1)
-        self.assertEqual(re.findall(r"(\w+): '", phases), ["garage", "run1", "box", "run2", "done"])
-        states = re.search(r"const CHECK = \{(.*?)\};", self.page, flags=re.S).group(1)
-        self.assertEqual(re.findall(r"(\w+): \[", states), ["measured", "waiting", "game", "assumed"])
-        self.assertIn("drawRun(s.data_run || null);", self.page)
-        self.assertIn("const on = !(run && run.on !== false);", self.page)
-
-    def test_part_1_shows_the_two_sessions_and_what_each_sets(self):
-        from race_engineer import datarun
-        self.assertIn('<div id="d-sessions"><div class="ses" id="d-ses-60"></div><div class="ses" id="d-ses-90"></div></div>',
-                      self.page)
-        draw = func(self.page, "drawSessions")
-        self.assertEqual(re.findall(r"'(\d+)'", draw), list(datarun.SESSIONS))
-        self.assertIn("(ses ? ' · ' + (at ? '✓ done ' + at : 'still to do') : '')", draw)
-        self.assertIn("'60': '60 minutes: start light, fill to 100% at the stop'", self.page)
-        self.assertIn("'90': '90 minutes: start full, top up to 100% at the stop'", self.page)
-        self.assertIn("drawSessions(s.data_run_sessions);", self.page)
-        # The garage load says which start it is, and the stop line says it as Bernie does.
-        run = func(self.page, "drawRun")
-        self.assertIn("? 'Set in the garage: a light start, the first stint and ' + trim(fill.margin_laps, 1) + ' laps more'", run)
-        self.assertIn("(run.session ? run.session + ' minute session · ' : '')", run)
-        # A 60 minute session that has to start full says why, in Bernie's words (start.fill_why).
-        self.assertIn("const why = run.session === '60' && typeof fill.fill_why === 'string' ? fill.fill_why.trim() : '';", run)
-        self.assertIn("'Set in the garage: a full start' + (why ? '. ' + why : '')", run)
-        line = func(self.page, "runStopLine")
-        self.assertIn("bits.push('fuel: full tank (' + trim(st.fuel_l, 1) + ' L)');", line)
-        self.assertIn("'energy to ' + num(st.energy_to_pct, 0) + '%'", line)      # "Energy to 100 percent"
-
-    def test_every_field_of_a_data_run_the_page_reads_is_one_the_run_gives(self):
-        from race_engineer import datarun
-        run = datarun.DataRun(game="lmu", track="Sample Circuit", car="Sample GT3", cls="GT3").state()
-        draw = func(self.page, "drawRun")
-        used = set(re.findall(r"\brun\.([a-z_]+)\b", draw))
-        self.assertEqual(sorted(used - set(run)), [])
-        for key in ("phase", "start", "stop", "laps", "checks", "note"):
-            self.assertIn(key, used)
-        self.assertEqual(sorted(set(re.findall(r"\bl\.([a-z_]+)\b", draw)) - set(run["laps"])), [])
-        # The one stop: what stop_load plans, then what was made of it (DataRun.state's own list).
-        planned = datarun.fill_load(has_energy=True, capacity_l=90.0, fuel_per_lap=2.61,
-                                    energy_per_lap=3.12, ratio_lap=0.84, ratio_max=1.2)
-        stop = set(planned) | {"lap", "made", "still_s", "game_s", "fuel_added_l", "energy_added_pct"}
-        self.assertEqual(planned["fill"], "full")
-        line = func(self.page, "runStopLine")
-        self.assertEqual(sorted(set(re.findall(r"\bst\.([a-z_]+)\b", line)) - stop), [])
-        self.assertIn("if (!st.made) return 'The one stop'", line)
-        # The checklist's rows, and every row the run can list has words for its state.
-        row = {"key", "label", "state", "v", "unit", "n", "need"}
-        rows = func(self.page, "checkValue") + func(self.page, "checkWhy") + draw
-        self.assertEqual(sorted(set(re.findall(r"\bc\.([a-z_]+)\b", rows)) - row), [])
-        self.assertEqual(len(datarun.CHECKS[0]), 4)
-        self.assertIn("stand", [c[0] for c in datarun.CHECKS])       # the one row that is not a figure's name
-        self.assertIn("PIT_FIGS.includes(c.key) || c.key === 'stand' ? 'stop' : 'lap'", rows)
-        # What "need" is: a few words of what measures it, or a whole sentence shown as it is.
-        self.assertIn("if (/[.!?]$/.test(need)) bits.push(need);", rows)
+    def test_no_page_and_no_way_to_it(self):
+        self.assertFalse((WEB / "plan.html").exists())
+        for name in ("index.html", "pit.html", "setup.html", "review.html", "stops.html", "tabs.js", "tabs.css"):
+            page = (WEB / name).read_text(encoding="utf-8")
+            self.assertNotIn('href="/plan"', page, name)
+            self.assertNotIn("'/plan'", page, name)
 
 
 class RacePlanSetupTests(unittest.TestCase):
-    """Setup's Race plan panel, the results folder hint and the pit times that could not be read."""
+    """Setup with no Race plan panel (the plan is picked on Main), the results folder hint and the pit
+    times that could not be read."""
 
     @classmethod
     def setUpClass(cls):
         cls.setup = (WEB / "setup.html").read_text(encoding="utf-8")
 
-    def test_the_race_plan_panel(self):
-        panel = self.setup[self.setup.index('<section class="panel" id="plan-panel">'):]
-        panel = panel[:panel.index("</section>")]
-        self.assertIn("<h2>Race plan ", panel)
-        self.assertIn('<a class="b" id="rp-open" href="/plan">Open the Race plan page</a>', panel)
-        self.assertIn(f'<button class="b" type="button" id="rp-run">{RUN_BUTTON}</button>', panel)
-        self.assertIn('<div id="rp-text">No race plan</div>', panel)
-        self.assertEqual(panel.count('<div class="small">'), 1)             # one line of what it is
-        # After the API link panel, before Updates (the order the page tests pin).
-        order = [self.setup.index(f'id="{name}"') for name in ("claude-panel", "plan-panel", "res-panel", "upd-panel")]
+    def test_no_race_plan_panel(self):
+        # Gone with the Race plan page: the plan is picked on Main (Execute Race Plan) and the
+        # practice data run is Main's Practice Session button.
+        for part in ('id="plan-panel"', 'id="rp-open"', 'id="rp-run"', "loadPlanInfo", "drawPlan", "drawRun", "/plan"):
+            self.assertNotIn(part, self.setup)
+        # The panels left keep their order.
+        order = [self.setup.index(f'id="{name}"') for name in ("claude-panel", "res-panel", "upd-panel")]
         self.assertEqual(order, sorted(order))
-
-    def test_the_plan_in_use_is_named_with_its_first_stop(self):
-        draw = func(self.setup, "drawPlan")
-        self.assertIn("!p ? 'No race plan' : (p.name || 'Race plan') + ': ' + (laps.length ? 'first stop lap ' + laps[0] : 'no stop')",
-                      draw)
-        self.assertIn("fetch('/api/plan', { cache: 'no-store' })", self.setup)
-        self.assertIn("'The race plan could not be read: no answer from the app.'", self.setup)
-
-    def test_the_same_data_run_button_and_every_refusal_said(self):
-        self.assertIn(f"const RUN_LABEL = '{RUN_BUTTON}';", self.setup)
-        self.assertIn("$('rp-run').textContent = on ? 'Stop the data run' : RUN_LABEL;", self.setup)
-        click = self.setup[self.setup.index("$('rp-run').addEventListener('click'"):self.setup.index("setInterval(loadPlanInfo")]
-        self.assertLess(click.index("if (runSending) return;"), click.index("runSending = true;"))
-        self.assertIn("fetch('/api/datarun', { method: 'POST', headers: { 'Content-Type': 'application/json' }, "
-                      "body: JSON.stringify({ on }) })", click)
-        self.assertIn("if (!j || j.ok !== true) {", click)
-        self.assertIn("'The data run was not started: ' : 'The data run was not stopped: '", click)
-        self.assertIn(".catch(() => { $('rp-msg').textContent = 'No answer from the app.'; })", click)
-        tick = self.setup[self.setup.index("async function tick"):self.setup.index("setInterval(tick, 1000)")]
-        self.assertIn("drawRun(s.data_run || null);", tick)
 
     def test_a_folder_found_by_itself_says_there_is_nothing_to_set(self):
         self.assertIn(f"const RES_FOUND_HINT = '{FOUND_HINT}';", self.setup)
@@ -1748,34 +1378,27 @@ class RacePlanOnTheDrivingScreensTests(unittest.TestCase):
                       self.main)
         self.assertIn("engineSaysIt ? change + said.slice(n.warning.length)", self.pit)
 
-    def test_a_race_plan_gets_a_link_in_place_of_unlock(self):
-        self.assertIn('<a class="small" id="g-plan" href="/plan" style="display:none">Change on the Race plan page</a>',
-                      self.main)
+    def test_a_race_plan_gets_no_unlock_and_no_link(self):
+        # Not a lock the driver made here: no Unlock for it. The Race plan page it was changed on is
+        # gone: a new plan is picked with Execute Race Plan on Main.
+        self.assertNotIn("g-plan", self.main)
         self.assertIn("const OWN_PLANS = ['raceplan', 'datarun'];", self.main)
         self.assertIn("$('g-unlock').style.display = OWN_PLANS.includes(g.key) ? 'none' : '';", self.main)
-        self.assertIn("$('g-plan').style.display = g.key === 'raceplan' ? '' : 'none';", self.main)   # a data run: nothing
         buttons = func(self.pit, "drawButtons")
-        self.assertIn("if (locked === 'raceplan') {", buttons)
-        self.assertIn("const link = el('a', '', 'Change on the Race plan page');", buttons)
-        self.assertIn("link.href = '/plan';", buttons)
+        self.assertNotIn("raceplan", buttons)
+        self.assertNotIn("/plan", buttons)
         self.assertNotIn("datarun", buttons)
         # No plan button says "tap to unlock" for it: the key is no button's.
         self.assertNotIn(self.state["guide"]["key"], [p["key"] for p in self.state["plans"]])
 
     def test_main_is_no_taller_for_it(self):
-        # The link stands where the Unlock button stood (one or the other), and the note is the warning line.
+        # Only the Unlock button at the side (hidden for a race plan), and the note is the warning line.
         side = self.main[self.main.index('<div class="g-side">'):]
         side = side[:side.index("</div>")]
-        self.assertEqual(re.findall(r'id="([^"]+)"', side), ["g-unlock", "g-plan"])
-        # As tall as the button it stands in for, and scaled with the page as that is.
-        rule = css_rule(self.main, "html:not(.stack) #g-plan")
-        self.assertIn("min-height:calc(48px / var(--fit-z,1))", rule)
+        self.assertEqual(re.findall(r'id="([^"]+)"', side), ["g-unlock"])
         self.assertIn("min-height:calc(48px / var(--fit-z,1))",
                       css_rule(self.main, "html:not(.stack) #g-unlock,html:not(.stack) #g-switch"))
-        guide = self.main[self.main.index('<section id="guide"'):]
-        guide = guide[:guide.index("</section>")]
-        self.assertEqual(guide.count('href="/plan"'), 1)
-        self.assertEqual(self.main.count('href="/plan"'), 1)
+        self.assertNotIn('href="/plan"', self.main)
 
     def test_a_data_run_on_the_pit_screen(self):
         call = func(self.pit, "drawCall")
