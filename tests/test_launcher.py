@@ -387,14 +387,15 @@ class ScreenButtonTests(unittest.TestCase):
             self.assertTrue(words.startswith(tab), (words, tab))
         self.assertNotIn("Past laps", [words for words, _ in launcher.PAGE_BUTTONS])
 
-    def test_the_race_plan_button_is_one_of_its_own(self):
-        # The Race plan page is not a tab, so its button is not one of the four screen buttons.
-        self.assertEqual(launcher.PLAN_BUTTON, ("Race plan", "/plan"))
+    def test_the_race_plan_button_is_gone_and_the_race_day_brief_has_its_own(self):
+        # The Race Day Brief takes the old Race plan button's place: a button of the start window
+        # itself (beside Start and Restart), not a page of the running race engineer.
+        self.assertFalse(hasattr(launcher, "PLAN_BUTTON"))
+        self.assertEqual(launcher.BRIEF_BUTTON, "Race Day Brief")
         self.assertEqual(len(launcher.PAGE_BUTTONS), 4)
-        self.assertNotIn(launcher.PLAN_BUTTON, launcher.PAGE_BUTTONS)
         self.assertNotIn("/plan", [path for _, path in launcher.PAGE_BUTTONS])
-        self.assertNotIn("Race plan", [words for words, _ in launcher.PAGE_BUTTONS])
-        self.assertTrue((ROOT / "race_engineer" / "web" / "plan.html").is_file())
+        self.assertNotIn("Race plan", (ROOT / "race_engineer" / "launcher.py").read_text(encoding="utf-8"))
+        self.assertEqual(launcher.LOGS, launcher.ROOT / "logs")
 
 
 class WindowTests(TempSettings):
@@ -1218,33 +1219,44 @@ class SetupWindowTests(TempSettings):
     def shown(root):
         return [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TButton" and w.winfo_manager()]
 
-    def test_the_race_plan_button_opens_the_page_of_the_running_race_engineer(self):
+    def test_the_race_day_brief_button_sits_by_start_and_works_stopped_and_running(self):
+        logs = tempfile.TemporaryDirectory()
+        self.addCleanup(logs.cleanup)
         opened = []
 
+        def fake_open(root, *, folder, tyre_sets):
+            import tkinter
+            top = tkinter.Toplevel(root)
+            top.withdraw()                               # never shown
+            opened.append((folder, tyre_sets()))
+            return top
+
         def drive(root, seen):
-            plan = self.button(root, "Race plan")
-            screens = [self.button(root, words) for words, _ in launcher.PAGE_BUTTONS]
-            seen["beside"] = all(plan.master is b.master for b in screens)
-            seen["own"] = plan not in screens and len(screens) == 4
-            seen["off"] = plan.instate(["disabled"]) and all(b.instate(["disabled"]) for b in screens)
-            plan.invoke()                                # off: a press does nothing
-            seen["opened_while_off"] = list(opened)
-            self.button(root, "Start").invoke()
-            seen["on"] = pump(root, lambda: plan.instate(["!disabled"]))
-            plan.invoke()
-            seen["opened"] = list(opened)
-            self.button(root, "Stop").invoke()
-            seen["off_again"] = pump(root, lambda: plan.instate(["disabled"]))
-        with mock.patch.object(launcher.webbrowser, "open", side_effect=opened.append):
+            brief = self.button(root, "Race Day Brief")
+            start, restart = self.button(root, "Start"), self.button(root, "Restart")
+            seen["row"] = brief.master is start.master is restart.master
+            seen["big"] = brief.cget("style") == start.cget("style") == "Big.TButton"
+            seen["on_stopped"] = brief.instate(["!disabled"])
+            brief.invoke()
+            seen["opened"] = len(opened)
+            brief.invoke()                               # open already: brought to the front, not opened again
+            seen["once"] = len(opened)
+            start.invoke()
+            seen["on_running"] = pump(root, lambda: start.cget("text") == "Stop") and brief.instate(["!disabled"])
+            start.invoke()                               # (Stop)
+            seen["on_again"] = pump(root, lambda: start.cget("text") == "Start") and brief.instate(["!disabled"])
+        with mock.patch.object(launcher, "LOGS", Path(logs.name)), \
+                mock.patch("race_engineer.briefwindow.open_dialog", side_effect=fake_open):
             seen = self.run_window(drive)
-        self.assertTrue(seen["beside"])
-        self.assertTrue(seen["own"])
-        self.assertTrue(seen["off"])
-        self.assertEqual(seen["opened_while_off"], [])
-        self.assertTrue(seen["on"])
-        self.assertEqual(seen["opened"], [f"http://localhost:{PORT}/plan"])
-        self.assertTrue(seen["off_again"])
-        self.assertEqual(self.posts, [])                    # it only opens a page: nothing is sent
+        self.assertTrue(seen["row"])
+        self.assertTrue(seen["big"])
+        self.assertTrue(seen["on_stopped"])
+        self.assertEqual(seen["opened"], 1)
+        self.assertEqual(seen["once"], 1)
+        self.assertEqual(opened[0], (Path(logs.name), "4"))      # the Tyre sets box as it is now
+        self.assertTrue(seen["on_running"])
+        self.assertTrue(seen["on_again"])
+        self.assertEqual(self.posts, [])                 # it sends nothing to the race engineer
 
     def results_box(self, root):
         """The results folder row's hint label and its box."""

@@ -20,6 +20,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [The stops page](#the-stops-page)
 - [The review page](#the-review-page)
 - [Race plan](#race-plan)
+- [Race Day Brief](#race-day-brief)
 - [Practice data run](#practice-data-run)
 - [The Setup page](#the-setup-page)
 - [Spoken pit calls](#spoken-pit-calls)
@@ -271,8 +272,10 @@ Press **Start**. The status line says what the race engineer is doing, for
 example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
 box below shows what it prints (including the address to type on a tablet). The
 **Main screen**, **Pit screen**, **Stops** and **Review** buttons open the
-screens, the same four as the tabs at the top of every page, and a **Race
-plan** button beside them opens the [Race plan](#race-plan) page. If
+screens, the same four as the tabs at the top of every page. The **Race
+Day Brief** button beside Start and Restart opens the
+[Race Day Brief](#race-day-brief), with the race engineer stopped or
+running. If
 you change a setting while it runs (other than the voice, speaker, speed and
 faster-cars tick, which it uses at once), the window says "Settings changed:
 press Restart to use them". Closing the window stops the race engineer. Your
@@ -1157,8 +1160,7 @@ place the pit stops side by side, and you pick one. In the race the engineer
 calls that plan, stop by stop, and plans again if the race drifts away from it.
 
 It is not a tab. Open it with **Open the Race plan page** on the
-[Setup page](#the-setup-page), with the start window's **Race plan** button
-(from source), or by typing the address. The four tabs are at its top as on
+[Setup page](#the-setup-page) or by typing the address. The four tabs are at its top as on
 every screen, and the Pit tab still shows a box call while you are on it.
 
 The app only reads the game. Every number on this page is advice: you set the
@@ -1429,10 +1431,54 @@ stop, and the plan is placed again from there, with one "Plan changed. Box lap
 yourself keeps its own lap, as before: "Wets quicker. Locked plan stops lap
 13."
 
-### Coming: the race and your saved plans (Race Day Brief)
+## Race Day Brief
 
-The Race Day Brief, coming to the start window, plans a race before you start
-the race engineer. The parts behind it that are done so far:
+The Race Day Brief plans a race before you start the race engineer. Open it
+with the **Race Day Brief** button in the start window, beside Start and
+Restart. It works with the race engineer stopped or running, and never reads
+the game. It is one big grey window in four steps; **Next >** and **< Back**
+at the bottom move between them, and the line beside them says what is
+missing ("Pick a race from the list, or press Offline / private race.").
+
+1. **Practice.** Each car and track you have practised, with the 60 and
+   90-minute sessions: "DONE 21 Dec" or "not done", the track temperature
+   and what is still to do. A row with neither session done says
+   **Practice Track Data Required** in red; one with only one done is in
+   amber. Under the list, the chosen row's tyres and whether the tyre wear
+   is kept for each corner or for the worst tyre only (older practice: the
+   plans then change all four tyres or none). Below it, your saved plans.
+2. **Race.** The calendar races at that track for your car's class (Le Mans
+   Ultimate), with **Refresh** and how old the list is, and **Race info**
+   for the race's own page. Or **Offline / private race**: a name, a track
+   and car you have practised and a start time if you like. Then the
+   **race rules**: the length in minutes or laps, the tyre sets, the dry
+   tyre and wets, the wear and fuel multipliers and the formation laps, each
+   with where it came from: "calendar", "start window" (the Tyre sets
+   box), "your practice data", "not in any feed: check it" or "you" (a rule
+   you typed or changed). An offline race is prefilled the same way.
+   Check them against the race's own info and tick "I have checked these
+   rules against the race's own info".
+3. **Plans.** Plan A, B and C drawn as strategy lines from lap 1 to the
+   chequered flag. Above each stop its box lap and window; below it, in
+   the game's order, the energy and laps, the fuel ratio and litres, then
+   each corner's wear (red past the limit), then the tyres changed, and a
+   little car seen from above with the new tyres in white. The start shows
+   its load the same way, then its tyres. Pick one with **Use Plan A**,
+   **B** or **C**.
+4. **Change, name and save.** Each stop's box lap with **-** and **+**, the
+   tyres for that stop (All New Mediums, Front Mediums. Keep Rears., Left
+   Mediums. Keep Rights., Just Front Left., Keep These Tyres and the rest;
+   a GT3 only ever Mediums), the start energy (or litres), and **+ Add a
+   stop** or **- Remove a stop**. Every change is checked at once. One that
+   does not work turns red with one line saying why, for example "Lap 14 is
+   too far on 30% energy: latest lap is 7.", and **Save** stays greyed until
+   it works again. Give it a name and **Save** (a name another plan has asks
+   first), or **Save as new** to keep both. The saved plans list on the right
+   opens a plan again at this step, or deletes one (it asks first).
+
+### The race and your saved plans
+
+What is behind the steps:
 
 - **The race calendar** (Le Mans Ultimate). The races come from
   lmuportal.com's public schedule: daily, weekly and special races for this

@@ -108,8 +108,11 @@ and troubleshooting, in plain words. This README is the project overview.
   Race plan page. The tyre wear is kept for each corner, with the names of the
   car's tyres, so the coming Race Day Brief can plan which tyres to change at
   each stop (all four, a pair, one tyre or none).
-- **Race Day Brief** (being built): the race to plan for comes from Le Mans
-  Ultimate's online calendar (lmuportal.com, read only when you press
+- **Race Day Brief**: the **Race Day Brief** button in the start window,
+  beside Start and Restart, plans a race before you start the race engineer,
+  in four steps: your practice data, the race and its rules, Plan A, B and C
+  drawn as strategy lines, then change, name and save the plan. The race to
+  plan for comes from Le Mans Ultimate's online calendar (lmuportal.com, read only when you press
   Refresh and never while a game runs; the last copy works offline) or from
   **Offline / private race** for any other race, iRacing included. Each
   calendar race has a Race info link to its lmuschedule.com page, where ▶ on
@@ -696,7 +699,7 @@ call and plan for drivers.
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
-| `/plan` | Race plan: the race length, the figures with where each came from, the pit spreads side by side with **Use this plan**, and the practice data run with its checklist. Not a tab: the Setup page's Race plan panel and the start window's **Race plan** button open it. |
+| `/plan` | Race plan: the race length, the figures with where each came from, the pit spreads side by side with **Use this plan**, and the practice data run with its checklist. Not a tab: the Setup page's Race plan panel opens it. |
 | `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Race plan panel (the plan in use, a link to `/plan` and the Practice data run button), the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. The start window has the same; this page is for a tablet, and for the race engineer started without the start window (`--server`). In the download, a race engineer the start window started leaves Download, Install and Go back to the window. |
 
 Every page has the same bar of four touch tabs at the top, **Main**, **Pit**, **Stops** and

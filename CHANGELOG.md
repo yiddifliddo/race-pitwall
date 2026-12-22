@@ -72,8 +72,27 @@ While the version starts with 0, anything can still change between versions.
   never written over: saving says why, and a damaged one can be put aside to
   start a new one. A saved plan is worked out again from what it keeps: a
   race with no stop passes with its start load as saved.
+- The Race Day Brief, in the start window: the **Race Day Brief** button
+  beside Start and Restart opens it, with the race engineer stopped or
+  running. Four steps in one big grey window. 1 Practice: each car and track
+  you practised, the 60 and 90-minute sessions done or still to do, and
+  Practice Track Data Required in red where neither is done. 2 Race: the
+  calendar races for that track and class with Refresh and how old the list
+  is, Race info, or Offline / private race; then the race rules, each saying
+  where it came from (a rule you change says "you"), to check and tick. 3 Plans: Plan A, B and C drawn as
+  strategy lines, lap 1 to the flag, with each stop's box lap and window,
+  then in the game's order its energy, laps, fuel ratio and litres, the wear
+  and the tyres, and a little car with the new tyres in white. 4 Change and save: move a box lap, pick the tyres for each
+  stop (all four, a pair, one tyre or none), set the start energy, add or
+  take away a stop. A change that does not work turns red with one line
+  saying why, and Save stays greyed until it works. Name it and save it, or
+  Save as new; open, delete (it asks first) or keep many saved plans.
 
 ### Changed
+
+- The start window's **Race plan** button is gone; the **Race Day Brief**
+  button beside Start and Restart takes its place. The Race plan page
+  (`/plan`) is still there from the Setup page.
 
 - The Stream Deck start key opens the start window too. Tick "Start the race
   engineer when this window opens" so one press starts everything, as before.
@@ -86,6 +105,8 @@ While the version starts with 0, anything can still change between versions.
 - The build checks the finished program before it is zipped: every part
   loads, the pages are there, the start window's toolkit is in it, and the
   voice answers.
+- The download packs the part of the window toolkit the Race Day Brief uses
+  to measure its text (`tkinter.font`), beside the start window's own.
 
 ## [0.7.4] - 2026-12-22
 

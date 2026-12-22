@@ -6,6 +6,10 @@ and checks /api/health every 2 seconds for the status line. Closing the window s
 download, RaceEngineer.exe started with no options opens this window (run.py run_window), and its
 Start runs RaceEngineer.exe --server with the options.
 
+The Race Day Brief button, beside Start and Restart, opens the Race Day Brief (briefwindow.py): the
+practice data, the race and its rules, Plans A, B and C, then a plan changed, named and saved. It
+works with the race engineer stopped or running.
+
 Settings are kept in settings.json next to run.py, under "launcher". The voice (engine, speaker,
 speed) is the same "voice" entry /setup saves, so the window and the page always agree.
 
@@ -101,8 +105,10 @@ CREATE_NO_WINDOW = 0x08000000
 # The start window's screen buttons: the same four screens, in the same order, as the touch tabs at the
 # top of every page (web/tabs.css). Words on the button, the page's address.
 PAGE_BUTTONS = (("Main screen", "/"), ("Pit screen", "/pit"), ("Stops", "/stops"), ("Review", "/review"))
-# The Race plan page (web/plan.html) is not a tab: a button of its own beside those four.
-PLAN_BUTTON = ("Race plan", "/plan")
+# The Race Day Brief (briefwindow.py): a big button beside Start and Restart. It works with the race
+# engineer stopped or running: it only reads the car book and writes the saved plans, in the logs folder.
+BRIEF_BUTTON = "Race Day Brief"
+LOGS = ROOT / "logs"            # the race engineer's logs folder (run.py --logs, as Start runs it)
 # The race engineer's own icon (tools/make_app_icon.py draws it), next to the pages that use it too.
 ICON_DIR = Path(__file__).resolve().parent / "web"
 
@@ -1058,6 +1064,25 @@ def main(first_lines=(), started=None) -> None:
     start_btn.pack(side="left")
     restart_btn = ttk.Button(buttons, text="Restart", style="Big.TButton")
     restart_btn.pack(side="left", padx=8)
+    # The Race Day Brief, in the same row (no taller window): on whether the race engineer runs or not.
+    brief_btn = ttk.Button(buttons, text=BRIEF_BUTTON, style="Big.TButton")
+    brief_btn.pack(side="left")
+    brief = {"top": None}
+
+    def open_brief() -> None:
+        """Open the Race Day Brief, or bring it to the front when it is open already."""
+        top = brief["top"]
+        try:
+            if top is not None and top.winfo_exists():
+                top.deiconify()
+                top.lift()
+                top.focus_force()
+                return
+        except tk.TclError:
+            pass
+        from . import briefwindow
+        brief["top"] = briefwindow.open_dialog(root, folder=LOGS, tyre_sets=lambda: v["tyre_sets"].get())
+    brief_btn.config(command=open_brief)
     pages = ttk.Frame(right)
     pages.pack(anchor="w", pady=(0, 8))
     page_btns = []
@@ -1066,12 +1091,6 @@ def main(first_lines=(), started=None) -> None:
                        command=lambda p=path: webbrowser.open(f"http://localhost:{int(started_with.get('port', 8765))}{p}"))
         b.pack(side="left", padx=(0, 6))
         page_btns.append(b)
-    # The Race plan page (/plan): not one of the four tabs, so a button of its own, set a little apart.
-    # Like the screen buttons it opens the page of the running race engineer, and is off until Start.
-    plan_btn = ttk.Button(pages, text=PLAN_BUTTON[0],
-                          command=lambda: webbrowser.open(
-                              f"http://localhost:{int(started_with.get('port', 8765))}{PLAN_BUTTON[1]}"))
-    plan_btn.pack(side="left", padx=(12, 0))
     # Updates: the choice, then only the buttons that can be used now (update_view), then its line.
     uf = ttk.Frame(right)
     uf.pack(anchor="w", pady=(0, 4))
@@ -1456,7 +1475,7 @@ def main(first_lines=(), started=None) -> None:
         running = engine.running
         start_btn.config(text="Stop" if running else "Start")
         restart_btn.state(["!disabled"] if running else ["disabled"])
-        for b in (*page_btns, plan_btn):
+        for b in page_btns:                          # (the Race Day Brief is never off)
             b.state(["!disabled"] if running else ["disabled"])
         if running:
             h = last["health"]
@@ -1482,6 +1501,9 @@ def main(first_lines=(), started=None) -> None:
 
     def on_close() -> None:
         save_all()                               # saves only when every setting is fine
+        top = brief["top"]
+        if top is not None and getattr(top, "race_day_brief", None) is not None:
+            top.race_day_brief.close()           # its own timer and workers end with it
         engine.stop()
         upd.stop()
         for t in timers.values():

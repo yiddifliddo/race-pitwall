@@ -100,7 +100,7 @@ Push-Location $src
     --collect-submodules race_engineer `
     --collect-submodules anthropic --exclude-module anthropic._vendor `
     --hidden-import truststore._windows `
-    --hidden-import tkinter --hidden-import tkinter.ttk --hidden-import tkinter.messagebox `
+    --hidden-import tkinter --hidden-import tkinter.ttk --hidden-import tkinter.messagebox --hidden-import tkinter.font `
     --copy-metadata anthropic --copy-metadata annotated-types --copy-metadata anyio `
     --copy-metadata docstring-parser --copy-metadata h11 --copy-metadata httpcore2 --copy-metadata httpx2 `
     --copy-metadata idna --copy-metadata jiter --copy-metadata opentelemetry-api --copy-metadata pydantic `

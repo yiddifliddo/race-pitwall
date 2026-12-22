@@ -407,9 +407,10 @@ class StartWindowPackagingTests(unittest.TestCase):
     def test_tkinter_goes_into_the_race_engineer_only(self):
         self.assertIsNone(re.search(r"--exclude-module tkinter(\s|`|$)", self.main))
         self.assertRegex(self.helper, r"--exclude-module tkinter(\s|`)")
-        # Every tkinter part the start window (and run.py's "could not open" box) imports goes in.
+        # Every tkinter part the start window, its Race Day Brief (and run.py's "could not open" box)
+        # imports goes in.
         used = set()
-        for name in ("race_engineer/launcher.py", "run.py"):
+        for name in ("race_engineer/launcher.py", "race_engineer/briefwindow.py", "run.py"):
             text = (ROOT / name).read_text(encoding="utf-8")
             used |= set(re.findall(r"from tkinter import (\w+)", text))
         self.assertTrue(used)

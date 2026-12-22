@@ -162,8 +162,9 @@ The zip is named after the version only, so building again without a new
    (`.dist-info`, with its licence files) of every pinned package, because
    httpx2 and httpcore2 read their own version from it. HTTPS uses Windows' own
    certificate store through truststore, so no certificate bundle is needed. It
-   packs `tkinter` (named as hidden imports: `tkinter`, `tkinter.ttk` and
-   `tkinter.messagebox`) for the start window, and PyInstaller's own tkinter
+   packs `tkinter` (named as hidden imports: `tkinter`, `tkinter.ttk`,
+   `tkinter.messagebox` and `tkinter.font`) for the start window and its Race
+   Day Brief, and PyInstaller's own tkinter
    hook packs Tcl/Tk with it (`tcl86t.dll`, `tk86t.dll` and their script
    folders under `_internal\`). It leaves out `unittest` and `pydoc`, which the
    app does not need;
