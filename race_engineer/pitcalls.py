@@ -216,7 +216,8 @@ def _and(names: list[str]) -> str:
 def tyre_words(take: dict | None, name: str | None = None) -> str:
     """The tyres a stop fits, as said and as shown: "All New Mediums" (`name`: the game's name for the
     compound on the car, tyre_name; with none, "All New Tyres"); a change of compound by its own
-    name ("All New Wets"); only some corners (Ask Bernie's plan from Claude: bernie.validate): "Front
+    name ("All New Wets"); only some corners (Ask Bernie's plan from Claude: bernie.validate; a saved race plan's
+    stop: plans.fixed_plan's "corners"): "Front
     Mediums. Keep Rears.", "Rear Mediums. Keep Fronts.", "Left Mediums. Keep Rights.", "Right
     Mediums. Keep Lefts.", one tyre "Just Front Left.", three "Front Left, Front Right and Rear Left
     Mediums. Keep Rear Right."; none: "Keep These Tyres". Without the last full stop (the caller

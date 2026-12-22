@@ -347,7 +347,7 @@ class TyreConditionTests(unittest.TestCase):
         # ... which is not a count of wets (rarely part of it): not known, so never blocks the change.
         self.assertIsNone(tr.sets_left_for("wet"))
         self.assertIsNone(tr.sets_left_for("inter"))
-        tr.sets_used = 5                                                  # the allocation used up (F6) ...
+        tr.sets_used, tr.tyres_fitted = 5, 16                             # the allocation used up (F6) ...
         self.assertEqual(tr.sets_left_for("dry"), 0)
         self.assertIsNone(tr.sets_left_for("wet"))                       # ... still says nothing about wets
         tr.new_tyres_left = 0                                             # nor does the game's single total

@@ -353,6 +353,24 @@ class TyreTrackerTests(unittest.TestCase):
         self.assertEqual(t.sets_used, 2)
         self.assertEqual(t.sets_left, 1)
 
+    def test_a_stop_for_some_corners_counts_only_the_tyres_changed(self):
+        # "Front Mediums. Keep Rears." is two new tyres: half a set, as the Race Day Brief plans it.
+        t = TyreTracker(allocation_sets=3, threshold_pct=25.0)
+        t.update(0, 0.0, [90.0, 91.0, 90.0, 91.0], False)
+        self.assertEqual((t.sets_left, t.tyres_left), (2, 8))
+        t.update(1, 0.0, [100.0, 100.0, 90.0, 91.0], True)   # the fronts only
+        self.assertEqual((t.sets_used, t.tyres_fitted, t.tyres_left, t.sets_left), (2, 2, 6, 1))
+        t.update(2, 0.0, [99.0, 99.0, 100.0, 100.0], True)   # then the rears: one whole set between them
+        self.assertEqual((t.sets_used, t.tyres_fitted, t.tyres_left, t.sets_left), (3, 4, 4, 1))
+        self.assertEqual(t.state()["tyres_fitted"], 4)
+        t.update(3, 0.0, [80.0] * 4, False)
+        t.update(4, 0.0, [100.0] * 4, True)                  # all four: the last set
+        self.assertEqual((t.tyres_left, t.sets_left), (0, 0))
+        # The game's own count of new tyres beats counting.
+        t.new_tyres_left = 6
+        self.assertEqual((t.tyres_left, t.sets_left), (6, 1))
+        self.assertIsNone(TyreTracker().tyres_left)
+
     def test_part_of_a_lap_gives_no_wear_rate(self):
         # A spin a third of the way round lap 1 takes 8% off one tyre. Read as a rate that is a
         # tyre with three laps left; it is nothing of the kind.

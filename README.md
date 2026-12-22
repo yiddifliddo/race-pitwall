@@ -1446,7 +1446,8 @@ help. A port already in use exits with code 3.
   change the fuel after qualifying ends (the brief says "before
   qualifying ends"), and the calendar's track and class names beyond the
   saved copies of lmuportal's schedule. A stop planned with only some new
-  tyres is counted in the race as a new set. Each stop's "if wet" fill is an
+  tyres ("Front Mediums. Keep Rears.") is followed in the race the same way,
+  but only in the simulator so far. Each stop's "if wet" fill is an
   estimate (the dry burn, the lap 10% slower) unless you have done wet
   practice in that car at that track; in the race the wets stop's own call
   gives the real fill. The calendar is for Le Mans Ultimate only: plan
@@ -1539,10 +1540,11 @@ and not yet decided:
   in [docs/IRACING.md](docs/IRACING.md#checking-it-against-the-live-sim).
 - **iRacing tyre wear per stint:** an estimate from the tread before and after
   each stop. Not built; to be decided.
-- **Per-side (two-tyre) strategy in the race:** the Race Day Brief already
-  plans a pair or one tyre at a stop from each corner's practice wear, and Ask
-  Bernie can give one, but the race's own plans still change four tyres at a
-  time, and a planned part change is counted in the race as a new set.
+- **Per-side (two-tyre) strategy in the race:** the Race Day Brief plans a
+  pair or one tyre at a stop from each corner's practice wear, Ask Bernie can
+  give one, and the race follows a saved plan's part changes (re-planning
+  them from the live wear when the plan is re-worked). The race's own plans,
+  with no saved plan, still change four tyres at a time.
 - **The Race Day Brief before a real race:** use it with a real calendar race
   and practice data, check the brief and the reminders in a real practice and
   qualifying, find out whether Le Mans Ultimate lets the fuel be changed after

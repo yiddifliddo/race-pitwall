@@ -811,7 +811,8 @@ class App:
     def _brief_for(self, plan: dict | None) -> dict | None:
         """The race brief of the race plan `plan` (as kept): worked out from the saved plan it came
         from (its "plan_id" in the saved plans, when that plan is still there and the same), else
-        from the plan alone (raceday.from_executed: all four tyres or none, the worst tyre's wear).
+        from the plan alone (raceday.from_executed: the corners each stop changes as the plan keeps
+        them, else all four tyres or none; each corner's wear when it keeps them, else the worst tyre's).
         Kept with the plan; worked out again only when the plan is another. Reads the saved plans
         file (never writes it). Never raises."""
         kept = getattr(self, "_brief_kept", (None, None, None))
@@ -829,7 +830,8 @@ class App:
                 got = savedplans.get(self.log_dir, plan["plan_id"])
                 same = raceday.executed(got) if got is not None else None
                 if same is not None and same["stop_laps"] == plan["stop_laps"] \
-                        and same["new_tyres"] == plan["new_tyres"]:
+                        and same["new_tyres"] == plan["new_tyres"] \
+                        and same.get("tyre_corners") == plan.get("tyre_corners"):
                     src = got
             card = raceday.brief(src or raceday.from_executed(plan))
         except Exception:                        # noqa: BLE001 - no brief rather than a stopped loop
@@ -903,6 +905,11 @@ class App:
                      "timed": isinstance(race, dict) and "minutes" in race}
             if plan.get("kind") in ("dry", "wet"):
                 given["kind"] = plan["kind"]
+            # The corners each stop changes ("Front Mediums. Keep Rears."), so every call and Main's
+            # stop box say the tyres the brief said, and each corner's wear for re-working them.
+            for k in ("tyre_corners", "corner_wear"):
+                if plan.get(k) is not None:
+                    given[k] = plan[k]
             eng.set_baseline(given)
         elif was is not None and was[0] is eng and was[2]:
             eng.set_baseline(None)

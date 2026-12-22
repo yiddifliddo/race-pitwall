@@ -694,8 +694,13 @@ class Simulator:
                 car.tyre_age = 0.0
             elif (take["new_tyres"] if take and take.get("new_tyres") is not None else worn) and \
                     (self.rival_plans.get(car.id) or {}).get("tyres", True):
-                car.tread = [100.0] * 4              # (rival_plans "tyres": False keeps them: a fuel-only stop)
-                car.tyre_age = 0.0
+                part = take.get("corners") if take else None
+                if isinstance(part, list) and 0 < len(part) < 4:
+                    # Some corners only ("Front Mediums. Keep Rears."): those new, the others kept.
+                    car.tread = [100.0 if w in part else tr for w, tr in zip(("FL", "FR", "RL", "RR"), car.tread)]
+                else:
+                    car.tread = [100.0] * 4          # (rival_plans "tyres": False keeps them: a fuel-only stop)
+                    car.tyre_age = 0.0
             if car.base_wear is not None and car.tread == [100.0] * 4:
                 car.wear, car.base_wear = car.base_wear, None    # new tyres: the hit corner is gone
             car.damage = 0                       # the stop repaired it (player_spins)

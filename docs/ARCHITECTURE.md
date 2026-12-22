@@ -168,7 +168,7 @@ In words:
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
-| `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear, the tyres planned corner by corner, the windows, the "if wet" fills (on the car book's wet figures, else estimates) and their line (`wet_text()`), and the change checker; and a saved plan's race brief (its wet fills on the wet figures it was saved with) and the race plan it becomes (Execute Race Plan). Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()`, `wet_text()`, `brief()`, `executed()`, `from_executed()` |
+| `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear, the tyres planned corner by corner, the windows, the "if wet" fills (on the car book's wet figures, else estimates) and their line (`wet_text()`), and the change checker; and a saved plan's race brief (its wet fills on the wet figures it was saved with) and the race plan it becomes (Execute Race Plan), and the corners of a plan re-worked in the race (`race_corners()`). Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()`, `wet_text()`, `brief()`, `executed()`, `from_executed()`, `race_corners()` |
 | `schedule.py` | The Race Day Brief's race: lmuportal.com's calendar fetched on Refresh only (never while a game runs; HTTPS to lmuportal.com only, gzip, JSON, 5 MB, 10 s, ETag), the copy kept (`logs\schedule-cache.json`), the races at a practised track for the car's class with their next starts (UTC, shown in local time) and "expected" weeks, the Race info link to lmuschedule.com, the race rules prefilled with their sources, the offline / private race checked | `refresh()`, `fetch()`, `load()`, `parse()`, `upcoming()`, `same_track()`, `class_key()`, `when_text()`, `row_text()`, `age_text()`, `info_url()`, `open_info()`, `race_rules()`, `offline_choices()`, `offline_race()` |
 | `briefwindow.py` | The Race Day Brief dialog (tkinter, opened from the start window): step 1 practice data from the car book (read only), step 2 the calendar list and the Offline / private race with the race rules boxes and their sources, step 3 Plans A, B and C drawn as strategy lines on a Canvas (each stop's "if wet" fill in teal under its tyre call), step 4 change, name and save (the car book's wet figures saved with the plan). The pure parts (the rows, the rules boxes read back, `Draft` (the plan being changed, checked by `raceday.check`), the lines' layout) are tested without a screen; tkinter is imported only when the window opens; slow work (the calendar, plan_race, saving) on worker threads | `open_dialog()`, `practice()`, `practice_lines()`, `calendar()`, `rule_boxes()`, `read_rules()`, `tyre_choices()`, `Draft`, `draft_from_saved()`, `wet_lines()`, `layout()`, `draw()` |
 | `savedplans.py` | The Race Day Brief's saved plans (`logs\race-plans.json`): many named plans, each with its race, race rules and their sources; written whole (temporary file, `os.replace`) under a lock held across programs; a damaged, too big or newer file never written over | `read()`, `get()`, `save()`, `delete()`, `put_aside()`, `make()`, `clean()`, `matching()`, `default_name()`, `summary()` |
@@ -969,7 +969,9 @@ given one before has it taken away when the plan is cleared or is another race's
 **The race brief.** `App._brief_for(plan)` works the plan's brief out once for
 each plan kept (`raceday.brief()` on the saved plan its `plan_id` names, when
 that is still there and has the same stop laps and tyres, else on
-`raceday.from_executed(plan)`: all four tyres or none, the worst tyre's wear)
+`raceday.from_executed(plan)`: the corners each stop changes and each corner's wear as
+the race plan file keeps them, `tyre_corners` and `corner_wear`; a plan from before them all four
+tyres or none, the worst tyre's wear)
 and keeps it beside it; it reads the saved plans file, never writes it.
 `App._brief_state(snap)`, on the loop's thread after each update, puts it in
 `state["race_brief"]` for sessions 1 to 9 only: `"ok"` with the session, the
@@ -1001,6 +1003,14 @@ again to fewer stops when it can be; on the other kind of tyre
 (`_base_other_kind`) `_base_spread` uses that kind's wear (`_rate_for`), burn
 (`_new_kind_burn`) and lap time (`_expect`) in place of the plan's dry figures
 until the new set has its own.
+A stop that changes some tyres (the file's `tyre_corners`, handed over by `App._offer_plan`) is held in
+the baseline's `new_tyres` as a tuple of corners in place of `true` (`raceplan._stop_corners` checks it);
+`fixed_plan` gives that stop's `corners`, so every call words it with no code of its own, and with each
+wheel's tread and rate (`_base_wheels`: live, else the plan's `corner_wear`) follows every wheel
+through it, on the new tyres left four to a set (`_base_sets_left`: two left are half a set, where
+`TyreTracker.sets_left` counts whole sets). After a spread `_base_corners()` keeps the plan's corners or works them again from the
+wear now (`raceday.race_corners`, the Race Day Brief's own rule); on the other kind of tyre every
+change is all four.
 Every spread keeps room in its last stint for the race to run up to
 `raceplan.EXTRA_LAPS` (2) laps longer, laps or minutes, so a race 1 or 2 laps
 long is followed as given; in a race to the clock `_base_guide` also takes off

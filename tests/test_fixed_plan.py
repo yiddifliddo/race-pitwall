@@ -567,6 +567,55 @@ class TyreTests(unittest.TestCase):
                 none = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[False] * 3, **race, change=dict(wet, sets_left=0))
                 self.assertEqual((col(none, "new_tyres"), none["change_blocked"]), ([False, False, False], True))
 
+    def test_a_stop_for_some_corners_says_them_and_counts_them_four_to_a_set(self):
+        # A saved plan's "Front Mediums. Keep Rears.": the stop says the corners (pitcalls words them).
+        plan = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("FL", "FR"), False, ["RR", "RL"]], **self.WEAR)
+        self.assertEqual(col(plan, "new_tyres"), [True, False, True])
+        self.assertEqual(plan["stops"][0]["corners"], ["FL", "FR"])
+        self.assertNotIn("corners", plan["stops"][1])
+        self.assertEqual(plan["stops"][2]["corners"], ["RL", "RR"])        # (FL FR RL RR order)
+        self.assertEqual(plan["tyre_sets_used"], 1)                         # four new tyres: one set
+        # The tyre change time, as for four.
+        kept = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[False, False, False], **self.WEAR)
+        self.assertEqual(plan["stops"][0]["est_stop_s"], kept["stops"][0]["est_stop_s"] + 18)
+        # Half a set each: with one set left, two part stops fit and a new set after them does not.
+        one = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("FL", "FR"), ("RL", "RR"), True], **self.WEAR,
+                         tyre_sets_left=1)
+        self.assertEqual(col(one, "new_tyres"), [True, True, False])
+        # (No tread figures: the same count.) One tyre is a quarter of a set: a new set does not fit after it.
+        bare = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("FL",), True, True], **LITRES, tyre_sets_left=1)
+        self.assertEqual(col(bare, "new_tyres"), [True, False, False])
+        self.assertEqual(bare["stops"][0]["corners"], ["FL"])
+
+    def test_all_four_or_none_written_as_corners_and_a_change_not_in_the_wording(self):
+        plan = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[["FL", "FR", "RL", "RR"], [], ("FL", "RR")], **self.WEAR)
+        self.assertEqual(col(plan, "new_tyres"), [True, False, False])     # (a diagonal: left to the tyre rules)
+        self.assertFalse([s for s in plan["stops"] if "corners" in s])
+
+    def test_each_wheel_is_followed_through_a_stop_for_some_corners(self):
+        # The fronts wear twice as fast as the rears. The rears only changed at lap 30: the front left
+        # is the wheel that goes on wearing, and is on 6% at the flag (past the limit).
+        wheels = {"corner_tread": [100.0] * 4, "corner_rates": [1.0, 0.9, 0.5, 0.4]}
+        rears = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("RL", "RR"), False, False], **self.WEAR, **wheels)
+        self.assertEqual((rears["end_tread_pct"], rears["tyre_risk"]), (6.0, True))
+        # The fronts changed: the front left again, on 36% at the flag.
+        fronts = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("FL", "FR"), False, False], **self.WEAR, **wheels)
+        self.assertEqual((fronts["end_tread_pct"], fronts["tyre_risk"]), (36.0, False))
+        # Without each wheel's figures the stop is a new set to the tread, as before.
+        plain = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("RL", "RR"), False, False], **self.WEAR)
+        self.assertEqual((plain["end_tread_pct"], plain["stops"][0]["corners"]), (36.0, ["RL", "RR"]))
+        # A plan with no part stop is the same plan with the wheels given or not.
+        self.assertEqual(fixed_plan(stop_laps=LONG_FIRST, new_tyres=[True, False, True], **self.WEAR, **wheels),
+                         fixed_plan(stop_laps=LONG_FIRST, new_tyres=[True, False, True], **self.WEAR))
+
+    def test_a_change_of_tyre_kind_and_every_stop_after_it_is_all_four(self):
+        wet = {"to": "wet", "name": "Wet", "gain_s_per_lap": 2.0, "horizon_laps": None, "sets_left": None,
+               "tyre_rate": None, "box": False}
+        plan = fixed_plan(stop_laps=LONG_FIRST, new_tyres=[("FL", "FR"), ("RL", "RR"), False], **self.WEAR, change=wet)
+        self.assertEqual(col(plan, "new_tyres"), [True, True, False])
+        self.assertEqual(col(plan, "compound_change"), [True, False, False])
+        self.assertFalse([s for s in plan["stops"] if "corners" in s])
+
     def test_the_tyre_rules_look_as_far_as_the_next_planned_stop_and_no_further(self):
         # Left to the rules (and the worn-tyre rule off), a set is changed when it would be below the
         # 25% limit before the next stop. At 1.59% a lap the set is on 25.3% at lap 47, the next

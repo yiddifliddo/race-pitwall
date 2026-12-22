@@ -109,22 +109,43 @@ class BriefSumsTests(unittest.TestCase):
         self.assertEqual((x["shape"], x["name"], x["stop_laps"], x["new_tyres"]), ("long_first", "Long first", [9, 18], [True, False]))
         self.assertEqual(x["race"], {"minutes": 60.0, "tyre_sets": 3, "formation_laps": 1.0})
         self.assertNotIn("corners", x["fig"])
+        # The corners each stop changes go with it, so the race calls "Front Mediums. Keep Rears.", and
+        # each corner's wear a lap (the multiplier in) for re-working them.
+        self.assertEqual((x["tyre_corners"], x["corner_wear"]), ([["FL", "FR"], []], VE_FIG["corners"]))
         # The start load as the brief works it out (and Bernie says it).
         self.assertEqual(x["start"], {k: raceday.brief(saved())["start"][k] for k in raceplan._START})
         self.assertEqual((x["start"]["energy_pct"], x["start"]["fuel_ratio"], x["start"]["fuel_l"]), (100, 0.92, 92.0))
         # Kept as it is by the race plan file, and read back the same.
         self.assertEqual(raceplan.clean(x), x)
         # A plan from before (no title): as it was, with no new keys.
-        old = raceplan.clean({k: v for k, v in x.items() if k not in ("title", "plan_id", "kind", "tyre_name")})
-        self.assertFalse({"title", "plan_id", "kind", "tyre_name"} & set(old))
+        new_keys = ("title", "plan_id", "kind", "tyre_name", "tyre_corners", "corner_wear")
+        old = raceplan.clean({k: v for k, v in x.items() if k not in new_keys})
+        self.assertFalse(set(new_keys) & set(old))
         # What cannot be kept is dropped, never kept wrong.
         bad = raceplan.clean(dict(x, plan_id="../x", kind="snow", title=7))
         self.assertFalse({"title", "plan_id", "kind"} & set(bad))
 
+    def test_the_corners_a_stop_changes_are_kept_only_when_they_are_the_drivers_wording(self):
+        x = raceday.executed(saved(stop_laps=(9, 18), tyres=(("FL", "FR"), ())))
+        for corners in ([["FL", "FR"]], [["FL", "RR"], []], [["FL", "FR", "RL"], []], [[], []], [["FL", "FR"], ["RL"]],
+                        [["FL", "FL"], []], [["XX"], []], "FL", [None, []], [("FL", "FR"), 7]):
+            with self.subTest(corners=corners):
+                self.assertNotIn("tyre_corners", raceplan.clean(dict(x, tyre_corners=corners)))
+        # (Any order: kept in FL FR RL RR order.)
+        self.assertEqual(raceplan.clean(dict(x, tyre_corners=[["FR", "FL"], []]))["tyre_corners"], [["FL", "FR"], []])
+        for wear in ([1.0, 2.0, 3.0], [1.0, 2.0, 3.0, True], [1.0, 2.0, 3.0, 999.0], "x"):
+            with self.subTest(wear=wear):
+                self.assertNotIn("corner_wear", raceplan.clean(dict(x, corner_wear=wear)))
+
     def test_the_brief_of_a_plan_whose_saved_plan_has_gone(self):
         x = raceday.executed(saved(stop_laps=(9, 18), tyres=(("FL", "FR"), ())))
         b = raceday.brief(raceday.from_executed(x))
-        self.assertEqual((b["title"], b["stop_laps"], b["wear"]), ("ELMS Super 60 Spa", [9, 18], "worst"))
+        self.assertEqual((b["title"], b["stop_laps"], b["wear"]), ("ELMS Super 60 Spa", [9, 18], "corners"))
+        self.assertEqual([s["tyres"] for s in b["stops"]], ["Front Mediums. Keep Rears.", "Keep These Tyres"])
+        # A plan kept by an earlier version (no corners): all four or none, the worst tyre's wear only.
+        old = {k: v for k, v in x.items() if k not in ("tyre_corners", "corner_wear")}
+        b = raceday.brief(raceday.from_executed(old))
+        self.assertEqual(b["wear"], "worst")
         self.assertEqual([s["tyres"] for s in b["stops"]], ["All New Mediums", "Keep These Tyres"])
 
     def test_each_stops_if_wet_fill_an_estimate_without_wet_figures(self):
@@ -332,10 +353,13 @@ class BriefTimingTests(unittest.TestCase):
 
 # -- the server and the pages ------------------------------------------------------------------------
 
-def sim_plan(name, track=TRACK, cls=CLS, car=CAR, pid=None) -> dict:
-    """A saved plan for the demo race (60 minutes of 104 s laps, 3.6 L a lap, 90 L)."""
+def sim_plan(name, track=TRACK, cls=CLS, car=CAR, pid=None, tyres=(("FL", "FR", "RL", "RR"),), corners=None) -> dict:
+    """A saved plan for the demo race (60 minutes of 104 s laps, 3.6 L a lap, 90 L). `corners`: each
+    corner's wear a lap (None: the worst tyre's only)."""
     fig = {"lap_s": 104.0, "fuel_per_lap": 3.6, "capacity_l": 90.0, "wear_per_lap": 2.0}
-    p = saved(fig, {"fuel_l": 90.0}, stop_laps=(20,), tyres=(("FL", "FR", "RL", "RR"),), name=name, game="sim",
+    if corners:
+        fig.update(wear_per_lap=max(corners), corners=list(corners))
+    p = saved(fig, {"fuel_l": 90.0}, stop_laps=(20,), tyres=tyres, name=name, game="sim",
               track=track, car=car, cls=cls, pid=pid or PLAN_ID)
     p.pop("id")
     return p
@@ -472,6 +496,20 @@ class NoBriefInARaceTests(PracticeSource):
         base = self.until(lambda: self.state().get("baseline"), "the race to follow the plan")
         self.assertEqual((base["name"], base["stop_laps"]), ("Demo 60", [20]))
         self.assertIsNone(self.brief())
+
+    def test_a_stop_for_some_corners_goes_to_the_race_as_the_brief_says_it(self):
+        plan = self.keep(sim_plan("Demo fronts", tyres=(("FL", "FR"),), corners=(1.9, 1.6, 1.3, 1.2)))
+        self.assertEqual(raceday.brief(plan)["stops"][0]["tyres"], "Front Mediums. Keep Rears.")
+        status, got, _ = self.request("POST", "/api/plan", {"use": plan["id"]})
+        self.assertEqual(status, 200, got)
+        kept = json.loads((self.logs_dir / raceplan.FILE_NAME).read_text(encoding="ascii"))
+        self.assertEqual((kept["new_tyres"], kept["tyre_corners"], kept["corner_wear"]),
+                         ([True], [["FL", "FR"]], [1.9, 1.6, 1.3, 1.2]))
+        self.live()
+        self.until(lambda: self.state().get("baseline"), "the race to follow the plan")
+        base = self.app.engineer._baseline
+        self.assertEqual((base["new_tyres"], base["corners"], base["corner_wear"]),
+                         ([("FL", "FR")], True, [1.9, 1.6, 1.3, 1.2]))
 
     def test_a_plan_for_another_class_is_not_followed(self):
         plan = self.keep(sim_plan("Other class", cls="LMP2"))

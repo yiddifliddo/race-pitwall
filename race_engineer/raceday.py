@@ -333,7 +333,15 @@ def _options(s: _Setup, stops: int) -> tuple:
 def _tyres(s: _Setup, runs: list[float], options: tuple, limit: float) -> tuple[list[tuple], float] | None:
     """The quickest tyre change at each stop that keeps every corner's tread at `limit` or above
     with the tyres there are: (a change for each stop, its cost); None when none does. `runs`: the
-    laps of each stint, the last with the laps the race may run longer.
+    laps of each stint, the last with the laps the race may run longer. (_pick, on the set the car
+    starts on: the formation laps on every corner.)"""
+    return _pick(s.car, s.rates, [s.form] * 4, runs, options, limit, s.tyres_allowed)
+
+
+def _pick(car, rates: list, start: list[float], runs: list[float], options: tuple, limit: float,
+          allowed: int | None) -> tuple[list[tuple], float] | None:
+    """_tyres for any car and any set: `start` each corner's laps on it now (the age its wear is
+    reckoned from), `allowed` the new tyres there are (None: no limit).
 
     The cost: each stop with a change, the tyre change time and a quarter of the cold out-lap for
     each new tyre; each corner, a quarter of the fade times its age, lap by lap. What a corner costs
@@ -341,7 +349,7 @@ def _tyres(s: _Setup, runs: list[float], options: tuple, limit: float) -> tuple[
     stop is worked once for each set of fitted-at stops and tyres left (lru_cache): stops x
     combinations, not combinations ^ stops. Of two that cost the same, the one that changes later
     and fewer tyres."""
-    car, rates, n = s.car, s.rates, len(runs) - 1
+    n = len(runs) - 1
     pre = [0.0]
     for r in runs:
         pre.append(pre[-1] + r)
@@ -351,7 +359,7 @@ def _tyres(s: _Setup, runs: list[float], options: tuple, limit: float) -> tuple[
     def ages(k: int, fits: tuple) -> list[float]:
         """Each corner's laps at the start of stint k (fits: the stop each was fitted at, -1 the
         set the car starts on)."""
-        return [s.form + pre[k] if j < 0 else pre[k] - pre[j] for j in fits]
+        return [a0 + pre[k] if j < 0 else pre[k] - pre[j] for a0, j in zip(start, fits)]
 
     def stint(k: int, fits: tuple) -> float | None:
         """Stint k run on these tyres: its fade, or None when a corner goes below the limit."""
@@ -378,7 +386,7 @@ def _tyres(s: _Setup, runs: list[float], options: tuple, limit: float) -> tuple[
             rest = best(k + 1, now, None if left is None else left - len(opt))
             if rest is None:
                 continue
-            cost = run + rest[0] + ((change + s.car.cold * len(opt) / 4.0) if opt else 0.0)
+            cost = run + rest[0] + ((change + car.cold * len(opt) / 4.0) if opt else 0.0)
             key = (round(cost, 6), rest[1] + len(opt))
             if got is None or key < (round(got[0], 6), got[1]):
                 got = (cost, rest[1] + len(opt), (opt,) + rest[2])
@@ -387,7 +395,7 @@ def _tyres(s: _Setup, runs: list[float], options: tuple, limit: float) -> tuple[
     first = stint(0, (-1,) * 4)
     if first is None:
         return None
-    got = best(1, (-1,) * 4, s.tyres_allowed)
+    got = best(1, (-1,) * 4, allowed)
     return None if got is None else (list(got[2]), first + got[0])
 
 
@@ -395,15 +403,79 @@ def _choose(s: _Setup, runs: list[float]) -> tuple[list[tuple], bool]:
     """The tyres for each stop: (the changes, whether a corner had to be run below the limit). With
     nothing above the limit, the limit is lowered RELAX_STEP at a time (the plan that goes least far
     below it), and the plan is marked."""
-    options = _options(s, len(runs) - 1)
-    limit = s.car.limit
+    return _relaxed(s.car, s.rates, [s.form] * 4, runs, _options(s, len(runs) - 1), s.tyres_allowed)
+
+
+def _relaxed(car, rates: list, start: list[float], runs: list[float], options: tuple,
+             allowed: int | None) -> tuple[list[tuple], bool]:
+    """_choose for any car and any set (see _pick)."""
+    limit = car.limit
     while True:
-        got = _tyres(s, runs, options, limit if limit > 0 else -1e9)
+        got = _pick(car, rates, start, runs, options, limit if limit > 0 else -1e9, allowed)
         if got is not None:
-            return got[0], limit < s.car.limit
+            return got[0], limit < car.limit
         if limit <= 0:
             return [()] * (len(runs) - 1), True
         limit = max(0.0, limit - RELAX_STEP)
+
+
+# -- the tyres in the race ---------------------------------------------------------------------------
+
+def race_corners(fig, *, runs, tread, rates, tyres_left=None, keep=None) -> dict | None:
+    """The tyres at each stop still to make in the race, by the rule the plans before the race use
+    (_pick: the quickest change at each stop, all four, an axle, a side or one tyre, that keeps every
+    corner above the wear limit with the new tyres there are), from the tyres on the car now.
+
+    `fig`: the plan's figures as the race has them (plain numbers: the burn and the tank at least, and
+    the pit and tyre figures; `tyre_limit_pct` the wear limit). `runs`: the laps of each stint from
+    here (from now to the first stop, then stop to stop, the last to the flag, with the laps the race
+    may run longer). `tread`: each corner's tread % now, FL FR RL RR; `rates`: each corner's wear a
+    lap; `tyres_left`: the new tyres there are, one by one (None: no limit). `keep`: the plan's own
+    tyres for these stops (one each: the corners changed, a list), kept when they still hold (every
+    corner above the limit, no more new tyres than there are).
+
+    {"corners": [the corners changed at each stop, a tuple in FL FR RL RR order], "kept": the plan's
+    own were kept, "risk": a corner goes below the limit whatever is done}; None when there is
+    nothing to work on (no figure, a corner's tread or wear not known, no stop). A race with more
+    than PARTIAL_MAX_STOPS stops still to make: all four or none at each. Never raises."""
+    try:
+        car = raceplan._car(fig)
+        n = len(runs) - 1 if isinstance(runs, (list, tuple)) else -1
+        if car is None or n < 1 or not isinstance(tread, (list, tuple)) or not isinstance(rates, (list, tuple)) \
+                or len(tread) != 4 or len(rates) != 4:
+            return None
+        t = [_num(x) for x in tread]
+        r = [_num(x) for x in rates]
+        laps = [_num(x) for x in runs]
+        if None in t or None in r or None in laps or any(x < 0 for x in r) or any(x < 0 for x in laps):
+            return None
+        # Each corner's age as its tread says it: the laps it has done at its own rate.
+        start = [(100.0 - min(100.0, max(0.0, a))) / b if b > 0 else 0.0 for a, b in zip(t, r)]
+        allowed = None if tyres_left is None else max(0, int(tyres_left))
+        limit = car.limit
+        if keep is not None and len(keep) == n:
+            picks = [_as_corners(k) for k in keep]
+            if all(p is not None and frozenset(p) in _ALLOWED for p in picks) \
+                    and (allowed is None or sum(len(p) for p in picks) <= allowed):
+                fits = [-1] * 4
+                pre = [0.0]
+                for x in laps:
+                    pre.append(pre[-1] + x)
+                ok = True
+                for k, run in enumerate(laps):
+                    if k:
+                        fits = [k if c in picks[k - 1] else f for c, f in zip(WHEELS, fits)]
+                    for i, (j, rate) in enumerate(zip(fits, r)):
+                        age = start[i] + pre[k + 1] if j < 0 else pre[k + 1] - pre[j]
+                        if rate and 100.0 - age * rate < limit - 1e-9:
+                            ok = False
+                if ok:
+                    return {"corners": [tuple(p) for p in picks], "kept": True, "risk": False}
+        options = OPTIONS if n <= PARTIAL_MAX_STOPS else OPTIONS[:2]
+        corners, risk = _relaxed(car, r, start, [float(x) for x in laps], options, allowed)
+        return {"corners": [tuple(c) for c in corners], "kept": False, "risk": risk}
+    except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError, IndexError):
+        return None
 
 
 # -- one plan worked out -----------------------------------------------------------------------------
@@ -1057,11 +1129,14 @@ def brief(saved) -> dict | None:
 
 def executed(saved) -> dict | None:
     """A saved plan as the race follows it (raceplan.clean's form, for raceplan.save and the
-    engineer's set_baseline): its race length, tyre sets and formation laps, its box laps, a new
-    set at each stop that changes any tyre (the race counts any change as a set), its start load (as
-    its brief works it out, so the race starts from what Bernie said; as saved when it cannot be)
-    and its figures with the multipliers in; with its name ("title"), its id ("plan_id"), the
-    conditions it was made for ("kind") and the dry tyre's name. None when it is not one."""
+    engineer's set_baseline): its race length, tyre sets and formation laps, its box laps, new
+    tyres or not at each stop ("new_tyres") and the corners each stop changes ("tyre_corners": a
+    list for each stop, [] for none, all four for a new set, so "Front Mediums. Keep Rears." is
+    called in the race as the brief says it), its start load (as its brief works it out, so the
+    race starts from what Bernie said; as saved when it cannot be) and its figures with the
+    multipliers in, each corner's wear a lap too ("corner_wear", when the plan has them); with its
+    name ("title"), its id ("plan_id"), the conditions it was made for ("kind") and the dry tyre's
+    name. None when it is not one."""
     if not isinstance(saved, dict) or not isinstance(saved.get("plan"), dict):
         return None
     part, race = saved["plan"], rules(saved.get("rules"))
@@ -1077,9 +1152,12 @@ def executed(saved) -> dict | None:
         length["tyre_sets"] = race["tyre_sets"]
     length["formation_laps"] = race["formation_laps"]
     fig = {k: v for k, v in raceplan.values(part.get("fig")).items() if v is not None}
+    corners = [[c for c in WHEELS if c in (t if isinstance(t, (list, tuple)) else ())] for t in tyres]
+    kept = part.get("fig").get("corners") if isinstance(part.get("fig"), dict) else None
     return raceplan.clean({"game": saved.get("game"), "track": saved.get("track"), "car": saved.get("car"),
                            "cls": saved.get("cls"), "race": length, "shape": shape, "stop_laps": list(laps),
-                           "new_tyres": [bool(t) for t in tyres], "start": start, "fig": fig,
+                           "new_tyres": [bool(c) for c in corners], "tyre_corners": corners,
+                           "corner_wear": kept, "start": start, "fig": fig,
                            "title": saved.get("name"), "plan_id": saved.get("id"), "kind": saved.get("kind"),
                            "tyre_name": saved.get("tyre_name")})
 
@@ -1087,14 +1165,24 @@ def executed(saved) -> dict | None:
 def from_executed(plan) -> dict | None:
     """The race plan as the race follows it (raceplan.clean's form) as a saved plan, for its brief
     when the saved plan it came from is not there any more (or it was saved by an earlier version):
-    all four tyres at a stop that takes a new set, none at the others; the worst tyre's wear only."""
+    the corners each stop changes as the plan keeps them ("tyre_corners"; a plan from before: all four
+    tyres at a stop that takes a new set, none at the others), and each corner's wear when it keeps
+    them ("corner_wear"; else the worst tyre's only)."""
     if not isinstance(plan, dict) or not isinstance(plan.get("stop_laps"), list):
         return None
     race = plan.get("race") if isinstance(plan.get("race"), dict) else {}
+    new = list(plan.get("new_tyres") or [])
+    given = plan.get("tyre_corners") if isinstance(plan.get("tyre_corners"), list) else None
+    tyres = []
+    for i, t in enumerate(new):
+        c = given[i] if given is not None and i < len(given) else None
+        tyres.append([w for w in WHEELS if w in c] if isinstance(c, list) and bool(c) == bool(t)
+                     else list(WHEELS) if t else [])
+    wear = plan.get("corner_wear")
     return {"id": plan.get("plan_id"), "name": plan.get("title") or plan.get("name"), "game": plan.get("game"),
             "track": plan.get("track"), "car": plan.get("car"), "cls": plan.get("cls"),
             "kind": plan.get("kind") or "dry", "rules": dict(race, dry_tyre=plan.get("tyre_name")),
             "tyre_name": plan.get("tyre_name"), "tyres": [],
             "plan": {"letter": None, "shape": plan.get("shape"), "stop_laps": list(plan["stop_laps"]),
-                     "tyres": [list(WHEELS) if t else [] for t in plan.get("new_tyres") or []],
-                     "start": plan.get("start"), "fig": dict(plan.get("fig") or {}, corners=None)}}
+                     "tyres": tyres, "start": plan.get("start"),
+                     "fig": dict(plan.get("fig") or {}, corners=list(wear) if isinstance(wear, list) else None)}}

@@ -19,6 +19,12 @@ from . import team as teammod
 # reached with nothing in hand is a stop the car may not reach.
 RESERVE_LAPS = 0.15
 
+WHEELS = ("FL", "FR", "RL", "RR")
+# Some corners only at a stop, as the driver's wording has them: an axle, a side, one tyre
+# (raceday.OPTIONS; all four is a new set, none is none).
+PART_CHANGES = frozenset(frozenset(c) for c in (("FL", "FR"), ("RL", "RR"), ("FL", "RL"), ("FR", "RR"),
+                                                 ("FL",), ("FR",), ("RL",), ("RR",)))
+
 # Le Mans Ultimate cars with virtual energy have no "FUEL:" item in the pit menu. The driver
 # sets an energy target and a FUEL RATIO instead, and the tank is filled to target % x ratio
 # litres (the GT3 at Watkins Glen started on 100% x 0.96 = 96 L). The game's menu runs from
@@ -232,8 +238,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     def _walk(key: str, name: str, idea: str, *, first_stop_after: int | None = None,
               save: float = 0.0, fresh_tyres_first: bool = False, for_tyres: bool = False,
               even_s: tuple[float | None, float | None] | None = None, worn_rule: bool = True,
-              plan_laps: list[int] | None = None, plan_tyres: list[bool | None] | None = None,
-              made_now: bool = False) -> dict | None:
+              plan_laps: list[int] | None = None, plan_tyres: list | None = None,
+              made_now: bool = False, corners: dict | None = None) -> dict | None:
         """Walk the race: pit after `first_stop_after` line crossings (or as late as
         possible), then run each following stint as long as the car allows. With
         `for_tyres` the tyres can end a stint too: a set that will not last to the
@@ -242,7 +248,10 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         longest each one after a stop may be, that stop included); None = no limit.
         With `plan_laps` (see fixed_plan()) the stops are made at the end of exactly those laps and
         nowhere else, each fill sized for the stint to the next of them (the last for the finish);
-        `plan_tyres` says, stop by stop, new tyres or not (None: the tyre rules decide). None when
+        `plan_tyres` says, stop by stop, new tyres or not (None: the tyre rules decide), or the
+        corners a stop changes (a tuple of one or two: "Front Mediums. Keep Rears."; see fixed_plan),
+        with `corners` ({"tread", "rates"}: each wheel's tread now and wear a lap) to follow each
+        wheel through such a stop. None when
         a lap cannot be reached, or the last fill does not reach the finish. A fill for the stint to
         the next planned stop is the one a rounded figure can leave short, so there the energy
         target is the whole percent rounded up, and a car with a fuel item beside its energy takes
@@ -268,6 +277,11 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         r45 = tyre_change_rate if tyre_change_tread is not None and tyre_change_rate else tyre_rate
         tyre_risk = False
         used_worn = False                             # a stop took tyres for the worn rule alone
+        # Each wheel's tread and wear a lap (FL FR RL RR), for a stop that changes some of them only;
+        # `parted`: such a stop has been made in the walk (the worst wheel is then worked from these).
+        ct = list(corners["tread"]) if corners else None
+        cr = list(corners["rates"]) if corners else None
+        parted = False
         remaining = laps_to_finish
         lap = current_lap
         seg = rest                                    # distance to the next line crossing
@@ -342,6 +356,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 energy -= run * epl
             remaining -= run
             lap += crossings - 1
+            if ct is not None:
+                ct = [t - run * r for t, r in zip(ct, cr)]
 
             # The stop that changes the kind of tyre: it is always the first (the change takes new
             # tyres there whatever the tread says, unless no set is left). From here the laps are run
@@ -410,6 +426,12 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             pick = None
             if plan_tyres is not None and len(stops) < len(plan_tyres) and not (first and ch is not None):
                 pick = plan_tyres[len(stops)]
+            # Some corners only ("Front Mediums. Keep Rears."): new tyres, counted four to a set. Not
+            # once the plan has changed the kind of tyre: every stop on the new kind is all four.
+            part = None
+            if isinstance(pick, tuple):
+                part, pick = (None if changed else pick), True
+            need = len(part) / 4.0 if part else 1.0   # the sets this stop's new tyres are
             if tyres_known:
                 tread -= run * rate
                 t45 -= run * r45
@@ -442,29 +464,46 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 new_tyres = others or worn
                 if pick is not None:
                     others = new_tyres = pick
-                if new_tyres and sets is not None and sets <= 0:
+                if new_tyres and sets is not None and sets < need - 1e-9:
                     new_tyres = False
                     tyre_risk = tyre_risk or tread - next_run * rate < tyre_threshold
-                if new_tyres:
+                if new_tyres and part and ct is not None:
+                    # Some corners only: those new, the others as they are; the wheel that reaches the
+                    # limit first is the one followed from here.
+                    parted = True
+                    ct = [100.0 if w in part else t for w, t in zip(WHEELS, ct)]
+                    worn_out = [i for i in range(4) if cr[i] > 0]
+                    if worn_out:
+                        j = min(worn_out, key=lambda i: (ct[i] - tyre_threshold) / cr[i])
+                        tread = t45 = ct[j]
+                        rate = r45 = cr[j]
+                    cost += a.tyre_change_s
+                    if sets is not None:
+                        sets -= need
+                elif new_tyres:
                     used_worn = used_worn or not others
                     tread = t45 = 100.0
+                    if ct is not None:
+                        ct = [100.0] * 4
+                        if parted:                    # (the wheel followed was one of a part set)
+                            rate = max(rate, max(cr))
                     r45 = max(r45, rate)              # on a new set the fastest-wearing wheel goes first
                     if tyre_fresh_rate:               # after a hit: the new set wears at this rate
                         rate = r45 = tyre_fresh_rate
                     cost += a.tyre_change_s
                     if sets is not None:
-                        sets -= 1
+                        sets -= need
             elif first and ch is not None:            # no tread figures (iRacing on track): the change still needs tyres
                 new_tyres = True
                 cost += a.tyre_change_s
                 if sets is not None:
                     sets -= 1
             elif pick is not None:                    # no tread figures: the plan's choice, if there is a set to fit
-                new_tyres = pick and (sets is None or sets > 0)
+                new_tyres = pick and (sets is None or sets >= need - 1e-9)
                 if new_tyres:
                     cost += a.tyre_change_s
                     if sets is not None:
-                        sets -= 1
+                        sets -= need
             if compound_change:                       # (new_tyres is True here: see above)
                 changed = True
                 stint_lap_s = lap_s_after             # the stints from here are on the new kind
@@ -491,6 +530,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 "compound": ch["to"] if changed else None, "compound_name": ch.get("name") if changed else None,
                 "compound_change": compound_change,
             })
+            if new_tyres and part and not compound_change:
+                stops[-1]["corners"] = list(part)     # the corners changed: "Front Mediums. Keep Rears."
             if repair > 0:
                 stops[-1]["repair_s"] = round(repair)
             if plan_laps is not None:                 # the laps the game shows beside the energy percent
@@ -550,7 +591,9 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             "drivers": drivers, "drivers_note": drivers_note,
             "save_pct": round(save, 1), "est_time_cost_s": round(time_cost + save_cost + compound_cost, 1),
             "tyre_risk": tyre_risk if tyres_known else None,
-            "tyre_sets_used": sum(1 for st in stops if st["new_tyres"]),
+            # New sets fitted, four tyres a set: a stop for two new tyres is half of one.
+            "tyre_sets_used": math.ceil(sum(len(st.get("corners") or WHEELS) for st in stops if st["new_tyres"]) / 4.0
+                                        - 1e-9),
             "end_tread_pct": None if not tyres_known else round(tread - remaining * rate, 1),
             "min_tread_pct": None if not tyres_known else round(low, 1),
             "for_tyres": for_tyres,                   # stops are timed by the tyres as well as the fuel
@@ -666,7 +709,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         return [fixed] if fixed else []
     if _fixed is not None:                            # stops at given laps: see fixed_plan()
         fixed = walk_race(_fixed["key"], _fixed["name"], _fixed["idea"],
-                          plan_laps=_fixed["laps"], plan_tyres=_fixed["tyres"], made_now=bool(_fixed.get("made_now")))
+                          plan_laps=_fixed["laps"], plan_tyres=_fixed["tyres"], made_now=bool(_fixed.get("made_now")),
+                          corners=_fixed.get("corners"))
         return [fixed] if fixed else []
 
     base = simulate("long", "Run long", "Stay out as long as the car allows, then full stints.")
@@ -744,8 +788,45 @@ def follow_plan(*, stop_lap: int | None, save_pct: float = 0.0, fresh_tyres: boo
     return out[0] if out else None
 
 
-def fixed_plan(*, stop_laps: list[int], new_tyres: list[bool | None] | None = None,
+def _tyre_pick(t):
+    """A fixed plan's tyre choice at a stop as the walk takes it: True (four new), False (none), None
+    (the tyre rules decide), or a tuple of the corners changed when it is some only (an axle, a side,
+    one tyre: PART_CHANGES; FL FR RL RR order). A list or tuple of all four is True, an empty one
+    False; anything else is None."""
+    if isinstance(t, bool) or t is None:
+        return t
+    if isinstance(t, (list, tuple)) and all(isinstance(c, str) for c in t) and len(set(t)) == len(t):
+        got = tuple(c for c in WHEELS if c in t)
+        if len(got) == len(t):
+            if not got:
+                return False
+            if len(got) == 4:
+                return True
+            if frozenset(got) in PART_CHANGES:
+                return got
+    return None
+
+
+def _wheels(tread, rates) -> dict | None:
+    """{"tread", "rates"}: each wheel's tread % and wear a lap, FL FR RL RR; None unless both are four
+    numbers (the rates none below zero)."""
+    try:
+        if not isinstance(tread, (list, tuple)) or not isinstance(rates, (list, tuple)) \
+                or len(tread) != 4 or len(rates) != 4:
+            return None
+        t = [float(x) for x in tread]
+        r = [float(x) for x in rates]
+        if any(isinstance(x, bool) for x in list(tread) + list(rates)) \
+                or not all(math.isfinite(x) for x in t + r) or any(x < 0 for x in r):
+            return None
+        return {"tread": t, "rates": r}
+    except (TypeError, ValueError):
+        return None
+
+
+def fixed_plan(*, stop_laps: list[int], new_tyres: list | None = None,
                key: str = "fixed", name: str = "Race plan", idea: str = "", made_now: bool = False,
+               corner_tread: list | None = None, corner_rates: list | None = None,
                **race) -> dict | None:
     """A whole-race plan with its stops at given laps (the race plan the driver picked).
 
@@ -755,6 +836,15 @@ def fixed_plan(*, stop_laps: list[int], new_tyres: list[bool | None] | None = No
     decide for that stop. (A set that is not there is not fitted, and a change of tyre kind takes
     new tyres whatever the list says.) `race` takes the same arguments as build_plans; `yellow` is
     ignored: a stop is always planned green.
+
+    Some corners only (a saved plan's "Front Mediums. Keep Rears."): `new_tyres[i]` the corners
+    changed, a list or tuple of an axle, a side or one tyre (_tyre_pick). That stop then says them
+    ("corners", in FL FR RL RR order; pitcalls.tyre_words words it) and takes new tyres, counted four
+    to a set (two new tyres are half a set: `tyre_sets_used` and the sets left alike). With
+    `corner_tread` and `corner_rates` (each wheel's tread % now and wear a lap) the walk follows each
+    wheel through such a stop, the kept ones as they are; without them the stop is taken as a new
+    set for the tread, as before. A change of tyre kind, and every stop after it, is all four ("All
+    New Wets").
 
     Each fill is sized for the stint to the NEXT planned stop, with the reserves every stop is
     reached with (RESERVE_LAPS and `margin_laps`), not for the rest of the race; the last stop
@@ -789,11 +879,14 @@ def fixed_plan(*, stop_laps: list[int], new_tyres: list[bool | None] | None = No
         if any(isinstance(x, bool) or x != n for x, n in zip(stop_laps, laps)) \
                 or any(b <= a for a, b in zip(laps, laps[1:])):
             return None
-        tyres = [t if isinstance(t, bool) else None for t in new_tyres or ()] + [None] * len(laps)
+        tyres = [_tyre_pick(t) for t in new_tyres or ()] + [None] * len(laps)
         ahead = [i for i, n in enumerate(laps) if n >= race["current_lap"]]
-        out = build_plans(**dict(race, yellow=False),
-                          _fixed={"key": key, "name": name, "idea": idea, "made_now": made_now is True,
-                                  "laps": [laps[i] for i in ahead], "tyres": [tyres[i] for i in ahead]})
+        fixed = {"key": key, "name": name, "idea": idea, "made_now": made_now is True,
+                 "laps": [laps[i] for i in ahead], "tyres": [tyres[i] for i in ahead]}
+        wheels = _wheels(corner_tread, corner_rates)
+        if wheels is not None:
+            fixed["corners"] = wheels
+        out = build_plans(**dict(race, yellow=False), _fixed=fixed)
     except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError, IndexError):
         return None
     return out[0] if out else None

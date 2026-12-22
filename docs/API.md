@@ -538,7 +538,7 @@ are as in the state. `race`:
 | `tyres` | As `tyres` in the state |
 | `incident`, `damage` | As in the state: your latest hit while it is current, and the damage and its repair time (each null when there is none) |
 | `driver_locked_plan` | `{name, phase, stop_lap, laps_until, warning}` from the guide, or null (null too while the race plan is the plan in force: see `race_plan`) |
-| `race_plan` | The race plan followed, when it is the plan in force (no plan locked over it): `{name, kind (the conditions it was made in, "dry" or "wet"), stop_laps (the stops still to make), new_tyres, phase, stop_lap, laps_until, warning, est_time_cost_s}`; null otherwise. Ask Bernie and the rain check compare with it by its name |
+| `race_plan` | The race plan followed, when it is the plan in force (no plan locked over it): `{name, kind (the conditions it was made in, "dry" or "wet"), stop_laps (the stops still to make), new_tyres, tyre_corners (only when a stop changes some tyres: one list a stop, FL FR RL RR), phase, stop_lap, laps_until, warning, est_time_cost_s}`; null otherwise. Ask Bernie and the rain check compare with it by its name |
 | `class_rivals` | As `rivals` |
 | `open_incidents` | `[{sector, car, seconds}]` for incidents still in progress |
 | `recent_laps` | The last six lap-log entries (see `/api/laps`) |
@@ -1076,8 +1076,11 @@ or clears it.
 id from the Race Day Brief's saved plans and makes it the race plan: written to
 `race-plan.json` as the race follows it, with its own name (`title`), its id
 (`plan_id`), the conditions it was made for (`kind`) and the dry tyre's name
-(`tyre_name`); its stop laps; a new set at each stop that changes any tyre
-(`new_tyres` true: the race counts a part change as a set); its start load as
+(`tyre_name`); its stop laps; new tyres at each stop that changes any tyre
+(`new_tyres` true), with the corners each stop changes (`tyre_corners`: one
+list a stop in FL FR RL RR order, `[]` for none, all four for a new set) and
+each corner's wear a lap with the multiplier in (`corner_wear`, FL FR RL RR),
+for a plan made on each corner's wear; its start load as
 its brief works it out; its race length, tyre sets and formation laps; and its
 figures with the race's multipliers in. In practice, qualifying and warm-up its
 brief then shows on Main and Bernie says it (each `use` says it again: see
@@ -1632,8 +1635,9 @@ false and the rest are null:
 | `laps_left` | number | laps | Laps until `worst_wheel` reaches the limit | Null until there is a wear rate |
 | `threshold_pct` | number | % | The wear limit (25) | |
 | `set_laps` | int | | Laps on the current set | |
-| `sets_used` | int | | Sets used, 1 = the set the car started on | |
-| `sets_left` | int | | New sets left: the game's count divided by 4 if it gives one, else the allocation minus sets used | Null = unlimited or unknown: "Sets used: N" |
+| `sets_used` | int | | Sets used, 1 = the set the car started on, and one for each stop that fitted any new tyre | |
+| `tyres_fitted` | int | tyres | New tyres fitted since the start, one by one (a stop for the fronts: 2) | Not drawn |
+| `sets_left` | int | | New sets left: the game's count divided by 4 if it gives one, else the allocation less the tyres fitted, four to a set (two stops for the fronts are one set) | Null = unlimited or unknown: "Sets used: N" |
 | `new_tyres_left` | int | tyres | Unused single tyres: from Le Mans Ultimate's web API, or from iRacing when the series limits tyres | Null without it: falls back to `sets_left` |
 | `allocation` | int | sets | `--tyre-sets` | Null = unlimited (`--tyre-sets 0`) |
 | `rate_since_hit` | int or null | laps | After a hit that took 2% or more off a wheel: the wear rate is being measured again from the laps after it, and this is how many laps that rests on so far (0 or 1, the fewest of any wheel). The rate is provisional meanwhile: with one lap since, each wheel's rate is the higher of the rate before and that lap. | Null with no such hit on this set, and once every wheel has 2 laps since the hit (the rate is then theirs alone). Main page Tyres heading: "re-measuring since the hit" while not null |
@@ -1910,7 +1914,7 @@ now"), or the race is over.
 | `est_time_cost_s` | number | s | Rough time lost to stops and saving, used only to rank plans |
 | `vs_best_s` | number | s | Slower than the cheapest plan by this much (0 = cheapest) |
 | `tyre_risk` | bool or null | | A set goes past the wear limit on this plan; null with no wear rate |
-| `tyre_sets_used` | int | | New sets fitted on this plan |
+| `tyre_sets_used` | int | | New sets fitted on this plan, four tyres to a set (a stop for the fronts is half a set, rounded up) |
 | `end_tread_pct`, `min_tread_pct` | number or null | % | Tread at the finish, and the lowest any set reaches |
 | `for_tyres` | bool | | Stops are timed by the tyres as well as the fuel |
 | `wait_costs_s` | number or null | s | "Pit now" only: what waiting one more lap would cost. Null = the car cannot wait a lap. |
@@ -1931,7 +1935,8 @@ Each stop:
 | `in_laps` | number | laps | Distance from now (or the last stop) to this stop |
 | `add_l` | number | L | Fuel to add |
 | `energy_to_pct` | int or null | % | Fill virtual energy to this; null for a car without energy |
-| `new_tyres` | bool or null | | Fit four new tyres; null with no wear rate |
+| `new_tyres` | bool or null | | Fit new tyres; null with no wear rate |
+| `corners` | list | | Only on a stop of a saved race plan that changes some tyres: the corners, FL FR RL RR (`["FL", "FR"]`: "Front Mediums. Keep Rears."). Never on a change of kind (All New Wets). Absent: all four when `new_tyres` |
 | `est_stop_s` | int | s | Estimated time lost at this stop, pit lane included |
 | `fuel_ratio` | number or null | | The fuel ratio to set for the stint after this stop (fuel-ratio cars only; see `player.ratio_mode`). The pit screen then shows "Energy to 85% · ratio 0.95" instead of litres. |
 | `fuel_after_l` | number or null | L | Fuel in the tank after the stop: energy target x ratio, capped at the tank (fuel-ratio cars only) |
@@ -2320,7 +2325,7 @@ the locked plan's if one is locked, else the recommended plan's.
 | `in_pit` | bool | The player is in the pits |
 | `entry_frac` | number or null | Where the pit lane begins (as `pit_times.entry_frac`) |
 | `to_entry_laps` | number or null | Laps to go to that stop's pit entry; null in the pits or when not known. The rejoin is said one lap and half a lap before it. |
-| `setup` | object or null | The stop's set-up as the voice says it and the screens show it, from `take`: `fuel` (the game's order, what the car lacks left out: `"Energy 100% · Ratio 0.82 · 82 L"`, `"Energy 85% · Fuel +45 L"`, `"Fuel +45 L"`, `"Fuel: full tank"`, `"No fuel"`), `tyres` (`"All New Mediums"`: the compound the game gives the car, plural, never one it does not have; `"All New Tyres"` with no name; `"All New Wets"` for a change of kind; `"Keep These Tyres"`; for Ask Bernie's plans `"Front Mediums. Keep Rears"`, `"Just Front Left"`, `"Front Left, Front Right and Rear Left Mediums. Keep Rear Right"`; empty when not known) and `words` (the spoken set-up: `"Energy to 100 percent, 33 laps. Fuel ratio 0.82. 82 litres. All New Mediums."`). Null with no `take`. |
+| `setup` | object or null | The stop's set-up as the voice says it and the screens show it, from `take`: `fuel` (the game's order, what the car lacks left out: `"Energy 100% · Ratio 0.82 · 82 L"`, `"Energy 85% · Fuel +45 L"`, `"Fuel +45 L"`, `"Fuel: full tank"`, `"No fuel"`), `tyres` (`"All New Mediums"`: the compound the game gives the car, plural, never one it does not have; `"All New Tyres"` with no name; `"All New Wets"` for a change of kind; `"Keep These Tyres"`; for Ask Bernie's plans and a saved race plan's part stops `"Front Mediums. Keep Rears"`, `"Just Front Left"`, `"Front Left, Front Right and Rear Left Mediums. Keep Rear Right"`; empty when not known) and `words` (the spoken set-up: `"Energy to 100 percent, 33 laps. Fuel ratio 0.82. 82 litres. All New Mediums."`). Null with no `take`. |
 | `countdown` | object or null | Main's stop box: from 5 laps before the stop (`phase` `"run"` or `"box"`, `laps_until` 0 to 5) until the car leaves the pit lane after it. `head` (`"BOX IN 5 LAPS"` to `"BOX IN 2 LAPS"`, `"BOX NEXT LAP"`, `"BOX THIS LAP"`, `"IN THE PITS"`), `laps_until` (null in the pits), `stop_lap`, `came_in_from` (in the pits: how many laps before the stop the car came in, 0 on its lap; null on track), `fuel` and `tyres` (as in `setup`) and `words` (the countdown call with the set-up: `"Box in 3 laps. ..."`, `"In the pits. ..."`; what the repeat key says). In the pits it keeps the stop it counted down to (a locked plan's take in the pits wins). Null otherwise, and once the car or the session has finished. |
 
 ### undercut

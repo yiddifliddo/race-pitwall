@@ -45,6 +45,7 @@ from . import bernie
 from . import claudecheck
 from . import datarun
 from . import pitbook
+from . import raceday
 from . import raceplan
 from . import stoptime
 from . import stopwatch
@@ -401,8 +402,12 @@ class Engineer:
         (the race plan, followed only in a race) or "datarun" (the practice data run's stop, followed
         only in a session that is not a race), "name", "shape" (one of raceplan.NAMES), "stop_laps",
         "new_tyres" (one a stop: True, False, or None for the tyre rules to decide), "start", and
-        optionally "fig" (the plan's figures, for spreading it again), "kind" ("dry" or "wet": the
-        conditions the plan was made in; a dry plan on a wet start says so once, and the plan is
+        optionally "tyre_corners" (one list a stop of the corners it changes, FL FR RL RR: a stop for
+        some is then held as a tuple of them in new_tyres, called "Front Mediums. Keep Rears." and so on,
+        and kept or worked again from the wear when the plan is spread again), "corner_wear" (each
+        corner's wear a lap, FL FR RL RR, until the session has its own), "fig" (the plan's
+        figures, for spreading it again), "kind" ("dry" or "wet": the conditions the plan was made
+        in; a dry plan on a wet start says so once, and the plan is
         spread again on the other kind's figures after a change of tyre kind) and "timed" (True: the race
         was given in minutes; kept, and passed on, but it changes nothing now: every plan, and
         every plan spread again with a stop still to make, fits the race up to
@@ -465,12 +470,26 @@ class Engineer:
                     pass
             return out
 
+        tyres = tyres + [None] * (len(laps) - len(tyres))
+        # A saved plan's corners at each stop ("Front Mediums. Keep Rears."): a stop that changes some
+        # corners only keeps them, as a tuple in its place in "new_tyres" (plans.fixed_plan takes it),
+        # so the calls and the stop box say them; each corner's wear a lap goes with them.
+        corners = raceplan._stop_corners(plan.get("tyre_corners"), tyres) \
+            if isinstance(plan.get("tyre_corners"), (list, tuple)) else None
+        if corners is not None:
+            tyres = [tuple(c) if 0 < len(c) < 4 else t for c, t in zip(corners, tyres)]
         kept = {"key": plan["key"], "name": name.strip()[:80], "shape": shape, "stop_laps": list(laps),
-                "new_tyres": tyres + [None] * (len(laps) - len(tyres)),
+                "new_tyres": tyres,
                 "start": numbers(plan.get("start")), "fig": numbers(plan.get("fig")),
                 "timed": plan.get("timed") is True}
         if plan.get("kind") in ("dry", "wet"):
             kept["kind"] = plan["kind"]           # the conditions it was made in (a saved plan's)
+        if corners is not None:
+            kept["corners"] = True                # its tyres are planned corner by corner: re-worked so
+            wear = plan.get("corner_wear")
+            if isinstance(wear, (list, tuple)) and len(wear) == 4 and all(
+                    not isinstance(c, bool) and _num(c) is not None and _num(c) >= 0 for c in wear):
+                kept["corner_wear"] = [float(c) for c in wear]
         return kept
 
     # -- the practice data run (datarun.py) ---------------------------------
@@ -1463,14 +1482,18 @@ class Engineer:
                                                         for margin in BASELINE_MARGINS[1:]]
             else:
                 tries = [(less, margin) for less in (0.0, clock) for margin in BASELINE_MARGINS]
+            # A stop for some corners only is made as the plan has it, each wheel followed through it
+            # (_base_wheels); on another kind of tyre than the plan's every stop is all four.
+            new_tyres, wheels = self._base_wheels(b, new_tyres)
+            sets_left = self._base_sets_left(race, new_tyres)
             for less, margin in tries:
-                numbers = dict(race, margin_laps=margin)
+                numbers = dict(race, margin_laps=margin, tyre_sets_left=sets_left)
                 if less and race["laps_to_finish"] is not None:
                     numbers["laps_to_finish"] = race["laps_to_finish"] - less
                 # (made_now: a stop at the end of this lap is to be made, so it is taken while the
                 # car reaches the pits at all, and its fill is sized from what it will have left.)
                 got = fixed_plan(stop_laps=stop_laps, new_tyres=new_tyres, key=b["key"], name=name,
-                                 made_now=True, **numbers)
+                                 made_now=True, **wheels, **numbers)
                 if got is not None:
                     return got
             return None
@@ -1611,7 +1634,7 @@ class Engineer:
         # again for "Fewer stops" (above) until the next stop is made or the plan changes otherwise.
         rain, self._rain_take = self._rain_take, None
         if rain is not None:
-            live = self._rain_apply(rain, b, lap, live, steady, why, worked, take_up)
+            live = self._rain_apply(rain, b, lap, live, steady, why, worked, take_up, race)
         meanwhile = False
         if live is None:
             # The plan does not fit the race as it reads, or a stop was missed.
@@ -1792,7 +1815,7 @@ class Engineer:
         return payload, ctx
 
     def _rain_apply(self, rain: dict, b: dict, lap: int, live: dict | None, steady: bool, why: str | None,
-                    worked, take_up) -> dict | None:
+                    worked, take_up, race: dict | None = None) -> dict | None:
         """Claude's rain check (`rain`: claudecheck.RainCheck.poll's answer) against the race plan, in
         _base_guide: "keep" keeps it; stops given are worked out by `worked` (plans.fixed_plan from the
         live numbers, with the margins every fill carries) and taken up with `take_up` only when the
@@ -1819,9 +1842,12 @@ class Engineer:
         if new_laps and new_laps[0] <= lap:
             rc.done(lap, "late", claudecheck.LATE_WORDS, n=n, why=f"a stop on lap {new_laps[0]}, now under way")
             return live
-        if new_laps == list(laps) and new_tyres == (list(tyres) + [None] * len(laps))[:len(laps)]:
+        # (A stop for some corners only is new tyres to Claude's answer: the same stops and tyres.)
+        if new_laps == list(laps) and new_tyres == [True if isinstance(t, tuple) else t
+                                                    for t in (list(tyres) + [None] * len(laps))[:len(laps)]]:
             rc.done(lap, "kept", claudecheck.KEPT_WORDS, watch=a.get("watch"), n=n)
             return live
+        new_tyres = self._base_corners(b, race, new_laps, new_tyres) if new_laps and race else new_tyres
         got = worked(new_laps, new_tyres)
         if got is None:
             rc.done(lap, "refused", claudecheck.REFUSED_WORDS, watch=a.get("watch"), n=n, to=new_laps,
@@ -1907,7 +1933,7 @@ class Engineer:
         was shown alone: the same tyres (new or kept, the kind, a driver change), and the figures no
         further off than they are said to: a percent of energy, under a litre of fuel, 0.01 of
         ratio. `late`: late in the stop's lap the figures are held whatever they do."""
-        if any(held.get(k) != now.get(k) for k in ("new_tyres", "compound", "compound_change", "swap_to")):
+        if any(held.get(k) != now.get(k) for k in ("new_tyres", "corners", "compound", "compound_change", "swap_to")):
             return False
         if late:
             return True
@@ -2036,6 +2062,9 @@ class Engineer:
         ends = [(race["laps_to_finish"], bool(timed))]
         if shorter and race["laps_to_finish"] - shorter > 1.0:
             ends.insert(0, (race["laps_to_finish"] - shorter, True))
+        # (The plan's stops for some corners only are new tyres to the spread: their corners are put
+        # back, or worked again, below.)
+        keep = [True if isinstance(t, tuple) else t for t in b["new_tyres"]]
         try:
             got = None
             for to_go, one_more in ends:
@@ -2043,7 +2072,7 @@ class Engineer:
                     b["shape"], fig=fig, current_lap=race["current_lap"],
                     lap_frac=min(max(race["lap_frac"], 0.0), 0.999), laps_to_finish=to_go,
                     fuel_l=race["fuel_l"], energy_pct=race["energy_pct"], tyre_laps=max(0.0, age),
-                    tyre_sets_left=race["tyre_sets_left"], timed=one_more, keep_tyres=list(b["new_tyres"]))
+                    tyre_sets_left=race["tyre_sets_left"], timed=one_more, keep_tyres=keep)
             laps = [int(n) for n in got["stop_laps"]] if got else None
             tyres = [t if isinstance(t, bool) else None for t in got["new_tyres"]] if got else None
         except Exception:                          # noqa: BLE001 - a plan that cannot be spread never stops an update
@@ -2052,10 +2081,92 @@ class Engineer:
         if laps is None:
             return None
         tyres = (tyres + [None] * len(laps))[:len(laps)]
+        tyres = self._base_corners(b, race, laps, tyres)
         live = worked(laps, tyres)
         if live is None:
             return None
         return {"laps": laps, "tyres": tyres, "live": live}
+
+    def _base_wheels(self, b: dict, tyres: list) -> tuple[list, dict]:
+        """The race plan's tyre choices for plans.fixed_plan, with each wheel's tread now and wear a
+        lap ({"corner_tread", "corner_rates"}: _base_wheel_figures) when a stop changes some corners
+        only, so the walk follows each wheel through it. On another kind of tyre than the plan was
+        made for (wets on a plan made dry) every such stop is all four: a stop on wets is always "All
+        New Wets", and the plan's corners were planned on the other kind's wear."""
+        tyres = list(tyres)
+        if not any(isinstance(t, tuple) for t in tyres):
+            return tyres, {}
+        if self._base_other_kind(b) is not None:
+            return [True if isinstance(t, tuple) else t for t in tyres], {}
+        tread, rates = self._base_wheel_figures(b)
+        return tyres, ({} if tread is None else {"corner_tread": tread, "corner_rates": rates})
+
+    def _base_sets_left(self, race: dict, tyres: list) -> float | int | None:
+        """The new sets left for plans.fixed_plan on a race plan whose stops change some corners only
+        (a tuple in `tyres`): the new tyres left one by one, four to a set (two left are half a set,
+        enough for "Front Mediums. Keep Rears."), where the whole sets (TyreTracker.sets_left) would
+        count those two as none. As `race` has it otherwise, and when the sets are the other kind's (a
+        change of tyre kind weighed: race["change"])."""
+        sets = race.get("tyre_sets_left")
+        left = self.tyres.tyres_left
+        if left is None or race.get("change") or sets != self.tyres.sets_left \
+                or not any(isinstance(t, tuple) for t in tyres):
+            return sets
+        return left / 4.0
+
+    def _base_wheel_figures(self, b: dict) -> tuple[list | None, list | None]:
+        """Each wheel's tread % now and wear a lap, FL FR RL RR: the wear this session's laps give, else
+        the plan's own for that corner (its "corner_wear", from practice, the multiplier in). (None,
+        None) while a wheel has neither, or the tread is not read."""
+        tread = self.tyres.tread
+        if not tread or len(tread) != 4:
+            return None, None
+        plan = b.get("corner_wear")
+        rates = []
+        for i, r in enumerate(self.tyres.per_lap):
+            rates.append(r if r and r > 0 else plan[i] if plan else None)
+        if any(r is None for r in rates):
+            return None, None
+        return [float(t) for t in tread], [float(r) for r in rates]
+
+    def _base_corners(self, b: dict, race: dict, laps: list[int], tyres: list, keep: list | None = None) -> list:
+        """The tyres at each stop of a race plan re-worked in the race (`laps`, `tyres`: the stops still
+        to make and new tyres or not at each, as the spread gives them), corner by corner when the plan
+        was planned so (a saved plan from the Race Day Brief with its corners: b["corners"]). The plan's
+        own corners (`keep`; None: the plan's stops still to make, a missed one too, when they are as
+        many as `laps`: stop for stop) are kept
+        where they still hold: every corner above the wear limit to the flag and the race
+        raceplan.EXTRA_LAPS longer, with the new tyres there are; else the corners are worked again
+        from the wear now by the rule the plans before the race use (raceday.race_corners). A stop
+        for some corners only is a tuple of them; all four True, none False. As given for any other
+        plan, on another kind of tyre than the plan's (all four there: _base_wheels), and while a
+        wheel's tread or wear is not known."""
+        if not b.get("corners") or not laps or self._base_other_kind(b) is not None:
+            return tyres
+        tread, rates = self._base_wheel_figures(b)
+        if tread is None or race.get("laps_to_finish") is None or race.get("lap_frac") is None:
+            return tyres
+        if keep is None:
+            # The plan's stops still to make (a stop made is taken off as the car leaves the pits; a
+            # stop missed is still here: the stop that takes its place takes its tyres).
+            own = list(b["new_tyres"])
+            keep = own if len(own) == len(laps) else None
+        if keep is not None and any(t is None for t in keep):
+            keep = None
+        at = race["current_lap"] - 1 + race["lap_frac"]
+        end = at + race["laps_to_finish"] + raceplan.EXTRA_LAPS
+        marks = [float(n) for n in laps]
+        runs = [marks[0] - at] + [y - x for x, y in zip(marks, marks[1:])] + [end - marks[-1]]
+        a = race["assume"]
+        fig = dict(b["fig"], fuel_per_lap=race["fuel_per_lap"], capacity_l=race["capacity_l"],
+                   tyre_limit_pct=race["tyre_threshold"], tyre_change_s=a.tyre_change_s)
+        got = raceday.race_corners(
+            fig, runs=runs, tread=tread, rates=rates, tyres_left=self.tyres.tyres_left,
+            keep=None if keep is None else [list(t) if isinstance(t, tuple) else list(raceplan.WHEELS) if t else []
+                                            for t in keep])
+        if got is None:
+            return tyres
+        return [c if 0 < len(c) < 4 else bool(c) for c in got["corners"]]
 
     def _baseline_state(self, snap: Snapshot) -> dict | None:
         """state["baseline"]: the race plan the engineer was given, for the screens and the calls:
@@ -3246,7 +3357,8 @@ class Engineer:
             return None
         for margin in (BASELINE_MARGINS[0], BASELINE_MARGINS[-1]):
             got = fixed_plan(stop_laps=b["stop_laps"], new_tyres=b["new_tyres"], key="raceplan",
-                             name=f"Race plan: {b['name']}", made_now=True, **dict(race, margin_laps=margin))
+                             name=f"Race plan: {b['name']}", made_now=True,
+                             **dict(race, margin_laps=margin, tyre_sets_left=self._base_sets_left(race, b["new_tyres"])))
             if got is not None:
                 return got
         return None
@@ -5770,10 +5882,17 @@ class Engineer:
         kept = self._baseline or {}
         laps = list(b.get("stop_laps") or [])
         tyres = list(kept.get("new_tyres") or [])[:len(laps)] if kept.get("key") == "raceplan" else []
-        return {"name": b.get("name") or g.get("name"), "kind": b.get("kind") or "dry",
-                "stop_laps": laps, "new_tyres": tyres + [None] * (len(laps) - len(tyres)),
-                "phase": g.get("phase"), "stop_lap": g.get("stop_lap"), "laps_until": g.get("laps_until"),
-                "warning": g.get("warning"), "est_time_cost_s": _r(self._base_cost, 1)}
+        tyres += [None] * (len(laps) - len(tyres))
+        out = {"name": b.get("name") or g.get("name"), "kind": b.get("kind") or "dry",
+               "stop_laps": laps, "new_tyres": [True if isinstance(t, tuple) else t for t in tyres],
+               "phase": g.get("phase"), "stop_lap": g.get("stop_lap"), "laps_until": g.get("laps_until"),
+               "warning": g.get("warning"), "est_time_cost_s": _r(self._base_cost, 1)}
+        if any(isinstance(t, tuple) for t in tyres):
+            # The stops for some corners only, as the plan has them ("Front Mediums. Keep Rears."):
+            # the corners changed at each stop ([] none, all four a new set).
+            out["tyre_corners"] = [list(t) if isinstance(t, tuple) else list(raceplan.WHEELS) if t else []
+                                   for t in tyres]
+        return out
 
     def _pit_book(self, state: dict) -> dict | None:
         """The stand book's block for the plan picker and Ask Bernie: car numbers only, never a name."""

@@ -1329,10 +1329,15 @@ longer.
   the same track (a GT3 plan in a Hypercar) is not followed.
 - The plan fixes the **laps you stop on** and the **tyres at each stop**. How
   much goes in at each stop is worked out live in the race, for the stint to
-  the next planned stop. A stop that changes only some tyres is counted down
-  in the race as a new set ("All New Mediums"): the race does not follow a
-  part change yet. Bernie's brief and the RACE BRIEF card say the part change
-  as planned.
+  the next planned stop. A stop that changes only some tyres is called in
+  the race as planned: the countdown, the box lap, the repeat key and Main's
+  stop box say "Front Mediums. Keep Rears." (or the side, or the one tyre),
+  as Bernie's brief and the RACE BRIEF card do. The tyres are counted four
+  to a set, so a stop for the fronts uses half a set. If the plan is
+  re-worked in the race (a missed stop, a stop fewer, the weather), each
+  stop keeps the plan's tyres while every corner still lasts to the next
+  stop; if not, the tyres are planned again from each corner's wear now, by
+  the brief's own rule. A stop for wets is always "All New Wets".
 - Pick another plan with Execute Race Plan to change it.
 - With logs switched off there are no saved plans and no race plan is kept.
 
@@ -4550,8 +4555,9 @@ says why.
   Not checked yet: whether Le Mans Ultimate still lets you change the fuel
   after qualifying ends (so the brief says "before qualifying ends");
   the calendar's track and class names for every race (checked against saved
-  copies of lmuportal's schedule). The plans count on no forecast, and a
-  stop that changes only some tyres is counted in the race as a new set.
+  copies of lmuportal's schedule). The plans count on no forecast. A stop
+  that changes only some tyres is followed in the race, tried in the
+  simulator only so far.
   Bernie's re-check in the rain (with a Claude key) has not been run against
   the real API or in real rain.
 - **Le Mans Ultimate has no safety car and no working full-course yellow**,

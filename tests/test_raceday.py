@@ -333,6 +333,52 @@ class TyrePlanTests(unittest.TestCase):
                     self.assertTrue(p["reasons"] or p["risk"])
 
 
+class RaceCornersTests(unittest.TestCase):
+    """The tyres of a plan re-worked in the race (raceday.race_corners): the plan's corners kept where
+    they still hold, else worked again from the wear now by the rule the plans before the race use."""
+    FIG = {"fuel_per_lap": 2.87, "capacity_l": 110.0, "energy_per_lap": 3.24, "lap_s": 124.0}
+    # 10 laps on now, the fronts wearing three times the rears: stops after 8 and 20 more laps, 12 to the flag.
+    RUNS = [8.0, 12.0, 12.0]
+    TREAD = [70.0, 72.0, 90.0, 91.0]
+    RATES = [3.0, 2.8, 1.0, 0.9]
+
+    def got(self, **kw):
+        args = dict(runs=self.RUNS, tread=self.TREAD, rates=self.RATES)
+        args.update(kw)
+        return raceday.race_corners(self.FIG, **args)
+
+    def test_the_plans_corners_are_kept_while_they_hold(self):
+        keep = [["FL", "FR"], ["FL", "FR"]]
+        got = self.got(keep=keep)
+        self.assertEqual((got["corners"], got["kept"], got["risk"]), ([("FL", "FR"), ("FL", "FR")], True, False))
+
+    def test_corners_that_no_longer_hold_are_worked_again_from_the_wear_now(self):
+        # The rears only at the first stop: the fronts would be far past the limit before the second.
+        got = self.got(keep=[["RL", "RR"], []])
+        self.assertFalse(got["kept"])
+        self.assertFalse(got["risk"])
+        for c in got["corners"]:
+            self.assertIn(frozenset(c), {frozenset(o) for o in raceday.OPTIONS})
+        self.assertTrue({"FL", "FR"} <= set(got["corners"][0]), got["corners"])
+        # As many new tyres as there are, no more: with two only, the fronts once.
+        two = self.got(keep=[["RL", "RR"], []], tyres_left=2)
+        self.assertEqual(two["corners"], [("FL", "FR"), ()])
+        # A plan whose corners need more new tyres than there are is not kept.
+        self.assertFalse(self.got(keep=[["FL", "FR"], ["FL", "FR"]], tyres_left=2)["kept"])
+
+    def test_more_stops_than_planned_with_corners_are_all_four_or_none(self):
+        runs = [3.0] * (raceday.PARTIAL_MAX_STOPS + 2)
+        got = raceday.race_corners(self.FIG, runs=runs, tread=self.TREAD, rates=self.RATES)
+        self.assertTrue(all(len(c) in (0, 4) for c in got["corners"]))
+
+    def test_nothing_to_work_on(self):
+        for kw in ({"runs": [10.0]}, {"tread": [70.0, None, 90.0, 91.0]}, {"rates": [1.0] * 3}, {"runs": "x"},
+                   {"tread": None}):
+            with self.subTest(kw=kw):
+                self.assertIsNone(self.got(**kw))
+        self.assertIsNone(raceday.race_corners({"lap_s": 124.0}, runs=self.RUNS, tread=self.TREAD, rates=self.RATES))
+
+
 class CheckTests(unittest.TestCase):
     RACE = {"minutes": 60, "tyre_sets": 3}
 

@@ -928,6 +928,32 @@ def _numbers(got, ranges: dict) -> dict:
     return out
 
 
+WHEELS = ("FL", "FR", "RL", "RR")
+# The tyre changes a stop may have, as the driver's wording has them: none, all four, an axle, a
+# side, one tyre (raceday.OPTIONS). Never three, never a diagonal.
+CHANGES = frozenset(frozenset(c) for c in ((), WHEELS, ("FL", "FR"), ("RL", "RR"), ("FL", "RL"), ("FR", "RR"),
+                                            ("FL",), ("FR",), ("RL",), ("RR",)))
+
+
+def _stop_corners(given, new_tyres: list) -> list[list[str]] | None:
+    """A plan's "tyre_corners" as it is kept: one list a stop of the corners changed (FL FR RL RR
+    order), each a change the driver's wording has, and each agreeing with that stop's "new_tyres"
+    (a stop with new tyres changes some, one without none). None when it is not one: not given, not
+    one a stop, a stop the tyre rules decide (new_tyres None), or any entry that is not one."""
+    if not isinstance(given, (list, tuple)) or len(given) != len(new_tyres):
+        return None
+    out = []
+    for c, new in zip(given, new_tyres):
+        if not isinstance(new, bool) or not isinstance(c, (list, tuple)) or len(c) > 4 \
+                or any(not isinstance(w, str) for w in c) or len(set(c)) != len(c):
+            return None
+        got = [w for w in WHEELS if w in c]
+        if len(got) != len(c) or frozenset(got) not in CHANGES or bool(got) != new:
+            return None
+        out.append(got)
+    return out
+
+
 def clean(plan) -> dict | None:
     """A plan as it is kept: the known keys only, each a number, a bool, a known word, or a short
     track / car / class name (short_name). Anything else is dropped: the file can be edited, and
@@ -939,7 +965,8 @@ def clean(plan) -> dict | None:
     "cls", "race": {"laps" or "minutes", "tyre_sets", "formation_laps"}, "shape", "name" (the
     shape's own), "stop_laps": [...], "new_tyres": [True / False / None, ...] (one a stop), "start":
     {...}, "fig": {name: number}}, and when given: "title" (a saved plan's own name), "plan_id"
-    (its id in the saved plans), "kind" ("dry" or "wet") and "tyre_name"."""
+    (its id in the saved plans), "kind" ("dry" or "wet"), "tyre_name", "tyre_corners" (the corners
+    each stop changes: _stop_corners) and "corner_wear" (each corner's wear a lap, FL FR RL RR)."""
     if not isinstance(plan, dict) or not isinstance(plan.get("shape"), str) or plan["shape"] not in NAMES:
         return None
     laps = plan.get("stop_laps")
@@ -972,6 +999,17 @@ def clean(plan) -> dict | None:
     tyre = short_name(plan.get("tyre_name"))
     if tyre:
         more["tyre_name"] = tyre[:30].strip()
+    # The corners each stop changes ("Front Mediums. Keep Rears."), one list a stop, and each
+    # corner's wear a lap, when the plan says them: an earlier version's clean() drops them and
+    # follows the plan with all four or none at each stop, as before.
+    corners = _stop_corners(plan.get("tyre_corners"), tyres + [None] * (len(laps) - len(tyres)))
+    if corners is not None:
+        more["tyre_corners"] = corners
+    wear = plan.get("corner_wear")
+    lo, hi = CORNER_RANGE
+    if isinstance(wear, list) and len(wear) == 4 and all(
+            not isinstance(c, bool) and _num(c) is not None and lo <= _num(c) <= hi for c in wear):
+        more["corner_wear"] = [_num(c) for c in wear]
     return {**more, "v": FILE_VERSION, "saved": saved if isinstance(saved, str) and _STAMP.match(saved) else None,
             "game": plan.get("game") if plan.get("game") in GAMES else None,
             "track": short_name(plan.get("track")), "car": short_name(plan.get("car")),

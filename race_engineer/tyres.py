@@ -2,7 +2,9 @@
 
 Tread is "percent remaining": 100 = new. The game reports wear per wheel; it
 may not report how many sets are left, so this counts tyre changes itself
-(tread jumping back up during a stop) against the allocation you give it.
+(tread jumping back up during a stop) against the allocation you give it: each
+wheel whose tread jumps is one new tyre, four to a set, so a stop for the fronts
+only ("Front Mediums. Keep Rears.") uses half a set, as the Race Day Brief plans.
 
 Wear rates come only from completed laps that count as samples (see
 fuel.UsageTracker): there is no mid-lap estimate, because one kerb strike or
@@ -54,7 +56,8 @@ class TyreTracker:
         self.new_tyres_left: int | None = None # unused single tyres left, when the game itself reports it
         self.threshold = threshold_pct         # tread below this is treated as finished
         self.trackers = [UsageTracker(live_estimate=False) for _ in WHEELS]
-        self.sets_used = 1                     # the set the car starts on
+        self.sets_used = 1                     # the set the car starts on, and one for each stop that fitted any new tyre
+        self.tyres_fitted = 0                  # new tyres fitted since, one by one (a stop for the fronts: 2)
         self.set_laps = 0                      # laps on the current set
         self.tread: list[float] | None = None
         self.last_lap_wear: list[float | None] = [None] * 4
@@ -82,8 +85,10 @@ class TyreTracker:
         before it was completed."""
         if tread is None:
             return
-        if self.tread is not None and any(new > old + 5.0 for new, old in zip(tread, self.tread)):
+        fitted = 0 if self.tread is None else sum(1 for new, old in zip(tread, self.tread) if new > old + 5.0)
+        if fitted:
             self.sets_used += 1
+            self.tyres_fitted += fitted
             self.set_laps = 0
             self.hit_marked = False             # a new set: whatever the hit did to the old one is gone
             self.after_hit.clear()
@@ -223,9 +228,24 @@ class TyreTracker:
 
     @property
     def sets_left(self) -> int | None:
+        """Whole new sets left: the game's count of new tyres, four to a set, when it gives one; else
+        the allocation less the set the car started on and the tyres fitted since, four to a set (a
+        stop for the fronts only is half a set, as the Race Day Brief plans it); None: not limited."""
         if self.new_tyres_left is not None:    # the game's own count beats counting changes
             return self.new_tyres_left // 4
-        return None if self.allocation is None else max(0, self.allocation - self.sets_used)
+        if self.allocation is None:
+            return None
+        return max(0, (4 * (self.allocation - 1) - self.tyres_fitted) // 4)
+
+    @property
+    def tyres_left(self) -> int | None:
+        """New tyres left, one by one: the game's count when it gives one, else the allocation's less
+        the set the car started on and the tyres fitted since; None: not limited."""
+        if self.new_tyres_left is not None:
+            return max(0, int(self.new_tyres_left))
+        if self.allocation is None:
+            return None
+        return max(0, 4 * (self.allocation - 1) - self.tyres_fitted)
 
     def sets_left_for(self, cat: str) -> int | None:
         """New sets left of one kind of tyre: the game's per-compound count when it gives one; 0 when
@@ -274,6 +294,7 @@ class TyreTracker:
             "threshold_pct": self.threshold,
             "set_laps": self.set_laps,
             "sets_used": self.sets_used,
+            "tyres_fitted": self.tyres_fitted,
             "sets_left": self.sets_left,
             "new_tyres_left": self.new_tyres_left,
             "allocation": self.allocation,

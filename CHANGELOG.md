@@ -156,6 +156,20 @@ While the version starts with 0, anything can still change between versions.
   needs your Claude key and the "Ask Claude to pick between the plans" tick;
   if she cannot answer it says "Bernie could not answer: calculated plan
   shown."
+- The race follows a saved plan's **part tyre changes**. A stop the Race
+  Day Brief planned for some tyres only ("Front Mediums. Keep Rears.",
+  "Left Mediums. Keep Rights.", "Just Front Left.") is called that way in
+  the race: the countdown at 5, 3 and 1 laps, the box lap, the repeat key
+  and Main's stop box all say it ("Box in 3 laps. Energy to 85 percent,
+  14 laps. Fuel ratio 0.88. 77 litres. Front Mediums. Keep Rears."), and
+  the late "Box, box." reminder never says "All New Mediums" for it. The
+  tyres are counted four to a set, as the brief plans them: a stop for the
+  fronts is half a set, and two new tyres left are still enough for one.
+  When the plan is re-worked in the race (a missed
+  stop, a stop fewer, the weather), each stop keeps the plan's tyres while
+  every corner still lasts to the next stop; if not, the tyres are planned
+  again from each corner's wear now, by the same rule as the brief. A stop
+  for wets is always "All New Wets".
 
 ### Changed
 

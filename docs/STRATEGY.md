@@ -226,9 +226,12 @@ Tread is shown as percent remaining (100 = new). The game reports it per wheel.
 - **Failed tyre:** a tyre with less than 2% tread is shown as failed at once (a
   puncture or a destroyed tyre, as the game reports it). This needs no rate.
 - **Sets left:** if the game's web API answers, the app uses the game's count of
-  new tyres left, divided by four for whole sets. Otherwise it counts tyre
-  changes itself (any wheel's tread jumping up by more than 5 points) against
-  `--tyre-sets` (default 4, 0 = unlimited). For a change of tyre kind, the sets
+  new tyres left, divided by four for whole sets. Otherwise it counts the new
+  tyres itself (each wheel whose tread jumps up by more than 5 points is one
+  new tyre, four to a set, so a stop for the fronts only is half a set) against
+  `--tyre-sets` (default 4, 0 = unlimited). A race plan's stop for some tyres
+  only is held back only when fewer new tyres are left than it fits (two left
+  are enough for "Front Mediums. Keep Rears."). For a change of tyre kind, the sets
   left of that kind count (`sets_left_for`): a used-up allocation of slicks does
   not block wets, and in Le Mans Ultimate the game's list of compounds offered
   as new sets decides.
@@ -2298,6 +2301,34 @@ plan is spread again or let go only on a burn figure of the session's own.
   longer fits either, the plan is spread again with this lap's stop kept and
   the box call said again with the new fill.
 
+**A stop for some tyres.** A plan from the Race Day Brief can change a pair or
+one tyre at a stop. The race plan file keeps the corners of each stop
+(`tyre_corners`) and each corner's wear a lap (`corner_wear`), and the Engineer
+holds such a stop as a tuple of corners in place of `true` in its `new_tyres`.
+`fixed_plan` takes the tuple as the plan's word for that stop: the stop gives
+`corners` (FL FR RL RR order), so `pitcalls.tyre_words` says "Front Mediums.
+Keep Rears." in the countdown at 5, 3 and 1 laps, the box call, the repeat key
+and Main's stop box (`next_stop.countdown.tyres`), and the late "Box, box."
+says "Box this lap." for it, never "All New Mediums". The new tyres are counted
+four to a set (a stop for the fronts is half a set: `tyre_sets_used` rounds up;
+the sets left are refused only when fewer than the tyres asked for remain;
+`TyreTracker.tyres_fitted` counts each tyre the car really took, and the plan
+is worked on the new tyres left, four to a set, not the whole sets, so two
+left still make "Front Mediums. Keep Rears.": `Engineer._base_sets_left`). With each
+wheel's tread and wear rate (live, else `corner_wear`) every wheel is followed
+through the stop, and the stint's limit is the wheel with the fewest laps in
+hand. A change of kind (wets, or back to slicks) and every stop after one is
+always all four ("All New Wets"). When the plan is spread again (a missed stop,
+a stop fewer, the weather) the corners are worked out again for the new stops
+(`raceday.race_corners`): the plan's own corners, one list a stop still to make
+(the missed stop's included), are kept while there are enough new tyres and
+every corner stays at or above the wear limit to the next stop; otherwise the
+corners are planned again from each corner's tread and wear now by the Race
+Day Brief's own rule (`raceday._pick`: the pairs, one tyre, all four or none,
+the fewest new tyres that keep every corner inside the limit, relaxed as the
+brief relaxes it). A plan made on the worst tyre only has no corners and is
+all four or none as before.
+
 **When it no longer fits** (a planned stop cannot be reached, a stint is longer
 than a full load, the race is shorter or longer, a stop was missed): the same
 shape is spread again over what is left (`raceplan.respread`), with the driver's
@@ -2718,7 +2749,8 @@ wear rate is known). Ask Bernie's plans from Claude can change only some
 tyres: two on an axle or a side "Front Mediums. Keep Rears.", "Rear Mediums.
 Keep Fronts.", "Left Mediums. Keep Rights.", "Right Mediums. Keep Lefts.";
 one "Just Front Left."; three "Front Left, Front Right and Rear Left Mediums.
-Keep Rear Right." Stop planning is not changed by any of this: the words
+Keep Rear Right." So can a saved race plan's stops (see
+[Following the plan](#following-the-plan)): the same words. The words
 follow the take. Ask Bernie no longer takes a three-tyre or diagonal answer
 from Claude (`bernie.CORNER_SETS`), nor one naming a tyre the car does not
 have (Inters on a GT3): the app's own plan is said instead, so its calls are
