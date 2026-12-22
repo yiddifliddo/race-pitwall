@@ -8,6 +8,20 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-22
+
+- Practice is now two sessions for each car and track, 60 and 90 minutes,
+  started from the big Practice Session button on Main.
+- Bernie gives the whole stop at 5, 3 and 1 laps out and on the box lap:
+  energy, laps, fuel ratio, litres and which tyres.
+- A big stop box on Main shows the fuel, the ratio and the tyres from 5 laps
+  out until you leave the pits.
+- Races use your practice data from lap 1, and the Race plan says
+  "Practice Track Data Required" until there is some.
+- A practice run is saved as you go: closing the app or the game no longer
+  loses it.
+- This update comes by itself, with the game closed.
+
 ### Added
 
 - The race uses your practice data run by itself: in every later session in
@@ -2251,7 +2265,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.0...v0.7.1

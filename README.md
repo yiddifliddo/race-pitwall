@@ -309,7 +309,7 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 21 December 2026 (version 0.7.3, plus any changes listed under
+As of 22 December 2026 (version 0.7.4, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
@@ -409,7 +409,9 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.3, the latest. It adds the Race plan page (with room for a race up to 2 laps
+Use 0.7.4, the latest. It adds the 60 and 90 minute practice sessions, the
+whole stop said at 5, 3 and 1 laps out with a big stop box on Main, and races that use
+your practice data from lap 1. 0.7.3 added the Race plan page (with room for a race up to 2 laps
 longer), the practice data run, pit times learnt, the touch tabs and the chequered flag
 at your finish. 0.7.2 fixed the screens going blank at the start of a
 session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a Stream Deck key that starts
@@ -1103,7 +1105,7 @@ path to this PC only: a tablet never sees it.
 
 ## Options
 
-From `python run.py --help` (version 0.7.3). The packaged `RaceEngineer.exe`
+From `python run.py --help` (version 0.7.4). The packaged `RaceEngineer.exe`
 takes the same options.
 
 | Option | Default | What it does |

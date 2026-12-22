@@ -10,7 +10,28 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.7.3)
+NEW IN THIS VERSION (0.7.4)
+  - Practice is now two sessions for each car and track: 60 minutes (start
+    light, the stop fills to 100% with four new tyres) and 90 minutes
+    (start full, the stop tops up to 100% with four new tyres). Start one
+    with the big Practice Session button at the top left of Main.
+  - Bernie gives the whole stop at 5, 3 and 1 laps out and on the box lap:
+    energy, laps, fuel ratio, litres, then the tyres ("All New Mediums").
+    If you come in a lap early she says it again in the pit lane.
+  - A big stop box on Main, readable from across the room, from 5 laps
+    before the stop until you leave the pits: BOX IN 5 LAPS ... BOX THIS
+    LAP, the fuel, the ratio and which tyres.
+  - In practice Bernie says the fuel ratio the car needs against the one
+    it is on, and what to set at the stop. The repeat key says it again.
+  - Races use your practice data from lap 1. The main screen and the Race
+    plan say "Practice Track Data Required" until there is some, and which
+    of the two sessions is still to do.
+  - A practice run is saved as you go, every lap: closing the app or the
+    game no longer loses it.
+  - Ask Bernie is on the Pit screen now, not Main.
+  - This update comes by itself, with the game closed.
+
+FROM 0.7.3
   - Race plan: a new page, http://localhost:8765/plan, lists the ways to
     place your stops before a race, quickest first (Long first, Short first,
     Even split and more), each with what to set in the garage. Pick one and
