@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 
-from . import claude_key
+from . import claude_key, tyreleft
 from .claude_key import ENV_NAME
 
 MODEL = "claude-opus-5-5"
@@ -119,7 +119,9 @@ marks a guess), `left` its stops still to make as [estimate, low, high], `pit` 1
 the undercut or cover target. This is extra context for judging a rival's next stop and what it costs: a figure
 carried by few stops is less sure, and the plans' own arithmetic stays as it is.
 
-When the call is a stop, the headline says "Box", as in "Box for tyres now", never "Pit ...".
+When the call is a stop, the headline says "Box", as in "Box for tyres now", never "Pit ...". Tyre figures are
+tread left (`tread_pct`, `min_tread_pct`: a new tyre is 100, as the game shows it): give any tyre figure as percent
+left ("front right 57% left"), never as percent worn.
 
 Recommend exactly one plan by its id. Write for someone reading at 155 mph: the headline is an instruction
 of at most ten words, each plan's reason is one short sentence, and `watch` names the one event that would
@@ -195,6 +197,19 @@ def no_yellow_words(data: dict, summary: dict | None) -> dict:
             p["reason"] = ""
     if names_neutralisation(data.get("watch"), any_yellow=True):
         data["watch"] = ""
+    return data
+
+
+def tyres_as_left(data: dict) -> dict:
+    """Claude's answer with any tyre figure given as worn said as left ("81% worn" -> "19% left":
+    tyreleft.worn_to_left), in the headline, each plan's reason and `watch`: the driver reads % left,
+    as the game shows tread."""
+    for k in ("headline", "watch"):
+        if isinstance(data.get(k), str):
+            data[k] = tyreleft.worn_to_left(data[k])
+    for p in data.get("plans") or []:
+        if isinstance(p, dict) and isinstance(p.get("reason"), str):
+            p["reason"] = tyreleft.worn_to_left(p["reason"])
     return data
 
 
@@ -782,6 +797,7 @@ class Strategist:
                 raise ValueError("recommended a plan that does not exist")
             data["plans"] = [p for p in data["plans"] if p["id"] in ids]
             data = no_yellow_words(data, summary)
+            data = tyres_as_left(data)
             data.update(source="claude", note="", trigger=trigger, incident=incident, _at=time.monotonic())
             with self._lock:
                 if gen != self._gen:

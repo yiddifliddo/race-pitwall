@@ -60,10 +60,10 @@ tr.wet td{background:rgba(59,158,255,.10)}
   </section>
   <section class="panel" id="sessions-panel" style="display:none">
     <h2>Sessions at this track (choose one)</h2>
-    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Session</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Tyre sets</th><th class="l">Conditions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th class="l">Started</th><th class="l">Session</th><th class="l">Class</th><th>Laps</th><th>Best lap</th><th>Avg lap</th><th>Fuel / lap</th><th>Energy / lap</th><th>FL wear / lap</th><th>FR wear / lap</th><th>RL wear / lap</th><th>RR wear / lap</th><th>Tyre sets</th><th class="l">Conditions</th></tr></thead><tbody id="sessions"></tbody></table></div>
   </section>
   <section class="panel" id="chart-panel" style="display:none">
-    <h2>Tread remaining by lap</h2>
+    <h2>Tread left by lap (%, new tyre 100)</h2>
     <div class="legend">
       <span><i class="sw" style="background:var(--fl)"></i>Front left</span><span><i class="sw" style="background:var(--fr)"></i>Front right</span>
       <span><i class="sw" style="background:var(--rl)"></i>Rear left</span><span><i class="sw" style="background:var(--rr)"></i>Rear right</span>
@@ -78,7 +78,7 @@ tr.wet td{background:rgba(59,158,255,.10)}
   </section>
   <section class="panel" id="laps-panel" style="display:none">
     <h2>Lap by lap</h2>
-    <div class="scroll"><table><thead><tr><th>Lap</th><th>Lap time</th><th>Pos</th><th>Fuel used</th><th>Energy used</th><th>FL %</th><th>FR %</th><th>RL %</th><th>RR %</th><th>FL wear</th><th>FR wear</th><th>RL wear</th><th>RR wear</th><th>Set</th><th>Rain %</th><th>Wet %</th><th>Track °C</th><th class="l">Tyre</th><th class="l">Note</th></tr></thead><tbody id="laps"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Lap</th><th>Lap time</th><th>Pos</th><th>Fuel used</th><th>Energy used</th><th>FL % left</th><th>FR % left</th><th>RL % left</th><th>RR % left</th><th>FL wear / lap</th><th>FR wear / lap</th><th>RL wear / lap</th><th>RR wear / lap</th><th>Set</th><th>Rain %</th><th>Wet %</th><th>Track °C</th><th class="l">Tyre</th><th class="l">Note</th></tr></thead><tbody id="laps"></tbody></table></div>
   </section>
 </main>
 <script>
@@ -217,7 +217,7 @@ function drawChart(laps) {
     cross.setAttribute('x1', X(l.lap)); cross.setAttribute('x2', X(l.lap)); cross.setAttribute('opacity', 1);
     dots.forEach((d, i) => { d.setAttribute('cx', X(l.lap)); d.setAttribute('cy', Y(l.tread_pct[i])); d.setAttribute('opacity', 1); });
     tip.replaceChildren(el('div', '', `Lap ${l.lap} · ${lapTime(l.lap_time_s)}`),
-      ...NAMES.map((n, i) => el('div', 'small', `${n} ${num(l.tread_pct[i], 1)}%` + (l.tyre_wear && l.tyre_wear[i] != null ? ` (wore ${num(l.tyre_wear[i], 2)}%)` : ''))));
+      ...NAMES.map((n, i) => el('div', 'small', `${n} ${num(l.tread_pct[i], 1)}% left` + (l.tyre_wear && l.tyre_wear[i] != null ? ` (wore ${num(l.tyre_wear[i], 2)}%)` : ''))));
     tip.style.display = 'block';
     const left = (ev.clientX - box.left) + 14;
     tip.style.left = Math.min(left, box.width - 170) + 'px'; tip.style.top = '10px';

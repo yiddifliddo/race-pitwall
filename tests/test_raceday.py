@@ -161,7 +161,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(raceday.fuel_text(a["start"]),
                          f"Energy {a['start']['energy_pct']}% · {int(a['start']['energy_laps'])} laps · "
                          f"Ratio {a['start']['fuel_ratio']:.2f} · {a['start']['fuel_l']:.0f} L")
-        self.assertTrue(raceday.wear_text(stop["wear"]).startswith("Wear FL "))
+        self.assertTrue(raceday.wear_text(stop["wear"]).startswith("Tyres left: FL "))
+        self.assertLess(keys.index("wear"), keys.index("left"))
+        self.assertLess(keys.index("left"), keys.index("tyres"))
 
     def test_the_fills_are_fixed_plans_own_and_the_same_as_the_checker_gives(self):
         for p in self.got["plans"]:
@@ -250,12 +252,14 @@ class PlanTests(unittest.TestCase):
         fuel_only = raceday.check(entry(), race, stop_laps=raceday.remove_stop(entry(), race, a["stop_laps"])
                                   or [29, 59, 89, 119, 149])
         self.assertFalse(fuel_only["ok"])
-        self.assertTrue(any("worn" in r for r in fuel_only["reasons"]), fuel_only["reasons"])
+        self.assertTrue(any("% left" in r and "limit 25% left" in r for r in fuel_only["reasons"]), fuel_only["reasons"])
+        self.assertFalse(any("worn" in r for r in fuel_only["reasons"]), fuel_only["reasons"])
 
     def test_a_reason_past_the_limit_never_reads_as_the_limit(self):
-        # Front right 3.0 a lap: 25.13 laps is 75.4% worn, past 75%: said "76%", never "75%".
+        # Front right 3.0 a lap: 25.13 laps is 75.4% worn, 24.6% left, past the 25% left limit: said
+        # "24% left", never "25%".
         got = raceday.check(entry(corners=(1.0, 3.016, 1.0, 1.0)), {"laps": 23, "formation_laps": 0}, stop_laps=[])
-        self.assertEqual(got["reasons"], ["Front right 76% worn at the flag if the race runs 2 laps longer: limit 75%."])
+        self.assertEqual(got["reasons"], ["Front right 24% left at the flag if the race runs 2 laps longer: limit 25% left."])
 
     def test_a_race_with_no_stop_has_plan_a_only(self):
         got = raceday.plan_race(entry(corners=(0.5, 0.6, 0.4, 0.4)), {"minutes": 20})
@@ -355,13 +359,16 @@ class PartialChoiceTests(unittest.TestCase):
         c = plans["C"]
         self.assertEqual((got["race_laps"], c["stop_laps"]), (27, [9, 18]))
         first, second = c["stops"]
-        self.assertEqual((first["tyres"], first["why"]), ("Keep These Tyres", "All four kept, front right 57% at lap 18"))
-        # The rears 27% and 30% worn at lap 18: two new fronts do, the rears 39% and 45% at the flag.
+        self.assertEqual((first["tyres"], first["why"]), ("Keep These Tyres", "All four kept, front right 43% left at lap 18"))
+        # The rears 27% and 30% worn (73% and 70% left) at lap 18: two new fronts do, the rears 61% and
+        # 55% left at the flag. Every figure said is % left, as the game shows tread.
         self.assertEqual(second["wear"], {"FL": 49.4, "FR": 57.0, "RL": 26.6, "RR": 30.4})
         self.assertEqual(second["tyres"], "Front Mediums. Keep Rears.")
-        self.assertEqual(second["why"], "Rears 30%: kept, 45% at the flag")
-        self.assertEqual(raceday.why_lines(second["why"]), ["Rears 30%: kept", "45% at the flag"])
-        self.assertEqual(c["flag"]["wear"]["RR"], 44.8)                 # the 45% is the flag's own
+        self.assertEqual(second["why"], "Rears 70% left: kept, 55% left at the flag")
+        self.assertEqual(raceday.why_lines(second["why"]), ["Rears 70% left: kept", "55% left at the flag"])
+        self.assertEqual(c["flag"]["wear"]["RR"], 44.8)                 # the 55% left is the flag's own
+        self.assertEqual(c["flag"]["left"]["RR"], 55)
+        self.assertEqual(second["left"], {"FL": 51, "FR": 43, "RL": 73, "RR": 70})
         self.assertTrue(c["ok"], c["reasons"])
         self.assertEqual((c["new_tyres_used"], c["tyre_sets_used"]), (2, 2))
         # A and B too: the fronts only at their one stop, the rears kept to the flag.
@@ -414,17 +421,17 @@ class PartialChoiceTests(unittest.TestCase):
         c = fast["C"]
         self.assertEqual(c["stop_laps"], [9, 18])
         self.assertEqual(c["stops"][1]["tyres"], "All New Mediums")
-        self.assertEqual(c["stops"][1]["why"], "Rears 30%: new as well, 7 s quicker")
-        self.assertEqual(c["stops"][0]["why"], "All four kept, front right 57% at lap 18, new 7 s quicker")
+        self.assertEqual(c["stops"][1]["why"], "Rears 70% left: new as well, 7 s quicker")
+        self.assertEqual(c["stops"][0]["why"], "All four kept, front right 43% left at lap 18, new 7 s quicker")
         # Two tyres 9 s quicker in the box than four: the 7 s do not pay for it. The rears kept, and said.
         part = raceday.check(spa(fade_s_per_lap=0.08), {"minutes": 60}, stop_laps=[9, 18], tyre_times={"tyres2_s": 9.0})
         self.assertEqual(part["stops"][1]["tyres"], "Front Mediums. Keep Rears.")
-        self.assertEqual(part["stops"][1]["why"], "Rears 30%: kept, 45% at the flag, new 7 s quicker")
+        self.assertEqual(part["stops"][1]["why"], "Rears 70% left: kept, 55% left at the flag, new 7 s quicker")
         # A small fade, measured: not worth two tyres. The assumed fade is never said.
         for e in (spa(fade_s_per_lap=0.01), spa()):
             got = raceday.check(e, {"minutes": 60}, stop_laps=[9, 18])
             self.assertEqual(got["stops"][1]["tyres"], "Front Mediums. Keep Rears.")
-            self.assertEqual(got["stops"][1]["why"], "Rears 30%: kept, 45% at the flag")
+            self.assertEqual(got["stops"][1]["why"], "Rears 70% left: kept, 55% left at the flag")
         self.assertEqual((raceday.plan_race(spa(fade_s_per_lap=0.08), {"minutes": 60})["fig"]["fade_measured"],
                           raceday.plan_race(spa(), {"minutes": 60})["fig"]["fade_measured"]), (True, False))
 
@@ -436,7 +443,7 @@ class PartialChoiceTests(unittest.TestCase):
         c = next(p for p in got["plans"] if p["letter"] == "C")
         self.assertEqual(c["stop_laps"], [17, 34, 51, 68])
         self.assertEqual(c["tyres"], [["FL", "FR"], list(raceday.WHEELS)] * 2)
-        self.assertEqual(c["stops"][0]["why"], "Rears 29%: kept, 56% at lap 34")
+        self.assertEqual(c["stops"][0]["why"], "Rears 71% left: kept, 44% left at lap 34")
         self.assertFalse([p["letter"] for p in got["plans"] for s in p["stops"] if "new as well" in s["why"]])
 
     def test_a_corner_kept_has_a_lap_of_room_past_the_next_stop(self):
@@ -455,19 +462,19 @@ class PartialChoiceTests(unittest.TestCase):
         self.assertEqual(race["corners"], [(), ("FL", "FR")])
 
     def test_all_four_says_why_the_pair_nearest_keeping_was_not_kept(self):
-        # Every corner 3% a lap, all four at lap 14 of 27: any pair kept is 84% worn at the flag.
+        # Every corner 3% a lap, all four at lap 14 of 27: any pair kept is 84% worn (16% left) at the flag.
         got = raceday.check(spa(corners=(3.0, 3.0, 3.0, 3.0)), {"minutes": 60}, stop_laps=[14], tyres=[True])
-        self.assertEqual(got["stops"][0]["why"], "Fronts 45%: new, 84% at the flag if kept")
-        # 2.6% a lap: 73% at the flag, inside the limit, but past it if the race runs 2 laps longer.
+        self.assertEqual(got["stops"][0]["why"], "Fronts 55% left: new, 16% left at the flag if kept")
+        # 2.6% a lap: 27% left at the flag, inside the limit, but past it if the race runs 2 laps longer.
         got = raceday.check(spa(corners=(2.6, 2.6, 2.6, 2.6)), {"minutes": 60}, stop_laps=[14], tyres=[True])
-        self.assertEqual(got["stops"][0]["why"], "Fronts 39%: new, 73% at the flag if kept, too near the limit")
+        self.assertEqual(got["stops"][0]["why"], "Fronts 61% left: new, 27% left at the flag if kept, too near the limit")
         # The rears would last: changed by the driver's choice, said so.
         got = raceday.check(spa(), {"minutes": 60}, stop_laps=[18], tyres=[True])
-        self.assertEqual(got["stops"][0]["why"], "Rears 30%: new as well")
+        self.assertEqual(got["stops"][0]["why"], "Rears 70% left: new as well")
         # The worst tyre only (an old entry): "Tyres".
         old = raceday.check(spa(corners=None, worst=3.0), {"minutes": 60}, stop_laps=[9, 18])
         self.assertEqual([s["why"] for s in old["stops"]],
-                         ["Tyres 30%: kept, 57% at lap 18", "Tyres 57%: new, 84% at the flag if kept"])
+                         ["Tyres 70% left: kept, 43% left at lap 18", "Tyres 43% left: new, 16% left at the flag if kept"])
         self.assertEqual(raceday.why_lines(""), [])
 
 
@@ -557,7 +564,7 @@ class CheckTests(unittest.TestCase):
     def test_a_corner_past_the_limit_is_said_and_the_tyres_are_never_swapped(self):
         got = raceday.check(entry(), self.RACE, stop_laps=[15], tyres=[[]])
         self.assertFalse(got["ok"])
-        self.assertIn("Front right 93% worn at the flag: limit 75%.", got["reasons"])
+        self.assertIn("Front right 7% left at the flag: limit 25% left.", got["reasons"])
         self.assertEqual(got["tyres"], [[]])                                # kept as given: refused, not swapped
         self.assertEqual(got["stops"][0]["tyres"], "Keep These Tyres")
         fronts = raceday.check(entry(), self.RACE, stop_laps=[15], tyres=[["FL", "FR"]])
@@ -568,7 +575,7 @@ class CheckTests(unittest.TestCase):
         e = entry(corners=(1.0, 3.5, 1.0, 1.0))
         got = raceday.check(e, {"laps": 20, "formation_laps": 0}, stop_laps=[])
         self.assertEqual(got["flag"]["wear"]["FR"], 70.0)
-        self.assertEqual(got["reasons"], ["Front right 77% worn at the flag if the race runs 2 laps longer: limit 75%."])
+        self.assertEqual(got["reasons"], ["Front right 23% left at the flag if the race runs 2 laps longer: limit 25% left."])
 
     def test_tyre_changes_that_are_not_in_the_wording_are_refused(self):
         for pick in (["FL", "FR", "RL"], ["FL", "RR"], ["XX"]):
@@ -687,9 +694,12 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(raceday.fuel_text({"energy_pct": 50, "energy_laps": 10.4, "fuel_ratio": 0.92, "fuel_l": 46.0}),
                          "Energy 50% · 10 laps · Ratio 0.92 · 46 L")
         self.assertEqual(raceday.fuel_text({"energy_pct": None, "fuel_l": 60.0, "fuel_laps": 22.3}), "60 L · 22 laps")
+        # The tyres as % left, a new tyre 100% (the wear given is % worn): never a worn figure.
         self.assertEqual(raceday.wear_text({"FL": 41.2, "FR": 43.0, "RL": 30.0, "RR": 31.4}),
-                         "Wear FL 41  FR 43  RL 30  RR 31")
-        self.assertEqual(raceday.wear_text({"worst": 43.0}), "Wear 43% (worst tyre)")
+                         "Tyres left: FL 59%  FR 57%  RL 70%  RR 69%")
+        self.assertEqual(raceday.wear_text({"worst": 43.0}), "Tyres 57% left (worst tyre)")
+        self.assertEqual(raceday.wear_text({"FL": 8.4, "FR": 9.0, "RL": None, "RR": 5.0}),
+                         "Tyres left: FL 92%  FR 91%  RL -  RR 95%")
         self.assertEqual(raceday.wear_text({"worst": None}), "")
         self.assertEqual(raceday.fuel_text(None), "")
 
@@ -704,7 +714,7 @@ class ModuleTests(unittest.TestCase):
             elif isinstance(node, ast.Import):
                 others.update(a.name for a in node.names)
         # (pitcalls and weather for the tyre words and kinds only, loaded when first used)
-        self.assertEqual(ours, {"plans", "raceplan", "pitcalls", "weather"})
+        self.assertEqual(ours, {"plans", "raceplan", "pitcalls", "weather", "tyreleft"})
         self.assertEqual(others, {"__future__", "math", "dataclasses", "functools"})
 
     def test_no_plan_counts_on_a_safety_car_or_a_full_course_yellow(self):

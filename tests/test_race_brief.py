@@ -37,8 +37,8 @@ VE_FIG = {"lap_s": 138.0, "fuel_per_lap": 2.87, "capacity_l": 110.0, "energy_per
 LITRES_FIG = {"lap_s": 138.0, "fuel_per_lap": 2.7, "capacity_l": 60.0, "wear_per_lap": 2.0}
 FULL_BRIEF = ("Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: virtual energy 100 "
               "percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New Mediums. Stop 1, box lap 17: "
-              "energy to 60 percent, 11 laps. Fuel ratio 0.92. You should see 55 litres. Tyres about 46 percent "
-              "worn, front right the most. Keep These Tyres. That gets you to the flag. Load your race set-up and "
+              "energy to 60 percent, 11 laps. Fuel ratio 0.92. You should see 55 litres. Tyres about 54 percent "
+              "left, front right the lowest. Keep These Tyres. That gets you to the flag. Load your race set-up and "
               "set race fuel before qualifying ends. I'll call each stop in the race. If it rains, the first wet "
               "stop is about 55 percent.")
 SHORT_BRIEF = ("Race plan: ELMS Super 60 Spa. Race start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. "
@@ -100,12 +100,16 @@ class BriefSumsTests(unittest.TestCase):
         fig = dict(VE_FIG, energy_per_lap=3.24, fuel_ratio_lap=0.89, wear_per_lap=3.0, corners=[2.6, 3.0, 1.4, 1.6])
         b = raceday.brief(saved(fig, stop_laps=(9, 18), tyres=((), ("FL", "FR")), letter="C"))
         self.assertEqual([(s["tyres"], s["why"]) for s in b["stops"]],
-                         [("Keep These Tyres", "All four kept, front right 57% at lap 18"),
-                          ("Front Mediums. Keep Rears.", "Rears 30%: kept, 45% at the flag")])
+                         [("Keep These Tyres", "All four kept, front right 43% left at lap 18"),
+                          ("Front Mediums. Keep Rears.", "Rears 70% left: kept, 55% left at the flag")])
+        # Each stop and the flag carry the tyres as whole % left (what Main's card shows), beside the
+        # % worn the sums keep.
+        self.assertEqual(b["stops"][1]["left"], {"FL": 51, "FR": 43, "RL": 73, "RR": 70})
+        self.assertEqual(b["flag"]["left"]["RR"], 55)
         # A plan whose practice measured the fade says what fresher tyres would gain, as the dialog did.
         fast = dict(fig, fade_s_per_lap=0.08, fade_measured=True, tyres2_s=9.0)
         b = raceday.brief(saved(fast, stop_laps=(9, 18), tyres=((), ("FL", "FR")), letter="C"))
-        self.assertEqual(b["stops"][1]["why"], "Rears 30%: kept, 45% at the flag, new 7 s quicker")
+        self.assertEqual(b["stops"][1]["why"], "Rears 70% left: kept, 55% left at the flag, new 7 s quicker")
         # The plan as saved, words only (no fuel figure kept): no why.
         bare = raceday.brief(saved({"lap_s": 138.0}, stop_laps=(9,), tyres=(("FL", "FR"),)))
         self.assertEqual(bare["stops"][0]["why"], "")
@@ -234,7 +238,7 @@ class BriefWordsTests(unittest.TestCase):
         b = raceday.brief(saved(LITRES_FIG, {"fuel_l": 60.0}, stop_laps=(20,), tyres=(("FL", "FR", "RL", "RR"),)))
         said = brief_words(shown(b))
         self.assertIn("Race start: fuel 60 litres, 22 laps. All New Mediums.", said)
-        self.assertIn("Stop 1, box lap 20: fuel, 20 litres. Tyres about 42 percent worn. All New Mediums.", said)
+        self.assertIn("Stop 1, box lap 20: fuel, 20 litres. Tyres about 58 percent left. All New Mediums.", said)
         self.assertNotIn("energy", said.lower())
         wet = b["stops"][0]["wet"]
         self.assertTrue(said.endswith(f"I'll call each stop in the race. If it rains, the first wet stop is about "
@@ -265,9 +269,14 @@ class BriefWordsTests(unittest.TestCase):
         self.assertNotIn("rains", brief_words(shown(none)))
 
     def test_the_parts(self):
-        self.assertEqual(brief_wear_words({"worst": 43.2}), "Tyres about 43 percent worn.")
+        # Said as percent left, a new tyre 100 (the wear given is % worn): never "worn".
+        self.assertEqual(brief_wear_words({"worst": 43.2}), "Tyres about 57 percent left.")
         self.assertEqual(brief_wear_words({"FL": 41, "FR": 43, "RL": 30, "RR": 31}),
-                         "Tyres about 43 percent worn, front right the most.")
+                         "Tyres about 57 percent left, front right the lowest.")
+        # The plan's own whole % left goes first when it has one.
+        self.assertEqual(brief_wear_words({"FL": 41, "FR": 43, "RL": 30, "RR": 31}, {"FL": 59, "FR": 57, "RL": 70, "RR": 69}),
+                         "Tyres about 57 percent left, front right the lowest.")
+        self.assertEqual(brief_wear_words(None, {"worst": 24}), "Tyres about 24 percent left.")
         self.assertEqual(brief_wear_words(None), "")
         self.assertEqual(brief_load_words({"fuel_l": 60.0, "fuel_laps": 22.4}, "Race fuel:"), "Race fuel: fuel 60 litres, 22 laps.")
         self.assertEqual(brief_load_words({}, "Race fuel:"), "")
@@ -561,8 +570,13 @@ class MainPageTests(unittest.TestCase):
         self.assertIn("if (drawBrief(s.session ? s.race_brief : null)) refit = true;", self.main)
         card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
         for bit in ("'BOX L' + s.lap", "'START'", "'PLAN ' + b.letter", "corners.includes(c) ? '#ffffff'", "'circle'",
-                    "'FLAG L' + total", "brWear(s.wear)", "brTyres(s.tyres)"):
+                    "'FLAG L' + total", "brLeft(s.left, s.wear)", "brLeft((b.flag || {}).left, (b.flag || {}).wear)",
+                    "'Tyres left'", "% left (worst tyre)", "brLeftPct(wear[c])", "brTyres(s.tyres)",
+                    "const v = Math.max(0, Math.min(100, 100 - worn)), n = Math.round(v);",
+                    "return v < BR_LIMIT_LEFT ? Math.min(n, BR_LIMIT_LEFT - 1) : n;"):
             self.assertIn(bit, card)
+        # The card's own sums of % left (for a brief with no "left") keep tyreleft's limit: under it never "25%".
+        self.assertIn(f"const BR_LIMIT_LEFT = {raceplan.TYRE_LIMIT_PCT:g};", card)
         self.assertNotIn("innerHTML", card)
 
     def test_the_brief_card_shows_each_stops_if_wet_fill_after_the_tyre_call(self):
@@ -575,13 +589,15 @@ class MainPageTests(unittest.TestCase):
         self.assertNotIn("#56d4dd", card[card.index("BR_COL = {"):card.index("};", card.index("BR_COL = {"))])
 
     def test_the_brief_card_says_why_each_stop_takes_its_tyres(self):
-        # raceday's "why", one clause a line ("Rears 30%: kept" over "45% at the flag"), after the tyre
+        # raceday's "why", one clause a line ("Rears 70% left: kept" over "55% left at the flag"), after the tyre
         # call and before the "if wet" fill, quieter than both.
         card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
         for bit in ("function brWhy(why)", "return (why || '').split(', ').filter(x => x);", "why = brWhy(s.why)",
                     "kind === 'why' ? BR_WHY"):
             self.assertIn(bit, card)
-        self.assertEqual(raceday.why_lines("Rears 30%: kept, 45% at the flag"), ["Rears 30%: kept", "45% at the flag"])
+        self.assertEqual(raceday.why_lines("Rears 70% left: kept, 55% left at the flag"),
+                         ["Rears 70% left: kept", "55% left at the flag"])
+        self.assertNotIn("brWear", card)                  # (the old card's % figures read as left: gone)
 
     def test_no_link_to_the_old_page(self):
         self.assertNotIn("g-plan", self.main)

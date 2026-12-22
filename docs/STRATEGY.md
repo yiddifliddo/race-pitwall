@@ -2618,16 +2618,23 @@ passes every check is the recommended one.
   only: all four or none. With nothing above the limit, the plan that goes
   least far below it (5% steps), marked. The Spa demo (60 minutes, 27 laps,
   wear FL 2.6 FR 3.0 RL 1.4 RR 1.6 a lap): Plan C's second stop, lap 18, the
-  rears 27% and 30% worn, is "Front Mediums. Keep Rears." (rears 39% and 45%
-  at the flag), not "All New Mediums".
+  rears with 73% and 70% left, is "Front Mediums. Keep Rears." (rears 61% and
+  55% left at the flag), not "All New Mediums".
+- **Tyres as % left** (`tyreleft.py`). The sums keep each corner's wear as %
+  worn (`stop["wear"]`, `flag["wear"]`); every figure the driver sees or hears
+  is % LEFT, a new tyre 100%, as Le Mans Ultimate shows tread (`stop["left"]`,
+  `flag["left"]`: whole percent, `tyreleft.left_pct`). Past the limit never
+  reads as the limit: 75.4% worn is 24.6% left, shown "24%", never "25%". So
+  new fronts three laps from the flag read "FL 92%  FR 91%" under "Flag, tyres
+  left:", never "FL 8% FR 9%" (worn), which was read as 9% left.
 - **Why** (`stop["why"]`, `raceday._why`): every stop says why its tyres in one
-  short line of clauses, the wear % worn when you box and, kept, at the next
-  stop or the flag: some kept "Rears 30%: kept, 45% at the flag" (three kept:
-  the most worn one names it), none "All four kept, front right 57% at lap
-  18", all four the pair it was nearest keeping: "Rears 50%: new, 81% at the
-  flag if kept", "... if kept, too near the limit" (inside it, not with the
-  room), "Rears 30%: new as well" (fitted for the pace, the later stops or by
-  the driver). Where fresh tyres for the corners kept would be `PACE_GAIN_S`
+  short line of clauses, the tyres as % left when you box and, kept, at the
+  next stop or the flag: some kept "Rears 70% left: kept, 55% left at the
+  flag" (three kept: the one with the least left names it), none "All four
+  kept, front right 43% left at lap 18", all four the pair it was nearest
+  keeping: "Rears 50% left: new, 19% left at the flag if kept", "... if kept,
+  too near the limit" (inside it, not with the room), "Rears 70% left: new as
+  well" (fitted for the pace, the later stops or by the driver). Where fresh tyres for the corners kept would be `PACE_GAIN_S`
   or more quicker on the practice's own fade: ", new 7 s quicker". The worst
   tyre only says "Tyres". Shown under the tyre call, one clause a line
   (`raceday.why_lines`), on the dialog's strategy lines and on Main's RACE
@@ -2659,11 +2666,11 @@ passes every check is the recommended one.
   at each stop (refused, never swapped, when they do not work), the start
   energy (or litres) held. One line for each thing that does not work: a stop
   too far ("Lap 21 is too far on 50% energy: latest lap is 19."), a corner past
-  the limit ("Front right 81% worn at the flag: limit 75%.", also "if the race
+  the limit ("Front right 19% left at the flag: limit 25% left.", also "if the race
   runs 2 laps longer"), a tyre change not in the wording, too few tyres, a stop
   before lap 3 or on the last lap, fewer stops than the fuel needs or more than
   2 over the fewest a plan passes with. A corner past the limit is never said
-  as the limit: 75.4% worn reads "76% worn: limit 75%".
+  as the limit: 75.4% worn reads "24% left: limit 25% left".
 
 **Where the race rules come from** (`schedule.py`). For a race picked from Le
 Mans Ultimate's calendar (lmuportal.com), only the length (minutes) comes from
@@ -2754,7 +2761,7 @@ the pit calls (the weather calls have no switch).
 | "Box for slicks." | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
-| "Tyre warning. The rear right is nearly at the wear limit." | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
+| "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (`pitcalls.tyre_warning_words`: the tread as % left, never "worn"; "... is nearly at the limit, 25 percent left." with no tread figure) | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Rejoin P14." ("Rejoin P5 in class.") | a call of its own, one lap before the pit entry of the stop (straight after the box call when the pit entry is late in the lap) and half a lap before it. Urgent, but waits for the box call and for the voice to be free, then is worded with the place of that moment; dropped rather than said late | once per point, per stop |
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |
@@ -2767,7 +2774,7 @@ the pit calls (the weather calls have no switch).
 | "You're still on Mediums." (the tyres still on the car, by their own name: "You're still on Wets." after a stop meant for Mediums) | within a minute of the pit exit after a stop called for a change of tyre kind, with the car still on the kind it came in on (the pit menu was not changed); the crossover goes on watching and calls "Box for wets" again when it pays | once per stop |
 | "Race plan was made dry. Stops will be re-worked as it goes." | a race plan made dry (its `kind`) is followed in a race whose track is 10% wet or more at the start | once per race; the plan is still followed |
 | "The rain is building: Wets may be needed soon." ("The track is drying: Mediums may be needed soon.") | with the Claude link, Bernie's re-check of the race plan in the wet answers that the weather is swinging (see [The race plan](#the-race-plan)) | once per swing; the change of tyre kind itself stays with the crossover |
-| The race brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New Mediums. Stop 1, box lap 17: energy to 60 percent, 11 laps. ... Tyres about 46 percent worn, front right the most. Keep These Tyres. That gets you to the flag. ..." (`pitcalls.brief_words`) | practice, qualifying or warm-up (`raceday.BRIEF_SESSIONS`, never a test day or a race) with a race plan for this track and class (`state["race_brief"]`): on joining the session, in the garage or the pits, after any practice data run line; and each press of Execute Race Plan, wherever the car is, once the voice is free | once a session on joining; again for each press. Info level, never ahead of a pit call |
+| The race brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New Mediums. Stop 1, box lap 17: energy to 60 percent, 11 laps. ... Tyres about 54 percent left, front right the lowest. Keep These Tyres. That gets you to the flag. ..." (`pitcalls.brief_words`) | practice, qualifying or warm-up (`raceday.BRIEF_SESSIONS`, never a test day or a race) with a race plan for this track and class (`state["race_brief"]`): on joining the session, in the garage or the pits, after any practice data run line; and each press of Execute Race Plan, wherever the car is, once the voice is free | once a session on joining; again for each press. Info level, never ahead of a pit call |
 | "Five minutes left in qualifying. Load your race set-up. Race fuel: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres." ("Two minutes left in ...") (`pitcalls.brief_remind_words`) | practice and qualifying (not warm-up) with the race brief, while the time left is over 4 and up to 5 minutes, and over 1 and up to 2 minutes (`pitcalls.BRIEF_REMIND`) | once each a session, after anything urgent |
 | "Race plan ELMS Super 60 Spa is for Spa, not this track." ("... is for LMGT3, not this class."; "Plan made in the McLaren 720S GT3; you're in the Ferrari 296 GT3: fuel figures may differ.") | the race plan does not fit the session (another track or class: no brief, and in a race the plan is not followed), or was made in another car of the class (the brief is still said) | once a session |
 

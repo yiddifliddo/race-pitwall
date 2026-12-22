@@ -463,6 +463,11 @@ class LayoutTests(unittest.TestCase):
             texts = [t["text"] for t in r["texts"]]
             self.assertEqual(r["right"][0][0], f"PLAN {p['letter']}")
             self.assertEqual(r["right"][1][0], p["name"].upper())
+            # The tyres at the flag, right of the line, as % left (raceday's own "left"): never % worn.
+            fl = p["flag"]["left"]
+            self.assertEqual([t for t, _f, _c in r["right"][3:]],
+                             ["Flag, tyres left:", "  ".join(f"{c} {fl[c]}%" for c in raceday.WHEELS)])
+            self.assertEqual(len(r["right"]), len(bw.RIGHT_DY))
             self.assertEqual(len(r["stops"]), len(p["stops"]))
             # The line runs lap 1 to the flag; a stop sits at its lap, left to right.
             xs = [s["x"] for s in r["stops"]]
@@ -483,8 +488,10 @@ class LayoutTests(unittest.TestCase):
                 order = [t["text"] for t in sorted(below, key=lambda t: t["y"])]
                 self.assertEqual(order[0], energy)
                 self.assertLess(order.index(energy), order.index(ratio))
-                wear = bw.wear_lines(s["wear"])
-                self.assertEqual(wear[0].split()[0], "FL")
+                wear = bw.wear_lines(s["wear"])                # % left, labelled: never a worn figure
+                self.assertEqual(wear[0], "Tyres left")
+                self.assertEqual(wear[1].split()[0], "FL")
+                self.assertEqual(wear[1], f"FL {s['left']['FL']}%  FR {s['left']['FR']}%")
                 self.assertLess(order.index(ratio), order.index(wear[0]))
                 self.assertLess(order.index(wear[-1]), order.index(bw.tyre_lines(s["tyres"])[0]))
                 wet = bw.wet_lines(s["wet"])
@@ -573,14 +580,25 @@ class LayoutTests(unittest.TestCase):
         row = lay["rows"][0]
         self.assertEqual(row["reasons"], p["reasons"])
         self.assertIn("DOES NOT WORK", row["right"][2][0])
-        wear = next(t for t in row["texts"] if t["text"].startswith("FL 81%"))
+        # 81% worn is 19% left: said as left, red past the limit.
+        wear = next(t for t in row["texts"] if t["text"].startswith("FL 19%"))
+        self.assertEqual(wear["text"], "FL 19%  FR 60%")
         self.assertEqual(wear["colour"], bw.RED)
+        self.assertIn("Tyres left", [t["text"] for t in row["texts"]])
 
     def test_the_words(self):
         self.assertEqual(bw.fuel_lines({"energy_pct": 50, "energy_laps": 10.6, "fuel_ratio": 0.92, "fuel_l": 46.0}),
                          ["Energy 50% · 10 laps", "Ratio 0.92 · 46 L"])
-        self.assertEqual(bw.wear_lines({"FL": 41.2, "FR": 43, "RL": 30, "RR": 31}), ["FL 41%  FR 43%", "RL 30%  RR 31%"])
-        self.assertEqual(bw.wear_lines({"worst": 43}), ["Wear 43% (worst tyre)"])
+        # The tyres as % left (the wear given is % worn), labelled: never a figure that reads as worn.
+        self.assertEqual(bw.wear_lines({"FL": 41.2, "FR": 43, "RL": 30, "RR": 31}),
+                         ["Tyres left", "FL 59%  FR 57%", "RL 70%  RR 69%"])
+        self.assertEqual(bw.wear_lines({"worst": 43}), ["Tyres 57% left (worst tyre)"])
+        # The flag: three laps on new fronts, 8% and 9% worn, are 92% and 91% left.
+        self.assertEqual(bw.flag_lines({"FL": 8.0, "FR": 9.0, "RL": 30.4, "RR": 31.0}),
+                         ["Flag, tyres left:", "FL 92%  FR 91%  RL 70%  RR 69%"])
+        self.assertEqual(bw.flag_lines({"worst": 43}), ["Flag: tyres 57% left (worst tyre)"])
+        self.assertEqual(bw.flag_lines(None), [])
+        self.assertEqual(bw.flag_lines({"FL": None, "FR": None, "RL": None, "RR": None}), [])
         self.assertEqual(bw.wear_lines(None), [])
         self.assertEqual(bw.tyre_lines("Front Mediums. Keep Rears."), ["Front Mediums.", "Keep Rears."])
         self.assertEqual(bw.tyre_lines("All New Mediums"), ["All New Mediums"])

@@ -126,6 +126,7 @@ main.paged[data-page="3"] > .col-b > .panel{flex:1 !important}
 .wheel{background:var(--panel2);border-radius:8px;padding:7px 9px;display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
 .wheel .w{color:var(--text2);font-size:11px}
 .wheel .v{font-size:22px;font-weight:600}
+.wheel .v .left{font-size:12px;font-weight:400;color:var(--text2)}
 .wheel .s{color:var(--text2);font-size:11px;grid-column:1/-1}
 .wheel .bar{grid-column:1/-1}
 /* A wheel that lost tread in an incident (a spin, contact or lock-up): a red edge. */
@@ -714,7 +715,7 @@ function incidentText(s) {
     lead = `${hitWords(inc)[0]} on lap ${inc.lap}` + (hits.length ? ': lost ' + hits.map(([v, i]) => HIT_WHEELS[i] + ' ' + num(v, 0) + '%').join(', ')
       : inc.open || !inc.lost_pct ? '' : ': no tread lost');
     if (inc.uneven_pct != null && inc.uneven_pct >= UNEVEN_PCT && t)
-      parts.push(`uneven ${num(Math.min(...t.tread_pct), 0)}–${num(Math.max(...t.tread_pct), 0)}%`);
+      parts.push(`uneven ${num(Math.min(...t.tread_pct), 0)}–${num(Math.max(...t.tread_pct), 0)}% left`);
     if (inc.open) parts.push('still measuring');
   }
   if (dmg && dmg.repair_s >= 1)
@@ -736,7 +737,9 @@ function drawTyres(s) {
   const inc = s.incident, lost = inc && inc.lost_pct ? inc.lost_pct : [], kind = hitWords(inc)[1];
   box.replaceChildren(...t.wheels.map((w, i) => {
     const v = t.tread_pct[i], hit = lost[i] != null && lost[i] >= 1, d = el('div', 'wheel' + (hit ? ' hit' : ''));
-    d.append(el('span', 'w', w), el('span', 'v', num(v, 0) + '%'));
+    const big = el('span', 'v', num(v, 0) + '%'), word = el('small', 'left', ' left');    // tread left, as the game shows it
+    big.append(word);
+    d.append(el('span', 'w', w), big);
     d.append(el('span', 's', (t.wear_per_lap[i] == null ? 'wear rate: measuring' : num(t.wear_per_lap[i], 2) + '% per lap') +
       (hit ? ' · −' + num(lost[i], 0) + '% in ' + kind : '')));
     const bar = el('div', 'bar'), fill = el('i');
@@ -748,7 +751,7 @@ function drawTyres(s) {
   $('t-line1').textContent = s.player.finished ? `As the car ${s.player.stopped_early ? 'stopped' : 'finished'} · set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
     : (t.failed || []).length ? `${t.failed.join(' and ')} ${t.failed.length === 1 ? 'has' : 'have'} no tread left: punctured or destroyed. Pit for tyres.`
     : t.laps_left == null ? `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
-    : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% limit in ${num(t.laps_left, 0)} laps`;
+    : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% left limit in ${num(t.laps_left, 0)} laps`;
   // Tyre temperatures against the window (radio.py), and the track and air.
   const rt = (s.radio || {}).tyres, tp = (s.radio || {}).temps, ST = { cold: ' cold', hot: ' hot', ok: '' };
   $('t-temps').textContent = [rt ? 'Temps ' + t.wheels.map((w, i) => w + ' ' + num(rt.temps_c[i], 0) + '°' + ST[rt.states[i]]).join(' · ') +
@@ -1312,8 +1315,9 @@ $('rp-dlg').addEventListener('click', ev => { if (ev.target === $('rp-dlg')) $('
 // The RACE BRIEF card (state.race_brief, practice, qualifying and warm-up only): the plan as one strategy
 // line, drawn as the start window draws it (briefwindow.py). Lap 1 at BR_X0, the flag at BR_X1; each stop
 // at its box lap: the box lap and its window above, a circle with the car from above (new tyres white),
-// then below: the fuel in the game's order, each corner's wear, the tyre call, why those tyres (raceday's
-// "why", one clause a line in BR_WHY: "Rears 30%: kept" over "45% at the flag"), and last the stop's "if
+// then below: the fuel in the game's order, each corner's tread left ("Tyres left" over "FL 59%  FR 57%": every
+// tyre figure is % left, a new tyre 100%), the tyre call, why those tyres (raceday's "why", one clause a line in
+// BR_WHY: "Rears 70% left: kept" over "55% left at the flag"), and last the stop's "if
 // wet" fill in teal (BR_WET), marked "(estimate)" unless the plan was saved with wet figures: after the
 // tyre call, so that is never read as the wet one. A stop too close to the one before it puts its words
 // a level further down. Drawn again only when the brief changes. Returns true when the card came, went or
@@ -1336,11 +1340,24 @@ function brFuel(load) {
   if (load.fuel_l != null) out.push(Math.round(load.fuel_l) + ' L' + (load.fuel_laps != null ? ' \u00b7 ' + Math.floor(load.fuel_laps + 1e-9) + ' laps' : ''));
   return out;
 }
-function brWear(wear) {
-  if (!wear || typeof wear !== 'object') return [];
-  if ('worst' in wear) return wear.worst == null ? [] : ['Wear ' + Math.round(wear.worst) + '% (worst tyre)'];
-  const one = c => c + ' ' + (wear[c] == null ? '-' : Math.round(wear[c]) + '%');
-  return ['FL', 'FR', 'RL', 'RR'].every(c => wear[c] == null) ? [] : [one('FL') + '  ' + one('FR'), one('RL') + '  ' + one('RR')];
+// The tyres as % LEFT, a new tyre 100%, as the game shows tread (raceday's "left": whole % left; never the
+// % worn the sums keep in "wear"): ['Tyres left', 'FL 59%  FR 57%', 'RL 70%  RR 69%'], or ['Tyres 57% left
+// (worst tyre)']; [] with no figure. A brief with no "left" has it worked from "wear" (100 less it), as
+// tyreleft.py does: under the 25% left limit never rounded up to it (a wear of 75.4 is 24.6% left: "24%").
+const BR_LIMIT_LEFT = 25;
+function brLeftPct(worn) {
+  const v = Math.max(0, Math.min(100, 100 - worn)), n = Math.round(v);
+  return v < BR_LIMIT_LEFT ? Math.min(n, BR_LIMIT_LEFT - 1) : n;
+}
+function brLeft(left, wear) {
+  if ((!left || typeof left !== 'object') && wear && typeof wear === 'object') {
+    left = {};
+    for (const c in wear) left[c] = typeof wear[c] === 'number' ? brLeftPct(wear[c]) : null;
+  }
+  if (!left || typeof left !== 'object') return [];
+  if ('worst' in left) return left.worst == null ? [] : ['Tyres ' + left.worst + '% left (worst tyre)'];
+  const one = c => c + ' ' + (left[c] == null ? '-' : left[c] + '%');
+  return ['FL', 'FR', 'RL', 'RR'].every(c => left[c] == null) ? [] : ['Tyres left', one('FL') + '  ' + one('FR'), one('RL') + '  ' + one('RR')];
 }
 // A stop's "if wet" fill (raceday's stop["wet"]): ["If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L
 // (estimate)"]; a car on litres only: ["If wet: 50 L · 14 laps (estimate)"]; [] with none.
@@ -1385,7 +1402,7 @@ function drawBriefLine(b) {
   for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++)
     g.append(svg('rect', { x: BR_X1 + 4 + c * 9, y: y - 9 + r * 9, width: 9, height: 9, fill: (r + c) % 2 ? '#0d1117' : '#e9ecf0' }));
   brText(g, BR_X1 + 13, y - 26, 'FLAG L' + total, 19, '#9aa4b1', 'middle', 700);
-  const fw = brWear((b.flag || {}).wear);
+  const fw = brLeft((b.flag || {}).left, (b.flag || {}).wear);
   fw.forEach((t, i) => brText(g, BR_X1 + 13, y + 40 + i * BR_LH, t, 16, '#9aa4b1'));
   // PLAN X and its name on the right.
   brText(g, BR_W - 10, 48, b.letter ? 'PLAN ' + b.letter : 'PLAN', 30, colour, 'end', 800);
@@ -1409,7 +1426,7 @@ function drawBriefLine(b) {
       g.append(svg('rect', { x: x + (dx - 4) * k, y: y + (dy - 7) * k, width: 8 * k, height: 14 * k, rx: 1.5,
         fill: corners.includes(c) ? '#ffffff' : '#0d1117', stroke: '#ffffff', 'stroke-width': 1 }));
     }
-    const dry = [...brFuel(s), ...brWear(s.wear)], tyres = brTyres(s.tyres), why = brWhy(s.why), wet = brWet(s.wet);
+    const dry = [...brFuel(s), ...brLeft(s.left, s.wear)], tyres = brTyres(s.tyres), why = brWhy(s.why), wet = brWet(s.wet);
     const lines = [...dry, ...tyres, ...why, ...wet];
     const top = y + 54 + level * (lines.length * BR_LH + 6);
     lines.forEach((t, i) => {

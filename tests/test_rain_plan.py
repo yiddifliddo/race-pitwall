@@ -499,7 +499,8 @@ class WetFiguresTests(unittest.TestCase):
         self.assertAlmostEqual(seen["tyre_laps"], 5.0)               # (100 - 90) / 2.0
 
 
-WARNING = "Tyre warning. The front left is nearly at the wear limit."
+# The tread said as % left, as the game shows it (pitcalls.tyre_warning_words): never "worn".
+WARNING = "Tyre warning. The front left is down to 40 percent left, the limit is 25."
 
 
 class TyreWarningRaceTests(unittest.TestCase):

@@ -127,7 +127,7 @@ class RadioTests(unittest.TestCase):
         done = {"next_stop": {"phase": "done", "tyre_risk": False}, "player": {"laps_to_finish": 10},
                 "tyres": {"wear_per_lap": [0.3, 0.5, 1.0, 0.5]}}
         self.assertEqual(change_words(done, 2, [80, 80, 44.6, 80]),
-                         "No stop planned: they should last to the finish, at about 35 percent.")
+                         "No stop planned: they should last to the finish, at about 35 percent left.")
         self.assertEqual(change_words(done), "No stop planned: they should last to the finish.")
         self.assertEqual(change_words(ns(phase="done", tyre_risk=True)),
                          "They will not last to the finish: plan a stop for tyres.")

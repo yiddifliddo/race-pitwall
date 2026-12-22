@@ -71,8 +71,8 @@ MODULES = ("auto_source", "bernie", "briefwindow", "claude_key", "claude_setup",
            "iracing_source", "keys", "lapprofile", "launcher", "limits", "lmu_source", "model", "netinfo",
            "penalties", "pitbook", "pitcalls", "pitlog", "plans", "raceday", "racelength", "raceplan", "radio",
            "radiolog", "rejoin", "results_xml", "savedplans", "schedule", "sectors", "server", "simulator",
-           "stoptime", "stopwatch", "strategist", "streamdeck", "team", "track", "traffic", "tyres", "undercut",
-           "updater", "voice", "voice_helper", "weather")
+           "stoptime", "stopwatch", "strategist", "streamdeck", "team", "track", "traffic", "tyreleft", "tyres",
+           "undercut", "updater", "voice", "voice_helper", "weather")
 VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
 
 

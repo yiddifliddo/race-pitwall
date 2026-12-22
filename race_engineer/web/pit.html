@@ -76,6 +76,7 @@ body{background:var(--bg);color:var(--text);font:clamp(14px,1.6vw,22px)/1.3 syst
 .gauge .quad{display:grid;grid-template-columns:1fr 1fr;gap:0 .5em;font-size:.52em;line-height:1}
 .gauge .quad small{font-size:.5em;margin:0 .25em 0 0}
 .gauge .quad .hit{color:var(--crit)}
+.gauge .quad small.left{margin:0 0 0 .2em}
 .gauge.warn{border-left-color:var(--warn)} .gauge.crit{border-left-color:var(--crit)} .gauge.good{border-left-color:var(--good)}
 /* Track limits (Le Mans Ultimate): the black-and-white flag and "2.5 / 4", grey, amber one point
    before the penalty, red at the last step before it. */
@@ -499,7 +500,7 @@ function gaugeQuad(id, tread, lost, sub, level) {
   const q = el('span', 'quad');
   q.append(...HIT_WHEELS.map((w, i) => {
     const c = el('span', lost && lost[i] != null && lost[i] >= 1 ? 'hit' : '');
-    c.append(el('small', '', w), document.createTextNode(num(tread[i], 0) + '%'));
+    c.append(el('small', '', w), document.createTextNode(num(tread[i], 0) + '%'), el('small', 'left', 'left'));   // % left
     return c;
   }));
   $(id + '-v').replaceChildren(q);
@@ -546,9 +547,10 @@ function drawGauges(s) {
     (p.energy_per_lap == null ? 'measuring' : num(p.energy_per_lap, 2) + '% a lap' + early), p.finished ? '' : level(p.laps_left_energy));
   if (!t) return gauge('g-tyres', '–', '', 'No tyre data', '');
   const worst = Math.min(...t.tread_pct);
-  if (p.finished) return gauge('g-tyres', num(worst, 0), '% worst', (p.stopped_early ? 'When it stopped, after ' : 'At the finish, after ') + plural(t.set_laps, 'lap') + ' on this set', '');
+  // The tread is % LEFT, a new tyre 100%, as the game shows it: '% left', never a figure that could be read as worn.
+  if (p.finished) return gauge('g-tyres', num(worst, 0), '% left, worst', (p.stopped_early ? 'When it stopped, after ' : 'At the finish, after ') + plural(t.set_laps, 'lap') + ' on this set', '');
   if ((t.failed || []).length)
-    return gauge('g-tyres', num(worst, 0), '% worst', failedText(t.failed) + ': pit now', 'crit');
+    return gauge('g-tyres', num(worst, 0), '% left, worst', failedText(t.failed) + ': pit now', 'crit');
   const sets = t.new_tyres_left != null ? plural(t.new_tyres_left, 'new tyre') + ' left'
     : t.sets_left != null ? plural(t.sets_left, 'set') + ' left' : '';
   const sub = coldText(s) + (t.laps_left == null ? 'wear rate: measuring'
@@ -558,7 +560,7 @@ function drawGauges(s) {
   // Not for ordinary front/rear wear, which would shrink the big number within a few laps.
   const lost = s.incident ? s.incident.lost_pct : null;
   if (hitWheels(lost).length) return gaugeQuad('g-tyres', t.tread_pct, lost, sub, lvl);
-  gauge('g-tyres', num(worst, 0), '% worst', sub, lvl);
+  gauge('g-tyres', num(worst, 0), '% left, worst', sub, lvl);
 }
 
 // A press on a button that has only just moved is not taken. The row of buttons keeps its place

@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from race_engineer.engineer import Engineer
 from race_engineer.pitcalls import (PitCalls, Speaker, StopBox, fuel_text, next_stop, setup, take_words,
-                                    tyre_name, tyre_words)
+                                    tyre_name, tyre_warning_words, tyre_words)
 from race_engineer.voice import PiperVoice
 from race_engineer.server import App, make_handler
 from race_engineer.simulator import Simulator
@@ -198,6 +198,22 @@ class PitCallTests(unittest.TestCase):
         # Not said when the stop this lap already fits new tyres.
         self.assertFalse(any("Tyre warning" in s for s in
                              self.run_calls(PitCalls(), lap=10, tyres=tyres, t=400)))
+
+    def test_the_tyre_warning_says_the_tread_as_percent_left(self):
+        # The tread as the game shows it: % left, a new tyre 100. Never "worn", and below the limit
+        # never rounded up to it (24.6 is "24", not "25").
+        tyres = {"laps_left": 1.6, "worst_wheel": "RL", "sets_used": 1, "tread_pct": [61.0, 58.2, 27.4, 40.0],
+                 "threshold_pct": 25.0}
+        said = self.run_calls(PitCalls(), lap=3, stop_lap=12, tyres=tyres, t=50)
+        self.assertEqual(said, ["Tyre warning. The rear left is down to 27 percent left, the limit is 25."])
+        self.assertEqual(tyre_warning_words(dict(tyres, tread_pct=[61.0, 58.2, 24.6, 40.0])),
+                         "Tyre warning. The rear left is down to 24 percent left, the limit is 25.")
+        self.assertEqual(tyre_warning_words({"worst_wheel": "FL", "threshold_pct": 25.0}),
+                         "Tyre warning. The front left is nearly at the limit, 25 percent left.")
+        self.assertEqual(tyre_warning_words({"worst_wheel": "FR"}), "Tyre warning. The front right is nearly at the wear limit.")
+        self.assertEqual(tyre_warning_words(None), "Tyre warning. The one tyre is nearly at the wear limit.")
+        for words in said + [tyre_warning_words(dict(tyres, tread_pct=[t] * 4)) for t in (0.0, 12.5, 26.0, 99.9)]:
+            self.assertNotIn("worn", words)
 
     def test_a_failed_tyre_is_called_once(self):
         tyres = {"laps_left": None, "worst_wheel": None, "sets_used": 1, "failed": ["FL"]}

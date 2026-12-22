@@ -18,9 +18,10 @@ Four steps, each one page of a big grey window (open_dialog):
   3 Plans     Plan A, B and C (raceday.plan_race) drawn as strategy lines on a canvas: one line
               for each plan from lap 1 to the flag, a circle at each box lap with a small car seen
               from above whose new tyres are white, the box lap and its window above, the fuel
-              in the game's order (energy, laps, fuel ratio, litres), each corner's wear and then
-              the tyre call below with why those tyres ("Rears 30%: kept" over "45% at the
-              flag"), under them the stop's "if wet" fill in teal (marked "(estimate)" unless the
+              in the game's order (energy, laps, fuel ratio, litres), each corner's tread LEFT
+              ("Tyres left" over "FL 59%  FR 57%": every tyre figure is % left, a new tyre 100%,
+              as the game shows it) and then the tyre call below with why those tyres ("Rears 70%
+              left: kept" over "55% left at the flag"), under them the stop's "if wet" fill in teal (marked "(estimate)" unless the
               car book has wet figures), and the plan's letter and name on the right. The plans
               are worked with the box time for two tyres the pit-time learning has for the class
               (the stand book in the logs folder, read only: pitbook.tyre_times), when it has one. "Ask Bernie to check these plans" (optional: the Claude link,
@@ -50,7 +51,7 @@ import queue
 import threading
 from pathlib import Path
 
-from . import claudecheck, datarun, pitbook, raceday, raceplan, savedplans, schedule
+from . import claudecheck, datarun, pitbook, raceday, raceplan, savedplans, schedule, tyreleft
 
 TITLE = "Race Day Brief"
 STEPS = ("Practice", "Race", "Plans", "Save")
@@ -102,6 +103,7 @@ TOP = 66                        # the title and the car's line, above the first 
 RIGHT = 250                     # the flag, then the plan's letter and name, right of the line
 LEFT = 40                       # the start's load, left of the line (from LEFT - 20)
 GAP = 14                        # room between two stops' texts on one level
+RIGHT_DY = (-6, 20, 40, 60, 78)  # the right of a plan's line: letter, name, tag, then the tyres left at the flag
 RADIUS = 26
 
 
@@ -477,7 +479,8 @@ class Draft:
             return dict(r, **base)
         dry = raceday.tyre_names(self.entry, self.rules)["dry"]
         stops = [{"n": i + 1, "lap": lap, "window": None, "corners": list(self.tyres[i]) if i < len(self.tyres) else [],
-                  "tyres": raceday.tyre_words(self.tyres[i] if i < len(self.tyres) else (), dry), "wear": None}
+                  "tyres": raceday.tyre_words(self.tyres[i] if i < len(self.tyres) else (), dry), "wear": None,
+                  "left": None}
                  for i, lap in enumerate(self.stop_laps)]
         return dict(base, ok=False, reasons=r.get("reasons") or [self.reason()], stop_laps=list(self.stop_laps),
                     stops=stops, start=None, flag=None, stop_count=len(stops))
@@ -558,20 +561,37 @@ def fuel_lines(load: dict | None) -> list[str]:
     return [text] if text else []
 
 
-def wear_lines(wear: dict | None) -> list[str]:
-    """The wear when you box, as the car is laid out: ["FL 41%  FR 43%", "RL 30%  RR 31%"], or
-    ["Wear 43% (worst tyre)"]; [] with no wear figure."""
-    if not isinstance(wear, dict):
+TYRES_LEFT_HEAD = "Tyres left"     # over a stop's tyre figures: they are % LEFT, as the game shows tread
+
+
+def wear_lines(wear: dict | None, head: str = TYRES_LEFT_HEAD) -> list[str]:
+    """The tyres when you box as % LEFT, a new tyre 100% (`wear` is % worn: tyreleft.py), labelled,
+    then as the car is laid out: ["Tyres left", "FL 59%  FR 57%", "RL 70%  RR 69%"], or ["Tyres 57%
+    left (worst tyre)"]; [] with no wear figure. `head` "": no label line."""
+    left = tyreleft.left_view(wear)
+    if left is None:
         return []
-    if "worst" in wear:
+    if "worst" in left:
         text = raceday.wear_text(wear)
         return [text] if text else []
-    if all(wear.get(c) is None for c in raceday.WHEELS):
+    if all(left.get(c) is None for c in raceday.WHEELS):
         return []
 
     def one(c: str) -> str:
-        return f"{c} {'-' if wear.get(c) is None else format(wear[c], '.0f') + '%'}"
-    return [f"{one('FL')}  {one('FR')}", f"{one('RL')}  {one('RR')}"]
+        return f"{c} {'-' if left.get(c) is None else str(left[c]) + '%'}"
+    return ([head] if head else []) + [f"{one('FL')}  {one('FR')}", f"{one('RL')}  {one('RR')}"]
+
+
+def flag_lines(wear: dict | None) -> list[str]:
+    """The tyres at the flag, for the right of a plan's line: ["Flag, tyres left:", "FL 92%  FR 91%
+    RL 95%  RR 94%"], or ["Flag: tyres 57% left (worst tyre)"]; [] with no wear figure."""
+    left = tyreleft.left_view(wear)
+    if left is None:
+        return []
+    if "worst" in left:
+        return [] if left["worst"] is None else [f"Flag: tyres {left['worst']}% left (worst tyre)"]
+    lines = wear_lines(wear, head="")
+    return ["Flag, tyres left:", "  ".join(lines)] if lines else []
 
 
 def wet_lines(wet: dict | None) -> list[str]:
@@ -599,8 +619,9 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
     it with draw()). `plans`: raceday's plans (or one Draft.view()). Each plan is a line from lap 1
     (x0) to the flag (x1), the start's load and tyres left of it and the plan's letter and name
     right of it; a stop sits at its box lap, the box lap and its window above, the fuel (in the
-    game's order), each corner's wear and then the tyres below, then why those tyres (raceday's
-    "why", one clause a line: "Rears 30%: kept" over "45% at the flag"), and under them its "if
+    game's order), each corner's tread left ("Tyres left" over "FL 59%  FR 57%", "RL 70%  RR 69%")
+    and then the tyres below, then why those tyres (raceday's "why", one clause a line: "Rears 70%
+    left: kept" over "55% left at the flag"), and under them its "if
     wet" fill in teal (after the tyres, so the tyre call is never read as the wet one). A stop whose texts
     would run into the stop's before it goes a level further from the line. `measure(text, font)`:
     a text's width in pixels (an estimate when None).
@@ -637,9 +658,8 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
             cursor = y + 56
             continue
         flag = p.get("flag") if isinstance(p.get("flag"), dict) else {}
-        worn = wear_lines(flag.get("wear"))
-        if worn:
-            right.append(("Flag: " + "  ".join(worn), "wear", _wear_colour(flag.get("wear"))))
+        at_flag = flag_lines(flag.get("wear"))             # (the tyres left at the flag: never "% worn")
+        right += [(t, "wear", _wear_colour(flag.get("wear"))) for t in at_flag]
         stops = p.get("stops") or []
         pts = [0] + [s.get("lap", 0) for s in stops] + [total]
         segments = [(x(a), x(b), colour if i == 0 else LINE_AFTER) for i, (a, b) in enumerate(zip(pts, pts[1:]))]
@@ -708,7 +728,7 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
         if p.get("ok") is False and not reasons and p.get("risk"):
             reasons = ["A tyre goes past the wear limit on this plan."]
         reasons = reasons[:3]
-        down = max(down, 76 if worn else 56)               # (the plan's letter, name and flag wear)
+        down = max(down, 56 + 18 * len(at_flag))          # (the plan's letter, name and the tyres at the flag)
         y = cursor + max(up, 40)
         for t in texts:
             t["y"] += y
@@ -745,7 +765,7 @@ def draw(canvas, lay: dict, fonts: dict | None = None) -> None:
         canvas.create_text(20, 48, text=lay["sub"], fill=MUTED, font=fonts["sub"], anchor="w")
     for r in lay["rows"]:
         y = r["y"]
-        for (t, f, c), dy in zip(r["right"], (-6, 20, 40, 60)):
+        for (t, f, c), dy in zip(r["right"], RIGHT_DY):
             canvas.create_text(w - 20, y + dy, text=t, fill=c, font=fonts[f], anchor="e")
         if r["same"]:
             canvas.create_text(lay["x0"], y, text=r["same"], fill=MUTED, font=fonts["sub"], anchor="w")

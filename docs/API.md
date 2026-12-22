@@ -1805,7 +1805,7 @@ and, if the hit did damage, until the damage is repaired. New tyres end it.
 | `lost_pct` | list of 4 or null | % | Tread each wheel lost in it, beyond ordinary wear. Null while open, and on iRacing: no tyre loss is claimed there |
 | `damage_before`, `damage_after` | int or null | points | The damage level (0 to 16) before and after; null when the game gives none (iRacing) |
 | `points` | int or null | | iRacing: the incident points it brought; null elsewhere |
-| `uneven_pct` | number or null | % | The most worn wheel against the least, now (null on iRacing). The main page shows "uneven 61–70%" from 5 |
+| `uneven_pct` | number or null | % | The most worn wheel against the least, now (null on iRacing). The main page shows "uneven 61–70% left" (the tread left on the lowest and highest wheel) from 5 |
 | `stops_before` | object | | Each plan's stop laps when it opened, by plan key: `{"long": [31], "now": [12, 40]}`. Claude uses it to say what changed. |
 | `current` | bool | | Always true here (a record no longer current is not sent) |
 | `impact` | bool or null | | Whether the game recorded an impact with it (Le Mans Ultimate's last-impact time and size). Null when the source has no impact reading (iRacing, the simulator): a rise in damage is then `"contact"`, as before 0.7.2 |
@@ -2073,10 +2073,12 @@ or none at each stop and the worst tyre's wear.
  "stops": [{"n": 1, "lap": 17, "window": [15, 19], "energy_pct": 60, "energy_laps": 11.5,
             "fuel_ratio": 0.92, "fuel_l": 55.2, "fuel_laps": 19.2, "add_l": 14.9,
             "wear": {"FL": 43.2, "FR": 45.9, "RL": 31.5, "RR": 32.4},
+            "left": {"FL": 57, "FR": 54, "RL": 68, "RR": 68},
             "corners": [], "tyres": "Keep These Tyres",
             "wet": {"energy_pct": 60, "energy_laps": 11.5, "fuel_ratio": 0.92, "fuel_l": 55.2,
                     "fuel_laps": 19.2, "laps": 9, "tyres": "All New Wets", "estimate": true}}],
- "flag": {"lap": 27, "wear": {"FL": 67.2, "FR": 71.4, "RL": 49.0, "RR": 50.4}}}
+ "flag": {"lap": 27, "wear": {"FL": 67.2, "FR": 71.4, "RL": 49.0, "RR": 50.4},
+          "left": {"FL": 33, "FR": 29, "RL": 51, "RR": 50}}}
 ```
 
 | Key | Type | Meaning |
@@ -2090,9 +2092,9 @@ or none at each stop and the worst tyre's wear.
 | `ok`, `reasons` | bool, list | Whether the plan works on its figures, and up to three lines why not |
 | `wear` | string or null | `"corners"` (each corner's wear), `"worst"` (the worst tyre's only) or null (no wear figure) |
 | `start` | object | The load to start on, in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (the litres the cockpit shows), `fuel_laps`; then `tyres` |
-| `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`), `corners` (the tyres changed, FL FR RL RR), `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"), `why` (why those tyres, clauses split by ", ": "Rears 30%: kept, 45% at the flag", "All four kept, front right 57% at lap 18", "Rears 50%: new, 81% at the flag if kept", "Rears 30%: new as well, 7 s quicker"; "" when not known) and `wet` |
+| `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`: % WORN, for the sums only, never shown), `left` (the same as whole % LEFT, a new tyre 100, as the game shows tread: what Main's card shows, "Tyres left" over "FL 57%  FR 54%", and Bernie says, "Tyres about 54 percent left, front right the lowest."; past the limit never the limit: 75.4% worn is 24), `corners` (the tyres changed, FL FR RL RR), `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"), `why` (why those tyres, clauses split by ", ": "Rears 70% left: kept, 55% left at the flag", "All four kept, front right 43% left at lap 18", "Rears 50% left: new, 19% left at the flag if kept", "Rears 70% left: new as well, 7 s quicker"; "" when not known) and `wet` |
 | `stops[].wet` | object or null | The stop's "if wet" fill: All New Wets there and the fill for the stint to the next stop (or the flag), in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (null where the car has no virtual energy), `fuel_laps`; `laps` the stint, `tyres` ("All New Wets", by the car's own wet tyre name) and `estimate`: false when worked on wet figures (the car book's, kept with the saved plan as `wet_fig`, or the plan's own when it was made from wet practice), true when on the dry burn with the lap 10% slower. Null for a car without wets, a race without them, or a plan that could not be worked out. Main draws it in teal under the stop's tyre call ("If wet: Energy 55% · 10 laps", "Ratio 0.92 · 51 L (estimate)") |
-| `flag` | object or null | The flag's lap and the wear there |
+| `flag` | object or null | The flag's lap, the wear there (`wear`, % worn) and the same as whole % left (`left`): Main draws "Tyres left" over "FL 33%  FR 29%" under "FLAG L27" |
 
 Main's RACE BRIEF card draws each stop's `why` under its tyre call, one clause
 a line, in grey.

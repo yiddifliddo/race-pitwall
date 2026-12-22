@@ -23,16 +23,18 @@ laps and the same tyres) the later one says "No different strategy for this race
 copy. The quickest plan that passes every check is the recommended one.
 
 Every plan gives the start and each stop in the game's order: virtual energy %, the laps beside it,
-the fuel ratio, the litres you should see; then the estimated wear of each corner when you box (the
-worst tyre's only, labelled so, for a car book entry from before the corners were kept), then the
-tyres changed in the fixed wording; and the wear at the flag. A car on litres only has the litres
-and their laps in place of the energy and ratio.
+the fuel ratio, the litres you should see; then the estimated tread LEFT on each corner when you box
+(the worst tyre's only, labelled so, for a car book entry from before the corners were kept), then
+the tyres changed in the fixed wording; and the tread left at the flag. Every tyre figure shown or
+said is % left, a new tyre 100%, as the game shows tread ("Tyres left: FL 59%  FR 57%  RL 70%  RR
+69%"); the sums keep % worn inside ("wear") and tyreleft.py turns it at the last moment ("left").
+A car on litres only has the litres and their laps in place of the energy and ratio.
 
 The tyres at each stop are planned from the practice wear of each corner (the owner's decision 5):
 all four ("All New Mediums"), the fronts ("Front Mediums. Keep Rears."), the rears, one side ("Left
 Mediums. Keep Rights."), one tyre ("Just Front Left.") or none ("Keep These Tyres"). Never three
 tyres, never two across a diagonal. The rule (_pick): at each stop the fewest new tyres that keep
-every corner above the wear limit (TYRE_LIMIT_PCT tread left: 75% worn) to the next stop or the
+every corner above the wear limit (TYRE_LIMIT_PCT: 25% left) to the next stop or the
 flag, the race EXTRA_LAPS longer, with the tyres there are, unless more cost no time:
   - with room: a corner kept at a stop is planned to last to the flag with the race EXTRA_LAPS
     longer (as every corner is), and to the next stop with KEEP_ROOM_LAPS more (a stop a lap late);
@@ -49,18 +51,18 @@ flag, the race EXTRA_LAPS longer, with the tyres there are, unless more cost no 
 It is found for every combination at once, not by trying them all (see _pick). A race with more than
 PARTIAL_MAX_STOPS stops is planned with all four or none at each stop. Tyre sets are counted as LMU
 counts them, four tyres a set: a stop with two new tyres uses half a set. Every stop says why in one
-short line (its "why", _why): "Rears 30%: kept, 48% at the flag", "Rears 50%: new, 81% at the flag
-if kept", "All four kept, front right 57% at lap 18", with ", new 4 s quicker" where fresher tyres
-would be.
+short line (its "why", _why), the tyres as % left: "Rears 70% left: kept, 52% left at the flag",
+"Rears 50% left: new, 19% left at the flag if kept", "All four kept, front right 43% left at lap 18",
+with ", new 4 s quicker" where fresher tyres would be.
 
 The checks, after every change (check): every stop reached with the reserve and the slack raceplan
 plans every stint with, counting the formation laps; the race 2 laps longer (raceplan.EXTRA_LAPS)
 still reached, and its last stint still inside the wear limit; no corner past the limit at a stop
 or at the flag; no more new tyres than the sets give; no stop before lap 3 or on the last lap; from
 the fewest stops the fuel needs to MORE_STOPS more than the fewest a plan passes with. A change that does not work says why in one
-line ("Lap 21 is too far on 50% energy: latest lap is 19.", "Front right 81% worn at the flag:
-limit 75%."). A tyre choice is never swapped for another: a choice that does not work is refused
-and said.
+line ("Lap 21 is too far on 50% energy: latest lap is 19.", "Front right 19% left at the flag:
+limit 25% left."). A tyre choice is never swapped for another: a choice that does not work is
+refused and said.
 
 Each stop also has its window: the earliest and latest box lap the plan works with that stop alone
 moved, the start load held as planned. And an "if wet" fill (decision 4): the energy, ratio and
@@ -88,7 +90,7 @@ import math
 from dataclasses import replace
 from functools import lru_cache
 
-from . import plans, raceplan
+from . import plans, raceplan, tyreleft
 
 LETTERS = ("A", "B", "C")
 PLAN_NAMES = {"A": "Fewest stops", "B": "Short first", "C": "Extra stop / tyre saver"}
@@ -671,9 +673,10 @@ def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bo
             if r and a * r > limit_worn + 1e-9:
                 who = WHEEL_WORDS[c] if s.corners_known else "Tyres"
                 what = "" if s.corners_known else " (worst tyre)"
-                # (Past the limit never reads as the limit: 75.4% worn is said 76%.)
-                pct = min(100, max(round(a * r), math.floor(limit_worn + 1e-9) + 1))
-                line = f"{who} {pct:.0f}% worn {where}{what}: limit {limit_worn:.0f}%."
+                # Said as % left, as the game shows tread (tyreleft.py). (Past the limit never reads as
+                # the limit: 75.4% worn is 24.6% left, said 24%.)
+                pct = tyreleft.left_pct(min(100.0, a * r), car.limit)
+                line = f"{who} {pct:.0f}% left {where}{what}: limit {car.limit:.0f}% left."
                 if line not in reasons and not any(x.startswith(f"{who} ") for x in reasons):
                     reasons.append(line)
     need = sum(len(c) for c in corners)
@@ -708,9 +711,15 @@ def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bo
     start["fuel_l"] = round(start["fuel_l"], 1)
     return {"ok": not reasons and not risk, "reasons": reasons, "risk": risk, "stop_laps": laps,
             "tyres": [list(c) for c in corners], "start": start, "stops": stops_out,
-            "flag": {"lap": total, "wear": _wear(s.rates, flag, s.corners_known)},
+            "flag": _flag(s, total, flag),
             "stop_count": n, "new_tyres_used": need, "tyre_sets_used": 1 + math.ceil(need / 4.0),
             "pit_time_s": round(pit, 1), "track_time_s": round(track, 1), "total_s": round(pit + track, 1)}
+
+
+def _flag(s: _Setup, lap: int, ages: list[float]) -> dict:
+    """The tyres at the flag: {"lap", "wear" (% worn), "left" (whole % left, as shown and said)}."""
+    wear = _wear(s.rates, ages, s.corners_known)
+    return {"lap": lap, "wear": wear, "left": tyreleft.left_view(wear, s.car.limit)}
 
 
 def _fits_at(corners: list[tuple], k: int) -> list[int]:
@@ -725,37 +734,39 @@ def _stop_view(s: _Setup, n: int, lap: int, stop: dict, arrive: float, after: fl
                ages: list[float]) -> dict:
     """A stop as the cards show it, in the game's order: the box lap, the energy %, its laps, the
     fuel ratio, the litres you should see after the fill (the fill itself as "add_l"), then the
-    wear when you box, then the tyres."""
+    tyres when you box ("wear": % worn, kept for the sums; "left": whole % left, as shown and
+    said), then the tyres."""
     ratio = stop.get("fuel_ratio")
     litres = stop.get("fuel_after_l") if ratio is not None and stop.get("fuel_after_l") is not None else after
     fuel_l = round(min(s.car.cap, litres), 1)
+    wear = _wear(s.rates, ages, s.corners_known)
     return {"n": n, "lap": lap, "window": None, "energy_pct": stop.get("energy_to_pct"),
             "energy_laps": stop.get("energy_laps"), "fuel_ratio": ratio, "fuel_l": fuel_l,
             "fuel_laps": round(fuel_l / s.car.fpl, 1), "add_l": stop.get("add_l"), "arrive_l": round(max(0.0, arrive), 1),
-            "wear": _wear(s.rates, ages, s.corners_known), "corners": list(corners),
+            "wear": wear, "left": tyreleft.left_view(wear, s.car.limit), "corners": list(corners),
             "tyres": tyre_words(corners, s.names["dry"]), "why": "", "wet": None}
 
 
-def _pct(x: float, limit_worn: float) -> str:
-    """A wear in whole percent, past the limit never read as the limit (75.4% worn: "76%")."""
-    n = round(x)
-    if x > limit_worn + 1e-9:
-        n = max(n, math.floor(limit_worn + 1e-9) + 1)
-    return f"{min(100, n):.0f}%"
+def _pct(x: float, limit_left: float) -> str:
+    """A wear (% worn) as the driver reads it: whole percent LEFT, "55% left" (tyreleft.py); past
+    the limit never read as the limit (75.4% worn: "24% left", never "25% left")."""
+    return f"{tyreleft.left_pct(min(100.0, x), limit_left)}% left"
 
 
 def _why(s: _Setup, i: int, laps: list[int], corners: list[tuple], ages: list[float], runs: list[float],
          longer: int) -> str:
     """Why stop i (from 0) takes the tyres it does, in one short line of clauses split by ", " (the
-    cards put each on its own line). The wear is % worn when you box and, kept, at the next stop or
-    the flag, as the card shows them (the choice also counted the room: the race EXTRA_LAPS longer,
-    or KEEP_ROOM_LAPS past the next stop):
-      some kept   "Rears 30%: kept, 48% at the flag" (the corners kept; three: the most worn one)
-      none        "All four kept, front right 57% at lap 18" (the corner that ends most worn)
-      all four    the pair it was nearest keeping: "Rears 50%: new, 81% at the flag if kept",
-                  "... if kept, too near the limit" (inside it, not with the room), or
-                  "Rears 30%: new as well" (it could have been kept: fitted for the pace, or as the
-                  later stops need)
+    cards put each on its own line). The tyres are said as % LEFT (a new tyre 100%, as the game
+    shows tread: tyreleft.py) when you box and, kept, at the next stop or the flag, as the card
+    shows them (the choice also counted the room: the race EXTRA_LAPS longer, or KEEP_ROOM_LAPS past
+    the next stop):
+      some kept   "Rears 70% left: kept, 52% left at the flag" (the corners kept; three: the one
+                  with the least left)
+      none        "All four kept, front right 43% left at lap 18" (the corner that ends lowest)
+      all four    the pair it was nearest keeping: "Rears 50% left: new, 19% left at the flag if
+                  kept", "... if kept, too near the limit" (inside it, not with the room), or
+                  "Rears 70% left: new as well" (it could have been kept: fitted for the pace, or as
+                  the later stops need)
     with ", new 4 s quicker" where fresher tyres for the corners kept would gain PACE_GAIN_S or more
     to the next stop or the flag on the fade the practice measured (with the assumed fade, never: it
     is no practice data). A car book entry with the worst tyre only says "Tyres". "" with no wear
@@ -772,7 +783,7 @@ def _why(s: _Setup, i: int, laps: list[int], corners: list[tuple], ages: list[fl
     now = {c: a * r for c, a, r in zip(WHEELS, ages, s.rates)}
     end = {c: (a + run) * r for c, a, r in zip(WHEELS, ages, s.rates)}
     end_long = {c: (a + run_long) * r for c, a, r in zip(WHEELS, ages, s.rates)}
-    pct = lambda x: _pct(x, limit_worn)                 # noqa: E731
+    pct = lambda x: _pct(x, car.limit)                  # noqa: E731
 
     def quicker(group) -> str:
         """", new 4 s quicker" when fresh tyres there gain PACE_GAIN_S to the next stop or the flag
@@ -809,8 +820,8 @@ def _why(s: _Setup, i: int, laps: list[int], corners: list[tuple], ages: list[fl
 
 
 def why_lines(why: str | None) -> list[str]:
-    """A stop's "why" as the cards show it under the tyre call: one clause a line ("Rears 30%: kept"
-    over "48% at the flag"); [] with none."""
+    """A stop's "why" as the cards show it under the tyre call: one clause a line ("Rears 70% left:
+    kept" over "52% left at the flag"); [] with none."""
     return [x for x in (why or "").split(", ") if x]
 
 
@@ -973,8 +984,9 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
     at each stop), "start": {"energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps",
     "tyres"}, "stops": [{"n", "lap", "window": [earliest, latest], "energy_pct", "energy_laps",
     "fuel_ratio", "fuel_l" (after the fill), "fuel_laps" (the laps those litres last), "add_l", "arrive_l", "wear": {"FL", "FR", "RL", "RR"}
-    or {"worst"} (% worn when you box), "corners", "tyres", "why": why those tyres (_why), "wet": {"energy_pct", "energy_laps",
-    "fuel_ratio", "fuel_l", "fuel_laps", "laps", "tyres", "estimate"} or None}], "flag": {"lap", "wear"},
+    or {"worst"} (% worn when you box: for the sums, never shown), "left": the same as whole % left (what every card shows
+    and Bernie says: tyreleft.py), "corners", "tyres", "why": why those tyres (_why), "wet": {"energy_pct", "energy_laps",
+    "fuel_ratio", "fuel_l", "fuel_laps", "laps", "tyres", "estimate"} or None}], "flag": {"lap", "wear", "left"},
     "stop_count", "new_tyres_used", "tyre_sets_used", "pit_time_s", "track_time_s", "total_s"}]}.
     A race with no stop has Plan A only. Never raises."""
     race = rules(race_rules)
@@ -1165,15 +1177,17 @@ def fuel_text(load: dict | None) -> str:
 
 
 def wear_text(wear: dict | None) -> str:
-    """The wear when you box, as the cards show it: "Wear FL 41 FR 43 RL 30 RR 31", or "Wear 43%
-    (worst tyre)"; "" with no wear figure."""
-    if not isinstance(wear, dict):
+    """The tyres when you box, as the cards show them: % LEFT, a new tyre 100% (as the game shows
+    tread; `wear` is % worn: tyreleft.py): "Tyres left: FL 59%  FR 57%  RL 70%  RR 69%", or "Tyres
+    57% left (worst tyre)"; "" with no wear figure."""
+    left = tyreleft.left_view(wear)
+    if left is None:
         return ""
-    if "worst" in wear:
-        return "" if wear["worst"] is None else f"Wear {wear['worst']:.0f}% (worst tyre)"
-    if all(wear.get(c) is None for c in WHEELS):
+    if "worst" in left:
+        return "" if left["worst"] is None else f"Tyres {left['worst']}% left (worst tyre)"
+    if all(left.get(c) is None for c in WHEELS):
         return ""
-    return "Wear " + "  ".join(f"{c} {'-' if wear.get(c) is None else format(wear[c], '.0f')}" for c in WHEELS)
+    return "Tyres left: " + "  ".join(f"{c} {'-' if left.get(c) is None else str(left[c]) + '%'}" for c in WHEELS)
 
 
 WET_HEAD = "If wet:"
@@ -1252,8 +1266,9 @@ def brief(saved) -> dict | None:
     "race": {"laps", "minutes"}, "race_laps", "timed", "formation_laps", "ok", "reasons", "wear":
     "corners", "worst" or None, "start": {"energy_pct", "energy_laps", "fuel_ratio", "fuel_l",
     "fuel_laps", "tyres"}, "stops": [{"n", "lap", "window", "energy_pct", "energy_laps",
-    "fuel_ratio", "fuel_l", "fuel_laps", "add_l", "wear", "corners", "tyres", "why": why those
-    tyres ("" with none), "wet": the "if wet" fill as plan_race gives it, or None}], "stop_laps", "flag": {"lap", "wear"} or None}. The wet
+    "fuel_ratio", "fuel_l", "fuel_laps", "add_l", "wear", "left", "corners", "tyres", "why": why those
+    tyres ("" with none), "wet": the "if wet" fill as plan_race gives it, or None}], "stop_laps", "flag": {"lap", "wear",
+    "left"} or None}. The wet
     fills are on the wet figures the plan was saved with ("wet_fig"), else estimates. A plan that
     cannot be worked out (no fuel figure kept) still has its box laps and tyres, with no fuel. None
     when it is not a saved plan. Never raises."""
@@ -1286,7 +1301,7 @@ def brief(saved) -> dict | None:
         out["wear"] = "corners" if corners_known else "worst" if (entry["fig"].get("wear_per_lap") or {}).get("v") else None
         if got.get("stops") is not None and isinstance(got.get("start"), dict):
             keep = ("n", "lap", "window", "energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps", "add_l",
-                    "wear", "corners", "tyres", "why", "wet")
+                    "wear", "left", "corners", "tyres", "why", "wet")
             out.update(start=dict(got["start"]), stops=[{k: s.get(k) for k in keep} for s in got["stops"]],
                        flag=got.get("flag"))
         else:
@@ -1295,7 +1310,7 @@ def brief(saved) -> dict | None:
                                   tyres=tyre_words(OPTIONS[1], names["dry"])),
                        stops=[{"n": i + 1, "lap": lap, "window": None, "energy_pct": None, "energy_laps": None,
                                "fuel_ratio": None, "fuel_l": None, "fuel_laps": None, "add_l": None, "wear": None,
-                               "corners": [c for c in WHEELS if c in t], "tyres": tyre_words(t, names["dry"]),
+                               "left": None, "corners": [c for c in WHEELS if c in t], "tyres": tyre_words(t, names["dry"]),
                                "why": "", "wet": None}
                               for i, (lap, t) in enumerate(zip(laps, tyres))], flag=None)
         return out

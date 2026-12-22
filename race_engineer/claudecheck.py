@@ -5,7 +5,8 @@ plans and the race engine's own sums go on as ever: Claude never stands between 
 
 Before the race: "Ask Bernie to check these plans" (check_plans, the Race Day Brief's step 3). Claude
 reads Plans A, B and C as worked out (raceday.plan_race), the practice figures and when they were
-measured, each corner's wear, the track temperature and the race length, and says which plan it would
+measured, each corner's tread left (% left, as the driver reads it: never % worn), the track temperature
+and the race length, and says which plan it would
 run and why, in a few lines, and what to watch. It never changes a number: anything else it suggests (a
 stop moved, a front-only change) is shown as words only, and any change the driver then makes goes
 through the same checks as their own. The answer is refused, and the calculated plans stay as they are
@@ -37,6 +38,7 @@ import time
 
 from .bernie import car_tyres, claude_usable, missing_tyre
 from .strategist import names_neutralisation
+from . import tyreleft
 
 # -- before the race: Ask Bernie to check these plans -------------------------------------------------
 
@@ -50,14 +52,16 @@ CHECK_WAIT_S = 60.0       # the dialog waits this long for the answer, then says
 CHECK_SYSTEM = """You are the race engineer for one car, checking three pit plans before a race in a racing sim.
 The team's software has worked the plans out from the driver's own practice laps: `plans` gives each plan's letter
 (A fewest stops, B short first stint, C an extra stop to save the tyres), whether it passes every check, its box
-laps, the fuel at the start and at each stop, each tyre corner's wear in percent worn when the car boxes and at the
-flag (the limit is 75 percent worn), the tyres changed at each stop, and its time against the quickest plan.
+laps, the fuel at the start and at each stop, each tyre corner's tread in percent LEFT (`tyres_left_pct`: a new tyre
+is 100, as the game shows it) when the car boxes and at the flag (the limit is 25 percent left), the tyres changed at
+each stop, and its time against the quickest plan.
 `practice` gives the figures it was worked from and when they were measured; `race` the race length, the rules
 (tyre sets, wear and fuel multipliers, formation laps) and the track temperature in practice.
 
 The lap numbers, litres, energy and wear are correct arithmetic: do not recompute or change them. Say which one
 plan you would run and why in at most three short sentences (`why`), and the one thing to watch in the race
-(`watch`), for example which corner wears fastest. If you would run a plan differently (move a stop, change only
+(`watch`), for example which corner wears fastest. Give any tyre figure as percent left, as the driver reads it
+("front right 57% left"), never as percent worn. If you would run a plan differently (move a stop, change only
 the fronts), say so in `other` in one sentence, or leave it empty; the driver changes the plan themselves. Pick
 only a plan that is in `plans`, by its letter. The car's tyres are in `tyres`: never name a kind of tyre it does
 not have (a GT3 in Le Mans Ultimate has Medium and Wet tyres only, never Inters, Softs or Hards). There is no
@@ -90,8 +94,18 @@ def _no_fcy(game) -> bool:
 
 
 def _stop_brief(s: dict) -> dict:
-    return {k: s.get(k) for k in ("lap", "window", "energy_pct", "energy_laps", "fuel_ratio", "fuel_l",
-                                  "add_l", "wear", "tyres", "why")}
+    """A stop as Claude reads it: the tyres as percent LEFT (`tyres_left_pct`), never the % worn the sums
+    keep, so its answer says them as the driver reads them."""
+    out = {k: s.get(k) for k in ("lap", "window", "energy_pct", "energy_laps", "fuel_ratio", "fuel_l",
+                                 "add_l", "tyres", "why")}
+    out["tyres_left_pct"] = _left(s)
+    return out
+
+
+def _left(part) -> dict | None:
+    """A stop's or the flag's tyres as whole percent left (raceday's "left", else from its "wear")."""
+    part = part if isinstance(part, dict) else {}
+    return part.get("left") if isinstance(part.get("left"), dict) else tyreleft.left_view(part.get("wear"))
 
 
 def check_payload(result: dict, race: dict | None, row: dict | None) -> dict:
@@ -108,7 +122,8 @@ def check_payload(result: dict, race: dict | None, row: dict | None) -> dict:
                       "reasons": p.get("reasons"), "recommended": p.get("recommended"),
                       "vs_best_s": p.get("vs_best_s"), "stop_count": p.get("stop_count"),
                       "start": p.get("start"), "stops": [_stop_brief(s) for s in p.get("stops") or []],
-                      "flag": p.get("flag")})
+                      "flag": None if not isinstance(p.get("flag"), dict) else
+                      {"lap": p["flag"].get("lap"), "tyres_left_pct": _left(p["flag"])}})
     return {
         "plans": plans,
         "race": {"name": race.get("name"), "laps": result.get("race_laps"), "timed": result.get("timed"),
@@ -145,7 +160,8 @@ def check_answer(data, result: dict, row: dict | None = None) -> dict:
     tyres = _plan_tyres(result, row)
     out = {"pick": data["pick"]}
     for k in ("why", "watch", "other"):
-        text = " ".join(data[k].split())[:TEXT_MAX]
+        # (A tyre figure given as worn is said as left: the driver reads % left, as the game shows it.)
+        text = tyreleft.worn_to_left(" ".join(data[k].split())[:TEXT_MAX])
         bad = (_no_fcy(game) and names_neutralisation(text, any_yellow=True)) \
             or missing_tyre(text, tyres["kinds"], tyres["names"])
         if bad and k == "why":
@@ -252,7 +268,7 @@ def check_rain(data, ctx: dict) -> dict:
     for k in ("why", "watch"):
         if not isinstance(data[k], str):
             raise ValueError(f"{k} must be text")
-        text = " ".join(data[k].split())[:TEXT_MAX]
+        text = tyreleft.worn_to_left(" ".join(data[k].split())[:TEXT_MAX])
         bad = (ctx.get("no_fcy") and names_neutralisation(text, any_yellow=True)) \
             or missing_tyre(text, ctx.get("kinds"), ctx.get("names"))
         if bad and k == "why":

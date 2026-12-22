@@ -843,10 +843,12 @@ running too, and never reads the game). Four steps in one big window:
 3. **Plans:** Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre
    saver), each drawn as a line from lap 1 to the flag: at every stop its box
    lap and window, the fuel in the game's order (energy %, laps, fuel ratio,
-   litres), each corner's wear and the tyres ("All New Mediums", "Front
-   Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"; a GT3 is only
-   ever given Mediums and Wets) with why ("Rears 30%: kept, 45% at the
-   flag"), and under them in teal the stop's "if wet"
+   litres), each corner's tread left ("Tyres left" over "FL 59%  FR 57%":
+   every tyre figure is % left, a new tyre 100%, as the game shows it) and
+   the tyres ("All New Mediums", "Front Mediums. Keep Rears.", "Just Front
+   Left.", "Keep These Tyres"; a GT3 is only ever given Mediums and Wets) with
+   why ("Rears 70% left: kept, 55% left at the flag"), and under them in teal
+   the stop's "if wet"
    fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"),
    marked an estimate unless you have done wet practice in that car there.
    Each stop changes only the tyres it needs: the fewest that keep every
@@ -1094,7 +1096,7 @@ are in the pits, and never after the flag.
 | The tyres for this stop change after "Box this lap." was said | "Box for slicks." (once) |
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
-| A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is nearly at the wear limit." |
+| A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |

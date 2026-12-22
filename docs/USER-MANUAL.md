@@ -801,17 +801,21 @@ the class. Under it the plan as one line from lap 1 to the flag:
   tyres in white. Above it "BOX L17" and its window when it has one ("window
   L15-19"). Under it the fuel in the game's order ("Energy 60% · 11 laps",
   "Ratio 0.92 · 55 L"; "Fuel +20 L" and "23 L · 8 laps" for a car on litres),
-  each corner's wear when you box ("FL 43%  FR 46%", "RL 32%  RR 32%"; "Wear
-  42% (worst tyre)" when only the worst tyre's wear is known), the tyre
-  call in white ("Keep These Tyres", "Front Mediums." over "Keep Rears."),
-  and in grey why those tyres ("Rears 30%: kept" over "45% at the flag").
+  each corner's tread left when you box ("Tyres left" over "FL 57%  FR 54%",
+  "RL 68%  RR 68%"; "Tyres 58% left (worst tyre)" when only the worst tyre's
+  wear is known), the tyre call in white ("Keep These Tyres", "Front
+  Mediums." over "Keep Rears."), and in grey why those tyres ("Rears 70%
+  left: kept" over "55% left at the flag"). Every tyre figure is **% left**,
+  the way the game shows tread: a new tyre is 100%. New fronts three laps
+  from the flag read about 92% left, never "9%".
   Last, in teal, the stop's **"if wet" fill**: what to set if that stop
   takes All New Wets ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L
   (estimate)"; "If wet: 50 L · 14 laps (estimate)" for a car on litres). It
   says "(estimate)" unless the plan was made with wet practice for that car
   at that track (see [The "if wet" fill](#the-if-wet-fill)). None for a car
   without wets or a race without them.
-- **At the flag,** the lap and the wear there.
+- **At the flag,** the lap and the tread left there ("Tyres left" over "FL 92%
+  FR 91%", "RL 70%  RR 69%": % left, a new tyre 100%).
 - **On the right,** PLAN A (B or C) and its name ("Fewest stops"), and how
   many stops.
 - **Under the line,** "Load your race set-up and race fuel before the race.",
@@ -873,10 +877,10 @@ shown in a race (the banner and the stop box take over) or on a test day.
   name, the kind of tyre ("slicks"). "wear from the practice data run", "wear from
   earlier sessions" or "wear from other conditions" when the wear rate is not yet from your own laps in these
   conditions (see [Tyre wear in the wet](#tyre-wear-in-the-wet)).
-- Each wheel's tread left in percent (100 = new), with its wear a lap, or "wear
+- Each wheel's tread left in percent (100 = new: "62% left"), with its wear a lap, or "wear
   rate: measuring" until two clean laps have been driven on it. The bar turns
   amber under 50% and red near the limit.
-- "Set 1 · 8 laps on this set · FL reaches the 25% limit in 31 laps".
+- "Set 1 · 8 laps on this set · FL reaches the 25% left limit in 31 laps".
 - New sets left: "New tyres left: 8 (2 full sets) · from the game" when Le Mans
   Ultimate says, else "Sets left: 3 of 4" counted against `--tyre-sets`.
 - A tyre with no tread left shows as failed: "FL has no tread left: punctured or
@@ -887,7 +891,7 @@ shown in a race (the banner and the stop box take over) or on a test day.
   - "Spin on lap 12 · still measuring" while the app waits for things to
     settle (about 8 seconds after it stops changing; never more than about
     40 seconds).
-  - Then what it took: "Spin on lap 12: lost FL 8%, RL 5% · uneven 61–70% ·
+  - Then what it took: "Spin on lap 12: lost FL 8%, RL 5% · uneven 61–70% left ·
     repair adds about 25 s at the next stop". "Contact" when the damage went
     up, "Tyre hit" for a lump of tread alone, and ": no tread lost" when no
     tyre lost 1% or more. In Le Mans Ultimate, "Body damage" when the damage
@@ -1117,7 +1121,7 @@ Below the call is a warning row, used only when needed:
 - **Fuel**: laps left on fuel, litres in the tank and litres a lap.
 - **Virtual energy**: laps left on energy, % left and % a lap ("This car has no
   virtual energy" otherwise).
-- **Tyres**: the worst tyre's tread, which tyre reaches the limit and when, and
+- **Tyres**: the worst tyre's tread as % left ("% left, worst"), which tyre reaches the limit and when, and
   new tyres or sets left. After a hit that took 1% or more off a tyre, it shows
   all four corners instead (front left and right on top), the hit ones in red,
   until new tyres (or the stop that repairs the damage from that hit).
@@ -1201,9 +1205,10 @@ lap without missing a box call.
 - A list of sessions (start time, the session: "Practice", "Qualifying",
   "Warm-up", "Race" or "Test day", and for a log from before 0.7.3 just "Race"
   or "Not a race"; class, laps, best and average lap, fuel and
-  energy a lap, wear per tyre, tyre sets, and **Conditions**: "Dry", "Wet", or
+  energy a lap, wear a lap per tyre ("FL wear / lap"), tyre sets, and **Conditions**: "Dry", "Wet", or
   "Mixed (5 wet)" with the number of wet laps). Tap one to see it.
-- A chart of tread left per tyre, lap by lap, with pit stops as dashed lines.
+- A chart of tread left per tyre, lap by lap (% left, a new tyre 100%), with pit
+  stops as dashed lines. The lap list gives each tyre's "% left" and its "wear / lap".
 - **Pit stops:** each stop with the time it lost (the in-lap and out-lap against
   an ordinary lap of that session), the time in the pit lane and stood still,
   what the plan expected, **Rejoin: said / came out** (the place predicted one
@@ -1351,7 +1356,7 @@ class, Bernie says the plan through, in the game's order:
 > start: virtual energy 100 percent, 19 laps. Fuel ratio nought point
 > ninety-two. You should see 92 litres. All New Mediums. Stop 1, box lap 17:
 > energy to 60 percent, 11 laps. Fuel ratio nought point ninety-two. You
-> should see 55 litres. Tyres about 46 percent worn, front right the most.
+> should see 55 litres. Tyres about 54 percent left, front right the lowest.
 > Keep These Tyres. That gets you to the flag. Load your race set-up and set
 > race fuel before qualifying ends. I'll call each stop in the race. If it
 > rains, the first wet stop is about 55 percent."
@@ -1363,11 +1368,12 @@ race the wets stop's own call gives the real fill. It is left out for a car
 without wets, a race without them or a plan with no stop.
 
 A car on litres: "Race start: fuel 60 litres, 22 laps. All New Mediums. Stop 1,
-box lap 20: fuel, 20 litres. Tyres about 42 percent worn. All New Mediums."
+box lap 20: fuel, 20 litres. Tyres about 58 percent left. All New Mediums."
 and at the end "If it rains, the first wet stop is about 23 litres in the
 tank."
-When only the worst tyre's wear is known she says "Tyres about 42 percent
-worn" with no corner.
+When only the worst tyre's wear is known she says "Tyres about 58 percent
+left" with no corner. The tyres are always said as percent left, as the game
+shows tread.
 
 | When | What she says |
 |---|---|
@@ -1542,9 +1548,11 @@ missing ("Pick a race from the list, or press Offline / private race.").
    Check them against the race's own info and tick "I have checked these
    rules against the race's own info".
 3. **Plans.** Plan A, B and C drawn as strategy lines from lap 1 to the
-   chequered flag. Above each stop its box lap and window; below it, in
+   chequered flag, with the tread left at the flag on the right ("Flag, tyres
+   left:" over "FL 92%  FR 91%  RL 70%  RR 69%"). Above each stop its box lap and window; below it, in
    the game's order, the energy and laps, the fuel ratio and litres, then
-   each corner's wear (red past the limit), then the tyres changed and why
+   each corner's tread left ("Tyres left" over "FL 57%  FR 54%": every tyre
+   figure is % left, a new tyre 100%, red past the limit), then the tyres changed and why
    (see [Which tyres at each stop](#which-tyres-at-each-stop)), and a
    little car seen from above with the new tyres in white. Under each stop,
    in teal, its "if wet" fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 ·
@@ -1552,7 +1560,7 @@ missing ("Pick a race from the list, or press Offline / private race.").
    scroll when they are taller than the window. The start shows its load
    the same way, then its tyres. Pick one with **Use Plan A**,
    **B** or **C**. **Ask Bernie to check these plans** (optional) sends the
-   three plans, your practice figures, each corner's wear, the track
+   three plans, your practice figures, each corner's tread left, the track
    temperature and the race length to Claude, and shows which plan Bernie
    would run and why in a few lines, with what to watch: "Bernie (API) would
    run Plan C. The front right wears fastest; C keeps it under 50%." She
@@ -1566,7 +1574,7 @@ missing ("Pick a race from the list, or press Offline / private race.").
    Mediums. Keep Rights., Just Front Left., Keep These Tyres and the rest;
    a GT3 only ever Mediums), the start energy (or litres), and **+ Add a
    stop** or **- Remove a stop**. Under each stop its fill and wear, why its
-   tyres ("All four kept, front right 57% at lap 18"), and under them in teal
+   tyres ("All four kept, front right 43% left at lap 18"), and under them in teal
    its "if wet" fill in one line ("If wet: Energy 55% · 11 laps
    · Ratio 0.92 · 50 L (estimate)"), worked out again with every change.
    Every change is checked at once. One that
@@ -1581,7 +1589,7 @@ missing ("Pick a race from the list, or press Offline / private race.").
 The practice data is there so Bernie plans the whole race before it starts,
 the tyres at every stop included. From each corner's wear in your practice,
 each stop changes only the tyres it needs: the fewest new tyres that keep
-every corner inside the wear limit (75% worn) to the next stop or the flag,
+every corner inside the wear limit (25% left) to the next stop or the flag,
 with room. "Front Mediums. Keep Rears." where the rears last, "Just Front
 Right." where only that one wears fast, "Keep These Tyres" where all four
 last, "All New Mediums" where they do not. The room: a tyre kept must last to
@@ -1602,15 +1610,16 @@ More tyres go on only when they cost no time:
 - **The tyre sets.** With few sets, part changes are what fit the race inside
   them (a stop for the fronts is half a set).
 
-Each stop says why, under the tyre call:
+Each stop says why, under the tyre call. Every figure is % left, a new tyre
+100%, as the game shows tread:
 
 | Line | What it means |
 |---|---|
-| "Rears 30%: kept, 45% at the flag" | The rears are 30% worn when you box and 45% at the flag: they last, so only the fronts are changed. |
-| "All four kept, front right 57% at lap 18" | No tyre needs changing: the worst, the front right, is 57% worn at the next stop. |
-| "Rears 50%: new, 81% at the flag if kept" | All four: even the rears, the pair nearest lasting, would be past the limit. |
-| "Rears 48%: new, 73% at the flag if kept, too near the limit" | All four: the rears would be inside the limit, but not with the room. |
-| "Rears 30%: new as well" | All four although the rears would last: fitted for their pace, for a later stop, or because you picked it. |
+| "Rears 70% left: kept, 55% left at the flag" | The rears have 70% left when you box and 55% left at the flag: they last, so only the fronts are changed. |
+| "All four kept, front right 43% left at lap 18" | No tyre needs changing: the lowest, the front right, has 43% left at the next stop. |
+| "Rears 50% left: new, 19% left at the flag if kept" | All four: even the rears, the pair nearest lasting, would be past the limit (25% left). |
+| "Rears 52% left: new, 27% left at the flag if kept, too near the limit" | All four: the rears would be inside the limit, but not with the room. |
+| "Rears 70% left: new as well" | All four although the rears would last: fitted for their pace, for a later stop, or because you picked it. |
 | "..., new 7 s quicker" | Your practice says fresh tyres there would be 7 s quicker to the next stop or the flag. |
 
 A plan you change in step 4 says why for the tyres you pick, the same way.
@@ -2146,7 +2155,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Box for slicks." | The tyres for this stop changed after "Box this lap." was said. Once. |
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
-| "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
+| "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
@@ -2283,7 +2292,7 @@ track and the cars around you:
 | "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre is below its window. The coldest tyre is named. Said ahead of the other information calls. |
 | "Tyres are in the window. Tread: fronts 98 and 97, rears 96 and 96 percent. Temperatures: fronts 84 and 86, rears 80 and 81." | All four have reached their window, after "Tyres are cold". If they are still not all in it after two laps, the tyre report instead (it names the cold ones). |
 | "Rear left tread down to 69 percent. Front left 82, front right 85, rear right 78." | At the line, each time any tyre goes below 80, 70, 60 percent and so on: every corner has its own steps, so a second tyre going under 70 is said even when another is already under 60. Two at the same line make one call ("Rear left tread down to 69 percent. Rear right down to 79. Front left 83, front right 86."). A tyre just under a step is never rounded up to it: 69.8 is "69". If it could not be said in time (a long fight, a yellow), it comes again at the next line. New tyres start again from 80 (only the ones changed), and calls about the old set are dropped at the pit exit. On a 12-lap report line the report says the tread instead, and no second call is made. |
-| "Front left tread down to 44 percent. Front right 58, rear left 58, rear right 58. New tyres at the stop on lap 20." | At the line, when a tyre goes below 45 percent, with what the plan does about it: "New tyres at the stop on lap 20." (the plans change tyres that would go below 45 before the next stop), "The stop on lap 20 keeps these tyres." (only a few laps after it, or the set is needed later), "No new set left for the stop on lap 20.", "Plan new tyres for the stop on lap 20." (no wear rate measured yet), "No stop planned: they should last to the finish, at about 31 percent." (that tyre at its own wear; no stop is added only for the tyres), "They will not last to the finish: plan a stop for tyres." (they go past the 25 percent wear limit: the plans offer a tyre stop), or "Change them at the next stop." (no plan yet). Once a set. |
+| "Front left tread down to 44 percent. Front right 58, rear left 58, rear right 58. New tyres at the stop on lap 20." | At the line, when a tyre goes below 45 percent, with what the plan does about it: "New tyres at the stop on lap 20." (the plans change tyres that would go below 45 before the next stop), "The stop on lap 20 keeps these tyres." (only a few laps after it, or the set is needed later), "No new set left for the stop on lap 20.", "Plan new tyres for the stop on lap 20." (no wear rate measured yet), "No stop planned: they should last to the finish, at about 31 percent left." (that tyre at its own wear, as tread left; no stop is added only for the tyres), "They will not last to the finish: plan a stop for tyres." (they go past the wear limit, 25 percent left: the plans offer a tyre stop), or "Change them at the next stop." (no plan yet). Once a set. |
 | "Rear left tread 78 percent, lost 10 that lap. Front left 89, front right 91, rear right 85." | At the line, after a lap that took much more tread from one tyre than from the others (3 percent or more, and at least twice what the others took and what that tyre usually loses): a lock-up or a slide. A car that always wears one tyre faster does not hear it. Only between two laps in a row, neither through the pits, and not for a lap with a spin, contact or tyre hit in it (the incident call below says what that took). |
 | "Spin. Front left lost 8 percent, now 61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds. Plans re-estimated, Claude is checking them." | Once after each spin, contact or tyre hit, when it has settled (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). It starts "Spin." (the car stopped on track), "Contact." (the damage went up), "Tyres took a hit." (a lump of tread alone) or, in Le Mans Ultimate, "Body damage, 1 point." (the damage went up with nothing hit: no impact recorded by the game and no tread lost; "2 points" and so on). Then each tyre that lost 1 percent or more, the biggest loss first, with its tread now, then the other tyres' tread. If a tyre has just gone below 45 percent, what the plan does about it ("New tyres at the stop on lap 31."). Then the repair, when it adds 1 second or more: "Repair adds 24 seconds." (the game's figure) or "Repair adds about 25 seconds." (the app's estimate); nothing when the pit menu is set not to repair (iRacing: in Le Mans Ultimate the dents are still counted). Last, when there are plans: "Plans re-estimated, Claude is checking them." while Claude re-checks them, "Plans re-estimated, Claude has re-checked them." once it has answered, or just "Plans re-estimated." On iRacing: "Incident. Tyre wear is measured at the stop." ("Spin." or "Contact." when it was one), with the repair: no tyre loss is claimed. It goes ahead of every other radio call that is waiting. Dropped unsaid at the pit exit, with new tyres, or after 5 minutes. Not said with `--tyre-calls off`, or after the finish. |
 | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the window." | Every 12 laps, and on the **Tyre report** key. A tyre out of its window is named instead: "Front right hot, 104." When the 12th lap is through the pits or under a yellow, or the report could not be said in time, it comes at the next line instead. |

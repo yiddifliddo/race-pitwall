@@ -62,6 +62,7 @@ import time
 from pathlib import Path
 
 from .strategist import names_neutralisation
+from . import tyreleft
 from .weather import CATS, compound_category
 
 CHECKING_WORDS = "We are checking."
@@ -95,7 +96,9 @@ SYSTEM = """You are the race engineer for one car in a race in a racing sim. The
 and give one plan. The driver is driving and hears your plan read out, so it must be short and exact.
 
 The request is JSON: `race` is the live race picture (fuel and energy, use per lap, tyres per corner as
-front left, front right, rear left, rear right with wear per lap, the compound, tyre sets left, damage and the
+front left, front right, rear left, rear right with the tread left in percent (a new tyre is 100, as the game
+shows it: say any tyre figure as percent left, never percent worn) and wear per lap, the compound, tyre sets left,
+damage and the
 repair seconds a stop adds, pace now and the 5-lap average, the cars around with their gaps and stops, the
 weather and track temperature with its trend, penalties to serve, track limits, the team's drivers and stint
 rules, the time and laps left). `calculated` is the team software's own plan for the same stop: its litres,
@@ -508,7 +511,8 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
         new["stops_after"] = max(1, new["stops_after"])
     if new.get("compare") is not None:
         new["compare"] = dict(new["compare"], delta_s=None if vs is None else round(float(vs), 1))
-    new["headline"] = data["headline"].strip()[:80] or new["headline"]
+    # (A tyre figure given as worn is said as left: the driver reads % left, as the game shows tread.)
+    new["headline"] = tyreleft.worn_to_left(data["headline"].strip()[:80]) or new["headline"]
     new["source"] = "claude"
     # What the lock takes at the stop (Engineer._guide puts it on the plan's first stop).
     first = plan["stops"][0]

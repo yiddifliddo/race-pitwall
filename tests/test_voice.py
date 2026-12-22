@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from race_engineer import voice
 from race_engineer.pitcalls import (Call, PitCalls, gap_words, ratio_words, rejoin_words, sector_words,
-                                    take_words)
+                                    take_words, tyre_warning_words)
 from race_engineer.server import App
 from race_engineer.simulator import Simulator
 from race_engineer.voice import (Announcer, Line, PiperVoice, Speaker, number_words, spoken, windows_rate)
@@ -113,6 +113,8 @@ class WordingTests(unittest.TestCase):
                  "The front left and rear right tyres have failed. Box this lap.",
                  "Tyre warning. The rear left is nearly at the wear limit.",
                  "Tyre warning. The one tyre is nearly at the wear limit.",
+                 tyre_warning_words({"worst_wheel": "RL", "tread_pct": [61.0, 58.2, 27.4, 40.0], "threshold_pct": 25.0}),
+                 tyre_warning_words({"worst_wheel": "FL", "threshold_pct": 25.0}),
                  "Race engineer voice check. Box this lap."]
         for take in takes:
             for rejoin in (None, {"place": 14, "class_place": 5}, {"place": 1, "class_place": 1}):

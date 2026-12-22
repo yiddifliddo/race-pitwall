@@ -74,6 +74,7 @@ from .weather import CAT_WORDS, compound_category
 from .keys import spoken
 from .radio import TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
+from . import tyreleft
 
 # The race plan's shapes by their own names (raceplan.NAMES), said in lower case in "Race plan: long first."
 SHAPE_NAMES = ("Long first", "Short first", "Even split", "Tyre life", "One more stop", "No stop")
@@ -137,6 +138,33 @@ def tyres_pass_limit(state: dict, stop: dict, left: float) -> bool:
     if flag is None:
         flag = player.get("laps_to_finish")
     return not (flag is not None and flag <= left)
+
+
+TYRE_CORNERS = ("FL", "FR", "RL", "RR")     # state["tyres"]["tread_pct"] order (tyres.WHEELS)
+
+
+def tyre_warning_words(tyres: dict | None) -> str:
+    """The tyre warning, the tread said as percent LEFT as the game shows it (tyreleft.py: never "worn",
+    and below the limit never rounded up to it): "Tyre warning. The rear left is down to 27 percent
+    left, the limit is 25." With no tread figure: "Tyre warning. The rear left is nearly at the
+    limit, 25 percent left."; with no limit either: "... nearly at the wear limit."."""
+    tyres = tyres if isinstance(tyres, dict) else {}
+    worst = tyres.get("worst_wheel")
+    wheel = WHEEL_WORDS.get(worst, "one tyre")
+    limit = tyres.get("threshold_pct")
+    limit = float(limit) if isinstance(limit, (int, float)) and not isinstance(limit, bool) else None
+    tread = tyres.get("tread_pct")
+    t = None
+    if worst in TYRE_CORNERS and isinstance(tread, (list, tuple)) and len(tread) == 4:
+        t = tread[TYRE_CORNERS.index(worst)]
+    n = tyreleft.left_pct(100.0 - t, limit if limit is not None else 0.0) \
+        if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+    if n is not None:
+        return f"Tyre warning. The {wheel} is down to {n} percent left" + \
+            (f", the limit is {_whole(limit)}." if limit is not None else ".")
+    if limit is not None:
+        return f"Tyre warning. The {wheel} is nearly at the limit, {_whole(limit)} percent left."
+    return f"Tyre warning. The {wheel} is nearly at the wear limit."
 
 
 def next_stop(state: dict) -> dict:
@@ -583,25 +611,28 @@ def brief_load_words(load: dict | None, head: str) -> str:
     return ""
 
 
-def brief_wear_words(wear: dict | None) -> str:
-    """The wear when the car boxes, as said: the worst tyre, with its corner when the plan has each
-    corner's wear: "Tyres about 43 percent worn, front right the most."; the worst tyre only:
-    "Tyres about 43 percent worn."; "" with no wear figure."""
-    if not isinstance(wear, dict):
+def brief_wear_words(wear: dict | None, left: dict | None = None) -> str:
+    """The tyres when the car boxes, as said: percent LEFT, a new tyre 100 (as the game shows tread;
+    `wear` is % worn, `left` the plan's own whole % left when it has one: tyreleft.py), the tyre with
+    the least left, with its corner when the plan has each corner's: "Tyres about 57 percent left,
+    front right the lowest."; the worst tyre only: "Tyres about 57 percent left."; "" with no
+    figure."""
+    left = left if isinstance(left, dict) else tyreleft.left_view(wear)
+    if not isinstance(left, dict):
         return ""
-    if "worst" in wear:
-        return "" if wear["worst"] is None else f"Tyres about {_whole(wear['worst'])} percent worn."
-    got = [(wear.get(c), c) for c in ("FL", "FR", "RL", "RR") if isinstance(wear.get(c), (int, float))]
+    if "worst" in left:
+        return "" if not isinstance(left["worst"], (int, float)) else f"Tyres about {_whole(left['worst'])} percent left."
+    got = [(left.get(c), c) for c in ("FL", "FR", "RL", "RR") if isinstance(left.get(c), (int, float))]
     if not got:
         return ""
-    pct, corner = max(got, key=lambda x: x[0])
-    return f"Tyres about {_whole(pct)} percent worn, {WHEEL_WORDS[corner]} the most."
+    pct, corner = min(got, key=lambda x: x[0])
+    return f"Tyres about {_whole(pct)} percent left, {WHEEL_WORDS[corner]} the lowest."
 
 
 def brief_stop_words(stop: dict) -> str:
     """One stop of the brief: the box lap, then the fuel in the game's order, then the wear, then
     the tyres: "Stop 1, box lap 17: energy to 50 percent, 10 laps. Fuel ratio 0.92. You should see
-    46 litres. Tyres about 43 percent worn, front right the most. Keep These Tyres." A car on litres
+    46 litres. Tyres about 57 percent left, front right the lowest. Keep These Tyres." A car on litres
     only: "Stop 1, box lap 21: fuel, 45 litres. ..." (the litres put in, as the stop's call says)."""
     bits = []
     energy = stop.get("energy_pct")
@@ -617,7 +648,7 @@ def brief_stop_words(stop: dict) -> str:
     elif stop.get("add_l") is not None:
         litres = _whole(stop["add_l"])
         bits.append("no fuel." if litres <= 0 else f"fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
-    wear = brief_wear_words(stop.get("wear"))
+    wear = brief_wear_words(stop.get("wear"), stop.get("left"))
     if wear:
         bits.append(wear)
     tyres = str(stop.get("tyres") or "").strip()
@@ -1405,8 +1436,7 @@ class PitCalls:
             gone = "tyre has failed" if len(failed) == 1 else "tyres have failed"
             wanted[("failed", tuple(failed), tyres.get("sets_used"))] = f"The {which} {gone}. Box this lap."
         elif left is not None and left <= 2.0 and tyres_pass_limit(state, stop, left):
-            wheel = WHEEL_WORDS.get(tyres.get("worst_wheel"), "one tyre")
-            wanted[("tyres", tyres.get("sets_used"))] = f"Tyre warning. The {wheel} is nearly at the wear limit."
+            wanted[("tyres", tyres.get("sets_used"))] = tyre_warning_words(tyres)
 
         # The calls not about the stop: after the pit calls in `wanted`, in this order.
         # A practice data run's own lines, each once ("This car needs fuel ratio 0.86. ...", "Data run complete.").

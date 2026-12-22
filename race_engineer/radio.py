@@ -411,7 +411,7 @@ def wear_words(tread: list, worst: int | list, lost: float | None = None, advice
 def change_words(state: dict | None, wheel: int | None = None, tread: list | None = None) -> str:
     """What the plan does about a tyre (`wheel`, at `tread`) below TYRE_CHANGE_PCT: "New tyres at the
     stop on lap 31.", "The stop on lap 31 keeps these tyres.", "No stop planned: they should last to
-    the finish, at about 31 percent." ... Only what the plan knows: with no wear rate yet (the stop's
+    the finish, at about 31 percent left." (the tread left, as the game shows it) ... Only what the plan knows: with no wear rate yet (the stop's
     new_tyres None) it says to plan them."""
     state = state or {}
     ns = state.get("next_stop") or {}
@@ -438,7 +438,7 @@ def change_words(state: dict | None, wheel: int | None = None, tread: list | Non
         if wheel is not None and tread and wheel < len(rates) and rates[wheel] and laps is not None:
             end = tread[wheel] - rates[wheel] * laps
         return ("No stop planned: they should last to the finish" +
-                (f", at about {max(0, round(end))} percent." if end is not None else "."))
+                (f", at about {max(0, round(end))} percent left." if end is not None else "."))
     return "Change them at the next stop."
 
 

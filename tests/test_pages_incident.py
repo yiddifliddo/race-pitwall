@@ -122,7 +122,7 @@ class IncidentPageTests(unittest.TestCase):
         self.assertIn('<div class="small" id="t-incident"></div>\n      <div class="small" id="t-line1"></div>', self.main)
         body = _body(self.main, "function incidentText")
         for words in ("`Incident on lap ${inc.lap}: tyre wear is measured at the stop`",
-                      "`${hitWords(inc)[0]} on lap ${inc.lap}`", "': lost '", "`uneven ${num(Math.min(...t.tread_pct), 0)}–",
+                      "`${hitWords(inc)[0]} on lap ${inc.lap}`", "': lost '", "`uneven ${num(Math.min(...t.tread_pct), 0)}–", "0)}% left`",
                       "'repair adds ' + (dmg.repair_from === 'estimate' ? 'about ' : '')", "' s at the next stop'",
                       "dmg && dmg.repair_s >= 1", "dmg.repair_set === false && dmg.level > 0"):
             self.assertIn(words, body)

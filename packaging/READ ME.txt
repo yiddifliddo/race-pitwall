@@ -240,9 +240,11 @@ RACE DAY BRIEF, RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
   3. Plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre
      saver), each drawn as a line from lap 1 to the flag. At each stop: the
      box lap and its window, the energy, laps, fuel ratio and litres, each
-     corner's wear, and the tyres ("All New Mediums", "Front Mediums. Keep
-     Rears.", "Just Front Left.", "Keep These Tyres"). A GT3 only ever gets
-     Mediums and Wets. Ask Bernie to check these plans (with a Claude key)
+     corner's tread left, and the tyres ("All New Mediums", "Front Mediums.
+     Keep Rears.", "Just Front Left.", "Keep These Tyres") with why ("Rears
+     70% left: kept, 55% left at the flag"). Every tyre figure is % left, a
+     new tyre 100%, as the game shows it. A GT3 only ever gets Mediums and
+     Wets. Ask Bernie to check these plans (with a Claude key)
      says which she would run and why, in words only.
   4. Change it (move a stop, its tyres, the start energy, a stop more or
      less: a change that does not work turns red and says why), name it and

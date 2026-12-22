@@ -31,14 +31,14 @@ While the version starts with 0, anything can still change between versions.
   laps more room. Plan A takes a stop more when the tyres would not last
   the fewest stops the fuel needs. Each start and stop gives the energy, the
   laps, the fuel ratio and the litres in the game's order (litres and laps
-  for a car on litres), then the wear of each corner when
-  you box, then the tyres to change: "All New Mediums", "Front Mediums.
+  for a car on litres), then the tread left on each corner
+  when you box (% left, as the game shows it), then the tyres to change: "All New Mediums", "Front Mediums.
   Keep Rears.", "Left Mediums. Keep Rights.", "Just Front Left." or "Keep
   These Tyres", planned from each corner's wear and the tyres there are. Each
   stop has its window (the earliest and latest lap that works). Every change
   (move a stop, its tyres, the start energy, a stop more or less) is checked
   again and a change that does not work says why in one line, for example
-  "Front right 81% worn at the flag: limit 75%." A GT3 is only ever given
+  "Front right 19% left at the flag: limit 25% left." A GT3 is only ever given
   Mediums and Wets.
 - The Race Day Brief's race to plan for. Le Mans
   Ultimate's online calendar is read from lmuportal.com only when you press
@@ -173,11 +173,27 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- **Every tyre figure is now % left**, the way Le Mans Ultimate shows tread:
+  a new tyre is 100%. Before, the Race Day Brief's plans showed how much
+  each tyre had worn, so new fronts three laps from the flag read "FL 8%
+  FR 9%" (worn), which looks like 9% left. Now they read "Flag, tyres left:
+  FL 92%  FR 91%". Changed everywhere: the plan cards in the Race Day Brief
+  (each stop's "Tyres left" over the four corners, the flag, why those
+  tyres: "Rears 70% left: kept, 55% left at the flag", and a plan that does
+  not work: "Front right 19% left at the flag: limit 25% left."), step 4,
+  Main's RACE BRIEF card, Bernie's brief ("Tyres about 57 percent left,
+  front right the lowest."), the tyre warning ("Tyre warning. The rear left
+  is down to 27 percent left, the limit is 25."), Main's tyre panel ("62%
+  left") and its incident line ("uneven 61–70% left"), the radio's "they
+  should last to the finish, at about 31 percent left.", the Pit page's tyre
+  gauge ("% left, worst") and the Review page's tread columns ("FL % left",
+  with the wear beside them now "FL wear / lap"). Claude is given the tyres as % left and told to say them
+  so; any of its words that still say "% worn" are shown as % left.
 - The Race Day Brief's plans now **change only the tyres a stop needs**.
   At each stop Bernie plans the fewest new tyres that keep every corner
   inside the wear limit, with room, to the next stop or the flag, from each
   corner's practice wear: for example "Front Mediums. Keep Rears." where
-  the rears are 30% worn and last to the flag. Before, a stop that needed
+  the rears have 70% left and last to the flag. Before, a stop that needed
   the fronts nearly always said "All New Mediums". A kept tyre must last to
   the flag with the race 2 laps longer, and one lap past the next stop.
   More tyres are only fitted when they cost no time: where Learn from past
@@ -188,8 +204,9 @@ While the version starts with 0, anything can still change between versions.
   and they are at least 3 seconds quicker to the next stop or the flag. A
   race with few tyre sets uses part changes to fit inside them. Every stop
   on the plan cards, step 4 and Main's RACE BRIEF card now says why under
-  the tyre call: "Rears 30%: kept, 45% at the flag", "Rears 50%: new, 81%
-  at the flag if kept", "All four kept, front right 57% at lap 18", with
+  the tyre call: "Rears 70% left: kept, 55% left at the flag", "Rears 50%
+  left: new, 19% left at the flag if kept", "All four kept, front right 43%
+  left at lap 18", with
   "new 7 s quicker" where your practice says fresher tyres would be.
 - The start window's **Race plan** button is gone; the **Race Day Brief**
   button beside Start and Restart takes its place.
@@ -264,8 +281,8 @@ While the version starts with 0, anything can still change between versions.
   ("Just Front Left.").
 - Running from source, a start window that cannot open now says so in a
   small box, as the download's does, instead of closing without a word.
-- The tyre warning ("Tyre warning. The front left is nearly at the wear
-  limit.") is said only when the tyre really will reach the limit first. Not
+- The tyre warning ("Tyre warning. The front left is down to 27 percent
+  left, the limit is 25.") is said only when the tyre really will reach the limit first. Not
   when the next stop puts a new tyre on that wheel before it gets there (with
   a stop for some tyres only, only when that tyre is one of them), and not
   for a last lap the race most likely will not run: in a race to the clock
