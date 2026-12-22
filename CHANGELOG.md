@@ -8,6 +8,23 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-22
+
+- The download now opens the grey start window, the same as running from
+  source: choose the game and the settings, then press Start.
+- Race Day Brief in the start window: pick your race from the online
+  calendar (or set up an offline or private race), and Bernie builds Plans
+  A, B and C from your practice, with each stop's fuel, ratio and tyres.
+  Change one, name it and save it.
+- Execute Race Plan, next to Practice Session on Main: Bernie reads you the
+  plan before the race and reminds you to load your race set-up and set the
+  fuel.
+- Tyres are shown and said as % left, like the game (new = 100%), and the
+  plans change only the tyres a stop needs ("Front Mediums. Keep Rears.").
+- In the rain Bernie checks the plan again, and on a drying track calls
+  "Box for Mediums".
+- This update comes by itself, with the game closed.
+
 ### Added
 
 - The download has the start window. Double-click RaceEngineer.exe and the
@@ -2606,7 +2623,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.1...v0.7.2
