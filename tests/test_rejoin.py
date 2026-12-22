@@ -305,16 +305,16 @@ class VoiceTests(unittest.TestCase):
 
     def test_box_this_lap_then_where_the_car_comes_out_once(self):
         # A call of its own, straight after the box call (the pit entry assumed late in the lap).
-        self.assertEqual(self.said(), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.",
+        self.assertEqual(self.said(), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. All New Tyres.",
                                        "Rejoin P14.", "Box, box. Box this lap."])
 
     def test_the_class_place_with_more_than_one_class(self):
         said = self.said(classes=("LMGT3", "Hypercar"))
-        self.assertEqual(said[0], "Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.")
+        self.assertEqual(said[0], "Box this lap. Energy to 100 percent. Fuel, 62 litres. All New Tyres.")
         self.assertEqual(said[1:], ["Rejoin P5 in class.", "Box, box. Box this lap."])
 
     def test_nothing_said_about_it_when_it_is_not_known(self):
-        self.assertEqual(self.said(rejoin=False), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres.",
+        self.assertEqual(self.said(rejoin=False), ["Box this lap. Energy to 100 percent. Fuel, 62 litres. All New Tyres.",
                                                    "Box, box. Box this lap."])
         self.assertEqual(rejoin_words({"rejoin": None}, False), "")
         self.assertEqual(rejoin_words(None, True), "")

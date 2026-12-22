@@ -627,8 +627,8 @@ stays there whichever window is shown:
 - "Locked plan: Run long" and the countdown: "Box in 4 laps", "Box next lap",
   "BOX THIS LAP" (the banner turns amber), "BOX NOW", "In the pits", or "No more
   stops".
-- What to take at the stop: "Fuel +40 L · Energy to 85% · Keep tyres · about
-  67 s · out P14 est.", with "Driver change: Test Driver 2" first at a swap
+- What to take at the stop: "Fuel +40 L · Energy to 85% · Keep These Tyres ·
+  about 67 s · out P14 est.", with "Driver change: Test Driver 2" first at a swap
   stop. For a fuel-ratio car: "Energy to 85% · Fuel ratio 0.95 (81 L)".
 - The later stops ("Then stops on lap 44, 66" or "Then to the finish"), and the
   saving target on a saving plan.
@@ -645,6 +645,32 @@ when it has been placed again. With a plan of your own locked over it the
 banner reads "Locked plan: Pit now · Race plan paused". A practice data run
 shows as "Practice data run". See [Race plan](#race-plan) and
 [Practice data run](#practice-data-run).
+
+### The stop box
+
+From 5 laps before every stop until the car leaves the pits after it, a big
+box across Main, under the top bar, says the stop in letters you can read
+from across the room. It is there for a practice data run's stop and for
+every stop in a race, locked plan or not, and it stays on whichever window
+Main is showing (it never hides the timing: the rest of Main is drawn
+smaller to make room).
+
+- **The headline:** "BOX IN 5 LAPS", "BOX IN 4 LAPS", "BOX IN 3 LAPS", "BOX
+  IN 2 LAPS", "BOX NEXT LAP", "BOX THIS LAP" (amber all over), then "IN THE
+  PITS" (a white border) once you are in the pit lane.
+- **The fuel,** in the order the game's pit menu has it, leaving out what
+  the car does not have: "Energy 100% · Ratio 0.82 · 82 L" for a fuel-ratio
+  car (the litres are what the cockpit will show after the stop), "Energy
+  85% · Fuel +45 L", "Fuel +45 L" for a car on litres alone, "Fuel: full
+  tank" or "No fuel".
+- **The tyres,** as Bernie says them: "All New Mediums" (the compound the
+  game gives the car, never one it does not have), "All New Tyres" when the
+  game gives no name, "All New Wets" for a change to wets, "Keep These
+  Tyres", and for Ask Bernie's plans that change only some tyres "Front
+  Mediums. Keep Rears.", "Just Front Left." and so on.
+
+It goes as soon as the car leaves the pit lane, and is not shown after the
+chequered flag.
 
 ### Practice Session (top left, above the map)
 
@@ -933,9 +959,10 @@ Long first" (see [Race plan](#race-plan)), and during a practice data run
 Under the call, when they apply:
 
 - **"DRIVER CHANGE"** and the name of the driver who gets in (team races).
-- What to take: "Energy to 85% · Fuel +40 L · NEW TYRES". For a fuel-ratio car:
-  "Energy to 85% · ratio 0.95". A stop that changes the kind of tyre says "NEW
-  WETS" or "NEW SLICKS".
+- What to take: "Energy to 85% · Fuel +40 L · All New Mediums" (the tyres in
+  the words the voice uses). For a fuel-ratio car: "Energy to 85% · ratio
+  0.95 · All New Mediums". A stop that changes the kind of tyre says "All New
+  Wets" or "All New Slicks".
 - Where you come out: "Out P14 (P5 in class)" with a small "est." ("Out P14"
   with one class in the race).
 - A small line: "End of lap 13 · stop about 67 s · then lap 44", with "· wets
@@ -1312,9 +1339,10 @@ over the big call ends "Race plan: waiting for a lap". Then:
   LAP"), what to take, and the later stops. The pit screen shows the same line
   over the big call. There is no Unlock button for it: a link, **Change on the
   Race plan page**, takes its place.
-- The box calls are the ones you know: "Box in 3 laps.", "Box next lap.",
-  "Box this lap. Energy to 85 percent. Fuel ratio 0.84. New tyres." After each
-  stop the countdown goes on to the next planned lap.
+- The box calls are the ones you know: "Box in 5 laps.", "Box in 3 laps.",
+  "Box next lap." and "Box this lap.", each with the whole stop: "Box in 3
+  laps. Energy to 85 percent, 14 laps. Fuel ratio 0.84. 80 litres. All New
+  Mediums." After each stop the countdown goes on to the next planned lap.
 - If what the stop takes moves after "Box this lap." was said, the box call is
   said again with the new figures: what you heard last is what to set. From
   three quarters of the way round the lap it no longer moves.
@@ -1334,9 +1362,10 @@ longer than the plan was made for and a stop has to be added, the stop added
 is a short one early in what is left, not one at the end. (1 or 2 laps longer
 is not a change: the plan has room for it.) Then:
 
-- Bernie says at once "Plan changed. Box lap 16." When that stop is this lap
-  or the next he adds what to take: "Plan changed. Box lap 16. Energy to 85
-  percent. Fuel ratio 0.84. New tyres." With no stop left: "Plan changed. No
+- Bernie says at once "Plan changed. Box lap 16." When that stop is this lap,
+  the next, or 3 or 5 laps away he adds what to take (and it takes the place
+  of that lap's countdown call): "Plan changed. Box lap 16. Energy to 85
+  percent. Fuel ratio 0.84. All New Mediums." With no stop left: "Plan changed. No
   more stops." Never more than one of these a lap.
 - The screens show why, on that lap and the next: "Plan changed. Cannot reach
   lap 22 on the fuel you have. Next stop lap 16." The other reasons read "Not
@@ -1516,11 +1545,18 @@ pits with: Virtual Energy 100% · 99 L"), to check against what was to be set.
 1. **First stint.** About half the laps the session allows, at least 8, and
    never more than the load reaches. Drive clean laps. After 5 of them Bernie
    says "Fuel ratio measured: 0.88."
-2. **The one stop.** It is called like any stop: "Box in 3 laps.", "Box next
-   lap.", "Box this lap. Energy to 100 percent. Fuel ratio 0.88. New tyres."
+2. **The one stop.** It is called like any stop, and every call says the
+   whole stop: "Box in 5 laps. Energy to 100 percent, 33 laps. Fuel ratio
+   0.88. 88 litres. All New Mediums.", then the same after "Box in 3 laps.",
+   "Box next lap." and "Box this lap." If you come in before the box call on
+   the stop's own lap was made (at the pit entry after "Box next lap."),
+   Bernie says it once more as you come in: "In the pits. Energy to 100
+   percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums." Main's
+   stop box shows it from 5 laps out until you leave the pits, and the repeat
+   key says it again whenever you want it.
    In both runs the stop takes **four new tyres** and **fills to 100%**, so
    fuel always goes in. A car filled in litres hears "Box this lap. Fuel,
-   full tank. New tyres." (the pit screen and main screen show "Fuel: full
+   full tank. All New Mediums." (the pit screen and main screen show "Fuel: full
    tank"). The second stint is planned no longer than the full load reaches.
 3. **Drive in and out of the pit lane.** Do not go back to the garage with
    the game's menu: that measures nothing. If you do, Bernie says "That was
@@ -1800,16 +1836,18 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Plans ready. Plan A, run long: 2 stops, box lap 33. ... Which plan? Shift left bracket, minus or B." | In a race, 20 laps before the earliest stop, and again 10 laps before it while no plan is locked. |
 | "Pit window open. Box between lap 25 and 33." | The pit window for the next stop opens. Once a stop. |
 | "Plans re-checked after the spin. Plan B recommended." ("after the contact", "after the hit", or "after the damage" for body damage with nothing hit; "after the incident" for an iRacing hit that was neither a spin nor contact, or when a newer hit has come since) | With the Claude link: Claude has answered its re-check after a spin, contact or tyre hit (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). Only the plan letter is said, never Claude's own words. With a locked plan: "Plans re-checked after the spin. Locked plan still recommended." or "Plans re-checked after the spin. Claude now suggests plan B." Once per incident, after the engineer's incident call when one is waiting (it is still said with `--tyre-calls off`), and not while Claude is re-checking that incident again (or a newer one). Not urgent: it waits like the plans read-out. Dropped unsaid after 5 minutes, with new tyres or at the pit exit: an answer that came during the stop is not said after it. |
-| "Box in 3 laps." | The stop is three laps away. Once a stint. |
-| "Box next lap." | The stop is at the end of the next lap. Once a stint. |
-| "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. New tyres." | On the lap you pit at the end of. Once a lap. |
+| "Box in 5 laps." then what to take, for example "Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums." | The stop is five laps away. Once for each stop lap. |
+| "Box in 3 laps." then what to take | The stop is three laps away. Once for each stop lap. |
+| "Box next lap." then what to take | The stop is at the end of the next lap. Once for each stop lap. |
+| "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. All New Mediums." | On the lap you pit at the end of. Once a lap. |
+| "In the pits." then what to take | You came into the pit lane for a stop before "Box this lap." was said for it (at the pit entry after "Box next lap."). Once, as you come in. |
 | "Driver change." | Team races: straight after "Box this lap." at a swap stop. |
 | "Rejoin P7." ("Rejoin P5 in class." with more than one class) | A call of its own, one lap before the pit entry (straight after "Box this lap." when the pit lane begins late in the lap, as at most tracks) and again half a lap before it. It waits until the voice is free, then is said at once with the place of that moment: a car that passed you in between changes it. If the voice stays busy past its point it is dropped, never said late. When the cars ahead that are due in would put you higher once they have stopped: "Rejoin P14, about P4 after the stops." (an estimate: their stops are the app's estimate; "P3 to P6 after the stops" when it could be two places or more either way). When cars stop about the same time as you: "Rejoin P6 to P9." ("Rejoin about P7." for one car either side). The same when the pit lane at this track is only assumed (no stop has measured it yet) and a car is within about 6 seconds of where you come out: a range or "about", never one flat place. When cars of your class ahead have no stop known yet: "Rejoin P7 if the cars ahead stay out." |
 | "#12 has boxed. Cover: box this lap." | A class car behind has stood in its box for tyres and boxing now keeps you ahead (plan D). Once, as soon as the voice is free; dropped rather than said late; one a lap at most. "Cover on #12 off: it no longer keeps you ahead." once if the sums stop holding after it was said. |
 | "Undercut on #44 off: they've boxed. Now plan B, box lap 24." | A locked undercut or cover no longer holds. Said once, at once; the app has gone back to that plan already. |
 | "Out P14." ("Out P5 in class.") | In the pit lane, once you have stopped and again as you leave the box, when the place you come out in has moved 2 or more from the last "Rejoin" you heard (a long repair, a slow stop, cars coming in behind you). A "Rejoin" dropped unsaid does not count. Said when the voice is free. A range when it is not sure ("Out P9 to P12."). If the app was started with the car already in its box, see [Where you come out](#where-you-come-out-rejoin). |
-| "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre) | Three-quarters of the way round that lap. Once a lap, and not when "Box this lap." itself was said that late in the lap. |
-| "Box for wets. Wets 4 seconds a lap quicker." then what to take ("New wets.") and where you come out | The lap times say wets are quicker by more than the extra stop costs, and no locked plan stops later. Said as one call with the box call. "Box for slicks." on a drying track, "Box for inters." for a car that has them. With thin evidence, "Your lap times only." or "Earlier sessions only." instead of the seconds, or "Tyres not confirmed." after them when the rivals' tyres were worked out. Once; if you stay out, "Box, box. Box for wets." once a lap after. |
+| "Box, box. Box this lap." ("Box, box. All New Wets." when the stop changes the kind of tyre) | Three-quarters of the way round that lap. Once a lap, and not when "Box this lap." itself was said that late in the lap. |
+| "Box for wets. Wets 4 seconds a lap quicker." then what to take ("All New Wets.") and where you come out | The lap times say wets are quicker by more than the extra stop costs, and no locked plan stops later. Said as one call with the box call. "Box for slicks." on a drying track, "Box for inters." for a car that has them. With thin evidence, "Your lap times only." or "Earlier sessions only." instead of the seconds, or "Tyres not confirmed." after them when the rivals' tyres were worked out. Once; if you stay out, "Box, box. Box for wets." once a lap after. |
 | "Wets at the next stop." | The change is worth making at the stop already planned, more than a lap away. Once. |
 | "Set wets in the pit menu." | After either call above, while the game's pit menu is not set to those tyres. Once. |
 | "Wets quicker. Locked plan stops lap 13." | A locked plan stops later than the lap times say: news, not an instruction. Your countdown stays as it is. Once. |
@@ -1824,7 +1862,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Rain stopping." | The rain has stayed off for 45 seconds. Once each time. |
 | "Track drying." | The track has been drying for a minute with no rain. Once each time. |
 | "Race plan: long first. First stop lap 30." ("Race plan: no stop." for a race on one load) | In a race, when the plan picked on the Race plan page is first followed (see [Race plan](#race-plan)). Once, when the voice is free. |
-| "Plan changed. Box lap 16." ("Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. New tyres." when that stop is this lap or the next; "Plan changed. No more stops." with none left) | The race plan no longer fits the race and has been placed again over what is left of it. At once, and never more than one a lap. |
+| "Plan changed. Box lap 16." ("Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Mediums." when that stop is this lap, the next, or 3 or 5 laps away: it then takes the place of that countdown call; "Plan changed. No more stops." with none left) | The race plan no longer fits the race and has been placed again over what is left of it. At once, and never more than one a lap. |
 | "Race plan off. Following the best plan." | The race plan cannot be placed again and has been let go. Once, at once. |
 | "Box this lap." with what to take, said a second time | A race plan is followed and what the stop takes moved after "Box this lap." was said: what you heard last is what to set. |
 | "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99. You should see 50 litres. One stop, I will call it." ("Practice data run, 90 minutes. Virtual energy 100 percent, 33 laps. ..." for the 90 minute run; "Practice data run, 60 minutes. Fuel 50 litres, 18 laps. One stop, I will call it." for a car without virtual energy) | A practice data run has been started and the car is in the garage or the pits (see [Practice data run](#practice-data-run)). Once a run, and only in the pits. |
@@ -1833,11 +1871,20 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "That was the garage, not a pit stop." | Data run: the car went back to the garage by the game's menu instead of making the stop. Once a run, in the pits. |
 | "Data run complete. Measured fuel ratio 0.88, fuel use, tyre wear, tyre fade, lap time per litre and the pit lane. 60 minute session done. 90 minute session still to do." ("Data run ended." when it was stopped early; "Both practice sessions done." once both are) | The data run is done. Once, also in the pits and after the chequered flag. |
 
-What to take is said in this order: "Energy to N percent." (if the car has
-energy), then "Fuel, N litres." or "No fuel." (or "Fuel ratio 0.95." for a
-fuel-ratio car, said "Fuel ratio nought point nine five."), then "New tyres."
-or "Keep these tyres." once the wear rate is known ("New wets." or "New
-slicks." when the stop changes the kind of tyre). Where you come out is not in
+What to take is said in the order the game's pit menu has it: "Energy to N
+percent." (if the car has energy; "Energy to 100 percent, 33 laps." when the
+laps that energy lasts are known), then for a fuel-ratio car "Fuel ratio
+0.95." (said "Fuel ratio nought point ninety-five.") and the litres the
+cockpit will show after the stop ("82 litres."), or for any other car "Fuel,
+N litres." or "No fuel."; then the tyres. The tyres are named by the
+compound the game gives the car, in the plural: "All New Mediums." ("All New
+Tyres." when the game gives no name, never a compound the car does not
+have), "All New Wets." or "All New Slicks." when the stop changes the kind of
+tyre, and "Keep These Tyres." for none. Ask Bernie's plans can change only
+some tyres: "Front Mediums. Keep Rears.", "Rear Mediums. Keep Fronts.",
+"Left Mediums. Keep Rights.", "Right Mediums. Keep Lefts.", one tyre "Just
+Front Left.", three "Front Left, Front Right and Rear Left Mediums. Keep Rear
+Right." Where you come out is not in
 the box call: "Rejoin P14." (or "Rejoin P5 in class." with more than one
 class) follows as a call of its own, and is left out while it is not known.
 
@@ -1846,13 +1893,14 @@ Rules:
 - A call is said only once it has stayed true for 2.5 seconds, so a plan that
   flickers for a moment says nothing.
 - Each call is said once. The countdown starts again for the next stint when you
-  leave the pits.
-- Nothing is said in the pits, except "Out P14.", or once the chequered flag is out.
+  leave the pits, and again for a stop that moves to another lap.
+- Nothing is said in the pits, except "Out P14." and "In the pits." with the
+  stop, or once the chequered flag is out.
   A practice data run's own lines are the other exception: they are never
   urgent, and one that could not be said within 2 minutes is dropped (the two
   for the garage wait for as long as the car is in the pits).
-- "Box in 3 laps." needs exactly three laps: if the stop jumps from 4 laps away
-  to 2, it is skipped.
+- "Box in 5 laps." and "Box in 3 laps." need exactly five and three laps: if
+  the stop jumps from 4 laps away to 2, "Box in 3 laps." is skipped.
 - A locked undercut (U) or cover (D) gets the same countdown as any plan, and
   nothing else.
 - **Pit calls first.** While a pit call is waiting its 2.5 seconds, the gap,
@@ -2018,11 +2066,12 @@ Plan A locked, a stop at the end of lap 13, in a race with three classes:
 
 | Where you are | What you hear |
 |---|---|
-| Start of lap 10 | "Box in 3 laps." "Lap 1:49.3." then, on the straight, "2 tenths quicker than last lap." |
+| Start of lap 8 | "Box in 5 laps. Energy to 92 percent. Fuel, 4 litres. Keep These Tyres." |
+| Start of lap 10 | "Box in 3 laps. Energy to 92 percent. Fuel, 4 litres. Keep These Tyres." "Lap 1:49.3." then, on the straight, "2 tenths quicker than last lap." |
 | Start of lap 11 | "Lap 1:49.5." then, on the straight, "Gap ahead 2.1 seconds, gained 3 tenths." (the car behind is within 1 second, so only the car ahead) |
 | Lap 11, at the end of sector 2 | "Fastest sector 2, 34.66." (if it beats your best sector 2 so far) |
-| Start of lap 12 | "Box next lap." (no lap call on this lap) |
-| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep these tyres." then "Rejoin P7 in class." (no lap call) |
+| Start of lap 12 | "Box next lap. Energy to 92 percent. Fuel, 4 litres. Keep These Tyres." (no lap call on this lap) |
+| Start of lap 13 | "Box this lap. Energy to 92 percent. Fuel, 4 litres. Keep These Tyres." then "Rejoin P7 in class." (no lap call) |
 | Half-way round lap 13 | "Rejoin P7 in class." again, with the place of that moment |
 | Three-quarters round lap 13 | "Box, box. Box this lap." |
 | In the pits | Nothing, unless the place you come out in has moved 2 or more: "Out P9 in class." |
@@ -2031,7 +2080,7 @@ Plan A locked, a stop at the end of lap 13, in a race with three classes:
 
 A Le Mans Ultimate GT3 with its fuel ratio set too low would also hear "Fuel
 ratio too low. Set 0.95." from lap 10, and on lap 13 "Box this lap. Energy to 85
-percent. Fuel ratio 0.95. Keep these tyres." then "Rejoin P14." In a team race, at a
+percent. Fuel ratio 0.95. 81 litres. Keep These Tyres." then "Rejoin P14." In a team race, at a
 swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 
 ### Voice on and off
@@ -2202,7 +2251,8 @@ screens, and "Last call:" on the pit screen, keep the figures.
 | "Fuel, 64 litres." | "Fuel, sixty-four litres." |
 | "Fuel, 120 litres." | "Fuel, one hundred and twenty litres." |
 | "Energy to 85 percent." | "Energy to eighty-five percent." |
-| "Fuel ratio 0.95." | "Fuel ratio nought point nine five." |
+| "Fuel ratio 0.95." | "Fuel ratio nought point ninety-five." |
+| "Fuel ratio 0.60." | "Fuel ratio nought point sixty." |
 | "Rejoin P14." | "Rejoin P fourteen." |
 | "Gap ahead 2.4 seconds." | "Gap ahead two point four seconds." |
 | "Lap 1:49.3." | "Lap one forty-nine point three." |
@@ -2213,7 +2263,10 @@ screens, and "Last call:" on the pit screen, keep the figures.
 
 Zero is "nought". After the point each figure is said on its own, a nought
 among them too ("1.05" is "one point nought five"), but noughts at the end are
-not said ("1.20" is "one point two", "8.0" is "eight").
+not said ("1.20" is "one point two", "8.0" is "eight"). A fuel ratio is the
+one exception: in a line about the ratio it is said to both places, as the pit
+menu shows it: "0.60" is "nought point sixty", "0.95" "nought point
+ninety-five", "1.05" "one point nought five".
 
 ## How the plans work
 
@@ -2617,7 +2670,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Ctrl+[** | Locks the cover, when one is on offer | "Cover locked. Box lap 19." |
 | **Alt+'** | Unlocks the plan | "Plan unlocked." |
 | **`Shift+\`** | Reads the plans out, and which is locked | "Plan A is locked. Plan A, run long: ..." |
-| **`Ctrl+\`** | Says the last call again | The last call, as it was said. |
+| **`Ctrl+\`** | Says the last call again. While a stop is 5 laps away or less, while you are in the pits for it, and in a practice data run's garage phase, it says the stop's instructions instead | The last call, as it was said. Near a stop: "Box in 3 laps. Energy to 100 percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums." In the garage of a data run: the set-up line ("Practice data run, 60 minutes. Virtual energy 50 percent, ..."), or after going back to the garage by the menu, "That was the garage, not a pit stop. Set virtual energy 50 percent. Fuel ratio 0.99. You should see 50 litres." |
 | **`Alt+\`** | Voice on or off | "Voice on." or "Voice off." |
 | **Alt+8** | Tyre report | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. ..." |
 | **Ctrl+'** | Track and air temperatures | "Track 24 degrees. Air 18. ..." |
@@ -2625,7 +2678,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
 | **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
 | **Shift+U** | Consistency: how far apart your last five clean laps were, fastest to slowest, and the sector that varies most | "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." With fewer than three clean laps: "Not enough clean laps yet." A sector can vary more than the whole lap when you make the time up in another sector. |
-| **`` ` ``** (backtick, on its own) | Ask Bernie: one plan for boxing next lap; press again within 15 seconds of it being said to lock it (see [Ask Bernie](#ask-bernie)) | "We are checking." then "Box next lap. Fuel, 42 litres. New tyres. Stop about 58 seconds. Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40. 8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan." |
+| **`` ` ``** (backtick, on its own) | Ask Bernie: one plan for boxing next lap; press again within 15 seconds of it being said to lock it (see [Ask Bernie](#ask-bernie)) | "We are checking." then "Box next lap. Fuel, 42 litres. All New Mediums. Stop about 58 seconds. Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40. 8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan." |
 | **Shift+8** | Track limits now (Le Mans Ultimate): your track limits points and where the penalty comes | "Track limits, 2.5 of 4." With one point or less left: "Track limits, 3 of 4. Next one is a penalty." At the penalty: "Track limits, 4 of 4. Penalty reached." When the game does not say (iRacing, the demo race, track limits off): "Track limits not known." Not yet seen live. |
 
 If the plan a plan key locks is not on offer it says "No Plan C right now",
@@ -3251,12 +3304,16 @@ by while the plan is being worked out (Claude can take up to 20 seconds), it is
 worked out again from the lap you are on; if that happens twice you hear "That
 stop has gone by: ask again."
 
-For example: "Box next lap. Fuel, 42 litres. New tyres. Repair, 25 seconds.
+For example: "Box next lap. Fuel, 42 litres. All New Mediums. Repair, 25 seconds.
 Stop about 58 seconds. Rejoin P7: #12 2 seconds ahead, #33 1 second behind.
 One more stop, lap 40. 8 seconds quicker than plan B. Press lock within 15
-seconds to keep this plan." In the pit lane it says "In the pits: ask again on
-the out-lap.", and before the app has a fuel figure "Nothing to check yet: no
-fuel figure."
+seconds to keep this plan." In a Le Mans Ultimate car with a fuel ratio the
+fuel is said as the box calls say it, in the game's order: "Box next lap.
+Energy to 80 percent, 24 laps. Fuel ratio 0.82. 66 litres. All New Mediums.
+..." (when Claude picks its own energy target, the laps and litres are worked
+out for that target; litres that cannot be worked out are left out). In the
+pit lane it says "In the pits: ask again on the out-lap.", and before the app
+has a fuel figure "Nothing to check yet: no fuel figure."
 
 **Who works it out.** With a Claude key loaded (see
 [Adding your Claude key](#adding-your-claude-key)), Claude does, even when
@@ -3288,11 +3345,11 @@ next lap." ("Box this lap." once you have crossed the line). A lock after the
 lap of the stop has gone by locks nothing: "That stop has gone by: ask again."
 It is locked like any other plan: the countdown banner, the pit screen and the
 box call follow it, and with Claude's plan they say Claude's fuel, tyres,
-repair and stop time (the pit screen "NEW FL RL · No repair", the main page's
-banner "New FL RL · No repair · about 48 s"). The tyres are the ones the plan
-said: "Keep these tyres." stays so even if the app's own plan would now fit
-wets at that stop, and Claude's "New wets." is the box call's and the screens'
-("NEW WETS") even if the app's own plan changes no tyres there. After the stop the rest of the race is planned
+repair and stop time (the pit screen "Left Mediums. Keep Rights · No repair", the
+main page's banner "Left Mediums. Keep Rights · No repair · about 48 s"). The
+tyres are the ones the plan said: "Keep These Tyres." stays so even if the app's
+own plan would now fit wets at that stop, and Claude's "All New Wets." is the
+box call's and the screens' even if the app's own plan changes no tyres there. After the stop the rest of the race is planned
 as full stints, as with any locked plan. Unlock it as usual. If you do not lock
 it in time, the offer lapses without a word and the plan in force stays. A
 press while it is still checking is ignored; a press after a lapse asks again.
@@ -3462,7 +3519,7 @@ out).
 
 - The stop that changes kind fits **new tyres of that kind** (with the tyre
   change time), whatever the fuel or the tread say: "new tyres (wets)" on the
-  plan card, "NEW WETS" on the pit screen, "New wets." in the voice.
+  plan card, "All New Wets" on the screens and in the voice.
 - After it, the plans use the wear rate for those tyres in the conditions now.
 - Every lap still run on the wrong tyres counts against a plan, so running long
   costs time.
@@ -3813,7 +3870,7 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   measured tread, but never a wear rate: "wear rate: measuring" stays, there are
   no tyre warnings, no "Stop for tyres" plan, and no tyre words in the box call.
   A tyre that fails on track is not seen until it is measured in the pits. A
-  change of tyre kind ("Box for wets.", "New wets.") still works: it does not
+  change of tyre kind ("Box for wets.", "All New Wets.") still works: it does not
   need the tread.
 - **Spins and contact** are seen only from iRacing's incident points, the car's
   speed and iRacing's repair time, never from the tread: "Incident. Tyre wear

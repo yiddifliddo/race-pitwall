@@ -494,9 +494,9 @@ class VoiceTests(unittest.TestCase):
         take = {"energy_to_pct": 100, "add_l": 47.0, "new_tyres": False, "fuel_ratio": None,
                 "swap_to": "Test Driver 2", "rejoin": None}
         self.assertEqual(self.said(take), ["Box this lap. Driver change. Energy to 100 percent. Fuel, 47 litres. "
-                                           "Keep these tyres.", "Box, box. Box this lap."])
+                                           "Keep These Tyres.", "Box, box. Box this lap."])
         self.assertEqual(self.said(dict(take, swap_to=None)),
-                         ["Box this lap. Energy to 100 percent. Fuel, 47 litres. Keep these tyres.",
+                         ["Box this lap. Energy to 100 percent. Fuel, 47 litres. Keep These Tyres.",
                           "Box, box. Box this lap."])
 
 

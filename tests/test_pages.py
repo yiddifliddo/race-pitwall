@@ -644,10 +644,13 @@ class MainOneScreenTests(unittest.TestCase):
         self.assertLess(self.main.index("let lastState = null;"), first)
         self.assertLess(first, self.main.index("setInterval(tick, 250)"))
         tick = self.main[self.main.index("async function tick"):self.main.index("setInterval(tick, 250)")]
-        after = tick.index("try { fitScreen(false); } catch (e) {}")
+        # (Shrink only, unless the stop box came or went: then fitted afresh from the full size, and the
+        # timing table drawn again for the room it now has.)
+        after = tick.index("try { fitScreen(refit); if (refit && s.session) drawTiming(s); } catch (e) {}")
         self.assertLess(tick.index("drawPractice(s.data_run);"), after)
         self.assertLess(tick.index("drawIncidents(s);"), after)
-        self.assertEqual(self.code.count("fitScreen(false)"), 1)
+        self.assertLess(tick.index("let refit = false;"), after)
+        self.assertEqual(self.code.count("fitScreen(refit)"), 1)
         self.assertIn("lastState = s;", tick)
 
     def test_the_three_windows(self):
@@ -813,6 +816,66 @@ class MainOneScreenTests(unittest.TestCase):
         self.assertIn('<section class="panel grow" id="map-panel">\n      <h2>Track map', self.main)
         self.assertEqual(css_rule(self.main, "#timing-panel"), "min-height:262px")
         self.assertIn('<section class="panel grow" id="timing-panel" style="overflow:hidden">', self.main)
+
+
+class MainStopBoxTests(unittest.TestCase):
+    """The big stop box on Main (the projector's page): from 5 laps before every stop until the car
+    leaves the pits, "BOX IN 5 LAPS" ... "IN THE PITS", the fuel and the tyres, drawn from
+    state.next_stop.countdown, above Main's windows so the window switching never hides it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.main = (WEB / "index.html").read_text(encoding="utf-8")
+        cls.code = code_only(cls.main)
+        cls.draw = func(cls.main, "drawStopBox")
+
+    def test_it_is_above_the_windows_with_the_banner(self):
+        body = self.code[self.code.index("<body"):]
+        box, deck, guide = body.index('<section id="stopbox"'), body.index('<div id="deck">'), body.index('<section id="guide"')
+        self.assertLess(guide, box)
+        self.assertLess(box, deck)                     # not in any window: never switched away
+        for part in ('<div id="sb-head"></div>', '<div id="sb-fuel"></div>', '<div id="sb-tyres"></div>'):
+            self.assertIn(part, body[box:deck])
+
+    def test_it_shows_the_countdown_and_goes_when_there_is_none(self):
+        self.assertIn("const c = (s.next_stop || {}).countdown", self.draw)
+        for part in ("$('sb-head').textContent = c.head;", "$('sb-fuel').textContent = c.fuel || '';",
+                     "$('sb-tyres').textContent = c.tyres || '';"):
+            self.assertIn(part, self.draw)
+        self.assertIn("box.className = !on ? '' :", self.draw)
+        self.assertIn("#stopbox{display:none;", self.code)
+        self.assertIn("#stopbox.on{display:flex}", self.code)
+        # In the pits white, the last lap amber all over.
+        self.assertIn("c.laps_until == null ? 'pit' : c.laps_until <= 1 ? 'now' : 'soon'", self.draw)
+
+    def test_the_screen_is_fitted_again_when_it_comes_or_goes(self):
+        tick = self.code[self.code.index("refit = drawStopBox(s)") - 400:]
+        self.assertIn("else refit = drawStopBox({});", tick[:1200])
+        self.assertIn("return changed;", self.draw)
+
+    def test_it_is_big(self):
+        head = css_rule(self.main, "#sb-head")
+        self.assertRegex(head, r"font-size:(6\d|[7-9]\d)px")
+        self.assertRegex(css_rule(self.main, "#sb-fuel,#sb-tyres") or css_rule(self.main, "#sb-lines"),
+                         r"font-size:(3\d|[4-9]\d)px")
+
+    def test_every_key_it_reads_is_sent(self):
+        sim, eng = Simulator(race_minutes=30, seed=2), Engineer(log_dir=None)
+        seen = {}
+        for _ in range(20000):
+            sim.step(0.5)
+            state = eng.update(sim.snapshot())
+            card = state["next_stop"].get("countdown")
+            if card:
+                seen.setdefault(card["head"], card)
+            if "IN THE PITS" in seen:
+                break
+        self.assertEqual(list(seen)[:6], ["BOX IN 5 LAPS", "BOX IN 4 LAPS", "BOX IN 3 LAPS", "BOX IN 2 LAPS",
+                                          "BOX NEXT LAP", "BOX THIS LAP"])
+        self.assertIn("IN THE PITS", seen)
+        for card in seen.values():
+            self.assertTrue({"head", "laps_until", "fuel", "tyres", "words"} <= set(card))
+            self.assertTrue(card["fuel"] and card["tyres"], card)
 
 
 class MainPracticeSessionTests(unittest.TestCase):

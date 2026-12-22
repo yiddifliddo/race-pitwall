@@ -205,14 +205,15 @@ class EngineerTests(unittest.TestCase):
         # is filled to energy x ratio.
         box = [w for _, w in self.said if w.startswith("Box this lap.")]
         self.assertTrue(box)
-        self.assertRegex(box[0], r"^Box this lap\. Energy to \d+ percent\. Fuel ratio 0\.\d\d\. (Keep these|New) tyres\.$")
+        self.assertRegex(box[0], r"^Box this lap\. Energy to \d+ percent(, \d+ laps)?\. Fuel ratio 0\.\d\d\. \d+ litres\. "
+                                 r"(Keep These Tyres|All New Mediums)\.$")
         # Then where the car comes out, a call of its own: the simulated race has three classes, so the class place.
         # No car of the class has stopped yet: their tanks are only the latest they can stop, so it says so.
         after = [w for _, w in self.said][[w for _, w in self.said].index(box[0]) + 1]
         self.assertRegex(after, r"^Rejoin P\d+ in class( if the cars ahead stay out)?\.$")
         warn = [(lap, w) for lap, w in self.said if w.startswith("Fuel ratio too low")]
         self.assertEqual(len(warn), 1)
-        three = next(lap for lap, w in self.said if w == "Box in 3 laps.")
+        three = next(lap for lap, w in self.said if w.startswith("Box in 3 laps. Energy to "))
         self.assertEqual(warn[0][0], three)                                  # with the 3-laps call
         before = next(s for s in reversed(self.states) if s["guide"] and s["guide"]["phase"] == "box")
         take = before["guide"]["take"]
@@ -275,11 +276,14 @@ class EngineerTests(unittest.TestCase):
 class VoiceTests(unittest.TestCase):
     def test_take_words_for_a_fuel_ratio_car(self):
         take = {"add_l": 46.3, "energy_to_pct": 85, "new_tyres": False, "fuel_ratio": 0.95}
-        self.assertEqual(take_words(take), "Energy to 85 percent. Fuel ratio 0.95. Keep these tyres.")
+        self.assertEqual(take_words(take), "Energy to 85 percent. Fuel ratio 0.95. Keep These Tyres.")
         self.assertEqual(take_words(dict(take, fuel_ratio=1.0, new_tyres=True)),
-                         "Energy to 85 percent. Fuel ratio 1.00. New tyres.")
+                         "Energy to 85 percent. Fuel ratio 1.00. All New Tyres.")
         self.assertEqual(take_words(dict(take, fuel_ratio=None)),
-                         "Energy to 85 percent. Fuel, 46 litres. Keep these tyres.")       # as before
+                         "Energy to 85 percent. Fuel, 46 litres. Keep These Tyres.")       # as before
+        # With the litres the cockpit will show after the stop, in the game's order.
+        self.assertEqual(take_words(dict(take, fuel_after_l=80.8), "Medium"),
+                         "Energy to 85 percent. Fuel ratio 0.95. 81 litres. Keep These Tyres.")
 
     def state(self, lap, until_lap=10, status="low", t=100.0, in_pit=False):
         stop = {"lap": until_lap, "in_laps": 3.0, "add_l": 40.0, "energy_to_pct": 85, "new_tyres": False,
@@ -299,19 +303,21 @@ class VoiceTests(unittest.TestCase):
             out += calls.update(self.state(lap, t=t0 + i * 0.5, **kw))
         return out
 
+    FILL = "Energy to 85 percent. Fuel ratio 0.95. 81 litres. Keep These Tyres."
+
     def test_the_low_ratio_warning_comes_once_with_the_countdown(self):
         calls = PitCalls()
-        self.assertEqual(self.speak(calls, 5, 100.0), [])                    # five laps out: not yet
-        self.assertEqual(self.speak(calls, 7, 200.0), ["Box in 3 laps.", "Fuel ratio too low. Set 0.95."])
-        self.assertEqual(self.speak(calls, 9, 300.0), ["Box next lap."])     # not again this stint
+        self.assertEqual(self.speak(calls, 5, 100.0), ["Box in 5 laps. " + self.FILL])   # five laps out: no warning yet
+        self.assertEqual(self.speak(calls, 7, 200.0), ["Box in 3 laps. " + self.FILL, "Fuel ratio too low. Set 0.95."])
+        self.assertEqual(self.speak(calls, 9, 300.0), ["Box next lap. " + self.FILL])     # not again this stint
         # After a stop, the next stint can have its own warning.
         calls.update(self.state(10, t=400.0, in_pit=True))
         self.assertEqual(self.speak(calls, 28, 500.0, until_lap=31),
-                         ["Box in 3 laps.", "Fuel ratio too low. Set 0.95."])
+                         ["Box in 3 laps. " + self.FILL, "Fuel ratio too low. Set 0.95."])
 
     def test_no_warning_when_the_ratio_is_enough(self):
         for status in ("ok", "high", None):
-            self.assertEqual(self.speak(PitCalls(), 7, 100.0, status=status), ["Box in 3 laps."], status)
+            self.assertEqual(self.speak(PitCalls(), 7, 100.0, status=status), ["Box in 3 laps. " + self.FILL], status)
 
 
 class PageTests(unittest.TestCase):

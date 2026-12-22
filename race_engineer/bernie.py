@@ -6,7 +6,7 @@ at once, then works the whole race out again as if the car boxes at the end of n
 (Engineer.ask_plan, from the same live numbers as the plans: plans.follow_plan, the rejoin, the
 stop time) and says one plan:
 
-    Box next lap. Fuel, 42 litres. New tyres. Repair, 25 seconds. Stop about 58 seconds.
+    Box next lap. Fuel, 42 litres. All New Mediums. Repair, 25 seconds. Stop about 58 seconds.
     Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40.
     8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan.
 
@@ -280,6 +280,10 @@ def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None,
         "box_lap": first["lap"], "box_words": box_words(first["lap"], cur),
         "fuel_l": None if first.get("fuel_ratio") is not None else round(_num(first.get("add_l")) or 0.0, 1),
         "fuel_ratio": first.get("fuel_ratio"), "energy_to_pct": first.get("energy_to_pct"),
+        # As the box calls say the fuel: the laps the energy lasts, and on a fuel-ratio car the
+        # litres the cockpit shows after the stop.
+        "energy_laps": first.get("energy_laps"),
+        "fuel_after_l": first.get("fuel_after_l") if first.get("fuel_ratio") is not None else None,
         "new_tyres": bool(first.get("new_tyres")), "corners": list(WHEELS) if first.get("new_tyres") else [],
         "compound": first.get("compound") if first.get("compound_change") else None,
         "damage": (race.get("repair_s") or 0.0) > 0, "repair": repair > 0, "repair_s": round(repair, 1),
@@ -406,9 +410,9 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
     new["source"] = "claude"
     # What the lock takes at the stop (Engineer._guide puts it on the plan's first stop).
     first = plan["stops"][0]
-    # The kind of tyre, as said (tyre_words): a kind only with all four corners changed ("New wets."),
-    # else no change of kind at this stop, whatever the app's own plan had ("Keep these tyres.", "New
-    # fronts."), so the box call and the screens name the tyres the plan said.
+    # The kind of tyre, as said (tyre_words): a kind only with all four corners changed ("All New
+    # Wets."), else no change of kind at this stop, whatever the app's own plan had ("Keep These Tyres.",
+    # "Front Mediums. Keep Rears."), so the box call and the screens name the tyres the plan said.
     kind = new["compound"] if len(corners) == 4 and new["compound"] in CAT_WORDS else None
     # The stop's time too: the screens show the one said (est_stop_s, the whole stop as in the plans).
     plan["take_set"] = {"lap": first["lap"], "new_tyres": new["new_tyres"], "corners": corners,
@@ -418,6 +422,10 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
         plan["take_set"]["add_l"] = new["fuel_l"]
     if new["energy_to_pct"] is not None:
         plan["take_set"]["energy_to_pct"] = new["energy_to_pct"]
+        # Claude's own energy target: its laps and litres, not the app's (said and shown with it).
+        redo = refill(first, new["energy_to_pct"], capacity_l=capacity_l, space_l=ask.get("space_l"))
+        plan["take_set"].update(redo)
+        new.update(redo)
     plan["stops"][0] = take_stop(first, plan["take_set"])   # (the game's name for a new kind: Engineer._guide)
     plan["fresh_tyres"] = new["new_tyres"]
     return plan
@@ -426,11 +434,14 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
 def take_stop(stop: dict, take_set: dict, names: dict | None = None) -> dict:
     """The locked plan's stop as followed now (Engineer._guide) with what Claude's plan takes there
     (validate's take_set): its fill, energy, corners, repair and stop time, and the kind of tyre as
-    said: Claude's kind on four corners ("New wets."), else no change of kind at this stop, whatever
-    the plan as followed now fits there ("Keep these tyres." is not "New wets."). `names`: the game's
+    said: Claude's kind on four corners ("All New Wets."), else no change of kind at this stop, whatever
+    the plan as followed now fits there ("Keep These Tyres." is not "All New Wets."). `names`: the game's
     name for each kind (TyreTracker.compound_names), for a kind the plan did not fit itself."""
+    # (The laps and litres of Claude's own energy target are laid on even when not known: None, so the
+    # app's figures for another energy are never said with it.)
     out = dict(stop, **{k: v for k, v in take_set.items()
-                        if k not in ("lap", "compound", "compound_change") and v is not None})
+                        if k not in ("lap", "compound", "compound_change")
+                        and (v is not None or k in ("energy_laps", "fuel_after_l"))})
     if "compound_change" in take_set:
         kind = take_set.get("compound") if take_set["compound_change"] else None
         if kind is None:
@@ -443,6 +454,24 @@ def take_stop(stop: dict, take_set: dict, names: dict | None = None) -> dict:
     return out
 
 
+def refill(stop: dict, energy, *, capacity_l=None, space_l=None) -> dict:
+    """The laps and the litres of a stop for another energy target (Claude's) than its own:
+    {"energy_laps": the laps scale with the energy, "fuel_after_l": on a fuel-ratio car the game fills
+    the tank to the energy x the ratio, never past the tank and never to less than is in it at the
+    stop (the tank less `space_l`, the room then)}. None for what cannot be known; {} when the energy
+    is the stop's own."""
+    old = stop.get("energy_to_pct")
+    if energy is None or old is None or abs(float(energy) - float(old)) < 0.05:
+        return {}
+    laps = stop.get("energy_laps")
+    out = {"energy_laps": round(laps * energy / old, 1) if laps and old > 0 else None, "fuel_after_l": None}
+    ratio = stop.get("fuel_ratio")
+    if ratio is not None and capacity_l and space_l is not None:
+        fuel_in = max(0.0, capacity_l - space_l)
+        out["fuel_after_l"] = round(max(fuel_in, min(capacity_l, energy * ratio)), 1)
+    return out
+
+
 # -- the words -----------------------------------------------------------------------------------------
 
 def _secs(x: float) -> str:
@@ -451,33 +480,32 @@ def _secs(x: float) -> str:
 
 
 def tyre_words(ask: dict) -> str:
-    corners = ask.get("corners") or []
-    if not corners:
-        return "Keep these tyres."
-    if ask.get("compound") in CAT_WORDS and len(corners) == 4:
-        return f"New {CAT_WORDS[ask['compound']]}."
-    if len(corners) == 4:
-        return "New tyres."
-    if set(corners) == {"FL", "FR"}:
-        return "New fronts."
-    if set(corners) == {"RL", "RR"}:
-        return "New rears."
-    names = [WHEEL_WORDS[c] for c in corners]
-    return "New " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]) + "."
+    """The tyres the plan fits, in the words the box calls use (pitcalls.tyre_words): "All New
+    Mediums." ("tyre_name": the game's name for the compound on the car, put in by the Engineer;
+    without it "All New Tyres."), "All New Wets.", "Front Mediums. Keep Rears.", "Just Front Left.",
+    "Keep These Tyres."."""
+    from .pitcalls import tyre_words as said     # (here: pitcalls is not needed to load this module)
+    corners = [c for c in WHEELS if c in (ask.get("corners") or [])]
+    kind = ask.get("compound") if ask.get("compound") in CAT_WORDS and len(corners) == 4 else None
+    take = {"new_tyres": bool(corners), "corners": corners, "compound": kind, "compound_change": kind is not None,
+            "compound_name": None}
+    return said(take, ask.get("tyre_name")) + "."
 
 
 def plan_words(plan: dict) -> str:
     """The plan as said: the box lap, the take, the repair, the stop, the rejoin, the stops after and
     the comparison, in short sentences ("Box", never "Pit")."""
+    from .pitcalls import fuel_words             # (here: pitcalls is not needed to load this module)
     a = plan["ask"]
     bits = [a["box_words"] + "."]
-    if a.get("energy_to_pct") is not None:
+    # The fuel as the box calls say it, in the game's order: "Energy to 100 percent, 30 laps. Fuel
+    # ratio 0.82. 82 litres." (a car on litres alone: "Fuel, 42 litres.").
+    if a.get("fuel_ratio") is not None or a.get("fuel_l") is not None:
+        bits.append(fuel_words({"energy_to_pct": a.get("energy_to_pct"), "energy_laps": a.get("energy_laps"),
+                                "fuel_ratio": a.get("fuel_ratio"), "fuel_after_l": a.get("fuel_after_l"),
+                                "add_l": a.get("fuel_l")}))
+    elif a.get("energy_to_pct") is not None:
         bits.append(f"Energy to {a['energy_to_pct']:.0f} percent.")
-    if a.get("fuel_ratio") is not None:
-        bits.append(f"Fuel ratio {a['fuel_ratio']:.2f}.")
-    elif a.get("fuel_l") is not None:
-        litres = int(round(a["fuel_l"]))
-        bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
     bits.append(tyre_words(a))
     if a.get("damage"):
         bits.append(f"Repair, {_secs(a['repair_s'])}." if a.get("repair") else "No repair.")

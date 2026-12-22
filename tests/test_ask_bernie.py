@@ -219,7 +219,7 @@ class CalculatedPlanTests(unittest.TestCase):
         self.assertEqual((a["stops_after"], a["next_stop_lap"]), (1, 32))
         self.assertEqual(a["compare"], {"name": "plan A", "delta_s": 12.0, "est_time_cost_s": 110.0})
         words = bernie.plan_words(p)
-        self.assertTrue(words.startswith("Box next lap. Fuel, 42 litres. New tyres."), words)
+        self.assertTrue(words.startswith("Box next lap. Fuel, 42 litres. All New Tyres."), words)
         self.assertIn("Stop about 52 seconds.", words)
         self.assertIn("Rejoin P6: #12 2 seconds ahead, #33 1 second behind.", words)
         self.assertIn("One more stop, lap 32.", words)
@@ -467,6 +467,59 @@ class HeadTests(unittest.TestCase):
             self.assertEqual(self.head("Box next lap.", source=source), "Box this lap")
 
 
+def calc_ratio(race=None):
+    """The app's plan for a fuel-ratio car (Le Mans Ultimate's GT3): energy to 100%, 30 laps, ratio
+    0.82, 82 litres after the stop; 20 litres in now, 2 laps to the stop at 3 a lap (14 in at the stop:
+    76 of room in the 90 litre tank)."""
+    race = dict(RACE, **dict({"fuel_l": 20.0}, **(race or {})))
+
+    def follow(lap, fresh):
+        first = {"lap": lap, "in_laps": 2.0, "add_l": 68.0, "energy_to_pct": 100, "energy_laps": 30.0,
+                 "fuel_ratio": 0.82, "fuel_after_l": 82.0, "new_tyres": True, "est_stop_s": 60.0, "repair_s": 0.0,
+                 "rejoin": None}
+        return {"stops": [first, {"lap": 40}], "est_time_cost_s": 130.0, "save_pct": 0.0, "tyre_risk": False}
+    return bernie.calc_plan(follow, race, plans=PLANS, recommended="A", locked=None)
+
+
+class RatioFuelTests(unittest.TestCase):
+    """Ask Bernie's plan says the fuel as the box calls do, in the game's order: energy %, the laps,
+    the fuel ratio, the litres; with Claude's own energy target, that energy's laps and litres."""
+
+    def test_the_apps_plan_says_the_litres_after_the_ratio(self):
+        words = bernie.plan_words(calc_ratio())
+        self.assertTrue(words.startswith("Box next lap. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. "
+                                         "All New Tyres."), words)
+
+    def test_claudes_energy_gets_its_own_laps_and_litres(self):
+        c = calc_ratio()
+        plan = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=80, corners=list(bernie.WHEELS)), c)
+        self.assertIn("Energy to 80 percent, 24 laps. Fuel ratio 0.82. 66 litres. All New Tyres.",
+                      bernie.plan_words(plan))
+        ts = plan["take_set"]
+        self.assertEqual((ts["energy_to_pct"], ts["energy_laps"], ts["fuel_after_l"]), (80.0, 24.0, 65.6))
+        # Locked: the stop as followed now (the app's 100%) takes Claude's figures, so the countdown
+        # says that energy's laps and litres, not the app's.
+        take = bernie.take_stop(c["stops"][0], ts)
+        self.assertEqual(take_words(take), "Energy to 80 percent, 24 laps. Fuel ratio 0.82. 66 litres. All New Tyres.")
+        # Never less than is in the tank at the stop: 14 litres in, an energy target of 10% is 8.2.
+        low = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=10, corners=list(bernie.WHEELS)), c)
+        self.assertEqual(low["take_set"]["fuel_after_l"], 14.0)
+        # The same energy as the app's: the app's own figures stand.
+        same = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=100, corners=list(bernie.WHEELS)), c)
+        self.assertNotIn("fuel_after_l", same["take_set"])
+        self.assertIn("Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres.", bernie.plan_words(same))
+
+    def test_litres_not_known_are_left_out(self):
+        # No fuel reading (no room at the stop known): Claude's energy has no litres, and the app's 82
+        # litres are not said with it.
+        c = calc_ratio({"fuel_l": None})
+        plan = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=80, corners=list(bernie.WHEELS)), c)
+        self.assertIn("Energy to 80 percent, 24 laps. Fuel ratio 0.82. All New Tyres.", bernie.plan_words(plan))
+        take = bernie.take_stop(c["stops"][0], plan["take_set"])
+        self.assertIsNone(take["fuel_after_l"])
+        self.assertNotIn("litres", take_words(take))
+
+
 class TyreKindTests(unittest.TestCase):
     """The kind of tyre Claude's plan takes (validate's take_set, take_stop): the box call and both
     screens name the tyres the plan said."""
@@ -475,7 +528,7 @@ class TyreKindTests(unittest.TestCase):
         c = calc_wets()
         self.assertEqual((c["ask"]["compound"], c["ask"]["corners"]), ("wet", list(bernie.WHEELS)))
         plan = bernie.validate(dict(GOOD, corners=[], compound=None), c)
-        self.assertIn("Keep these tyres.", bernie.plan_words(plan))
+        self.assertIn("Keep These Tyres.", bernie.plan_words(plan))
         ts = plan["take_set"]
         self.assertEqual((ts["new_tyres"], ts["compound"], ts["compound_change"]), (False, None, False))
         self.assertFalse(plan["stops"][0]["compound_change"])
@@ -485,12 +538,12 @@ class TyreKindTests(unittest.TestCase):
         self.assertEqual((take["compound"], take["compound_change"], take["compound_name"], take["new_tyres"]),
                          (None, False, None, False))
         words = take_words(take)
-        self.assertIn("Keep these tyres.", words)
+        self.assertIn("Keep These Tyres.", words)
         self.assertNotIn("wets", words)
 
     def test_claude_fits_wets_when_the_app_does_not(self):
         plan = bernie.validate(dict(GOOD, corners=["RR", "FL", "RL", "FR"], compound="Wet"), calc())
-        self.assertIn("New wets.", bernie.plan_words(plan))
+        self.assertIn("All New Wets.", bernie.plan_words(plan))
         ts = plan["take_set"]
         self.assertEqual((ts["corners"], ts["compound"], ts["compound_change"]),
                          (list(bernie.WHEELS), "wet", True))
@@ -498,15 +551,15 @@ class TyreKindTests(unittest.TestCase):
         self.assertIsNone(live.get("compound_change"))
         take = bernie.take_stop(live, ts, {"wet": "Rain", "dry": "Medium"})
         self.assertEqual((take["compound"], take["compound_change"], take["compound_name"]), ("wet", True, "Rain"))
-        self.assertIn("New wets.", take_words(take))
+        self.assertIn("All New Rain Tyres.", take_words(take))
 
     def test_some_corners_change_no_kind(self):
         plan = bernie.validate(dict(GOOD, compound="wet"), calc_wets())  # two lefts
-        self.assertIn("New front left and rear left.", bernie.plan_words(plan))
+        self.assertIn("Left Tyres. Keep Rights.", bernie.plan_words(plan))
         ts = plan["take_set"]
         self.assertEqual((ts["compound"], ts["compound_change"]), (None, False))
         take = bernie.take_stop(calc_wets()["stops"][0], ts)
-        self.assertIn("New front left and rear left.", take_words(take))
+        self.assertIn("Left Tyres. Keep Rights.", take_words(take))
         self.assertNotIn("wets", take_words(take))
 
     def test_four_corners_of_the_apps_kind_keep_its_name(self):
@@ -515,7 +568,7 @@ class TyreKindTests(unittest.TestCase):
         self.assertEqual((ts["compound"], ts["compound_change"]), ("wet", True))
         take = bernie.take_stop(calc_wets()["stops"][0], ts, {})
         self.assertEqual(take["compound_name"], "Rain")
-        self.assertIn("New wets.", take_words(take))
+        self.assertIn("All New Rain Tyres.", take_words(take))
 
     def test_an_older_take_set_leaves_the_kind_alone(self):
         live = calc_wets()["stops"][0]
@@ -553,7 +606,7 @@ class ClaudeTests(WithSdk):
         self.assertEqual(a["rejoin"]["ahead"], {"car": "#12", "gap_s": 2.0})
         self.assertEqual(a["compare"]["delta_s"], -8.0)
         self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
-        self.assertIn("New front left and rear left.", got["words"])
+        self.assertIn("Left Tyres. Keep Rights.", got["words"])
         self.assertIn("8 seconds quicker than plan A.", got["words"])
         # The take the pit calls follow once locked: Claude's litres and corners on the first stop.
         self.assertEqual(got["plan"]["take_set"], {"lap": 11, "new_tyres": True, "corners": ["FL", "RL"],
@@ -831,19 +884,19 @@ class AppTests(unittest.TestCase):
                   "rejoin": {"place": None, "ahead": None, "ahead_gap_s": None, "behind": None, "behind_gap_s": None},
                   "next_stop_lap": None, "vs_current_s": None, "headline": "Box next lap for wets."}
         plan = bernie.validate(answer, c)
-        self.assertIn("New wets.", bernie.plan_words(plan))
+        self.assertIn("All New Wets.", bernie.plan_words(plan))
         self.app.engineer.select_plan(bernie.PLAN_ID, plan)
         state = self.app.engineer.update(self.app.source.poll())
         take = state["guide"]["take"]
         self.assertEqual((take["compound"], take["compound_change"], take["new_tyres"]), ("wet", True, True))
-        self.assertIn("New wets.", take_words(take))                      # the box call's take
+        self.assertIn("All New Wets.", take_words(take))                      # the box call's take
         self.assertEqual(self.app.engineer.orders["take"]["compound"], "wet")
         # And Claude keeping the tyres: no new tyres and no change of kind, as said.
         plan = bernie.validate(dict(answer, corners=[], compound=None), self.app.engineer.ask_plan())
         self.app.engineer.select_plan(bernie.PLAN_ID, plan)
         take = self.app.engineer.update(self.app.source.poll())["guide"]["take"]
         self.assertEqual((take["compound_change"], take["new_tyres"]), (False, False))
-        self.assertIn("Keep these tyres.", take_words(take))
+        self.assertIn("Keep These Tyres.", take_words(take))
 
     def test_a_stop_gone_by_is_not_locked(self):
         state = self.run_until_plans()
@@ -1019,12 +1072,16 @@ class PageTests(unittest.TestCase):
             self.assertIn("#bn-ask small:empty{display:none}", page)
 
     def test_the_take_shows_claudes_corners_and_repair(self):
-        # Locked with Claude's take: a change of some tyres, the repair or not, its stop time.
-        for page, new in ((self.pit, "'NEW ' + t.corners.join(' ')"), (self.main, "'New ' + t.corners.join(' ')")):
+        # Locked with Claude's take: a change of some tyres in the voice's words (the state's
+        # next_stop.setup.tyres, "Front Mediums. Keep Rears."), the repair or not, its stop time.
+        for page, caller in ((self.pit, "takeText(n.take, n.setup ? n.setup.tyres : '')"),
+                             (self.main, "takeText(g.take, multiClass(s), su ? su.tyres : '')")):
             take = page[page.index("function takeText"):]
             take = take[:take.index("\n}\n")]
-            self.assertIn(new, take)
-            self.assertIn("t.corners.length < 4", take)
+            self.assertIn("if (tyres) bits.push(tyres);", take)
+            self.assertIn(caller, page)
+            self.assertNotIn("'NEW ' + t.corners", take)
+            self.assertNotIn("'New ' + t.corners", take)
             self.assertIn("t.repair === true) bits.push('Repair')", take)
             self.assertIn("t.repair === false) bits.push('No repair')", take)
         self.assertIn("bits.push('about ' + t.est_stop_s + ' s')", self.main)
@@ -1043,14 +1100,19 @@ class PageTests(unittest.TestCase):
             self.assertNotIn("p.headline", draw)
 
     def test_the_take_names_the_tyres_the_plan_said(self):
-        # The kind of tyre on the take (compound_change, from Claude's take_set) comes before the
-        # corners and the keep-or-new: "Keep tyres" when Claude keeps them, "NEW WETS" when it fits them.
+        # The tyres as said (next_stop.setup.tyres) win; without them the kind of tyre on the take
+        # (compound_change, from Claude's take_set) comes before the corners and the keep-or-new:
+        # "Keep These Tyres" when Claude keeps them, "All New Wets" when it fits them.
         for page in (self.pit, self.main):
             take = page[page.index("function takeText"):]
             take = take[:take.index("\n}\n")]
             kind = take.index("if (t.compound_change && t.compound)")
-            self.assertLess(kind, take.index("else if (t.new_tyres && t.corners"))
+            self.assertLess(take.index("if (tyres) bits.push(tyres);"), kind)
             self.assertLess(kind, take.index("else if (t.new_tyres != null)"))
+            self.assertIn("'Keep These Tyres'", take)
+        take = self.pit[self.pit.index("function takeText"):]
+        self.assertLess(take.index("if (t.compound_change && t.compound)"),
+                        take.index("else if (t.new_tyres && t.corners"))
 
     def test_the_icon_is_the_stream_decks(self):
         self.assertEqual((ROOT / "race_engineer" / "web" / "bernie.png").read_bytes(),

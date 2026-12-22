@@ -26,7 +26,7 @@ from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, session_kind
-from .pitcalls import WHEEL_WORDS, next_stop, rejoin_point, to_entry
+from .pitcalls import WHEEL_WORDS, StopBox, next_stop, rejoin_point, setup as stop_setup, to_entry, tyre_name
 from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
@@ -180,6 +180,7 @@ class Engineer:
         self._watch: dict[int, tuple[float, float]] = {}       # car id -> (first, last) time seen on the track
         self.pit_rejoin: dict | None = None      # the stop under way: where the car comes out (any stop)
         self._predicted: list[dict] = []         # the rejoin taken at each point before the stop under way
+        self._stop_box = StopBox()               # Main's stop box: the countdown from 5 laps out, then the pits
         self.pit_events: list[dict] = []         # for the radio log: the game's estimate and the rejoin
         self._rejoin_ctx: tuple | None = None    # (Field, x now, reference lap) of this update's rejoin sums
         self._walk_pace: dict[int, float] = {}   # id of a stop -> the pace its rejoin was worked at
@@ -534,10 +535,13 @@ class Engineer:
         me = st.get("player") or {}
         cars = st.get("cars") or []
         field = len([c for c in cars if c.get("cls") == me.get("cls")]) if ctx["multi"] else len(cars)
-        return bernie.calc_plan(follow, race, plans=st.get("plans") or [],
+        plan = bernie.calc_plan(follow, race, plans=st.get("plans") or [],
                                 recommended=(st.get("call") or {}).get("recommended"),
                                 locked=self._locked, walk=self._walk, multi=ctx["multi"],
                                 locked_cost=self._locked_cost if self._locked else None, field=field or None)
+        if plan is not None and isinstance(plan.get("ask"), dict):
+            plan["ask"]["tyre_name"] = tyre_name(st)     # the tyres named as the box calls name them
+        return plan
 
     def ask_payload(self, plan: dict) -> dict:
         """Everything Claude needs to work Ask Bernie's plan out (bernie.SYSTEM): the race picture the
@@ -959,6 +963,11 @@ class Engineer:
             self._game_take(state["next_stop"], player, pit["assume"])
             self._plan_fill(state["next_stop"], snap, player, pit["assume"])
             self._note_predictions(state["next_stop"], player, snap)
+        # What the stop takes as said and shown ("Energy 100% · Ratio 0.82 · 82 L", "All New Mediums"),
+        # and Main's stop box: from 5 laps before the stop until the car leaves the pits (pitcalls.py).
+        ns = state["next_stop"]
+        ns["setup"] = stop_setup(ns.get("take"), tyre_name(state))
+        ns["countdown"] = self._stop_box.update(state)
         state["player"].update(self._fuel_ratio(snap, ratio_mode, state["next_stop"]["take"], over))
         # The pit-stop log (pitlog.py): what the stop was expected to be is the next stop as shown
         # before the car reached the pit lane.

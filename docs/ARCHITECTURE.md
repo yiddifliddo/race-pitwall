@@ -77,7 +77,9 @@ In words:
    spins and the damage, the weather
    and its trend, every car's kind of tyre, the lap-time crossover, Plan A/B/C
    (with any change of tyre kind, and any damage repair), the locked-plan
-   countdown and the next stop.
+   countdown and the next stop, with its set-up in words (`next_stop.setup`)
+   and Main's stop box (`next_stop.countdown`, from `pitcalls.StopBox`: 5 laps
+   before the stop until the car leaves the pit lane).
 3. **PitCalls** decides which pit calls are worth saying out loud (and, after
    them, the once-a-lap gaps, new best sectors and weather changes), marking
    each one urgent (a pit call, the tyre calls included) or not (a gap, sector
@@ -177,7 +179,7 @@ In words:
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
-| `pitcalls.py` | The next stop, and which calls to say, urgent or not | `next_stop()`, `PitCalls`, `Call`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
+| `pitcalls.py` | The next stop, and which calls to say, urgent or not; the stop's set-up in words (fuel in the game's order, the tyres by the game's compound name) and Main's stop box | `next_stop()`, `PitCalls`, `Call`, `take_words()`, `fuel_words()`, `fuel_text()`, `tyre_words()`, `tyre_name()`, `setup()`, `StopBox`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
 | `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate, and the backtick alone for Ask Bernie; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
@@ -1474,7 +1476,9 @@ with the stop at the end of next lap (this lap when the car cannot reach the
 next), keeping the tyres and with new ones, and `calc_plan()` takes the quicker
 one that does not run a set past the wear limit, walks the stops for the rejoin
 (`Engineer._walk()`), and adds `plan["ask"]`: the box lap and words, the litres
-or the energy and ratio, the corners and compound, the damage, the repair, the
+or the energy and ratio (with `energy_laps` and, on a fuel-ratio car,
+`fuel_after_l`, so `plan_words()` says the fuel as the box calls do, through
+`pitcalls.fuel_words()`), the corners and compound, the damage, the repair, the
 stop time (`est_stop_s`: the pit lane loss, the stand and the repair) split
 into `lane_s` and `stand_s`, the rejoin with the cars and gaps either side, the
 stops after it and the comparison with the plan in force (the locked plan by
@@ -1545,11 +1549,15 @@ name "Bernie's plan"; after the stop it runs on as "Run long"). A Claude plan's
 stop time) is laid on the locked plan's first stop while its lap is the one
 locked (`bernie.take_stop()`), so the box call says Claude's take
 (`pitcalls.take_words()` names some corners and the repair) and both pages'
-`takeText()` show it ("NEW FL RL", "No repair", the main page's "about 48 s").
+`takeText()` show it ("Left Mediums. Keep Rights", "No repair", the main page's
+"about 48 s"). With Claude's own energy target on a fuel-ratio car, the take's
+laps and litres are worked out again for it (`bernie.refill()`), so "Energy to
+80 percent, 24 laps. Fuel ratio 0.82. 66 litres." are that energy's figures.
 The kind of tyre is the one said (`tyre_words()`): `compound_change` true with
 Claude's kind only when it changes all four corners to a kind it names, else
-false, whatever the plan as followed now fits at that stop, so "Keep these
-tyres." is never "New wets." at the box and Claude's wets are ("NEW WETS"); the
+false, whatever the plan as followed now fits at that stop, so "Keep These
+Tyres" is never "All New Wets" at the box and Claude's wets are ("All New
+Wets"); the
 game's name for a kind the plan did not fit comes from
 `TyreTracker.compound_names`. Not
 locked in time, the offer lapses (`_lapse()`, an event for the radio log) and
@@ -2044,8 +2052,8 @@ nothing is saved until Start or the window closes.
   with the box call when the stop is this lap), "Wets at the next stop.", "Set
   wets in the pit menu.", the locked-plan news "Wets quicker. Locked plan stops
   lap 13.", a short "Box for slicks." when the tyres change after "Box this
-  lap." was said, and a reminder that names the tyres ("Box, box. New slicks.";
-  never in the same moment as the box call). `take_words()` says "New wets."
+  lap." was said, and a reminder that names the tyres ("Box, box. All New Slicks.";
+  never in the same moment as the box call). `take_words()` says "All New Wets."
   for a stop that changes the kind. After a hit, Claude's re-check answer
   gives one more information call (key `("recheck", n)`, in `INFO`):
   `recheck_words()`, "Plans re-checked after the spin. Plan B recommended." (or
@@ -2072,9 +2080,10 @@ nothing is saved until Start or the window closes.
 Standard library only. Everything about saying a call:
 
 - `spoken(text)`: the British wording for speech, used for both voices at the
-  moment of speaking ("Fuel ratio 0.95." is said "Fuel ratio nought point nine
-  five.", "P14" "P fourteen", "#93" "car ninety-three"; trailing noughts are
-  not said). The screens, `voice.last` and the API keep the text as written.
+  moment of speaking ("Fuel ratio 0.95." is said "Fuel ratio nought point
+  ninety-five.": the ratio after "ratio" or "Set" keeps both places,
+  `ratio_words()`; "P14" "P fourteen", "#93" "car ninety-three"; trailing
+  noughts are not said). The screens, `voice.last` and the API keep the text as written.
   `plain(text)` first strips everything but plain words and figures.
 - `Announcer`: one line at a time through a player, with the rules: an urgent
   line cuts off an info line being said and drops the info lines waiting; it
@@ -2605,7 +2614,7 @@ never shows the cue in its own tab.
   the data run's phase or the baseline's `n` changes. Text goes in with
   `textContent`; "tyre sets: no limit" is sent as `null`, never 0.
 - `pit.html` (`/pit`): one big instruction for driving (with "DRIVER CHANGE",
-  "BOX FOR WETS" with the evidence, what to take ("NEW WETS") and "Out P14" for
+  "BOX FOR WETS" with the evidence, what to take ("All New Wets") and "Out P14" for
   the stop, shrunk to fit the box), one short weather chip in the top bar, a
   warning row (every warning, "Pit menu: set New Wet", and the undercut offer or
   risk), laps left on fuel, energy and tyres, big lock buttons (U and D too
@@ -2764,4 +2773,4 @@ update when the new session is a race at the plan's game and track.
   "measuring", not 0.0. The numbers in the plans are arithmetic; Claude, when
   linked, only chooses.
 - **Plain words for a driver.** Short sentences, "box" wording for pit calls,
-  speeds in mph, figures said the British way ("nought point nine five").
+  speeds in mph, figures said the British way ("one point nought five").

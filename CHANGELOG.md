@@ -31,6 +31,22 @@ While the version starts with 0, anything can still change between versions.
   Required" never shows above a session that is done.
 - The car book keeps the mean track and air temperature of each data run's
   counted laps; the Race plan page says "measured 20 Dec, track 31°C".
+- A big stop box on Main, readable from across the room, for every stop
+  (the practice data run and races): from 5 laps before the stop until the
+  car leaves the pits. It says "BOX IN 5 LAPS" ... "BOX NEXT LAP", "BOX THIS
+  LAP" and "IN THE PITS", then the fuel in the game's order ("Energy 100% ·
+  Ratio 0.82 · 82 L", leaving out what the car does not have) and the tyres
+  ("All New Mediums"). It stays on whichever window Main is showing. New in
+  the API: `next_stop.setup` (the stop's fuel, tyres and spoken words) and
+  `next_stop.countdown` (the box itself).
+- "Box in 5 laps." with the full set-up, and the set-up said again as the car
+  comes into the pit lane ("In the pits. Energy to 100 percent, ...") when
+  the car came in before the box call on the stop's own lap was made.
+- The repeat key (Stream Deck, keyboard, `POST /api/key` "repeat") says the
+  stop's instructions again while a stop is 5 laps away or less, while the
+  car is in the pits for it, and in the data run's garage phase (after
+  "That was the garage, not a pit stop." on its own, with the load to set
+  added). Otherwise it repeats the last call as before.
 
 ### Changed
 
@@ -82,6 +98,27 @@ While the version starts with 0, anything can still change between versions.
   this plan, the backtick key and the start window's tick work as before.
   Main no longer turns to window 1 or holds its arrows while Bernie has a plan
   on offer.
+- Every countdown call says the whole stop: "Box in 5 laps.", "Box in 3
+  laps.", "Box next lap." and "Box this lap." each go on with the fuel in the
+  game's order (energy %, the laps it lasts when known, the fuel ratio, the
+  litres the cockpit will show) and then the tyres: "Box in 3 laps. Energy to
+  100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums." A car
+  with litres only says the litres, then the tyres; a car with no ratio
+  leaves the ratio out.
+- The tyres are said and shown by the compound the game gives, in the
+  plural: "All New Mediums", "All New Wets"; "All New Tyres" with no
+  compound name; "Keep These Tyres" for none. Ask Bernie's plans that change
+  only some tyres say "Front Mediums. Keep Rears.", "Left Mediums. Keep
+  Rights.", "Just Front Left." or "Front Left, Front Right and Rear Left
+  Mediums. Keep Rear Right." A compound the car does not have is never named.
+- Ask Bernie's spoken plan says the fuel as the countdown does: "Box next
+  lap. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New
+  Mediums. ..." When Claude picks its own energy target on a fuel-ratio car,
+  the laps and litres it says, and the box calls after locking it, are that
+  target's, not the app's.
+- The fuel ratio is said to both places, as the pit menu shows it: "0.60"
+  is "nought point sixty", "0.95" "nought point ninety-five" and "1.05" "one
+  point nought five". Any other figure is said as before.
 - The car book keeps every practice data run for good: the limit of 400
   cars is gone, and nothing deletes an entry. A write is still whole or not
   at all.
@@ -94,6 +131,13 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- In the practice data run the stop's instructions were never said: "Box in
+  3 laps." and "Box next lap." had no set-up in them, and the driver came in
+  at the next pit entry, a lap before the stop planned, so the box call on
+  the stop's own lap, the only call with the fuel and tyres in it, was never
+  made. Every countdown call now carries the set-up, and the pit lane says
+  it once more when the car came in early. The countdown is also tied to the
+  stop's lap, so a stop that moves is counted down again.
 - At the finish, Main and Pit said "Finished: 1 laps." for a one-lap race;
   they now say "1 lap".
 

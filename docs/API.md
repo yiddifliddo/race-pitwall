@@ -690,7 +690,11 @@ Things to know:
 
 The same as pressing a plan key: `{"action": "plan_b"}`. Actions: `plan_a`,
 `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`, `plans` (read them out),
-`repeat` (the last call again), `voice` (on or off), `tyres` (the tyre report),
+`repeat` (the last call again; while `next_stop.countdown` is shown, the
+stop's instructions, its `words`, and in a practice data run's garage phase
+with the car in the pits, the data run's set-up line: the latest of
+`datarun_start` and `datarun_garage`, with `data_run.start`'s load added when
+that is "That was the garage, not a pit stop." alone), `voice` (on or off), `tyres` (the tyre report),
 `temps` (the track and air temperatures, and the change since the start),
 `pace`, `sectors`, `consistency` (below), `ask` (Ask Bernie, as the
 backtick key: see [POST /api/bernie](#post-apibernie); a second `ask` while a
@@ -1356,7 +1360,12 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
     "tyre_risk": false,
     "warning": null,
     "save": null,
-    "in_pit": false
+    "in_pit": false,
+    "setup": {"fuel": "Energy 92% · Fuel +4 L", "tyres": "Keep These Tyres",
+              "words": "Energy to 92 percent. Fuel, 4 litres. Keep These Tyres."},
+    "countdown": {"head": "BOX IN 4 LAPS", "laps_until": 4, "stop_lap": 13, "came_in_from": null,
+                  "fuel": "Energy 92% · Fuel +4 L", "tyres": "Keep These Tyres",
+                  "words": "Box in 4 laps. Energy to 92 percent. Fuel, 4 litres. Keep These Tyres."}
   },
   "server_time": 1797046087.9713619,
   "voice": {"on": false, "available": true, "last": null, "engine": "windows", "speaker": "p254",
@@ -1860,7 +1869,7 @@ Each stop:
 | `swap_to` | string or null | | Team races: the driver who gets in at this stop; null when it is not a driver swap (always null with one driver). The main page lists "Lap 44: swap to Test Driver 2"; the pit screen shows "DRIVER CHANGE"; the voice adds "Driver change." |
 | `swap_extra_s` | number or null | s | Team races: what the swap adds to this stop (0 when hidden under the refuelling; already in `est_stop_s`). Null when not a swap. |
 | `compound`, `compound_name` | string or null | | With a change of tyre kind: the kind and the game's name fitted from this stop on; null before it, or with no change |
-| `compound_change` | bool | | This is the stop that changes the kind (new tyres of it). The plan card says "new tyres (wets)", the pit screen "NEW WETS", the voice "New wets." |
+| `compound_change` | bool | | This is the stop that changes the kind (new tyres of it). The plan card says "new tyres (wets)", the pit screen and the voice "All New Wets" (`setup.tyres`). |
 | `repair_s` | int | s | Only on a plan's first stop, and only while there is damage to repair (`damage.repair_s` above 0): the seconds the repair adds, whole. Already in `est_stop_s` and the plan's `est_time_cost_s`. Absent otherwise. The plan card shows "repair +25 s" before "about N s". |
 
 `rejoin` (see [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)): a car
@@ -2155,6 +2164,8 @@ the locked plan's if one is locked, else the recommended plan's.
 | `in_pit` | bool | The player is in the pits |
 | `entry_frac` | number or null | Where the pit lane begins (as `pit_times.entry_frac`) |
 | `to_entry_laps` | number or null | Laps to go to that stop's pit entry; null in the pits or when not known. The rejoin is said one lap and half a lap before it. |
+| `setup` | object or null | The stop's set-up as the voice says it and the screens show it, from `take`: `fuel` (the game's order, what the car lacks left out: `"Energy 100% · Ratio 0.82 · 82 L"`, `"Energy 85% · Fuel +45 L"`, `"Fuel +45 L"`, `"Fuel: full tank"`, `"No fuel"`), `tyres` (`"All New Mediums"`: the compound the game gives the car, plural, never one it does not have; `"All New Tyres"` with no name; `"All New Wets"` for a change of kind; `"Keep These Tyres"`; for Ask Bernie's plans `"Front Mediums. Keep Rears"`, `"Just Front Left"`, `"Front Left, Front Right and Rear Left Mediums. Keep Rear Right"`; empty when not known) and `words` (the spoken set-up: `"Energy to 100 percent, 33 laps. Fuel ratio 0.82. 82 litres. All New Mediums."`). Null with no `take`. |
+| `countdown` | object or null | Main's stop box: from 5 laps before the stop (`phase` `"run"` or `"box"`, `laps_until` 0 to 5) until the car leaves the pit lane after it. `head` (`"BOX IN 5 LAPS"` to `"BOX IN 2 LAPS"`, `"BOX NEXT LAP"`, `"BOX THIS LAP"`, `"IN THE PITS"`), `laps_until` (null in the pits), `stop_lap`, `came_in_from` (in the pits: how many laps before the stop the car came in, 0 on its lap; null on track), `fuel` and `tyres` (as in `setup`) and `words` (the countdown call with the set-up: `"Box in 3 laps. ..."`, `"In the pits. ..."`; what the repeat key says). In the pits it keeps the stop it counted down to (a locked plan's take in the pits wins). Null otherwise, and once the car or the session has finished. |
 
 ### undercut
 

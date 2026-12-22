@@ -145,7 +145,7 @@ and troubleshooting, in plain words. This README is the project overview.
   finish.
 - **Spoken pit calls** through the speakers or headset of the PC running the app,
   always with "box" wording, figures said the British way ("Fuel ratio nought
-  point nine five.", "Rejoin P fourteen."). A pit call cuts in over a gap or
+  point ninety-five.", "Rejoin P fourteen."). A pit call cuts in over a gap or
   sector line.
 - **A British voice for the engineer:** Piper's neural voice en_GB-vctk-medium,
   run on the PC's own processor (no internet), speaker p254 (a Surrey male) at
@@ -705,7 +705,9 @@ differ):
 
 With a window at a time there is a big arrow at the left and right edges: press one to turn to
 the next window (the right arrow shows "2/3"). The Left and Right arrow keys and Page Up and Page
-Down do the same. The top bar and the locked-plan banner stay on every window. Only an upright screen, or a very small one (a phone), stacks
+Down do the same. The top bar, the locked-plan banner and the big stop box ("BOX IN 5 LAPS" down to
+"IN THE PITS", with the fuel and tyres, from 5 laps before every stop until the pit exit) stay on every
+window. Only an upright screen, or a very small one (a phone), stacks
 the panels and scrolls. See [The main screen](docs/USER-MANUAL.md#the-main-screen).
 
 **The chequered flag.** When your own car crosses the line to finish a race (not practice,
@@ -946,12 +948,14 @@ are in the pits, and never after the flag.
 
 | When | What it says |
 |---|---|
-| Three laps before the stop | "Box in 3 laps." |
-| The lap before | "Box next lap." |
-| On the lap you pit at the end of | "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. New tyres." ("Fuel ratio 0.95." instead of the litres for a fuel-ratio car). In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. |
+| Five laps before the stop | "Box in 5 laps." then what to take, for example "Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums." |
+| Three laps before the stop | "Box in 3 laps." then what to take |
+| The lap before | "Box next lap." then what to take |
+| On the lap you pit at the end of | "Box this lap." then what to take, for example "Energy to 85 percent. Fuel, 40 litres. All New Mediums." ("Fuel ratio 0.95. 81 litres." instead of the litres to add for a fuel-ratio car). The tyres are named by the compound the game gives the car; "Keep These Tyres." when none are changed. In a team race, "Driver change." comes straight after "Box this lap." when the stop is a driver swap. |
+| In the pit lane, when you came in before "Box this lap." was said | "In the pits." then what to take, once. |
 | One lap and half a lap before the pit entry | "Rejoin P14." ("Rejoin P5 in class." in a race with more than one class), a call of its own (straight after the box call when the pit lane begins late in the lap), said when the voice is free with the place of that moment, dropped rather than said late. |
-| Three-quarters of the way round that lap (not when the box call itself came that late) | "Box, box. Box this lap." ("Box, box. New wets." when the stop changes the kind of tyre) |
-| The lap times say the other kind of tyre is quicker by more than the extra stop costs (the crossover), with nothing locked that stops later | "Box for wets. Wets 4 seconds a lap quicker." as one call with the box call, then what to take ("New wets.") and where you come out. "Box for slicks." on a drying track, "Box for inters." for a car that has them. Thin evidence says "Your lap times only." or "Earlier sessions only." instead of the seconds, or adds "Tyres not confirmed." when the rivals' tyres were worked out. If you stay out: "Box, box. Box for wets." once a lap. |
+| Three-quarters of the way round that lap (not when the box call itself came that late) | "Box, box. Box this lap." ("Box, box. All New Wets." when the stop changes the kind of tyre) |
+| The lap times say the other kind of tyre is quicker by more than the extra stop costs (the crossover), with nothing locked that stops later | "Box for wets. Wets 4 seconds a lap quicker." as one call with the box call, then what to take ("All New Wets.") and where you come out. "Box for slicks." on a drying track, "Box for inters." for a car that has them. Thin evidence says "Your lap times only." or "Earlier sessions only." instead of the seconds, or adds "Tyres not confirmed." when the rivals' tyres were worked out. If you stay out: "Box, box. Box for wets." once a lap. |
 | The change is for a stop already planned more than a lap away | "Wets at the next stop." |
 | After either, when the game's pit menu is not set to those tyres | "Set wets in the pit menu." |
 | A locked plan stops later than the lap times say | "Wets quicker. Locked plan stops lap 13." (news, not a second instruction) |
@@ -1024,7 +1028,8 @@ helper is started again at most once a minute. Only one voice talks at a time,
 and the calls keep their order.
 
 Figures are said in words, British style, when spoken; the screens keep the
-figures. "Fuel ratio 0.95." is said "Fuel ratio nought point nine five.",
+figures. "Fuel ratio 0.95." is said "Fuel ratio nought point ninety-five." (a
+ratio keeps both places, as the pit menu shows it: "0.60" is "nought point sixty"),
 "Rejoin P14." "Rejoin P fourteen.", "Fastest sector 2, 31.42." "Fastest sector
 two, thirty-one point four two.", "#93" "car ninety-three". Noughts at the end
 are not said ("1.20" is "one point two"). The full rules are in
@@ -1071,7 +1076,7 @@ where the `'`, `\` and backtick keys are.
 | <img src="streamdeck/png/cover.png" width="72" alt="Cover"> | Cover | Locks the cover, when one is on offer. | `Ctrl+[` |
 | <img src="streamdeck/png/unlock.png" width="72" alt="Unlock the plan"> | Unlock the plan | Unlocks the locked plan. | `Alt+'` |
 | <img src="streamdeck/png/plans.png" width="72" alt="Read the plans out"> | Read the plans out | Reads the plans out, and which is locked. | `Shift+\` |
-| <img src="streamdeck/png/repeat.png" width="72" alt="Say the last call again"> | Say the last call again | Says the last call again. | `Ctrl+\` |
+| <img src="streamdeck/png/repeat.png" width="72" alt="Say the last call again"> | Say the last call again | Says the last call again; while a stop is 5 laps away or less, or you are in the pits for it, the stop's instructions, and in a practice data run's garage, what to set. | `Ctrl+\` |
 | <img src="streamdeck/png/voice.png" width="72" alt="Voice on or off"> <img src="streamdeck/png/voice_off.png" width="72" alt="Voice off"> | Voice on or off | Turns the voice on or off. Use both icons for a two-state key. | `Alt+\` |
 | <img src="streamdeck/png/tyres.png" width="72" alt="Tyre report"> | Tyre report | Says the tyre report. | `Alt+8` |
 | <img src="streamdeck/png/temps.png" width="72" alt="Track and air temperatures"> | Track and air temperatures | Says the track and air temperatures. | `Ctrl+'` |

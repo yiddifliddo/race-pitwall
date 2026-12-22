@@ -214,7 +214,7 @@ function clock(s) {
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-function takeText(t) {
+function takeText(t, tyres) {
   if (!t) return '';
   const bits = [];
   if (t.fuel_ratio != null) {                    // no fuel item in this car's pit menu: energy and ratio set the fuel
@@ -225,11 +225,13 @@ function takeText(t) {
     // A practice data run's stop on a car without virtual energy fills the tank: "Fuel: full tank".
     bits.push(t.full_tank && Number(litres) > 0 ? 'Fuel: full tank' : Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L');
   }
-  // A change of tyre kind at this stop (the lap-time crossover): 'NEW WETS', 'NEW SLICKS'.
-  if (t.compound_change && t.compound) bits.push('NEW ' + (CAT_WORD[t.compound] || 'tyres').toUpperCase());
-  // Ask Bernie's plan from Claude may change only some tyres: 'NEW FL RL'.
-  else if (t.new_tyres && t.corners && t.corners.length > 0 && t.corners.length < 4) bits.push('NEW ' + t.corners.join(' '));
-  else if (t.new_tyres != null) bits.push(t.new_tyres ? 'NEW TYRES' : 'Keep tyres');
+  // The tyres as the voice says them (state.next_stop.setup.tyres, pitcalls.tyre_words): 'All New
+  // Mediums', 'All New Wets' (the lap-time crossover), 'Front Mediums. Keep Rears.' (Ask Bernie's
+  // plan from Claude), 'Keep These Tyres'.
+  if (tyres) bits.push(tyres);
+  else if (t.compound_change && t.compound) bits.push('All New ' + (CAT_WORD[t.compound] || 'tyres').replace(/^\w/, c => c.toUpperCase()));
+  else if (t.new_tyres && t.corners && t.corners.length > 0 && t.corners.length < 4) bits.push(bernieTyres(t.corners));
+  else if (t.new_tyres != null) bits.push(t.new_tyres ? 'All New Tyres' : 'Keep These Tyres');
   // ... and say whether to repair the damage (only set then: true or false).
   if (t.repair === true) bits.push('Repair'); else if (t.repair === false) bits.push('No repair');
   return bits.join('  ·  ');
@@ -307,7 +309,7 @@ function drawCall(s) {
   // The plan only works on less fuel a lap: still so once the driver is on the target.
   const saving = !!(n.save && n.save.fuel_target != null);
   const xo = !p.finished && !s.session.finished ? s.crossover : null;   // the lap-time crossover (wets / slicks)
-  let cls = '', head = '–', sub = '', take = takeText(n.take), out = '', swapTo = null;
+  let cls = '', head = '–', sub = '', take = takeText(n.take, n.setup ? n.setup.tyres : ''), out = '', swapTo = null;
   const dr = s.data_run && s.data_run.on !== false ? s.data_run : null;      // a practice data run (datarun.py)
   let takeLines = null;                          // the garage load of a data run, a line each
   if (p.finished) {                              // the car's own race is over: nothing below is live
@@ -678,13 +680,33 @@ function drawButtons(s) {
 // the plan on offer while its 15 seconds run. Greyed and doing nothing when switched off.
 const BN_CAT = { dry: 'slicks', inter: 'inters', wet: 'wets' };
 let bernieOn = false;
+// The tyres as the box calls say them (pitcalls.tyre_words): 'All New Mediums' (`name`: the game's name
+// for the compound on the car; none: 'All New Tyres'), 'All New Wets', 'Front Mediums. Keep Rears.',
+// 'Left Mediums. Keep Rights.', 'Just Front Left', 'Front Left, Front Right and Rear Left Mediums. Keep
+// Rear Right.', 'Keep These Tyres'.
+const BN_CORNER = { FL: 'Front Left', FR: 'Front Right', RL: 'Rear Left', RR: 'Rear Right' };
+const BN_PAIR = { 'FL FR': ['Front', 'Rears'], 'RL RR': ['Rear', 'Fronts'], 'FL RL': ['Left', 'Rights'], 'FR RR': ['Right', 'Lefts'] };
+function bnPlural(name) {
+  const w = String(name).trim().split(/\s+/).map(x => x.charAt(0).toUpperCase() + x.slice(1)).join(' ');
+  return /s$/i.test(w) ? w : /(y|rain)$/i.test(w) ? w + ' Tyres' : w + 's';
+}
+function bnAnd(xs) { return xs.length === 1 ? xs[0] : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]; }
+function bernieTyres(corners, kind, name) {
+  const got = ['FL', 'FR', 'RL', 'RR'].filter(c => corners.includes(c)), kept = ['FL', 'FR', 'RL', 'RR'].filter(c => !got.includes(c));
+  if (!got.length) return 'Keep These Tyres';
+  if (got.length === 4) return 'All New ' + (BN_CAT[kind] ? bnPlural(BN_CAT[kind]) : name ? bnPlural(name) : 'Tyres');
+  const noun = name ? bnPlural(name) : 'Tyres';
+  if (got.length === 1) return 'Just ' + BN_CORNER[got[0]];
+  const pair = BN_PAIR[got.join(' ')];
+  if (pair) return pair[0] + ' ' + noun + '. Keep ' + pair[1];
+  return bnAnd(got.map(c => BN_CORNER[c])) + ' ' + noun + '. Keep ' + bnAnd(kept.map(c => BN_CORNER[c]));
+}
 function bernieTake(p) {
   const bits = [];
   if (p.energy_to_pct != null) bits.push('Energy ' + Math.round(p.energy_to_pct) + '%');
   if (p.fuel_ratio != null) bits.push('ratio ' + num(p.fuel_ratio, 2));
   else if (p.fuel_l != null) bits.push(Math.round(p.fuel_l) <= 0 ? 'No fuel' : 'Fuel +' + num(p.fuel_l, 0) + ' L');
-  const c = p.corners || [];
-  bits.push(!c.length ? 'Keep tyres' : c.length === 4 ? 'New ' + (BN_CAT[p.compound] || 'tyres') : 'New ' + c.join(' '));
+  bits.push(bernieTyres(p.corners || [], p.compound, p.tyre_name));
   if (p.damage) bits.push(p.repair ? 'Repair ' + num(p.repair_s, 0) + ' s' : 'No repair');
   if (p.stop_s != null) bits.push('Stop ' + num(p.stop_s, 0) + ' s');
   return bits.join(' · ');

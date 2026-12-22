@@ -390,12 +390,18 @@ class FollowingThePlanTests(unittest.TestCase):
         self.assertLessEqual(plan_calls(self.said)[0][0], 3)
 
     def test_the_countdown_and_the_box_call_follow_the_plan(self):
-        self.assertEqual([lap for lap, w in self.said if w == "Box in 3 laps."], [6, 19])
-        self.assertEqual([lap for lap, w in self.said if w == "Box next lap."], [8, 21])
+        self.assertEqual([lap for lap, w in self.said if w.startswith("Box in 5 laps. ")], [4, 17])
+        self.assertEqual([lap for lap, w in self.said if w.startswith("Box in 3 laps. ")], [6, 19])
+        self.assertEqual([lap for lap, w in self.said if w.startswith("Box next lap. ")], [8, 21])
         box = [(lap, w) for lap, w in self.said if w.startswith("Box this lap.")]
         self.assertEqual([lap for lap, _ in box], [9, 22])
-        self.assertTrue(box[0][1].endswith("Keep these tyres."), box)
-        self.assertTrue(box[1][1].endswith("New tyres."), box)
+        self.assertTrue(box[0][1].endswith("Keep These Tyres."), box)
+        self.assertTrue(box[1][1].endswith("All New Mediums."), box)
+        # Each countdown call says the set-up its box call says.
+        for lap, words in box:
+            fill = words[len("Box this lap. "):]
+            for head, back in (("Box in 5 laps.", 5), ("Box in 3 laps.", 3), ("Box next lap.", 1)):
+                self.assertIn((lap - back, f"{head} {fill}"), self.said)
 
     def test_nothing_is_said_twice(self):
         counted = Counter((lap, w) for lap, w in self.said if w.startswith(("Box this", "Box next", "Box in")))
@@ -467,8 +473,8 @@ class DriftTests(unittest.TestCase):
         ch = changes(run["rows"])[0]
         self.assertEqual(ch["to"][0], 11)                    # the stop is the lap after the change
         words = next(w for _, w in run["said"] if w.startswith("Plan changed"))
-        self.assertRegex(words, r"^Plan changed\. Box lap 11\. Energy to \d+ percent\. .*tyres\.$")
-        self.assertEqual([lap for lap, w in run["said"] if w == "Box next lap."], [8])     # (for lap 9: not again)
+        self.assertRegex(words, r"^Plan changed\. Box lap 11\. Energy to \d+ percent, \d+ laps\. .*Tyres\.$")
+        self.assertEqual([lap for lap, w in run["said"] if w.startswith("Box next lap.")], [8])     # (for lap 9: not again)
         self.assertEqual([lap for lap, w in run["said"] if w.startswith("Box this lap.")], [9, 11])
 
     def test_a_stop_added_after_the_plans_last_stop_is_taken_off_when_it_is_not_needed_after_all(self):
@@ -577,7 +583,7 @@ class DriftTests(unittest.TestCase):
         # Lap 9's stop is missed: the stops move to laps 11 and 24, and each still fits the tyres the
         # driver chose for it, whichever way round they chose. (Lap 24, not 23: the last stint of a
         # plan spread again keeps room for two laps more, raceplan.EXTRA_LAPS, not one.)
-        for tyres, words in (("10", "New tyres."), ("01", "Keep these tyres."), ("00", "Keep these tyres.")):
+        for tyres, words in (("10", "All New Mediums."), ("01", "Keep These Tyres."), ("00", "Keep These Tyres.")):
             with self.subTest(tyres=tyres):
                 run = race(f"missed with tyres {tyres}")
                 ch, = changes(run["rows"])
@@ -692,10 +698,10 @@ class SteadyPlanTests(unittest.TestCase):
                 for stop in run["stops"]:
                     called = [w for lap, w in run["said"] if lap == stop["lap"] and w.startswith("Box this lap.")]
                     self.assertEqual(len(called), 1, called)
-                    self.assertTrue(called[0].endswith(take_words(stop["take"])), (called, stop["take"]))
+                    self.assertTrue(called[0].endswith(take_words(stop["take"], "Medium")), (called, stop["take"]))
                     # ... and that is what went in (the car has used a little by the pit exit).
                     target = stop["take"]["energy_to_pct"]
-                    self.assertRegex(called[0], rf"Energy to {target:.0f} percent\.")
+                    self.assertRegex(called[0], rf"Energy to {target:.0f} percent[.,]")
                     self.assertTrue(target - 1.5 <= stop["energy_out"] <= target + 0.5, (target, stop["energy_out"]))
 
     def test_the_fill_of_a_stop_is_held_through_its_lap_when_the_race_reads_a_lap_shorter(self):
@@ -746,7 +752,7 @@ class SteadyPlanTests(unittest.TestCase):
                 told = [(lap, w) for lap, w in plan_calls(run["said"]) if w.startswith("Plan changed")]
                 self.assertEqual([lap for lap, _ in told], [ch["at_lap"]])
                 # The stop is this lap or the next, so the call says what the car takes.
-                self.assertRegex(told[0][1], rf"^Plan changed\. Box lap {ch['to'][0]}\. Energy to \d+ percent\. ")
+                self.assertRegex(told[0][1], rf"^Plan changed\. Box lap {ch['to'][0]}\. Energy to \d+ percent[.,] ")
                 self.assertGreater(run["stops"][-1]["energy_out"], run["stops"][-1]["take"]["energy_to_pct"] - 1.5)
 
 
@@ -868,7 +874,7 @@ class ExtraLapsTests(unittest.TestCase):
         self.assertEqual([lap for lap, _ in box_calls(said)], planned)           # a box call on each, and no other
         for stop in run["stops"]:
             called = [w for lap, w in said if lap == stop["lap"] and w.startswith("Box this lap.")]
-            self.assertTrue(called[-1].endswith(take_words(stop["take"])), (called, stop["take"]))
+            self.assertTrue(called[-1].endswith(take_words(stop["take"], "Medium")), (called, stop["take"]))
             target = stop["take"]["energy_to_pct"]
             if target is not None:                   # what was called is what went in
                 self.assertTrue(target - 1.5 <= stop["energy_out"] <= target + 0.5, (target, stop["energy_out"]))
@@ -972,7 +978,7 @@ class RainTests(unittest.TestCase):
         self.assertEqual(len(wets), 1)
         self.assertEqual(wets[0][0], 10)
         self.assertEqual([(lap, w) for lap, w in plan["said"] if w.startswith("Box for wets.")], wets)
-        self.assertIn("New wets.", wets[0][1])
+        self.assertIn("All New Wets.", wets[0][1])
         # The stop is made on that lap, at the same moment as with no plan, two laps before the plan's.
         self.assertEqual([(s["lap"], s["t"], s["tyres"]) for s in plan["stops"]],
                          [(s["lap"], s["t"], s["tyres"]) for s in none["stops"]])
@@ -1154,7 +1160,7 @@ class LettingGoTests(unittest.TestCase):
         self.assertTrue(told[0][1].startswith("Plan changed. Box lap 13. Energy to "), told)
         self.assertEqual([s["lap"] for s in run["stops"]], [13])
         stop = run["stops"][0]
-        self.assertTrue(told[0][1].endswith(take_words(stop["take"])), (told, stop["take"]))
+        self.assertTrue(told[0][1].endswith(take_words(stop["take"], "Medium")), (told, stop["take"]))
         target = stop["take"]["energy_to_pct"]
         self.assertTrue(target - 1.5 <= stop["energy_out"] <= target + 0.5, (target, stop["energy_out"]))
 
@@ -1414,6 +1420,9 @@ def stop_guide(stop_lap: int, lap: int) -> dict:
             "tyre_risk": None, "warning": None, "save": None}
 
 
+STOP_GUIDE_SAID = "{} Energy to 85 percent. Fuel ratio 0.84. All New Tyres."      # a countdown call for stop_guide
+
+
 def changed(n: int, to: list, at_lap: int = 5) -> dict:
     return {"n": n, "at_lap": at_lap, "why": "Cannot reach lap 29 on the fuel you have.", "from": [29, 58], "to": to}
 
@@ -1442,7 +1451,7 @@ class PlanWordsTests(unittest.TestCase):
 
     def test_a_change_for_this_lap_or_the_next_says_what_the_car_takes(self):
         base = base_state(stop_laps=[16, 40], next_lap=16, changed=changed(1, [16, 40], at_lap=15))
-        full = "Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. New tyres."
+        full = "Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Tyres."
         self.assertEqual(self.words(base, lap=15, guide=stop_guide(16, 15)), [full])
         self.assertEqual(self.words(base, lap=16, guide=stop_guide(16, 16)), [full])
         self.assertEqual(self.words(base, lap=14, guide=stop_guide(16, 14)), ["Plan changed. Box lap 16."])
@@ -1504,17 +1513,19 @@ class PlanCallTests(unittest.TestCase):
         calls = PitCalls()
         base = base_state(stop_laps=[16, 40], next_lap=16, changed=changed(1, [16, 40], at_lap=16))
         said = self.run_calls(calls, base, 1600.0, lap=16, frac=0.1, guide=stop_guide(16, 16))
-        self.assertEqual(said, ["Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. New tyres."])
+        self.assertEqual(said, ["Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Tyres."])
 
     def test_the_countdown_runs_to_the_new_lap_after_a_change(self):
         calls = PitCalls()
-        self.assertIn("Box in 3 laps.", self.run_calls(calls, base_state(stop_laps=[8, 30], next_lap=8), 500.0,
-                                                       lap=5, guide=stop_guide(8, 5)))
+        self.assertIn(STOP_GUIDE_SAID.format("Box in 3 laps."),
+                      self.run_calls(calls, base_state(stop_laps=[8, 30], next_lap=8), 500.0, lap=5, guide=stop_guide(8, 5)))
         moved = base_state(stop_laps=[12, 30], next_lap=12, changed=changed(1, [12, 30], at_lap=6))
         self.assertEqual(self.run_calls(calls, moved, 600.0, lap=6, guide=stop_guide(12, 6)),
                          ["Plan changed. Box lap 12."])
-        self.assertEqual(self.run_calls(calls, moved, 900.0, lap=9, guide=stop_guide(12, 9)), ["Box in 3 laps."])
-        self.assertEqual(self.run_calls(calls, moved, 1100.0, lap=11, guide=stop_guide(12, 11)), ["Box next lap."])
+        self.assertEqual(self.run_calls(calls, moved, 900.0, lap=9, guide=stop_guide(12, 9)),
+                         [STOP_GUIDE_SAID.format("Box in 3 laps.")])
+        self.assertEqual(self.run_calls(calls, moved, 1100.0, lap=11, guide=stop_guide(12, 11)),
+                         [STOP_GUIDE_SAID.format("Box next lap.")])
 
     def test_letting_go_is_said_once(self):
         calls = PitCalls()
@@ -1527,7 +1538,7 @@ class PlanCallTests(unittest.TestCase):
         calls = PitCalls()
         base = base_state(stop_laps=[16, 40], next_lap=16)
         self.run_calls(calls, base, 100.0, lap=2)            # (the start call)
-        first = "Box this lap. Energy to 85 percent. Fuel ratio 0.84. New tyres."
+        first = "Box this lap. Energy to 85 percent. Fuel ratio 0.84. All New Tyres."
         self.assertEqual(self.run_calls(calls, base, 1600.0, lap=16, frac=0.1, guide=stop_guide(16, 16)), [first])
         self.assertEqual(self.run_calls(calls, base, 1606.0, lap=16, frac=0.2, guide=stop_guide(16, 16)), [])
         less = stop_guide(16, 16)
@@ -1536,7 +1547,7 @@ class PlanCallTests(unittest.TestCase):
         self.assertEqual([str(w) for w in calls.update(call_state(base, t=1612.0, lap=16, frac=0.3, guide=less))], [])
         self.assertEqual(self.run_calls(calls, base, 1612.5, lap=16, frac=0.3, guide=stop_guide(16, 16)), [])
         # ... and once it has stood, it is said once: the fill the driver heard last is the fill taken.
-        again = "Box this lap. Energy to 70 percent. Fuel ratio 0.80. New tyres."
+        again = "Box this lap. Energy to 70 percent. Fuel ratio 0.80. All New Tyres."
         self.assertEqual(self.run_calls(calls, base, 1620.0, lap=16, frac=0.4, guide=less), [again])
         self.assertEqual(self.run_calls(calls, base, 1626.0, lap=16, frac=0.5, guide=less), [])
         # Back to what was said first: that is news again, once.
@@ -1547,11 +1558,11 @@ class PlanCallTests(unittest.TestCase):
         calls = PitCalls()
         base = base_state(stop_laps=[16, 40], next_lap=16, changed=changed(1, [16, 40], at_lap=16))
         self.assertEqual(self.run_calls(calls, base, 1600.0, lap=16, frac=0.1, guide=stop_guide(16, 16)),
-                         ["Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. New tyres."])
+                         ["Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Tyres."])
         less = stop_guide(16, 16)
         less["take"] = dict(less["take"], energy_to_pct=70)
         self.assertEqual(self.run_calls(calls, base, 1610.0, lap=16, frac=0.3, guide=less),
-                         ["Box this lap. Energy to 70 percent. Fuel ratio 0.84. New tyres."])
+                         ["Box this lap. Energy to 70 percent. Fuel ratio 0.84. All New Tyres."])
 
     def test_a_locked_plans_box_call_is_not_said_again_for_a_fill_that_moves(self):
         # Only the race plan's stop: a plan the driver locked keeps its one box call, as before.

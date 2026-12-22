@@ -243,8 +243,8 @@ What that means on screen and in the calls:
 
 - tread per wheel shows; "wear rate: measuring" stays;
 - no tyre warnings and no tyre-limited plans ("Stop for tyres" never appears);
-- the "Box this lap." call says what fuel to take but no tyre words ("Keep these
-  tyres." / "New tyres.");
+- the "Box this lap." call says what fuel to take but no tyre words ("Keep These
+  Tyres." / "All New Tyres.", or the compound's name);
 - a failed tyre shows only once a measurement in the pits gives under 2%, so a
   tyre destroyed on track is not seen until then;
 - sets used are still counted from the jump in tread when new tyres are fitted;

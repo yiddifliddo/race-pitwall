@@ -5,6 +5,18 @@ and what does the car take. PitCalls decides when that is worth saying out loud,
 and marks each call urgent (about the stop or the tyres) or not (gaps, sectors);
 Speaker (voice.py) says it through this PC's default speakers or headset.
 
+The countdown to every stop (a locked plan's, the recommended plan's, the race plan's, the
+practice data run's) says the whole stop each time: "Box in 5 laps.", "Box in 3 laps.", "Box
+next lap." and "Box this lap.", each followed by take_words(): the fuel in the game's order
+(energy %, the laps it lasts when known, the fuel ratio, the litres the cockpit will show; or the
+litres to add for a car on litres alone), then the tyres by the game's name for the car's
+compound ("All New Mediums.": tyre_name, tyre_words). Each is keyed to the stop's lap, so a stop
+that moves is counted down again. A car that comes into the pit lane before "Box this lap." was
+said for its stop (in at the pit entry after "Box next lap.", as the first real data run did) is
+told the stop once as it comes in: "In the pits. Energy to ...". StopBox makes Main's stop box
+(state["next_stop"]["countdown"]) from 5 laps out until the pit exit; its words are what the repeat
+key says (server.py stop_words).
+
 Every call is worded on the update it is handed to the voice, from the state of that moment (the
 gap call's gaps are those of the moment it goes, not of the line; Claude's re-check call says the
 plan locked and recommended then). The info calls are handed to the voice only when it is free
@@ -58,7 +70,7 @@ from .rejoin import after_phrase, place_phrase
 from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 from .penalties import penalty_words, short_words
-from .weather import CAT_WORDS
+from .weather import CAT_WORDS, compound_category
 from .keys import spoken
 from .radio import TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
@@ -164,34 +176,200 @@ def _next_stop(state: dict) -> dict:
     return out
 
 
-def take_words(take: dict | None) -> str:
-    """What the car takes at a stop, as a sentence to say."""
+CORNER_NAMES = {"FL": "Front Left", "FR": "Front Right", "RL": "Rear Left", "RR": "Rear Right"}
+# Two corners on one axle or one side: that word, and the word for the two kept.
+PAIR_WORDS = {frozenset(("FL", "FR")): ("Front", "Rears"), frozenset(("RL", "RR")): ("Rear", "Fronts"),
+              frozenset(("FL", "RL")): ("Left", "Rights"), frozenset(("FR", "RR")): ("Right", "Lefts")}
+BOX_FROM_LAPS = 5          # the countdown (and Main's stop box) begins this many laps before the stop
+COUNTDOWN = {5: "five", 3: "three", 1: "next"}     # the countdown calls before the box lap: laps to go -> key
+
+
+def tyre_name(state: dict) -> str | None:
+    """The game's name for the compound on the player's car ("Medium"), when it is one a stop can
+    name: one compound of a known kind, and one the car's own list has when the game gives a list (a
+    GT3 in Le Mans Ultimate has Mediums and Wets only: no other is ever named). None otherwise."""
+    comp = state.get("compounds") or {}
+    name = str((comp.get("player") or {}).get("name") or "").strip()
+    if not name or "/" in name or compound_category(name) == "unknown":
+        return None
+    avail = [str(n).strip().casefold() for n in comp.get("available") or [] if str(n).strip()]
+    if avail and name.casefold() not in avail:
+        return None
+    return name
+
+
+def _plural(name: str) -> str:
+    """A compound's name as the tyres are called, each word with a capital: "Medium" -> "Mediums",
+    "Wet" -> "Wets", "Dry" -> "Dry Tyres", "Rain" -> "Rain Tyres" (not "Rains")."""
+    words = " ".join(w[:1].upper() + w[1:] for w in str(name).split())
+    if words.lower().endswith("s"):
+        return words
+    return words + " Tyres" if words.lower().endswith(("y", "rain")) else words + "s"
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def tyre_words(take: dict | None, name: str | None = None) -> str:
+    """The tyres a stop fits, as said and as shown: "All New Mediums" (`name`: the game's name for the
+    compound on the car, tyre_name; with none, "All New Tyres"); a change of compound by its own
+    name ("All New Wets"); only some corners (Ask Bernie's plan from Claude: bernie.validate): "Front
+    Mediums. Keep Rears.", "Rear Mediums. Keep Fronts.", "Left Mediums. Keep Rights.", "Right
+    Mediums. Keep Lefts.", one tyre "Just Front Left.", three "Front Left, Front Right and Rear Left
+    Mediums. Keep Rear Right."; none: "Keep These Tyres". Without the last full stop (the caller
+    adds it). "" when the stop says nothing about tyres."""
+    if not take:
+        return ""
+    if take.get("compound_change") and take.get("compound"):
+        cname = take.get("compound_name")
+        noun = _plural(cname) if cname and "/" not in str(cname) and compound_category(cname) != "unknown" \
+            else CAT_WORDS.get(take["compound"], "tyres").title()
+        return f"All New {noun}"
+    noun = _plural(name) if name else "Tyres"
+    corners = take.get("corners")
+    if isinstance(corners, list) and 0 < len(corners) < 4:
+        got = [c for c in ("FL", "FR", "RL", "RR") if c in corners]
+        kept = [c for c in ("FL", "FR", "RL", "RR") if c not in got]
+        if len(got) == 1:
+            return f"Just {CORNER_NAMES[got[0]]}"
+        pair = PAIR_WORDS.get(frozenset(got))
+        if pair:
+            return f"{pair[0]} {noun}. Keep {pair[1]}"
+        return f"{_and([CORNER_NAMES[c] for c in got])} {noun}. Keep {_and([CORNER_NAMES[c] for c in kept])}"
+    if take.get("new_tyres") is None:
+        return ""
+    return f"All New {noun}" if take["new_tyres"] else "Keep These Tyres"
+
+
+def fuel_words(take: dict | None) -> str:
+    """The fuel a stop takes, as said, in the order the game's pit menu has it: "Energy to 100
+    percent, 30 laps. Fuel ratio 0.82. 82 litres." (the laps when the energy's laps are known; the
+    litres the cockpit will show after the stop). A car with no fuel ratio: "Energy to 85 percent.
+    Fuel, 45 litres."; a litres car: "Fuel, 45 litres.", "No fuel." or "Fuel, full tank."."""
     if not take:
         return ""
     bits = []
     if take.get("energy_to_pct") is not None:
-        bits.append(f"Energy to {take['energy_to_pct']:.0f} percent.")
+        laps = take.get("energy_laps")
+        n = _whole(laps) if isinstance(laps, (int, float)) and not isinstance(laps, bool) and laps > 0 else 0
+        bits.append(f"Energy to {take['energy_to_pct']:.0f} percent"
+                    + (f", {n} {'lap' if n == 1 else 'laps'}." if n > 0 else "."))
     if take.get("fuel_ratio") is not None:
-        # No fuel item in this car's pit menu: the ratio sets the fuel. Said "nought point nine
-        # five" (voice.spoken).
+        # No fuel item in this car's pit menu: the ratio sets the fuel, and the cockpit shows the
+        # litres. "0.82" is said "nought point eighty-two" (voice.spoken).
         bits.append(f"Fuel ratio {ratio_words(take['fuel_ratio'])}.")
+        if take.get("fuel_after_l") is not None:
+            litres = _whole(take["fuel_after_l"])
+            bits.append(f"{litres} {'litre' if litres == 1 else 'litres'}.")
     elif take.get("full_tank") and (take.get("add_l") or 0.0) > 0:
         bits.append("Fuel, full tank.")          # (a practice data run's stop in a car without virtual energy)
     else:
         litres = _whole(take.get("add_l") or 0.0)
         bits.append("No fuel." if litres <= 0 else f"Fuel, {litres} {'litre' if litres == 1 else 'litres'}.")
-    corners = take.get("corners")
-    if take.get("compound_change") and take.get("compound"):
-        bits.append(f"New {CAT_WORDS.get(take['compound'], 'tyres')}.")      # "New wets.", "New slicks."
-    elif isinstance(corners, list) and 0 < len(corners) < 4:
-        # Ask Bernie's plan from Claude may change only some tyres (bernie.validate).
-        names = [WHEEL_WORDS[c] for c in ("FL", "FR", "RL", "RR") if c in corners]
-        bits.append("New " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]) + ".")
-    elif take.get("new_tyres") is not None:
-        bits.append("New tyres." if take["new_tyres"] else "Keep these tyres.")
+    return " ".join(bits)
+
+
+def fuel_text(take: dict | None) -> str:
+    """The fuel a stop takes as Main's stop box shows it, in the game's order, with what the car does
+    not have left out: "Energy 100% · Ratio 0.82 · 82 L", "Energy 85% · Fuel +45 L", "Fuel +45 L",
+    "No fuel", "Fuel: full tank"."""
+    if not take:
+        return ""
+    bits = []
+    if take.get("energy_to_pct") is not None:
+        bits.append(f"Energy {take['energy_to_pct']:.0f}%")
+    if take.get("fuel_ratio") is not None:
+        bits.append(f"Ratio {ratio_words(take['fuel_ratio'])}")
+        if take.get("fuel_after_l") is not None:
+            bits.append(f"{_whole(take['fuel_after_l'])} L")
+    elif take.get("full_tank") and (take.get("add_l") or 0.0) > 0:
+        bits.append("Fuel: full tank")
+    else:
+        litres = _whole(take.get("add_l") or 0.0)
+        bits.append("No fuel" if litres <= 0 else f"Fuel +{litres} L")
+    return " · ".join(bits)
+
+
+def take_words(take: dict | None, name: str | None = None) -> str:
+    """What the car takes at a stop, as sentences to say: the fuel (fuel_words), then the tyres
+    (tyre_words; `name`: tyre_name), then the repair when Ask Bernie's plan says it: "Energy to 100
+    percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums."."""
+    if not take:
+        return ""
+    bits = [fuel_words(take)]
+    tyres = tyre_words(take, name)
+    if tyres:
+        bits.append(tyres + ".")
     if take.get("repair") is not None:           # only Ask Bernie's plan from Claude says it
         bits.append("Repair the damage." if take["repair"] else "No repair.")
-    return " ".join(bits)
+    return " ".join(b for b in bits if b)
+
+
+def countdown_head(until: int | None) -> str:
+    """The first words of a countdown call for the laps to go: "Box in 5 laps.", "Box in 3 laps.",
+    "Box next lap.", "Box this lap."; in the pits (None): "In the pits."."""
+    if until is None:
+        return "In the pits."
+    if until <= 0:
+        return "Box this lap."
+    return "Box next lap." if until == 1 else f"Box in {until} laps."
+
+
+def setup(take: dict | None, name: str | None = None) -> dict | None:
+    """A stop's set-up for the pages (state["next_stop"]["setup"]): {"fuel": fuel_text, "tyres":
+    tyre_words, "words": take_words}. None with no stop."""
+    if not take:
+        return None
+    return {"fuel": fuel_text(take), "tyres": tyre_words(take, name), "words": take_words(take, name)}
+
+
+class StopBox:
+    """Main's stop box (state["next_stop"]["countdown"], worked out every update by the Engineer):
+    from BOX_FROM_LAPS laps before the stop the countdown ("BOX IN 5 LAPS" ... "BOX NEXT LAP", "BOX
+    THIS LAP"), then "IN THE PITS" until the car leaves the pit lane, with what the stop takes. In the
+    pits it is the stop the car came in for: the guide's take for the stop under way (a locked plan,
+    the race plan, the data run), else the last one counted down on the track. Nothing for a car
+    that comes in with no stop counted down. {"head", "laps_until" (None in the pits), "stop_lap",
+    "came_in_from" (in the pits: the laps to go there were as the car came in, else None), "fuel",
+    "tyres", "words": the countdown call for now, as the repeat key says it}."""
+
+    def __init__(self):
+        self._held: dict | None = None     # the stop last counted down on the track (for the pits)
+        self._in = False                   # in the pits with it
+
+    def update(self, state: dict) -> dict | None:
+        ns = state.get("next_stop") or {}
+        player = state.get("player") or {}
+        session = state.get("session") or {}
+        if not session or session.get("finished") or player.get("finished"):
+            self._held, self._in = None, False
+            return None
+        name = tyre_name(state)
+        if player.get("in_pit"):
+            if self._held is None:
+                return None
+            self._in = True
+            guided = ns.get("source") == "locked" and ns.get("phase") == "pit" and ns.get("take")
+            card = self._card(None, ns["take"] if guided else self._held["take"], name, self._held["lap"])
+            card["came_in_from"] = self._held["until"]
+            return card
+        if self._in:                       # out of the pits: that stop is behind
+            self._held, self._in = None, False
+        until, take = ns.get("laps_until"), ns.get("take")
+        if until is None or not take or ns.get("phase") not in ("run", "box") or until > BOX_FROM_LAPS:
+            self._held = None
+            return None
+        self._held = {"take": take, "lap": ns.get("lap"), "until": max(0, until)}
+        return self._card(max(0, until), take, name, ns.get("lap"))
+
+    @staticmethod
+    def _card(until: int | None, take: dict, name: str | None, stop_lap: int | None) -> dict:
+        s = setup(take, name) or {}
+        head = countdown_head(until)
+        return {"head": head.rstrip(".").upper(), "laps_until": until, "stop_lap": stop_lap, "came_in_from": None,
+                "fuel": s.get("fuel", ""), "tyres": s.get("tyres", ""),
+                "words": f"{head} {s.get('words', '')}".strip()}
 
 
 def cross_evidence_words(xo: dict) -> str:
@@ -249,11 +427,12 @@ def uc_calls(state: dict) -> dict:
 
 def baseline_fill(state: dict) -> int | None:
     """Whether "Plan changed. Box lap N." says what the car takes too: the stop it names is the one
-    the countdown is on, this lap (0) or the next (1). None otherwise."""
+    the countdown is on, this lap (0), the next (1), or 3 or 5 laps out (a countdown call's lap, which
+    it then stands in for). The laps to go; None otherwise."""
     b, stop = state.get("baseline") or {}, state.get("next_stop") or {}
     until = stop.get("laps_until")
     if b.get("next_lap") is None or stop.get("lap") != b["next_lap"] or stop.get("phase") not in ("run", "box") \
-            or until is None or until > 1 or not stop.get("take"):
+            or until is None or (until > 1 and until not in COUNTDOWN) or not stop.get("take"):
         return None
     return until
 
@@ -264,7 +443,7 @@ def baseline_calls(state: dict) -> dict:
     29." ("Race plan: no stop." with none); the practice data run's plan has no such call (the data
     run has its own words). When the plan has been spread again over the rest of the race: "Plan
     changed. Box lap 16.", with what the car takes when that stop is this lap or the next ("Plan
-    changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. New tyres."), or "Plan changed. No
+    changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Mediums."), or "Plan changed. No
     more stops."; a plan first followed as spread again is given this call and no start call. When
     it no longer fits at all and was let go: "Race plan off. Following the best plan." {key: words}."""
     b = state.get("baseline") or {}
@@ -280,7 +459,7 @@ def baseline_calls(state: dict) -> dict:
     if ch:
         words = "Plan changed. No more stops." if nxt is None else f"Plan changed. Box lap {nxt}."
         if baseline_fill(state) is not None:
-            words = f"{words} {take_words(state['next_stop']['take'])}".strip()
+            words = f"{words} {take_words(state['next_stop']['take'], tyre_name(state))}".strip()
         return {("plan_changed", n, ch.get("n")): words}
     if b.get("key") == "raceplan" and (state.get("session") or {}).get("race"):
         return {("plan_start", n): "Race plan: no stop." if nxt is None else
@@ -548,9 +727,9 @@ class PitCalls:
     stop." while the change is for a stop more than a lap away, and, after either, "Set wets in the
     pit menu." when the game's pit menu is not set to them. Each once per crossover episode, and
     again after a stop that did not change the tyres. When the box call for this lap has been said
-    and the tyres change after it ("Keep these tyres." and then the plan fits slicks, or the
+    and the tyres change after it ("Keep These Tyres." and then the plan fits slicks, or the
     crossover now says box), only "Box for slicks." is added, once; the reminder at REMIND_FRAC
-    names the tyres ("Box, box. New slicks.") and never comes in the same moment as the box call
+    names the tyres ("Box, box. All New Slicks.") and never comes in the same moment as the box call
     (nor at all when the box call itself came that late in the lap: it was the reminder).
     A driver who stays out hears the full crossover call once, then only "Box, box. Box for wets."
     once a lap. With a plan the driver locked that stops later, the lap times are news, not a second
@@ -622,6 +801,7 @@ class PitCalls:
         self._plan_lap: int | None = None     # the lap "Plan changed." was last said on (one a lap at most)
         self._plan_to: tuple | None = None    # ... and what it said: (which plan, the lap to box on; None: no more stops)
         self._box_take: tuple | None = None   # (lap, what the car takes as said) of the last box call for a lap
+        self._called_stop: int | None = None  # the stop lap of the last box call said ("Box this lap.")
 
     def _recheck_latch(self, state: dict, now: float) -> None:
         """Latch the re-check call for Claude's answer to an incident, the first time it shows."""
@@ -700,9 +880,11 @@ class PitCalls:
         if in_pit:
             self._pending.clear()
             self._forget("in the pits")
-            # "Out P14." first; else a practice data run's line that is due (what to set in the
-            # garage is said in the garage).
-            return self._out_call(state, lap, speaker_free) or self._datarun_now(state, voice_free)
+            # The stop's set-up when the car came in for it before its box call ("Box next lap." was
+            # the last call); "Out P14." next; else a practice data run's line that is due (what to set
+            # in the garage is said in the garage).
+            return self._pit_in_call(state, lap) or self._out_call(state, lap, speaker_free) \
+                or self._datarun_now(state, voice_free)
         self._recheck_latch(state, now)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
@@ -710,6 +892,7 @@ class PitCalls:
         wanted: dict = {}                    # key -> words, for everything that is true right now
         together: dict = {}                  # key -> another key said with it (one call, not two)
         until, take = stop.get("laps_until"), stop.get("take")
+        name = tyre_name(state)              # the game's name for the tyres on the car ("Medium")
         xo = state.get("crossover") or {}
         to, ep = xo.get("to"), xo.get("episode")
         word = CAT_WORDS.get(to or "", "tyres")
@@ -766,10 +949,11 @@ class PitCalls:
         if stop.get("phase") == "box" and until is None:
             wanted[("now", lap)] = "Box now. " + (stop.get("warning") or "")
         elif until is not None and stop.get("phase") in ("run", "box"):
-            if until == 3:
-                wanted[("three",)] = "Box in 3 laps."
-            elif until == 1:
-                wanted[("next",)] = "Box next lap."
+            if until in COUNTDOWN:
+                # The countdown, each with the stop's set-up: "Box in 5 laps. Energy to 100 percent,
+                # 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums.", then 3 laps, then "Box next
+                # lap. ..." (keyed by the stop's lap: a stop that moves is counted down again).
+                wanted[(COUNTDOWN[until], stop.get("lap"))] = f"{countdown_head(until)} {take_words(take, name)}".strip()
             elif until <= 0:
                 box_key = ("box", lap)
                 new_kind = to if cross_on else take_kind
@@ -786,13 +970,13 @@ class PitCalls:
                     why = cross_evidence_words(xo) if cross_on else ""
                     # Where the car comes out is not in it: it is a call of its own, straight after,
                     # worded when the voice is free (below), so its place is that of the moment.
-                    wanted[box_key] = " ".join(w for w in (head, why, swap, take_words(take)) if w)
+                    wanted[box_key] = " ".join(w for w in (head, why, swap, take_words(take, name)) if w)
                     kinds[box_key] = new_kind
                     if cross_on:
                         together[box_key] = cross_key
                 elif new_kind and new_kind != said_kind:
-                    # The box call for this lap is said, and the tyres have changed since ("Keep these
-                    # tyres." then the plan fits slicks, or the crossover now says box): said short, once.
+                    # The box call for this lap is said, and the tyres have changed since ("Keep These
+                    # Tyres." then the plan fits slicks, or the crossover now says box): said short, once.
                     up = ("box_for", lap, new_kind)
                     wanted[up] = f"Box for {CAT_WORDS.get(new_kind, 'new tyres')}."
                     kinds[up] = new_kind
@@ -800,7 +984,7 @@ class PitCalls:
                         together[up] = cross_key
                 elif cross_on:
                     self._said.add(cross_key)    # the box call already said these tyres: not again
-                fill = take_words(take)
+                fill = take_words(take, name)
                 if (box_said and self._box_take is not None and self._box_take[0] == lap and fill
                         and fill != self._box_take[1] and (state.get("baseline") or {}).get("status") == "following"
                         and not any(k[0] == "box_for" and k not in self._said for k in wanted)):
@@ -816,7 +1000,7 @@ class PitCalls:
                     kind = said_kind if box_said else to
                     wanted[("remind", lap)] = "Box, box. " + (
                         f"Box for {word}." if cross_on else
-                        f"New {CAT_WORDS.get(kind, 'tyres')}." if kind else "Box this lap.")
+                        f"All New {CAT_WORDS.get(kind, 'tyres').title()}." if kind else "Box this lap.")
             # Where the car comes out, a call of its own at each point: one lap before the pit entry
             # (straight after "Box this lap." when the pit entry is late in the lap) and half a lap
             # before it. Handed to the voice only when it is free, so it is said at once with the
@@ -952,15 +1136,14 @@ class PitCalls:
                 if key[0] == "plan_changed":
                     self._plan_lap, self._plan_to = lap, plan_to
                     # The countdown is to the new lap from here: its calls are due again, but for the
-                    # one this call stands in for ("Box lap 16." on lap 15 is "Box next lap.").
-                    for k, n in ((("three",), 3), (("next",), 1)):
+                    # one this call stands in for ("Box lap 16." with the fill, on lap 15, is "Box next lap.").
+                    for n, kind in COUNTDOWN.items():
+                        self._said -= {k for k in self._said if k[0] == kind}
                         if until == n and stop.get("lap") == plan_to[1]:
-                            self._said.add(k)
-                        else:
-                            self._said.discard(k)
+                            self._said.add((kind, plan_to[1]))
                 if key in kinds:             # what the box call for this lap said about the tyres
                     if key[0] != "box_for":  # ... and about what the car takes
-                        self._box_take = (lap, take_words(take))
+                        self._box_take = (lap, take_words(take, name))
                         self._said -= {k for k in self._said if k[0] == "box_again" and k != key}
                     self._box_kind = (lap, kinds[key], frac if key[0] != "box_again" or said_frac is None else said_frac)
                     if key[0] == "box" and cross_on:
@@ -994,6 +1177,8 @@ class PitCalls:
                            why="said with another call" if key in self._said else "no longer true or too late")
         if self._recheck is not None and ("recheck", self._recheck["n"]) in self._said:
             self._recheck = None             # said
+        if ("box", lap) in self._said and stop.get("lap") is not None:
+            self._called_stop = stop["lap"]  # the box call for this stop was said (for the pit lane)
         return out
 
     @staticmethod
@@ -1014,6 +1199,25 @@ class PitCalls:
             self._rejoin_said = self._rejoin_pending.pop(cid)
         elif status in ("dropped", "interrupted"):
             self._rejoin_pending.pop(cid, None)
+
+    def _pit_in_call(self, state: dict, lap: int) -> list[Call]:
+        """In the pit lane for the stop counted down to, when its box call was never said: the car
+        came in at the first pit entry after "Box next lap." (as it did in a practice data run, a
+        lap before the stop planned), so the set-up is said at once, once a visit: "In the pits.
+        Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums." Worded from
+        Main's stop box (state["next_stop"]["countdown"]), so the screen and the voice say the same.
+        Urgent. Not for a car that came in with the stop more than a lap away."""
+        card = (state.get("next_stop") or {}).get("countdown") or {}
+        key = ("pit_in", self._pit_key)
+        if card.get("laps_until") is not None or card.get("came_in_from") is None or card["came_in_from"] > 1 \
+                or card.get("stop_lap") == self._called_stop or key in self._said or not card.get("words"):
+            return []
+        self._said.add(key)
+        words = card["words"]
+        figs = {"lap": lap, "stop_lap": card.get("stop_lap"), "laps_until": card.get("came_in_from")}
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="pit", tag="pit_in", priority=URGENT, words=words, figures=figs)
+        return [Call(words, urgent=True, cid=cid, worded_at=time.time(), figures=figs)]
 
     def _datarun_now(self, state: dict, voice_free: bool = True) -> list[Call]:
         """In the pits, the garage or after the flag, where no other call is made: the practice data

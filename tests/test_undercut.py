@@ -781,14 +781,14 @@ class UndercutTests(unittest.TestCase):
     def test_locked_its_countdown_is_the_normal_box_countdown(self):
         lap = self.locked["locked"]
         # The once-a-lap gaps and the new best sectors are said too; they are not about the stop.
-        allowed = re.compile(r"^(Box in 3 laps\.|Box next lap\.|Box, box\. Box this lap\.|"
+        allowed = re.compile(r"^(Box in [35] laps\. .*|Box next lap\. .*|Box, box\. Box this lap\.|"
                              r"Box this lap\. .*|Rejoin " + PLACE + r" in class( if the cars ahead stay out)?(, (about P\d+|P\d+ to P\d+) "
                              r"after the stops)?\.|Tyre warning\. .*|"
                              r"Gap (ahead|behind) .*|Fastest sector \d, .*)$")
         for line in self.locked["said"]:
             self.assertRegex(line, allowed)
             self.assertNotIn("ndercut", line)
-        self.assertTrue(any(line.startswith("Box this lap. ") and "New tyres." in line for line in self.locked["said"]))
+        self.assertTrue(any(line.startswith("Box this lap. ") and "All New " in line for line in self.locked["said"]))
         self.assertEqual(self.locked["player_stop_lap"], lap)  # into the pits on the undercut's lap
 
     def test_no_undercut_when_the_gain_does_not_beat_the_gap(self):

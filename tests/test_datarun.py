@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from race_engineer import datarun, plans, raceplan  # noqa: E402
 from race_engineer import engineer as engmod  # noqa: E402
 from race_engineer.engineer import Engineer  # noqa: E402
-from race_engineer.pitcalls import DATARUN_KEEP_S, PitCalls, datarun_calls, next_stop  # noqa: E402
+from race_engineer.pitcalls import DATARUN_KEEP_S, PitCalls, _whole, datarun_calls, next_stop  # noqa: E402
 from race_engineer.simulator import CAR_MODELS, CLASSES, Simulator  # noqa: E402
 
 DAY = "2026-12-20"
@@ -1596,13 +1596,14 @@ class TwoSessionsTests(unittest.TestCase):
 
     def test_the_box_call_says_energy_to_100_percent_or_fuel_full_tank(self):
         from race_engineer.pitcalls import take_words
-        self.assertEqual(take_words({"energy_to_pct": 100, "fuel_ratio": 0.88, "add_l": 30.0, "new_tyres": True}),
-                         "Energy to 100 percent. Fuel ratio 0.88. New tyres.")
+        self.assertEqual(take_words({"energy_to_pct": 100, "fuel_ratio": 0.88, "add_l": 30.0, "new_tyres": True,
+                                     "fuel_after_l": 88.0, "energy_laps": 33.3}, "Medium"),
+                         "Energy to 100 percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums.")
         self.assertEqual(take_words({"energy_to_pct": None, "add_l": 45.5, "new_tyres": True, "full_tank": True}),
-                         "Fuel, full tank. New tyres.")
+                         "Fuel, full tank. All New Tyres.")
         # Without the mark (any other stop) the litres are said as ever.
-        self.assertEqual(take_words({"energy_to_pct": None, "add_l": 45.5, "new_tyres": True}),
-                         "Fuel, 46 litres. New tyres.")
+        self.assertEqual(take_words({"energy_to_pct": None, "add_l": 45.5, "new_tyres": True}, "Medium"),
+                         "Fuel, 46 litres. All New Mediums.")
 
     def test_a_session_is_done_only_when_its_plan_was_driven_to_the_end(self):
         run = new_run(minutes=60, day=DAY)
@@ -2206,6 +2207,7 @@ def practice(cls="LMGT3", *, minutes=60, ratio=0.99, book=None, session=1, garag
             rows.append({"lap": p["lap"], "t": snap.elapsed_s, "in_pit": p["in_pit"], "phase": phase, "run": run,
                          "base": state["baseline"], "guide": state["guide"],
                          "take": (state["next_stop"] or {}).get("take"), "asked": len(asked) > before,
+                         "countdown": (state["next_stop"] or {}).get("countdown"),
                          "puts": len(getattr(book, "puts", ())), "ratio": p.get("ratio_recommended"),
                          "calls": state["data_run_calls"],
                          "car": {"energy": car.energy, "fuel": car.fuel, "tread": min(car.tread)}})
@@ -2243,9 +2245,19 @@ def box_words(said):
     return [w for _, _, w in said if w.startswith("Box ")]
 
 
-def box_call(take):
-    return (f"Box this lap. Energy to {take['energy_to_pct']} percent. Fuel ratio {take['fuel_ratio']:.2f}. "
-            "New tyres.")
+def box_call(take, head="Box this lap."):
+    """The data run's stop as each countdown call says it: the energy with the laps it lasts, the
+    ratio, the litres the cockpit will show, then the tyres (the simulator's GT3 is on Mediums)."""
+    return (f"{head} Energy to {take['energy_to_pct']} percent, {_whole(take['energy_laps'])} laps. "
+            f"Fuel ratio {take['fuel_ratio']:.2f}. {_whole(take['fuel_after_l'])} litres. All New Mediums.")
+
+
+COUNT_HEADS = ("Box in 5 laps.", "Box in 3 laps.", "Box next lap.", "Box this lap.")
+
+
+def countdown(take):
+    """The whole countdown for the data run's stop: 5 laps, 3 laps, next lap and this lap, each with the set-up."""
+    return [box_call(take, head) for head in COUNT_HEADS]
 
 
 class EngineerDataRunTests(unittest.TestCase):
@@ -2313,8 +2325,13 @@ class EngineerDataRunTests(unittest.TestCase):
         self.assertEqual({r["base"]["key"] for r in self.rows if r["base"]}, {"datarun"})
         self.assertEqual({r["base"]["changed"] for r in self.rows if r["base"]}, {None})
         take = next(r["take"] for r in self.rows if r["phase"] == "box" and not r["in_pit"])
-        self.assertEqual(box_words(self.said), ["Box in 3 laps.", "Box next lap.", box_call(take)])
-        self.assertEqual(box_call(take), box_call(stop))     # what is called is the run's own stop
+        self.assertEqual(box_words(self.said), countdown(take))
+        # What is called is the run's own stop: its energy, its ratio and the litres it fills to.
+        self.assertEqual((take["energy_to_pct"], take["fuel_ratio"]), (stop["energy_to_pct"], stop["fuel_ratio"]))
+        self.assertEqual(_whole(take["fuel_after_l"]), _whole(stop["fuel_l"]))
+        said_at = {w.split(".")[0]: lap for lap, _, w in self.said if w.startswith(COUNT_HEADS)}
+        self.assertEqual(said_at, {"Box in 5 laps": stop["lap"] - 5, "Box in 3 laps": stop["lap"] - 3,
+                                   "Box next lap": stop["lap"] - 1, "Box this lap": stop["lap"]})
         said_on = [lap for lap, _, w in self.said if w.startswith("Box this lap.")]
         self.assertEqual(said_on, [stop["lap"]])
         self.assertEqual(self.got["sim"].player.pit_stops, 1)
@@ -2403,6 +2420,56 @@ class EngineerDataRunTests(unittest.TestCase):
         self.assertEqual(self.book.puts, [True])
 
 
+class EngineerDataRunEarlyStopTests(unittest.TestCase):
+    """The first real data run (a GT3 at Portimao, 60 minutes): "Box in 3 laps.", "Fuel ratio too
+    low. Set 0.82." and "Box next lap.", and the driver came in at the next pit entry, a lap before
+    the stop planned. The state at the stop showed it: the take worked for lap 15, while the run's
+    stop and its plan were still lap 16. The box call with the fill is made only on the stop's own
+    lap, so it was never made, and no earlier call had the fill in it: the driver came in with no
+    instructions. Here the same, in the simulator: the driver boxes as soon as the stop is a lap
+    away, with the pit menu's ratio below the one measured."""
+
+    @classmethod
+    def setUpClass(cls):
+        def early(orders, state):
+            ns = state.get("next_stop") or {}
+            if orders and orders.get("stop_lap") is not None and ns.get("laps_until") == 1:
+                return dict(orders, stop_lap=orders["stop_lap"] - 1)      # in at the next pit entry
+            return orders
+        with tempfile.TemporaryDirectory() as tmp:
+            cls.got = practice(book=CountingBook(tmp), ratio=0.80, obey=early)
+        cls.rows, cls.said = cls.got["rows"], cls.got["said"]
+        cls.at = next(r for r in cls.rows if r["in_pit"] and r["phase"] == "box")
+        cls.planned = cls.at["run"]["stop"]["lap"]
+
+    def test_the_car_came_in_a_lap_before_the_stop_planned_as_it_did_in_the_game(self):
+        self.assertEqual(self.got["errors"], "")
+        self.assertEqual(self.at["lap"], self.planned - 1)
+        self.assertEqual(self.at["take"]["lap"], self.planned - 1)       # worked for the lap it came in on
+        self.assertEqual(self.at["base"]["stop_laps"], [self.planned])  # ... the plan still the lap after
+        self.assertIn("Fuel ratio too low. Set 0.88.", [w for _, _, w in self.said])
+
+    def test_every_call_before_it_had_the_set_up_and_the_pit_lane_says_it_again(self):
+        take = next(r["take"] for r in self.rows if r["phase"] == "run1" and r["take"] and r["lap"] == self.planned - 1)
+        self.assertEqual(box_words(self.said), countdown(take)[:3])     # 5 laps, 3 laps, next lap: all with the fill
+        pit = [(lap, w) for lap, phase, w in self.said if w.startswith("In the pits.")]
+        fill = box_call(self.at["take"], "In the pits.")
+        self.assertEqual(pit, [(self.planned - 1, fill)])               # once, as the car came in
+        self.assertTrue(fill.endswith("Fuel ratio 0.88. 88 litres. All New Mediums."), fill)
+
+    def test_mains_stop_box_shows_the_stop_until_the_car_leaves_the_pits(self):
+        card = self.at["countdown"]
+        self.assertEqual((card["head"], card["tyres"], card["fuel"]),
+                         ("IN THE PITS", "All New Mediums", "Energy 100% · Ratio 0.88 · 88 L"))
+        before = [r["countdown"]["head"] for r in self.rows if not r["in_pit"] and r["countdown"]
+                  and r["phase"] == "run1"]
+        self.assertEqual(list(dict.fromkeys(before)), ["BOX IN 5 LAPS", "BOX IN 4 LAPS", "BOX IN 3 LAPS",
+                                                        "BOX IN 2 LAPS", "BOX NEXT LAP"])
+        out = next(i for i, r in enumerate(self.rows) if r["phase"] == "run2" and not r["in_pit"])
+        self.assertIsNone(self.rows[out]["countdown"])                   # gone once out of the pit lane
+        self.assertTrue(all(r["countdown"] for r in self.rows[self.rows.index(self.at):out]))
+
+
 class EngineerDataRunGarageTests(unittest.TestCase):
     def back_to_the_garage_on(self, lap):
         went = []
@@ -2454,7 +2521,7 @@ class EngineerDataRunGarageTests(unittest.TestCase):
         stop = rows[-1]["run"]["stop"]
         self.assertEqual({stop["lap"]}, again)
         take = [r["take"] for r in rows if r["phase"] == "box" and not r["in_pit"]][-1]
-        self.assertEqual(box_words(got["said"]), ["Box in 3 laps.", "Box next lap.", box_call(take)])
+        self.assertEqual(box_words(got["said"])[-4:], countdown(take))
         self.assertEqual([lap for lap, _, w in got["said"] if w.startswith("Box this lap.")], [stop["lap"]])
         self.assertLess(abs(got["entry"]["fig"]["fuel_ratio_lap"]["v"] - SIM_RATIO), 0.03 * SIM_RATIO)
 
@@ -2527,7 +2594,7 @@ class EngineerDataRunLitresCarTests(unittest.TestCase):
         stop = run["stop"]
         self.assertEqual((run["start"]["fill"], run["start"]["margin_laps"]), ("light", 1.5))
         called = [(lap, w) for lap, w in on if w.startswith("Box this lap.")]
-        self.assertEqual(called, [(stop["lap"], "Box this lap. Fuel, full tank. New tyres.")])
+        self.assertEqual(called, [(stop["lap"], "Box this lap. Fuel, full tank. All New Mediums.")])
         take = [r["take"] for r in rows if r["phase"] == "box" and not r["in_pit"]][-1]
         self.assertIs(take["full_tank"], True)
         self.assertEqual((stop["fuel_l"], stop["fill"]), (75.0, "full"))
@@ -2570,7 +2637,8 @@ class EngineerDataRunOffTests(unittest.TestCase):
                                                       "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear."
                                                       + STILL_TO_DO])
         self.assertFalse([w for _, _, w in got["said"] if any(x in w for x in NEVER_SAID)])
-        self.assertFalse(box_words(got["said"]))         # the stop was three laps off or more: never called
+        # The stop was four laps off when the run went off: "Box in 5 laps." only, never the rest.
+        self.assertEqual([w.split(".")[0] for w in box_words(got["said"])], ["Box in 5 laps"])
         after = rows[next(i for i, r in enumerate(rows) if r["lap"] == 10 and r["phase"] is None):]
         self.assertEqual({(r["run"], r["base"], r["guide"]) for r in after}, {(None, None, None)})
         self.assertTrue(all(r["asked"] for r in after))  # the plan picker is asked again
@@ -2659,7 +2727,8 @@ class EngineerDataRunOnTrackTests(unittest.TestCase):
         self.assertEqual(got["errors"], "")
         called = [w for _, _, w in got["said"] if w.startswith("Box this lap.")]
         self.assertEqual(len(called), 1, called)
-        self.assertRegex(called[0], r"^Box this lap\. Energy to \d+ percent\. Fuel, \d+ litres\. New tyres\.$")
+        self.assertRegex(called[0], r"^Box this lap\. Energy to \d+ percent, \d+ laps\. Fuel, \d+ litres\. "
+                                    r"All New Mediums\.$")
         self.assertFalse([w for _, _, w in got["said"] if w.startswith("Box") and "ratio" in w])
         take = [r["take"] for r in got["rows"] if r["phase"] == "box" and r["take"]][-1]
         self.assertIsNone(take["fuel_ratio"])

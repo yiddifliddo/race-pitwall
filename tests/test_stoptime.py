@@ -659,7 +659,7 @@ class RejoinCallTests(unittest.TestCase):
 
     def test_the_box_call_says_no_place_the_rejoin_follows_it(self):
         said, _ = self.run_calls([{"frac": 0.05, "place": 6}])
-        self.assertEqual(said[:2], ["Box this lap. Fuel, 40 litres. Keep these tyres.", "Rejoin P6."])
+        self.assertEqual(said[:2], ["Box this lap. Fuel, 40 litres. Keep These Tyres.", "Rejoin P6."])
         self.assertTrue(said[1].urgent)
         self.assertEqual(said[1].stale_s, 3.0)                    # dropped rather than said late
 

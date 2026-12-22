@@ -14,12 +14,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from race_engineer.engineer import Engineer
-from race_engineer.pitcalls import PitCalls, Speaker, next_stop, take_words
+from race_engineer.pitcalls import (PitCalls, Speaker, StopBox, fuel_text, next_stop, setup, take_words,
+                                    tyre_name, tyre_words)
 from race_engineer.voice import PiperVoice
 from race_engineer.server import App, make_handler
 from race_engineer.simulator import Simulator
 
 STOP = {"lap": 10, "in_laps": 3.0, "add_l": 62.4, "energy_to_pct": 100, "new_tyres": True, "est_stop_s": 70}
+FILL = "Energy to 100 percent. Fuel, 62 litres. All New Tyres."     # what STOP takes, as said
 
 
 def make_state(lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, guide=None, tyres=None, finished=False):
@@ -112,13 +114,15 @@ class PitCallTests(unittest.TestCase):
 
     def test_counts_down_to_the_stop_and_says_each_thing_once(self):
         calls = PitCalls()
-        self.assertEqual(self.run_calls(calls, lap=5, t=0), [])                       # 5 laps to go: quiet
-        self.assertEqual(self.run_calls(calls, lap=7, t=100), ["Box in 3 laps."])
+        self.assertEqual(self.run_calls(calls, lap=4, t=0), [])                       # 6 laps to go: quiet
+        # Each countdown call says the whole set-up: the fuel, then the tyres.
+        self.assertEqual(self.run_calls(calls, lap=5, t=50), ["Box in 5 laps. " + FILL])
+        self.assertEqual(self.run_calls(calls, lap=6, t=80), [])                      # 4 to go: quiet
+        self.assertEqual(self.run_calls(calls, lap=7, t=100), ["Box in 3 laps. " + FILL])
         self.assertEqual(self.run_calls(calls, lap=7, t=110), [])                     # not repeated
         self.assertEqual(self.run_calls(calls, lap=8, t=200), [])                     # 2 to go: quiet
-        self.assertEqual(self.run_calls(calls, lap=9, t=300), ["Box next lap."])
-        self.assertEqual(self.run_calls(calls, lap=10, frac=0.1, t=400),
-                         ["Box this lap. Energy to 100 percent. Fuel, 62 litres. New tyres."])
+        self.assertEqual(self.run_calls(calls, lap=9, t=300), ["Box next lap. " + FILL])
+        self.assertEqual(self.run_calls(calls, lap=10, frac=0.1, t=400), ["Box this lap. " + FILL])
         self.assertEqual(self.run_calls(calls, lap=10, frac=0.8, t=450), ["Box, box. Box this lap."])
         self.assertEqual(self.run_calls(calls, lap=10, frac=0.99, in_pit=True, t=470), [])
 
@@ -131,9 +135,44 @@ class PitCallTests(unittest.TestCase):
 
     def test_the_countdown_starts_again_after_a_stop(self):
         calls = PitCalls()
-        self.assertEqual(self.run_calls(calls, lap=7, t=100), ["Box in 3 laps."])
+        self.assertEqual(self.run_calls(calls, lap=7, t=100), ["Box in 3 laps. " + FILL])
         self.run_calls(calls, lap=10, frac=0.99, in_pit=True, t=400)
-        self.assertEqual(self.run_calls(calls, lap=27, stop_lap=30, t=2000), ["Box in 3 laps."])
+        self.assertEqual(self.run_calls(calls, lap=27, stop_lap=30, t=2000), ["Box in 3 laps. " + FILL])
+
+    def test_a_stop_that_moves_is_counted_down_again(self):
+        # "Box next lap." for lap 10, then the stop moves to lap 11 at the line: on lap 10 the box
+        # call is not due, and "Box next lap." for lap 11 is said, not left out as said already.
+        calls = PitCalls()
+        self.assertEqual(self.run_calls(calls, lap=9, t=300), ["Box next lap. " + FILL])
+        self.assertEqual(self.run_calls(calls, lap=10, stop_lap=11, t=400), ["Box next lap. " + FILL])
+        self.assertEqual(self.run_calls(calls, lap=11, stop_lap=11, frac=0.1, t=500), ["Box this lap. " + FILL])
+
+    def run_with_box(self, calls, box, **kw):
+        """As run_calls, with Main's stop box in the state as the Engineer puts it there."""
+        said, start = [], kw.pop("t", 100.0)
+        for i in range(11):
+            state = make_state(t=start + i * 0.5, **kw)
+            state["next_stop"]["countdown"] = box.update(state)
+            said += calls.update(state)
+        return said
+
+    def test_a_car_that_comes_in_a_lap_early_is_told_the_set_up_in_the_pit_lane(self):
+        # The practice data run: "Box next lap." and the car came in at the next pit entry, a lap
+        # before the stop planned, so "Box this lap." with the fill was never said. Now the set-up
+        # is said as the car comes in, once.
+        calls, box = PitCalls(), StopBox()
+        self.assertEqual(self.run_with_box(calls, box, lap=9, t=300), ["Box next lap. " + FILL])
+        self.assertEqual(self.run_with_box(calls, box, lap=9, frac=0.97, in_pit=True, t=400), ["In the pits. " + FILL])
+        self.assertEqual(self.run_with_box(calls, box, lap=10, frac=0.02, in_pit=True, t=420), [])
+        # Called on its lap: nothing more in the pit lane.
+        calls, box = PitCalls(), StopBox()
+        self.run_with_box(calls, box, lap=9, t=300)
+        self.assertEqual(self.run_with_box(calls, box, lap=10, frac=0.1, t=400), ["Box this lap. " + FILL])
+        self.assertEqual(self.run_with_box(calls, box, lap=10, frac=0.97, in_pit=True, t=500), [])
+        # In with the stop 3 laps away (not following the countdown): nothing said in the pit lane.
+        calls, box = PitCalls(), StopBox()
+        self.run_with_box(calls, box, lap=7, t=100)
+        self.assertEqual(self.run_with_box(calls, box, lap=7, frac=0.97, in_pit=True, t=200), [])
 
     def test_a_plan_that_flickers_says_nothing(self):
         calls, said = PitCalls(), []
@@ -151,11 +190,11 @@ class PitCallTests(unittest.TestCase):
     def test_tyre_warning_once_per_set(self):
         tyres = {"laps_left": 1.6, "worst_wheel": "RL", "sets_used": 1}
         calls = PitCalls()
-        self.assertEqual(self.run_calls(calls, lap=3, tyres=tyres, t=50),
+        self.assertEqual(self.run_calls(calls, lap=3, stop_lap=12, tyres=tyres, t=50),
                          ["Tyre warning. The rear left is nearly at the wear limit."])
-        self.assertEqual(self.run_calls(calls, lap=4, tyres=tyres, t=150), [])
+        self.assertEqual(self.run_calls(calls, lap=4, stop_lap=12, tyres=tyres, t=150), [])
         fresh = dict(tyres, laps_left=40.0, sets_used=2)
-        self.assertEqual(self.run_calls(calls, lap=5, tyres=fresh, t=250), [])
+        self.assertEqual(self.run_calls(calls, lap=5, stop_lap=12, tyres=fresh, t=250), [])
         # Not said when the stop this lap already fits new tyres.
         self.assertFalse(any("Tyre warning" in s for s in
                              self.run_calls(PitCalls(), lap=10, tyres=tyres, t=400)))
@@ -187,8 +226,87 @@ class PitCallTests(unittest.TestCase):
 
     def test_take_words(self):
         self.assertEqual(take_words({"add_l": 0.0, "energy_to_pct": None, "new_tyres": False}),
-                         "No fuel. Keep these tyres.")
+                         "No fuel. Keep These Tyres.")
         self.assertEqual(take_words(None), "")
+
+    def test_the_set_up_is_said_in_the_games_order_energy_laps_ratio_litres_then_tyres(self):
+        lmu = {"lap": 15, "add_l": 62.8, "energy_to_pct": 100, "new_tyres": True, "fuel_ratio": 0.82,
+               "fuel_after_l": 82.0, "energy_laps": 29.8, "compound": None, "compound_name": None,
+               "compound_change": False}
+        self.assertEqual(take_words(lmu, "Medium"),
+                         "Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums.")
+        self.assertEqual(fuel_text(lmu), "Energy 100% · Ratio 0.82 · 82 L")
+        # No energy laps known: no laps; no compound name from the game: "All New Tyres".
+        self.assertEqual(take_words(dict(lmu, energy_laps=None)),
+                         "Energy to 100 percent. Fuel ratio 0.82. 82 litres. All New Tyres.")
+        # A car with no fuel ratio in its menu (a fuel item): the energy, then the litres to add.
+        no_ratio = dict(lmu, fuel_ratio=None, fuel_after_l=None, energy_laps=None, add_l=45.2, energy_to_pct=85)
+        self.assertEqual(take_words(no_ratio, "Medium"), "Energy to 85 percent. Fuel, 45 litres. All New Mediums.")
+        self.assertEqual(fuel_text(no_ratio), "Energy 85% · Fuel +45 L")
+        # A litres car: litres, then tyres.
+        litres = {"add_l": 45.2, "new_tyres": True}
+        self.assertEqual(take_words(litres, "Hard"), "Fuel, 45 litres. All New Hards.")
+        self.assertEqual(fuel_text(litres), "Fuel +45 L")
+        self.assertEqual(fuel_text({"add_l": 0.2}), "No fuel")
+        self.assertEqual(fuel_text({"add_l": 60.0, "full_tank": True}), "Fuel: full tank")
+        self.assertEqual(setup(lmu, "Medium"), {"fuel": "Energy 100% · Ratio 0.82 · 82 L", "tyres": "All New Mediums",
+                                                "words": take_words(lmu, "Medium")})
+        self.assertIsNone(setup(None))
+
+    def test_the_tyres_in_the_users_words(self):
+        four = {"new_tyres": True}
+        self.assertEqual(tyre_words(four, "Medium"), "All New Mediums")
+        self.assertEqual(tyre_words(four, "Wet"), "All New Wets")
+        self.assertEqual(tyre_words(four), "All New Tyres")
+        self.assertEqual(tyre_words({"new_tyres": False}, "Medium"), "Keep These Tyres")
+        self.assertEqual(tyre_words({"add_l": 3.0}), "")
+        # A change of compound: by the name the game gives it, else by its kind.
+        self.assertEqual(tyre_words({"new_tyres": True, "compound": "wet", "compound_change": True,
+                                     "compound_name": "Wet"}, "Medium"), "All New Wets")
+        self.assertEqual(tyre_words({"new_tyres": True, "compound": "wet", "compound_change": True}, "Medium"),
+                         "All New Wets")
+        # Only some corners (Ask Bernie's plan from Claude).
+        some = lambda *c: tyre_words({"new_tyres": True, "corners": list(c)}, "Medium")   # noqa: E731
+        self.assertEqual(some("FL", "FR"), "Front Mediums. Keep Rears")
+        self.assertEqual(some("RR", "RL"), "Rear Mediums. Keep Fronts")
+        self.assertEqual(some("FL", "RL"), "Left Mediums. Keep Rights")
+        self.assertEqual(some("FR", "RR"), "Right Mediums. Keep Lefts")
+        for c, name in (("FL", "Front Left"), ("FR", "Front Right"), ("RL", "Rear Left"), ("RR", "Rear Right")):
+            self.assertEqual(some(c), "Just " + name)
+        self.assertEqual(some("RL", "FR", "FL"), "Front Left, Front Right and Rear Left Mediums. Keep Rear Right")
+        self.assertEqual(take_words({"add_l": 10.0, "new_tyres": True, "corners": ["FL", "FR"]}, "Medium"),
+                         "Fuel, 10 litres. Front Mediums. Keep Rears.")
+
+    def test_the_tyres_are_named_only_by_a_compound_the_car_has(self):
+        def name(player, available=None):
+            return tyre_name({"compounds": {"player": {"name": player}, "available": available}})
+        self.assertEqual(name("Medium", ["Medium", "Wet"]), "Medium")
+        self.assertEqual(name("Medium "), "Medium")
+        self.assertIsNone(name("Soft", ["Medium", "Wet"]))          # a compound the car does not have
+        self.assertIsNone(name("Medium / Wet"))                      # mixed front and rear
+        self.assertIsNone(name(None))
+        self.assertIsNone(tyre_name({}))
+
+    def test_the_stop_box_counts_down_from_5_laps_and_stays_until_the_pit_exit(self):
+        box = StopBox()
+
+        def card(**kw):
+            state = make_state(**kw)
+            state["compounds"] = {"player": {"name": "Medium"}, "available": ["Medium", "Wet"]}
+            return box.update(state)
+        self.assertIsNone(card(lap=4))                               # 6 laps to go: no box
+        heads = [card(lap=n)["head"] for n in range(5, 11)]
+        self.assertEqual(heads, ["BOX IN 5 LAPS", "BOX IN 4 LAPS", "BOX IN 3 LAPS", "BOX IN 2 LAPS",
+                                 "BOX NEXT LAP", "BOX THIS LAP"])
+        got = card(lap=10, frac=0.99, in_pit=True)
+        self.assertEqual((got["head"], got["laps_until"], got["stop_lap"], got["came_in_from"]),
+                         ("IN THE PITS", None, 10, 0))
+        self.assertEqual((got["fuel"], got["tyres"]), ("Energy 100% · Fuel +62 L", "All New Mediums"))
+        self.assertEqual(got["words"], "In the pits. Energy to 100 percent. Fuel, 62 litres. All New Mediums.")
+        self.assertIsNotNone(card(lap=11, frac=0.01, in_pit=True))   # the line in the pit lane: still in
+        self.assertIsNone(card(lap=11, frac=0.05, stop_lap=30))      # out of the pits: gone
+        self.assertIsNone(card(lap=11, frac=0.05, in_pit=True, stop_lap=30))   # in with no stop counted down
+        self.assertIsNone(card(lap=10, finished=True))
 
     def test_spoken_litres_round_as_the_pit_screen_shows_them(self):
         # The pit screen rounds with toFixed(0), halves up; the voice said "Fuel, 0 litres." for half a litre.
@@ -422,12 +540,18 @@ class WholeRaceTests(unittest.TestCase):
         self.assertEqual(boxed_on, pitted_on)                      # one call per stop, on the lap of the stop
         for lap in pitted_on:
             self.assertIn((lap, "Box, box. Box this lap."), said)
-            self.assertTrue(any(l == lap - 1 and w == "Box next lap." for l, w in said))
-        # The pit calls do not chatter: per stop, "Box in 3 laps.", "Box next lap.", "Box this lap.",
-        # "Box, box." and the two "Rejoin P_" calls (one lap and half a lap before the pit entry).
-        # (The gap and sector calls are counted in GapAndSectorRaceTests.)
+            # The countdown before it, each call with the set-up the box call says.
+            box = next(w for l, w in said if l == lap and w.startswith("Box this lap."))
+            tyres = "All New Mediums." if box.endswith("All New Mediums.") else "Keep These Tyres."
+            self.assertTrue(box.startswith("Box this lap. Energy to ") and box.endswith(tyres), box)
+            for head, back in (("Box next lap.", 1), ("Box in 3 laps.", 3), ("Box in 5 laps.", 5)):
+                self.assertTrue(any(l == lap - back and w.startswith(head + " Energy to ") and w.endswith(tyres)
+                                    for l, w in said), (head, lap))
+        # The pit calls do not chatter: per stop, "Box in 5 laps.", "Box in 3 laps.", "Box next lap.",
+        # "Box this lap.", "Box, box." and the two "Rejoin P_" calls (one lap and half a lap before the
+        # pit entry). (The gap and sector calls are counted in GapAndSectorRaceTests.)
         pit_calls = [w for _, w in said if not w.startswith(("Gap ", "Fastest sector"))]
-        self.assertLessEqual(len(pit_calls), 6 * len(pitted_on))
+        self.assertLessEqual(len(pit_calls), 7 * len(pitted_on))
 
 
 if __name__ == "__main__":

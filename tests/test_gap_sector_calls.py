@@ -155,7 +155,7 @@ class GapCallTests(unittest.TestCase):
         calls = PitCalls()
         calls.update(race_state(0.0, lap=4, until=4))
         self.assertEqual(self.lap(calls, 5, 100.0, until=3),
-                         ["Box in 3 laps.", "Gap ahead 2.4 seconds. Gap behind 1.8 seconds."])
+                         ["Box in 3 laps. Fuel, 40 litres.", "Gap ahead 2.4 seconds. Gap behind 1.8 seconds."])
 
     def test_not_on_the_out_lap_nor_in_the_pits(self):
         calls = PitCalls()
@@ -195,7 +195,7 @@ class SectorCallTests(unittest.TestCase):
         for i in range(8):                               # "Box next lap." becomes due at the line
             said += [(98.5 + i * 0.5, w) for w in calls.update(race_state(98.5 + i * 0.5, lap=6, until=1,
                                                                             sector=dict(self.NEW, lap=6, at_s=98.5)))]
-        self.assertEqual([w for _, w in said], ["Box next lap.", "Fastest sector 2, 31.42."])
+        self.assertEqual([w for _, w in said], ["Box next lap. Fuel, 40 litres.", "Fastest sector 2, 31.42."])
         self.assertEqual(said[0][0], said[1][0])         # the same update: the box call first
 
     def test_switched_off_in_the_pits_and_after_the_finish(self):

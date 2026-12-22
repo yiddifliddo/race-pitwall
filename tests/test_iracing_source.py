@@ -1349,10 +1349,10 @@ class SimulatedRaceTests(unittest.TestCase):
         boxed = [lap for lap, words in a["said"] if words.startswith("Box this lap.")]
         self.assertEqual(boxed, a["pitted"])
         # The same calls on the same laps. Intended difference: with iRacing the app never has a tyre wear
-        # rate (wear is measured in the pits only), so a plan says nothing about tyres ("Keep these
-        # tyres." / "New tyres.") and no tyre warning can come. Everything else is word for word.
+        # rate (wear is measured in the pits only), so a plan says nothing about tyres ("Keep These
+        # Tyres." / "All New Mediums.") and no tyre warning can come. Everything else is word for word.
         def no_tyres(words):
-            return words.replace(" Keep these tyres.", "").replace(" New tyres.", "")
+            return re.sub(r" (Keep These Tyres|All New \w+)\.", "", words)
         # Also intended: with no tyre wear rate the app does not know whether a stop changes tyres, so no
         # undercut or cover is worked out with iRacing ("#45 has boxed. Cover: box this lap." in the sim).
         info = ("Gap ", "Fastest sector")
@@ -1374,8 +1374,8 @@ class SimulatedRaceTests(unittest.TestCase):
             self.assertEqual(len(pa), len(pb), (places_a, places_b))
             for x, y in zip(pa, pb):
                 self.assertTrue(x - 2 <= y <= x, (places_a, places_b))
-        self.assertTrue(any("tyres" in w for _lap, w in a["said"]))     # so the difference is really there
-        self.assertFalse(any("yre" in w for _lap, w in b["said"]))
+        self.assertTrue(any(re.search(r"Tyres|All New ", w) for _lap, w in a["said"]))   # the difference is there
+        self.assertFalse(any(re.search(r"yre|All New ", w) for _lap, w in b["said"]))
         # The gap and sector calls come from the reader's own timing, so tenths and hundredths can
         # differ from the simulator's: the gaps on the same laps, within 0.5 s; the session's best
         # sectors (timed by the reader from the split points) within 0.05 s.

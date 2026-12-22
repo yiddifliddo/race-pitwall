@@ -37,8 +37,8 @@ header .lbl{color:var(--text2);font-size:12px;margin-right:6px}
    Windows scaling is 960 x 540 points: it used to fall under a 1000-point line and get the phone
    layout, five screens tall. Only an upright screen, or one too small to read (under 800 x 450
    points: a phone on its side), stacks the panels and scrolls (html.stack).
-   The top bar and the pit countdown (#guide) are above the windows, not in one: they stay on screen
-   whichever window is shown. Ask Bernie is on the Pit screen, not here. */
+   The top bar, the pit countdown (#guide) and the stop box (#stopbox) are above the windows, not in
+   one: they stay on screen whichever window is shown. Ask Bernie is on the Pit screen, not here. */
 #fit-slot{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden}
 #fit{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;transform-origin:0 0}
 #deck{flex:1;min-height:0;display:flex}
@@ -184,6 +184,24 @@ button.b{background:var(--panel2);color:var(--text);border:1px solid var(--line)
    takes the place of the button (one or the other is shown), so the countdown is no taller. */
 #g-plan{color:var(--text2)}
 #guide.box #g-plan{color:#2b1d00}
+/* The stop box (state.next_stop.countdown, pitcalls.StopBox): from 5 laps before a stop until the car
+   leaves the pits, big enough to read from the driver's seat across the room on the projector. Above
+   the windows like the countdown, so it is on whichever window is shown. The headline on the left,
+   the fuel ("Energy 100% · Ratio 0.82 · 82 L", in the game's order) and the tyres ("All New Mediums")
+   on the right. Amber with dark words from the lap before the stop, amber words before that, white
+   in the pits. It is in the canvas, so it scales with the screen, and the panels under it get
+   smaller (fitScreen): it never covers the timing. */
+#stopbox{display:none;flex:none;margin:10px 10px 0;padding:8px 18px;border-radius:12px;border:4px solid var(--warn);
+  background:var(--panel);align-items:center;gap:6px 28px;font-weight:800;line-height:1.08}
+#stopbox.on{display:flex}
+#sb-head{font-size:64px;letter-spacing:.01em;white-space:nowrap;color:var(--warn);flex:none}
+#sb-lines{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+#sb-fuel,#sb-tyres{font-size:40px;overflow-wrap:anywhere}
+#sb-fuel:empty,#sb-tyres:empty{display:none}
+#stopbox.now{background:var(--warn);color:#2b1d00}
+#stopbox.now #sb-head{color:#2b1d00}
+#stopbox.pit{border-color:var(--text)}
+#stopbox.pit #sb-head{color:var(--text)}
 .vrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
 .plan{cursor:pointer}
 .plan.locked{box-shadow:0 0 0 2px var(--text)}
@@ -296,6 +314,9 @@ html.stack #map{height:60vw}
   <div class="g-mid"><div id="g-take"></div><div class="small" id="g-then"></div><div class="small" id="g-save"></div>
     <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
   <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button><a class="small" id="g-plan" href="/plan" style="display:none">Change on the Race plan page</a></div>
+</section>
+<section id="stopbox" aria-live="assertive">
+  <div id="sb-head"></div><div id="sb-lines"><div id="sb-fuel"></div><div id="sb-tyres"></div></div>
 </section>
 <div id="deck">
 <button class="pg" id="pg-prev" type="button" aria-label="Previous window">&#8249;</button>
@@ -878,7 +899,7 @@ function nearText(r) {
   return 'Comes out ' + bits.join(' · ');
 }
 
-function takeText(t, multi) {
+function takeText(t, multi, tyres) {
   if (!t) return '';
   const litres = num(t.add_l, 0);                // as the pit screen and the voice: "No fuel" when it rounds to nothing
   // A fuel-ratio car (no fuel item in its pit menu): the energy target and the ratio set the fuel.
@@ -888,10 +909,12 @@ function takeText(t, multi) {
   if (t.swap_to) bits.unshift('Driver change: ' + t.swap_to);   // team races: first, it matters most
   if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
   if (t.fuel_ratio != null) bits.push('Fuel ratio ' + num(t.fuel_ratio, 2) + ' (' + num(t.fuel_after_l, 0) + ' L)');
-  if (t.compound_change && t.compound) bits.push('New ' + (CAT_WORD[t.compound] || 'tyres'));   // 'New wets'
-  // Ask Bernie's plan from Claude may change only some tyres ('New FL RL') and say whether to repair.
-  else if (t.new_tyres && t.corners && t.corners.length > 0 && t.corners.length < 4) bits.push('New ' + t.corners.join(' '));
-  else if (t.new_tyres != null) bits.push(t.new_tyres ? 'New tyres' : 'Keep tyres');
+  // The tyres as the voice says them (state.next_stop.setup.tyres, pitcalls.tyre_words): 'All New
+  // Mediums', 'All New Wets', 'Front Mediums. Keep Rears.' (Ask Bernie's plan from Claude), 'Keep These Tyres'.
+  if (tyres) bits.push(tyres);
+  else if (t.compound_change && t.compound) bits.push('All New ' + titleCase(CAT_WORD[t.compound] || 'tyres'));
+  else if (t.new_tyres != null) bits.push(t.new_tyres ? 'All New Tyres' : 'Keep These Tyres');
+  // ... and whether to repair (Ask Bernie's plan from Claude).
   if (t.repair === true) bits.push('Repair'); else if (t.repair === false) bits.push('No repair');
   bits.push('about ' + t.est_stop_s + ' s');     // with Claude's plan locked, the stop time Claude gave (as said)
   if (t.rejoin) bits.push(outText(t.rejoin, multi));
@@ -943,6 +966,22 @@ function planChange(b, lap) {
   const to = Array.isArray(ch.to) ? ch.to : [];
   return 'Plan changed. ' + (ch.why ? ch.why + ' ' : '') + (to.length ? 'Next stop lap ' + to[0] + '.' : 'No more stops.');
 }
+const titleCase = w => String(w).replace(/\b\w/g, c => c.toUpperCase());
+// The stop box: state.next_stop.countdown ({head, laps_until, fuel, tyres}; null when no stop is within
+// 5 laps and the car is not in the pits for one). True when it came or went (the screen is fitted again).
+let boxWas = false;
+function drawStopBox(s) {
+  const c = (s.next_stop || {}).countdown, box = $('stopbox'), on = !!(c && c.head);
+  box.className = !on ? '' : 'on ' + (c.laps_until == null ? 'pit' : c.laps_until <= 1 ? 'now' : 'soon');
+  if (on) {
+    $('sb-head').textContent = c.head;
+    $('sb-fuel').textContent = c.fuel || '';
+    $('sb-tyres').textContent = c.tyres || '';
+  }
+  const changed = on !== boxWas;
+  boxWas = on;
+  return changed;
+}
 let altId = null;
 function drawGuide(s) {
   const g = s.guide, box = $('guide');
@@ -954,7 +993,8 @@ function drawGuide(s) {
   $('g-plan').style.display = g.key === 'raceplan' ? '' : 'none';
   $('g-head').textContent = g.headline;
   $('g-sub').textContent = g.sub;
-  $('g-take').textContent = takeText(g.take, multiClass(s));
+  const su = (s.next_stop || {}).setup;
+  $('g-take').textContent = takeText(g.take, multiClass(s), su ? su.tyres : '');
   $('g-then').textContent = g.phase === 'done' || g.phase === 'pit' ||           // "done" says so in g.sub
       (g.phase === 'box' && g.laps_until == null) ||                              // "BOX NOW": nothing comes "then"
       (g.phase === 'run' && g.stop_lap == null) ? '' :                            // a data run waiting for a lap: no stop yet
@@ -1319,7 +1359,9 @@ async function tick() {
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
     lastState = s;
-    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player, s.practice, s.data_run_sessions); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
+    let refit = false;                          // the stop box came or went: fit the screen again, either way
+    if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player, s.practice, s.data_run_sessions); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); refit = drawStopBox(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
+    else refit = drawStopBox({});
     drawPractice(s.data_run);                    // the Practice Session button: the data run on or off
     drawSessions(s.data_run_sessions);           // ... and its 60 and 90: done (with the date) or still to do
     const live = !!(s.session && !s.waiting);    // a session on the screens: the Setup chip hides at once
@@ -1329,7 +1371,7 @@ async function tick() {
     if (!live) $('h-kind').style.display = 'none';   // between sessions: not the last session's word
     stopped = s.error ? 'Data stopped: ' + s.error + (s.error_log ? ' (details saved in the logs folder: ' + s.error_log + ')' : '') : '';
     fails = 0;
-    try { fitScreen(false); } catch (e) {}       // what was just drawn may be taller: still one screen
+    try { fitScreen(refit); if (refit && s.session) drawTiming(s); } catch (e) {}   // what was just drawn may be taller: still one screen
   } catch (e) { fails++; }
   $('offline').textContent = stopped || 'No data from the app';
   $('offline').style.display = stopped || fails > 8 ? 'inline-block' : 'none';

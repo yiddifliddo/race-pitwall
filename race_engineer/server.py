@@ -1256,6 +1256,32 @@ class App:
                     else "not started", "keys": {}}
         return self.keys.status()
 
+    def stop_words(self) -> str:
+        """The current stop instructions, for the repeat key: while a stop is coming within 5 laps or
+        the car is in the pits for it, the countdown call for now (state["next_stop"]["countdown"]:
+        "Box in 3 laps. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New
+        Mediums.", "In the pits. ..."); in a practice data run's garage, the run's garage line (what
+        to set; "That was the garage, not a pit stop." alone gets the load to set added). "" otherwise,
+        or with no fresh update (then the last thing said is repeated)."""
+        st = self.engineer._last_state or {}
+        if self.waiting or not st or not self._fresh():
+            return ""
+        card = (st.get("next_stop") or {}).get("countdown") or {}
+        if card.get("words"):
+            return card["words"]
+        run = st.get("data_run") or {}
+        if run.get("phase") == "garage" and (st.get("player") or {}).get("in_pit"):
+            lines = [x for x in ((st.get("data_run_calls") or {}).get("lines") or [])
+                     if str(x.get("key") or "").startswith(("datarun_start", "datarun_garage")) and x.get("text")]
+            if lines:
+                said = lines[-1]["text"]
+                # "That was the garage, not a pit stop." alone (the load had not changed since the
+                # start line): the load still to set goes with it, so the key always says what to set.
+                if said.strip() == datarun.GARAGE_WORDS:
+                    said = f"{said.strip()} {datarun.load_words(run.get('start') or {})}".strip()
+                return said
+        return ""
+
     def key_action(self, action: str) -> tuple[bool, str]:
         """A key (or POST /api/key) asked for `action` (keys.ACTIONS). Does it and says so, briefly:
         "Plan B locked. Box lap 32." Returns (done, the words said)."""
@@ -1263,6 +1289,12 @@ class App:
         if action == "ask":
             return self.ask_bernie("key")
         if action == "repeat":
+            # While a stop is coming (5 laps out to the pit exit) or a practice data run waits in the
+            # garage: what to do now, worded afresh (stop_words). Otherwise the last thing said.
+            now_words = self.stop_words()
+            if now_words:
+                self._say(now_words, src="key", urgent=True)
+                return True, now_words
             last, at = self.speaker.last, self.speaker.last_worded_at
             words = last or "Nothing said yet."
             # The data age of a repeat is that of the call it repeats (its figures are as old).

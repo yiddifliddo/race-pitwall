@@ -53,7 +53,7 @@ def wait_until(cond, timeout=5.0):
 class WordingTests(unittest.TestCase):
     def test_the_examples(self):
         for text, said in (
-                ("Fuel ratio 0.95.", "Fuel ratio nought point nine five."),
+                ("Fuel ratio 0.95.", "Fuel ratio nought point ninety-five."),
                 ("Rejoin P14.", "Rejoin P fourteen."),
                 ("Rejoin P5 in class.", "Rejoin P five in class."),
                 ("Fastest sector 2, 31.42.", "Fastest sector two, thirty-one point four two."),
@@ -74,7 +74,7 @@ class WordingTests(unittest.TestCase):
                          (2350, "two thousand three hundred and fifty"), (-3, "minus three")):
             self.assertEqual(number_words(n), words)
         self.assertEqual(spoken("Set 1.05."), "Set one point nought five.")
-        self.assertEqual(spoken("Fuel ratio 0.90."), "Fuel ratio nought point nine.")
+        self.assertEqual(spoken("Fuel ratio 0.90."), "Fuel ratio nought point ninety.")
 
     def test_a_trailing_nought_is_not_said(self):
         # Race radio says "eight seconds" and "one point two", not "eight point nought" or "one
@@ -134,7 +134,7 @@ class WordingTests(unittest.TestCase):
             self.assertNotRegex(said, r"\d", line)                  # no figure left for a voice to guess at
             self.assertRegex(said, r"^[A-Za-z .,'-]+$", line)
         self.assertEqual(spoken(take_words({"fuel_ratio": 0.95, "energy_to_pct": 85, "new_tyres": False})),
-                         "Energy to eighty-five percent. Fuel ratio nought point nine five. Keep these tyres.")
+                         "Energy to eighty-five percent. Fuel ratio nought point ninety-five. Keep These Tyres.")
         self.assertEqual(spoken(take_words({"add_l": 1.0})), "Fuel, one litre.")
         self.assertEqual(spoken(sector_words(3, 62.35)), "Fastest sector three, one minute two point three five.")
 
@@ -142,7 +142,32 @@ class WordingTests(unittest.TestCase):
         sp = QuietSpeaker()
         sp.say("Fuel ratio too low. Set 0.95.")
         self.assertEqual(sp.status()["last"], "Fuel ratio too low. Set 0.95.")
-        self.assertEqual(sp.lines[0].text, "Fuel ratio too low. Set nought point nine five.")
+        self.assertEqual(sp.lines[0].text, "Fuel ratio too low. Set nought point ninety-five.")
+
+    def test_a_fuel_ratio_keeps_both_places_as_the_game_shows_it(self):
+        # The game's pit menu shows the ratio to two places, and the driver reads it that way: "0.60"
+        # is "nought point sixty", not "nought point six".
+        for text, said in (("Fuel ratio 0.60.", "Fuel ratio nought point sixty."),
+                           ("Fuel ratio 0.95.", "Fuel ratio nought point ninety-five."),
+                           ("Fuel ratio 0.82.", "Fuel ratio nought point eighty-two."),
+                           ("Fuel ratio 1.05.", "Fuel ratio one point nought five."),
+                           ("Fuel ratio 1.20.", "Fuel ratio one point twenty."),
+                           ("Fuel ratio 0.05.", "Fuel ratio nought point nought five."),
+                           ("Fuel ratio too low. Set 0.60.", "Fuel ratio too low. Set nought point sixty."),
+                           ("Fuel ratio measured: 0.88.", "Fuel ratio measured: nought point eighty-eight.")):
+            self.assertEqual(spoken(text), said, text)
+        # The whole countdown call: the energy's laps and the litres are whole numbers as ever.
+        self.assertEqual(spoken("Box in 5 laps. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. "
+                                "All New Mediums."),
+                         "Box in five laps. Energy to one hundred percent, thirty laps. Fuel ratio nought point "
+                         "eighty-two. eighty-two litres. All New Mediums.")
+        # Only in a line about the ratio: any other figure is said place by place, as before.
+        self.assertEqual(spoken("Set 1.20."), "Set one point two.")
+        self.assertEqual(spoken("Gap ahead 0.95 seconds."), "Gap ahead nought point nine five seconds.")
+        # ... and in a line about the ratio, only the ratio: another figure is said as ever.
+        self.assertEqual(spoken("Fuel ratio 0.82. Gap 1.25 seconds."),
+                         "Fuel ratio nought point eighty-two. Gap one point two five seconds.")
+        self.assertEqual(spoken("Fuel ratio 1.00."), "Fuel ratio one point nought nought.")
 
     def test_windows_rate_for_each_speed(self):
         self.assertEqual(windows_rate(0.85), 1)                     # as the Windows voice always was
@@ -156,7 +181,7 @@ class UrgencyTests(unittest.TestCase):
         calls, said = PitCalls(), []
         for i in range(11):
             said += calls.update(make_state(lap=7, t=100 + i * 0.5))
-        self.assertEqual(said, ["Box in 3 laps."])
+        self.assertEqual(said, ["Box in 3 laps. Energy to 100 percent. Fuel, 62 litres. All New Tyres."])
         self.assertIsInstance(said[0], Call)
         self.assertTrue(said[0].urgent)
         tyres = {"laps_left": None, "worst_wheel": None, "sets_used": 1, "failed": ["FL"]}
@@ -425,7 +450,7 @@ class FallbackTests(unittest.TestCase):
         sp = Recorder(self.clock, [FakeHelper()], engine="piper")
         self.ready(sp)
         self.assertTrue(sp.say("Fuel ratio too low. Set 0.95."))
-        self.assertEqual(sp.helper.sent, [{"id": 1, "say": "Fuel ratio too low. Set nought point nine five.",
+        self.assertEqual(sp.helper.sent, [{"id": 1, "say": "Fuel ratio too low. Set nought point ninety-five.",
                                            "speaker": "p254", "speed": 0.85, "urgent": True}])
         self.assertEqual(sp.lines, [])
         st = sp.status()

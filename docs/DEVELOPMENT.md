@@ -472,7 +472,7 @@ What the existing code does, and new code should match:
   convert.
 - **Spoken figures are worded at speak time** (`voice.spoken()`), British style:
   build call text with figures, as the screens show it, and let the voice say
-  "nought point nine five". Mark a new call urgent (a pit call) or not with
+  "one point nought five" ("nought point ninety-five" for a fuel ratio). Mark a new call urgent (a pit call) or not with
   `pitcalls.Call`.
 - Nothing may pop up over the game: both voice processes (the Piper helper and
   the Windows voice's PowerShell) run with no window.
