@@ -1742,7 +1742,7 @@ pits. **Simulated only.**
 | `fitted` | string | | The player's kind of tyre now |
 | `to`, `to_word` | string or null | | The kind compared with, and its word ("wets", "slicks", "inters") |
 | `gain_s_per_lap`, `gain_se_s` | number or null | s | What the other kind gains a lap (negative: loses), and its standard error |
-| `evidence` | string or null | | `"rivals"` (class cars' sector or lap times), `"history"` (your laps against earlier sessions), `"assumed"` (your laps against your dry pace) or `"switched"` (at least two class rivals already on slicks, the track drying and the planned stop too close for their lap times: `next_stop` with no gain) |
+| `evidence` | string or null | | `"rivals"` (class cars' sector or lap times), `"history"` (your laps against earlier sessions), `"assumed"` (your laps against your dry pace) or `"switched"` (at least two class rivals already on slicks, the track drying and the planned stop too close for their lap times: `next_stop` with no gain; or the other way, at least two class rivals already on wets, raining on a track 30% wet or more and the planned stop this lap or next: then your own laps on slicks do not overrule it) |
 | `thin` | bool | | Thin evidence: your own laps only, rivals whose tyres were worked out, or `"switched"` |
 | `cars`, `laps`, `sectors` | list, number, int | | The car numbers on the other kind, the laps of running and the sectors the gain rests on |
 | `horizon_laps` | number or null | laps | The laps the gain counts over (the laps to the finish, at most 5 against the trend) |
@@ -1991,7 +1991,7 @@ The locked plan, re-worked on every update; null when nothing is locked.
 | `stops` | list | Every stop to the finish on the locked plan, as in plans, each with its `rejoin`; `take` is the first. Empty in the pits, at "BOX NOW" and when no stop is left. |
 | `stop_count` | int | Stops left on the plan |
 | `tyre_risk` | bool or null | As in plans |
-| `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12." |
+| `warning` | string or null | e.g. a missed stop, or "Cannot reach lap 13 on the fuel you have. Box by the end of lap 12."; with a race plan followed, "No wets after all." (or slicks) through the lap after the crossover's call for the other tyres at the next stop dropped before that stop |
 | `alt` | object or null | `{id, name, gain_s}`: another plan has been at least 10 s quicker on estimate (beyond what was accepted when locking) for 8 s. The main page offers a switch. When the crossover says box for other tyres and the locked plan stops later, the "Box for wets" plan is offered here at once. |
 | `save` | object or null | For a saving plan: `{fuel_target (L/lap), energy_target (%/lap or null), still_to_find_pct}` |
 | `drivers`, `drivers_note` | list or null, string or null | As in plans, for the locked plan; null with one driver |
@@ -2028,6 +2028,8 @@ plan in one.
 | `changed` | object or null | The latest time the plan was placed again: `n` (which change, counted over the session), `at_lap`, `why` (plain words, for example "Cannot reach lap 22 on the fuel you have.", "Not enough energy to reach the finish without another stop.", "A stint is now longer than the car can go on a full load.", "The race is shorter than planned.", "Stopped for wets on lap 10.", "Lap 22 went by with another plan locked."), `from` and `to` (the stop laps before and after). Null until it has changed. The pages show it on `at_lap` and the lap after. |
 | `note` | string or null | Why it was let go: "Race plan no longer fits: back to the engineer's own plans" ("Data run plan no longer fits: ..." for a data run's) |
 | `n` | int | Which plan this is of those given this session (a new plan, or a clear, starts the calls afresh) |
+| `kind` | string | Only when the plan says the conditions it was made in: `"dry"` or `"wet"` (a saved plan's own `kind`) |
+| `wet_start` | bool | With `kind` only: true when a plan made dry is followed in a race that started on a wet track (10% wet or more on lap 1). The voice says so once |
 
 A race 1 or 2 laps longer than the race plan was made for (laps or minutes)
 is followed as given: every plan has room for `raceplan.EXTRA_LAPS` (2) laps
@@ -2037,7 +2039,9 @@ voice says "Plan changed" (rarely, about once in 93 simulated races to the
 clock, a race only 2 laps longer reads 3 until its stops are made and does the
 same). In the rain, with only a race plan followed,
 "Box for wets" goes through as with no plan, and the plan is then spread again
-over the rest of the race ("Stopped for wets on lap 10.").
+over the rest of the race ("Stopped for wets on lap 10."). Once the weather has
+changed, a plan as saved can be spread to fewer stops ("Fewer stops are needed
+now.").
 
 ### race_brief
 

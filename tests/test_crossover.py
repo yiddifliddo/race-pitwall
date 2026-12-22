@@ -726,5 +726,65 @@ class RivalsOnSlicksTests(unittest.TestCase):
         self.assertEqual((first["compound"], first["compound_change"]), ("dry", True))
 
 
+class RivalsOnWetsTests(unittest.TestCase):
+    """The same the other way (Race Day Brief plan, phase 8): on slicks, raining on a track 30 % wet
+    or more, class rivals already gone to wets but none of their laps clean yet, and the planned stop
+    this lap or next: wets are fitted there, not a stop of their own a lap or two later."""
+
+    RAIN = dict(wetness=0.42, rain=0.4, raining=True, trend="wetter")
+
+    def assess(self, xo=None, *, stop_lap=11, weather=None, others=None, t=100.0):
+        xo = xo or Crossover()
+        xo.player_id = PLAYER
+        base = {"est_time_cost_s": 50.0, "stops": [{"lap": stop_lap}]}
+        return xo, xo.assess(t, ref_lap=100.0, player_cat="dry", weather=weather or wx(**self.RAIN),
+                             plans=[base], base=base, race=RACE, follow=follow_costing([30.0]),
+                             others_on={"wet": ["43", "42"]} if others is None else others)
+
+    def test_wets_at_a_stop_that_comes_before_the_rivals_laps(self):
+        _xo, out = self.assess()                                     # the stop 1.5 laps away
+        self.assertEqual((out["status"], out["to"], out["evidence"], out["thin"], out["call"]),
+                         ("next_stop", "wet", "switched", True, None))
+        self.assertIsNone(out["gain_s_per_lap"])
+        self.assertEqual(out["cars"], ["43", "42"])
+        self.assertEqual(out["text"], "Cars #43, #42 on wets already, track 42 % wet and raining. "
+                                      "No lap times yet. Thin evidence.")
+
+    def test_not_without_the_conditions_for_it(self):
+        for why, kw in (("the stop is far off: their laps will come first", {"stop_lap": 30}),
+                        ("one car may be gambling", {"others": {"wet": ["43"]}}),
+                        ("not raining", {"weather": wx(wetness=0.42, rain=0.0, raining=False, trend="steady")}),
+                        ("too dry", {"weather": wx(wetness=0.2, rain=0.4, raining=True, trend="wetter")})):
+            _xo, out = self.assess(**kw)
+            self.assertNotEqual(out["status"], "next_stop", why)
+            self.assertNotEqual(out["evidence"], "switched", why)
+
+    def test_the_players_own_laps_do_not_overrule_the_rivals_change(self):
+        # The player's own laps on slicks (thin: against their dry pace) read "not yet quicker" on a
+        # track getting wetter by the minute: the rivals' change still puts wets on at the stop.
+        xo = Crossover()
+        xo.player_id = PLAYER
+        xo._dry_laps.extend([100.0] * 3)
+        for i, t in enumerate((100.0, 205.0, 310.0)):
+            xo._add(Sample(t, PLAYER, "94", "lap", 104.0, "dry", "game", 0.42))
+        xo._own_added = 3
+        _xo, out = self.assess(xo, t=320.0)
+        self.assertLess(out["gain_s_per_lap"], 0)
+        self.assertEqual((out["status"], out["to"], out["evidence"], out["thin"]), ("next_stop", "wet", "switched", True))
+        self.assertEqual(out["text"], "Cars #43, #42 on wets already, track 42 % wet and raining. "
+                                      "Your own laps say not yet. Thin evidence.")
+
+    def test_rivals_lap_times_overrule_it(self):
+        # Their laps come in and say wets are slower: no change at the stop.
+        base = {"est_time_cost_s": 50.0, "stops": [{"lap": 11}]}
+        d = Decision(self, player_cat="dry", to="wet", gain=-4.0, weather=wx(**self.RAIN), plans=[base], base=base,
+                     others_on={"wet": ["20", "21"]})
+        for i in range(6):
+            out = d.sector(car=20 + i % 2)
+        self.assertEqual(out["evidence"], "rivals")
+        self.assertLess(out["gain_s_per_lap"], 0)
+        self.assertEqual(out["status"], "watch")
+
+
 if __name__ == "__main__":
     unittest.main()

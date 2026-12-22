@@ -539,7 +539,9 @@ Its parts:
   lap's conditions go in the lap log.
 - **The crossover** (`_crossover`, with `crossover.Crossover`): every class
   car's sectors and laps are noted with the kind of tyre they were run on; the
-  crossover is weighed against the plans as they stand, and when it says change
+  crossover is weighed against the plans as they stand (while a race plan is
+  followed with nothing locked, against the race plan's own stops:
+  `_race_plan_base`, `plans.fixed_plan` on its laps), and when it says change
   (now, or at the next stop) the plans are built again with the `change`, and
   the stop this lap is named "Box for wets" (`_name_plans`). The `change` carries
   what the laps after it are run on: `laps_factor` (the reference lap over the
@@ -985,7 +987,14 @@ with the plan's tyres and the live numbers, and that plan is what
 follow it with no code of their own. When it no longer fits, `raceplan.respread()`
 places the same shape again and `state["baseline"]["changed"]` says what changed;
 `pitcalls.baseline_calls()` makes the start call, the "Plan changed" call and the
-"Race plan off" call, each once by its key (the plan's `n` and the change's `n`).
+"Race plan off" call, each once by its key (the plan's `n` and the change's `n`),
+and the wet-start line ("Race plan was made dry. ...", `_base_wet_start`) for a
+plan whose `kind` is dry on a race that starts wet. Once the weather has moved
+the race off the plan's `kind` (`_base_kind_moved`), a plan as saved is spread
+again to fewer stops when it can be; on the other kind of tyre
+(`_base_other_kind`) `_base_spread` uses that kind's wear (`_rate_for`), burn
+(`_new_kind_burn`) and lap time (`_expect`) in place of the plan's dry figures
+until the new set has its own.
 Every spread keeps room in its last stint for the race to run up to
 `raceplan.EXTRA_LAPS` (2) laps longer, laps or minutes, so a race 1 or 2 laps
 long is followed as given; in a race to the clock `_base_guide` also takes off
@@ -2209,8 +2218,12 @@ nothing is saved until Start or the window closes.
   with the box call when the stop is this lap), "Wets at the next stop.", "Set
   wets in the pit menu.", the locked-plan news "Wets quicker. Locked plan stops
   lap 13.", a short "Box for slicks." when the tyres change after "Box this
-  lap." was said, and a reminder that names the tyres ("Box, box. All New Slicks.";
-  never in the same moment as the box call). `take_words()` says "All New Wets."
+  lap." was said, and a reminder that names the tyres by the compound ("Box, box.
+  All New Mediums.", never "Slicks": `kind_noun`; never in the same moment as the
+  box call). "Wets at the next stop." is taken back once when the lap times turn
+  back before the stop ("No wets after all. Box lap 12. Keep These Tyres."), and
+  "You're still on Mediums." is said at the pit exit when a stop called for a
+  change of kind left the car on the same kind. `take_words()` says "All New Wets."
   for a stop that changes the kind. After a hit, Claude's re-check answer
   gives one more information call (key `("recheck", n)`, in `INFO`):
   `recheck_words()`, "Plans re-checked after the spin. Plan B recommended." (or

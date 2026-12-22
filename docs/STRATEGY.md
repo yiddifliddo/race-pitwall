@@ -2329,6 +2329,26 @@ it, the stop shown for this lap with what the engineer's own "Box for wets"
 plan takes. That stop counts as the plan's next one and the plan is spread
 again from there: one "Plan changed. Box lap N." on the radio, and "Plan
 changed. Stopped for wets on lap 10." on the screens.
+While the race plan is followed with nothing locked, the crossover's sums are
+made against the race plan's own stops (the plan in force: `plans.fixed_plan` on
+its stop laps and tyres, with the usual margins), not the engineer's own pick.
+"Wets at the next stop." taken back before that stop (the lap times turned
+back) is said once with the stop as it now stands ("No wets after all. Box lap
+12. Keep These Tyres."), and the guide's `warning` says "No wets after all."
+through the lap after; wets due again in the same crossover episode are said
+again. A stop called for a change of kind that leaves the car on the same kind:
+"You're still on Mediums." at the pit exit. Once the weather has moved the race
+off the plan's conditions (a rain episode has begun, or the car is on the
+other kind of tyre than the plan's `kind`), a plan as saved is spread again to
+fewer stops when the live numbers need fewer, as a plan already spread again
+is ("Fewer stops are needed now."). On the other kind of tyre the spread uses
+that kind's own figures until the new set has its own: the wear rate for the
+kind (`_rate_for`: this session's, a practice data run's, earlier sessions'),
+never the plan's dry `wear_*` nor the old tyres' rate (the out-lap is still a
+lap on the kind it began on: the tyre tracker's `condition`); its burn (`_new_kind_burn`) while the burn has
+no lap on it; and the lap time expected on it. A plan made dry (`kind`) on a
+race that starts 10% wet or more on lap 1 says so once: "Race plan was made
+dry. Stops will be re-worked as it goes."
 A plan the driver locks (A, B, C, the undercut, the cover, an Ask Bernie
 plan) suspends the race plan; unlocking goes back to it.
 
@@ -2653,8 +2673,8 @@ The tyres (`pitcalls.tyre_words`) are named by the compound the game gives the
 player's car (`compounds.player.name`, used only when it is one of
 `compounds.available` and of a known kind; a car on two compounds has none),
 in the plural: "All New Mediums.", "All New Wets."; "All New Tyres." with no
-name; "All New Wets." / "All New Slicks." (or the game's name for it) when
-the stop changes the kind of tyre; "Keep These Tyres." for none (once the tyre
+name; "All New Wets." / "All New Mediums." (the game's name for the slicks,
+never "Slicks") when the stop changes the kind of tyre; "Keep These Tyres." for none (once the tyre
 wear rate is known). Ask Bernie's plans from Claude can change only some
 tyres: two on an axle or a side "Front Mediums. Keep Rears.", "Rear Mediums.
 Keep Fronts.", "Left Mediums. Keep Rights.", "Right Mediums. Keep Lefts.";
@@ -2943,8 +2963,17 @@ stop of its own a few laps later, the status is `next_stop` and the planned
 stop fits slicks (`evidence` `"switched"`, thin, no gain): "Cars #43, #42 on
 slicks already, track 18 % wet and drying. No lap times yet. Thin evidence."
 Once their lap times are enough they decide as usual: slicks slower lets the
-call go; slicks quicker keeps it. Only towards slicks: in the rain, your own
-laps already count from 30% wet.
+call go; slicks quicker keeps it.
+
+**Rivals already on wets, a stop coming.** The same towards wetter tyres: on
+slicks, raining on a track 30% wet or more (`SWITCHED_MIN_WETNESS`), at least 2
+class rivals already on wets and the planned stop no more than 2 laps away: the
+planned stop fits wets (`next_stop`, `evidence` `"switched"`, thin): "Cars #43,
+#42 on wets already, track 42 % wet and raining. No lap times yet. Thin
+evidence." Here your own laps on slicks (thin: against your dry pace) do not
+overrule the rivals' change, as they read "not yet quicker" on a track getting
+wetter by the minute ("Your own laps say not yet." in the text); only the
+rivals' own lap times can say no.
 
 ### The decision
 

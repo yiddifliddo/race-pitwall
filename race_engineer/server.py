@@ -894,11 +894,16 @@ class App:
             # minutes, has room for the race to run up to raceplan.EXTRA_LAPS laps longer, and a plan
             # spread again with a stop still to make keeps that room (raceplan.respread).
             # A saved plan picked with Execute Race Plan is called by its own name ("title").
+            # Its "kind" (the conditions practised: "dry" or "wet") too: a plan made dry on a wet
+            # start says so, and after a change of tyre kind it is spread on the new kind's figures.
             race = plan.get("race")
-            eng.set_baseline({"key": "raceplan", "name": plan.get("title") or plan["name"], "shape": plan["shape"],
-                              "stop_laps": plan["stop_laps"], "new_tyres": plan["new_tyres"],
-                              "start": plan.get("start"), "fig": plan.get("fig"),
-                              "timed": isinstance(race, dict) and "minutes" in race})
+            given = {"key": "raceplan", "name": plan.get("title") or plan["name"], "shape": plan["shape"],
+                     "stop_laps": plan["stop_laps"], "new_tyres": plan["new_tyres"],
+                     "start": plan.get("start"), "fig": plan.get("fig"),
+                     "timed": isinstance(race, dict) and "minutes" in race}
+            if plan.get("kind") in ("dry", "wet"):
+                given["kind"] = plan["kind"]
+            eng.set_baseline(given)
         elif was is not None and was[0] is eng and was[2]:
             eng.set_baseline(None)
         self._plan_given = (eng, rev, fits)

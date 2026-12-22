@@ -110,6 +110,19 @@ While the version starts with 0, anything can still change between versions.
   plan for another track or class, or made in another car of the class, gets
   one line saying so. Nothing is said on a test day, and in a race only the
   plan's first line.
+- Rain with a race plan: when "Wets at the next stop." was said and the lap
+  times turn back before that stop, Bernie takes it back once with the stop
+  as it now stands: "No wets after all. Box lap 12. Keep These Tyres." (and
+  "Set Mediums in the pit menu." when she had asked for wets in the menu).
+  If wets come back in the same shower she says "Wets at the next stop."
+  again. Main's stop box shows "No wets after all" through the next lap.
+- After a stop that was called for wets (or for slicks), if the car leaves
+  the pits on the same tyres as before, Bernie says once at the pit exit:
+  "You're still on Mediums."
+- A race plan made in the dry, on a race that starts on a wet track, says so
+  once at the start: "Race plan was made dry. Stops will be re-worked as it
+  goes." The plan is followed all the same. The Race Day Brief now gives the
+  race plan the conditions it was made in.
 
 ### Changed
 
@@ -117,6 +130,22 @@ While the version starts with 0, anything can still change between versions.
   button beside Start and Restart takes its place.
 - A race plan for another class at the same track is no longer followed in
   the race (a GT3 plan in a Hypercar).
+- While a race plan is followed, the sums for a change of tyres (wets or
+  slicks, now or at the next stop) are weighed against the race plan's own
+  stops, not the engineer's own pick.
+- In the rain, with your planned stop this lap or next and two or more cars
+  in your class already on wets, the wets go on at that stop, even when your
+  own laps on slicks do not show it yet. Only the rivals' own lap times can
+  call it off. Before, the stop went by on slicks and "Box for wets." came a
+  lap later, a stop of its own.
+- Once the weather has changed (a shower has begun, or you are on the other
+  kind of tyre), a race plan as you saved it drops a stop it no longer needs:
+  "Fewer stops are needed now." Before, only a plan that had already been
+  placed again did.
+- On wets (or slicks on a plan made wet), the plan's stops are worked out
+  again from those tyres' own wear, burn and lap time until the new set has
+  laps of its own, never the plan's dry wear (nor, on the out-lap, the wear
+  of the tyres that came off).
 
 - The Stream Deck start key opens the start window too. Tick "Start the race
   engineer when this window opens" so one press starts everything, as before.
@@ -139,6 +168,12 @@ While the version starts with 0, anything can still change between versions.
   Race Day Brief and picked with Execute Race Plan on Main; the practice data
   run is Main's Practice Session button. The race plan's addresses
   (`/api/plan` and the rest) stay for scripts.
+
+### Fixed
+
+- The late reminder for a stop back onto slicks says the compound: "Box, box.
+  All New Mediums." (it said "All New Slicks."), and the pit menu line says
+  "Set Mediums in the pit menu.". The game has no tyre called Slicks.
 
 ## [0.7.4] - 2026-12-22
 

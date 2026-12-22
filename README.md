@@ -956,7 +956,12 @@ the evidence has held. It works the other way on a drying track ("Box for
 slicks"). With nobody in your class on the other tyres yet, it uses your own lap
 times against earlier sessions or your dry pace, and says the evidence is thin.
 On a drying track with rivals already on slicks, a planned stop that comes
-before their lap times fits slicks, rather than a stop of its own later.
+before their lap times fits slicks, rather than a stop of its own later; in the
+rain, with rivals already on wets and the stop this lap or next, it fits wets.
+With a race plan followed, the sums are made against the plan's own stops,
+"Wets at the next stop." is taken back once if the lap times turn back ("No
+wets after all. Box lap 12. Keep These Tyres."), and after a change of tyre
+kind the plan is worked out again from the new tyres' own wear and burn.
 The change becomes part of the plans (the stop fits new tyres of that kind), the
 pit screen shows "BOX FOR WETS" with the evidence, and the voice says it as an
 urgent pit call. Tyre wear is kept per condition, and earlier sessions are

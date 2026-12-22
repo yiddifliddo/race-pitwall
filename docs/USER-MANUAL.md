@@ -1045,7 +1045,7 @@ Under the call, when they apply:
 - What to take: "Energy to 85% · Fuel +40 L · All New Mediums" (the tyres in
   the words the voice uses). For a fuel-ratio car: "Energy to 85% · ratio
   0.95 · All New Mediums". A stop that changes the kind of tyre says "All New
-  Wets" or "All New Slicks".
+  Wets", or the slicks by their compound ("All New Mediums"): never "Slicks".
 - Where you come out: "Out P14 (P5 in class)" with a small "est." ("Out P14"
   with one class in the race).
 - A small line: "End of lap 13 · stop about 67 s · then lap 44", with "· wets
@@ -1419,6 +1419,33 @@ stop, and the plan is placed again from there, with one "Plan changed. Box lap
 21." (on the screens: "Stopped for wets on lap 10."). A plan you locked
 yourself keeps its own lap, as before: "Wets quicker. Locked plan stops lap
 13."
+
+While the race plan is followed, the sums for wets (or slicks), now or at the
+next stop, are made against the race plan's own stops, not the engineer's own
+plans. If your planned stop is this lap or next, it is raining on a track 30%
+wet or more and two or more cars in your class are already on wets, the wets
+go on at that stop even before their lap times are in: the stop does not go by
+on slicks with "Box for wets." a lap later. Their lap times can still call it
+off.
+
+If "Wets at the next stop." was said and the lap times turn back before that
+stop (the rain stops), Bernie takes it back once with the stop as it now
+stands: "No wets after all. Box lap 12. Keep These Tyres." Main's stop box
+shows "No wets after all" through the next lap. Wets due again in the same
+shower are called again. If a stop called for wets leaves you on your
+Mediums, she says "You're still on Mediums." at the pit exit.
+
+Once the weather has changed (a shower has begun, or you are on the other
+kind of tyre), a stop the race plan no longer needs is dropped: slower wet laps
+make a race run to the clock shorter. "Plan changed." says the new first stop,
+and the screens say "Fewer stops are needed now." On wets, the stops are worked
+out from the wets' own wear, burn and lap time (your laps on them, else a
+practice data run on wets, else earlier sessions) until the new set has laps
+of its own, never from the plan's dry wear.
+
+A plan made in the dry (the Race Day Brief keeps the conditions it was made
+in) on a race that starts wet says so once: "Race plan was made dry. Stops
+will be re-worked as it goes." It is followed all the same.
 
 ## Race Day Brief
 
@@ -1966,7 +1993,9 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Box, box. Box this lap." ("Box, box. All New Wets." when the stop changes the kind of tyre) | Three-quarters of the way round that lap. Once a lap, and not when "Box this lap." itself was said that late in the lap. |
 | "Box for wets. Wets 4 seconds a lap quicker." then what to take ("All New Wets.") and where you come out | The lap times say wets are quicker by more than the extra stop costs, and no locked plan stops later. Said as one call with the box call. "Box for slicks." on a drying track, "Box for inters." for a car that has them. With thin evidence, "Your lap times only." or "Earlier sessions only." instead of the seconds, or "Tyres not confirmed." after them when the rivals' tyres were worked out. Once; if you stay out, "Box, box. Box for wets." once a lap after. |
 | "Wets at the next stop." | The change is worth making at the stop already planned, more than a lap away. Once. |
-| "Set wets in the pit menu." | After either call above, while the game's pit menu is not set to those tyres. Once. |
+| "Set wets in the pit menu." ("Set Mediums in the pit menu." for slicks) | After either call above, while the game's pit menu is not set to those tyres. Once. |
+| "No wets after all. Box lap 12. Keep These Tyres." | "Wets at the next stop." was said and the lap times turned back before that stop: the stop as it now stands, with "Set Mediums in the pit menu." on the end when you had been asked to set wets. Once; if wets come back in the same shower, "Wets at the next stop." is said again. |
+| "You're still on Mediums." | The stop was called for wets (or for slicks) and the car left the pits on the same tyres as before. Once, at the pit exit. |
 | "Wets quicker. Locked plan stops lap 13." | A locked plan stops later than the lap times say: news, not an instruction. Your countdown stays as it is. Once. |
 | "Box for slicks." | The tyres for this stop changed after "Box this lap." was said. Once. |
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
@@ -1978,6 +2007,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
 | "Rain stopping." | The rain has stayed off for 45 seconds. Once each time. |
 | "Track drying." | The track has been drying for a minute with no rain. Once each time. |
+| "Race plan was made dry. Stops will be re-worked as it goes." | A race plan made in the dry, on a race that starts on a wet track (10% wet or more on lap 1). Once, at the start; the plan is followed all the same. |
 | "Race plan: ELMS Super 60 Spa. First stop lap 30." ("Race plan: no stop." for a race on one load) | In a race, when the plan picked with Execute Race Plan is first followed (see [Race plan](#race-plan)). Once, when the voice is free. |
 | The race brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: ... Stop 1, box lap 17: ... That gets you to the flag. ..." | In practice, qualifying and warm-up with a race plan for this track and class: once a session on joining (in the garage or the pits), and at each press of Execute Race Plan. See [The race brief](#the-race-brief). |
 | "Five minutes left in qualifying. Load your race set-up. Race fuel: ..." | With 5 and 2 minutes left in practice and qualifying, with a race plan for this track and class. Once each. |
@@ -1999,8 +2029,8 @@ cockpit will show after the stop ("82 litres."), or for any other car "Fuel,
 N litres." or "No fuel."; then the tyres. The tyres are named by the
 compound the game gives the car, in the plural: "All New Mediums." ("All New
 Tyres." when the game gives no name, never a compound the car does not
-have), "All New Wets." or "All New Slicks." when the stop changes the kind of
-tyre, and "Keep These Tyres." for none. Ask Bernie's plans can change only
+have), "All New Wets." or, back onto slicks, the compound again ("All New
+Mediums.", never "Slicks") when the stop changes the kind of tyre, and "Keep These Tyres." for none. Ask Bernie's plans can change only
 some tyres: "Front Mediums. Keep Rears.", "Rear Mediums. Keep Fronts.",
 "Left Mediums. Keep Rights.", "Right Mediums. Keep Lefts.", one tyre "Just
 Front Left.", three "Front Left, Front Right and Rear Left Mediums. Keep Rear
@@ -3629,6 +3659,14 @@ rather than leaving you on wets and calling "Box for slicks." a few laps later,
 which would cost a stop of its own: "Cars #43, #42 on slicks already, track
 18 % wet and drying. No lap times yet. Thin evidence." The box call says "New
 slicks." If their lap times then show slicks are slower, the call goes.
+
+The same the other way: raining on a track 30% wet or more, two or more cars in
+your class already on wets and your planned stop this lap or next, wets go on at
+that stop, even when your own laps on slicks do not show them quicker yet:
+"Cars #43, #42 on wets already, track 42 % wet and raining. No lap times yet.
+Thin evidence." ("Your own laps say not yet." in place of "No lap times yet."
+when your laps were compared). If their lap times then show wets are slower,
+the call goes.
 
 The voice says
 "Your lap times only." or "Earlier sessions only." instead of the seconds (and

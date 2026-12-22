@@ -302,7 +302,7 @@ class CrossoverCallTests(unittest.TestCase):
 
     def test_a_change_of_tyres_after_the_box_call_is_said(self):
         # F5: "Keep these tyres." said, then the plan fits slicks at this stop: "Box for slicks.", and
-        # the reminder names them.
+        # the reminder names them by the compound's name ("All New Mediums.", never "All New Slicks.").
         calls = PitCalls()
         said = run_calls(calls, call_state, lap=10, frac=0.2, take={"new_tyres": False})
         self.assertEqual(len(said), 1)
@@ -310,7 +310,7 @@ class CrossoverCallTests(unittest.TestCase):
         slicks = {"new_tyres": True, "compound": "dry", "compound_change": True}
         self.assertEqual(run_calls(calls, call_state, t0=110.0, lap=10, frac=0.4, take=slicks), ["Box for slicks."])
         self.assertEqual(run_calls(calls, call_state, t0=120.0, lap=10, frac=0.8, take=slicks),
-                         ["Box, box. All New Slicks."])
+                         ["Box, box. All New Mediums."])
         # No change: the reminder as before.
         calls = PitCalls()
         run_calls(calls, call_state, lap=10, frac=0.2)

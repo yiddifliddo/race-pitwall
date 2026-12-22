@@ -362,6 +362,7 @@ class Engineer:
         self._burn_seen = {"fuel": 0, "energy": 0}
         self._burn_by_cat: dict[str, dict[str, deque]] = {}
         self._expected: dict[str, tuple] = {}
+        self._base_at: tuple | None = None       # (snap, player) of the update the race plan is worked in
         self._hist_summary: dict | None = None
         # What has been seen already, for the strategist's triggers: weather episodes, tyre changes, the call.
         self._wx_eps: dict[str, int] = {}
@@ -392,7 +393,9 @@ class Engineer:
         (the race plan, followed only in a race) or "datarun" (the practice data run's stop, followed
         only in a session that is not a race), "name", "shape" (one of raceplan.NAMES), "stop_laps",
         "new_tyres" (one a stop: True, False, or None for the tyre rules to decide), "start", and
-        optionally "fig" (the plan's figures, for spreading it again) and "timed" (True: the race
+        optionally "fig" (the plan's figures, for spreading it again), "kind" ("dry" or "wet": the
+        conditions the plan was made in; a dry plan on a wet start says so once, and the plan is
+        spread again on the other kind's figures after a change of tyre kind) and "timed" (True: the race
         was given in minutes; kept, and passed on, but it changes nothing now: every plan, and
         every plan spread again with a stop still to make, fits the race up to
         raceplan.EXTRA_LAPS laps longer, so a race that runs a lap or two longer than planned is
@@ -454,10 +457,13 @@ class Engineer:
                     pass
             return out
 
-        return {"key": plan["key"], "name": name.strip()[:80], "shape": shape, "stop_laps": list(laps),
+        kept = {"key": plan["key"], "name": name.strip()[:80], "shape": shape, "stop_laps": list(laps),
                 "new_tyres": tyres + [None] * (len(laps) - len(tyres)),
                 "start": numbers(plan.get("start")), "fig": numbers(plan.get("fig")),
                 "timed": plan.get("timed") is True}
+        if plan.get("kind") in ("dry", "wet"):
+            kept["kind"] = plan["kind"]           # the conditions it was made in (a saved plan's)
+        return kept
 
     # -- the practice data run (datarun.py) ---------------------------------
     def set_car_book(self, book) -> None:
@@ -1099,6 +1105,8 @@ class Engineer:
             self._left_pit = True                  # dealt with below, once there are numbers to do it with
         self._was_in_pit = player.in_pit
         base = self._base_on(snap)
+        if base is not None:
+            self._base_wet_start(base, race)
         # A practice data run that is on: its one stop is the plan, and the run itself says when that
         # stop is made, moved or given up (datarun.DataRun; _run_tick keeps the plan as the run has it).
         run = self._run_live(player)
@@ -1249,6 +1257,41 @@ class Engineer:
             return None
         return b if (snap.extra.get("session", 10) >= 10) == (b["key"] == "raceplan") else None
 
+    def _base_wet_start(self, b: dict, race: dict) -> None:
+        """Whether the race plan, made dry (its "kind"), starts on a wet track: 10 % wet or more
+        (weather.TRACK_WET_FROM) as the race's first lap is run. Decided once, at the first reading
+        of the track on lap 1; a plan taken up later in the race does not start wet. The plan is
+        followed all the same, and its stops are re-worked as the laps come in (pitcalls says so
+        once: "Race plan was made dry. Stops will be re-worked as it goes.")."""
+        if b["key"] != "raceplan" or b.get("wet_start") is not None:
+            return
+        if race["current_lap"] > 1:
+            b["wet_start"] = False
+            return
+        w = self.weather.now
+        if w is None or w.wetness is None:
+            return
+        b["wet_start"] = b.get("kind") == "dry" and w.wetness >= TRACK_WET_FROM
+
+    def _base_other_kind(self, b: dict) -> str | None:
+        """The kind of tyre on the car ("inter", "wet" or "dry") when it is not the kind the race plan
+        was made for (its "kind"; a plan that does not say was made dry); else None."""
+        kind = b.get("kind") or "dry"
+        cat = self.compounds.player_cat
+        if cat not in ("dry", "inter", "wet") or (cat == "dry") == (kind == "dry"):
+            return None
+        return cat
+
+    def _kind_burn_laps(self, cat: str) -> bool:
+        """This session has a counted lap of fuel burn on this kind of tyre."""
+        return bool((self._burn_by_cat.get(cat) or {}).get("fuel"))
+
+    def _base_kind_moved(self, b: dict) -> bool:
+        """The weather has moved the race off the plan's conditions: a rain shower has begun this
+        session, or the car is on another kind of tyre than the plan was made for (its "kind"; a
+        plan that does not say was made dry: _base_other_kind)."""
+        return bool(self.weather.episodes.get("rain", 0)) or self._base_other_kind(b) is not None
+
     def _base_pit(self, b: dict, snap: Snapshot, player: CarSnap, lap: int, entered: bool, left: bool) -> None:
         """A visit to the pit lane against the race plan, followed or not (a plan locked meanwhile):
         a visit the car was serviced in (fuel or energy went in, or a new set went on) is the plan's
@@ -1277,7 +1320,9 @@ class Engineer:
                     # the plan is spread again from here, and says so once (_base_guide).
                     b["again"] = {"why": f"Stopped for {ts['word']} on lap {ts['lap']}.", "from": ts["from"] or before}
         if left:
-            b.update(at_lap=None, hold=None, called=None)      # back on the track: the plan is looked at afresh
+            # Back on the track: the plan is looked at afresh (and a call for the other tyres
+            # before the stop is behind: nothing to take back).
+            b.update(at_lap=None, hold=None, called=None, xo_next=None, xo_back=None)
 
     def _base_guide(self, b: dict, snap: Snapshot, player: CarSnap, plans: list[dict], race: dict,
                     limiting: str | None, entered: bool, left: bool, xo: dict | None = None) -> dict | None:
@@ -1337,6 +1382,7 @@ class Engineer:
         the track), "called" (the lap whose stop has been shown), "hold" (that stop's take as
         held), "tyre_stop" and "again" (the crossover's stop, and the re-spread due after it)."""
         lap, now = race["current_lap"], snap.elapsed_s
+        self._base_at = (snap, player)             # (for _base_spread: the other kind's figures)
         silent = b["status"] == "waiting"          # taken up now: stops whose lap has gone are behind
         back = b["status"] == "suspended"
         if back:                                   # unlocked: back to the plan, from where the race is now
@@ -1510,12 +1556,15 @@ class Engineer:
                     laps[:], tyres[:] = was["laps"], was["tyres"]
                     b.update(was=None, spare=None, back=was["short"], spread=was["spread"], drift=None)
                     live = as_it_was
-        if live is not None and fresh and not steady and own and b["spread"] and laps \
-                and not (b["was"] is not None and b["spare"] is not None):
+        if live is not None and fresh and not steady and own and (b["spread"] or self._base_kind_moved(b)) \
+                and laps and not (b["was"] is not None and b["spare"] is not None):
             # A plan that was spread again, with a stop still to make: when the live numbers need
             # fewer stops than it has, it is spread again to the fewest. (A re-spread counts its
             # stops with more in hand than the plan needs to go on fitting, so this does not go
-            # back and forth. Not while the plan as it was is on its way back: see above.)
+            # back and forth. Not while the plan as it was is on its way back: see above.) So is a
+            # plan as saved once the weather has moved the race off the conditions it was made in
+            # (a shower has begun, or the car is on the other kind of tyre: _base_kind_moved):
+            # slower wet laps cut a race run to the clock short, and a stop can go.
             got = self._base_spread(b, race, worked, timed, slack)
             if got is not None and len(got["laps"]) < len(laps):
                 if b["was"] is not None:           # (an added stop goes this way too: not added again for less)
@@ -1567,6 +1616,22 @@ class Engineer:
         ch = b["changed"]
         if ch and lap - ch["at_lap"] <= 1:         # shown through the lap after the change
             out["warning"] = f"Plan changed. {ch['why']}"
+        # The crossover said the other tyres at the next stop (or now), and before that stop is made
+        # it no longer does (the lap times turned back): "No wets after all" through the lap after,
+        # as the voice takes it back (pitcalls). Not once the tyres on the car have changed (a new
+        # episode), nor after a stop (_base_pit forgets the call).
+        cat = self.compounds.player_cat
+        ep = (xo or {}).get("episode")
+        if xo and xo.get("status") in ("next_stop", "box") and xo.get("to") and xo["to"] != cat:
+            b["xo_next"] = {"word": xo.get("to_word") or CAT_WORDS.get(xo["to"], "new tyres"), "ep": ep}
+        elif b.get("xo_next") is not None:
+            if b["xo_next"]["ep"] == ep:
+                b["xo_back"] = {"word": b["xo_next"]["word"], "lap": lap}
+            b["xo_next"] = None
+        if b.get("xo_back") is not None and lap - b["xo_back"]["lap"] > 1:
+            b["xo_back"] = None
+        if b.get("xo_back") is not None and not out["warning"]:
+            out["warning"] = f"No {b['xo_back']['word']} after all."
         # The lap-time crossover says box for the other tyres now, and the plan does not stop this
         # lap. Nobody locked the plan, so the call goes through as it does with no plan: the stop is
         # this lap, with what the engineer's own "Box for wets" plan takes (state["crossover"] keeps
@@ -1791,6 +1856,30 @@ class Engineer:
         if race["fuel_ratio_max"] is not None:
             fig["fuel_ratio_max"] = race["fuel_ratio_max"]
         tread, rate = race["tyre_tread"], race["tyre_rate"]
+        other = self._base_other_kind(b)
+        if other is not None:
+            # The car is on another kind of tyre than the plan was made for (wets on a plan made dry):
+            # the plan's own figures say nothing of these tyres. Until the new set has laps of its
+            # own, its wear is the kind's own (this session's laps on it, else a practice data run's
+            # or earlier sessions': _rate_for), never the plan's dry wear nor the old tyres' (the
+            # out-lap still counts as a lap on the kind it began on: its rate is the old kind's);
+            # with none known, none. So is its burn (_new_kind_burn) while the burn has no lap on
+            # it, and the lap time is the one expected on it (_expect), else its own laps.
+            for k in [k for k in fig if k.startswith("wear_")]:
+                del fig[k]
+            snap, player = self._base_at or (None, None)
+            if not (self.tyres.wear_from == "laps" and str(self.tyres.condition or "").startswith(other + "-")):
+                rate = self._rate_for(other, snap, player)
+                tread = race["tyre_tread"] if rate is not None and rate == race["tyre_rate"] else None
+            if snap is not None and not self._kind_burn_laps(other):
+                fuel_new, energy_new = self._new_kind_burn(snap, player, other)
+                if fuel_new:
+                    fig["fuel_per_lap"] = fuel_new
+                if energy and energy_new:
+                    fig["energy_per_lap"] = energy_new
+            lap_s = self._expect(other, snap.elapsed_s, 1) if snap is not None else None
+            if lap_s or self._base_lap_s:
+                fig["lap_s"] = lap_s or self._base_lap_s
         if rate:
             fig["wear_per_lap"] = rate
         # The set's age as its tread says it (so the wear limit is judged from the tread there is),
@@ -1826,8 +1915,10 @@ class Engineer:
         "following" / "suspended" (a plan the driver locked comes first) / "done" (let go, with
         `note` saying why; or the session is over), "stop_laps" (the planned stops still to make),
         "next_lap", "changed": {"n", "at_lap", "why", "from", "to"} once it has been spread again
-        (the latest time), "note", "n" (which plan this is of those given this session)}. None with
-        no plan, or one that is for the other kind of session (set_baseline)."""
+        (the latest time), "note", "n" (which plan this is of those given this session), and when the
+        plan says the conditions it was made in: "kind" ("dry" or "wet") and "wet_start" (True: made
+        dry, and the race started on a wet track)}. None with no plan, or one that is
+        for the other kind of session (set_baseline)."""
         b = self._baseline
         if b is None or (snap.extra.get("session", 10) >= 10) != (b["key"] == "raceplan"):
             return None
@@ -1836,7 +1927,8 @@ class Engineer:
                 "stop_laps": list(b["stop_laps"]),
                 "next_lap": b["stop_laps"][0] if b["stop_laps"] and b["status"] != "done" else None,
                 "changed": None if ch is None else dict(ch, **{"from": list(ch["from"]), "to": list(ch["to"])}),
-                "note": b["note"], "n": b["n"]}
+                "note": b["note"], "n": b["n"],
+                **({"kind": b["kind"], "wet_start": bool(b.get("wet_start"))} if b.get("kind") else {})}
 
     def _base_give(self, given: dict | None) -> None:
         """Take up a plan to follow (as _checked_baseline gives it), or take the one there away
@@ -1846,7 +1938,7 @@ class Engineer:
         self._baseline = None if given is None else dict(
             self._base_copy(given), n=self._base_n, status="waiting", changed=None, note=None, pit=None,
             drift=None, was=None, spare=None, back=None, spread=False, at_lap=None,
-            called=None, hold=None, tyre_stop=None, again=None)
+            called=None, hold=None, tyre_stop=None, again=None, wet_start=None, xo_next=None, xo_back=None)
         if self._locked is None:                   # what the plan before it showed is spent
             self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
 
@@ -2929,14 +3021,19 @@ class Engineer:
             known = book.get(c.id) if c.cls == player.cls and c.id != player.id else None
             if known:
                 others_on.setdefault(known.cat, []).append(c.number)
-        # What changing now is weighed against: the plan the driver is on (the locked one, else the one
-        # the calculated ranking recommends: strategist.pick).
+        # What changing now is weighed against: the plan the driver is on (the locked one; else the race
+        # plan while it is followed, its own stops; else the one the calculated ranking recommends:
+        # strategist.pick). Against the race plan's own stops, "Box for wets" is not understated as
+        # "at the next stop" for a stop the race plan does not make, and the race plan's stop is
+        # where the change goes when waiting for it pays.
         base = None
         lk = self._locked
         if plans and lk and race["fuel_per_lap"]:
             save = max(0.0, (1.0 - lk["fuel_target"] / race["fuel_per_lap"]) * 100.0) if lk["fuel_target"] else 0.0
             base = follow_plan(stop_lap=lk["stop_lap"], save_pct=save, fresh_tyres=lk["fresh_tyres"],
                                for_tyres=lk["for_tyres"], **race)
+        if plans and base is None and lk is None:
+            base = self._race_plan_base(snap, race)
         if plans and base is None:
             base = strategist_pick(plans)
         sizing: dict = {}
@@ -2988,6 +3085,22 @@ class Engineer:
             if book.pit_menu_known and not book.pit_menu_mixed and book.menu_cat != to:
                 xo["menu_warning"] = f"Pit menu: set New {change['name'] or CAT_WORDS.get(to, to)}"
         return xo, plans
+
+    def _race_plan_base(self, snap: Snapshot, race: dict) -> dict | None:
+        """The race plan as the crossover weighs a change of tyre kind against it: its own stops still
+        to make and its tyre choices, from the live numbers (plans.fixed_plan, as _base_guide works
+        it: with the margin every fill carries, else with none). Only while it is followed with
+        nothing locked; None otherwise, or when it cannot be worked now."""
+        b = self._base_on(snap)
+        if b is None or b["key"] != "raceplan" or b["status"] != "following" or not race["fuel_per_lap"] \
+                or race["laps_to_finish"] is None:
+            return None
+        for margin in (BASELINE_MARGINS[0], BASELINE_MARGINS[-1]):
+            got = fixed_plan(stop_laps=b["stop_laps"], new_tyres=b["new_tyres"], key="raceplan",
+                             name=f"Race plan: {b['name']}", made_now=True, **dict(race, margin_laps=margin))
+            if got is not None:
+                return got
+        return None
 
     @staticmethod
     def _name_plans(plans: list[dict], xo: dict, current_lap: int) -> None:

@@ -244,6 +244,32 @@ def tyre_words(take: dict | None, name: str | None = None) -> str:
     return f"All New {noun}" if take["new_tyres"] else "Keep These Tyres"
 
 
+KIND_NOUNS = {"dry": "Mediums", "inter": "Inters", "wet": "Wets"}   # with no name from the game
+
+
+def kind_noun(state: dict, cat: str | None, take: dict | None = None) -> str:
+    """One kind of tyre as the driver sets it, by the compound's own name: "Mediums", "Wets". The
+    name a stop's take fits when it changes to that kind (its "compound_name"), else the name of the
+    compound on the car when it is that kind (a car on Mediums with Softs in its list is "still on
+    Mediums"), else the first the car's own list has of that kind (a GT3 in Le Mans Ultimate: Medium
+    and Wet; as compounds.CompoundBook.name_for fits it); with none, the name the plans fit with
+    none ("Medium" for slicks). Never "Slicks": that is no compound."""
+    def ok(n) -> bool:
+        n = str(n or "").strip()
+        return bool(n) and "/" not in n and compound_category(n) == cat
+
+    if take and take.get("compound_change") and take.get("compound") == cat and ok(take.get("compound_name")):
+        return _plural(str(take["compound_name"]).strip())
+    comp = state.get("compounds") or {}
+    name = (comp.get("player") or {}).get("name")
+    if ok(name):
+        return _plural(str(name).strip())
+    for n in comp.get("available") or []:
+        if ok(n):
+            return _plural(str(n).strip())
+    return KIND_NOUNS.get(cat or "", "Tyres")
+
+
 def fuel_words(take: dict | None) -> str:
     """The fuel a stop takes, as said, in the order the game's pit menu has it: "Energy to 100
     percent, 30 laps. Fuel ratio 0.82. 82 litres." (the laps when the energy's laps are known; the
@@ -447,22 +473,29 @@ def baseline_calls(state: dict) -> dict:
     changed. Box lap 16.", with what the car takes when that stop is this lap or the next ("Plan
     changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Mediums."), or "Plan changed. No
     more stops."; a plan first followed as spread again is given this call and no start call. When
-    it no longer fits at all and was let go: "Race plan off. Following the best plan." {key: words}."""
+    it no longer fits at all and was let go: "Race plan off. Following the best plan." A race plan
+    made dry (its "kind", the conditions practised) in a race that starts on a wet track (the
+    engineer's "wet_start": 10 % wet or more at the start): "Race plan was made dry. Stops will be
+    re-worked as it goes.", once, and the plan is followed all the same. {key: words}."""
     b = state.get("baseline") or {}
     n, status, nxt = b.get("n"), b.get("status"), b.get("next_lap")
+    out = {}
+    if b.get("wet_start") and b.get("key") == "raceplan" and status != "done" \
+            and (state.get("session") or {}).get("race"):
+        out[("plan_wet", n)] = WET_START_WORDS
     if status == "done":
         if not b.get("note"):
             return {}                        # the session is over: nothing was let go
         return {("plan_off", n): ("Data run plan" if b.get("key") == "datarun" else "Race plan")
                 + " off. Following the best plan."}
     if status != "following":
-        return {}
+        return out
     ch = b.get("changed")
     if ch:
         words = "Plan changed. No more stops." if nxt is None else f"Plan changed. Box lap {nxt}."
         if baseline_fill(state) is not None:
             words = f"{words} {take_words(state['next_stop']['take'], tyre_name(state))}".strip()
-        return {("plan_changed", n, ch.get("n")): words}
+        return {("plan_changed", n, ch.get("n")): words, **out}
     if b.get("key") == "raceplan" and (state.get("session") or {}).get("race"):
         # A shape's own name is said as words ("Race plan: long first."); a saved plan's own name
         # (Execute Race Plan on Main) as it was written ("Race plan: ELMS Super 60 Spa.").
@@ -470,8 +503,11 @@ def baseline_calls(state: dict) -> dict:
         if name in SHAPE_NAMES:
             name = name.lower()
         return {("plan_start", n): "Race plan: no stop." if nxt is None else
-                f"Race plan: {name}. First stop lap {nxt}."}
-    return {}
+                f"Race plan: {name}. First stop lap {nxt}.", **out}
+    return out
+
+
+WET_START_WORDS = "Race plan was made dry. Stops will be re-worked as it goes."
 
 
 # -- The race brief (state["race_brief"], server.py; the plan chosen with Execute Race Plan on Main) --
@@ -916,8 +952,16 @@ class PitCalls:
     again after a stop that did not change the tyres. When the box call for this lap has been said
     and the tyres change after it ("Keep These Tyres." and then the plan fits slicks, or the
     crossover now says box), only "Box for slicks." is added, once; the reminder at REMIND_FRAC
-    names the tyres ("Box, box. All New Slicks.") and never comes in the same moment as the box call
-    (nor at all when the box call itself came that late in the lap: it was the reminder).
+    names the tyres by the compound ("Box, box. All New Mediums.", never "Slicks": kind_noun) and
+    never comes in the same moment as the box call (nor at all when the box call itself came that
+    late in the lap: it was the reminder). The pit menu line for slicks names the compound too
+    ("Set Mediums in the pit menu."). "Wets at the next stop." said, and the lap times turning back
+    before that stop, is taken back once, with the stop as it now stands: "No wets after all. Box
+    lap 17. Keep These Tyres." (and "Set Mediums in the pit menu." when the menu line was said);
+    wets due again in the same shower are said again. A stop whose call changed the kind of tyre,
+    and the car leaves the pits on the same kind: "You're still on Mediums.", once, at the pit exit.
+    A race plan made dry on a race that starts wet says so once, before its first stop line: "Race
+    plan was made dry. Stops will be re-worked as it goes." (baseline_calls).
     A driver who stays out hears the full crossover call once, then only "Box, box. Box for wets."
     once a lap. With a plan the driver locked that stops later, the lap times are news, not a second
     instruction: "Wets quicker. Locked plan stops lap 13." (engineer.py keeps the countdown). A
@@ -947,8 +991,8 @@ class PitCalls:
     SECTOR_FRESH_S = 8.0         # a new best sector is said as the sector ends (or just after a pit call), or not at all
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
-    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "datarun",
-            "brief", "brief_note", "brief_remind")
+    INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "plan_wet",
+            "datarun", "brief", "brief_note", "brief_remind")
     # No settling: they do not flicker (or are held already), or belong to their moment (the rejoin).
     # (A lock called off is held by the engineer already, and the lock has gone back to the plan by
     # the next update: said at once. So is a cover call -- the engineer offers it only once the car has
@@ -956,8 +1000,10 @@ class PitCalls:
     # (The race plan spread again, or let go: the engineer has held that too, BASELINE_HOLD_S.)
     # (A data run's line is made once by the run and does not change: nothing to settle.)
     # (The race brief's lines are made from the plan and the clock: nothing to settle either.)
+    # (The race plan made dry on a wet start: made once from the plan and the start, nothing to settle.)
     AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
-               "plan_changed", "plan_off", "datarun", "brief", "brief_note", "brief_remind")
+               "plan_changed", "plan_off", "plan_wet", "datarun", "brief", "brief_note", "brief_remind")
+    STILL_ON_S = 60.0            # "You're still on Mediums." is looked for this long after the pit exit
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
     # call too: "box this lap" said late is the wrong lap).
     LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now")
@@ -991,6 +1037,38 @@ class PitCalls:
         self._plan_to: tuple | None = None    # ... and what it said: (which plan, the lap to box on; None: no more stops)
         self._box_take: tuple | None = None   # (lap, what the car takes as said) of the last box call for a lap
         self._called_stop: int | None = None  # the stop lap of the last box call said ("Box this lap.")
+        # The crossover's "Wets at the next stop." taken back: (kind, episode) -> take-backs so far (a
+        # call for wets again in the same episode is a new call), and the call last said that a
+        # take-back would take back: {"to", "ep", "k"}.
+        self._xo_backs: dict[tuple, int] = {}
+        self._xo_told: dict | None = None
+        # A stop whose call changed the kind of tyre: {"kind" it was to fit, "from": the kind on the
+        # car as it came in, "key": the visit}; then, from the pit exit, the same with "t", until the
+        # tyres on the car are seen ("You're still on Mediums." when they are the old ones).
+        self._pit_expect: dict | None = None
+        self._still: dict | None = None
+
+    def _expect_kind(self, state: dict, stop_of: dict, lap: int) -> dict | None:
+        """At the pit entry: the kind of tyre the stop was called to fit, when that is another kind
+        than the one on the car ({"kind", "from", "key": the visit}); else None. The kind the box
+        call for the lap said (this lap's, or the last lap's when the pit lane is past the line),
+        else the stop's own take (the countdown carried "All New Wets."), else the crossover's box
+        call."""
+        on = ((state.get("compounds") or {}).get("player") or {}).get("cat")
+        if on not in ("dry", "inter", "wet"):
+            return None
+        kind = None
+        if self._box_kind is not None and self._box_kind[0] in (lap, lap - 1) and self._box_kind[1]:
+            kind = self._box_kind[1]
+        take = stop_of.get("take") or {}
+        if kind is None and take.get("compound_change") and take.get("compound"):
+            kind = take["compound"]
+        xo = state.get("crossover") or {}
+        if kind is None and xo.get("call") == "box" and xo.get("to"):
+            kind = xo["to"]
+        if kind not in ("dry", "inter", "wet") or kind == on:
+            return None
+        return {"kind": kind, "from": on, "key": self._pit_key}
 
     def _recheck_latch(self, state: dict, now: float) -> None:
         """Latch the re-check call for Claude's answer to an incident, the first time it shows."""
@@ -1058,8 +1136,13 @@ class PitCalls:
             self._recheck_let_go(state)
             self._rejoin_said = None
             self._rejoin_pending.clear()
+            self._xo_told = None             # the stop is made: nothing to take back
+            # A stop whose call changed the kind of tyre: the tyres on the car are looked at now.
+            self._still = None if self._pit_expect is None else dict(self._pit_expect, t=now)
+            self._pit_expect = None
         if in_pit and not self._was_in_pit:
             self._pit_key = (now, lap)
+            self._pit_expect = self._expect_kind(state, stop_of=state.get("next_stop") or {}, lap=lap)
         self._was_in_pit = in_pit
         if self._recheck is not None:
             sets = (state.get("tyres") or {}).get("sets_used")
@@ -1125,7 +1208,8 @@ class PitCalls:
         plan_said = baseline_calls(state)
         plan_to = (state.get("baseline") or {}).get("n"), (state.get("baseline") or {}).get("next_lap")
         for key, words in plan_said.items():
-            if key[0] == "plan_start" or (key[0] == "plan_changed" and key not in self._said and self._plan_lap == lap):
+            if key[0] in ("plan_start", "plan_wet") or (key[0] == "plan_changed" and key not in self._said
+                                                         and self._plan_lap == lap):
                 continue
             if key[0] == "plan_changed" and key not in self._said and self._plan_to == plan_to:
                 self._said.add(key)          # changed and changed back since it was said: the driver knows this
@@ -1187,9 +1271,11 @@ class PitCalls:
                 if frac >= self.REMIND_FRAC and ((box_said and (said_frac or 0.0) < self.REMIND_FRAC)
                                                  or (not box_said and ("cross_box", to, ep) in self._said)):
                     kind = said_kind if box_said else to
+                    # The tyres by the compound's own name: "Box, box. All New Mediums." (never "All
+                    # New Slicks.": no compound has that name).
                     wanted[("remind", lap)] = "Box, box. " + (
                         f"Box for {word}." if cross_on else
-                        f"All New {CAT_WORDS.get(kind, 'tyres').title()}." if kind else "Box this lap.")
+                        f"All New {kind_noun(state, kind, take)}." if kind else "Box this lap.")
             # Where the car comes out, a call of its own at each point: one lap before the pit entry
             # (straight after "Box this lap." when the pit entry is late in the lap) and half a lap
             # before it. Handed to the voice only when it is free, so it is said at once with the
@@ -1205,20 +1291,61 @@ class PitCalls:
             if until <= 3 and player.get("ratio_status") == "low" and player.get("ratio_recommended") is not None:
                 wanted[("ratio",)] = f"Fuel ratio too low. Set {ratio_words(player['ratio_recommended'])}."
         # The crossover, on its own when the stop is not this lap (then it is said with the box call).
+        # (A call taken back and then due again in the same episode is a new call: keyed by the
+        # take-backs so far.)
+        backs = self._xo_backs.get((to, ep), 0)
+        next_key = ("cross_next", to, ep, backs)
         if cross_on and not box_lap and cross_key not in self._said:
             wanted[cross_key] = f"Box for {word}. {cross_evidence_words(xo)}"
         elif (xo.get("status") == "next_stop" and to and (until is None or until > 1)
               and cross_key not in self._said):
-            wanted[("cross_next", to, ep)] = f"{word.capitalize()} at the next stop."
+            wanted[next_key] = f"{word.capitalize()} at the next stop."
         elif xo.get("status") == "box" and to and not cross_on:
             # A locked plan stops later: its countdown is the instruction, the lap times are news.
             n = xo.get("locked_stop_lap")
             wanted[("cross_locked", to, ep)] = f"{word.capitalize()} quicker. " + (
                 f"Locked plan stops lap {n}." if n is not None else "Locked plan has no stop.")
         if (to and xo.get("status") in ("box", "next_stop") and xo.get("menu_warning")
-                and (cross_key in self._said or ("cross_next", to, ep) in self._said
+                and (cross_key in self._said or next_key in self._said
                      or ("cross_locked", to, ep) in self._said or said_kind == to)):
-            wanted[("menu_tyres", to, ep)] = f"Set {word} in the pit menu."
+            # The compound to set by its own name for slicks ("Set Mediums in the pit menu."): the
+            # pit menu has no "slicks".
+            menu = word if to != "dry" else kind_noun(state, to, take)
+            wanted[("menu_tyres", to, ep, backs)] = f"Set {menu} in the pit menu."
+        # "Wets at the next stop." was said, and the lap times no longer say so before that stop is
+        # made (the call drops on the lap times, often a lap or more after "Rain stopping."): taken
+        # back once, with the stop as it now stands, "No wets after all. Box lap 17. Keep These
+        # Tyres.", and "Set Mediums in the pit menu." when the pit menu line was said. Not after the
+        # stop (the pit exit forgets the call) nor once the tyres on the car have changed (a new
+        # episode). Wets due again later are a new call: "Wets at the next stop." again.
+        told = self._xo_told
+        if told is not None:
+            t_key = ("cross_next", told["to"], told["ep"], told["k"])
+            if t_key not in self._said or ep != told["ep"]:
+                self._xo_told = None
+            elif xo.get("status") not in ("next_stop", "box") or to != told["to"]:
+                words = f"No {CAT_WORDS.get(told['to'], 'new tyres')} after all."
+                if stop.get("lap") is not None and stop.get("phase") in ("run", "box"):
+                    words += f" Box lap {stop['lap']}."
+                    tw = tyre_words(take, name)
+                    if tw:
+                        words += f" {tw}."
+                if ("menu_tyres", told["to"], told["ep"], told["k"]) in self._said:
+                    on = ((state.get("compounds") or {}).get("player") or {}).get("cat")
+                    if on in ("dry", "inter", "wet"):
+                        menu = CAT_WORDS[on] if on != "dry" else kind_noun(state, on)
+                        words += f" Set {menu} in the pit menu."
+                wanted[("cross_back", told["to"], told["ep"], told["k"])] = words
+        # A stop whose call changed the kind of tyre, and the car left on the old ones (the pit
+        # menu was not set to them): said once, "You're still on Mediums."; the crossover goes on
+        # watching, and calls the change again if it pays.
+        still = self._still
+        if still is not None:
+            on = ((state.get("compounds") or {}).get("player") or {}).get("cat")
+            if now - still["t"] > self.STILL_ON_S or on == still["kind"] or ("still_on", still["key"]) in self._said:
+                self._still = None
+            elif on == still["from"]:
+                wanted[("still_on", still["key"])] = f"You're still on {kind_noun(state, on)}."
         tyres = state.get("tyres") or {}
         left = tyres.get("laps_left")
         failed = tyres.get("failed") or []
@@ -1255,7 +1382,9 @@ class PitCalls:
         if wx.get("drying") and eps.get("drying"):
             wanted[("drying", eps["drying"])] = "Track drying."
         # The race plan, once when it is first followed: "Race plan: long first. First stop lap 29."
+        # And, made dry on a wet start: "Race plan was made dry. Stops will be re-worked as it goes."
         wanted.update({k: w for k, w in plan_said.items() if k[0] == "plan_start"})
+        wanted.update({k: w for k, w in plan_said.items() if k[0] == "plan_wet"})
         if (self.plan_calls and state["session"].get("race") and state.get("plans") and not state.get("guide")
                 and state["player"].get("laps_done", lap - 1) >= 1 and not (state.get("call") or {}).get("thinking")):
             # Only while none is locked, after one lap is done (the fuel use is measured): PLAN_READ_LAPS
@@ -1328,6 +1457,15 @@ class PitCalls:
                     self._said.add(together[key])
                 if key[0] == "cover_now":
                     self._cover_lap = lap
+                if key[0] == "cross_next":   # what a take-back would take back
+                    self._xo_told = {"to": key[1], "ep": key[2], "k": key[3]}
+                if key[0] == "cross_back":   # taken back: the same call again is a new one
+                    self._xo_backs[(key[1], key[2])] = key[3] + 1
+                    self._xo_told = None
+                    if self._box_kind is not None and self._box_kind[0] == lap:
+                        # The box call for this lap said the other tyres: the take-back stands in
+                        # for it now (no "You're still on Mediums." after the stop as now called).
+                        self._box_kind = (lap, take_kind, self._box_kind[2])
                 if key[0] == "plan_changed":
                     self._plan_lap, self._plan_to = lap, plan_to
                     # The countdown is to the new lap from here: its calls are due again, but for the
