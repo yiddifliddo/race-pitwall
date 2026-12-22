@@ -35,7 +35,8 @@ FROM 0.7.3
   - Race plan: a new page, http://localhost:8765/plan, lists the ways to
     place your stops before a race, quickest first (Long first, Short first,
     Even split and more), each with what to set in the garage. Pick one and
-    the engineer follows it in the race (more under RACE PLAN below).
+    the engineer follows it in the race. (The page is gone now: the start
+    window's Race Day Brief takes its place, under RACE DAY BRIEF below.)
   - Every race plan has room for the race to run up to 2 laps longer, in
     laps or minutes: same box laps, no "Plan changed", no extra stop.
   - Chequered flag: when your own car finishes a race, the Main and Pit
@@ -64,8 +65,9 @@ FROM 0.7.3
     chip in its top bar chooses.
   - A Setup page, http://localhost:8765/setup, has the set-up panels that
     were on the main page (the voice, updates, the Stream Deck key and the
-    rest), the Race plan panel, the results folder and the pit times learnt,
-    so the main page keeps its room for the race.
+    rest), the Race plan panel (gone now, with the Race plan page), the
+    results folder and the pit times learnt, so the main page keeps its room
+    for the race.
   - The session is named on the screens: Practice, Qualifying, Warm-up,
     Race or Test day.
   - The tick beside ASK BERNIE on the main and pit screens now reads "API".
@@ -176,7 +178,8 @@ START
      Choose the game and the settings, then press Start. Tick "Start the race
      engineer when this window opens" and from then on it starts by itself.
      The start window also has the voice (with Test voice), the Claude key,
-     updates and the Stream Deck key.
+     updates, the Stream Deck key and the Race Day Brief button (RACE DAY
+     BRIEF below).
      - Windows Firewall asks about network access: allow it on PRIVATE
        networks, so another PC or tablet can open the screens.
   4. The box at the right of the start window shows where to open it, for
@@ -218,7 +221,33 @@ START
 
   No game? Double-click "Demo race (no game needed).bat" for a simulated race.
 
-RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
+RACE DAY BRIEF, RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
+  Race Day Brief: the button beside Start and Restart in the start window
+  plans a race before you start the race engineer (it works while it runs
+  too, and never reads the game). Four steps:
+  1. Practice: pick the car and track you practised. With neither the 60
+     nor the 90-minute session done it says Practice Track Data Required.
+  2. Race: Le Mans Ultimate's calendar races at that track for your class,
+     from lmuportal.com. The list is fetched only when you press Refresh,
+     never while a game is running, and sends nothing about you; the last
+     copy works offline and says how old it is. Race info opens the race's
+     lmuschedule.com page in your browser: press the arrow on the race there
+     for its tyre details. Or press Offline / private race for anything
+     else (a private lobby, a league, iRacing): a name, the track and car,
+     the length in minutes or laps and the rest. Then check the race rules
+     (tyre sets, the dry tyre and wets, the wear and fuel multipliers against
+     your practice, formation laps) and tick that you have checked them.
+  3. Plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre
+     saver), each drawn as a line from lap 1 to the flag. At each stop: the
+     box lap and its window, the energy, laps, fuel ratio and litres, each
+     corner's wear, and the tyres ("All New Mediums", "Front Mediums. Keep
+     Rears.", "Just Front Left.", "Keep These Tyres"). A GT3 only ever gets
+     Mediums and Wets. Ask Bernie to check these plans (with a Claude key)
+     says which she would run and why, in words only.
+  4. Change it (move a stop, its tyres, the start energy, a stop more or
+     less: a change that does not work turns red and says why), name it and
+     save it. Keep as many saved plans as you like.
+
   Race plan, step by step:
   1. Before the race, plan it in the start window: press Race Day Brief,
      pick your practice data and the race, check the race rules, pick Plan
@@ -240,8 +269,18 @@ RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
      the race drifts away from the plan she says "Plan changed. Box lap
      16." once; if it cannot be placed again, "Race plan off. Following the
      best plan." Locking a plan of your own pauses it; unlocking goes back to
-     it. In the rain "Box for wets" still comes, and the plan is placed again
-     from that stop.
+     it.
+  4. In the rain the plan is kept and worked again as the weather changes:
+     "Wets at the next stop." when waiting for the plan's stop pays (then
+     the countdown ends "All New Wets."), else "Box for wets". If the lap
+     times turn back first: "No wets after all. Box lap 12. Keep These
+     Tyres." If a stop for wets left you on the same tyres: "You're still on
+     Mediums." A plan made dry on a wet start: "Race plan was made dry.
+     Stops will be re-worked as it goes." With a Claude key and the "Ask
+     Claude to pick between the plans" tick, Bernie also re-checks the plan
+     while it is wet: when it turns wet, every 5 laps, on each Ask Bernie
+     press and once when it dries ("Plan changed. Box lap 11." when she
+     moves a stop the car can drive).
   (The Race plan web page, /plan, is gone: the Race Day Brief takes its
   place.)
 
@@ -329,11 +368,16 @@ THE CLAUDE LINK  (optional)
   asks at most once every 20 seconds, and only when the race changes (a lap, a
   flag, a car in your class pits, the rain); after a spin or contact that
   changes the plans it asks again within about 5 seconds, and once for each
-  Ask Bernie. Start with --no-claude to switch it off.
+  Ask Bernie. In a wet race with your race plan followed, Bernie's re-check
+  is one more call when it turns wet, every 5 laps while wet and once when
+  it dries; Ask Bernie to check these plans in the Race Day Brief is one
+  call each press. Start with --no-claude to switch it off.
   Privacy: the key is saved for your Windows user only (as ANTHROPIC_API_KEY,
   like setting it by hand). It is never shown, logged or written to a file.
   When the link is on, a summary of the race (laps, fuel, tyres, gaps, the
-  weather, any spin or damage, and the plans) is sent to Anthropic. Nothing
+  weather, any spin or damage, and the plans) is sent to Anthropic; the
+  Race Day Brief's check sends the three plans, your practice figures, the
+  track, car and class, and the race's name, length and rules. Nothing
   is sent without a key.
   "Set up Claude link.bat" also takes --check (say what is set up) and
   --remove (delete the saved key) from a command prompt. A running race
@@ -521,7 +565,13 @@ KNOWN LIMITS
   race plan does not plan driver changes yet. Still to be confirmed: One
   more stop is listed only within 30 seconds of the quickest, every stint
   keeps 0.3 of a lap in hand, and in the rain, with only a race plan
-  followed, "Box for wets" goes through and the plan is placed again after.
+  followed, the wets go on at the plan's own stop when waiting pays (else
+  "Box for wets") and the plan is placed again after.
+  The Race Day Brief is new and has only been tried in tests: not yet
+  before a real race. Not checked yet: whether Le Mans Ultimate lets you
+  change the fuel after qualifying ends (so the brief says "before
+  qualifying ends"). A stop planned with only some new tyres is counted in
+  the race as a new set. The calendar is for Le Mans Ultimate only.
   Pit times learnt: where every stop seen at a track took four tyres, a stop
   with no tyres can read long until one is seen there.
   Le Mans Ultimate's spins, contact and damage were seen live once, at

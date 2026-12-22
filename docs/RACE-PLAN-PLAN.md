@@ -1,5 +1,21 @@
 # Race plan and practice data run: the plan (0.7.3)
 
+> **Superseded in part.** The Race plan page (`/plan`, `plan.html`), its links on
+> Main, the Pit screen and Setup, Setup's Race plan panel and the start window's
+> "Race plan" button described below are gone. A race plan is now made in the
+> start window's **Race Day Brief** (`briefwindow.py`, with the plans from
+> `raceday.py`, the calendar from `schedule.py` and the saved plans in
+> `savedplans.py`) and picked on Main with **Execute Race Plan**
+> (`GET /api/plans`, `POST /api/plan` `{"use": id}`). The practice data run is
+> Main's **Practice Session** button. What still holds from this design: the
+> race plan the engineer follows in the race (`plans.fixed_plan`, the
+> baseline, the spreads in `raceplan.py`), the car book and the practice data
+> run, and the `/api/plan` addresses, kept for scripts. For the current
+> behaviour see the user manual's [Race Day Brief](USER-MANUAL.md#race-day-brief)
+> and [Race plan](USER-MANUAL.md#race-plan), and
+> [STRATEGY.md](STRATEGY.md#the-race-day-briefs-plans). This file is kept as
+> the record of the 0.7.3 design.
+
 **Built.** Everything below is in the code for 0.7.3. The text is the design as
 it was written, put right where the code differs; each change from the first
 design is marked **Changed from the design**, and what is left for a later
@@ -464,6 +480,11 @@ While the run is on: the practice box-for-fuel calls and the plan picker are qui
 own stop is the plan); everything else (gaps, tyres, flags) is as normal.
 
 ## Part 5: server, pages, start window
+
+> **Superseded.** `plan.html`, `PAGES["/plan"]`, the Setup page's Race plan
+> panel and the start window's "Race plan" button are gone (see the note at
+> the top). The `/api/plan` addresses below remain for scripts, and
+> `POST /api/plan` also takes `{"use": id}` for Execute Race Plan.
 
 - `PAGES["/plan"] = "plan.html"`. Not a tab: the four tabs stay as they are; the page carries the
   four-tab nav like Setup, polls `/api/state` and feeds `window.tabsCall(s)` so a BOX call still

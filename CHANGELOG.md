@@ -24,7 +24,7 @@ While the version starts with 0, anything can still change between versions.
   of the tyres: the one you drove on ("Medium") and the ones the car has
   ("Medium", "Wet"). Practice from before this version still loads, with the
   worst tyre only. The race uses the practice figures as before.
-- Behind the coming Race Day Brief: the app can now work out Plan A (Fewest
+- The Race Day Brief's plans: the app works out Plan A (Fewest
   stops), Plan B (Short first) and Plan C (Extra stop / tyre saver) for a
   race from your practice data and the race rules: the race length, the
   formation laps, the tyre sets, the tyre wear and fuel multipliers, and 2
@@ -35,14 +35,12 @@ While the version starts with 0, anything can still change between versions.
   you box, then the tyres to change: "All New Mediums", "Front Mediums.
   Keep Rears.", "Left Mediums. Keep Rights.", "Just Front Left." or "Keep
   These Tyres", planned from each corner's wear and the tyres there are. Each
-  stop has its window (the earliest and latest lap that works) and an "if
-  wet" fill for All New Wets, marked estimate unless you have wet practice.
-  Every change (move a stop, its tyres, the start energy, a stop more or
-  less) is checked again and a change that does not work says why in one
-  line, for example "Front right 81% worn at the flag: limit 75%." A GT3 is
-  only ever given Mediums and Wets. The window to use it comes in a later
-  step.
-- Also behind the coming Race Day Brief: the race to plan for. Le Mans
+  stop has its window (the earliest and latest lap that works). Every change
+  (move a stop, its tyres, the start energy, a stop more or less) is checked
+  again and a change that does not work says why in one line, for example
+  "Front right 81% worn at the flag: limit 75%." A GT3 is only ever given
+  Mediums and Wets.
+- The Race Day Brief's race to plan for. Le Mans
   Ultimate's online calendar is read from lmuportal.com only when you press
   Refresh, never while a game is running, and the last copy is kept, so the
   list works offline and says how old it is ("fetched Tue 22 Dec 09:11 (your
@@ -172,7 +170,6 @@ While the version starts with 0, anything can still change between versions.
 - Ask Bernie with your race plan followed compares with that plan by its
   name: "8 seconds quicker than your race plan, ELMS Super 60 Spa." Before,
   it compared with the engineer's own Plan A, B or C.
-
 - The Stream Deck start key opens the start window too. Tick "Start the race
   engineer when this window opens" so one press starts everything, as before.
 - Updates in the download are fetched and put in from the start window's
@@ -186,6 +183,11 @@ While the version starts with 0, anything can still change between versions.
   voice answers.
 - The download packs the part of the window toolkit the Race Day Brief uses
   to measure its text (`tkinter.font`), beside the start window's own.
+- The user manual, the README and the download's READ ME now walk through
+  the Race Day Brief, Execute Race Plan, the race brief and its reminders,
+  the rain calls with a race plan and Bernie's re-check in the rain, and say
+  what each Claude check costs. The 0.7.3 design for the old Race plan page
+  is marked as replaced by the Race Day Brief.
 
 ### Removed
 
@@ -694,7 +696,7 @@ While the version starts with 0, anything can still change between versions.
   93 simulated races to the clock that ran 2 laps long) the plan can still
   change once.
 - In a race run to the clock, Bernie now allows for the time of the stops
-  still to come when he checks the race plan still fits (the race length reads
+  still to come when she checks the race plan still fits (the race length reads
   long until they are made), so a plan is not changed early in the race for
   laps that the stops will take away.
 

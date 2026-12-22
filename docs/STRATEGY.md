@@ -34,6 +34,8 @@ The rules live in these files, all under `race_engineer/`:
 | `undercut.py` | tyre fade, when rivals are due in, the undercut and the cover |
 | `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
 | `strategist.py` | which plan is recommended, and the optional Claude link |
+| `claudecheck.py` | Bernie (Claude) checking the race plan: the Race Day Brief's "Ask Bernie to check these plans" before the race, and the re-check while it is wet with the race plan followed |
+| `bernie.py` | Ask Bernie: one plan for boxing next lap, compared with the race plan by its name when one is followed |
 | `sectors.py` | which of your sector times count, your best in each sector, and when one is beaten |
 | `pitcalls.py` | the next stop, and when to say it out loud; the tyre calls; the gap, fastest sector and weather calls |
 | `incidents.py` | stopped cars on the map |
@@ -2071,7 +2073,9 @@ the start load held), so the fills Bernie reads out and the RACE BRIEF card
 shows are the ones the race will call. The sums are in
 `raceplan.py` (the figures, the spreads, the saved plan), `plans.fixed_plan()`
 (a plan with its stops on given laps) and `Engineer.set_baseline()` (following
-it). The design is [RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md).
+it). The 0.7.3 design is [RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md) (its Race plan
+page is superseded by the Race Day Brief: see
+[The Race Day Brief's plans](#the-race-day-briefs-plans)).
 
 ### The figures
 
@@ -2564,7 +2568,9 @@ passes every check is the recommended one.
   room. On the car book's wet figures when there are some; else the dry burn
   and the dry lap 10% slower, marked estimate. In a timed race the laps to the
   flag are what the time left gives at the wet lap, never more than dry. No wet
-  fill for a car without wets, or a race without them.
+  fill for a car without wets, or a race without them. It is worked out with
+  every plan (`stop["wet"]`), but not shown yet: the dialog's strategy lines,
+  the saved plan's brief and Main's RACE BRIEF card leave it out.
 - **The checker** (`check`) works a changed plan again: the box laps, the tyres
   at each stop (refused, never swapped, when they do not work), the start
   energy (or litres) held. One line for each thing that does not work: a stop
@@ -2659,7 +2665,7 @@ the pit calls (the weather calls have no switch).
 | "Box, box. Box this lap." ("Box, box. All New Wets." when the stop changes the kind of tyre; "Box, box. Box for wets." while the crossover says box) | on the lap of the stop, once you are three-quarters of the way round; never in the same moment as the box call, nor on a lap whose box call itself came that late | once per lap |
 | "Box for wets. Wets 4 seconds a lap quicker." (or slicks, or inters) | the crossover says box (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) and no locked plan stops later. On the lap of the stop it replaces "Box this lap." as one call, with what to take ("All New Wets.") and where you come out. Evidence from your own laps says "Your lap times only.", from earlier sessions "Earlier sessions only.", from rivals whose tyres were worked out adds "Tyres not confirmed."; a gain under a second says "Wets quicker." | once per crossover episode (again after a stop that did not change the tyres); if you stay out, only the "Box, box. Box for wets." reminder after |
 | "Wets at the next stop." | the crossover says change at the stop already planned, more than a lap away | once per episode |
-| "Set wets in the pit menu." | after either call above (or the locked-plan news, or a box call fitting them), while the game's pit menu is not set to those tyres (`crossover.menu_warning`) | once per episode |
+| "Set wets in the pit menu." ("Set Mediums in the pit menu." back to slicks: the compound's own name, never "slicks") | after either call above (or the locked-plan news, or a box call fitting them), while the game's pit menu is not set to those tyres (`crossover.menu_warning`) | once per episode |
 | "Wets quicker. Locked plan stops lap 13." ("Locked plan has no stop.") | the crossover says box, but a locked plan stops later: news, the locked countdown stays the instruction | once per episode |
 | "Box for slicks." | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
@@ -2673,6 +2679,13 @@ the pit calls (the weather calls have no switch).
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 | "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |
 | "Plans re-checked after the spin. Plan B recommended." ("Locked plan still recommended." or "Claude now suggests plan B." with a locked plan) | Claude has answered the re-check asked for after your own spin, contact or tyre hit (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)) | once per hit, after the radio's own call about it; dropped at the pit exit, with new tyres or after 5 minutes |
+| "No wets after all. Box lap 12. Keep These Tyres." (and "Set Mediums in the pit menu." when the menu line was said) | "Wets at the next stop." (or the menu line) was said, and the crossover drops back before that stop with the stop not made and the tyres not changed: the stop as it now stands. Main's guide `warning` says "No wets after all." through the lap after | once per take-back; wets due again in the same episode are said again ("Wets at the next stop.") |
+| "You're still on Mediums." (the tyres still on the car, by their own name: "You're still on Wets." after a stop meant for Mediums) | within a minute of the pit exit after a stop called for a change of tyre kind, with the car still on the kind it came in on (the pit menu was not changed); the crossover goes on watching and calls "Box for wets" again when it pays | once per stop |
+| "Race plan was made dry. Stops will be re-worked as it goes." | a race plan made dry (its `kind`) is followed in a race whose track is 10% wet or more at the start | once per race; the plan is still followed |
+| "The rain is building: Wets may be needed soon." ("The track is drying: Mediums may be needed soon.") | with the Claude link, Bernie's re-check of the race plan in the wet answers that the weather is swinging (see [The race plan](#the-race-plan)) | once per swing; the change of tyre kind itself stays with the crossover |
+| The race brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New Mediums. Stop 1, box lap 17: energy to 60 percent, 11 laps. ... Tyres about 46 percent worn, front right the most. Keep These Tyres. That gets you to the flag. ..." (`pitcalls.brief_words`) | practice, qualifying or warm-up (`raceday.BRIEF_SESSIONS`, never a test day or a race) with a race plan for this track and class (`state["race_brief"]`): on joining the session, in the garage or the pits, after any practice data run line; and each press of Execute Race Plan, wherever the car is, once the voice is free | once a session on joining; again for each press. Info level, never ahead of a pit call |
+| "Five minutes left in qualifying. Load your race set-up. Race fuel: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres." ("Two minutes left in ...") (`pitcalls.brief_remind_words`) | practice and qualifying (not warm-up) with the race brief, while the time left is over 4 and up to 5 minutes, and over 1 and up to 2 minutes (`pitcalls.BRIEF_REMIND`) | once each a session, after anything urgent |
+| "Race plan ELMS Super 60 Spa is for Spa, not this track." ("... is for LMGT3, not this class."; "Plan made in the McLaren 720S GT3; you're in the Ferrari 296 GT3: fuel figures may differ.") | the race plan does not fit the session (another track or class: no brief, and in a race the plan is not followed), or was made in another car of the class (the brief is still said) | once a session |
 
 What to take (`pitcalls.take_words`) is said in the order of the game's pit
 menu: "Energy to N percent." (if the car has energy; "Energy to N percent, 33

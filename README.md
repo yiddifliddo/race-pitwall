@@ -11,7 +11,9 @@ says the pit calls out loud in a natural British voice that runs on the PC
 ("Box next lap.", "Box this lap."). Nothing is
 installed on the tablet or other PC; it only opens a web page. All the strategy
 is worked out on your PC. You do not need a Claude account or API key; the
-optional Claude link only adds a written opinion on which plan to pick.
+optional Claude link only adds a written opinion on which plan to pick,
+Claude's own plan for Ask Bernie, and Bernie's checks of your race plan
+(before the race and in the rain).
 
 Le Mans Ultimate support has been checked in the real game. **iRacing support is
 a beta and has not been checked in the real sim yet**: it was built from the
@@ -96,7 +98,12 @@ and troubleshooting, in plain words. This README is the project overview.
   draws it as one line from lap 1 to the flag, and Bernie says the brief: the
   start load and each stop's fuel in the game's order, its wear and its tyres,
   with a reminder at 5 and 2 minutes left ("Load your race set-up. Race
-  fuel: ...").
+  fuel: ..."). In the rain the plan is kept and worked again as the weather
+  changes: wets (or Mediums) at the plan's own next stop when that pays ("Wets
+  at the next stop."), taken back if the lap times turn back ("No wets after
+  all. Box lap 12. Keep These Tyres."), "You're still on Mediums." if the pit
+  menu was not changed, and a stop dropped when slower wet laps no longer need
+  it. With a Claude key, Bernie also re-checks the plan while it is wet.
 - **Practice data run** (simulated only so far): one button, one practice
   session of 60 to 90 minutes with one pit stop. Bernie says what to set in
   the garage in the game's own order (virtual energy and laps, fuel ratio,
@@ -313,9 +320,12 @@ and troubleshooting, in plain words. This README is the project overview.
   game is closed and go in the next time you start it, with a self-test, a
   trial start and the old version back by itself if the new one does not start.
   Or "Just tell me", or "Never check". From source it only tells you. The
-  buttons are on the Setup page (`/setup`) and, from source, in the start
-  window; before a session the main page's top bar has a plain **Setup** link
-  there. The main page shows no version and no update news. See
+  buttons are in the start window's Updates row, which fetches and puts in
+  the update in the download; the Setup page (`/setup`) shows where an
+  update is, and has the buttons when the race engineer was started without
+  the window (`--server`). Before a session the main page's top bar has a
+  plain **Setup** link there. The main page shows no version and no update
+  news. See
   [Updates](docs/USER-MANUAL.md#updates).
 - **Python standard library only.** The app needs no third-party packages. The
   Piper voice is a separate helper program with its own Python environment
@@ -343,7 +353,9 @@ As of 22 December 2026 (version 0.7.4, plus any changes listed under
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else learnt from Le Mans Ultimate's results files, else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. For other cars, what a stop takes in each class is also learnt from Le Mans Ultimate's results files once enough stops carry it; for your own class the game's own timing stays first. |
-| Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. |
+| Race Day Brief, Execute Race Plan, the race brief and its reminders (Unreleased) | **Tests only.** The plans, the checker, the saved plans, the dialog's parts, the brief and the picker are covered by automated tests, and the calendar reader by saved copies of lmuportal's schedule (no live fetch in the tests). Not yet used before a real race. Whether Le Mans Ultimate lets you change the fuel after qualifying ends is not checked, so the brief says to set race fuel "before qualifying ends" and the reminders come 5 and 2 minutes before it ends. The "if wet" fill each stop has in the sums is not shown on the cards yet. |
+| Rain with a race plan, and Bernie's re-check in the rain (Unreleased) | **Simulated only.** Checked in simulated rain races (`rain-at`, `dry-at`, `start-wet`) with a saved plan, and the re-check with a made-up Claude answer. Never seen in real rain, and the re-check has never run against the real API. |
+| Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. The download's start window (Unreleased): the build's self-test makes and closes a window before the zip is made; not yet opened on a tester's PC. |
 | Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the Setup page (`/setup`). The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
 Everything below is about Le Mans Ultimate. For iRacing, nothing has been seen
@@ -427,8 +439,11 @@ needed for the optional Claude link.)
 
 Use 0.7.4, the latest. It adds the 60 and 90 minute practice sessions, the
 whole stop said at 5, 3 and 1 laps out with a big stop box on Main, and races that use
-your practice data from lap 1. 0.7.3 added the Race plan page (with room for a race up to 2 laps
-longer), the practice data run, pit times learnt, the touch tabs and the chequered flag
+your practice data from lap 1. The next version (under "Unreleased" in the
+[CHANGELOG](CHANGELOG.md)) brings the start window to the download, with the
+[Race Day Brief](#race-day-brief) in it, and Execute Race Plan on Main. 0.7.3
+added the Race plan page (now replaced by the Race Day Brief), room for a race up to 2 laps
+longer, the practice data run, pit times learnt, the touch tabs and the chequered flag
 at your finish. 0.7.2 fixed the screens going blank at the start of a
 session (0.7.0 and 0.7.1 had the fault). 0.7.1 added Ask Bernie, a Stream Deck key that starts
 the race engineer, its own icon and safer screens on your home network.
@@ -563,7 +578,8 @@ updates (**Check now**, **Not this one**, **What's new** and the choice), the
 **LMU results folder** (its empty box says "Found automatically, nothing to
 set" when the folder was found), **Learn from past races** and the Stream
 Deck key. Press **Start**; buttons open the **Main screen**, the **Pit
-screen**, **Stops**, **Review** and the **Race plan** page. The window shows what the race engineer
+screen**, **Stops** and **Review**, and **Race Day Brief**, beside Start and Restart, opens the
+[Race Day Brief](#race-day-brief) (with the race engineer stopped or running). The window shows what the race engineer
 prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). A new
 voice, speaker or speed, or the faster-cars tick, goes to the running race
 engineer at once; change any other setting while it runs and the window says
@@ -688,6 +704,10 @@ the track starts drying, or the crossover makes a new call. After a spin,
 contact or tyre hit that changes the plans it asks at once: as soon as Claude
 is free and 5 seconds have passed since the last question, instead of 20. If
 the plans move while Claude checks, it asks once more. Never after the finish.
+In a wet race with your race plan followed, Bernie's re-check is one more call
+when it turns wet, every 5 laps while wet, on each Ask Bernie press and once
+when it dries; the Race Day Brief's **Ask Bernie to check these plans** is one
+call each press.
 Use `--no-claude` to switch the link off.
 
 ## Using it
@@ -794,6 +814,38 @@ or at the latest when a tank runs dry), and takes the others to stay out.
 the main page (or tapping the locked button on the pit screen) clears it. With no
 plan locked, the pit screen and the voice follow the recommended plan.
 
+### Race Day Brief
+
+The start window's **Race Day Brief** button, beside Start and Restart, plans
+a race before you start the race engineer (it works with the race engineer
+running too, and never reads the game). Four steps in one big window:
+
+1. **Practice:** each car and track you practised, with the 60 and 90-minute
+   sessions done or still to do. Neither done: **Practice Track Data
+   Required**, and no plan.
+2. **Race:** the Le Mans Ultimate calendar's races at that track for your
+   class (lmuportal.com, fetched on **Refresh** only, never while a game
+   runs; the last copy works offline and says how old it is), each with a
+   **Race info** link to its lmuschedule.com page for the tyre details. Or
+   **Offline / private race** for anything else, iRacing included. Then the
+   race rules (length, tyre sets, the dry tyre and wets, the wear and fuel
+   multipliers against your practice, formation laps), each saying where it
+   came from, to check and tick.
+3. **Plans:** Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre
+   saver), each drawn as a line from lap 1 to the flag: at every stop its box
+   lap and window, the fuel in the game's order (energy %, laps, fuel ratio,
+   litres), each corner's wear and the tyres ("All New Mediums", "Front
+   Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"; a GT3 is only
+   ever given Mediums and Wets). **Ask Bernie to check these plans**
+   (optional, with a Claude key) says which she would run and why, in words
+   only.
+4. **Change, name and save:** move a stop, pick its tyres, set the start
+   energy, add or take away a stop; every change is checked and one that does
+   not work turns red and says why in one line. Save as many named plans as
+   you like (`logs\race-plans.json`).
+
+See [Race Day Brief](docs/USER-MANUAL.md#race-day-brief) in the user manual.
+
 ### Race plan
 
 Before a race, plan it in the start window's **Race Day Brief** and save it.
@@ -824,8 +876,19 @@ box calls. When the plan no longer fits it is placed again over the rest of
 the race ("Plan changed. Box lap 16."), and let go only when that cannot be
 done ("Race plan off. Following the best plan."). Locking A, B, C, the
 undercut, the cover or an Ask Bernie plan pauses it; unlocking goes back to
-it. In the rain "Box for wets" goes through as with no plan, and the plan is
-placed again from that stop. No spread counts on a cheap stop under a yellow.
+it. In the rain the plan is kept: the sums for wets (or slicks) are made
+against its own stops, so the wets go on at its next stop when waiting pays
+("Wets at the next stop.", the countdown ending "All New Wets."), else "Box
+for wets"; with the stop this lap or next and two or more class rivals on
+wets, they go on at that stop. "No wets after all. Box lap 12. Keep These
+Tyres." takes it back once if the lap times turn back, "You're still on
+Mediums." says a stop for wets left you on the same tyres, a plan made dry
+on a wet start says so once, and after a change of tyre kind the plan is
+placed again on the new tyres' own wear, burn and lap time (dropping a stop
+it no longer needs: "Fewer stops are needed now."). With a Claude key and the
+"Ask Claude to pick between the plans" tick, Bernie re-checks the plan while
+it is wet (see [Weather and tyres](#weather-and-tyres) below). No spread
+counts on a cheap stop under a yellow.
 Every stint keeps 0.3 of a lap in hand on top of the usual reserve, every
 spread (laps or minutes) also fits the race up to 2 laps longer, with the
 room in the last stint (a race that runs 1 or 2 laps long keeps the same box
@@ -1247,7 +1310,13 @@ help. A port already in use exits with code 3.
   tyre each car in your class is on (car numbers only), the crossover's
   evidence, a short summary of your earlier sessions at the track, after a
   spin, contact or tyre hit what it took off your tyres, and the car's damage
-  and repair time while it is damaged. Nothing
+  and repair time while it is damaged. With your race plan followed in a wet
+  race, Bernie's re-check also sends the plan's stops still to make and the
+  weather (when it turns wet, every 5 laps, on each Ask Bernie press and once
+  when it dries). The Race Day Brief's **Ask Bernie to check these plans**
+  sends Plans A, B and C, your practice figures and when they were measured,
+  the track, car and class, the race's name and length and its rules, once
+  for each press. Nothing
   is sent without a key. The packaged build includes the link since 0.5.0.
   `--no-claude` switches it off.
 - **Updates (since 0.7.0).** The downloaded app asks GitHub for
@@ -1266,7 +1335,7 @@ help. A port already in use exits with code 3.
   maps are never touched. Choose "Never check" or start with
   `--no-update-check` to stop it; from source it only tells you. See
   [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md).
-- **The race calendar** (the Race Day Brief, coming). Only when you press
+- **The race calendar** (the start window's Race Day Brief). Only when you press
   Refresh, and never while a game runs, the app asks lmuportal.com for its
   public schedule (`https://lmuportal.com/api/public-schedule/schedule`):
   HTTPS, redirects followed to lmuportal.com only, at most 5 MB and 10 s,
@@ -1354,8 +1423,18 @@ help. A port already in use exits with code 3.
   (0.02 s a litre, 0.03 s a lap of tyre age). Stop fills are shown and said
   in whole litres; the plans count on the 0.1 L you set. Still to be
   confirmed: the assumed tyre fade, **One more stop** listed only within 30 s of the quickest, the 0.3 lap
-  kept in hand, and in the rain, with only a race plan followed, "Box for
-  wets" going through and the plan being placed again after it.
+  kept in hand, and in the rain, with only a race plan followed, the wets at
+  the plan's own stop (or "Box for wets" when waiting costs more), wets at a
+  stop this lap or next once two class rivals are on them, and the plan
+  placed again after it.
+- **The Race Day Brief is new (Unreleased).** Tried in the tests only, not
+  yet before a real race. Not checked: whether Le Mans Ultimate lets you
+  change the fuel after qualifying ends (the brief says "before
+  qualifying ends"), and the calendar's track and class names beyond the
+  saved copies of lmuportal's schedule. A stop planned with only some new
+  tyres is counted in the race as a new set. Each stop's "if wet" fill is in
+  the sums but not on the cards yet. The calendar is for Le Mans Ultimate
+  only: plan iRacing races with **Offline / private race**.
 - **Pit times learnt from the results files.** At a track where every stop
   seen took four tyres, a four-tyre stop is right but a stop with no tyres can
   read long until one with no tyres has been seen there. A tyre time seen on
@@ -1433,7 +1512,7 @@ and not yet decided:
 | [docs/AUTO-UPDATE-PLAN.md](docs/AUTO-UPDATE-PLAN.md) | Updates (0.7.0): the design as built, never while a game runs, what is checked instead of a signature, settings and logs kept, the trial start and the way back. |
 | [docs/STOPS-AND-LEARNING-PLAN.md](docs/STOPS-AND-LEARNING-PLAN.md) | Plan, mostly built (for 0.7.3): recording every car's stops, the verdicts, the cover fix, checking them against Le Mans Ultimate's results files and learning pit times per class and track are in; the Stops screen is not yet, and two of its rules are left for a later release. |
 | [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.3: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
-| [docs/RACE-PLAN-PLAN.md](docs/RACE-PLAN-PLAN.md) | Plan, built for 0.7.3: the Race plan page, the plan the engineer follows in the race, and the practice data run with its car book. |
+| [docs/RACE-PLAN-PLAN.md](docs/RACE-PLAN-PLAN.md) | Plan, built for 0.7.3: the plan the engineer follows in the race, and the practice data run with its car book. Its Race plan page (`/plan`) is superseded: replaced by the start window's Race Day Brief and Execute Race Plan on Main (see the user manual's [Race Day Brief](docs/USER-MANUAL.md#race-day-brief)). |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
@@ -1444,8 +1523,14 @@ and not yet decided:
   in [docs/IRACING.md](docs/IRACING.md#checking-it-against-the-live-sim).
 - **iRacing tyre wear per stint:** an estimate from the tread before and after
   each stop. Not built; to be decided.
-- **Per-side (two-tyre) strategy:** changing two tyres at a stop instead of
-  four. Offered, not yet decided. Today every plan changes four tyres at a time.
+- **Per-side (two-tyre) strategy in the race:** the Race Day Brief already
+  plans a pair or one tyre at a stop from each corner's practice wear, and Ask
+  Bernie can give one, but the race's own plans still change four tyres at a
+  time, and a planned part change is counted in the race as a new set.
+- **The Race Day Brief before a real race:** use it with a real calendar race
+  and practice data, check the brief and the reminders in a real practice and
+  qualifying, find out whether Le Mans Ultimate lets the fuel be changed after
+  qualifying, and show each stop's "if wet" fill on the cards.
 - **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, a tyre change at a real stop, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).

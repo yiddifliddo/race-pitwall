@@ -589,6 +589,46 @@ not understand.
 Not used from the web API: the weather forecast (on purpose: its points have no
 times and give only a chance of rain).
 
+## The Race Day Brief and the race calendar
+
+The start window's Race Day Brief plans a race before the race engineer
+starts. It **never reads the game**: the plans come from the car book (what
+the 60 and 90-minute practice sessions measured in the game, read only) and the
+race rules the driver checks. See the
+[user manual](USER-MANUAL.md#race-day-brief) and
+[STRATEGY.md](STRATEGY.md#the-race-day-briefs-plans).
+
+- **The calendar is not the game's.** Le Mans Ultimate gives no race calendar
+  to tools, so the races come from lmuportal.com's public schedule
+  (`https://lmuportal.com/api/public-schedule/schedule`), fetched only when the
+  driver presses Refresh and never while Le Mans Ultimate or iRacing is running
+  (the same check as updates). The copy is kept in `logs\schedule-cache.json`.
+  Its track and class names are matched to the game's own (accents taken off;
+  "LMP2 (ELMS)" and "LMP2_ELMS" are LMP2), checked against saved copies of the
+  schedule only.
+- **No tyre rules in it.** The schedule has no tyre, multiplier, warmer,
+  formation-lap or weather field. The tyre sets come from the start window's
+  Tyre sets box, the dry tyre and wets from the practice data (the compounds
+  the car had in the pit menu; an LMGT3 from before the names were kept is
+  Medium), and the multipliers and formation laps are defaults to check. Each
+  race's **Race info** link opens its lmuschedule.com page in the driver's
+  browser for the tyre details; the app never fetches that site.
+- **On race day the game wins.** In a session LMU's own count of new tyres
+  (from the web API) is used over the typed tyre sets, as before, and the fills
+  are worked out live from the game's pit menu and the laps.
+- **Tyre names.** A plan only names a compound the car has: an LMGT3 has
+  Medium and Wet only, so its calls are "All New Mediums", "Front Mediums. Keep
+  Rears." or "All New Wets", never Inters, Softs or Hards.
+- **No cheap stops.** LMU has no safety car and no working full-course yellow,
+  only local yellows that slow nobody: no plan counts on a stop under a
+  yellow, and Bernie's checks (with the Claude link) refuse an answer that
+  does.
+- **The brief says "before qualifying ends".** Whether LMU still lets the
+  fuel be changed once qualifying has ended has not been checked, so the brief
+  ends "Load your race set-up and set race fuel before qualifying ends." ("before
+  the race starts" in warm-up), and the reminders come with 5 and 2 minutes left
+  in practice and qualifying.
+
 ## What has been checked in the real game
 
 ### Solo practice (11 December 2026)
@@ -677,6 +717,11 @@ These are still assumptions:
   with a `FUEL:` item beside its virtual energy;
 - a practice data run and a race plan followed through a race (both checked
   only in the simulator), and the game filling to energy x ratio at a stop;
+- the Race Day Brief before a real race: a calendar race at a real track, the
+  brief and the 5 and 2-minute reminders in a real practice and qualifying,
+  whether the fuel can still be changed after qualifying, and the rain calls
+  with a race plan ("Wets at the next stop.", "No wets after all.", "You're
+  still on Mediums.") and Bernie's re-check in the rain;
 - a team race: the DRIVER item with more than one driver, the swap time in the
   stop estimate, and the driver name changing at a swap;
 - the sectors of the lap in progress (`mCurSector1`, `mCurSector2`): when the

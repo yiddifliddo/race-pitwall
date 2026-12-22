@@ -447,6 +447,7 @@ Le Mans Ultimate: see
 | Other cars' speed | Worked out from their lap distance. |
 | Other cars' positions on the map | Placed on your recorded lap by their lap fraction. |
 | The team's drivers | The telemetry does not list them, so for driver swaps start the app with `--drivers "Test Driver,Test Driver 2"` (and the race's `--max-stint-min`, `--min-drive-min`). Who is driving is the player car's `UserName`, sent as `driver_name` with `team_racing`; it is taken to be the driver in the car now (not checked). A driver swap time is not given: the app's 20 s is used. See [STRATEGY.md](STRATEGY.md#driver-swaps-team-races). |
+| A race calendar | The start window's Race Day Brief reads Le Mans Ultimate's calendar only. Plan an iRacing race with its **Offline / private race**: a name, a track and car practised in iRacing (the 60 and 90-minute practice sessions), the length in minutes or laps, the tyre sets, the multipliers and the formation laps. With no virtual energy the plans, the RACE BRIEF card and the spoken brief give litres and laps only ("Race start: fuel 60 litres, 22 laps."). The pace car is iRacing's own and is followed in the race as before; no plan counts on one. Not tried in iRacing yet. |
 
 There is no damage level. Your incident points and the repair time left
 (`PitRepairLeft`, `PitOptRepairLeft`) are read, when the build publishes them,

@@ -192,6 +192,7 @@ In words:
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
 | `ducking.py` | The game quieter while a call is said (its own volume in the Windows volume mixer), and put back; Core Audio through ctypes | `Ducker`, `CoreAudioMixer`, `make()`, `saved()`, `check_percent()`, `restore_leftover()`, `restore_after_stop()`, `is_game()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
+| `debuglog.py` | For finding a fault afterwards: `app.log` in the log folder (every line the app prints, with the time; the home network's addresses, the user's folder and the computer's name left out), and beside `errors.log` an `error-data-<time>.json` of the game's data for the updates up to an error (names taken out), for `tools/replay_error.py` | `start_console()`, `ConsoleLog`, `scrub()`, `save_error_data()`, `load_error_data()` |
 | `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
@@ -909,8 +910,9 @@ not decide how long a new set lasts. None (the default) changes nothing.
 
 ### raceplan.py, datarun.py: the race plan and the practice data run
 
-The sums are in [STRATEGY.md](STRATEGY.md#the-race-plan) and the design in
-[RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md). Where the pieces sit, and how they are
+The sums are in [STRATEGY.md](STRATEGY.md#the-race-plan) and the 0.7.3 design in
+[RACE-PLAN-PLAN.md](RACE-PLAN-PLAN.md) (its Race plan page is superseded by the
+Race Day Brief and Execute Race Plan, below). Where the pieces sit, and how they are
 handed over between threads:
 
 ```text
