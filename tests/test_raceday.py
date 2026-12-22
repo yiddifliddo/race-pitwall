@@ -1,0 +1,476 @@
+"""The Race Day Brief's plan engine (raceday.py): Plans A, B and C from the car book and the race
+rules, each stop's fuel in the game's order, the wear of each corner, the tyres planned corner by
+corner in the fixed wording, the stop windows, the "if wet" fills, and the change checker.
+
+Pure sums: no server, no game, no sound, no network, no file (the car book entries are made here).
+"""
+import ast
+import random
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from race_engineer import raceday, raceplan  # noqa: E402
+from race_engineer.pitcalls import tyre_words as said  # noqa: E402
+
+DAY = "2026-12-20"
+BOTH = {"60": DAY, "90": "2026-12-21"}
+LIMIT_WORN = 100.0 - raceplan.TYRE_LIMIT_PCT       # 75% worn: the wear limit
+
+
+def f(v, src="measured"):
+    return {"v": v, "n": 9, "from": src, "at": DAY}
+
+
+def entry(corners=(2.6, 3.0, 1.4, 1.6), *, cls="LMGT3", tyres=("Medium", "Wet"), tyre_name="Medium",
+          sessions=None, litres=False, worst=None, **more):
+    """A car book entry for a GT3 on 124 s laps, 2.87 L and 3.24% a lap, a 110 L tank, ratio 0.89:
+    the corners' wear a lap FL FR RL RR (None: an entry from before the corners were kept)."""
+    fig = {"lap_s": f(124.0), "fuel_per_lap": f(2.87), "capacity_l": f(110.0, "game")}
+    if not litres:
+        fig.update(energy_per_lap=f(3.24), fuel_ratio_lap=f(0.89))
+    if corners:
+        fig["wear_per_lap"] = f(max(corners))
+        fig.update({n: f(v) for n, v in zip(raceplan.CORNER_FIGURES, corners)})
+    elif worst:
+        fig["wear_per_lap"] = f(worst)
+    fig.update({k: f(v) for k, v in more.items()})
+    out = {"game": "lmu", "track": "Spa", "car": "Model GT3", "cls": cls, "kind": "dry", "at": DAY,
+           "sessions": dict(BOTH if sessions is None else sessions), "fig": fig}
+    if tyre_name:
+        out["tyre_name"] = tyre_name
+    if tyres:
+        out["tyres"] = list(tyres)
+    return out
+
+
+def worn(view, wear: dict) -> float:
+    return max(v for v in wear.values() if v is not None)
+
+
+# The fixed wording, every change a stop may have.
+WORDING = {(): "Keep These Tyres", ("FL", "FR", "RL", "RR"): "All New Mediums",
+           ("FL", "FR"): "Front Mediums. Keep Rears.", ("RL", "RR"): "Rear Mediums. Keep Fronts.",
+           ("FL", "RL"): "Left Mediums. Keep Rights.", ("FR", "RR"): "Right Mediums. Keep Lefts.",
+           ("FL",): "Just Front Left.", ("FR",): "Just Front Right.", ("RL",): "Just Rear Left.",
+           ("RR",): "Just Rear Right."}
+
+
+class RulesAndNamesTests(unittest.TestCase):
+    def test_the_rules_are_checked_with_their_defaults(self):
+        got = raceday.rules({"minutes": 60})
+        self.assertEqual(got, {"minutes": 60.0, "tyre_sets": None, "dry_tyre": None, "wets": True, "wear_x": 1.0,
+                               "fuel_x": 1.0, "formation_laps": 1})
+        got = raceday.rules({"laps": 25.2, "minutes": 60, "tyre_sets": 3, "wear_x": 2, "fuel_x": 99,
+                             "formation_laps": 9, "wets": False, "dry_tyre": "Medium"})
+        self.assertEqual((got["laps"], "minutes" in got, got["tyre_sets"], got["wear_x"], got["fuel_x"]),
+                         (26, False, 3, 2.0, 1.0))
+        self.assertEqual((got["formation_laps"], got["wets"], got["dry_tyre"]), (1, False, "Medium"))
+        self.assertEqual(raceday.rules({"tyre_sets": 0})["tyre_sets"], None)          # blank: no limit
+        self.assertEqual(raceday.rules("nonsense")["wets"], True)
+
+    def test_a_gt3_is_only_ever_named_medium_and_wet(self):
+        got = raceday.tyre_names(entry(), {})
+        self.assertEqual((got["dry"], got["wet"], got["note"]), ("Medium", "Wet", None))
+        got = raceday.tyre_names(entry(), {"dry_tyre": "Soft"})
+        self.assertEqual(got["dry"], "Medium")
+        self.assertEqual(got["note"], "The car has no Soft tyre: Medium is used.")
+        old = entry(tyres=None, tyre_name=None)                 # a row from before the names were kept
+        self.assertEqual(raceday.tyre_names(old, {"dry_tyre": "Hard"})["dry"], "Medium")
+        self.assertEqual(raceday.tyre_names(old, {})["wet"], "Wet")
+        self.assertIsNone(raceday.tyre_names(entry(), {"wets": False})["wet"])
+        self.assertIsNone(raceday.tyre_names(entry(tyres=("Medium",)), {})["wet"])   # the car has no wets
+
+    def test_another_class_takes_its_own_dry_tyre_from_its_list(self):
+        hyper = entry(cls="Hypercar", tyres=("Soft", "Medium", "Hard", "Wet"), tyre_name="Medium")
+        self.assertEqual(raceday.tyre_names(hyper, {"dry_tyre": "hard"})["dry"], "Hard")
+        self.assertEqual(raceday.tyre_names(hyper, {})["dry"], "Medium")
+        self.assertEqual(raceday.tyre_names(hyper, {"dry_tyre": "Inter"})["dry"], "Medium")
+        self.assertIsNone(raceday.tyre_names(entry(cls="Hypercar", tyres=None, tyre_name=None), {})["dry"])
+
+    def test_the_tyres_are_said_in_the_fixed_wording(self):
+        for corners, words in WORDING.items():
+            self.assertEqual(raceday.tyre_words(corners, "Medium"), words)
+        self.assertEqual(raceday.tyre_words((), None), "Keep These Tyres")
+        self.assertEqual(raceday.tyre_words(raceday.OPTIONS[1], None), "All New Tyres")
+        self.assertEqual(raceday.wet_words("Wet"), "All New Wets")
+        # The same words the box calls say (pitcalls.tyre_words), with the full stop the owner's list has.
+        self.assertEqual(raceday.tyre_words(("FL", "FR"), "Medium"), said({"corners": ["FL", "FR"]}, "Medium") + ".")
+        self.assertEqual({frozenset(o) for o in raceday.OPTIONS}, {frozenset(k) for k in WORDING})
+
+
+class NoPlanTests(unittest.TestCase):
+    def test_no_practice_data_is_practice_track_data_required(self):
+        for e in (None, entry(sessions={"60": None, "90": None})):
+            got = raceday.plan_race(e, {"minutes": 60})
+            self.assertFalse(got["ok"])
+            self.assertTrue(got["why"].startswith(raceday.NO_DATA_WORDS), got["why"])
+            self.assertEqual(got["plans"], [])
+        rows = raceday.practice_rows([entry(sessions={"60": None, "90": None}), entry()])
+        self.assertEqual([(r["can_plan"], r["status"]) for r in rows], [(False, raceday.NO_DATA_WORDS), (True, "")])
+
+    def test_no_race_length_or_no_fuel_figure_says_so(self):
+        self.assertEqual(raceday.plan_race(entry(), {})["why"], "No race length: give the minutes or the laps.")
+        e = entry()
+        del e["fig"]["fuel_per_lap"]
+        self.assertIn("no fuel figure", raceday.plan_race(e, {"minutes": 60})["why"])
+        self.assertFalse(raceday.check(None, {"minutes": 60}, stop_laps=[10])["ok"])
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.got = raceday.plan_race(entry(), {"minutes": 60, "tyre_sets": 3})
+        self.plans = {p["letter"]: p for p in self.got["plans"]}
+
+    def test_three_plans_each_its_own_kind_and_the_quickest_that_works_recommended(self):
+        got = self.got
+        self.assertTrue(got["ok"])
+        self.assertEqual((got["race_laps"], got["fewest_stops"]), (30, 1))     # floor(3600 / 124) + 1
+        self.assertEqual([p["letter"] for p in got["plans"]], ["A", "B", "C"])
+        self.assertEqual([p["name"] for p in got["plans"]], ["Fewest stops", "Short first", "Extra stop / tyre saver"])
+        a, b, c = self.plans["A"], self.plans["B"], self.plans["C"]
+        self.assertEqual((a["stop_count"], b["stop_count"], c["stop_count"]), (1, 1, 2))
+        # Short first: a light start and an earlier stop. (A stop on lap 3 would leave one set 27 laps
+        # to the flag, past the wear limit: B takes the earliest short stint that passes.)
+        self.assertGreaterEqual(b["stop_laps"][0], raceplan.SHORT_FIRST_LAPS)
+        self.assertLess(b["stop_laps"][0], a["stop_laps"][0])
+        self.assertLess(b["start"]["energy_pct"], a["start"]["energy_pct"])
+        self.assertTrue(all(p["ok"] for p in got["plans"]), [p["reasons"] for p in got["plans"]])
+        good = [p for p in got["plans"] if p["ok"]]
+        self.assertEqual(got["recommended"], min(good, key=lambda p: p["total_s"])["letter"])
+        self.assertEqual([p["recommended"] for p in got["plans"]].count(True), 1)
+        self.assertEqual(min(p["vs_best_s"] for p in got["plans"]), 0.0)
+        self.assertEqual(got["rain_words"], raceday.RAIN_WORDS)
+
+    def test_every_stop_is_in_the_games_order_then_the_wear_then_the_tyres(self):
+        a = self.plans["A"]
+        self.assertEqual(list(a["start"])[:5], ["energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps"])
+        self.assertEqual(a["start"]["tyres"], "All New Mediums")
+        stop = a["stops"][0]
+        keys = list(stop)
+        self.assertLess(keys.index("energy_pct"), keys.index("energy_laps"))
+        self.assertLess(keys.index("energy_laps"), keys.index("fuel_ratio"))
+        self.assertLess(keys.index("fuel_ratio"), keys.index("fuel_l"))
+        self.assertLess(keys.index("fuel_l"), keys.index("wear"))
+        self.assertLess(keys.index("wear"), keys.index("tyres"))
+        self.assertEqual(raceday.fuel_text(a["start"]),
+                         f"Energy {a['start']['energy_pct']}% · {int(a['start']['energy_laps'])} laps · "
+                         f"Ratio {a['start']['fuel_ratio']:.2f} · {a['start']['fuel_l']:.0f} L")
+        self.assertTrue(raceday.wear_text(stop["wear"]).startswith("Wear FL "))
+
+    def test_the_fills_are_fixed_plans_own_and_the_same_as_the_checker_gives(self):
+        for p in self.got["plans"]:
+            again = raceday.check(entry(), {"minutes": 60, "tyre_sets": 3}, stop_laps=p["stop_laps"], tyres=p["tyres"])
+            self.assertEqual(again["stops"], p["stops"], p["letter"])
+            self.assertEqual(again["start"], p["start"], p["letter"])
+            self.assertEqual(again["ok"], p["ok"], p["letter"])
+        # The same sums as raceplan's spreads: the fewest-stops layout with no wear in it fills alike.
+        bare = entry(corners=None)
+        got = raceday.plan_race(bare, {"laps": 30, "formation_laps": 1})
+        spread = next(s for s in raceplan.spreads(race_laps=30, fig=raceplan.figures(car_entry=bare), formation_laps=1)
+                      if s["stop_laps"] == got["plans"][0]["stop_laps"])
+        a = got["plans"][0]
+        self.assertEqual(a["start"]["energy_pct"], spread["start"]["energy_pct"])
+        self.assertEqual(a["start"]["fuel_ratio"], spread["start"]["fuel_ratio"])
+        for mine, theirs in zip(a["stops"], spread["stops"]):
+            self.assertEqual((mine["energy_pct"], mine["fuel_ratio"], mine["fuel_l"]),
+                             (theirs["energy_to_pct"], theirs["fuel_ratio"], theirs["fuel_after_l"]))
+
+    def test_the_wear_of_each_corner_counts_the_formation_lap_and_the_multiplier(self):
+        a = self.plans["A"]
+        lap = a["stop_laps"][0]
+        rates = (2.6, 3.0, 1.4, 1.6)
+        self.assertEqual(a["stops"][0]["wear"], {c: round((lap + 1) * r, 1) for c, r in zip(raceday.WHEELS, rates)})
+        twice = raceday.check(entry(), {"minutes": 60, "wear_x": 2.0}, stop_laps=[10, 20], tyres=[True, True])
+        self.assertEqual(twice["stops"][0]["wear"]["FR"], round(11 * 3.0 * 2, 1))
+        self.assertEqual(twice["stops"][1]["wear"]["FR"], round(10 * 3.0 * 2, 1))
+        self.assertEqual(twice["flag"]["wear"]["FR"], round(10 * 3.0 * 2, 1))
+        none = raceday.check(entry(), {"minutes": 60, "formation_laps": 0}, stop_laps=[10, 20], tyres=[True, True])
+        self.assertEqual(none["stops"][0]["wear"]["FL"], round(10 * 2.6, 1))
+
+    def test_the_fuel_multiplier_scales_the_burn(self):
+        heavy = raceday.plan_race(entry(), {"minutes": 60, "fuel_x": 1.5})
+        self.assertEqual(heavy["fig"]["fuel_per_lap"], 2.87 * 1.5)
+        self.assertEqual(heavy["fig"]["energy_per_lap"], 3.24 * 1.5)
+        self.assertGreater(heavy["plans"][0]["start"]["energy_pct"], self.plans["A"]["start"]["energy_pct"])
+        self.assertIn(raceday.MULT_WORDS, heavy["notes"][-1])
+
+    def test_the_windows_are_the_laps_the_plan_works_on_with_that_stop_alone_moved(self):
+        for p in self.got["plans"]:
+            held = {"start_energy_pct": p["start"]["energy_pct"]}
+            for i, stop in enumerate(p["stops"]):
+                lo, hi = stop["window"]
+                self.assertLessEqual(lo, stop["lap"])
+                self.assertGreaterEqual(hi, stop["lap"])
+                for lap in (lo, hi):
+                    laps = raceday.move_stop(p["stop_laps"], i, lap - stop["lap"])
+                    if p["ok"]:
+                        self.assertTrue(raceday.check(entry(), {"minutes": 60, "tyre_sets": 3}, stop_laps=laps,
+                                                      tyres=p["tyres"], **held)["ok"], (p["letter"], lap))
+                for lap in (lo - 1, hi + 1):
+                    laps = raceday.move_stop(p["stop_laps"], i, lap - stop["lap"])
+                    if laps == sorted(set(laps)) and laps[0] >= 1:
+                        self.assertFalse(raceday.check(entry(), {"minutes": 60, "tyre_sets": 3}, stop_laps=laps,
+                                                       tyres=p["tyres"], **held)["ok"], (p["letter"], lap))
+
+    def test_two_plans_that_come_out_the_same_say_so(self):
+        real = raceplan._build
+
+        def same(car, env, shape, n, key=None, tyre_life=False, keep=None):
+            return real(car, env, "long_first", n, key, tyre_life, keep)      # every layout the same
+
+        with mock.patch.object(raceplan, "_build", side_effect=same):
+            got = raceday.plan_race(entry(), {"minutes": 60, "tyre_sets": 3})
+        b = next(p for p in got["plans"] if p["letter"] == "B")
+        a = next(p for p in got["plans"] if p["letter"] == "A")
+        self.assertEqual(b["stop_laps"], a["stop_laps"])
+        self.assertEqual((a["same_as"], b["same_as"], b["same_words"]), (None, "A", raceday.SAME_WORDS))
+        self.assertFalse(b["recommended"])                 # a copy is never the one recommended
+
+    def test_plan_a_is_the_fewest_stops_inside_the_wear_limit(self):
+        # Six hours, a full load 30 laps and a set 25 laps to the limit on the front right: the fuel
+        # needs 5 stops, the tyres more. A takes the fewest that keep every corner inside the limit,
+        # C one more, and the checker takes C's stops as within "the fewest and two more".
+        race = {"minutes": 360}
+        got = raceday.plan_race(entry(), race)
+        plans = {p["letter"]: p for p in got["plans"]}
+        a, c = plans["A"], plans["C"]
+        self.assertTrue(a["ok"], a["reasons"])
+        self.assertGreater(a["stop_count"], got["fewest_stops"])
+        self.assertEqual(c["stop_count"], a["stop_count"] + 1)
+        self.assertTrue(c["ok"], c["reasons"])
+        self.assertTrue(raceday.check(entry(), race, stop_laps=c["stop_laps"], tyres=c["tyres"])["ok"])
+        self.assertEqual(got["recommended"], "A")
+        # At the fuel's fewest stops every layout runs a corner past the limit: refused, with the reason.
+        fuel_only = raceday.check(entry(), race, stop_laps=raceday.remove_stop(entry(), race, a["stop_laps"])
+                                  or [29, 59, 89, 119, 149])
+        self.assertFalse(fuel_only["ok"])
+        self.assertTrue(any("worn" in r for r in fuel_only["reasons"]), fuel_only["reasons"])
+
+    def test_a_reason_past_the_limit_never_reads_as_the_limit(self):
+        # Front right 3.0 a lap: 25.13 laps is 75.4% worn, past 75%: said "76%", never "75%".
+        got = raceday.check(entry(corners=(1.0, 3.016, 1.0, 1.0)), {"laps": 23, "formation_laps": 0}, stop_laps=[])
+        self.assertEqual(got["reasons"], ["Front right 76% worn at the flag if the race runs 2 laps longer: limit 75%."])
+
+    def test_a_race_with_no_stop_has_plan_a_only(self):
+        got = raceday.plan_race(entry(corners=(0.5, 0.6, 0.4, 0.4)), {"minutes": 20})
+        self.assertEqual([p["letter"] for p in got["plans"]], ["A"])
+        self.assertEqual((got["fewest_stops"], got["plans"][0]["stops"]), (0, []))
+        self.assertEqual(got["recommended"], "A")
+
+    def test_a_car_on_litres_shows_litres_and_laps(self):
+        got = raceday.plan_race(entry(litres=True), {"minutes": 90})      # 38 laps a tank: one stop
+        a = got["plans"][0]
+        self.assertIsNone(a["start"]["energy_pct"])
+        self.assertIsNone(a["start"]["fuel_ratio"])
+        self.assertEqual(raceday.fuel_text(a["start"]), f"{a['start']['fuel_l']:.0f} L · {int(a['start']['fuel_laps'])} laps")
+        stop = a["stops"][0]
+        self.assertAlmostEqual(stop["fuel_l"], min(110.0, stop["arrive_l"] + stop["add_l"]), delta=0.11)
+        # Every stop too: the litres you should see and the laps they last.
+        self.assertEqual(raceday.fuel_text(stop), f"{stop['fuel_l']:.0f} L · {int(stop['fuel_l'] / 2.87)} laps")
+        self.assertRegex(raceday.fuel_text(stop["wet"]), r"^\d+ L · \d+ laps$")
+
+
+class TyrePlanTests(unittest.TestCase):
+    def test_the_fronts_alone_when_the_rears_last_and_the_tyres_are_short(self):
+        got = raceday.plan_race(entry(corners=(1.0, 2.9, 0.9, 1.0)), {"minutes": 120, "tyre_sets": 2})
+        a = got["plans"][0]
+        self.assertTrue(a["ok"])
+        self.assertTrue(all(len(c) < 4 for c in a["tyres"]), a["tyres"])     # one set to share: never all four
+        self.assertLessEqual(a["new_tyres_used"], 4)
+        self.assertIn("Front Mediums. Keep Rears.", [s["tyres"] for p in got["plans"] for s in p["stops"]])
+
+    def test_one_tyre_when_one_corner_wears_far_faster(self):
+        got = raceday.plan_race(entry(corners=(0.6, 2.9, 0.5, 0.6)), {"minutes": 120, "tyre_sets": 2})
+        words = [s["tyres"] for p in got["plans"] for s in p["stops"]]
+        self.assertIn("Just Front Right.", words)
+
+    def test_an_old_entry_is_the_worst_tyre_only_and_all_four_or_none(self):
+        got = raceday.plan_race(entry(corners=None, worst=3.0), {"minutes": 90, "tyre_sets": 3})
+        self.assertEqual(got["wear"], "worst")
+        self.assertIn(raceday.WORST_ONLY_WORDS, got["notes"])
+        for p in got["plans"]:
+            for s in p["stops"]:
+                self.assertEqual(set(s["wear"]), {"worst"})
+                self.assertIn(s["tyres"], ("All New Mediums", "Keep These Tyres"))
+            self.assertTrue(raceday.wear_text(p["flag"]["wear"]).endswith("(worst tyre)"))
+        got = raceday.plan_race(entry(corners=None), {"minutes": 60})
+        self.assertIn(raceday.NO_WEAR_WORDS, got["notes"])
+
+    def test_random_cars_every_plan_keeps_every_rule(self):
+        rng = random.Random(26)
+        for _ in range(40):
+            corners = tuple(round(rng.uniform(0.3, 3.5), 2) for _ in range(4))
+            sets = rng.choice([None, 1, 2, 3, 5])
+            race = {"minutes": rng.choice([20, 45, 60, 90, 120, 180]), "tyre_sets": sets,
+                    "formation_laps": rng.choice([0, 1, 2]), "wear_x": rng.choice([1.0, 1.0, 2.0]),
+                    "dry_tyre": rng.choice([None, "Soft", "Medium"])}
+            e = entry(corners=corners, litres=rng.random() < 0.2)
+            got = raceday.plan_race(e, race)
+            self.assertTrue(got["ok"], (race, corners, got["why"]))
+            total = got["race_laps"]
+            for p in got["plans"]:
+                for c in p["tyres"]:
+                    self.assertIn(frozenset(c), {frozenset(o) for o in raceday.OPTIONS})   # never three, never a diagonal
+                for s in p["stops"] + [p["start"]]:
+                    self.assertNotRegex(s["tyres"], r"Soft|Hard|Inter|Slick")             # a GT3: Mediums only
+                self.assertTrue(all(raceday.FIRST_STOP_LAP <= lap < total for lap in p["stop_laps"]))
+                if sets is not None:
+                    self.assertTrue(p["new_tyres_used"] <= 4 * (sets - 1) or not p["ok"], (p, sets))
+                if p["ok"]:
+                    for s in p["stops"]:
+                        self.assertLessEqual(worn(p, s["wear"]), LIMIT_WORN + 1e-6)
+                    self.assertLessEqual(worn(p, p["flag"]["wear"]), LIMIT_WORN + 1e-6)
+                    again = raceday.check(e, race, stop_laps=p["stop_laps"], tyres=p["tyres"])
+                    self.assertTrue(again["ok"], again["reasons"])
+                    self.assertEqual(again["stops"], p["stops"])
+                else:
+                    self.assertTrue(p["reasons"] or p["risk"])
+
+
+class CheckTests(unittest.TestCase):
+    RACE = {"minutes": 60, "tyre_sets": 3}
+
+    def test_a_stop_too_far_for_the_start_energy_says_the_latest_lap(self):
+        got = raceday.check(entry(), self.RACE, stop_laps=[25], tyres=[True], start_energy_pct=50)
+        self.assertFalse(got["ok"])
+        m = re.fullmatch(r"Lap 25 is too far on 50% energy: latest lap is (\d+)\.", got["reasons"][0])
+        self.assertIsNotNone(m, got["reasons"])
+        latest = int(m.group(1))
+        ok = raceday.check(entry(), self.RACE, stop_laps=[latest], tyres=[True], start_energy_pct=50)
+        self.assertFalse([r for r in ok.get("reasons", []) if r.startswith("Lap ")], ok["reasons"])
+        self.assertEqual(ok["start"]["energy_pct"], 50)                    # held as given
+        over = raceday.check(entry(), self.RACE, stop_laps=[latest + 1], tyres=[True], start_energy_pct=50)
+        self.assertTrue(over["reasons"][0].startswith(f"Lap {latest + 1} is too far"))
+        litres = raceday.check(entry(litres=True), self.RACE, stop_laps=[29], tyres=[True], start_fuel_l=40)
+        self.assertRegex(litres["reasons"][0], r"^Lap 29 is too far on 40 litres: latest lap is \d+\.$")
+
+    def test_a_later_stop_too_far_on_a_full_load(self):
+        got = raceday.check(entry(), {"minutes": 120}, stop_laps=[10, 50], tyres=[True, True])
+        self.assertRegex(got["reasons"][0], r"^Box lap 50 is too far from box lap 10 on a full load: latest lap is \d+\.$")
+
+    def test_a_corner_past_the_limit_is_said_and_the_tyres_are_never_swapped(self):
+        got = raceday.check(entry(), self.RACE, stop_laps=[15], tyres=[[]])
+        self.assertFalse(got["ok"])
+        self.assertIn("Front right 93% worn at the flag: limit 75%.", got["reasons"])
+        self.assertEqual(got["tyres"], [[]])                                # kept as given: refused, not swapped
+        self.assertEqual(got["stops"][0]["tyres"], "Keep These Tyres")
+        fronts = raceday.check(entry(), self.RACE, stop_laps=[15], tyres=[["FL", "FR"]])
+        self.assertTrue(fronts["ok"], fronts["reasons"])
+        self.assertEqual(fronts["stops"][0]["tyres"], "Front Mediums. Keep Rears.")
+
+    def test_the_race_two_laps_longer_is_checked_too(self):
+        e = entry(corners=(1.0, 3.5, 1.0, 1.0))
+        got = raceday.check(e, {"laps": 20, "formation_laps": 0}, stop_laps=[])
+        self.assertEqual(got["flag"]["wear"]["FR"], 70.0)
+        self.assertEqual(got["reasons"], ["Front right 77% worn at the flag if the race runs 2 laps longer: limit 75%."])
+
+    def test_tyre_changes_that_are_not_in_the_wording_are_refused(self):
+        for pick in (["FL", "FR", "RL"], ["FL", "RR"], ["XX"]):
+            got = raceday.check(entry(), self.RACE, stop_laps=[15], tyres=[pick])
+            self.assertFalse(got["ok"])
+            self.assertTrue(got["reasons"][0].startswith("Stop 1: "), got["reasons"])
+            self.assertIn("is not one of the tyre changes", got["reasons"][0])
+
+    def test_box_laps_the_race_does_not_allow(self):
+        cases = {(2,): "Box lap 2 is too early: no stop before lap 3.",
+                 (30,): "Box lap 30 is on or after the last lap (30): no stop there.",
+                 (12, 12): "Two stops on lap 12.", (14, 12): "The box laps must be in order."}
+        for laps, words in cases.items():
+            self.assertIn(words, raceday.check(entry(), self.RACE, stop_laps=list(laps))["reasons"], laps)
+        self.assertEqual(raceday.check(entry(), self.RACE, stop_laps=[1.5])["reasons"], ["The box laps must be whole laps."])
+
+    def test_from_the_fewest_stops_to_two_more(self):
+        self.assertEqual(raceday.check(entry(), self.RACE, stop_laps=[])["reasons"][0], "This race needs at least 1 stop.")
+        got = raceday.check(entry(), self.RACE, stop_laps=[5, 10, 15, 20])
+        self.assertEqual(got["reasons"][0], "At most 3 stops: the fewest the race needs and 2 more.")
+        self.assertTrue(raceday.check(entry(), self.RACE, stop_laps=[8, 16, 23])["ok"])
+
+    def test_more_new_tyres_than_the_sets_give(self):
+        got = raceday.check(entry(), {"minutes": 60, "tyre_sets": 2}, stop_laps=[10, 20], tyres=[True, True])
+        self.assertIn("Needs 3 sets of tyres, you have 2.", got["reasons"])
+        got = raceday.check(entry(), {"minutes": 60, "tyre_sets": 2}, stop_laps=[10, 20], tyres=[True, ["FL", "FR"]])
+        self.assertIn("Needs 6 new tyres, you have 4 (2 sets with the one you start on).", got["reasons"])
+
+    def test_add_move_and_remove_a_stop(self):
+        self.assertEqual(raceday.move_stop([10, 20], 1, 2), [10, 22])
+        self.assertEqual(raceday.move_stop([10, 20], 5, 2), [10, 20])
+        more = raceday.add_stop(entry(), self.RACE, [15])
+        self.assertEqual(len(more), 2)
+        self.assertTrue(raceday.check(entry(), self.RACE, stop_laps=more)["ok"])
+        self.assertEqual(len(raceday.remove_stop(entry(), self.RACE, more)), 1)
+        self.assertIsNone(raceday.remove_stop(entry(), self.RACE, [15]))               # fewer than the race needs
+        self.assertIsNone(raceday.add_stop(entry(), self.RACE, [5, 10, 15]))           # more than two over
+
+
+class WetFillTests(unittest.TestCase):
+    def test_each_stop_has_an_estimated_wet_fill_without_wet_figures(self):
+        got = raceday.plan_race(entry(), {"minutes": 60, "tyre_sets": 3})
+        for p in got["plans"]:
+            for i, s in enumerate(p["stops"]):
+                wet = s["wet"]
+                self.assertEqual((wet["tyres"], wet["estimate"]), ("All New Wets", True))
+                self.assertEqual(list(wet)[:4], ["energy_pct", "energy_laps", "fuel_ratio", "fuel_l"])
+                dry_laps = (p["stop_laps"][i + 1] if i + 1 < len(p["stop_laps"]) else got["race_laps"]) - s["lap"]
+                self.assertLessEqual(wet["laps"], dry_laps)                  # slower laps: never more of them
+        a = got["plans"][0]
+        last = a["stops"][-1]
+        # 60 minutes: the time left at the box lap on the dry lap, over wet laps 10% slower.
+        left = 3600.0 - last["lap"] * 124.0
+        self.assertEqual(last["wet"]["laps"], min(30 - last["lap"], int(left // (124.0 * raceday.WET_LAP_FACTOR)) + 1))
+
+    def test_wet_figures_make_it_no_estimate(self):
+        wet = entry(corners=(4.0, 4.2, 3.0, 3.1), lap_s=140.0)
+        wet["kind"] = "wet"
+        wet["fig"]["fuel_per_lap"] = f(2.4)
+        wet["fig"]["energy_per_lap"] = f(2.7)
+        got = raceday.plan_race(entry(), {"minutes": 60}, wet_entry=wet)
+        s = got["plans"][0]["stops"][0]
+        self.assertFalse(s["wet"]["estimate"])
+        self.assertLess(s["wet"]["energy_pct"], s["energy_pct"] + 1)
+
+    def test_no_wet_fill_for_a_car_without_wets_or_a_race_without_them(self):
+        for e, race in ((entry(tyres=("Medium",)), {"minutes": 60}), (entry(), {"minutes": 60, "wets": False})):
+            got = raceday.plan_race(e, race)
+            self.assertTrue(all(s["wet"] is None for p in got["plans"] for s in p["stops"]))
+
+
+class WordsTests(unittest.TestCase):
+    def test_the_card_lines(self):
+        self.assertEqual(raceday.fuel_text({"energy_pct": 50, "energy_laps": 10.4, "fuel_ratio": 0.92, "fuel_l": 46.0}),
+                         "Energy 50% · 10 laps · Ratio 0.92 · 46 L")
+        self.assertEqual(raceday.fuel_text({"energy_pct": None, "fuel_l": 60.0, "fuel_laps": 22.3}), "60 L · 22 laps")
+        self.assertEqual(raceday.wear_text({"FL": 41.2, "FR": 43.0, "RL": 30.0, "RR": 31.4}),
+                         "Wear FL 41  FR 43  RL 30  RR 31")
+        self.assertEqual(raceday.wear_text({"worst": 43.0}), "Wear 43% (worst tyre)")
+        self.assertEqual(raceday.wear_text({"worst": None}), "")
+        self.assertEqual(raceday.fuel_text(None), "")
+
+
+class ModuleTests(unittest.TestCase):
+    def test_it_is_pure_sums_with_nothing_of_the_engineer_server_or_network_in_it(self):
+        tree = ast.parse((ROOT / "race_engineer" / "raceday.py").read_text(encoding="utf-8"))
+        ours, others = set(), set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                (ours if node.level else others).update([node.module] if node.module else [a.name for a in node.names])
+            elif isinstance(node, ast.Import):
+                others.update(a.name for a in node.names)
+        # (pitcalls and weather for the tyre words and kinds only, loaded when first used)
+        self.assertEqual(ours, {"plans", "raceplan", "pitcalls", "weather"})
+        self.assertEqual(others, {"__future__", "math", "dataclasses", "functools"})
+
+    def test_no_plan_counts_on_a_safety_car_or_a_full_course_yellow(self):
+        got = raceday.plan_race(entry(), {"minutes": 60})
+        text = repr(got).lower()
+        for word in ("safety car", "full course", "fcy", "yellow"):
+            self.assertNotIn(word, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

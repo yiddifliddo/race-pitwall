@@ -753,7 +753,8 @@ class ScriptCar:
 
     def __init__(self, run, *, session_s=3600.0, base=118.0, burn=2.6, eburn=3.0, tank=100.0, menu_ratio=0.99,
                  fade=0.03, per_l=0.03, noise=0.0, seed=1, plan_lap_s=124.0, est_s=None, pit_times=None,
-                 garage_flag=True, extra=None, known=True):
+                 garage_flag=True, extra=None, known=True, corners=None):
+        self.corners = corners                   # each corner's wear a lap, FL FR RL RR (None: the worst only)
         self.run, self.session_s, self.base, self.burn, self.eburn, self.tank = run, session_s, base, burn, eburn, tank
         self.known = known                       # the burn fed is this session's own (else a first run's)
         self.menu_ratio, self.fade, self.per_l, self.noise = menu_ratio, fade, per_l, noise
@@ -823,7 +824,8 @@ class ScriptCar:
         self.use()
         self.tick(t / 2.0)
         self.run.lap(lap=self.laps, lap_s=t, clean=(not self.out_lap) if clean is None else clean, fuel_l=self.fuel,
-                     fuel_used_l=self.burn, energy_used=self.eburn, tyre_age=self.age, wear=1.9)
+                     fuel_used_l=self.burn, energy_used=self.eburn, tyre_age=self.age,
+                     wear=max(w for w in self.corners if w) if self.corners else 1.9, wear_corners=self.corners)
         self.out_lap = False
         self.collect()
 
@@ -884,6 +886,103 @@ class ScriptCar:
 
 def new_run(**kw):
     return datarun.DataRun(**{**dict(game="lmu", track="Sebring", car="Model GT3 Evo", cls="GT3"), **kw})
+
+
+# -- each corner's wear and the tyre names (the Race Day Brief) ---------------------------------------
+
+CORNERS = [1.2, 1.9, 0.8, 0.9]             # FL FR RL RR: the front right wears fastest
+NAMES = {"tyre_name": "Medium", "tyre_list": ["Medium", "Wet"]}
+
+
+class CornerWearTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+
+    def test_a_run_measures_each_corner_beside_the_worst_tyre_and_the_tyre_names(self):
+        run = new_run()
+        ScriptCar(run, corners=CORNERS, extra=NAMES).session()
+        got = run.result()
+        self.assertEqual([got["fig"][n]["v"] for n in raceplan.CORNER_FIGURES], CORNERS)
+        self.assertEqual({got["fig"][n]["from"] for n in raceplan.CORNER_FIGURES}, {"measured"})
+        self.assertEqual(got["fig"]["wear_per_lap"]["v"], 1.9)          # the worst tyre, kept for older readers
+        self.assertEqual(got["tyres"], {"tyre_name": "Medium", "tyres": ["Medium", "Wet"]})
+        book = datarun.CarBook(self.folder)
+        self.assertTrue(book.put(got["game"], got["track"], got["car"], got["kind"], got["cls"], got["fig"], DAY,
+                                 session=got["session"], run=got["run"], tyres=got["tyres"]))
+        entry = datarun.CarBook(self.folder).entry("lmu", "Sebring", "Model GT3 Evo")
+        self.assertEqual([entry["fig"][n]["v"] for n in raceplan.CORNER_FIGURES], CORNERS)
+        self.assertEqual((entry["tyre_name"], entry["tyres"]), ("Medium", ["Medium", "Wet"]))
+        # The race reads the figures it always read: the corners are for the Race Day Brief only.
+        self.assertEqual(set(raceplan.figures(car_entry=entry)), set(raceplan.FIGURES))
+        rows, was = datarun.read_book(self.folder)
+        self.assertEqual(was, "ok")
+        self.assertEqual((rows[0]["game"], rows[0]["track"], rows[0]["tyres"]), ("lmu", "Sebring", ["Medium", "Wet"]))
+
+    def test_a_run_without_every_corner_is_the_worst_tyre_only(self):
+        run = new_run()
+        ScriptCar(run, corners=[1.2, None, 0.8, 0.9]).session()
+        got = run.result()
+        self.assertEqual(got["fig"]["wear_per_lap"]["v"], 1.2)
+        self.assertFalse(set(got["fig"]) & set(raceplan.CORNER_FIGURES))
+        self.assertEqual(got["tyres"], {})                              # no names given: none kept
+        # The engineer's own rates for each corner, when it feeds them, are taken over the laps'.
+        run = new_run()
+        ScriptCar(run, corners=CORNERS, extra={"wear_rates": [1.0, 2.0, 0.5, None]}).session()
+        got = run.result()
+        self.assertEqual([got["fig"][n]["v"] for n in raceplan.CORNER_FIGURES], [1.0, 2.0, 0.5, 0.9])
+
+    def test_the_book_keeps_the_corners_all_four_or_none_and_the_names_until_a_run_gives_new_ones(self):
+        book = datarun.CarBook(self.folder)
+        corners = {n: fig(v) for n, v in zip(raceplan.CORNER_FIGURES, CORNERS)}
+        self.assertTrue(book.put("lmu", "Spa", "Model GT3 Evo", "dry", "LMGT3", {"wear_per_lap": fig(1.9), **corners},
+                                 "2026-12-01", tyres={"tyre_name": "Medium", "tyres": ["Medium", "Wet", "wet", "", 7]}))
+        entry = book.entry("lmu", "Spa", "Model GT3 Evo")
+        self.assertEqual(entry["tyres"], ["Medium", "Wet"])            # checked: no repeat, no blank, no number
+        # Three corners alone are not kept; the names stay when a run gives none.
+        three = {n: fig(2.0) for n in raceplan.CORNER_FIGURES[:3]}
+        self.assertTrue(book.put("lmu", "Spa", "Model GT3 Evo", "dry", "LMGT3", {"fuel_per_lap": fig(2.6), **three}, DAY))
+        entry = book.entry("lmu", "Spa", "Model GT3 Evo")
+        self.assertEqual([entry["fig"][n]["v"] for n in raceplan.CORNER_FIGURES], CORNERS)
+        self.assertEqual((entry["tyre_name"], entry["tyres"]), ("Medium", ["Medium", "Wet"]))
+        # A run that measures the worst tyre without the corners: the worst tyre only, never an older
+        # run's corners beside it.
+        self.assertTrue(book.put("lmu", "Spa", "Model GT3 Evo", "dry", "LMGT3", {"wear_per_lap": fig(2.4)}, DAY,
+                                 tyres={"tyre_name": "Wet"}))
+        entry = book.entry("lmu", "Spa", "Model GT3 Evo")
+        self.assertFalse(set(entry["fig"]) & set(raceplan.CORNER_FIGURES))
+        self.assertEqual((entry["tyre_name"], entry["tyres"]), ("Wet", ["Medium", "Wet"]))
+        self.assertEqual(datarun.tyre_names({"tyres": [f"T{i}" for i in range(20)]})["tyres"],
+                         [f"T{i}" for i in range(datarun.TYRES_MAX)])
+
+    def test_an_older_book_still_loads_and_has_the_worst_tyre_only(self):
+        # A book as 0.7.4 wrote it: one wear figure, no corners, no tyre names.
+        old = {"game": "lmu", "track": "Spa", "car": "Model GT3 Evo", "cls": "LMGT3", "kind": "dry", "car_known": True,
+               "runs": 2, "at": DAY, "track_temp_c": 24.0, "air_temp_c": 18.0,
+               "fig": {"fuel_per_lap": fig(2.6), "wear_per_lap": fig(1.9), "capacity_l": fig(100.0, None, "game")},
+               "sessions": {"60": DAY, "90": None}}
+        (self.folder / datarun.BOOK_NAME).write_text(json.dumps({"v": datarun.BOOK_VERSION, "cars": [old]}), encoding="utf-8")
+        entry = datarun.CarBook(self.folder).entry("lmu", "Spa", "Model GT3 Evo")
+        self.assertEqual(entry["fig"]["wear_per_lap"]["v"], 1.9)
+        self.assertNotIn("tyre_name", entry)
+        self.assertNotIn("tyres", entry)
+        rows, _ = datarun.read_book(self.folder)
+        from race_engineer import raceday
+        row = raceday.practice_rows(rows)[0]
+        self.assertEqual((row["wear"], row["wear_words"]), ("worst", raceday.WORST_ONLY_WORDS))
+        self.assertEqual(row["status"], "60 only: 90 not done yet.")
+
+    def test_reading_the_book_for_the_brief_never_writes_or_moves_it(self):
+        self.assertEqual(datarun.read_book(self.folder), ([], "none"))
+        self.assertEqual(datarun.read_book(None), ([], "none"))
+        path = self.folder / datarun.BOOK_NAME
+        path.write_bytes(b"{not a car book")
+        self.assertEqual(datarun.read_book(self.folder), ([], "damaged"))
+        path.write_text(json.dumps({"v": datarun.BOOK_VERSION + 1, "cars": []}), encoding="utf-8")
+        self.assertEqual(datarun.read_book(self.folder), ([], "version"))
+        self.assertEqual([p.name for p in self.folder.iterdir()], [datarun.BOOK_NAME])     # never put aside
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["v"], datarun.BOOK_VERSION + 1)
 
 
 class DataRunTests(unittest.TestCase):
@@ -956,7 +1055,7 @@ class DataRunTests(unittest.TestCase):
         self.assertIsNone(run.take_progress())
         car.lap()                                               # two clean laps: the tyre wear
         got = run.take_progress()
-        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run"})
+        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run", "tyres"})
         self.assertEqual((got["session"], got["run"]), (None, run.run_id))
         self.assertEqual({k for k, f in got["fig"].items() if f["from"] == "measured"}, {"wear_per_lap"})
         self.assertIsNone(run.take_progress())                  # once a lap
@@ -1165,7 +1264,8 @@ class DataRunTests(unittest.TestCase):
         got = run.result()
         self.assertEqual({k: got[k] for k in ("game", "track", "car", "cls", "kind")},
                          {"game": "lmu", "track": "Sebring", "car": "Model GT3 Evo", "cls": "GT3", "kind": "dry"})
-        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run"})
+        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run", "tyres"})
+        self.assertEqual(got["tyres"], {})                      # (this made-up car never names its tyres)
         self.assertEqual(got["run"], run.run_id)                # the run's own mark: one run in the car book
         self.assertEqual(got["session"], "60")                  # completed by its plan: the 60 minute session
         self.assertTrue(set(got["fig"]) <= set(raceplan.FIGURES))
@@ -2544,10 +2644,18 @@ class EngineerDataRunTests(unittest.TestCase):
         entry = self.entry
         self.assertEqual((entry["car"], entry["cls"], entry["runs"], entry["kind"]), ("Sim GT3", "LMGT3", 1, "dry"))
         self.assertNotIn("run", entry)                   # (its mark stays in the file, never given out)
-        self.assertLessEqual(set(entry["fig"]), set(raceplan.FIGURES))
-        self.assertEqual(sorted(entry["fig"]), ["capacity_l", "cold_tyre_s", "energy_per_lap", "fade_s_per_lap",
-                                                "fuel_per_lap", "fuel_ratio_lap", "fuel_ratio_max", "fuel_s_per_l",
-                                                "lap_s", "pit_lane_loss_s", "wear_per_lap"])
+        self.assertLessEqual(set(entry["fig"]), set(raceplan.BOOK_FIGURES))
+        self.assertEqual(sorted(entry["fig"]), sorted(["capacity_l", "cold_tyre_s", "energy_per_lap", "fade_s_per_lap",
+                                                       "fuel_per_lap", "fuel_ratio_lap", "fuel_ratio_max", "fuel_s_per_l",
+                                                       "lap_s", "pit_lane_loss_s", "wear_per_lap",
+                                                       *raceplan.CORNER_FIGURES]))
+        # Each corner's wear beside the worst tyre's, and the tyres the car ran on and has.
+        corners = [entry["fig"][name]["v"] for name in raceplan.CORNER_FIGURES]
+        self.assertEqual({entry["fig"][name]["from"] for name in raceplan.CORNER_FIGURES}, {"measured"})
+        self.assertLessEqual(max(corners), entry["fig"]["wear_per_lap"]["v"] * 1.05)
+        self.assertGreater(min(corners), 0.0)
+        self.assertGreater(len(set(corners)), 1)             # the simulator wears each corner differently
+        self.assertEqual((entry["tyre_name"], entry["tyres"]), ("Medium", ["Medium", "Wet"]))
         self.assertEqual(self.book.rows()[0]["runs"], 1)
         self.assertTrue(self.final["note"].startswith("Data run complete."))
         self.assertTrue(self.final["note"].endswith(engmod.DATARUN_SAVED), self.final["note"])

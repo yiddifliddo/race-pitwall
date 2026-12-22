@@ -105,7 +105,9 @@ and troubleshooting, in plain words. This README is the project overview.
   the figures the race plan uses for that car at that track, above all the
   fuel ratio, which the game never works out and starts conservative. The
   figures are kept per car model in a car book and show as "measured" on the
-  Race plan page.
+  Race plan page. The tyre wear is kept for each corner, with the names of the
+  car's tyres, so the coming Race Day Brief can plan which tyres to change at
+  each stop (all four, a pair, one tyre or none).
 - **Fuel ratio** (Le Mans Ultimate cars with virtual energy and no fuel item in
   the pit menu, such as the GT3): reads the pit menu's ratio and energy target,
   works out the ratio each stint needs from your own laps, and warns when the

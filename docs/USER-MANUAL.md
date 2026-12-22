@@ -1669,6 +1669,12 @@ track, car model and kind of tyre (dry, intermediate, wet).
   (and a 60 minute run on the usual 1.5 lap margin). What it measures again
   replaces the old figure; what it does not measure stays.
 - The entry keeps which of the two sessions were completed and on what day.
+- It also keeps the tyre wear of each corner (front left, front right, rear
+  left, rear right) beside the worst tyre's, and the names of the tyres: the
+  one you drove on ("Medium") and the ones the car has ("Medium", "Wet").
+  These are for the Race Day Brief's plans: which tyres to change at each
+  stop. Practice from before this version has the worst tyre only: run the 60 or 90
+  again to get each corner. The race itself uses the figures as before.
 - For the rest of the session the engineer's ordinary fuel ratio calls use
   the ratio the run measured.
 - In every later session in that car at that track, the race included, the

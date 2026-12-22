@@ -92,6 +92,7 @@ TEMP_RANGE_C = (-40.0, 90.0)   # a track or air temperature outside this is not 
 KINDS = ("dry", "inter", "wet")            # the kind of tyre a run was made on
 FROM = ("measured", "game")                # where a figure in the book came from
 CAR_MAX = 60                               # a car or class name is at most this long
+TYRES_MAX = 8                              # the compounds a car book entry lists for the car, at most
 
 MIN_CLEAN = 5              # clean laps before the burn and the fuel ratio are measured (uc.MIN_LAPS on a set)
 RATIO_LAPS = 5             # the thirstiest lap is looked for among this many recent ones (as Engineer.ratio_laps)
@@ -158,8 +159,15 @@ def _pos(v) -> float | None:
 
 
 def _ok(name: str, v) -> float | None:
-    """The figure when it is a number inside raceplan's range for it, else None."""
-    return raceplan.values({name: v})[name] if name in raceplan.FIGURES else None
+    """The figure when it is a number inside raceplan's range for it, else None (the corners'
+    wear figures, raceplan.CORNER_FIGURES, included)."""
+    if name in raceplan.FIGURES:
+        return raceplan.values({name: v})[name]
+    if name in raceplan.CORNER_FIGURES:
+        x = _num(v)
+        lo, hi = raceplan.CORNER_RANGE
+        return x if x is not None and lo <= x <= hi else None
+    return None
 
 
 def _date(text) -> str | None:
@@ -285,7 +293,7 @@ def _entry(row) -> dict | None:
         return None
     got = row.get("fig") if isinstance(row.get("fig"), dict) else {}
     fig = {}
-    for name in raceplan.FIGURES:
+    for name in raceplan.BOOK_FIGURES:
         f = _figure(name, got.get(name), at) if isinstance(got.get(name), dict) else None
         if f is not None:
             fig[name] = f
@@ -297,9 +305,33 @@ def _entry(row) -> dict | None:
            "car_known": row.get("car_known") is not False, "runs": runs, "at": at,
            "track_temp_c": _temp(row.get("track_temp_c")), "air_temp_c": _temp(row.get("air_temp_c")), "fig": fig,
            "sessions": sessions_of(row.get("sessions"))}
+    out.update(tyre_names(row))
     run = _run_mark(row.get("run"), at)
     if run is not None:
         out["run"] = run
+    return out
+
+
+def tyre_names(got) -> dict:
+    """The tyre names a car book entry (or a run's result "tyres") keeps, checked (the file can be
+    edited): {"tyre_name": the game's name for the compound the run was driven on ("Medium"),
+    "tyres": the compounds the car has, as the game lists them (["Medium", "Wet"])}, each only when
+    it is one. A run from before this version has neither: {}."""
+    if not isinstance(got, dict):
+        return {}
+    out = {}
+    name = _name(got.get("tyre_name"))
+    if name:
+        out["tyre_name"] = name
+    names = got.get("tyres")
+    if isinstance(names, (list, tuple)):
+        kept: list[str] = []
+        for n in names[:TYRES_MAX]:
+            n = _name(n)
+            if n and n.casefold() not in (k.casefold() for k in kept):
+                kept.append(n)
+        if kept:
+            out["tyres"] = kept
     return out
 
 
@@ -310,11 +342,79 @@ def _run_mark(got, at: str | None = None) -> dict | None:
         return None
     was_in = got.get("was") if isinstance(got.get("was"), dict) else {}
     was = {}
-    for name in raceplan.FIGURES:
+    for name in raceplan.BOOK_FIGURES:
         f = _figure(name, was_in.get(name), at) if isinstance(was_in.get(name), dict) else None
         if f is not None:
             was[name] = f
     return {"id": got["id"], "was": was}
+
+
+def _read_file(path) -> tuple[dict | None, str, tuple | None]:
+    """A car book file read: (the entries by key, what the file was, its signature (changed at,
+    size)): "ok", "none" (no file), "damaged", "version" (another version's) or "unreadable" (it
+    could not be opened). Nothing is changed or moved. Never raises."""
+    def get():
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            return f.read(BOOK_MAX_BYTES + 1), (st.st_mtime_ns, st.st_size)
+    try:
+        raw, sig = _again(get)
+    except FileNotFoundError:
+        return None, "none", None
+    except (OSError, ValueError, TypeError):
+        return None, "unreadable", None
+    try:
+        if len(raw) > BOOK_MAX_BYTES:
+            raise ValueError("too large to be a car book")
+        data = json.loads(raw.decode("utf-8-sig"))        # (a byte order mark is how Notepad saves)
+    except (ValueError, RecursionError):                  # not UTF-8, not JSON, too deep, too large
+        return None, "damaged", sig
+    v = data.get("v") if isinstance(data, dict) else None
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1 or not isinstance(data.get("cars"), list):
+        return None, "damaged", sig
+    if v != BOOK_VERSION:
+        return None, "version", sig
+    cars: dict[str, dict] = {}
+    for row in data["cars"]:
+        e = _entry(row)
+        if e is not None:
+            key = _key(e["game"], e["track"], e["car"], e["kind"])
+            cars.pop(key, None)
+            cars[key] = e
+    return cars, "ok", sig
+
+
+def _copy(e: dict) -> dict:
+    """An entry as it is given out (CarBook.entry, read_book): a copy, without the run's mark. The
+    tyre names are there only when the entry has them (a run from before this version has none)."""
+    out = {"car": e["car"], "cls": e["cls"], "runs": e["runs"], "at": e["at"], "kind": e["kind"],
+           "car_known": e["car_known"], "track_temp_c": e.get("track_temp_c"),
+           "air_temp_c": e.get("air_temp_c"), "fig": {k: dict(f) for k, f in e["fig"].items()},
+           "sessions": dict(e["sessions"])}
+    if e.get("tyre_name"):
+        out["tyre_name"] = e["tyre_name"]
+    if e.get("tyres"):
+        out["tyres"] = list(e["tyres"])
+    return out
+
+
+def read_book(folder) -> tuple[list[dict], str]:
+    """The car book in the logs folder `folder`, read only: (every entry, the newest first, and what
+    the file was: "ok", "none", "damaged", "version" or "unreadable"). Each entry is CarBook.entry's
+    copy with its "game" and "track" as well. Unlike opening a CarBook, nothing is ever written,
+    renamed or put aside, whatever the file holds: the start window's Race Day Brief reads the book
+    with this while the race engineer may be writing it. ([], what it was) when it cannot be read.
+    Never raises."""
+    try:
+        path = Path(folder) / BOOK_NAME
+    except TypeError:
+        return [], "none"
+    with _LOCK:
+        cars, was, _ = _read_file(path)
+    if was != "ok":
+        return [], was
+    got = sorted(enumerate(cars.values()), key=lambda x: (x[1]["at"], x[0]), reverse=True)
+    return [dict(_copy(e), game=e["game"], track=e["track"]) for _, e in got], "ok"
 
 
 class CarBook:
@@ -328,7 +428,11 @@ class CarBook:
     is what raceplan.figures takes as `car_entry`; "sessions" is {"60": "YYYY-MM-DD" or None, "90":
     ...}, the practice sessions (kinds of data run) completed for this car here, each with the day of
     the last one. The temperatures are the latest run's (degrees C as the
-    game gives them, the mean over its counted laps; None when the game gave none). In the file an
+    game gives them, the mean over its counted laps; None when the game gave none). "fig" may also
+    hold the wear of each corner (raceplan.CORNER_FIGURES: from this version on, beside the worst
+    tyre's wear_per_lap), and the entry "tyre_name" and "tyres" (tyre_names: the compound the run
+    was driven on and the compounds the car has); an entry from before this version has neither,
+    and an older version reading the book drops them (it rebuilds each entry from its own keys). In the file an
     entry may also hold "run": {"id", "was"}, the latest run's own mark and the figures from before
     it, so a run written as it goes is one run (put's `run`); it is never given out.
 
@@ -361,35 +465,7 @@ class CarBook:
     def _read(self) -> tuple[dict | None, str, tuple | None]:
         """(the entries, what the file was, its signature): "ok", "none" (no file), "damaged",
         "version" (another version's) or "unreadable" (it could not be opened). Never raises."""
-        def get():
-            with open(self._path(), "rb") as f:
-                st = os.fstat(f.fileno())
-                return f.read(BOOK_MAX_BYTES + 1), (st.st_mtime_ns, st.st_size)
-        try:
-            raw, sig = _again(get)
-        except FileNotFoundError:
-            return None, "none", None
-        except (OSError, ValueError, TypeError):
-            return None, "unreadable", None
-        try:
-            if len(raw) > BOOK_MAX_BYTES:
-                raise ValueError("too large to be a car book")
-            data = json.loads(raw.decode("utf-8-sig"))        # (a byte order mark is how Notepad saves)
-        except (ValueError, RecursionError):                  # not UTF-8, not JSON, too deep, too large
-            return None, "damaged", sig
-        v = data.get("v") if isinstance(data, dict) else None
-        if isinstance(v, bool) or not isinstance(v, int) or v < 1 or not isinstance(data.get("cars"), list):
-            return None, "damaged", sig
-        if v != BOOK_VERSION:
-            return None, "version", sig
-        cars: dict[str, dict] = {}
-        for row in data["cars"]:
-            e = _entry(row)
-            if e is not None:
-                key = _key(e["game"], e["track"], e["car"], e["kind"])
-                cars.pop(key, None)
-                cars[key] = e
-        return cars, "ok", sig
+        return _read_file(self._path())
 
     def _load(self) -> None:
         """Read the file into memory (called under the lock). A file that cannot be used is put
@@ -468,11 +544,7 @@ class CarBook:
         with _LOCK:
             self._sync()
             e = self._cars.get(key)
-            return None if e is None else {
-                "car": e["car"], "cls": e["cls"], "runs": e["runs"], "at": e["at"], "kind": e["kind"],
-                "car_known": e["car_known"], "track_temp_c": e.get("track_temp_c"),
-                "air_temp_c": e.get("air_temp_c"), "fig": {k: dict(f) for k, f in e["fig"].items()},
-                "sessions": dict(e["sessions"])}
+            return None if e is None else _copy(e)
 
     def sessions(self, game, track, car, kind="dry") -> dict:
         """The practice sessions completed for this car at this track on this kind of tyre, and only
@@ -508,11 +580,15 @@ class CarBook:
 
     # -- writing -----------------------------------------------------------------------------------
     def put(self, game, track, car, kind, cls, fig, at, temps: dict | None = None,
-            session=None, run=None) -> bool:
+            session=None, run=None, tyres: dict | None = None) -> bool:
         """Merge one run's figures into the entry for this car and save the book. `fig`: {name:
-        {"v", "n", "from": "measured" or "game"}} by raceplan.FIGURES' names (a plain number is taken
-        as measured); `at`: the day of the run, "YYYY-MM-DD". Each figure the run gives replaces the
-        entry's, the figures it does not give stay, and the entry's runs go up by one. `car` is the
+        {"v", "n", "from": "measured" or "game"}} by raceplan.BOOK_FIGURES' names (a plain number is
+        taken as measured); `at`: the day of the run, "YYYY-MM-DD". Each figure the run gives replaces the
+        entry's, the figures it does not give stay, and the entry's runs go up by one. The corners'
+        wear (raceplan.CORNER_FIGURES) is taken only all four together; a run that gives the worst
+        tyre's wear without all four corners leaves the entry with the worst tyre only. `tyres`:
+        {"tyre_name", "tyres"} (tyre_names; DataRun.result's "tyres"), the names the run gave
+        replacing the entry's; None keeps the entry's. `car` is the
         car MODEL; None, or the class name, when the model is not known (the class is then the
         entry's car and it says "car_known" false). `temps`: {"track_temp_c", "air_temp_c"} as the
         run measured them (the entry then has this run's; None for one the game did not give).
@@ -537,12 +613,20 @@ class CarBook:
             if self.folder is None or key is None or when is None or not isinstance(fig, dict):
                 return False
             new = {}
-            for name in raceplan.FIGURES:
+            for name in raceplan.BOOK_FIGURES:
                 f = _figure(name, fig.get(name), when) if fig.get(name) is not None else None
                 if f is not None:
                     new[name] = dict(f, at=when)
+            # The corners' wear is kept from one run, all four, or not at all: a run that measured
+            # the worst tyre without all four corners leaves none (the worst tyre only), so a corner
+            # from an older run never stands beside this run's worst tyre.
+            corners = all(name in new for name in raceplan.CORNER_FIGURES)
+            if not corners:
+                for name in raceplan.CORNER_FIGURES:
+                    new.pop(name, None)
             if not new:
                 return False
+            names = tyre_names(tyres)
             with _LOCK:
                 self._load()                     # the file as it is now: another book may have written
                 if self._blocked:
@@ -558,12 +642,19 @@ class CarBook:
                 # the entry's as they are.
                 was = old["run"]["was"] if again else (old["fig"] if old else {})
                 runs = old["runs"] if again else (old["runs"] if old else 0) + 1
+                merged = {**was, **new}
+                if "wear_per_lap" in new and not corners:
+                    for name in raceplan.CORNER_FIGURES:
+                        merged.pop(name, None)
                 entry = {"game": game, "track": raceplan.short_name(track), "car": model or cls_name,
                          "cls": cls_name, "kind": kind, "car_known": known,
                          "runs": min(100000, runs), "at": when,
                          "track_temp_c": _temp(temps.get("track_temp_c")),
                          "air_temp_c": _temp(temps.get("air_temp_c")),
-                         "fig": {**was, **new}, "sessions": done}
+                         "fig": merged, "sessions": done}
+                # The tyre names: this run's where it gave them, else the entry's own.
+                entry.update({k: v for k, v in tyre_names(old).items() if k not in names})
+                entry.update(names)
                 if mark is not None:
                     entry["run"] = {"id": mark, "was": {k: dict(f) for k, f in was.items()}}
                 cars = {k: e for k, e in self._cars.items() if k != key}
@@ -1149,7 +1240,7 @@ class DataRun:
         book = car_entry.get("fig") if isinstance(car_entry, dict) and isinstance(car_entry.get("fig"), dict) else {}
         self._book: dict[str, float] = {}        # the car book's figures, measured or the game's
         self._book_measured: set[str] = set()
-        for name in raceplan.FIGURES:
+        for name in raceplan.BOOK_FIGURES:
             f = _figure(name, book.get(name)) if isinstance(book.get(name), dict) else None
             if f is not None:
                 self._book[name] = f["v"]
@@ -1177,6 +1268,9 @@ class DataRun:
         self._energy_used: list[float] = []
         self._both: list[tuple[float, float]] = []   # (fuel used, energy used) on the laps that gave both
         self._wear: list[float] = []
+        self._wear_c: list[list[float]] = [[] for _ in raceplan.CORNER_FIGURES]   # each corner's, FL FR RL RR
+        self._tyre_seen: str | None = None       # the compound the run was driven on, as the game names it
+        self._tyre_list: list[str] | None = None # the compounds the car has, as the game lists them
         self._temps: dict[str, list[float]] = {"track_temp_c": [], "air_temp_c": []}   # on the counted laps
         self._ratio: dict | None = None          # fuel_ratio() of the laps so far
         self._fit: dict | None = None            # load_fit() of the stints so far
@@ -1237,10 +1331,14 @@ class DataRun:
         "from"}}, "temps": {"track_temp_c", "air_temp_c"}, "session": "60" or "90" when the run was
         completed by its plan (session_done), else None} for CarBook.put (which wants the day as
         well), with raceplan.FIGURES' names and "from" "measured" or "game"; the temperatures are
-        the mean over the run's counted laps (None when the game gave none), "run": run_id. None
+        the mean over the run's counted laps (None when the game gave none), "run": run_id, "tyres":
+        {"tyre_name", "tyres"} (tyre_names: the compound the laps were driven on and the car's
+        compounds, each only when the game gave it) for CarBook.put's `tyres`. "fig" holds the
+        corners' wear too (raceplan.CORNER_FIGURES) when all four were measured. None
         while the run is on, and when nothing was measured."""
         return None if self._result is None else dict(self._result, fig={k: dict(v) for k, v in self._result["fig"].items()},
-                                                      temps=dict(self._result["temps"]))
+                                                      temps=dict(self._result["temps"]),
+                                                      tyres=dict(self._result["tyres"]))
 
     def take_progress(self) -> dict | None:
         """While the run is on: its figures so far for the car book, in result()'s shape with
@@ -1262,7 +1360,8 @@ class DataRun:
         return {"game": self.game, "track": self.track, "car": self.car, "cls": self.cls, "kind": self.kind,
                 "fig": {k: dict(v) for k, v in self._fig.items()},
                 "temps": {k: round(statistics.fmean(v), 1) if v else None for k, v in self._temps.items()},
-                "session": None, "run": self.run_id}
+                "session": None, "run": self.run_id,
+                "tyres": tyre_names({"tyre_name": self._tyre_seen, "tyres": self._tyre_list})}
 
     def take_result(self) -> dict | None:
         """result(), handed out once."""
@@ -1316,7 +1415,7 @@ class DataRun:
                ratio_set=None, ratio_max=None, fuel_item: bool | None = None,
                still_s=None, est_stop_s=None, pit_times: dict | None = None,
                lane_loss_s=None, cold_tyre_s=None, wear_per_lap=None, burn_measured: bool | None = None,
-               tyre_name: str | None = None) -> None:
+               tyre_name: str | None = None, wear_rates=None, tyre_list=None) -> None:
         """Once every update, with what the engineer has (leave out, or give None for, what it has
         not):
 
@@ -1343,7 +1442,11 @@ class DataRun:
                         keeps what was last said, False at first)
           tyre_name     the game's name for the compound on the car ("Medium": pitcalls.tyre_name),
                         for the stop's tyres in the ratio line ("All New Mediums"); None: "All
-                        New Tyres\""""
+                        New Tyres". The last one given on the track is kept for the car book.
+          wear_rates    the engineer's wear per lap of each corner, [FL, FR, RL, RR] (None for a
+                        corner without one yet), for the corners' wear in the car book
+          tyre_list     the compounds the car has, as the game lists them (["Medium", "Wet"]),
+                        kept for the car book"""
         f = self._f
         for key, v in (("elapsed_s", elapsed_s), ("time_left_s", time_left_s), ("fuel_l", fuel_l),
                        ("energy_pct", energy_pct), ("capacity_l", capacity_l), ("tyre_age", tyre_age),
@@ -1363,8 +1466,16 @@ class DataRun:
         name = tyre_name.strip()[:CAR_MAX] if isinstance(tyre_name, str) else ""
         if name:
             f["tyre_name"] = name
+            if not in_pit:
+                self._tyre_seen = name           # the compound the laps are driven on
         else:
             f.pop("tyre_name", None)             # a reading of now, as the fuel is
+        if isinstance(wear_rates, (list, tuple)) and len(wear_rates) == len(raceplan.CORNER_FIGURES):
+            f["wear_rates"] = tuple(_pos(r) for r in wear_rates)
+        if isinstance(tyre_list, (list, tuple)):
+            listed = tyre_names({"tyres": list(tyre_list)}).get("tyres")
+            if listed:
+                self._tyre_list = listed
         if isinstance(pit_times, dict):
             f["pit_times"] = {k: _pos(pit_times.get(k)) for k in _PIT if _pos(pit_times.get(k)) is not None}
         n = _num(laps)
@@ -1402,20 +1513,22 @@ class DataRun:
                 self._on_track()
         self._was_in_pit = in_pit
         sig = (f.get("capacity_l"), f.get("ratio_max"), f.get("lane_loss_s"), f.get("cold_tyre_s"),
-               f.get("wear_per_lap"), self.phase)
+               f.get("wear_per_lap"), f.get("wear_rates"), self.phase)
         if sig != self._fed_sig:
             self._fed_sig = sig
             self._measure()
 
     def lap(self, *, lap: int | None = None, lap_s=None, clean: bool = False, fuel_l=None, fuel_used_l=None,
-            energy_used=None, tyre_age=None, wear=None, track_temp_c=None, air_temp_c=None) -> None:
+            energy_used=None, tyre_age=None, wear=None, track_temp_c=None, air_temp_c=None,
+            wear_corners=None) -> None:
         """Once for every lap the car completes, after that update's update(): `lap` the laps
         completed now, `lap_s` its time, `clean` the engineer's own rule for a lap that counts (no
         pit time, not the lap out of the garage), `fuel_l` the fuel on board at the line,
         `fuel_used_l` and `energy_used` what the lap used (None when it was not a whole lap),
         `tyre_age` the laps on the set at the line, `wear` the tread the fastest-wearing wheel lost
         on the lap, `track_temp_c` and `air_temp_c` the temperatures as the game gives them (degrees
-        C; None when it does not)."""
+        C; None when it does not), `wear_corners` the tread each corner lost on the lap, [FL, FR,
+        RL, RR] (None for a corner not counted)."""
         if self.phase not in ("run1", "box", "run2") or not self._legs:
             return
         n = _num(lap)
@@ -1438,6 +1551,10 @@ class DataRun:
                     self._both.append((used, energy))
             if _pos(wear) is not None:
                 self._wear.append(_pos(wear))
+            if isinstance(wear_corners, (list, tuple)) and len(wear_corners) == len(self._wear_c):
+                for got, w in zip(self._wear_c, wear_corners):
+                    if _pos(w) is not None:
+                        got.append(_pos(w))
             for key, v in (("track_temp_c", track_temp_c), ("air_temp_c", air_temp_c)):
                 if _temp(v) is not None:
                     self._temps[key].append(_temp(v))
@@ -1939,6 +2056,15 @@ class DataRun:
             put("fuel_ratio_lap", self._ratio["lap"], self._ratio["n"])
         if self._clean >= WEAR_MIN_LAPS and (f.get("wear_per_lap") or len(self._wear) >= WEAR_MIN_LAPS):
             put("wear_per_lap", f.get("wear_per_lap") or statistics.median(self._wear), len(self._wear) or self._clean)
+        if self._clean >= WEAR_MIN_LAPS:
+            # Each corner: the engineer's rate for it, else the median of its own counted laps. All
+            # four or none (CarBook.put keeps them only together).
+            rates = f.get("wear_rates") or (None,) * len(self._wear_c)
+            got = [(r, len(w) or self._clean) if r else (statistics.median(w), len(w)) if len(w) >= WEAR_MIN_LAPS
+                   else (None, 0) for r, w in zip(rates, self._wear_c)]
+            if all(_ok(name, v) is not None for name, (v, _) in zip(raceplan.CORNER_FIGURES, got)):
+                for name, (v, n) in zip(raceplan.CORNER_FIGURES, got):
+                    put(name, v, n)
         stints = [leg["rows"] for leg in self._legs]
         self._fit, self._fit_why = load_fit(stints)
         self._fade_why = None

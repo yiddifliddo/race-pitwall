@@ -19,6 +19,29 @@ While the version starts with 0, anything can still change between versions.
   black window, as every double-click did before. Any other option (the demo
   race, a shortcut with options) does the same, so those keep working as
   they were.
+- The practice sessions now keep the tyre wear of each corner (front left,
+  front right, rear left, rear right) beside the worst tyre's, and the names
+  of the tyres: the one you drove on ("Medium") and the ones the car has
+  ("Medium", "Wet"). Practice from before this version still loads, with the
+  worst tyre only. The race uses the practice figures as before.
+- Behind the coming Race Day Brief: the app can now work out Plan A (Fewest
+  stops), Plan B (Short first) and Plan C (Extra stop / tyre saver) for a
+  race from your practice data and the race rules: the race length, the
+  formation laps, the tyre sets, the tyre wear and fuel multipliers, and 2
+  laps more room. Plan A takes a stop more when the tyres would not last
+  the fewest stops the fuel needs. Each start and stop gives the energy, the
+  laps, the fuel ratio and the litres in the game's order (litres and laps
+  for a car on litres), then the wear of each corner when
+  you box, then the tyres to change: "All New Mediums", "Front Mediums.
+  Keep Rears.", "Left Mediums. Keep Rights.", "Just Front Left." or "Keep
+  These Tyres", planned from each corner's wear and the tyres there are. Each
+  stop has its window (the earliest and latest lap that works) and an "if
+  wet" fill for All New Wets, marked estimate unless you have wet practice.
+  Every change (move a stop, its tyres, the start energy, a stop more or
+  less) is checked again and a change that does not work says why in one
+  line, for example "Front right 81% worn at the flag: limit 75%." A GT3 is
+  only ever given Mediums and Wets. The window to use it comes in a later
+  step.
 
 ### Changed
 

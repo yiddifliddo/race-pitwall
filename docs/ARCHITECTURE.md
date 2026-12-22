@@ -166,6 +166,7 @@ In words:
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
+| `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear, the tyres planned corner by corner, the windows, the "if wet" fills, and the change checker. Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()` |
 | `datarun.py` | The practice data run: the car book (`logs\car-book.json`), the fuel ratio and lap time per litre fits, the stand checked against the game's estimate, the run plan, and the run itself, fed plain numbers by the Engineer | `CarBook`, `DataRun`, `fuel_ratio()`, `load_fit()`, `stand_check()`, `run_plan()`, `start_load()`, `stop_load()`, `start_words()` |
 | `pitbook.py` | The stand book: what a stop takes per game and class (a whole fill, tyres, a swap, a repair, each track's fixed part and pit lane, stint lengths), learnt from the game's results files and the stops timed live (`logs\stand-book.json`); Learn from past races | `Book`, `View`, `Backfill`, `fit()`, `class_figures()`, `next_service()`, `stops_left()`, `prompt_block()` |
 | `rejoin.py` | Where the car comes out after a stop, and the place after the stops | `Field` (`rejoin()`, `cycle()`, `ahead_of()`), `Rival`, `pit_lane_car()`, `player_in_pit()`, `entry_seen()`, `after_box_unseen()`, `own_cost_se()` |
@@ -1017,7 +1018,15 @@ figure; what a run did not measure stays as an earlier run had it. A `put` with
 a run's mark (`run=`) that the entry already has is the same run written again:
 its runs are not counted again, and its figures go over the entry's from before
 that run, which the entry keeps with the mark (`"run": {"id", "was"}` in the
-file, never given out by `entry()` or `rows()`). The lap time
+file, never given out by `entry()` or `rows()`). From this version on an entry also keeps
+each corner's wear (`raceplan.CORNER_FIGURES`, all four or none: a run that
+measures the worst tyre without all four corners leaves the worst tyre only) and
+the tyre names (`tyre_name`, `tyres`); older entries have neither, and an older
+version drops them (it rebuilds each entry from its own keys). The race reads
+`raceplan.FIGURES` only, so the corners change nothing in it. `read_book()`
+reads the file without ever writing, renaming or putting it aside: the start
+window's Race Day Brief reads the book with it while the race engineer may be
+writing it. The lap time
 a litre costs and the tyre fade are put in only when the run's laps pin them
 down (one standard error no more than a quarter of the lap time per litre,
 taken as 0.03 s at most, or 0.004 s, whichever is larger; and no more than half

@@ -79,6 +79,11 @@ from .undercut import COLD_TYRE_S, FUEL_S_PER_L
 FIGURES = ("lap_s", "fuel_per_lap", "energy_per_lap", "fuel_ratio_lap", "fuel_ratio_max", "capacity_l",
            "wear_per_lap", "tyre_limit_pct", "fade_s_per_lap", "fuel_s_per_l", "cold_tyre_s",
            "pit_lane_loss_s", "stationary_s", "refuel_l_per_s", "energy_pct_per_s", "tyre_change_s")
+# The wear of each corner, kept beside the worst tyre's (wear_per_lap) by the practice data run from
+# this version on: the car book and the Race Day Brief's plans (raceday.py) read them. The race and
+# figures() do not: wear_per_lap stays the figure a set lasts by, so older readers are unchanged.
+CORNER_FIGURES = ("wear_fl_per_lap", "wear_fr_per_lap", "wear_rl_per_lap", "wear_rr_per_lap")
+BOOK_FIGURES = FIGURES + CORNER_FIGURES   # every figure the car book keeps
 WORDS = ("measured", "game", "history", "assumed", "typed")     # where a figure came from, best first but "typed"
 
 TYRE_LIMIT_PCT = 25.0      # assumed: tread below this is a finished set (tyres.TyreTracker's own figure)
@@ -101,6 +106,9 @@ _RANGES = {"lap_s": (10.0, 1800.0), "fuel_per_lap": (0.05, 60.0), "energy_per_la
            "fuel_s_per_l": (0.0, 0.2), "cold_tyre_s": (0.0, 30.0), "pit_lane_loss_s": (0.0, 300.0),
            "stationary_s": (0.0, 60.0), "refuel_l_per_s": (0.1, 50.0), "energy_pct_per_s": (0.05, 100.0),
            "tyre_change_s": (0.0, 120.0)}
+# A corner's wear a lap: the worst tyre's range. (Not in _RANGES, which is FIGURES' own: what the
+# race plan page may type and send.)
+CORNER_RANGE = _RANGES["wear_per_lap"]
 _PIT = ("pit_lane_loss_s", "stationary_s", "refuel_l_per_s", "energy_pct_per_s", "tyre_change_s")
 
 NAMES = {"long_first": "Long first", "short_first": "Short first", "even": "Even split", "tyres": "Tyre life",

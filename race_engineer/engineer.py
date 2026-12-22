@@ -1969,9 +1969,14 @@ class Engineer:
             # start then carries the usual margin, not a first run's.
             burn_measured=bool(self.fuel.samples) and (not energy_car or bool(self.energy.samples)),
             # The compound on the car, named as the box calls name it: the ratio line's tyres.
-            tyre_name=tyre_name({"compounds": self.compounds.state()}))
+            tyre_name=tyre_name({"compounds": self.compounds.state()}),
+            # Each corner's wear (FL, FR, RL, RR) and the car's compounds, for the car book: the
+            # Race Day Brief plans each corner and names only tyres the car has.
+            wear_rates=self.tyres.rates(self.tyres.condition), tyre_list=self.compounds.available)
         if lap_done:
-            wear = [tr.last_lap_used for tr in self.tyres.trackers if tr.last_lap_counted and tr.last_lap_used]
+            corners = [tr.last_lap_used if tr.last_lap_counted and tr.last_lap_used else None
+                       for tr in self.tyres.trackers]
+            wear = [w for w in corners if w]
             # A lap with a spin, an off, a hit, a yellow where the car was or the game's lap-invalid
             # flag in it (_spoiled_laps, kept for the pit lane) is no lap to fit a lap time on either.
             clean = bool(lap_done["clean"]) and player.laps not in self._spoiled_laps
@@ -1981,7 +1986,7 @@ class Engineer:
                     energy_used=self.energy.last_lap_used if energy_car and self.energy.last_lap_counted else None,
                     tyre_age=self.tyres.set_laps, wear=max(wear) if wear else None,
                     track_temp_c=w.track_temp_c if w is not None else None,
-                    air_temp_c=w.air_temp_c if w is not None else None)
+                    air_temp_c=w.air_temp_c if w is not None else None, wear_corners=corners)
 
     def _run_collect(self, snap: Snapshot | None) -> None:
         """Take from the run what it has to give: its lines for the voice (kept for
@@ -2016,7 +2021,7 @@ class Engineer:
         try:
             ok = bool(book.put(got["game"], got["track"], got["car"], got["kind"], got["cls"], got["fig"],
                                time.strftime("%Y-%m-%d"), temps=got.get("temps"), session=None,
-                               run=got.get("run")))
+                               run=got.get("run"), tyres=got.get("tyres")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:
@@ -2062,7 +2067,7 @@ class Engineer:
         try:
             ok = bool(book.put(res["game"], res["track"], res["car"], res["kind"], res["cls"], res["fig"],
                                time.strftime("%Y-%m-%d"), temps=res.get("temps"),
-                               session=res.get("session"), run=res.get("run")))
+                               session=res.get("session"), run=res.get("run"), tyres=res.get("tyres")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:

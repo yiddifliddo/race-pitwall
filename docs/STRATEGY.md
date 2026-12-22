@@ -22,6 +22,7 @@ The rules live in these files, all under `race_engineer/`:
 | `racelength.py` | how many laps your race will run |
 | `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate; `fixed_plan()`, a plan with its stops on given laps |
 | `raceplan.py` | the race plan: its figures and where each came from, the race length, the pit spreads, the plan kept |
+| `raceday.py` | the Race Day Brief's Plans A, B and C before the race, each corner's wear and tyres at every stop, and the change checker (see [The Race Day Brief's plans](#the-race-day-briefs-plans)) |
 | `datarun.py` | the practice data run: its plan, the loads to set, the fuel ratio and lap time per litre measured, the car book (read by the engineer in every session, see [A practice data run in the race](#a-practice-data-run-in-the-race)) |
 | `rejoin.py` | where you come out after a stop |
 | `stoptime.py` | the time to stand in the box, and the pit lane loss kept in the track file |
@@ -2452,6 +2453,12 @@ kind of tyre, what the plans above would otherwise assume.
   before the run, so a figure an earlier write gave that the laps no longer pin
   down is the one from before again. A run cut off with no end (the app closed
   or killed) is in the book up to its last lap, never as a session done.
+- **Each corner and the tyre names.** Beside the worst tyre's wear the run
+  keeps each corner's (`wear_fl_per_lap` to `wear_rr_per_lap`: the engineer's
+  rate for the corner, else the median of its counted laps), all four or none,
+  and the tyres: the compound the laps were driven on and the car's list. The
+  race does not use the corners (the race start seeds the four wheels from the
+  worst tyre as before); the Race Day Brief's plans do (below).
 - **The ratio line.** Once 5 clean laps have measured the ratio: what the car
   needs (the thirstiest recent lap with the usual margin), what it is on (the
   litres over the energy it left the pits with, else the start load's ratio;
@@ -2466,6 +2473,67 @@ kind of tyre, what the plans above would otherwise assume.
   stint 1, a full stint 2). The 90 kind's two stints start on the same load, so
   it gives long race-weight stints (fuel use, wear and fade over a long run,
   the stop) but not the lap time per litre, unless an earlier run measured it.
+
+### The Race Day Brief's plans
+
+`raceday.py` works out three plans for one race before it, from the car book
+entry for the car at the track and the race rules (the length in minutes or
+laps, the formation laps, the tyre sets, the dry tyre, wets allowed, and the
+tyre wear and fuel multipliers against practice). A car with no 60 or 90
+minute session gets none: "Practice Track Data Required".
+
+| Plan | What it is |
+|---|---|
+| A: Fewest stops | full stints, the fewest stops inside the tyre wear limit: the quickest of raceplan's `long_first` and `even` layouts (each also with no stint longer than a set lasts) that passes every check, with the fewest stops the fuel needs, or one or two more when the tyres need them |
+| B: Short first | raceplan's `short_first` with A's stops (more when that does not pass): a light start, a stop at lap 3 at the earliest, then full stints |
+| C: Extra stop / tyre saver | one stop more than A: raceplan's tyre-life layout when it has that many stops, else `even` |
+
+A plan that passes no check with any number of stops in range is still shown,
+red, with its reasons.
+
+A race with no stop has Plan A only. Two plans with the same box laps and
+tyres: the later says "No different strategy for this race". The quickest that
+passes every check is the recommended one.
+
+- **The fills** are `plans.fixed_plan`'s, as the race works them, the start
+  load sized as `raceplan.spreads` sizes it. Each start and stop: energy %,
+  laps, fuel ratio, litres you should see; a litres car, litres and laps.
+- **The multipliers** go into the figures: wear x the wear of each corner,
+  fuel x the fuel and energy a lap. The plan's `fig` keeps them in.
+- **The wear** of each corner when you box and at the flag: its laps (the set
+  the car starts on has the formation laps) x its rate. An entry from before
+  the corners were kept: the worst tyre only, labelled so.
+- **The tyres** at each stop: none, all four, the fronts, the rears, one side or
+  one tyre (never three, never a diagonal), the quickest choice that keeps
+  every corner at or above 25% tread at every stop, at the flag and at the flag
+  2 laps later, with no more new tyres than the sets give (four a set). A
+  change costs the tyre change time once, a quarter of the cold out-lap for
+  each new tyre, and each corner a quarter of the fade x its age. Worked for
+  every combination at once: what a corner costs depends only on the stop it
+  was fitted at, so the best way on from each stop is kept for each set of
+  fitted-at stops and tyres left. More than 5 stops, or the worst tyre only:
+  all four or none. With nothing above the limit, the plan that goes least far
+  below it (5% steps), marked.
+- **The window** of each stop: the earliest and latest box lap that works with
+  that stop alone moved, the start load held as planned.
+- **The "if wet" fill** at each stop: All New Wets there and the fill for the
+  stint to the next stop, or to the flag with the finish margin and 2 laps
+  room. On the car book's wet figures when there are some; else the dry burn
+  and the dry lap 10% slower, marked estimate. In a timed race the laps to the
+  flag are what the time left gives at the wet lap, never more than dry. No wet
+  fill for a car without wets, or a race without them.
+- **The checker** (`check`) works a changed plan again: the box laps, the tyres
+  at each stop (refused, never swapped, when they do not work), the start
+  energy (or litres) held. One line for each thing that does not work: a stop
+  too far ("Lap 21 is too far on 50% energy: latest lap is 19."), a corner past
+  the limit ("Front right 81% worn at the flag: limit 75%.", also "if the race
+  runs 2 laps longer"), a tyre change not in the wording, too few tyres, a stop
+  before lap 3 or on the last lap, fewer stops than the fuel needs or more than
+  2 over the fewest a plan passes with. A corner past the limit is never said
+  as the limit: 75.4% worn reads "76% worn: limit 75%".
+
+No plan counts on a cheap stop: Le Mans Ultimate has no safety car and no
+working full-course yellow.
 
 ## The spoken calls
 
