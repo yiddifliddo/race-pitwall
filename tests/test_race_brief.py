@@ -106,6 +106,8 @@ class BriefSumsTests(unittest.TestCase):
         # % worn the sums keep.
         self.assertEqual(b["stops"][1]["left"], {"FL": 51, "FR": 43, "RL": 73, "RR": 70})
         self.assertEqual(b["flag"]["left"]["RR"], 55)
+        # The flag says which tyres are new since the last stop, as Main's card shows it.
+        self.assertEqual(b["flag"]["text"], "Flag: new fronts FL 77% FR 73% · rears RL 61% RR 55%")
         # A plan whose practice measured the fade says what fresher tyres would gain, as the dialog did.
         fast = dict(fig, fade_s_per_lap=0.08, fade_measured=True, tyres2_s=9.0)
         b = raceday.brief(saved(fast, stop_laps=(9, 18), tyres=((), ("FL", "FR")), letter="C"))
@@ -570,7 +572,9 @@ class MainPageTests(unittest.TestCase):
         self.assertIn("if (drawBrief(s.session ? s.race_brief : null)) refit = true;", self.main)
         card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
         for bit in ("'BOX L' + s.lap", "'START'", "'PLAN ' + b.letter", "corners.includes(c) ? '#ffffff'", "'circle'",
-                    "'FLAG L' + total", "brLeft(s.left, s.wear)", "brLeft((b.flag || {}).left, (b.flag || {}).wear)",
+                    "'FLAG L' + total", "brLeft(s.left, s.wear)", "const fw = brFlag(b.flag);",
+                    "if (!text) return brLeft(flag.left, flag.wear);", "text.split(' \\u00b7 ')",
+                    "[text.slice(0, i), text.slice(i + 1)]",
                     "'Tyres left'", "% left (worst tyre)", "brLeftPct(wear[c])", "brTyres(s.tyres)",
                     "const v = Math.max(0, Math.min(100, 100 - worn)), n = Math.round(v);",
                     "return v < BR_LIMIT_LEFT ? Math.min(n, BR_LIMIT_LEFT - 1) : n;"):

@@ -145,6 +145,12 @@ class PlanWordsTests(unittest.TestCase):
         lines = bw.flag_lines(flag["wear"])
         self.assertEqual(lines[0], "Flag, tyres left:")
         self.assertTrue(lines[1].startswith("FL 92%  FR 91%  "), lines)
+        # The flag's own line says the fronts are the new ones, so 92% can only be read as left.
+        self.assertEqual(flag["text"], "Flag: new fronts FL 92% FR 91% · rears RL 61% RR 55%")
+        lines = bw.flag_lines(flag["wear"], flag["text"])
+        self.assertEqual(lines, ["Flag: new fronts FL 92% FR 91%", "rears RL 61% RR 55%"])
+        # (A plan no driver would use: the front right at the limit on lap 24. Refused for the room.)
+        self.assertIn("Front right 19% left at box lap 24 if you box 2 laps late: limit 25% left.", got["reasons"])
         lay = bw.layout([dict(got, letter="C", name="Extra stop / tyre saver")], total_laps=27, width=1400)
         right = [t for t, _f, _c in lay["rows"][0]["right"]]
         self.assertEqual(right[3:], lines)

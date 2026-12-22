@@ -36,10 +36,11 @@ Mediums. Keep Rights."), one tyre ("Just Front Left.") or none ("Keep These Tyre
 tyres, never two across a diagonal. The rule (_pick): at each stop the fewest new tyres that keep
 every corner above the wear limit (TYRE_LIMIT_PCT: 25% left) to the next stop or the
 flag, the race EXTRA_LAPS longer, with the tyres there are, unless more cost no time:
-  - with room: a corner kept at a stop is planned to last to the flag with the race EXTRA_LAPS
-    longer (as every corner is), and to the next stop with KEEP_ROOM_LAPS more (a stop a lap late);
-    only to the stop itself when that room cannot be had (the sets are short). In the race
-    (race_corners) the tread is measured, not estimated: no room past the next stop there;
+  - with room, in every stint: every corner is planned to last to the flag with the race EXTRA_LAPS
+    longer, and to every stop with STOP_ROOM_LAPS more (the same 2 laps: the stop that many laps
+    late), so no tyre is planned down to the limit at a stop either. Where that room cannot be had
+    (the sets are short) the tyres are chosen to the stop itself, and the check says so (red). In
+    the race (race_corners) the tread is measured, not estimated: no room past the next stop there;
   - the box time: four tyres take the car book's tyre change time (the practice data run's own stop,
     else the assumed 18 s); one or two take the two-tyre time the pit-time learning measured
     (pitbook.py's stand book, `tyre_times`) where there is one, else the same as four. A change at a
@@ -55,10 +56,33 @@ short line (its "why", _why), the tyres as % left: "Rears 70% left: kept, 52% le
 "Rears 50% left: new, 19% left at the flag if kept", "All four kept, front right 43% left at lap 18",
 with ", new 4 s quicker" where fresher tyres would be.
 
+Where a stop that changes tyres goes (_place): the fuel gives the laps a stop can be on; the tyres
+then place it there so the sets do even stints (the old and the new set of each corner changed
+there worn as alike as can be: near half distance for one stop), not as late as the fuel allows
+with a new set for the last few laps. Only when the practice measured the fade, and another lap
+is PLACE_GAIN_S quicker counting that fade (and still passes every check, the room too), is the
+stop put there instead. Each stop so placed says it in one short line ("placed", one for each stop,
+"" for the others): "Lap 13: both front sets do 13 to 14 laps" (sets with different laps behind
+them each said: "Lap 42: front sets do 21 laps, rear sets do 42 to 43 laps"), or "Lap 20: 6 s
+quicker than lap 13, counting the tyre fade". The window stays every lap the plan works on. Plan B's short first
+stop is its own idea and stays where it is; its later stops are placed. Plan C's stops all stay:
+its even stints are its own idea (KEEP_ALL). A plan the driver changes (check) is worked as it is:
+its stops are where the driver put them.
+
+The stop counts looked at (_counts): the fewest the fuel needs to MORE_STOPS more; and where the
+room makes the tyres need more stops than that (a long race: every set of the corner that wears
+most lasts its laps to the limit less STOP_ROOM_LAPS, _tyre_fewest), the fewest the tyres allow to
+MORE_STOPS more. The checker's "at most" follows (_needed).
+
+The flag line says which tyres are new since the last stop, as % left ("text"): "Flag: new fronts
+FL 92% FR 91% · rears RL 61% RR 55%", "Flag: all four new FL 92% ...", "Flag: tyres left FL 59%
+..." (none new, or no stop).
+
 The checks, after every change (check): every stop reached with the reserve and the slack raceplan
 plans every stint with, counting the formation laps; the race 2 laps longer (raceplan.EXTRA_LAPS)
 still reached, and its last stint still inside the wear limit; no corner past the limit at a stop
-or at the flag; no more new tyres than the sets give; no stop before lap 3 or on the last lap; from
+or at the flag, nor at a stop made STOP_ROOM_LAPS late ("Front right 19% left at box lap 24 if you
+box 2 laps late: limit 25% left."); no more new tyres than the sets give; no stop before lap 3 or on the last lap; from
 the fewest stops the fuel needs to MORE_STOPS more than the fewest a plan passes with. A change that does not work says why in one
 line ("Lap 21 is too far on 50% energy: latest lap is 19.", "Front right 19% left at the flag:
 limit 25% left."). A tyre choice is never swapped for another: a choice that does not work is
@@ -103,7 +127,9 @@ OPTIONS = ((), ("FL", "FR", "RL", "RR"), ("FL", "FR"), ("RL", "RR"), ("FL", "RL"
            ("FL",), ("FR",), ("RL",), ("RR",))
 _ALLOWED = {frozenset(o) for o in OPTIONS}
 PARTIAL_MAX_STOPS = 5      # more stops than this: all four or none at each stop (the sums stay quick)
-KEEP_ROOM_LAPS = 1         # a corner kept at a stop is planned to last this many laps past the next stop
+STOP_ROOM_LAPS = raceplan.EXTRA_LAPS   # every corner is planned to last this many laps past every stop (the room the flag has)
+PLACE_GAIN_S = 5.0         # a tyre stop goes where the sets do even stints unless another lap is this much quicker (measured fade)
+KEEP_ALL = 1 << 20         # _place's `fixed` for Plan C: every stop stays (its stints are even: its own idea)
 PACE_GAIN_S = 3.0          # fresher tyres "meaningfully quicker": two new tyres gain this much (s) to the next stop
 TYRE_WORTH_S = PACE_GAIN_S / 2.0   # ... so a new tyre that is not needed is fitted only for this much
 TWO_RANGE = (1.0, 40.0)    # a two-tyre box time outside this (s) is not one
@@ -377,8 +403,8 @@ def _pick(car, rates: list, start: list[float], runs: list[float], options: tupl
           allowed: int | None, *, two_s: float | None = None, pace: bool = False,
           room: float = 0.0) -> tuple[list[tuple], float] | None:
     """The tyre change at each stop by the rule (see the module's notes) that keeps every corner's
-    tread at `limit` or above with the tyres there are, and every corner kept at a stop `room` laps
-    past the next stop (the last stint has the laps the race may run longer already): (a change for each stop, its score); None when none does. `runs`: the laps
+    tread at `limit` or above with the tyres there are, and every corner `room` laps past every stop
+    (the last stint has the laps the race may run longer already): (a change for each stop, its score); None when none does. `runs`: the laps
     of each stint, the last with the laps the race may run longer. `start`: each corner's laps on
     the set on the car now (the age its wear is reckoned from), `allowed` the new tyres there are
     (None: no limit), `two_s` the box time for one or two tyres (None: as long as four), `pace`:
@@ -406,11 +432,11 @@ def _pick(car, rates: list, start: list[float], runs: list[float], options: tupl
         return [a0 + pre[k] if j < 0 else pre[k] - pre[j] for a0, j in zip(start, fits)]
 
     def stint(k: int, fits: tuple) -> float | None:
-        """Stint k run on these tyres: its fade, or None when a corner goes below the limit (a
-        corner kept at a stop before another: `room` laps past that one)."""
+        """Stint k run on these tyres: its fade, or None when a corner goes below the limit (at a
+        stint that ends at a stop: `room` laps past it, every corner)."""
         run, cost = runs[k], 0.0
-        for a, rate, j in zip(ages(k, fits), rates, fits):
-            more = room if 0 < k < n and j != k else 0.0
+        more = room if k < n else 0.0
+        for a, rate in zip(ages(k, fits), rates):
             if rate and 100.0 - (a + run + more) * rate < limit - 1e-9:
                 return None
             cost += quarter * (a * run + run * run / 2.0)
@@ -448,26 +474,30 @@ def _pick(car, rates: list, start: list[float], runs: list[float], options: tupl
     return None if got is None else (list(got[2]), first + got[0])
 
 
-def _choose(s: _Setup, runs: list[float]) -> tuple[list[tuple], bool]:
+def _choose(s: _Setup, runs: list[float], strict: bool = False) -> tuple[list[tuple], bool] | None:
     """The tyres for each stop, on the set the car starts on (the formation laps on every corner):
-    (the changes, whether a corner had to be run below the limit). The corners kept with
-    KEEP_ROOM_LAPS of room where that can be had, else to the next stop itself. With nothing above the
+    (the changes, whether a corner had to be run below the limit). Every corner with
+    STOP_ROOM_LAPS of room at every stop where that can be had, else to the stop itself (the check
+    then says it). With nothing above the
     limit, the limit is lowered RELAX_STEP at a time (the plan that goes least far below it), and
-    the plan is marked."""
+    the plan is marked. `strict`: None when the room cannot be had (that plan never passes the checks:
+    _place's laps are looked at no further)."""
     return _relaxed(s.car, s.rates, [s.form] * 4, runs, _options(s, len(runs) - 1), s.tyres_allowed,
-                    two_s=s.two_s, pace=s.pace)
+                    two_s=s.two_s, pace=s.pace, strict=strict)
 
 
 def _relaxed(car, rates: list, start: list[float], runs: list[float], options: tuple,
              allowed: int | None, *, two_s: float | None = None, pace: bool = False,
-             room: float = KEEP_ROOM_LAPS) -> tuple[list[tuple], bool]:
-    """_choose for any car and any set (see _pick); `room`: the laps past the next stop a corner
-    kept is planned to last, where that can be had (0: none)."""
+             room: float = STOP_ROOM_LAPS, strict: bool = False) -> tuple[list[tuple], bool] | None:
+    """_choose for any car and any set (see _pick); `room`: the laps past every stop each corner
+    is planned to last, where that can be had (0: none); `strict`: None when it cannot be had."""
     limit = car.limit
     if room:
         got = _pick(car, rates, start, runs, options, limit, allowed, two_s=two_s, pace=pace, room=room)
         if got is not None:
             return got[0], False
+        if strict:
+            return None
     while True:
         got = _pick(car, rates, start, runs, options, limit if limit > 0 else -1e9, allowed, two_s=two_s, pace=pace)
         if got is not None:
@@ -563,11 +593,14 @@ def _wear(rates: list, ages: list[float], known: bool) -> dict:
     return {"worst": None if r is None else round(min(100.0, max(ages) * r), 1)}
 
 
-def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bool = False) -> dict:
+def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bool = False,
+          strict: bool = False) -> dict:
     """One plan worked out and checked: its stops at `stop_laps`, the tyres at each (`picks`: one
     for each stop, see _as_corners; None: chosen here), the start load `given` (held) or sized for
     the first stint. {"ok", "reasons": [one line each], ...the plan (see plan_race)}. `light`: the
-    checks only (for the windows). Never raises for what it is given."""
+    checks only (for the windows). `strict` (tyres chosen here): a plan whose tyres cannot keep the
+    room comes back failed at once, with no tyres worked (it never passes: _place's laps). Never
+    raises for what it is given."""
     car, total = s.car, s.total
     reasons: list[str] = []
     try:
@@ -629,7 +662,10 @@ def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bo
     # The tyres: the driver's, never swapped; else chosen here.
     risk = False
     if picks is None:
-        corners, risk = _choose(s, worn_runs)
+        got = _choose(s, worn_runs, strict)
+        if got is None:
+            return {"ok": False, "reasons": ["No tyres keep the room at every stop."]}
+        corners, risk = got
     else:
         given_picks = list(picks) + [None] * (n - len(picks)) if isinstance(picks, (list, tuple)) else [None] * n
         corners = []
@@ -667,8 +703,12 @@ def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bo
     flag = ages(pre[-1], fits)
     flag_long = ages(pre[-1] + longer, fits)
     limit_worn = 100.0 - car.limit
+    # Every stint with room, not only the last: at each stop every corner still inside the limit
+    # if the stop is made STOP_ROOM_LAPS late (as the flag is checked with the race that much longer).
+    late = [(f"at box lap {laps[i]} if you box {STOP_ROOM_LAPS} laps late", [x + STOP_ROOM_LAPS for x in a])
+            for i, a in enumerate(at_stop)]
     for where, at in [(f"at box lap {laps[i]}", a) for i, a in enumerate(at_stop)] + [("at the flag", flag)] \
-            + [(f"at the flag if the race runs {longer} laps longer", flag_long)]:
+            + [(f"at the flag if the race runs {longer} laps longer", flag_long)] + late:
         for c, r, a in zip(WHEELS, s.rates, at):
             if r and a * r > limit_worn + 1e-9:
                 who = WHEEL_WORDS[c] if s.corners_known else "Tyres"
@@ -711,15 +751,55 @@ def _work(s: _Setup, stop_laps, picks=None, given: dict | None = None, light: bo
     start["fuel_l"] = round(start["fuel_l"], 1)
     return {"ok": not reasons and not risk, "reasons": reasons, "risk": risk, "stop_laps": laps,
             "tyres": [list(c) for c in corners], "start": start, "stops": stops_out,
-            "flag": _flag(s, total, flag),
+            "flag": _flag(s, total, flag, corners[-1] if corners else ()),
             "stop_count": n, "new_tyres_used": need, "tyre_sets_used": 1 + math.ceil(need / 4.0),
             "pit_time_s": round(pit, 1), "track_time_s": round(track, 1), "total_s": round(pit + track, 1)}
 
 
-def _flag(s: _Setup, lap: int, ages: list[float]) -> dict:
-    """The tyres at the flag: {"lap", "wear" (% worn), "left" (whole % left, as shown and said)}."""
+def _flag(s: _Setup, lap: int, ages: list[float], new=()) -> dict:
+    """The tyres at the flag: {"lap", "wear" (% worn), "left" (whole % left, as shown and said),
+    "new": the corners new since the last stop (changed there), "text": flag_text's line}."""
     wear = _wear(s.rates, ages, s.corners_known)
-    return {"lap": lap, "wear": wear, "left": tyreleft.left_view(wear, s.car.limit)}
+    left = tyreleft.left_view(wear, s.car.limit)
+    new = [c for c in WHEELS if c in (new or ())]
+    return {"lap": lap, "wear": wear, "left": left, "new": new, "text": flag_text(left, new)}
+
+
+def _group_words(corners) -> str:
+    """Corners as the flag line names them: "fronts", "rears", "lefts", "rights", "front right"
+    (one), "kept" (three)."""
+    got = set(corners)
+    pair = next((words.lower() for g, words in GROUPS if set(g) == got), None)
+    if pair:
+        return pair
+    return WHEEL_WORDS[next(iter(got))].lower() if len(got) == 1 else "kept"
+
+
+def flag_text(left, new=()) -> str:
+    """The tyres at the flag in one line, % LEFT, saying which are new since the last stop: "Flag:
+    new fronts FL 92% FR 91% · rears RL 61% RR 55%", "Flag: new front right FR 91% · kept FL 50% RL
+    61% RR 55%", "Flag: all four new FL 92% FR 91% RL 95% RR 94%", "Flag: tyres left FL 59% FR 57%
+    RL 70% RR 69%" (none new); the worst tyre only: "Flag: tyres 57% left (worst tyre)" ("new tyres"
+    when all four are new). `left`: the flag's "left"; `new`: the corners changed at the last stop.
+    "" with no wear figure."""
+    if not isinstance(left, dict):
+        return ""
+    new = [c for c in WHEELS if c in (new or ())]
+    if "worst" in left:
+        if left["worst"] is None:
+            return ""
+        return f"Flag: {'new tyres' if len(new) == 4 else 'tyres'} {left['worst']}% left (worst tyre)"
+    if all(left.get(c) is None for c in WHEELS):
+        return ""
+
+    def one(group) -> str:
+        return " ".join(f"{c} {'-' if left.get(c) is None else str(left[c]) + '%'}" for c in group)
+    kept = [c for c in WHEELS if c not in new]
+    if not new:
+        return f"Flag: tyres left {one(WHEELS)}"
+    if not kept:
+        return f"Flag: all four new {one(WHEELS)}"
+    return f"Flag: new {_group_words(new)} {one(new)} · {_group_words(kept)} {one(kept)}"
 
 
 def _fits_at(corners: list[tuple], k: int) -> list[int]:
@@ -758,7 +838,7 @@ def _why(s: _Setup, i: int, laps: list[int], corners: list[tuple], ages: list[fl
     """Why stop i (from 0) takes the tyres it does, in one short line of clauses split by ", " (the
     cards put each on its own line). The tyres are said as % LEFT (a new tyre 100%, as the game
     shows tread: tyreleft.py) when you box and, kept, at the next stop or the flag, as the card
-    shows them (the choice also counted the room: the race EXTRA_LAPS longer, or KEEP_ROOM_LAPS past
+    shows them (the choice also counted the room: the race EXTRA_LAPS longer, or STOP_ROOM_LAPS past
     the next stop):
       some kept   "Rears 70% left: kept, 52% left at the flag" (the corners kept; three: the one
                   with the least left)
@@ -777,7 +857,7 @@ def _why(s: _Setup, i: int, laps: list[int], corners: list[tuple], ages: list[fl
     chosen = set(corners[i])
     last = i + 1 == len(laps)
     run = runs[i + 1]
-    run_long = run + (longer if last else KEEP_ROOM_LAPS)
+    run_long = run + (longer if last else STOP_ROOM_LAPS)
     where = "the flag" if last else f"lap {laps[i + 1]}"
     limit_worn = 100.0 - car.limit
     now = {c: a * r for c, a, r in zip(WHEELS, ages, s.rates)}
@@ -946,9 +1026,14 @@ def _fewest(s: _Setup) -> int | None:
 
 
 def _builds(s: _Setup, env: dict, shapes, n: int, key=None) -> list[dict]:
-    """raceplan's layouts of these shapes with n stops, each as it lays them out and again with no
-    stint longer than a set lasts (tyre_life); those that lay out."""
-    got = [raceplan._build(s.car, env, shape, n, key=key, tyre_life=life) for shape in shapes for life in (False, True)]
+    """raceplan's layouts of these shapes with n stops, each as it lays them out, again with no
+    stint longer than a set lasts (tyre_life), and again with no stint longer than a set lasts with
+    the room every stop keeps (STOP_ROOM_LAPS); those that lay out."""
+    cars = [(s.car, False), (s.car, True)]
+    if s.car.wear:
+        roomy = replace(s.car, limit=min(100.0, s.car.limit + STOP_ROOM_LAPS * s.car.wear))
+        cars.append((roomy, True))
+    got = [raceplan._build(car, env, shape, n, key=key, tyre_life=life) for shape in shapes for car, life in cars]
     return [r for r in got if r is not None]
 
 
@@ -957,13 +1042,147 @@ def _a_shapes(n: int) -> tuple:
     return (("even",), "no_stop") if n == 0 else (("long_first", "even"), None)
 
 
+def _sets_at(got: dict, i: int, total: int) -> tuple[float, list[tuple]] | None:
+    """The sets of the corners stop i changes, the one taken off and the one put on: (the most worn
+    of them when it comes off (% worn; the new set at its next change or the flag), and for each
+    group of those corners with the same sets (fitted and taken off on the same laps: the fronts
+    and the rears differ where the rears were kept before) (the corners, the fewest and the most laps
+    one of their sets does)). None when the stop changes none or there is no wear figure."""
+    laps, tyres, stops = got["stop_laps"], got["tyres"], got["stops"]
+    if not tyres[i]:
+        return None
+    flag = (got.get("flag") or {}).get("wear") or {}
+    worn, groups = [], {}
+
+    def wear_of(w: dict, c: str):
+        return w.get(c, w.get("worst")) if isinstance(w, dict) else None
+
+    for c in [w for w in WHEELS if w in tyres[i]]:
+        fitted = next((laps[j] for j in range(i - 1, -1, -1) if c in tyres[j]), 0)
+        off = next((j for j in range(i + 1, len(laps)) if c in tyres[j]), None)
+        worn += [wear_of(stops[i]["wear"], c), wear_of(stops[off]["wear"] if off is not None else flag, c)]
+        runs = (laps[i] - fitted, (laps[off] if off is not None else total) - laps[i])
+        groups.setdefault(runs, []).append(c)
+    if any(w is None for w in worn):
+        return None
+    return max(worn), [(tuple(cs), min(runs), max(runs)) for runs, cs in groups.items()]
+
+
+def _set_words(corners, both: bool = True) -> str:
+    """Who does the laps in a "placed" line: "both front sets", "both rear sets", "both left sets",
+    "both right sets", "the sets" (all four), "both front right tyres" (one). Not `both` (one group
+    of several in the line): "front sets", "front right tyres", "FL FR RL sets"."""
+    got = set(corners)
+    if len(got) == 4:
+        return "the sets"
+    pair = next((words.lower() for g, words in GROUPS if set(g) == got), None)
+    first = "both " if both else ""
+    if pair:
+        return f"{first}{pair[:-1]} sets"
+    if len(got) == 1:
+        return f"{first}{WHEEL_WORDS[next(iter(got))].lower()} tyres"
+    return "the sets" if both else " ".join(c for c in WHEELS if c in got) + " sets"
+
+
+def _do_words(few: int, most: int) -> str:
+    return f"{few} laps" if few == most else f"{few} to {most} laps"
+
+
+def _place(s: _Setup, got: dict, fixed: int = 0) -> dict:
+    """The plan with each stop that changes tyres placed for the tyres as well as the fuel (see the
+    module's notes): moved, one at a time and the others held, to the lap where the sets it takes off
+    and puts on are worn most alike (of those as alike, the quickest), among the laps where the plan
+    passes every check and that stop still changes tyres; with the fade the practice measured, to a
+    lap PLACE_GAIN_S quicker than that instead. Twice over, as moving one stop changes the sets of
+    the others. `fixed`: the stops before this one stay (Plan B's short first stop). The tyres are
+    chosen afresh at every lap looked at, the start load sized for the first stint. The plan comes
+    back with "placed": one line for each stop ("" where the stop was not placed for the tyres: it
+    changes none, the fuel leaves it one lap, or the quickest lap is where the sets do even stints).
+    A plan with no stop, or no wear figure, comes back as it is."""
+    n = len(got.get("stop_laps") or [])
+    if not got.get("stops") or s.car.wear is None or not s.rates or any(r is None for r in s.rates):
+        return dict(got, placed=[""] * n)
+    shape, total = got.get("shape"), s.total
+    cur, why = got, [None] * n
+    for _ in range(2):
+        moved = False
+        for i in range(fixed, n):
+            if not cur["tyres"][i]:
+                continue
+            laps = cur["stop_laps"]
+            lo = laps[i - 1] + 1 if i else FIRST_STOP_LAP
+            hi = laps[i + 1] - 1 if i + 1 < n else total - 1
+            options = []
+            for lap in range(lo, hi + 1):
+                w = cur if lap == laps[i] else _work(s, laps[:i] + [lap] + laps[i + 1:], strict=True)
+                if w.get("stops") is None or not w.get("ok") or not w["tyres"][i]:
+                    continue
+                sets = _sets_at(w, i, total)
+                if sets is not None:
+                    options.append((lap, w, sets))
+            if len(options) < 2:
+                continue                                  # (one lap or none: the fuel places it)
+            even = min(options, key=lambda o: (round(o[2][0], 1), o[1]["total_s"], o[0]))
+            quick = min(options, key=lambda o: (o[1]["total_s"], o[0]))
+            # (Said only where the tyres and the time want different laps: where they agree, the
+            # fuel and the time put it there anyway.)
+            pick, words = even, ("sets",) if quick[0] != even[0] else None
+            if s.pace and quick[1]["total_s"] < even[1]["total_s"] - PLACE_GAIN_S - 1e-9:
+                pick, words = quick, ("quicker", even[1]["total_s"] - quick[1]["total_s"], even[0])
+            if pick[0] != laps[i]:
+                moved = True
+            cur, why[i] = pick[1], words
+        if not moved:
+            break
+    placed = []
+    for i in range(n):
+        sets = _sets_at(cur, i, total) if why[i] else None
+        if sets is None:
+            placed.append("")
+        elif why[i][0] == "quicker":
+            placed.append(f"Lap {cur['stop_laps'][i]}: {why[i][1]:.0f} s quicker than lap {why[i][2]}, "
+                          "counting the tyre fade")
+        elif len(sets[1]) == 1:
+            corners, few, most = sets[1][0]
+            placed.append(f"Lap {cur['stop_laps'][i]}: {_set_words(corners)} do {_do_words(few, most)}")
+        else:
+            # (Sets with different laps behind them, the rears kept at an earlier stop: each said.)
+            placed.append(f"Lap {cur['stop_laps'][i]}: " + ", ".join(
+                f"{_set_words(corners, both=False)} do {_do_words(few, most)}" for corners, few, most in sets[1]))
+    return dict(cur, shape=shape, placed=placed)
+
+
+def _tyre_fewest(s: _Setup) -> int:
+    """The fewest stops the tyres allow, at the least (no plan with fewer passes the checks): every
+    set of the corner that wears most lasts its laps to the limit less the room every stop and the
+    flag keep (STOP_ROOM_LAPS), and its sets run the race and the formation laps between them. 0
+    with no wear figure."""
+    rate = max((r for r in s.rates if r), default=None)
+    life = None if not rate else (100.0 - s.car.limit) / rate - STOP_ROOM_LAPS
+    if not life or life <= 0:
+        return 0
+    return max(0, math.ceil((s.total + s.form) / life - 1e-9) - 1)
+
+
+def _counts(s: _Setup, fewest: int) -> list[tuple[int, int]]:
+    """The stop counts looked at, as (from, to) ranges in turn: the fewest the fuel needs to
+    MORE_STOPS more; then, where the tyres need more stops than that (a long race: every set
+    with room), the fewest the tyres allow to MORE_STOPS more (up to raceplan.MAX_STOPS)."""
+    out = [(fewest, fewest + MORE_STOPS)]
+    tyres = _tyre_fewest(s)
+    if fewest + MORE_STOPS < tyres <= raceplan.MAX_STOPS:
+        out.append((tyres, min(tyres + MORE_STOPS, raceplan.MAX_STOPS)))
+    return out
+
+
 def _needed(s: _Setup, env: dict, fewest: int) -> int:
     """The fewest stops a plan passes every check with (Plan A's): the fewest the fuel needs, or
-    more when the tyres need them, up to MORE_STOPS more; the fuel's fewest when none does."""
-    for n in range(fewest, fewest + MORE_STOPS + 1):
-        shapes, key = _a_shapes(n)
-        if any(_work(s, r["laps"], light=True)["ok"] for r in _builds(s, env, shapes, n, key)):
-            return n
+    more when the tyres need them (see _counts); the fuel's fewest when none does."""
+    for low, top in _counts(s, fewest):
+        for n in range(low, top + 1):
+            shapes, key = _a_shapes(n)
+            if any(_work(s, r["laps"], light=True)["ok"] for r in _builds(s, env, shapes, n, key)):
+                return n
     return fewest
 
 
@@ -986,8 +1205,10 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
     "fuel_ratio", "fuel_l" (after the fill), "fuel_laps" (the laps those litres last), "add_l", "arrive_l", "wear": {"FL", "FR", "RL", "RR"}
     or {"worst"} (% worn when you box: for the sums, never shown), "left": the same as whole % left (what every card shows
     and Bernie says: tyreleft.py), "corners", "tyres", "why": why those tyres (_why), "wet": {"energy_pct", "energy_laps",
-    "fuel_ratio", "fuel_l", "fuel_laps", "laps", "tyres", "estimate"} or None}], "flag": {"lap", "wear", "left"},
-    "stop_count", "new_tyres_used", "tyre_sets_used", "pit_time_s", "track_time_s", "total_s"}]}.
+    "fuel_ratio", "fuel_l", "fuel_laps", "laps", "tyres", "estimate"} or None}], "placed": [why each stop is
+    on its lap when the tyres placed it, "" else (_place)], "flag": {"lap", "wear", "left", "new": the
+    corners new since the last stop, "text": flag_text's line}, "stop_count", "new_tyres_used",
+    "tyre_sets_used", "pit_time_s", "track_time_s", "total_s"}]}.
     A race with no stop has Plan A only. Never raises."""
     race = rules(race_rules)
     out = {"ok": False, "why": None, "race_laps": None, "timed": None, "fewest_stops": None, "recommended": None,
@@ -1021,13 +1242,14 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
             got = [work(r) for r in _builds(s, env, shapes, n, key)]
             return [g for g in got if g is not None and g.get("stops") is not None]
 
-        def first_ok(pick, low: int, top: int) -> dict | None:
+        def first_ok(pick, low: int, top: int, fixed: int = 0) -> dict | None:
             """The quickest plan with the fewest stops, from `low` to `top`, that passes every
-            check; with none, the quickest with the fewest stops there is one (shown red, with its
-            reasons)."""
+            check, each layout's tyre stops placed for the tyres first (_place; `fixed`: the
+            stops before this one stay); with none, the quickest with the fewest stops there is one
+            (shown red, with its reasons)."""
             first = None
             for n in range(low, top + 1):
-                got = sorted(pick(n), key=lambda g: (not g["ok"], g["total_s"]))
+                got = sorted((_place(s, g, fixed) for g in pick(n)), key=lambda g: (not g["ok"], g["total_s"]))
                 if not got:
                     continue
                 first = first or got[0]
@@ -1038,14 +1260,22 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
         # A: full stints, the fewest stops inside the wear limit (more stops than the fuel needs
         # when the tyres need them). B: a light start with A's stops. C: one stop more than A.
         life = raceplan._tyre_life(s.car, env, fewest) if fewest else None
-        chosen = {"A": first_ok(lambda n: layouts(_a_shapes(n)[0], n, _a_shapes(n)[1]), fewest, fewest + MORE_STOPS)}
+        # (A long race whose tyres need more stops than that: the fewest the tyres allow on, _counts.
+        # With none that passes, the red plan with the fewest stops.)
+        chosen = {"A": None}
+        for low, high in _counts(s, fewest):
+            got = first_ok(lambda n: layouts(_a_shapes(n)[0], n, _a_shapes(n)[1]), low, high)
+            if got is not None and (chosen["A"] is None or got["ok"]):
+                chosen["A"] = got
+            if chosen["A"] is not None and chosen["A"]["ok"]:
+                break
         a_stops = None if chosen["A"] is None else chosen["A"]["stop_count"]
         top = (a_stops if chosen["A"]["ok"] else fewest) + MORE_STOPS if a_stops is not None else fewest
         if a_stops:
-            chosen["B"] = first_ok(lambda n: layouts(("short_first",), n), a_stops, top)
+            chosen["B"] = first_ok(lambda n: layouts(("short_first",), n), a_stops, top, fixed=1)
             chosen["C"] = first_ok(lambda n: layouts(("even",), n, "even_more")
                                    + ([work(life)] if life is not None and len(life["laps"]) == n else []),
-                                   a_stops + 1, top)
+                                   a_stops + 1, top, fixed=KEEP_ALL)
         made = []
         for letter in LETTERS:
             if chosen.get(letter) is None:
@@ -1268,7 +1498,7 @@ def brief(saved) -> dict | None:
     "fuel_laps", "tyres"}, "stops": [{"n", "lap", "window", "energy_pct", "energy_laps",
     "fuel_ratio", "fuel_l", "fuel_laps", "add_l", "wear", "left", "corners", "tyres", "why": why those
     tyres ("" with none), "wet": the "if wet" fill as plan_race gives it, or None}], "stop_laps", "flag": {"lap", "wear",
-    "left"} or None}. The wet
+    "left", "new", "text": as plan_race's} or None}. The wet
     fills are on the wet figures the plan was saved with ("wet_fig"), else estimates. A plan that
     cannot be worked out (no fuel figure kept) still has its box laps and tyres, with no fuel. None
     when it is not a saved plan. Never raises."""

@@ -242,7 +242,11 @@ RACE DAY BRIEF, RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
      box lap and its window, the energy, laps, fuel ratio and litres, each
      corner's tread left, and the tyres ("All New Mediums", "Front Mediums.
      Keep Rears.", "Just Front Left.", "Keep These Tyres") with why ("Rears
-     70% left: kept, 55% left at the flag"). Every tyre figure is % left, a
+     70% left: kept, 55% left at the flag"). A stop that changes tyres goes
+     where the old and new sets do even stints, and says so ("Lap 13: both
+     front sets do 13 to 14 laps"); no tyre is planned down to the limit at a
+     stop. The flag says which tyres are new since the last stop ("Flag: new
+     fronts FL 64% FR 58%" over "rears RL 61% RR 55%"). Every tyre figure is % left, a
      new tyre 100%, as the game shows it. A GT3 only ever gets Mediums and
      Wets. Ask Bernie to check these plans (with a Claude key)
      says which she would run and why, in words only.

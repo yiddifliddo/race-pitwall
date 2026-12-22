@@ -463,10 +463,14 @@ class LayoutTests(unittest.TestCase):
             texts = [t["text"] for t in r["texts"]]
             self.assertEqual(r["right"][0][0], f"PLAN {p['letter']}")
             self.assertEqual(r["right"][1][0], p["name"].upper())
-            # The tyres at the flag, right of the line, as % left (raceday's own "left"): never % worn.
-            fl = p["flag"]["left"]
+            # The tyres at the flag, right of the line, as % left (raceday's own "left"): never % worn,
+            # saying which are new since the last stop ("Flag: new fronts FL 64% FR 58%" over "rears ...").
+            fl, new = p["flag"]["left"], p["flag"]["new"]
+            kept = [c for c in raceday.WHEELS if c not in new]
             self.assertEqual([t for t, _f, _c in r["right"][3:]],
-                             ["Flag, tyres left:", "  ".join(f"{c} {fl[c]}%" for c in raceday.WHEELS)])
+                             p["flag"]["text"].split(" · ") if new and kept else bw.flag_lines(None, p["flag"]["text"]))
+            self.assertTrue(r["right"][3][0].startswith("Flag: "))
+            self.assertIn(" ".join(f"{c} {fl[c]}%" for c in kept), r["right"][-1][0])
             self.assertEqual(len(r["right"]), len(bw.RIGHT_DY))
             self.assertEqual(len(r["stops"]), len(p["stops"]))
             # The line runs lap 1 to the flag; a stop sits at its lap, left to right.
@@ -475,7 +479,7 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue(all(lay["x0"] < x < lay["x1"] for x in xs))
             self.assertAlmostEqual(r["segments"][0][0], lay["x0"])
             self.assertAlmostEqual(r["segments"][-1][1], lay["x1"])
-            for s in p["stops"]:
+            for i, s in enumerate(p["stops"]):
                 self.assertIn(f"BOX LAP {s['lap']}", texts)
                 self.assertIn(s["tyres"].partition(". ")[0] + ("." if ". " in s["tyres"] else ""), texts)
                 energy, ratio = bw.fuel_lines(s)
@@ -498,9 +502,13 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(wet, ["If wet: " + bw.fuel_lines(s["wet"])[0], bw.fuel_lines(s["wet"])[1] + " (estimate)"])
                 why = raceday.why_lines(s["why"])
                 self.assertTrue(why, s)
-                self.assertEqual(order[-len(wet) - len(why) - 1], bw.tyre_lines(s["tyres"])[-1])
-                self.assertEqual(order[-len(wet) - len(why):-len(wet)], why)
-                self.assertEqual({t["colour"] for t in below if t["text"] in why}, {bw.WHY})
+                # Then why the stop is on that lap, when the tyres placed it (Plan A: "Lap 15: ...").
+                placed = raceday.why_lines(p["placed"][i])
+                self.assertEqual(bool(placed), p["letter"] == "A", (p["letter"], placed))
+                self.assertEqual(order[-len(wet) - len(placed) - len(why) - 1], bw.tyre_lines(s["tyres"])[-1])
+                self.assertEqual(order[-len(wet) - len(placed) - len(why):-len(wet) - len(placed)], why)
+                self.assertEqual(order[-len(wet) - len(placed):-len(wet)], placed)
+                self.assertEqual({t["colour"] for t in below if t["text"] in why + placed}, {bw.WHY})
                 self.assertEqual(order[-len(wet):], wet)
                 self.assertEqual({t["colour"] for t in below if t["text"] in wet}, {bw.WET})
                 if s["window"]:
@@ -597,6 +605,13 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(bw.flag_lines({"FL": 8.0, "FR": 9.0, "RL": 30.4, "RR": 31.0}),
                          ["Flag, tyres left:", "FL 92%  FR 91%  RL 70%  RR 69%"])
         self.assertEqual(bw.flag_lines({"worst": 43}), ["Flag: tyres 57% left (worst tyre)"])
+        # With raceday's flag line: which tyres are new since the last stop, on two lines.
+        self.assertEqual(bw.flag_lines(None, "Flag: new fronts FL 92% FR 91% · rears RL 61% RR 55%"),
+                         ["Flag: new fronts FL 92% FR 91%", "rears RL 61% RR 55%"])
+        self.assertEqual(bw.flag_lines(None, "Flag: all four new FL 92% FR 91% RL 61% RR 55%"),
+                         ["Flag: all four new", "FL 92% FR 91% RL 61% RR 55%"])
+        self.assertEqual(bw.flag_lines({"worst": 43}, "Flag: tyres 57% left (worst tyre)"),
+                         ["Flag: tyres 57% left (worst tyre)"])
         self.assertEqual(bw.flag_lines(None), [])
         self.assertEqual(bw.flag_lines({"FL": None, "FR": None, "RL": None, "RR": None}), [])
         self.assertEqual(bw.wear_lines(None), [])

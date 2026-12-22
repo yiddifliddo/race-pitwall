@@ -2566,7 +2566,7 @@ minute session gets none: "Practice Track Data Required".
 
 | Plan | What it is |
 |---|---|
-| A: Fewest stops | full stints, the fewest stops inside the tyre wear limit: the quickest of raceplan's `long_first` and `even` layouts (each also with no stint longer than a set lasts) that passes every check, with the fewest stops the fuel needs, or one or two more when the tyres need them |
+| A: Fewest stops | full stints, the fewest stops inside the tyre wear limit: the quickest of raceplan's `long_first` and `even` layouts (each also with no stint longer than a set lasts) that passes every check, with the fewest stops the fuel needs, or one or two more when the tyres need them; in a long race whose tyres need more stops than that (every set with the room: `_tyre_fewest`, the race and the formation laps over the laps the worst corner's set lasts less `STOP_ROOM_LAPS`), from the fewest the tyres allow to 2 more (`_counts`; the checker's "at most" follows). The 12-hour Spa demo: 314 laps, the fuel 10 stops, the tyres 13 |
 | B: Short first | raceplan's `short_first` with A's stops (more when that does not pass): a light start, a stop at lap 3 at the earliest, then full stints |
 | C: Extra stop / tyre saver | one stop more than A: raceplan's tyre-life layout when it has that many stops, else `even` |
 
@@ -2590,10 +2590,15 @@ passes every check is the recommended one.
   stop the fewest new tyres that keep every corner at or above 25% tread at
   every stop, at the flag and at the flag 2 laps later, with no more new tyres
   than the sets give (four a set), unless more cost no time:
-  - **Room.** A corner kept at a stop must also last one lap past the next
-    stop (`KEEP_ROOM_LAPS`: a stop a lap late); to the flag the 2 laps longer
-    are its room. Only where the sets cannot give that room is a kept corner
-    planned to the next stop itself (not a risk: still inside the limit).
+  - **Room, in every stint.** Every corner, kept or new, must last 2 laps past
+    every stop (`STOP_ROOM_LAPS`, the same as `raceplan.EXTRA_LAPS`: a stop 2
+    laps late), as the flag has the race 2 laps longer: no tyre is planned
+    down to the limit at a stop. Where the sets cannot give that room the
+    tyres are chosen to the stop itself, and the checker says the plan does
+    not work ("Front right 19% left at box lap 24 if you box 2 laps late:
+    limit 25% left."). Besides raceplan's layouts and their tyre-life ones,
+    each plan also tries the layout with no stint longer than a set lasts
+    with that room.
   - **Box time.** Four tyres take the tyre change time (the practice data
     run's own stop, else the assumed 18 s). One or two take the two-tyre time
     the pit-time learning has for the class (`pitbook.tyre_times`, read only
@@ -2620,6 +2625,42 @@ passes every check is the recommended one.
   wear FL 2.6 FR 3.0 RL 1.4 RR 1.6 a lap): Plan C's second stop, lap 18, the
   rears with 73% and 70% left, is "Front Mediums. Keep Rears." (rears 61% and
   55% left at the flag), not "All New Mediums".
+- **Where a tyre stop goes** (`raceday._place`). The fuel gives the laps a
+  stop can be on; the tyres then pick the lap. Each stop that changes tyres is
+  moved, the others held, to the lap where the sets it takes off and puts on
+  (each changed corner's old set to the stop, its new set to its next change
+  or the flag) are worn most alike, of those the quickest, among the laps
+  where the plan passes every check (the room too) and the stop still changes
+  tyres; twice over, as moving one stop changes the sets of the others. The
+  tyres are chosen afresh at each lap looked at and the start load sized for
+  the first stint (a lap whose tyres cannot keep the room is passed over at
+  once: `_work(strict=True)`). Only where the practice measured the fade, and another lap
+  is `PLACE_GAIN_S` (5 s) quicker counting it, is the stop put there instead.
+  Plan B's short first stop is its own idea and stays (its later stops are
+  placed); Plan C's stints stay even. A placed stop says why in one line
+  (`plan["placed"]`, one for each stop, "" for the others): "Lap 13: both
+  front sets do 13 to 14 laps" ("the sets" for all four, "both front right
+  tyres" for one; where the corners changed have different laps behind them,
+  each group on its own: "Lap 42: front sets do 21 laps, rear sets do 42 to
+  43 laps"), or "Lap 20: 6 s quicker than lap 13, counting the tyre
+  fade"; said only where the tyres and the time want different laps, and
+  never for a stop the fuel leaves one lap. Shown under the stop's why on the
+  dialog's strategy lines and in step 4 until the driver changes the plan
+  (`check` works a plan as the driver placed it: no `placed`). The Spa demo:
+  Plan A boxed on lap 24, the last lap the fuel allowed, with the front right
+  at 25% left and new fronts for 3 laps; it now boxes on lap 13 (window lap 4
+  to 13, the start load held), the front sets 13 and 14 laps, the flag "new
+  fronts FL 64% FR 58% · rears RL 61% RR 55%". The latest lap with the room
+  (22) was about 7 s quicker on the assumed fade (most of it the smaller
+  fill), which is no practice data; with the fade measured at 0.08 s a lap lap 18 is 4 s quicker, under 5:
+  lap 13 still.
+- **The flag line** (`flag["text"]`, `raceday.flag_text`; `flag["new"]` the
+  corners changed at the last stop): the tyres at the flag as % left, saying
+  which are new since the last stop: "Flag: new fronts FL 92% FR 91% · rears
+  RL 61% RR 55%", "Flag: new front right FR 91% · kept FL 50% RL 61% RR 55%",
+  "Flag: all four new FL ...", "Flag: tyres left FL ..." (none new or no
+  stop), "Flag: tyres 57% left (worst tyre)". The dialog and Main's RACE
+  BRIEF card show it on two lines, split at " · " (or before "FL").
 - **Tyres as % left** (`tyreleft.py`). The sums keep each corner's wear as %
   worn (`stop["wear"]`, `flag["wear"]`); every figure the driver sees or hears
   is % LEFT, a new tyre 100%, as Le Mans Ultimate shows tread (`stop["left"]`,
@@ -2642,7 +2683,9 @@ passes every check is the recommended one.
   keeps whether the fade was measured and the two-tyre time
   (`fig.fade_measured`, `fig.tyres2_s`), so its brief says the same.
 - **The window** of each stop: the earliest and latest box lap that works with
-  that stop alone moved, the start load held as planned.
+  that stop alone moved, the start load held as planned (and the tyres: so a
+  stop placed at half distance has a window ending there, the start load
+  sized for it).
 - **The "if wet" fill** at each stop: All New Wets there and the fill for the
   stint to the next stop, or to the flag, with the same room as the plan's
   own fill there (to the next stop the margin and the reserve, to the flag the
@@ -2667,7 +2710,7 @@ passes every check is the recommended one.
   energy (or litres) held. One line for each thing that does not work: a stop
   too far ("Lap 21 is too far on 50% energy: latest lap is 19."), a corner past
   the limit ("Front right 19% left at the flag: limit 25% left.", also "if the race
-  runs 2 laps longer"), a tyre change not in the wording, too few tyres, a stop
+  runs 2 laps longer", and at a stop "at box lap 24 if you box 2 laps late"), a tyre change not in the wording, too few tyres, a stop
   before lap 3 or on the last lap, fewer stops than the fuel needs or more than
   2 over the fewest a plan passes with. A corner past the limit is never said
   as the limit: 75.4% worn reads "24% left: limit 25% left".

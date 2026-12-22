@@ -21,8 +21,11 @@ Four steps, each one page of a big grey window (open_dialog):
               in the game's order (energy, laps, fuel ratio, litres), each corner's tread LEFT
               ("Tyres left" over "FL 59%  FR 57%": every tyre figure is % left, a new tyre 100%,
               as the game shows it) and then the tyre call below with why those tyres ("Rears 70%
-              left: kept" over "55% left at the flag"), under them the stop's "if wet" fill in teal (marked "(estimate)" unless the
-              car book has wet figures), and the plan's letter and name on the right. The plans
+              left: kept" over "55% left at the flag"), then why the stop is on that lap when
+              the tyres placed it ("Lap 13: both front sets do 13 to 14 laps"), under them the stop's "if wet" fill in teal (marked "(estimate)" unless the
+              car book has wet figures), and the plan's letter and name on the right with the
+              tyres at the flag, saying which are new since the last stop ("Flag: new fronts FL
+              92% FR 91%" over "rears RL 61% RR 55%"). The plans
               are worked with the box time for two tyres the pit-time learning has for the class
               (the stand book in the logs folder, read only: pitbook.tyre_times), when it has one. "Ask Bernie to check these plans" (optional: the Claude link,
               claudecheck.check_plans) shows which plan Bernie would run and why, and what to
@@ -582,9 +585,17 @@ def wear_lines(wear: dict | None, head: str = TYRES_LEFT_HEAD) -> list[str]:
     return ([head] if head else []) + [f"{one('FL')}  {one('FR')}", f"{one('RL')}  {one('RR')}"]
 
 
-def flag_lines(wear: dict | None) -> list[str]:
-    """The tyres at the flag, for the right of a plan's line: ["Flag, tyres left:", "FL 92%  FR 91%
-    RL 95%  RR 94%"], or ["Flag: tyres 57% left (worst tyre)"]; [] with no wear figure."""
+def flag_lines(wear: dict | None, text: str | None = None) -> list[str]:
+    """The tyres at the flag, for the right of a plan's line. With the flag's line (raceday's
+    flag "text": which tyres are new since the last stop) on two lines at its " · ": ["Flag: new
+    fronts FL 92% FR 91%", "rears RL 61% RR 55%"] (["Flag: all four new", "FL 92% FR 91% RL 95%
+    RR 94%"] when all four or none are new); else from the wear: ["Flag, tyres left:", "FL
+    92%  FR 91%  RL 95%  RR 94%"], or ["Flag: tyres 57% left (worst tyre)"]; [] with no wear figure."""
+    if isinstance(text, str) and text:
+        if " · " in text:
+            return [t for t in text.split(" · ") if t]
+        head, sep, tail = text.partition(" FL ")         # (all four new, or none: the corners on the second line)
+        return [head, "FL " + tail] if sep else [text]
     left = tyreleft.left_view(wear)
     if left is None:
         return []
@@ -658,7 +669,7 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
             cursor = y + 56
             continue
         flag = p.get("flag") if isinstance(p.get("flag"), dict) else {}
-        at_flag = flag_lines(flag.get("wear"))             # (the tyres left at the flag: never "% worn")
+        at_flag = flag_lines(flag.get("wear"), flag.get("text"))     # (the tyres left at the flag: never "% worn")
         right += [(t, "wear", _wear_colour(flag.get("wear"))) for t in at_flag]
         stops = p.get("stops") or []
         pts = [0] + [s.get("lap", 0) for s in stops] + [total]
@@ -694,7 +705,8 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
         def high(lines_: list) -> float:
             return sum(21 if f == "tyre" else 25 if f == "box" else 18 for t, f, _ in lines_ if t)
 
-        for s in stops:
+        on_lap = p.get("placed") if isinstance(p.get("placed"), list) else []
+        for i, s in enumerate(stops):
             above = [(f"BOX LAP {s.get('lap')}", "box", WHITE)]
             if s.get("window"):
                 a, b = s["window"]
@@ -703,6 +715,8 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
             below += [(t, "wear", _wear_colour(s.get("wear"))) for t in wear_lines(s.get("wear"))]
             below += [(t, "tyre", WHITE) for t in tyre_lines(s.get("tyres") or "")]
             below += [(t, "fuel", WHY) for t in raceday.why_lines(s.get("why"))]
+            # Why the stop is on this lap, when the tyres placed it ("Lap 13: both front sets do 13 to 14 laps").
+            below += [(t, "fuel", WHY) for t in raceday.why_lines(on_lap[i] if i < len(on_lap) else "")]
             below += [(t, "fuel", WET) for t in wet_lines(s.get("wet"))]
             cx = x(s.get("lap", 0))
             for side, blk, placed in (("below", below, placed_below), ("above", above, placed_above)):
@@ -1836,6 +1850,9 @@ class BriefDialog:
                 anchor="w", padx=(96, 0))
             if s.get("why"):                                   # why those tyres, as on the line
                 ttk.Label(self.s_rows, text=s["why"], style="BriefMuted.TLabel").pack(anchor="w", padx=(96, 0))
+            placed = (r.get("placed") or [])[i] if i < len(r.get("placed") or []) else ""
+            if placed:                                         # why this lap, when the tyres placed it
+                ttk.Label(self.s_rows, text=placed, style="BriefMuted.TLabel").pack(anchor="w", padx=(96, 0))
             wet = raceday.wet_text(s.get("wet"))
             if wet:
                 ttk.Label(self.s_rows, text=wet, style="BriefWet.TLabel").pack(anchor="w", padx=(96, 0))

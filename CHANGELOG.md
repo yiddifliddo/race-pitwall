@@ -194,8 +194,8 @@ While the version starts with 0, anything can still change between versions.
   inside the wear limit, with room, to the next stop or the flag, from each
   corner's practice wear: for example "Front Mediums. Keep Rears." where
   the rears have 70% left and last to the flag. Before, a stop that needed
-  the fronts nearly always said "All New Mediums". A kept tyre must last to
-  the flag with the race 2 laps longer, and one lap past the next stop.
+  the fronts nearly always said "All New Mediums". Every tyre must last to
+  the flag with the race 2 laps longer, and 2 laps past every stop.
   More tyres are only fitted when they cost no time: where Learn from past
   races has a two-tyre time for the class, a stop for two tyres takes that
   time in the plan's sums (said once in the plan's notes); without one, two
@@ -208,6 +208,30 @@ While the version starts with 0, anything can still change between versions.
   left: new, 19% left at the flag if kept", "All four kept, front right 43%
   left at lap 18", with
   "new 7 s quicker" where your practice says fresher tyres would be.
+- The Race Day Brief's plans now **place a stop for the tyres as well as the
+  fuel**. Before, Plan A in a 27-lap GT3 race at Spa boxed on lap 24, the
+  last lap the fuel allowed, with the front right down to the wear limit
+  (25% left), and then fitted new fronts for 3 laps. Now every stint keeps
+  every tyre inside the limit with room, not only the last one: at every
+  stop each tyre must still be inside the limit if you box 2 laps late, as
+  the flag already had the race 2 laps longer ("Front right 19% left at box
+  lap 24 if you box 2 laps late: limit 25% left."). A stop that changes
+  tyres goes where the old and new sets do even stints, near half distance
+  for one stop: that Plan A now boxes on lap 13 and says why under the
+  stop, "Lap 13: both front sets do 13 to 14 laps". A later stop is taken
+  only when your practice measured the tyre fade and it is at least 5
+  seconds quicker counting it ("Lap 20: 6 s quicker than lap 13, counting
+  the tyre fade"). Each stop's window still shows every lap the plan works
+  on. Plan B keeps its short first stop and Plan C its even stints. Where
+  the tyres changed have different laps behind them each pair is said:
+  "Lap 42: front sets do 21 laps, rear sets do 42 to 43 laps".
+- A **long race** whose tyres need more stops than the fuel (with that room)
+  now gets them: a 12-hour GT3 race at Spa needs 13 stops for the tyres and
+  10 for the fuel, and Plan A passes with 13. Before, the plans looked at no
+  more than 2 stops over the fuel's fewest, so none passed.
+- The tyres at the flag now say **which are new since the last stop**:
+  "Flag: new fronts FL 64% FR 58% · rears RL 61% RR 55%", on the Race Day
+  Brief's plan cards, step 4 and Main's RACE BRIEF card.
 - The start window's **Race plan** button is gone; the **Race Day Brief**
   button beside Start and Restart takes its place.
 - A race plan for another class at the same track is no longer followed in

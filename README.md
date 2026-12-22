@@ -852,7 +852,13 @@ running too, and never reads the game). Four steps in one big window:
    fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"),
    marked an estimate unless you have done wet practice in that car there.
    Each stop changes only the tyres it needs: the fewest that keep every
-   corner inside the wear limit, with room, to the next stop or the flag.
+   corner inside the wear limit, with room, to the next stop or the flag
+   (every stop with 2 laps of room, as the flag has the race 2 laps longer,
+   so no tyre is planned down to the limit). A stop that changes tyres goes
+   where the old and new sets do even stints ("Lap 13: both front sets do 13
+   to 14 laps"), unless your practice's measured fade makes a later lap 5
+   seconds or more quicker. The flag says which tyres are new since the last
+   stop ("Flag: new fronts FL 64% FR 58% · rears RL 61% RR 55%").
    More only cost no time: a two-tyre stop takes the two-tyre time Learn
    from past races has for your class (else as long as four), and fresher
    tyres go on for their pace only when your practice measured the fade and

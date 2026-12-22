@@ -619,6 +619,11 @@ race rules the driver checks. See the
 - **Tyre names.** A plan only names a compound the car has: an LMGT3 has
   Medium and Wet only, so its calls are "All New Mediums", "Front Mediums. Keep
   Rears." or "All New Wets", never Inters, Softs or Hards.
+- **No tyre down to the limit at a stop.** Every stop is planned with 2 laps of
+  room on every tyre, as the flag is with the race 2 laps longer, and a stop
+  that changes tyres goes where the old and new sets do even stints ("Lap 13:
+  both front sets do 13 to 14 laps"), not on the last lap the fuel allows. The
+  25% left limit is the app's own assumed figure.
 - **No cheap stops.** LMU has no safety car and no working full-course yellow,
   only local yellows that slow nobody: no plan counts on a stop under a
   yellow, and Bernie's checks (with the Claude link) refuse an answer that

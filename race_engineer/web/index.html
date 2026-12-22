@@ -1319,7 +1319,8 @@ $('rp-dlg').addEventListener('click', ev => { if (ev.target === $('rp-dlg')) $('
 // tyre figure is % left, a new tyre 100%), the tyre call, why those tyres (raceday's "why", one clause a line in
 // BR_WHY: "Rears 70% left: kept" over "55% left at the flag"), and last the stop's "if
 // wet" fill in teal (BR_WET), marked "(estimate)" unless the plan was saved with wet figures: after the
-// tyre call, so that is never read as the wet one. A stop too close to the one before it puts its words
+// tyre call, so that is never read as the wet one. At the flag the tyres left, saying which are new since
+// the last stop (brFlag: "Flag: new fronts FL 92% FR 91%" over "rears RL 61% RR 55%"). A stop too close to the one before it puts its words
 // a level further down. Drawn again only when the brief changes. Returns true when the card came, went or
 // changed size (the screen is fitted again).
 const BR_X0 = 270, BR_X1 = 1340, BR_W = 1560, BR_LH = 22, BR_COL = { A: '#3fb950', B: '#58a6ff', C: '#d2a8ff' };
@@ -1370,6 +1371,17 @@ function brWet(wet) {
   if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';
   return lines;
 }
+// The tyres at the flag (raceday's flag): its line saying which are new since the last stop, on two lines
+// ("Flag: new fronts FL 92% FR 91%" over "rears RL 61% RR 55%"; "Flag: all four new" over the four);
+// a brief with no line has the tyres left from "left" or "wear" (brLeft).
+function brFlag(flag) {
+  flag = flag || {};
+  const text = typeof flag.text === 'string' ? flag.text : '';
+  if (!text) return brLeft(flag.left, flag.wear);
+  if (text.includes(' \u00b7 ')) return text.split(' \u00b7 ').filter(x => x);
+  const i = text.indexOf(' FL ');
+  return i < 0 ? [text] : [text.slice(0, i), text.slice(i + 1)];
+}
 // Why a stop takes the tyres it does (raceday's stop["why"]), one clause a line; [] with none.
 function brWhy(why) {
   return (why || '').split(', ').filter(x => x);
@@ -1402,7 +1414,7 @@ function drawBriefLine(b) {
   for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++)
     g.append(svg('rect', { x: BR_X1 + 4 + c * 9, y: y - 9 + r * 9, width: 9, height: 9, fill: (r + c) % 2 ? '#0d1117' : '#e9ecf0' }));
   brText(g, BR_X1 + 13, y - 26, 'FLAG L' + total, 19, '#9aa4b1', 'middle', 700);
-  const fw = brLeft((b.flag || {}).left, (b.flag || {}).wear);
+  const fw = brFlag(b.flag);
   fw.forEach((t, i) => brText(g, BR_X1 + 13, y + 40 + i * BR_LH, t, 16, '#9aa4b1'));
   // PLAN X and its name on the right.
   brText(g, BR_W - 10, 48, b.letter ? 'PLAN ' + b.letter : 'PLAN', 30, colour, 'end', 800);

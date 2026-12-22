@@ -814,8 +814,9 @@ the class. Under it the plan as one line from lap 1 to the flag:
   says "(estimate)" unless the plan was made with wet practice for that car
   at that track (see [The "if wet" fill](#the-if-wet-fill)). None for a car
   without wets or a race without them.
-- **At the flag,** the lap and the tread left there ("Tyres left" over "FL 92%
-  FR 91%", "RL 70%  RR 69%": % left, a new tyre 100%).
+- **At the flag,** the lap and the tread left there, saying which tyres are
+  new since the last stop ("Flag: new fronts FL 92% FR 91%" over "rears RL 61%
+  RR 55%": % left, a new tyre 100%).
 - **On the right,** PLAN A (B or C) and its name ("Fewest stops"), and how
   many stops.
 - **Under the line,** "Load your race set-up and race fuel before the race.",
@@ -1548,8 +1549,9 @@ missing ("Pick a race from the list, or press Offline / private race.").
    Check them against the race's own info and tick "I have checked these
    rules against the race's own info".
 3. **Plans.** Plan A, B and C drawn as strategy lines from lap 1 to the
-   chequered flag, with the tread left at the flag on the right ("Flag, tyres
-   left:" over "FL 92%  FR 91%  RL 70%  RR 69%"). Above each stop its box lap and window; below it, in
+   chequered flag, with the tread left at the flag on the right, saying which
+   tyres are new since the last stop ("Flag: new fronts FL 92% FR 91%" over
+   "rears RL 61% RR 55%"; "Flag: all four new" over the four). Above each stop its box lap and window; below it, in
    the game's order, the energy and laps, the fuel ratio and litres, then
    each corner's tread left ("Tyres left" over "FL 57%  FR 54%": every tyre
    figure is % left, a new tyre 100%, red past the limit), then the tyres changed and why
@@ -1592,10 +1594,10 @@ each stop changes only the tyres it needs: the fewest new tyres that keep
 every corner inside the wear limit (25% left) to the next stop or the flag,
 with room. "Front Mediums. Keep Rears." where the rears last, "Just Front
 Right." where only that one wears fast, "Keep These Tyres" where all four
-last, "All New Mediums" where they do not. The room: a tyre kept must last to
-the flag with the race 2 laps longer, and one lap past the next stop (a stop
-a lap late). Only when the tyre sets cannot give that room is a tyre kept to
-the next stop itself.
+last, "All New Mediums" where they do not. The room: every tyre must last to
+the flag with the race 2 laps longer, and 2 laps past every stop (a stop 2
+laps late), so no tyre is planned down to the limit at a stop. When the tyre
+sets cannot give that room the plan says so in red.
 
 More tyres go on only when they cost no time:
 
@@ -1623,6 +1625,32 @@ Each stop says why, under the tyre call. Every figure is % left, a new tyre
 | "..., new 7 s quicker" | Your practice says fresh tyres there would be 7 s quicker to the next stop or the flag. |
 
 A plan you change in step 4 says why for the tyres you pick, the same way.
+
+**Where a tyre stop goes.** The fuel gives the laps a stop can be on; the
+tyres then pick the lap. No tyre is planned down to the limit at a stop: at
+every stop each tyre must still be inside the limit if you box 2 laps late,
+the same room the flag has with the race 2 laps longer. A stop that changes
+tyres goes where the old and the new sets do even stints, near half distance
+for one stop, not as late as the fuel allows with a new set for the last few
+laps. A later lap is taken only when your practice measured the tyre fade and
+it is at least 5 seconds quicker counting that fade. Plan B keeps its short
+first stop and Plan C its even stints. A stop the tyres placed says so under
+its tyre call, in grey:
+
+| Line | What it means |
+|---|---|
+| "Lap 13: both front sets do 13 to 14 laps" | The fronts come off after 13 laps and the new ones do 14 to the flag: the stop is where the two sets are worn most alike. ("the sets" when all four are changed, "both front right tyres" for one.) |
+| "Lap 42: front sets do 21 laps, rear sets do 42 to 43 laps" | All four are changed, but the rears were kept at the stop before: each pair's laps are said on its own line. |
+| "Lap 20: 6 s quicker than lap 13, counting the tyre fade" | Your practice measured the fade, and boxing on lap 20 is 6 s quicker than the even stints at lap 13. |
+
+The window over the stop still shows every lap the plan works on. A plan that
+puts a tyre down to the limit says so in red: "Front right 19% left at box lap
+24 if you box 2 laps late: limit 25% left."
+
+In a long race the room can need more stops than the fuel does: at Spa a GT3
+set lasts about 23 laps with the room, so a 12-hour race (314 laps) needs 13
+stops though the fuel needs 10. Plan A then has the stops the tyres need, and
+you can add up to 2 more.
 
 ### The race and your saved plans
 
