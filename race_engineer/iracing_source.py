@@ -75,9 +75,12 @@ How fields are interpreted (see IracingSource._snapshot):
   for the player either (Lat/Lon are said to be in iRacing's .ibt files only). The
   outline is recorded from the player's own car over one clean lap: from Lat/Lon if
   the sim publishes them, else by dead reckoning (distance from LapDist, direction
-  from YawNorth), closed at the line. Every car is then drawn on that outline at its
+  from YawNorth), closed at the line. A lap that begins within MAP_PIT_MARGIN_S of being on
+  pit road, or runs onto it within that time after the line, is not used (the pit exit and
+  entry roads are off the racing line). Every car is then drawn on that outline at its
   lap distance. It is saved in the `tracks/` folder like the Le Mans Ultimate maps, as
-  "iracing-<track>.json" so the two games' maps of the same track never mix.
+  "iracing-<track>.json" so the two games' maps of the same track never mix, marked
+  "outline_v": 2; a map saved without the mark is shown until the next clean lap replaces it.
 """
 from __future__ import annotations
 
@@ -217,6 +220,11 @@ LAP_TIME_WAIT_S = 3.0        # how long the game's own lap time may lag the lap 
 SPEED_SPAN_S = 0.5           # other cars' speed is worked out over about this much time
 GREEN_SETTLE_S = 15.0        # after the green flag the start is still running (as LmuSource)
 MAP_MIN_SPEED = 17.0         # m/s: slower than this the player is not on a lap worth mapping
+# A lap for the map must begin this long after the player was last on pit road, and a finished lap waits
+# this long before it is drawn (dropped if the player goes onto pit road meanwhile): so a pit exit or
+# entry road that crosses the line is never drawn (as LmuSource).
+MAP_PIT_MARGIN_S = 20.0
+OUTLINE_V = 2                # saved with a map drawn this way; a saved map without it is drawn again
 EARTH_R = 6371000.0
 
 
@@ -662,7 +670,8 @@ class _Outline:
     """The track map: one clean lap of the player's car, closed at the line, saved per track.
 
     The saved file is the same as Le Mans Ultimate's (name, length_m, sector_ends, outline
-    rows of [x, y, lap_frac]), so the folder of maps works the same way.
+    rows of [x, y, lap_frac], "outline_v"), so the folder of maps works the same way. A saved map
+    without the OUTLINE_V mark is shown meanwhile and drawn again from the next clean lap.
     """
 
     def __init__(self, name: str, length_m: float, cache_dir: Path | None):
@@ -670,6 +679,7 @@ class _Outline:
         self.n = max(120, min(900, round(length_m / 12.0)))
         self.rows: list[list[float]] = []
         self.complete = False
+        self.redrawing = False                   # an old map is shown until a clean lap replaces it
         self.rev = 0
         self.sector_ends: list[float] | None = None
         self._fracs: list[float] = []
@@ -687,6 +697,7 @@ class _Outline:
             ends = data.get("sector_ends")
             if ends and len(ends) == 2:
                 self.sector_ends = [float(ends[0]), float(ends[1])]
+            self.redrawing = data.get("outline_v") != OUTLINE_V
         except (AttributeError, OSError, ValueError, KeyError, TypeError, IndexError):
             pass                                  # no saved map for this track yet
 
@@ -704,7 +715,8 @@ class _Outline:
         than a tenth of the lap means the sums were wrong (a reset, a wrong reading of the
         heading): that lap is not used.
         """
-        if self.complete or len(samples) < 20 or samples[0][0] != 0.0 or samples[-1][0] != 1.0:
+        if ((self.complete and not self.redrawing) or len(samples) < 20 or samples[0][0] != 0.0
+                or samples[-1][0] != 1.0):
             return False
         x0, y0 = samples[0][1], samples[0][2]
         ex, ey = samples[-1][1] - x0, samples[-1][2] - y0
@@ -719,6 +731,7 @@ class _Outline:
             (fa, xa, ya), (fb, xb, yb) = fixed[j], fixed[j + 1]
             u = 0.0 if fb <= fa else (f - fa) / (fb - fa)
             rows.append([round(xa + (xb - xa) * u, 1), round(ya + (yb - ya) * u, 1), round(f, 4)])
+        self.redrawing = False
         self._set(rows)
         self.save()
         return True
@@ -740,10 +753,13 @@ class _Outline:
         if not self._file or not self.complete:
             return
         # Merged into the file: the track's pit lane, measured from the player's stops, is kept in it
-        # too (stoptime.py).
+        # too (stoptime.py). An old map still to be drawn again keeps no mark.
         from .stoptime import merge_write
-        merge_write(self._file, {"name": self.name, "length_m": round(self.length, 1),
-                                 "sector_ends": self.sector_ends, "outline": self.rows})
+        data = {"name": self.name, "length_m": round(self.length, 1),
+                "sector_ends": self.sector_ends, "outline": self.rows}
+        if not self.redrawing:
+            data["outline_v"] = OUTLINE_V
+        merge_write(self._file, data)
 
 
 class _LapRecorder:
@@ -763,8 +779,11 @@ class _LapRecorder:
         self._prev = None
         self._lap: list | None = None
         self._origin = None
+        self._began: float | None = None         # session time the lap in progress began
+        self.done_began: float | None = None     # ... and the lap last handed back
 
-    def feed(self, frac: float, dist_m: float | None, heading: float | None, latlon, clean: bool):
+    def feed(self, frac: float, dist_m: float | None, heading: float | None, latlon, clean: bool,
+             t: float | None = None):
         if not clean or (latlon is None and heading is None):
             self._prev = self._lap = None
             return None
@@ -807,8 +826,9 @@ class _LapRecorder:
         done = None
         if self._lap is not None:
             self._lap.append((1.0, xc, yc))
-            done = self._lap
+            done, self.done_began = self._lap, self._began
         self._lap = [(0.0, xc, yc)] + ([(frac, x, y)] if frac > 0 else [])
+        self._began = t
         return done
 
 
@@ -867,6 +887,8 @@ class IracingSource:
         self._fuel_seen = self._fuel_last = 0.0
         self._last_snap = None
         self._precip_pct = False                 # a Precipitation above 1 seen: this session runs 0..100
+        self._map_pit_t: float | None = None     # session time the player was last on pit road
+        self._map_held: tuple[float, list] | None = None   # (drawn from this time, a finished clean lap)
         if self._recorder:
             self._recorder = _LapRecorder(self._recorder.length)
 
@@ -1057,7 +1079,7 @@ class IracingSource:
                 compound=compound, compound_from=compound_from, out=outs.get(idx), pit_detail=detail))
 
         player = self._cars[player_id]
-        self._map(v, player, mine[3])
+        self._map(v, player, mine[3], t)
         self.outline_rev = outline.rev + self._ends_rev
 
         fcy = bool(flags & (FLAG_CAUTION | FLAG_CAUTION_WAVING)) and not finished
@@ -1291,11 +1313,14 @@ class IracingSource:
         self._order = [e[0] for e in sorted(entries, key=key)]
         return {idx: i + 1 for i, idx in enumerate(self._order)}
 
-    def _map(self, v: Telemetry, player: _Car, in_pit: bool) -> None:
-        """Feed the player's car to the map recorder; make the map from the first clean lap."""
+    def _map(self, v: Telemetry, player: _Car, in_pit: bool, t: float) -> None:
+        """Feed the player's car to the map recorder; make the map from the first clean lap that was
+        well clear of the pits at both ends (MAP_PIT_MARGIN_S)."""
         outline, rec = self._outline, self._recorder
-        if outline.complete or rec is None:
+        if (outline.complete and not outline.redrawing) or rec is None:
             return
+        if in_pit:
+            self._map_pit_t, self._map_held = t, None   # the lap just finished ran into the pits
         speed = v.get("Speed")
         on_track = v.get("IsOnTrack")
         clean = (not in_pit and player.prev is not None and (speed or 0.0) > MAP_MIN_SPEED
@@ -1305,9 +1330,14 @@ class IracingSource:
         latlon = (lat, lon) if lat and lon and math.isfinite(lat) and math.isfinite(lon) else None
         heading = v.get("YawNorth")
         heading = heading if heading is not None and math.isfinite(heading) else None
-        lap = rec.feed(player.frac, v.get("LapDist"), heading, latlon, clean)
-        if lap:
-            outline.from_lap(lap)
+        lap = rec.feed(player.frac, v.get("LapDist"), heading, latlon, clean, t)
+        pit_t = self._map_pit_t
+        if lap and (pit_t is None or (rec.done_began is not None and rec.done_began - pit_t >= MAP_PIT_MARGIN_S)):
+            self._map_held = (t + MAP_PIT_MARGIN_S, lap)
+        held = self._map_held
+        if held and t >= held[0]:
+            self._map_held = None
+            outline.from_lap(held[1])
 
     @staticmethod
     def _clock_left(v: Telemetry, session: dict, t: float, state: int = STATE_RACING) -> float | None:

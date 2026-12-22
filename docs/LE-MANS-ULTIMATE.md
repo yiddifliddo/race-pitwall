@@ -351,20 +351,37 @@ game's memory.
 ## Track maps
 
 The game does not provide a track outline. The app records one from the cars'
-positions as they go round:
+positions over whole clean laps:
 
+- Only whole clean laps are drawn. A car's lap counts once it has crossed the
+  line at both ends of it with the app watching all the way: never in the pit
+  lane or the garage, never stopped (under about 12 mph), and no jump (going
+  back, a gap in the readings, a reset to somewhere else). The pit exit and
+  entry roads are off the racing line, but the game counts a car on them as out
+  of the pits, so a lap that began less than 20 seconds after the car was in the
+  pits is not drawn either, and a finished lap waits 20 seconds before it is
+  drawn and is dropped if the car goes into the pits meanwhile. So the lap you
+  leave the pits on (the out-lap) and the lap you come in on (the in-lap) are
+  never drawn. (Up to 0.7.5 every position out of the pits was drawn, so the
+  pit exit and entry roads got into the map, and later laps looked to be off
+  the track.)
 - The lap is split into short stretches (about one per 12 metres, between 120
-  and 900 in all). The first position seen in each stretch is kept; a point from
-  your own car replaces one from another car.
-- Only cars on track count: not waiting on the grid before the start, not in
-  the pits, and faster than about 37 mph.
-- A full grid fills the map in well under a lap. Alone it takes one lap.
+  and 900 in all). The first point of a clean lap in each stretch is kept; a
+  point from one of your own clean laps replaces one from another car. Points
+  slower than about 37 mph are left out.
+- With a full grid the map appears after about two laps. Alone it appears
+  after your first clean lap: the lap after your out-lap.
 - The map is drawn with the game's x against z (z up). At Watkins Glen this came
   out clockwise, as it is driven, so it is not mirrored.
 - When nearly all stretches are filled (98.5%), the map is saved in the
-  `tracks/` folder and reused next time. The file is named after the track, in
-  lower case with dashes, for example `watkins-glen-international.json`. A saved
-  map is only reused if the track length matches within 1%.
+  `tracks/` folder and reused next time, marked `"outline_v": 2` (drawn from
+  clean laps). The file is named after the track, in lower case with dashes,
+  for example `watkins-glen-international.json`. A saved map is only reused if
+  the track length matches within 1%.
+- A map saved without that mark (by 0.7.5 or earlier, or the Watkins Glen map
+  that comes with the app) is shown meanwhile, and drawn again from clean laps.
+  The new map takes its place once it is complete; the pit lane measured from
+  your stops stays in the same file.
 
 Real sector boundaries are learned the same way. Each car reports which sector
 it is in (1 in sector 1, 2 in sector 2, 0 in sector 3), and the app notes the

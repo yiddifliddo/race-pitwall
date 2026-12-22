@@ -152,7 +152,7 @@ In words:
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
 | `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()` |
-| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline` |
+| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
 | `simulator.py` | A made-up multiclass race | `Simulator` |
@@ -314,8 +314,15 @@ structures copied from the SDK headers the game ships. It never takes the game's
 lock: it copies a block again (a few tries at most) until two copies in a row
 agree. On top of the raw data it:
 
-- records the track map from where cars have been, and the sector boundaries
-  from where cars' sector numbers change, and saves both in `tracks/`;
+- records the track map from cars' whole clean laps (`_LapTrails`: each car's
+  lap is kept from line to line and handed to `_Outline.add_lap()` only if it
+  never touched the pits or the garage, never stopped and never jumped, began
+  `MAP_PIT_MARGIN_S` after the car was last in the pits, and the car stayed out
+  of them for that long after the line: never an out-lap, an in-lap or the pit
+  exit and entry roads; the player's points replace other cars'), and the
+  sector boundaries from where cars' sector numbers change, and saves both in
+  `tracks/` (a map drawn this way is marked `"outline_v": 2`; one without the
+  mark is shown while a new one is drawn, then replaced);
 - reads a few extras from the game's local web API on port 6397 in a background
   thread (GET only): new tyres left, the game's pit timing, the pit-menu stop time,
   what the pit menu is set to (fuel ratio, energy target, whether there is a fuel
@@ -376,9 +383,11 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   three as `last_sectors` at the line), and works out other cars' speed from
   their lap distance, because iRacing gives neither;
 - records the map from one clean lap of the player's own car (`_LapRecorder`:
-  Lat/Lon if published, else dead reckoning from `LapDist` and `YawNorth`) and
-  saves it as `tracks/iracing-<track>.json`; every car is drawn on it by lap
-  fraction;
+  Lat/Lon if published, else dead reckoning from `LapDist` and `YawNorth`; a lap
+  begun within `MAP_PIT_MARGIN_S` of pit road, or followed by pit road within it,
+  is not used) and saves it as `tracks/iracing-<track>.json`, marked
+  `"outline_v": 2` (a map without the mark is shown until the next clean lap
+  replaces it); every car is drawn on it by lap fraction;
 - reads the weather (`TrackWetness`, `Precipitation`, `WeatherDeclaredWet`,
   `Skies`, `TrackTempCrew`, `AirTemp`, `WindVel`), every car's compound
   (`CarIdxTireCompound` through `DriverTires`: `game` for cars of the player's

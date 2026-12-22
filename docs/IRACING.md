@@ -414,6 +414,11 @@ the map is recorded from your own car over one clean lap:
 - A lap counts only if it is clean from line to line: not in the pits, on
   track (`PlayerTrackSurface` and `IsOnTrack`), above 17 m/s (about 38 mph), and
   with no jump or step back in lap distance.
+- It must also be clear of pit road at both ends: a lap that began less than 20
+  seconds after you were on pit road is not used, and a finished lap waits 20
+  seconds before it is drawn and is dropped if you go onto pit road meanwhile.
+  So where a pit exit or entry road crosses the line off pit road, it is never
+  drawn: never the out-lap or the in-lap.
 - Dead reckoning drifts, so the lap does not quite close. The gap is shared out
   along the lap. A gap of more than a tenth of the lap means the sums were wrong
   (a reset, a wrong heading), and that lap is not used.
@@ -422,10 +427,12 @@ the map is recorded from your own car over one clean lap:
   `iracing-watkins-glen-international-boot.json`. The file format is the same as
   Le Mans Ultimate's, but the `iracing-` prefix keeps the two games' maps of the
   same track apart. A saved map is reused if the track length matches within 1%.
+  It is marked `"outline_v": 2`; a map saved without the mark (0.7.5 or earlier)
+  is shown until your next clean lap draws it again.
 - Every car is then drawn on the map at its lap fraction.
 
 Until the map exists, the map panel stays empty and the cars are sent at
-(0, 0). Le Mans Ultimate's map grows on screen while it records; iRacing's
+(0, 0). Le Mans Ultimate's map grows on screen a clean lap at a time; iRacing's
 appears whole after the first clean lap. An incident logged before the map
 exists keeps (0, 0), which is where the line is on the recorded map.
 

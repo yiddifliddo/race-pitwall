@@ -59,9 +59,12 @@ matched the game's results file), except where marked:
   item (the compound set for the next stop) and the TireManagement screen's compound list come
   from the web API. NOT YET SEEN LIVE: rain itself, and whether other cars' slots are filled.
 
-The track outline is not exposed either. It is recorded from the cars' positions as
-they go round (a full grid covers the lap in well under a lap), then saved in the
-`tracks/` folder so the map is there straight away next time.
+The track outline is not exposed either. It is recorded from the cars' positions over
+whole clean laps (from the line to the line, never near the pits: the pit exit and entry
+roads are off the racing line, and mInPits is false on them), the player's laps first and
+other cars' to fill in, then saved in the `tracks/` folder (marked "outline_v": 2) so the
+map is there straight away next time. A map saved by an earlier version (no mark) is shown
+until a new one has been drawn from clean laps, then replaced.
 """
 from __future__ import annotations
 
@@ -90,6 +93,15 @@ MAX_PATH = 260
 # "Waiting for Le Mans Ultimate" means the game is not there.
 GONE_HEAD = "Waiting for Le Mans Ultimate"
 NO_SESSION = "Le Mans Ultimate is running. Waiting for a session to load."
+
+# The track map (_Outline, _LapTrails). Only whole clean laps are drawn: a car's lap from the line to
+# the line, out of the pits and the garage the whole way and for MAP_PIT_MARGIN_S either side of it (the
+# pit exit and entry roads lie off the racing line, and the game counts a car out of the pits on them),
+# never stopped, with no jump. Samples slower than MAP_MIN_KPH are not drawn (the pit lane limit).
+OUTLINE_V = 2                # saved with a map drawn this way; a saved map without it is drawn again
+MAP_MIN_KPH = 60.0
+MAP_STOPPED_KPH = 20.0       # slower: stopped (in a pit box, or a spin), so the lap is not drawn
+MAP_PIT_MARGIN_S = 20.0
 
 # ScoringInfoV01.mSectorFlag index for sectors 1, 2, 3, and the values it takes.
 # Checked on the live game (Watkins Glen, 11 December 2026): a car stopped in sector 2
@@ -1036,7 +1048,12 @@ class _WebApi(threading.Thread):
 
 
 class _Outline:
-    """Builds the track map from where cars have been: one point per stretch of lap distance."""
+    """Builds the track map from cars' clean laps (_LapTrails): one point per stretch of lap distance.
+
+    A saved map without the OUTLINE_V mark (drawn by an earlier version from every sample out of the
+    pits, the pit exit and entry roads too) is shown meanwhile, and drawn again from clean laps: the
+    new one takes its place, and its file, once it is complete.
+    """
 
     def __init__(self, name: str, length_m: float, cache_dir: Path | None):
         self.name, self.length = name, length_m
@@ -1045,9 +1062,13 @@ class _Outline:
         self.complete = False
         self.rev = 0
         self.sector_ends: list[float] | None = None
-        self._bumped = 0.0
+        self._redraw: dict[int, tuple[float, float, float, bool]] | None = None   # the new map, while the old shows
         self._file = cache_dir / f"{_slug(name)}.json" if cache_dir else None
         self._load()
+
+    @property
+    def redrawing(self) -> bool:
+        return self._redraw is not None
 
     def _load(self) -> None:
         try:
@@ -1061,24 +1082,32 @@ class _Outline:
                 self.sector_ends = [float(ends[0]), float(ends[1])]
             self.complete = True
             self.rev = 1
+            if data.get("outline_v") != OUTLINE_V:
+                self._redraw = {}
         except (AttributeError, OSError, ValueError, KeyError, TypeError, IndexError):
             pass                                  # no saved map for this track yet
 
-    def add(self, frac: float, x: float, y: float, is_player: bool) -> None:
-        if self.complete:
+    def add_lap(self, samples: list[tuple[float, float, float]], is_player: bool) -> None:
+        """One car's whole clean lap of (lap fraction, x, y). The player's points take the place of other
+        cars' (their line is the one the driver knows); otherwise the first point in each stretch stays."""
+        if self.complete and self._redraw is None:
             return
-        b = min(self.n - 1, int(frac * self.n))
-        have = self.points.get(b)
-        if have is None or (is_player and not have[3]):
-            self.points[b] = (x, y, frac, is_player)
-            now = time.monotonic()
-            if have is None and now - self._bumped > 2.0:     # let the screen redraw as it grows
-                self._bumped = now
-                self.rev += 1
-            if len(self.points) >= 0.985 * self.n:
-                self.complete = True
-                self.rev += 1
-                self.save()
+        points = self.points if self._redraw is None else self._redraw
+        grew = False
+        for frac, x, y in samples:
+            b = min(self.n - 1, int(frac * self.n))
+            have = points.get(b)
+            if have is None or (is_player and not have[3]):
+                points[b] = (x, y, frac, is_player)
+                grew = True
+        if len(points) >= 0.985 * self.n:
+            if self._redraw is not None:
+                self.points, self._redraw = self._redraw, None
+            self.complete = True
+            self.rev += 1
+            self.save()
+        elif grew and self._redraw is None:       # let the screen redraw as the new map grows
+            self.rev += 1
 
     def rows(self) -> list[list[float]]:
         pts = sorted(self.points.values(), key=lambda p: p[2])
@@ -1088,10 +1117,70 @@ class _Outline:
         if not self._file or not self.complete:
             return
         # Merged into the file: the track's pit lane, measured from the player's stops, is kept in it
-        # too (stoptime.py).
+        # too (stoptime.py). An old map still being drawn again keeps no mark.
         from .stoptime import merge_write
-        merge_write(self._file, {"name": self.name, "length_m": round(self.length, 1),
-                                 "sector_ends": self.sector_ends, "outline": self.rows()})
+        data = {"name": self.name, "length_m": round(self.length, 1),
+                "sector_ends": self.sector_ends, "outline": self.rows()}
+        if self._redraw is None:
+            data["outline_v"] = OUTLINE_V
+        merge_write(self._file, data)
+
+
+class _LapTrail:
+    """One car's lap in progress, for the map."""
+    __slots__ = ("prev", "lap", "pit_at", "held")
+
+    def __init__(self):
+        self.prev: tuple[float, float, float] | None = None   # (lap fraction, x, y) at the last sample
+        self.lap: list[tuple[float, float, float]] | None = None   # since the line; None: not a clean lap
+        self.pit_at: float | None = None          # session time last seen in the pits (or stopped)
+        self.held: list[tuple[float, list, bool]] = []   # (drawn from this time, lap, from the player)
+
+
+class _LapTrails:
+    """Hands every car's whole clean laps to the map, and nothing else.
+
+    A lap is clean when the car crossed the line at both ends of it with every sample seen in between:
+    never in the pit lane or the garage, never stopped, never a jump (going back, a gap, a reset to
+    somewhere else). The lap after the car left the pits counts only if it began MAP_PIT_MARGIN_S
+    after the car was last in them, and a finished lap waits that long before it is drawn, and is
+    dropped if the car goes into the pits meanwhile: so the pit exit and entry roads, which the game
+    counts as out of the pits, are never drawn even where they cross the line.
+    """
+
+    def __init__(self, length_m: float):
+        self.length = length_m
+        self._cars: dict[int, _LapTrail] = {}
+
+    def feed(self, car: int, et: float, frac: float | None, x: float, y: float, speed_kph: float,
+             in_pit: bool, is_player: bool) -> list[tuple[list, bool]]:
+        """One sample of one car (frac None: its lap distance is not known). Returns the laps to draw now,
+        as (samples, from the player)."""
+        t = self._cars.setdefault(car, _LapTrail())
+        ready = [(lap, mine) for at, lap, mine in t.held if et >= at]
+        t.held = [h for h in t.held if et < h[0]]
+        if in_pit or speed_kph < MAP_STOPPED_KPH:
+            t.pit_at, t.held, t.lap = et, [], None   # the lap that ended just now ran into the pits: not drawn
+        if frac is None or not (math.isfinite(x) and math.isfinite(y)):
+            t.prev = t.lap = None
+            return ready
+        prev, t.prev = t.prev, (frac, x, y)
+        if prev is None:
+            return ready
+        pf, px, py = prev
+        crossed = pf - frac > 0.5
+        step = frac - pf + (1.0 if crossed else 0.0)
+        if step < -0.002 or step > 0.05 or math.hypot(x - px, y - py) > 1.5 * max(0.0, step) * self.length + 30.0:
+            t.lap = None                          # a jump: not one lap seen whole
+            return ready
+        if crossed:
+            if t.lap is not None:
+                t.held.append((et + MAP_PIT_MARGIN_S, t.lap, is_player))
+            near_pits = in_pit or (t.pit_at is not None and et - t.pit_at < MAP_PIT_MARGIN_S)
+            t.lap = None if near_pits else []
+        if t.lap is not None and speed_kph > MAP_MIN_KPH:
+            t.lap.append((frac, x, y))
+        return ready
 
 
 # -- the source ---------------------------------------------------------------
@@ -1109,6 +1198,7 @@ class LmuSource:
         self.outline_rev = 0                     # changes when the recorded outline has grown
         self._restarts = 0
         self._outline: _Outline | None = None
+        self._trails: _LapTrails | None = None   # each car's lap in progress for the map, per session
         self._reset()
 
     def _reset(self) -> None:
@@ -1166,6 +1256,7 @@ class LmuSource:
             self._restarts += 1
             self.session_id = (key, self._restarts)
             self._reset()
+            self._trails = _LapTrails(length)
             if self._outline is None or (self._outline.name, round(self._outline.length)) != (track, round(length)):
                 self._outline = _Outline(track, length, self.cache_dir)
             if self._outline.sector_ends:         # keep refining what an earlier session found
@@ -1195,6 +1286,7 @@ class LmuSource:
             if "pace" in cls.lower() or "safety" in cls.lower():
                 continue
             frac = min(0.9999, max(0.0, v.mLapDist / length)) if math.isfinite(v.mLapDist) else 0.0
+            map_frac = frac if math.isfinite(v.mLapDist) else None   # as the game gives it, for the map
             in_pit = bool(v.mInPits or v.mInGarageStall)
             speed = math.sqrt(v.mLocalVel.x ** 2 + v.mLocalVel.y ** 2 + v.mLocalVel.z ** 2) * 3.6
             if not math.isfinite(speed):
@@ -1241,9 +1333,14 @@ class LmuSource:
                 compound_from="game" if (slots.get(v.mID) or {}).get("compound") else None,
                 pit_detail=self._pit_detail(v, slots.get(v.mID))))
 
+            # The map: the car's whole clean laps only (_LapTrails), from the lap distance as the game
+            # gives it (a car on the grid is then just before the line, and its start is a crossing).
+            # Nothing more to draw once the map is done (and not being drawn again).
+            if not outline.complete or outline.redrawing:
+                for lap, mine in self._trails.feed(v.mID, et, map_frac, x, y, speed, in_pit, bool(v.mIsPlayer)):
+                    outline.add_lap(lap, mine)
             on_track = v.mID in self._started and not in_pit
-            if on_track and speed > 60.0:
-                outline.add(frac, x, y, bool(v.mIsPlayer))
+            if on_track and speed > MAP_MIN_KPH:
                 self._learn_sectors(v.mID, v.mSector, frac)
             else:
                 self._sector.pop(v.mID, None)

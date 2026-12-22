@@ -307,8 +307,10 @@ and troubleshooting, in plain words. This README is the project overview.
   the leader and your class's pace.
 - **Timing:** position, class position, live gaps to the cars just ahead and
   behind in your class, and your best sector times this session.
-- **Track map:** recorded as you drive, saved and reused (Le Mans Ultimate: from
-  every car as it goes round; iRacing: from one clean lap of your own car).
+- **Track map:** recorded as you drive from whole clean laps only (never an
+  out-lap or an in-lap, so never the pit roads), saved and reused (Le Mans
+  Ultimate: from every car's clean laps, yours first; iRacing: from one clean lap
+  of your own car). A map saved by 0.7.5 or earlier is drawn again once.
   Stopped cars are marked on it and yellow sectors are highlighted.
 - **Review page** (`/review`): every logged lap, per track and per session, with
   fuel, energy, tyre wear and the conditions (rain, wetness, track temperature,

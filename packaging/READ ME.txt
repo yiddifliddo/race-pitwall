@@ -572,6 +572,10 @@ KNOWN LIMITS
   iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
   the pits only, so there is no tyre wear rate and no tyre warning. The track
   map appears after your first clean lap. If it looks mirrored, please say so.
+  In both games the track map is drawn from whole clean laps only, never the
+  lap you leave the pits on or come in on, so the pit exit and entry roads
+  never get into it. A map saved by 0.7.5 or earlier (and the Watkins Glen map
+  that comes with the app) is shown until clean laps have drawn it again.
   The spoken gaps and fastest sectors have not been tried in either game yet,
   only in the simulator. iRacing gives no "lap invalid" signal, so a sector driven
   off track can still be called as your fastest.

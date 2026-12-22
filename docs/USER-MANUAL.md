@@ -828,7 +828,8 @@ shown in a race (the banner and the stop box take over) or on a test day.
 
 ### Track map and incidents (left)
 
-- The map is drawn from where the cars have been (see [The map](#the-map)).
+- The map is drawn from the cars' whole clean laps, never the pit roads (see
+  [The map](#the-map)).
   Cars are dots in their class colour; your car is the larger white dot. Cars in
   the pits are faded. Hover over a car for its number, driver, class, place and
   speed in mph.
@@ -4316,9 +4317,9 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   [Yellow flags](#yellow-flags)). Not yet seen in the real sim.
 - **No virtual energy**: fuel alone decides the stops.
 - **No fuel ratio**: fuel is given in litres.
-- **The map** appears after your first clean lap, recorded from your own car,
-  and is saved as `tracks\iracing-<track>.json`. If it looks mirrored, please say
-  so.
+- **The map** appears after your first clean lap (never your out-lap or in-lap),
+  recorded from your own car, and is saved as `tracks\iracing-<track>.json`. If
+  it looks mirrored, please say so.
 - **Pit timing** is always the app's assumption (iRacing does not give it).
 - **Team races**: iRacing does not list the team, so give `--drivers`.
 - **The Race Day Brief**: the race calendar is Le Mans Ultimate's only. Plan
@@ -4466,12 +4467,20 @@ Press the **Screen** chip in the main screen's top bar (see
 
 ### The map
 
-- **Le Mans Ultimate**: the map is drawn from where the cars have been. With a
-  full grid it fills in within a lap; alone it takes one lap. Until then you
-  see part of it.
+- Only whole clean laps are drawn: from the line to the line, never in the pits
+  or the garage, never stopped. The lap you leave the pits on (the out-lap) and
+  the lap you come in on (the in-lap) are never drawn, so the pit exit and
+  entry roads never get into the map.
+- **Le Mans Ultimate**: the map is drawn from every car's clean laps, yours
+  first. With a full grid it fills in within about two laps; alone it appears
+  after your first clean lap (the lap after your out-lap). Until then you see
+  part of it.
 - **iRacing**: the map is empty until your first clean lap, then appears whole.
-- Maps are saved in the `tracks` folder and reused next time. To record one
-  again, close the app and delete that track's file from `tracks`.
+- Maps are saved in the `tracks` folder and reused next time. A map saved by
+  0.7.5 or earlier (and the Watkins Glen map that comes with the app) is shown
+  until a new one has been drawn from clean laps, then replaced: once, on its
+  own. To record one again, close the app and delete that track's file from
+  `tracks`.
 - A map that looks mirrored, or wrong, is worth reporting (iRacing especially).
 
 ### No voice

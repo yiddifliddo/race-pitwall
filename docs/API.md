@@ -207,10 +207,13 @@ The track map. `{}` until the source has given a first reading.
 | `complete` | bool | Live game only: the whole lap has been recorded. While `false` the page draws an open line. |
 | `sector_ends` | `[f1, f2]` or null | Live game only: where sectors 1 and 2 end, as lap fractions, once learned. The page falls back to thirds. |
 
-With Le Mans Ultimate the outline is recorded as cars go round, so early on it
-may be empty or partial. With iRacing it is empty until one clean lap of the
-player's car has been recorded (or a saved map is loaded), then complete. The
-page draws nothing until there are two points.
+With Le Mans Ultimate the outline is recorded from cars' whole clean laps
+(never an out-lap or an in-lap, so never the pit roads), so early on it may be
+empty or partial. With iRacing it is empty until one clean lap of the player's
+car has been recorded (or a saved map is loaded), then complete. A saved map
+from 0.7.5 or earlier is sent (`complete` true) until a new one has been drawn
+from clean laps; then `rev` changes and the new one is sent. The page draws
+nothing until there are two points.
 
 ### GET /api/info
 

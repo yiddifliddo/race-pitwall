@@ -19,6 +19,19 @@ While the version starts with 0, anything can still change between versions.
   70 ... Rear left cold, 51", with "Tyres are cold" on the out-lap. A point
   of a tyre's reading the game leaves at 0 is left out of its average, so it
   cannot pull a hot tyre down to cold.
+- The track map no longer draws the pit exit and entry roads. Le Mans Ultimate
+  counts a car out of the pits on those roads, so the map took them in from
+  the lap you left the pit box on, and on later laps your car looked to be
+  off the track. The map is now drawn from whole clean laps only: from the
+  line to the line, never in the pits or the garage, never stopped, no jump,
+  and clear of the pits for 20 seconds either side, so never an out-lap or an
+  in-lap. The player's clean laps come first; other cars' clean laps fill in.
+  iRacing's map (one clean lap of your own car) gets the same 20 seconds
+  either side, for a pit road that crosses the line.
+- A map saved by 0.7.5 or earlier (and the Watkins Glen map that comes with
+  the app) is shown until a new one has been drawn from clean laps, then
+  replaced, once and on its own; the pit lane measured from your stops stays
+  in the same file. Maps drawn the new way are marked `"outline_v": 2`.
 
 ### Changed
 

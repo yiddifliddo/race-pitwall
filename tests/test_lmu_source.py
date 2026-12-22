@@ -479,17 +479,183 @@ class LmuSourceTests(unittest.TestCase):
         self.assertEqual(det.incidents, [])
 
     def drive_lap(self, start_et=100.0, laps_done=3):
-        """Both cars go once round at 5 samples a second; returns the last snapshot."""
-        et, snap, dist = start_et, None, 0.0
-        while dist < LENGTH:
-            self.game.place_car(self.me, dist, laps_done)
-            self.game.place_car(self.other, (dist + 3000.0) % LENGTH, laps_done)
+        """Both cars go round at 50 m/s, 5 samples a second: the player from just before the line,
+        once round and on past MAP_PIT_MARGIN_S (so its whole lap is drawn); returns the last snapshot."""
+        et, snap, dist = start_et, None, -100.0
+        while dist < LENGTH + 50.0 * (lmu.MAP_PIT_MARGIN_S + 1.0):
+            self.game.place_car(self.me, dist % LENGTH, laps_done + int(dist // LENGTH), speed=50.0)
+            other = dist + 3000.0
+            self.game.place_car(self.other, other % LENGTH, laps_done + int(other // LENGTH), speed=50.0)
             self.tele.mFuel = 60.0 - 3.0 * dist / LENGTH
             self.game.publish(et)
             snap = self.src.poll()
-            dist += 14.0
+            dist += 10.0
             et += 0.2
         return snap
+
+    # -- the map: whole clean laps only ------------------------------------------------------------
+    PIT_OFFSET = 40.0                                     # the pit lane and its roads: 40 m inside the track
+
+    def put(self, v, dist, laps, offset=0.0, speed=50.0, pit=False, garage=False):
+        """A car at this lap distance, `offset` metres inside the racing line (the circle)."""
+        self.game.place_car(v, dist % LENGTH, laps, speed=speed)
+        a = 2 * math.pi * (dist % LENGTH) / LENGTH
+        v.mPos.x, v.mPos.z = (RADIUS - offset) * math.cos(a), (RADIUS - offset) * math.sin(a)
+        v.mInPits, v.mInGarageStall = pit, garage
+
+    def drive_out_laps_and_in(self, clean_laps=2, et=100.0):
+        """The player's session: out of the garage (box at 0.90), down the pit lane (in the pits to 0.96),
+        along the pit exit road over the line (out of the pits, still off the track) and onto the track
+        at 0.10; `clean_laps` whole laps; then off the track at 0.93 onto the pit entry road, over the
+        line, into the pit lane at 0.03 and the box at 0.06. The rival sits in its garage."""
+        self.put(self.other, 900.0, 3, speed=0.0, pit=True, garage=True)
+        box = 0.90 * LENGTH
+        dist, laps = box, 0
+        for _ in range(10):                               # in the garage, then off down the pit lane
+            self.put(self.me, dist, laps, offset=self.PIT_OFFSET, speed=0.0, pit=True, garage=True)
+            self.game.publish(et)
+            self.src.poll()
+            et += 0.2
+        while dist < 0.96 * LENGTH:                       # the pit lane at the limit
+            self.put(self.me, dist, laps, offset=self.PIT_OFFSET, speed=16.0, pit=True)
+            self.game.publish(et)
+            self.src.poll()
+            dist += 3.2
+            et += 0.2
+        join, end = (1.08 * LENGTH, 1.10 * LENGTH), (clean_laps + 1.93) * LENGTH
+        while dist < end:                                 # the exit road, the clean laps
+            off = self.PIT_OFFSET if dist < join[0] else self.PIT_OFFSET * max(0.0, join[1] - dist) / (join[1] - join[0])
+            self.put(self.me, dist, laps + int(dist // LENGTH), offset=off)
+            self.game.publish(et)
+            self.src.poll()
+            dist += 10.0
+            et += 0.2
+        lane, stop = end + 0.10 * LENGTH, end + 0.13 * LENGTH
+        while dist < stop:                                # the entry road, over the line, into the pit lane
+            off = self.PIT_OFFSET * min(1.0, (dist - end) / (0.02 * LENGTH))
+            pit = dist >= lane
+            self.put(self.me, dist, laps + int(dist // LENGTH), offset=off, speed=16.0 if pit else 50.0, pit=pit)
+            self.game.publish(et)
+            self.src.poll()
+            dist += 3.2 if pit else 10.0
+            et += 0.2
+        for _ in range(200):                              # stopped in the box
+            self.put(self.me, stop, laps + int(stop // LENGTH), offset=self.PIT_OFFSET, speed=0.0, pit=True)
+            self.game.publish(et)
+            self.src.poll()
+            et += 0.2
+        return et
+
+    def assert_on_the_racing_line(self, rows):
+        self.assertTrue(rows)
+        for x, y, frac in rows:
+            self.assertAlmostEqual(math.hypot(x, y), RADIUS, delta=0.2, msg=f"a point off the track at {frac}")
+
+    def test_the_map_is_drawn_from_whole_clean_laps_never_the_pit_roads(self):
+        # The user's case: the map began at the pit box, so the pit exit and entry roads (off the track,
+        # but out of the pits to the game) were drawn, and later laps looked to be off the track.
+        self.game.data.scoring.scoringInfo.mSession = 1
+        self.drive_out_laps_and_in(clean_laps=2)
+        self.assertTrue(self.src.track_extra()["complete"])
+        rows = self.src.track_outline()
+        self.assertGreater(len(rows), 0.985 * self.src._outline.n - 1)
+        self.assert_on_the_racing_line(rows)
+        saved = json.loads((Path(self.tmp.name) / "test-ring.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["outline_v"], lmu.OUTLINE_V)
+        self.assert_on_the_racing_line(saved["outline"])
+
+    def test_no_clean_lap_no_map(self):
+        # Out of the pits and straight back in: the out-lap and the in-lap, nothing drawn at all.
+        self.game.data.scoring.scoringInfo.mSession = 1
+        self.drive_out_laps_and_in(clean_laps=0)
+        self.assertFalse(self.src.track_extra()["complete"])
+        self.assertEqual(self.src.track_outline(), [])
+        self.assertFalse((Path(self.tmp.name) / "test-ring.json").exists())
+
+    def test_the_in_lap_is_not_drawn(self):
+        # The out-lap, then one lap from the line to the line that ran onto the pit entry road before the
+        # line (out of the pits to the game) and into the pit lane just after it: the in-lap. Not drawn.
+        self.game.data.scoring.scoringInfo.mSession = 1
+        self.drive_out_laps_and_in(clean_laps=1)
+        self.assertFalse(self.src.track_extra()["complete"])
+        self.assertEqual(self.src.track_outline(), [])
+        self.assertFalse((Path(self.tmp.name) / "test-ring.json").exists())
+
+    def test_the_players_points_take_the_place_of_other_cars(self):
+        outline = lmu._Outline("Test Ring", LENGTH, None)
+
+        def half(r, start):                               # half a lap 5 m apart, at radius r
+            return [((d % LENGTH) / LENGTH, r * math.cos(2 * math.pi * d / LENGTH), r * math.sin(2 * math.pi * d / LENGTH))
+                    for d in range(int(start), int(start + LENGTH / 2), 5)]
+
+        outline.add_lap(half(RADIUS + 5.0, 0.0), False)  # another car's line, then the player's over it
+        outline.add_lap(half(RADIUS, 0.0), True)
+        outline.add_lap(half(RADIUS + 5.0, 0.0), False)  # and another car's again: the player's stays
+        self.assertFalse(outline.complete)
+        for x, y, frac in outline.rows():
+            self.assertAlmostEqual(math.hypot(x, y), RADIUS, delta=1.0, msg=f"another car's point at {frac}")
+        outline.add_lap(half(RADIUS + 5.0, LENGTH / 2), False)   # the other half from another car fills it
+        self.assertTrue(outline.complete)
+
+    def test_an_old_map_is_shown_until_clean_laps_draw_it_again(self):
+        # A map saved by an earlier version (no "outline_v"), with the pit exit road drawn into it,
+        # and the pit lane measured from the player's stops in the same file.
+        old = [[round((RADIUS - (self.PIT_OFFSET if i < 10 else 0.0)) * math.cos(2 * math.pi * i / 200), 1),
+                round((RADIUS - (self.PIT_OFFSET if i < 10 else 0.0)) * math.sin(2 * math.pi * i / 200), 1),
+                round(i / 200, 4)] for i in range(200)]
+        lane = {"entry_frac": [0.93], "note": "kept"}
+        f = Path(self.tmp.name) / "test-ring.json"
+        f.write_text(json.dumps({"name": "Test Ring", "length_m": LENGTH, "sector_ends": [0.3, 0.7],
+                                 "outline": old, "pit_lane": lane}), encoding="utf-8")
+        src = self.src = lmu.LmuSource(cache_dir=self.tmp.name, map_name=self.game.name, web_api_port=None)
+        self.game.data.scoring.scoringInfo.mSession = 1
+        self.game.publish(99.0)
+        src.poll()
+        self.assertTrue(src.track_extra()["complete"])
+        self.assertEqual(src.track_outline(), old)       # shown meanwhile
+        self.assertTrue(src._outline.redrawing)
+        rev = src.outline_rev
+        self.drive_out_laps_and_in(clean_laps=2)
+        self.assertFalse(src._outline.redrawing)
+        self.assertGreater(src.outline_rev, rev)
+        rows = src.track_outline()
+        self.assertGreater(len(rows), 300)
+        self.assert_on_the_racing_line(rows)
+        saved = json.loads(f.read_text(encoding="utf-8"))
+        self.assertEqual(saved["outline_v"], lmu.OUTLINE_V)
+        self.assertEqual(len(saved["outline"]), len(rows))
+        self.assertEqual(saved["pit_lane"], lane)        # the pit lane kept in the same file
+        again = lmu.LmuSource(cache_dir=self.tmp.name, map_name=self.game.name, web_api_port=None)
+        again.poll()
+        self.assertFalse(again._outline.redrawing)      # drawn the new way: kept for good
+        self.assertEqual(again.track_outline(), rows)
+
+    def test_a_lap_with_a_jump_or_a_stop_is_not_drawn(self):
+        trails = lmu._LapTrails(LENGTH)
+
+        def lap(et, jump_at=None, stop_at=None, offset=0.0):
+            got = []
+            for i in range(-5, 620):
+                d = 10.0 * i
+                a = 2 * math.pi * (d % LENGTH) / LENGTH
+                r = RADIUS + (500.0 if jump_at is not None and abs(d - jump_at) < 15 else 0.0)
+                speed = 0.0 if stop_at is not None and abs(d - stop_at) < 15 else 180.0
+                got += trails.feed(1, et, (d % LENGTH) / LENGTH, r * math.cos(a), r * math.sin(a), speed,
+                                   False, True)
+                et += 0.2
+            a = 2 * math.pi * 0.05
+            for _ in range(120):                          # on past the line long enough to be drawn
+                got += trails.feed(1, et, 0.05, RADIUS * math.cos(a), RADIUS * math.sin(a), 180.0, False, True)
+                et += 0.2
+            return et, got
+
+        et, got = lap(0.0, jump_at=3000.0)                # put back somewhere else and back again
+        self.assertEqual(got, [])
+        et, got = lap(et + 1000.0, stop_at=3000.0)        # stopped out there (or in a box the game missed)
+        self.assertEqual(got, [])
+        et, got = lap(et + 1000.0)                        # a clean one
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0][1])
 
     def test_records_outline_and_sector_boundaries_then_reuses_them(self):
         self.game.publish(99.0)

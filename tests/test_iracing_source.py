@@ -949,7 +949,9 @@ class IracingSourceTests(unittest.TestCase):
         self.assertFalse(self.src.track_extra()["complete"])
         self.assertEqual(self.src.track_outline(), [])
         rev = self.src.outline_rev
-        t, s = self.drive(t, 100.0, LENGTH, 3)
+        t, s = self.drive(t, 100.0, LENGTH - 100.0, 3)            # the whole lap: drawn a while after the line
+        self.assertFalse(self.src.track_extra()["complete"])
+        t, s = self.drive(t, LENGTH, 14.0 * 5 * (ir.MAP_PIT_MARGIN_S + 1.0), 3)
         extra = self.src.track_extra()
         self.assertTrue(extra["complete"])
         self.assertGreater(self.src.outline_rev, rev)
@@ -981,6 +983,98 @@ class IracingSourceTests(unittest.TestCase):
         self.poll(t)
         t, _ = self.drive(t + 0.2, 2300.0, LENGTH - 2200.0, 3)
         self.assertFalse(self.src.track_extra()["complete"])
+
+    PIT_OFFSET = 40.0                                             # the pit lane and its roads: 40 m inside the track
+
+    def gps_session(self, clean_laps, cache_dir, laps0=0):
+        """The player out of the pit stall (0.90 of the lap) and down pit road (to 0.96), along the pit exit
+        road over the line (off pit road, on the track surface, still 40 m off the racing line) and onto the
+        track at 0.10; `clean_laps` whole laps; then onto the pit entry road at 0.93, over the line, onto
+        pit road at 0.03 and stopped. `laps0` laps done before it (above 0: a stop in mid-session, so the
+        out-lap's crossing of the line is seen). Positions from Lat/Lon. Returns the reader."""
+        game = FakeIracing(self.game.name + f"_pits{clean_laps}_{laps0}", VARS + [("Lat", 5, 1), ("Lon", 5, 1)])
+        self.addCleanup(game.close)
+        game.set_info(to_yaml(session_doc(self.drivers)))
+        game.values.update(self.game.values)
+        src = ir.IracingSource(cache_dir=cache_dir, map_name=game.name)
+        lat0, lon0, t = 50.0, 6.0, 10.0
+
+        def at(dist, offset, speed, pit=False, stall=False):
+            nonlocal t
+            frac = (dist % LENGTH) / LENGTH
+            a = 2 * math.pi * frac
+            x, y = (RADIUS - offset) * math.cos(a), (RADIUS - offset) * math.sin(a)
+            game.set_car(7, laps=laps0 + int(dist // LENGTH), pct=frac, surface=1 if stall else 3, pit=pit)
+            game.publish(SessionTime=t, LapDist=frac * LENGTH, LapDistPct=frac, YawNorth=0.0, Speed=speed,
+                         OnPitRoad=pit, PlayerTrackSurface=1 if stall else 3,
+                         Lat=lat0 + math.degrees(y / ir.EARTH_R),
+                         Lon=lon0 + math.degrees(x / (ir.EARTH_R * math.cos(math.radians(lat0)))))
+            src.poll()
+            t += 0.2
+
+        dist = 0.90 * LENGTH
+        for _ in range(10):
+            at(dist, self.PIT_OFFSET, 0.0, pit=True, stall=True)
+        while dist < 0.96 * LENGTH:
+            at(dist, self.PIT_OFFSET, 16.0, pit=True)
+            dist += 3.2
+        join, end = (1.08 * LENGTH, 1.10 * LENGTH), (clean_laps + 1.93) * LENGTH
+        while dist < end:
+            off = self.PIT_OFFSET if dist < join[0] else self.PIT_OFFSET * max(0.0, join[1] - dist) / (join[1] - join[0])
+            at(dist, off, 50.0)
+            dist += 10.0
+        lane, stop = end + 0.10 * LENGTH, end + 0.13 * LENGTH
+        while dist < stop:
+            pit = dist >= lane
+            at(dist, self.PIT_OFFSET * min(1.0, (dist - end) / (0.02 * LENGTH)), 16.0 if pit else 50.0, pit=pit)
+            dist += 3.2 if pit else 10.0
+        for _ in range(200):
+            at(stop, self.PIT_OFFSET, 0.0, pit=True)
+        return src
+
+    def assert_on_the_racing_line(self, rows):
+        self.assertTrue(rows)
+        for x, y, frac in rows:                                   # the line at the origin, centre (-R, 0)
+            self.assertAlmostEqual(math.hypot(x + RADIUS, y), RADIUS, delta=1.0, msg=f"a point off the track at {frac}")
+
+    def test_the_map_never_takes_the_pit_exit_or_entry_road(self):
+        # The lap begun on the pit exit road just after leaving pit road, and the lap that ran onto the pit
+        # entry road before the line: neither is drawn, though each was off pit road at the line.
+        src = self.gps_session(1, None)
+        self.assertFalse(src.track_extra()["complete"])
+        self.assertEqual(src.track_outline(), [])
+        src = self.gps_session(1, None, laps0=5)                 # a stop in mid-session: the out-lap seen whole
+        self.assertFalse(src.track_extra()["complete"])
+        self.assertEqual(src.track_outline(), [])
+        src = self.gps_session(2, self.tmp.name)                 # one whole lap clear of the pits: drawn
+        self.assertTrue(src.track_extra()["complete"])
+        self.assert_on_the_racing_line(src.track_outline())
+        saved = json.loads((Path(self.tmp.name) / "iracing-test-ring.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["outline_v"], ir.OUTLINE_V)
+
+    def test_an_old_map_is_shown_until_a_clean_lap_draws_it_again(self):
+        old = [[round(RADIUS * math.cos(2 * math.pi * i / 100) - RADIUS - (self.PIT_OFFSET if i < 5 else 0.0), 1),
+                round(RADIUS * math.sin(2 * math.pi * i / 100), 1), round(i / 100, 4)] for i in range(100)]
+        lane = {"entry_frac": [0.93], "note": "kept"}
+        f = Path(self.tmp.name) / "iracing-test-ring.json"
+        f.write_text(json.dumps({"name": "Test Ring", "length_m": LENGTH, "sector_ends": [0.3, 0.7],
+                                 "outline": old, "pit_lane": lane}), encoding="utf-8")
+        self.poll(100.0)
+        self.assertTrue(self.src.track_extra()["complete"])      # shown meanwhile
+        self.assertEqual(self.src.track_outline(), old)
+        self.assertTrue(self.src._outline.redrawing)
+        src = self.gps_session(2, self.tmp.name)
+        self.assertFalse(src._outline.redrawing)
+        rows = src.track_outline()
+        self.assertEqual(len(rows), 500)
+        self.assert_on_the_racing_line(rows)
+        saved = json.loads(f.read_text(encoding="utf-8"))
+        self.assertEqual((saved["outline_v"], saved["pit_lane"], len(saved["outline"])), (ir.OUTLINE_V, lane, 500))
+        again = ir.IracingSource(cache_dir=self.tmp.name, map_name=self.game.name)
+        self.game.publish(SessionTime=200.0)
+        again.poll()
+        self.assertFalse(again._outline.redrawing)               # drawn the new way: kept for good
+        self.assertEqual(again.track_outline(), rows)
 
     def test_the_map_from_lat_lon_when_the_sim_gives_them(self):
         game = FakeIracing(self.game.name + "_gps", VARS + [("Lat", 5, 1), ("Lon", 5, 1)])
