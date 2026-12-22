@@ -2326,8 +2326,11 @@ every corner stays at or above the wear limit to the next stop; otherwise the
 corners are planned again from each corner's tread and wear now by the Race
 Day Brief's own rule (`raceday._pick`: the pairs, one tyre, all four or none,
 the fewest new tyres that keep every corner inside the limit, relaxed as the
-brief relaxes it). A plan made on the worst tyre only has no corners and is
-all four or none as before.
+brief relaxes it). In the race the tread is measured, not estimated, so no lap
+of room past the next stop is asked for there; the fade is not counted (the
+plan's figures do not say whether it was measured) and one or two tyres take
+as long as four, so fewer tyres win every tie. A plan made on the worst tyre
+only has no corners and is all four or none as before.
 
 **When it no longer fits** (a planned stop cannot be reached, a stint is longer
 than a full load, the race is shorter or longer, a stop was missed): the same
@@ -2582,16 +2585,54 @@ passes every check is the recommended one.
   the car starts on has the formation laps) x its rate. An entry from before
   the corners were kept: the worst tyre only, labelled so.
 - **The tyres** at each stop: none, all four, the fronts, the rears, one side or
-  one tyre (never three, never a diagonal), the quickest choice that keeps
-  every corner at or above 25% tread at every stop, at the flag and at the flag
-  2 laps later, with no more new tyres than the sets give (four a set). A
-  change costs the tyre change time once, a quarter of the cold out-lap for
-  each new tyre, and each corner a quarter of the fade x its age. Worked for
-  every combination at once: what a corner costs depends only on the stop it
-  was fitted at, so the best way on from each stop is kept for each set of
-  fitted-at stops and tyres left. More than 5 stops, or the worst tyre only:
-  all four or none. With nothing above the limit, the plan that goes least far
-  below it (5% steps), marked.
+  one tyre (never three, never a diagonal). The rule (`raceday._pick`): at each
+  stop the fewest new tyres that keep every corner at or above 25% tread at
+  every stop, at the flag and at the flag 2 laps later, with no more new tyres
+  than the sets give (four a set), unless more cost no time:
+  - **Room.** A corner kept at a stop must also last one lap past the next
+    stop (`KEEP_ROOM_LAPS`: a stop a lap late); to the flag the 2 laps longer
+    are its room. Only where the sets cannot give that room is a kept corner
+    planned to the next stop itself (not a risk: still inside the limit).
+  - **Box time.** Four tyres take the tyre change time (the practice data
+    run's own stop, else the assumed 18 s). One or two take the two-tyre time
+    the pit-time learning has for the class (`pitbook.tyre_times`, read only
+    from the stand book: against a learnt four, the same share of this car's
+    four, so an online crew's 19.5 s of 24 s is 14.6 s of 18), else the same
+    as four (`raceday.two_tyre_s`). A stop that changes anything costs its box
+    time once, and each new tyre a quarter of the cold out-lap. The plan's
+    pit time counts a part stop at the two-tyre time, and the plan's notes
+    say it once ("Box time learnt from past stops: one or two tyres 8 s, four
+    18 s.").
+  - **Pace.** The fade counts only when the practice data run measured it
+    (the assumed 0.03 s a lap is no practice data), each corner a quarter of
+    the fade x its age, lap by lap. A new tyre that is not needed must gain
+    `TYRE_WORTH_S` (1.5 s: `PACE_GAIN_S`, 3 s, for two) on track or in the
+    box, so fewer tyres break every tie and save tyre sets. Of two choices as
+    good, the one with fewer new tyres in all, then the one with fewer at the
+    earlier stop: the fronts now and all four at the next, never all four now
+    with the rears "new as well" and the fronts at the next.
+  Worked for every combination at once: what a corner costs depends only on
+  the stop it was fitted at, so the best way on from each stop is kept for each
+  set of fitted-at stops and tyres left. More than 5 stops, or the worst tyre
+  only: all four or none. With nothing above the limit, the plan that goes
+  least far below it (5% steps), marked. The Spa demo (60 minutes, 27 laps,
+  wear FL 2.6 FR 3.0 RL 1.4 RR 1.6 a lap): Plan C's second stop, lap 18, the
+  rears 27% and 30% worn, is "Front Mediums. Keep Rears." (rears 39% and 45%
+  at the flag), not "All New Mediums".
+- **Why** (`stop["why"]`, `raceday._why`): every stop says why its tyres in one
+  short line of clauses, the wear % worn when you box and, kept, at the next
+  stop or the flag: some kept "Rears 30%: kept, 45% at the flag" (three kept:
+  the most worn one names it), none "All four kept, front right 57% at lap
+  18", all four the pair it was nearest keeping: "Rears 50%: new, 81% at the
+  flag if kept", "... if kept, too near the limit" (inside it, not with the
+  room), "Rears 30%: new as well" (fitted for the pace, the later stops or by
+  the driver). Where fresh tyres for the corners kept would be `PACE_GAIN_S`
+  or more quicker on the practice's own fade: ", new 7 s quicker". The worst
+  tyre only says "Tyres". Shown under the tyre call, one clause a line
+  (`raceday.why_lines`), on the dialog's strategy lines and on Main's RACE
+  BRIEF card, and on its own line under each stop in step 4. A saved plan
+  keeps whether the fade was measured and the two-tyre time
+  (`fig.fade_measured`, `fig.tyres2_s`), so its brief says the same.
 - **The window** of each stop: the earliest and latest box lap that works with
   that stop alone moved, the start load held as planned.
 - **The "if wet" fill** at each stop: All New Wets there and the fill for the

@@ -3113,6 +3113,45 @@ class TheBook(Folder):
 
 # -- the frozen copy -------------------------------------------------------------------------------
 
+class TyreTimesForThePlans(Folder):
+    """pitbook.tyre_times: the two-tyre and four-tyre times learnt for a class, for the Race Day
+    Brief's plans before the race (the start window), read only."""
+
+    def files(self) -> dict:
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.path.parent.iterdir()}
+
+    def test_the_learnt_times_for_the_class_read_only(self):
+        b = self.learnt()
+        self.assertTrue(b.save())
+        before = self.files()
+        figs = b.view("lmu", "Track A").figures("Hyper")
+        got = pb.tyre_times(self.path.parent, "lmu", "Hyper")
+        self.assertEqual(got, {"tyres2_s": figs["tyres2"]["v"], "tyres4_s": figs["tyres4"]["v"], "n": figs["tyres2"]["n"]})
+        self.assertLess(got["tyres2_s"], got["tyres4_s"])
+        self.assertEqual(pb.tyre_times(self.path.parent, "lmu", "Hypercar"), got)      # the live name too
+        self.assertEqual(self.files(), before)                                      # nothing written or moved
+        for game, cls in (("lmu", "LMGT3"), ("iracing", "Hyper"), ("lmu", None)):
+            self.assertIsNone(pb.tyre_times(self.path.parent, game, cls), (game, cls))
+
+    def test_none_without_a_sure_two_tyre_time(self):
+        b = self.book()
+        learn(b, "2026_12_01_12_30_00-11R1.xml", 1000,
+              race("Track A", "Hyper", made_up(1, 60, FIXED_A, tyres=(0, 4))))        # never two tyres
+        self.assertTrue(b.save())
+        self.assertIsNone(pb.tyre_times(self.path.parent, "lmu", "Hyper"))
+
+    def test_no_book_or_a_damaged_one_is_none_and_never_put_aside(self):
+        self.assertIsNone(pb.tyre_times(self.tmp / "nowhere", "lmu", "Hyper"))
+        self.assertIsNone(pb.tyre_times(None, "lmu", "Hyper"))
+        self.path.parent.mkdir(parents=True)
+        for text in (b"{not json", b'{"version": 1, "games": []}', b'{"version": 99}', b"\xff\xfe"):
+            self.path.write_bytes(text)
+            before = self.files()
+            self.assertIsNone(pb.tyre_times(self.path.parent, "lmu", "Hyper"), text)
+            self.assertEqual(self.files(), before)                                  # never renamed or written
+            self.assertFalse((self.path.parent / pb.BAD_NAME).exists())
+
+
 class TheView(Folder):
     def test_a_view_does_not_change_when_the_book_learns(self):
         """Taken once a session, so nothing moves under a stop or a locked plan: a race learnt

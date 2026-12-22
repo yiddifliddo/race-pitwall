@@ -18,7 +18,9 @@ The file is {"v": FILE_VERSION, "plans": [plan, ...]}. A plan is (clean):
               raceplan.NAMES or None, "stop_laps": [box laps], "tyres": [[corners changed] for each
               stop], "start": {"energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps"},
               "fig": the figures the plan was worked on, the multipliers in ({name: number}, and
-              "corners": [FL, FR, RL, RR] or None), "wet_fig": the car book's wet figures for the
+              "corners": [FL, FR, RL, RR] or None, "fade_measured": the practice measured the fade
+              (it counts in the tyre choice), "tyres2_s": the learnt box time for one or two tyres
+              or None: raceday.plan_fig), "wet_fig": the car book's wet figures for the
               same car and track, the multipliers in ({name: number}), or None: its brief's "if
               wet" fills are then worked on them, not estimated}}
 
@@ -145,6 +147,10 @@ def _plan_part(p) -> dict | None:
         fig["corners"] = [raceplan._num(c) for c in corners]
     else:
         fig["corners"] = None
+    given = p.get("fig") if isinstance(p.get("fig"), dict) else {}
+    fig["fade_measured"] = given.get("fade_measured") is True
+    two = raceplan._num(given.get("tyres2_s"))
+    fig["tyres2_s"] = two if two is not None and raceday.TWO_RANGE[0] <= two <= raceday.TWO_RANGE[1] else None
     start = raceplan._numbers(p.get("start"), raceplan._START)
     wet = {k: v for k, v in raceplan.values(p.get("wet_fig")).items() if v is not None}
     return {"letter": p.get("letter") if p.get("letter") in raceday.LETTERS else None,

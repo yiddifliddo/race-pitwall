@@ -19,15 +19,17 @@ Four steps, each one page of a big grey window (open_dialog):
               for each plan from lap 1 to the flag, a circle at each box lap with a small car seen
               from above whose new tyres are white, the box lap and its window above, the fuel
               in the game's order (energy, laps, fuel ratio, litres), each corner's wear and then
-              the tyre call below, under them the stop's "if wet" fill in teal (marked
-              "(estimate)" unless the car book has wet figures), and the plan's letter and name on
-              the right. "Ask Bernie to check these plans" (optional: the Claude link,
+              the tyre call below with why those tyres ("Rears 30%: kept" over "45% at the
+              flag"), under them the stop's "if wet" fill in teal (marked "(estimate)" unless the
+              car book has wet figures), and the plan's letter and name on the right. The plans
+              are worked with the box time for two tyres the pit-time learning has for the class
+              (the stand book in the logs folder, read only: pitbook.tyre_times), when it has one. "Ask Bernie to check these plans" (optional: the Claude link,
               claudecheck.check_plans) shows which plan Bernie would run and why, and what to
               watch, in words only: it never changes a number, and when it fails the calculated
               plans stand.
   4 Save      the plan picked, changed as the driver likes: each stop's box lap - / +, its tyres
               (any change in the fixed wording), the start energy (litres for a car on litres),
-              a stop added or taken away; each stop's "if wet" fill under it. Every change is
+              a stop added or taken away; under each stop why its tyres and its "if wet" fill. Every change is
               worked out again (raceday.check): a change that does not work says why in one red
               line and Save stays greyed out. Then a name and Save (savedplans.py, with the car
               book's wet figures when there are some, so the brief's wet fills are not
@@ -48,7 +50,7 @@ import queue
 import threading
 from pathlib import Path
 
-from . import claudecheck, datarun, raceday, raceplan, savedplans, schedule
+from . import claudecheck, datarun, pitbook, raceday, raceplan, savedplans, schedule
 
 TITLE = "Race Day Brief"
 STEPS = ("Practice", "Race", "Plans", "Save")
@@ -87,6 +89,7 @@ COLOURS = {"A": "#3fb950", "B": "#58a6ff", "C": "#d2a8ff"}
 LINE_AFTER = "#e6edf3"          # the line after the first stop
 WHITE, LIGHT, MUTED, RED = "#ffffff", "#c9d1d9", "#8b949e", "#ff7b72"
 WET = "#56d4dd"                 # a stop's "if wet" fill: teal, apart from the plans' own colours
+WHY = "#b1bac4"                 # why a stop takes the tyres it does: quieter than the tyre call
 WET_ON_GREY = "#0b6e75"         # the same on the window's grey (step 4's stop rows)
 CAR_BODY, CAR_EDGE = "#30363d", "#8b949e"
 FONTS = {"title": ("Segoe UI", 17, "bold"), "sub": ("Segoe UI", 13), "box": ("Segoe UI", 15, "bold"),
@@ -106,13 +109,20 @@ RADIUS = 26
 
 def practice(folder) -> dict:
     """Step 1's list, from the car book in the logs folder (read only): {"rows": raceday's
-    practice rows, newest first, each with its car book "entry", "words": the car book's state in
-    plain words ("" when it was read)}. Never raises."""
+    practice rows, newest first, each with its car book "entry" and "tyre_times" (the box time for
+    two tyres and four the pit-time learning has for its class, read only from the stand book
+    there: pitbook.tyre_times, or None), "words": the car book's state in plain words ("" when it
+    was read)}. Never raises."""
     entries, was = datarun.read_book(folder)
     entries = [e for e in entries if isinstance(e, dict)]
     rows = raceday.practice_rows(entries)
+    learnt: dict = {}
     for row, e in zip(rows, entries):
         row["entry"] = e
+        k = (e.get("game"), e.get("cls"))
+        if k not in learnt:
+            learnt[k] = pitbook.tyre_times(folder, *k) if folder is not None else None
+        row["tyre_times"] = learnt[k]
     words = BOOK_WORDS.get(was, BOOK_WORDS["unreadable"])
     if was == "ok" and not rows:
         words = BOOK_WORDS["none"]
@@ -332,14 +342,11 @@ def race_from_saved(plan: dict) -> dict:
             "notes": [raceday.MULT_WORDS]}
 
 
-def fig_for(entry, rules) -> dict | None:
-    """The figures a plan is worked on, the race's multipliers in (as plan_race gives them), for a
-    plan kept with them."""
-    try:
-        s = raceday._Setup(entry, raceday.rules(rules))
-        return dict(raceplan.values(s.fig), corners=list(s.rates) if s.corners_known else None)
-    except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError):
-        return None
+def fig_for(entry, rules, tyre_times=None) -> dict | None:
+    """The figures a plan is worked on, the race's multipliers in (as plan_race gives them:
+    raceday.plan_fig, with whether the fade was measured and the learnt two-tyre time), for a plan
+    kept with them."""
+    return raceday.plan_fig(entry, rules, tyre_times)
 
 
 # -- the plan being changed (step 4) -----------------------------------------------------------------
@@ -360,7 +367,7 @@ class Draft:
 
     def __init__(self, *, row: dict, rules: dict, sources: dict, race: dict | None, card: dict,
                  wet: dict | None = None, name: str = "", plan_id: str | None = None):
-        self.row, self.entry = row, row.get("entry")
+        self.row, self.entry, self.tyre_times = row, row.get("entry"), row.get("tyre_times")
         self.rules, self.sources, self.race, self.wet = rules, sources, race, wet
         self.letter = card.get("letter") if card.get("letter") in raceday.LETTERS else None
         self.shape = card.get("shape")
@@ -370,7 +377,7 @@ class Draft:
         self.litres = start.get("energy_pct") is None and start.get("fuel_l") is not None
         self.start = start.get("fuel_l") if self.litres else start.get("energy_pct")
         self.name, self.plan_id = name, plan_id
-        self.fig = fig_for(self.entry, rules)
+        self.fig = fig_for(self.entry, rules, self.tyre_times)
         self.result = card if card.get("stops") is not None and card.get("ok") is not None else None
         if self.result is None:
             self.recheck()
@@ -382,7 +389,8 @@ class Draft:
         f = self.start if self.litres else None
         tyres = [list(t) for t in self.tyres] if len(self.tyres) == len(self.stop_laps) else None
         self.result = raceday.check(self.entry, self.rules, stop_laps=list(self.stop_laps), tyres=tyres,
-                                    start_energy_pct=e, start_fuel_l=f, wet_entry=self.wet)
+                                    start_energy_pct=e, start_fuel_l=f, wet_entry=self.wet,
+                                    tyre_times=self.tyre_times)
         if tyres is None and self.result.get("tyres") is not None:
             self.tyres = [list(t) for t in self.result["tyres"]]
         if self.start is None and isinstance(self.result.get("start"), dict):
@@ -591,8 +599,9 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
     it with draw()). `plans`: raceday's plans (or one Draft.view()). Each plan is a line from lap 1
     (x0) to the flag (x1), the start's load and tyres left of it and the plan's letter and name
     right of it; a stop sits at its box lap, the box lap and its window above, the fuel (in the
-    game's order), each corner's wear and then the tyres below, and under them its "if wet" fill
-    in teal (after the tyres, so the tyre call is never read as the wet one). A stop whose texts
+    game's order), each corner's wear and then the tyres below, then why those tyres (raceday's
+    "why", one clause a line: "Rears 30%: kept" over "45% at the flag"), and under them its "if
+    wet" fill in teal (after the tyres, so the tyre call is never read as the wet one). A stop whose texts
     would run into the stop's before it goes a level further from the line. `measure(text, font)`:
     a text's width in pixels (an estimate when None).
 
@@ -644,8 +653,8 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
                 texts.append({"x": LEFT - 20, "y": ty, "text": t, "font": f, "colour": c, "anchor": "nw"})
                 ty += 21 if f == "tyre" else 18
         # Each stop: above, the box lap and its window; below, in the game's order, the fuel (energy,
-        # laps, ratio, litres), then the wear when you box, then the tyres changed, then the "if
-        # wet" fill in teal. A block
+        # laps, ratio, litres), then the wear when you box, then the tyres changed and why, then the
+        # "if wet" fill in teal. A block
         # that would run into one placed before it moves further from the line, past that one.
         placed_below: list = []
         placed_above: list = []
@@ -673,6 +682,7 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
             below = [(t, "fuel", LIGHT) for t in fuel_lines(s)]
             below += [(t, "wear", _wear_colour(s.get("wear"))) for t in wear_lines(s.get("wear"))]
             below += [(t, "tyre", WHITE) for t in tyre_lines(s.get("tyres") or "")]
+            below += [(t, "fuel", WHY) for t in raceday.why_lines(s.get("why"))]
             below += [(t, "fuel", WET) for t in wet_lines(s.get("wet"))]
             cx = x(s.get("lap", 0))
             for side, blk, placed in (("below", below, placed_below), ("above", above, placed_above)):
@@ -1584,7 +1594,8 @@ class BriefDialog:
         self.say("Working out Plans A, B and C...", "amber")
         self.next_btn.state(["disabled"])
         entry, rules, wet = (self.row or {}).get("entry"), dict(self.rules), wet_entry(self.rows, self.row)
-        self.jobs.run("plans", lambda: raceday.plan_race(entry, rules, wet), self.got_plans)
+        times = (self.row or {}).get("tyre_times")
+        self.jobs.run("plans", lambda: raceday.plan_race(entry, rules, wet, times), self.got_plans)
 
     def got_plans(self, got, err) -> None:
         self.next_btn.state(["!disabled"])
@@ -1803,6 +1814,8 @@ class BriefDialog:
             bits = [raceday.fuel_text(s), raceday.wear_text(s.get("wear"))]     # (the window is on the line)
             ttk.Label(self.s_rows, text="   ".join(x for x in bits if x), style="BriefMuted.TLabel").pack(
                 anchor="w", padx=(96, 0))
+            if s.get("why"):                                   # why those tyres, as on the line
+                ttk.Label(self.s_rows, text=s["why"], style="BriefMuted.TLabel").pack(anchor="w", padx=(96, 0))
             wet = raceday.wet_text(s.get("wet"))
             if wet:
                 ttk.Label(self.s_rows, text=wet, style="BriefWet.TLabel").pack(anchor="w", padx=(96, 0))
@@ -1825,7 +1838,7 @@ class BriefDialog:
                      sub=f"{sub} · {total} LAPS".strip(" ·"), measure=self._measure)
         lay["height"] = max(lay["height"], 200)
         draw(self.s_canvas, lay, self._fonts())
-        self.s_canvas.configure(height=min(lay["height"], 330))
+        self.s_canvas.configure(height=min(lay["height"], 385))
 
     def change(self, do) -> None:
         """A change to the plan: worked out (raceday.check is quick: on this thread, so the button

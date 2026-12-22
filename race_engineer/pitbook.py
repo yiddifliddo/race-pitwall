@@ -1525,6 +1525,40 @@ class Book:
         return k
 
 
+def tyre_times(folder, game: str | None, cls: str | None) -> dict | None:
+    """The tyre times learnt for a class, for the Race Day Brief's plans before the race (raceday's
+    `tyre_times`): {"tyres2_s": two tyres, "tyres4_s": four tyres or None, "n": the stops that carry
+    the two-tyre time}, each only when it is sure enough to use (usable). None when there is no
+    two-tyre time: no book, no class, or not enough stops with two tyres.
+
+    Read only: the stand book in `folder` (the logs folder: BOOK_NAME) is read and checked as Book
+    reads it, and nothing is ever written, renamed or put aside, whatever the file holds (the app
+    that keeps it may be running). Class-wide, as the crews' timings are. Never raises."""
+    try:
+        path = Path(folder) / BOOK_NAME
+        with open(path, "rb") as f:
+            raw = f.read(FILE_MAX_BYTES + 1)
+        if len(raw) > FILE_MAX_BYTES:
+            return None
+        data = json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(data, dict) or not _whole(data.get("version")):
+            return None
+        book = Book._clean(data)
+        Book._join_classes(book)
+        classes = (book["games"].get(game or "") or {}).get("classes") or {}
+        got = _class_for(classes, cls, game)
+        if got is None:
+            return None
+        figs = got["figures"] if got.get("figures") is not None else _figures(got)
+        two, four = (figs or {}).get("tyres2"), (figs or {}).get("tyres4")
+        if not usable(two):
+            return None
+        return {"tyres2_s": float(two["v"]), "tyres4_s": float(four["v"]) if usable(four) else None,
+                "n": two.get("n") if _whole(two.get("n")) else None}
+    except Exception:                             # noqa: BLE001 - whatever the file holds, the plans go on without it
+        return None
+
+
 def _class_key_for(classes: dict, cls: str | None, game: str | None = "lmu") -> str | None:
     """The key of the book's class for a class name: the one filed under its live name (class_key),
     else the one whose own key comes to that name, else the one name that holds the other."""

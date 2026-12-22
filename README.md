@@ -845,9 +845,16 @@ running too, and never reads the game). Four steps in one big window:
    lap and window, the fuel in the game's order (energy %, laps, fuel ratio,
    litres), each corner's wear and the tyres ("All New Mediums", "Front
    Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"; a GT3 is only
-   ever given Mediums and Wets), and under them in teal the stop's "if wet"
+   ever given Mediums and Wets) with why ("Rears 30%: kept, 45% at the
+   flag"), and under them in teal the stop's "if wet"
    fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"),
    marked an estimate unless you have done wet practice in that car there.
+   Each stop changes only the tyres it needs: the fewest that keep every
+   corner inside the wear limit, with room, to the next stop or the flag.
+   More only cost no time: a two-tyre stop takes the two-tyre time Learn
+   from past races has for your class (else as long as four), and fresher
+   tyres go on for their pace only when your practice measured the fade and
+   they gain 3 seconds or more.
    **Ask Bernie to check these plans**
    (optional, with a Claude key) says which she would run and why, in words
    only.

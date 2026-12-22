@@ -95,6 +95,21 @@ class BriefSumsTests(unittest.TestCase):
         for compound in ("Soft", "Hard", "Inter"):          # a GT3 has Mediums and Wets only
             self.assertNotIn(compound, said)
 
+    def test_each_stop_says_why_its_tyres_as_the_dialog_did(self):
+        # The Spa demo's car (the pit lane measured), Plan C: the rears kept at the second stop.
+        fig = dict(VE_FIG, energy_per_lap=3.24, fuel_ratio_lap=0.89, wear_per_lap=3.0, corners=[2.6, 3.0, 1.4, 1.6])
+        b = raceday.brief(saved(fig, stop_laps=(9, 18), tyres=((), ("FL", "FR")), letter="C"))
+        self.assertEqual([(s["tyres"], s["why"]) for s in b["stops"]],
+                         [("Keep These Tyres", "All four kept, front right 57% at lap 18"),
+                          ("Front Mediums. Keep Rears.", "Rears 30%: kept, 45% at the flag")])
+        # A plan whose practice measured the fade says what fresher tyres would gain, as the dialog did.
+        fast = dict(fig, fade_s_per_lap=0.08, fade_measured=True, tyres2_s=9.0)
+        b = raceday.brief(saved(fast, stop_laps=(9, 18), tyres=((), ("FL", "FR")), letter="C"))
+        self.assertEqual(b["stops"][1]["why"], "Rears 30%: kept, 45% at the flag, new 7 s quicker")
+        # The plan as saved, words only (no fuel figure kept): no why.
+        bare = raceday.brief(saved({"lap_s": 138.0}, stop_laps=(9,), tyres=(("FL", "FR"),)))
+        self.assertEqual(bare["stops"][0]["why"], "")
+
     def test_a_car_on_litres_only_and_the_worst_tyre_only(self):
         b = raceday.brief(saved(LITRES_FIG, {"fuel_l": 60.0}, stop_laps=(20,), tyres=(("FL", "FR", "RL", "RR"),)))
         self.assertIsNone(b["start"]["energy_pct"])
@@ -552,12 +567,21 @@ class MainPageTests(unittest.TestCase):
 
     def test_the_brief_card_shows_each_stops_if_wet_fill_after_the_tyre_call(self):
         card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
-        self.assertIn("const BR_WET = '#56d4dd';", card)
+        self.assertIn("const BR_WET = '#56d4dd', BR_WHY = '#b1bac4';", card)
         for bit in ("function brWet(wet)", "'If wet: ' + lines[0]", "if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';",
-                    "const lines = [...dry, ...tyres, ...wet];", "kind === 'wet' ? BR_WET"):
+                    "const lines = [...dry, ...tyres, ...why, ...wet];", "kind === 'wet' ? BR_WET"):
             self.assertIn(bit, card)
         # The teal is none of the plans' own colours, nor the tyre call's white.
         self.assertNotIn("#56d4dd", card[card.index("BR_COL = {"):card.index("};", card.index("BR_COL = {"))])
+
+    def test_the_brief_card_says_why_each_stop_takes_its_tyres(self):
+        # raceday's "why", one clause a line ("Rears 30%: kept" over "45% at the flag"), after the tyre
+        # call and before the "if wet" fill, quieter than both.
+        card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
+        for bit in ("function brWhy(why)", "return (why || '').split(', ').filter(x => x);", "why = brWhy(s.why)",
+                    "kind === 'why' ? BR_WHY"):
+            self.assertIn(bit, card)
+        self.assertEqual(raceday.why_lines("Rears 30%: kept, 45% at the flag"), ["Rears 30%: kept", "45% at the flag"])
 
     def test_no_link_to_the_old_page(self):
         self.assertNotIn("g-plan", self.main)

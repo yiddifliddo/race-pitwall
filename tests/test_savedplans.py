@@ -121,6 +121,19 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(made["plan"]["wet_fig"], wet)
         self.assertIsNone(savedplans.make("x", card={"stop_laps": [17]}, rules={"minutes": 60})["plan"]["wet_fig"])
 
+    def test_whether_the_fade_was_measured_and_the_two_tyre_time_kept_checked(self):
+        # (raceday.plan_fig: so a saved plan's brief chooses and says its tyres as the dialog did.)
+        got = savedplans.clean(plan())["plan"]["fig"]
+        self.assertEqual((got["fade_measured"], got["tyres2_s"]), (False, None))    # a plan from before
+        fig = dict(plan()["plan"]["fig"], fade_measured=True, tyres2_s=9.0)
+        got = savedplans.clean(plan(plan=dict(plan()["plan"], fig=fig)))["plan"]["fig"]
+        self.assertEqual((got["fade_measured"], got["tyres2_s"]), (True, 9.0))
+        for bad in ({"fade_measured": "yes", "tyres2_s": "9"}, {"fade_measured": 1, "tyres2_s": 99.0},
+                    {"tyres2_s": True}, {"tyres2_s": -3}):
+            fig = dict(plan()["plan"]["fig"], **bad)
+            got = savedplans.clean(plan(plan=dict(plan()["plan"], fig=fig)))["plan"]["fig"]
+            self.assertEqual((got["fade_measured"], got["tyres2_s"]), (False, None), bad)
+
     def test_names_and_lines(self):
         self.assertEqual(savedplans.default_name("ELMS Super 60", "Spa", "A"), "ELMS Super 60 Spa - Plan A")
         self.assertEqual(savedplans.default_name("Spa 6 Hours", "Spa", "C"), "Spa 6 Hours - Plan C")

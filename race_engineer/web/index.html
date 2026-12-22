@@ -281,7 +281,7 @@ button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(
 /* The RACE BRIEF card (state.race_brief): in practice, qualifying and warm-up with a race plan for here,
    the plan as one strategy line from lap 1 to the flag (as in the start window): at each box lap a circle
    holding the car seen from above, its new tyres white; above it the box lap and its window; below it the
-   fuel in the game's order, each corner's wear and the tyre call, then its "if wet" fill in teal; the
+   fuel in the game's order, each corner's wear, the tyre call and why those tyres, then its "if wet" fill in teal; the
    start's load on the left; PLAN X and
    its name on the right. A plan for another track or class: one line saying so. In the canvas, like the
    stop box, so it scales with the screen and the panels under it get smaller (fitScreen). */
@@ -1303,13 +1303,14 @@ $('rp-dlg').addEventListener('click', ev => { if (ev.target === $('rp-dlg')) $('
 // The RACE BRIEF card (state.race_brief, practice, qualifying and warm-up only): the plan as one strategy
 // line, drawn as the start window draws it (briefwindow.py). Lap 1 at BR_X0, the flag at BR_X1; each stop
 // at its box lap: the box lap and its window above, a circle with the car from above (new tyres white),
-// then below: the fuel in the game's order, each corner's wear, the tyre call, and last the stop's "if
+// then below: the fuel in the game's order, each corner's wear, the tyre call, why those tyres (raceday's
+// "why", one clause a line in BR_WHY: "Rears 30%: kept" over "45% at the flag"), and last the stop's "if
 // wet" fill in teal (BR_WET), marked "(estimate)" unless the plan was saved with wet figures: after the
 // tyre call, so that is never read as the wet one. A stop too close to the one before it puts its words
 // a level further down. Drawn again only when the brief changes. Returns true when the card came, went or
 // changed size (the screen is fitted again).
 const BR_X0 = 270, BR_X1 = 1340, BR_W = 1560, BR_LH = 22, BR_COL = { A: '#3fb950', B: '#58a6ff', C: '#d2a8ff' };
-const BR_WET = '#56d4dd';
+const BR_WET = '#56d4dd', BR_WHY = '#b1bac4';
 const BR_CORNER = { FL: [-14, -11], FR: [14, -11], RL: [-14, 11], RR: [14, 11] };
 let briefWas = '';
 function brFuel(load) {
@@ -1342,6 +1343,10 @@ function brWet(wet) {
   lines[0] = 'If wet: ' + lines[0];
   if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';
   return lines;
+}
+// Why a stop takes the tyres it does (raceday's stop["why"]), one clause a line; [] with none.
+function brWhy(why) {
+  return (why || '').split(', ').filter(x => x);
 }
 function brTyres(words) {
   words = words || '';
@@ -1395,12 +1400,14 @@ function drawBriefLine(b) {
       g.append(svg('rect', { x: x + (dx - 4) * k, y: y + (dy - 7) * k, width: 8 * k, height: 14 * k, rx: 1.5,
         fill: corners.includes(c) ? '#ffffff' : '#0d1117', stroke: '#ffffff', 'stroke-width': 1 }));
     }
-    const dry = [...brFuel(s), ...brWear(s.wear)], tyres = brTyres(s.tyres), wet = brWet(s.wet);
-    const lines = [...dry, ...tyres, ...wet];
+    const dry = [...brFuel(s), ...brWear(s.wear)], tyres = brTyres(s.tyres), why = brWhy(s.why), wet = brWet(s.wet);
+    const lines = [...dry, ...tyres, ...why, ...wet];
     const top = y + 54 + level * (lines.length * BR_LH + 6);
     lines.forEach((t, i) => {
-      const kind = i < dry.length ? 'dry' : i < dry.length + tyres.length ? 'tyre' : 'wet';
-      brText(g, x, top + i * BR_LH, t, kind === 'wet' ? 17 : 18, kind === 'tyre' ? '#ffffff' : kind === 'wet' ? BR_WET : '#e9ecf0',
+      const kind = i < dry.length ? 'dry' : i < dry.length + tyres.length ? 'tyre'
+        : i < dry.length + tyres.length + why.length ? 'why' : 'wet';
+      brText(g, x, top + i * BR_LH, t, kind === 'wet' || kind === 'why' ? 17 : 18,
+        kind === 'tyre' ? '#ffffff' : kind === 'wet' ? BR_WET : kind === 'why' ? BR_WHY : '#e9ecf0',
         'middle', kind === 'tyre' ? 800 : 600);
     });
     bottom = Math.max(bottom, top + lines.length * BR_LH);

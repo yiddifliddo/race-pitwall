@@ -802,8 +802,9 @@ the class. Under it the plan as one line from lap 1 to the flag:
   L15-19"). Under it the fuel in the game's order ("Energy 60% · 11 laps",
   "Ratio 0.92 · 55 L"; "Fuel +20 L" and "23 L · 8 laps" for a car on litres),
   each corner's wear when you box ("FL 43%  FR 46%", "RL 32%  RR 32%"; "Wear
-  42% (worst tyre)" when only the worst tyre's wear is known), and the tyre
-  call in white ("Keep These Tyres", "Front Mediums." over "Keep Rears.").
+  42% (worst tyre)" when only the worst tyre's wear is known), the tyre
+  call in white ("Keep These Tyres", "Front Mediums." over "Keep Rears."),
+  and in grey why those tyres ("Rears 30%: kept" over "45% at the flag").
   Last, in teal, the stop's **"if wet" fill**: what to set if that stop
   takes All New Wets ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L
   (estimate)"; "If wet: 50 L · 14 laps (estimate)" for a car on litres). It
@@ -1543,7 +1544,8 @@ missing ("Pick a race from the list, or press Offline / private race.").
 3. **Plans.** Plan A, B and C drawn as strategy lines from lap 1 to the
    chequered flag. Above each stop its box lap and window; below it, in
    the game's order, the energy and laps, the fuel ratio and litres, then
-   each corner's wear (red past the limit), then the tyres changed, and a
+   each corner's wear (red past the limit), then the tyres changed and why
+   (see [Which tyres at each stop](#which-tyres-at-each-stop)), and a
    little car seen from above with the new tyres in white. Under each stop,
    in teal, its "if wet" fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 ·
    50 L (estimate)"; see [The "if wet" fill](#the-if-wet-fill)). The lines
@@ -1563,8 +1565,9 @@ missing ("Pick a race from the list, or press Offline / private race.").
    tyres for that stop (All New Mediums, Front Mediums. Keep Rears., Left
    Mediums. Keep Rights., Just Front Left., Keep These Tyres and the rest;
    a GT3 only ever Mediums), the start energy (or litres), and **+ Add a
-   stop** or **- Remove a stop**. Under each stop its fill and wear, and under
-   them in teal its "if wet" fill in one line ("If wet: Energy 55% · 11 laps
+   stop** or **- Remove a stop**. Under each stop its fill and wear, why its
+   tyres ("All four kept, front right 57% at lap 18"), and under them in teal
+   its "if wet" fill in one line ("If wet: Energy 55% · 11 laps
    · Ratio 0.92 · 50 L (estimate)"), worked out again with every change.
    Every change is checked at once. One that
    does not work turns red with one line saying why, for example "Lap 14 is
@@ -1572,6 +1575,45 @@ missing ("Pick a race from the list, or press Offline / private race.").
    it works again. Give it a name and **Save** (a name another plan has asks
    first), or **Save as new** to keep both. The saved plans list on the right
    opens a plan again at this step, or deletes one (it asks first).
+
+### Which tyres at each stop
+
+The practice data is there so Bernie plans the whole race before it starts,
+the tyres at every stop included. From each corner's wear in your practice,
+each stop changes only the tyres it needs: the fewest new tyres that keep
+every corner inside the wear limit (75% worn) to the next stop or the flag,
+with room. "Front Mediums. Keep Rears." where the rears last, "Just Front
+Right." where only that one wears fast, "Keep These Tyres" where all four
+last, "All New Mediums" where they do not. The room: a tyre kept must last to
+the flag with the race 2 laps longer, and one lap past the next stop (a stop
+a lap late). Only when the tyre sets cannot give that room is a tyre kept to
+the next stop itself.
+
+More tyres go on only when they cost no time:
+
+- **The time in the box.** Where **Learn from past races** has learnt how
+  long two tyres take for your class, a stop for one or two tyres takes that
+  time in the plan's sums, and the plan's notes say it once ("Box time learnt
+  from past stops: one or two tyres 8 s, four 18 s."). Without it, two tyres
+  are taken to cost as long as four, and fewer tyres only save tyre sets.
+- **The pace.** Where your practice measured the tyre fade, fresher tyres go
+  on when they are at least 3 seconds quicker to the next stop or the flag.
+  The assumed fade (no practice figure) never puts a tyre on.
+- **The tyre sets.** With few sets, part changes are what fit the race inside
+  them (a stop for the fronts is half a set).
+
+Each stop says why, under the tyre call:
+
+| Line | What it means |
+|---|---|
+| "Rears 30%: kept, 45% at the flag" | The rears are 30% worn when you box and 45% at the flag: they last, so only the fronts are changed. |
+| "All four kept, front right 57% at lap 18" | No tyre needs changing: the worst, the front right, is 57% worn at the next stop. |
+| "Rears 50%: new, 81% at the flag if kept" | All four: even the rears, the pair nearest lasting, would be past the limit. |
+| "Rears 48%: new, 73% at the flag if kept, too near the limit" | All four: the rears would be inside the limit, but not with the room. |
+| "Rears 30%: new as well" | All four although the rears would last: fitted for their pace, for a later stop, or because you picked it. |
+| "..., new 7 s quicker" | Your practice says fresh tyres there would be 7 s quicker to the next stop or the flag. |
+
+A plan you change in step 4 says why for the tyres you pick, the same way.
 
 ### The race and your saved plans
 

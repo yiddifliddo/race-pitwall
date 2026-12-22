@@ -91,7 +91,7 @@ def _no_fcy(game) -> bool:
 
 def _stop_brief(s: dict) -> dict:
     return {k: s.get(k) for k in ("lap", "window", "energy_pct", "energy_laps", "fuel_ratio", "fuel_l",
-                                  "add_l", "wear", "tyres")}
+                                  "add_l", "wear", "tyres", "why")}
 
 
 def check_payload(result: dict, race: dict | None, row: dict | None) -> dict:

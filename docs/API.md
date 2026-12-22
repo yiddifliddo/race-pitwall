@@ -2089,9 +2089,12 @@ or none at each stop and the worst tyre's wear.
 | `ok`, `reasons` | bool, list | Whether the plan works on its figures, and up to three lines why not |
 | `wear` | string or null | `"corners"` (each corner's wear), `"worst"` (the worst tyre's only) or null (no wear figure) |
 | `start` | object | The load to start on, in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (the litres the cockpit shows), `fuel_laps`; then `tyres` |
-| `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`), `corners` (the tyres changed, FL FR RL RR), `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres") and `wet` |
+| `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`), `corners` (the tyres changed, FL FR RL RR), `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"), `why` (why those tyres, clauses split by ", ": "Rears 30%: kept, 45% at the flag", "All four kept, front right 57% at lap 18", "Rears 50%: new, 81% at the flag if kept", "Rears 30%: new as well, 7 s quicker"; "" when not known) and `wet` |
 | `stops[].wet` | object or null | The stop's "if wet" fill: All New Wets there and the fill for the stint to the next stop (or the flag), in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (null where the car has no virtual energy), `fuel_laps`; `laps` the stint, `tyres` ("All New Wets", by the car's own wet tyre name) and `estimate`: false when worked on wet figures (the car book's, kept with the saved plan as `wet_fig`, or the plan's own when it was made from wet practice), true when on the dry burn with the lap 10% slower. Null for a car without wets, a race without them, or a plan that could not be worked out. Main draws it in teal under the stop's tyre call ("If wet: Energy 55% · 10 laps", "Ratio 0.92 · 51 L (estimate)") |
 | `flag` | object or null | The flag's lap and the wear there |
+
+Main's RACE BRIEF card draws each stop's `why` under its tyre call, one clause
+a line, in grey.
 
 What Bernie says from it (pitcalls.py `brief_calls`), each once a session: the
 full brief on joining at the plan's track in the garage or the pits, and at

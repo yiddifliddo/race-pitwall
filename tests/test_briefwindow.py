@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from race_engineer import briefwindow as bw  # noqa: E402
-from race_engineer import datarun, raceday, raceplan, savedplans, schedule  # noqa: E402
+from race_engineer import datarun, pitbook, raceday, raceplan, savedplans, schedule  # noqa: E402
 
 DAY = "2026-12-21"
 SPA = "Circuit de Spa-Francorchamps"
@@ -354,6 +354,37 @@ class DraftTests(Folder):
         self.assertEqual([s["wet"] for s in b["stops"]], [s["wet"] for s in d.result["stops"]])
         self.assertFalse(any(s["wet"]["estimate"] for s in b["stops"]))
 
+    def test_the_learnt_two_tyre_time_goes_from_the_stand_book_to_the_plans_and_the_saved_plan(self):
+        # A stand book in the logs folder that has learnt GT3 stops: two tyres about 5 s, four about 12.
+        sys.path.insert(0, str(ROOT / "tests"))
+        import test_pitbook as tp
+        book = pitbook.Book(self.folder / pitbook.BOOK_NAME, wall=lambda: tp.WALL)
+        tp.learn(book, "2026_12_01_12_30_00-11R1.xml", 1000, tp.race("Spa", "LMGT3", tp.made_up(1, 60, tp.FIXED_A)))
+        self.assertTrue(book.save())
+        stand = (self.folder / pitbook.BOOK_NAME).read_bytes()
+        row = mclaren(rows_of(self.folder))
+        times = row["tyre_times"]
+        self.assertEqual(times, pitbook.tyre_times(self.folder, "lmu", "LMGT3"))
+        self.assertLess(times["tyres2_s"], times["tyres4_s"])
+        self.assertEqual((self.folder / pitbook.BOOK_NAME).read_bytes(), stand)          # read only
+        res = raceday.plan_race(row["entry"], RULES, None, times)
+        two = raceday.two_tyre_s(times, 18.0)
+        self.assertIn(f"one or two tyres {two:.0f} s, four 18 s.", " ".join(res["notes"]))
+        a = next(p for p in res["plans"] if p["letter"] == "A")
+        d = bw.Draft(row=row, rules=raceday.rules(RULES), sources=SOURCES, race=None, card=a, name="Learnt")
+        self.assertEqual(d.recheck()["pit_time_s"], a["pit_time_s"])                    # step 4 the same
+        self.assertEqual(d.fig["tyres2_s"], two)
+        kept, words = savedplans.save(self.folder, d.saved_plan("Learnt"))
+        self.assertIsNotNone(kept, words)
+        self.assertEqual(kept["plan"]["fig"]["tyres2_s"], two)
+        b = raceday.brief(kept)
+        self.assertEqual([s["why"] for s in b["stops"]], [s["why"] for s in a["stops"]])
+        # No stand book: no learnt time, the plans as ever.
+        other = self.folder / "other"
+        other.mkdir()
+        write_book(other, [car()])
+        self.assertIsNone(mclaren(rows_of(other))["tyre_times"])
+
     def test_a_no_stop_plan_rechecked_with_its_own_start_held_stays_green(self):
         # The bug from the plan engine stage: a 30 or 45 minute GT3 race at Spa has no stop, and the
         # plan re-checked with its own start load held (- then + on the start energy, or the plan saved
@@ -446,7 +477,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(energy.startswith("Energy ") and "laps" in energy)
                 self.assertTrue(ratio.startswith("Ratio ") and ratio.endswith(" L"))
                 # Below the line in the game's order: energy and laps, then ratio and litres, then
-                # the wear when you box, then the tyres changed; last, in teal, the "if wet" fill.
+                # the wear when you box, then the tyres changed and why; last, in teal, the "if wet" fill.
                 below = [t for t in r["texts"] if t["anchor"] == "n" and abs(t["x"] - next(
                     t2["x"] for t2 in r["texts"] if t2["text"] == f"BOX LAP {s['lap']}")) < 1]
                 order = [t["text"] for t in sorted(below, key=lambda t: t["y"])]
@@ -458,7 +489,11 @@ class LayoutTests(unittest.TestCase):
                 self.assertLess(order.index(wear[-1]), order.index(bw.tyre_lines(s["tyres"])[0]))
                 wet = bw.wet_lines(s["wet"])
                 self.assertEqual(wet, ["If wet: " + bw.fuel_lines(s["wet"])[0], bw.fuel_lines(s["wet"])[1] + " (estimate)"])
-                self.assertEqual(order[-len(wet) - 1], bw.tyre_lines(s["tyres"])[-1])
+                why = raceday.why_lines(s["why"])
+                self.assertTrue(why, s)
+                self.assertEqual(order[-len(wet) - len(why) - 1], bw.tyre_lines(s["tyres"])[-1])
+                self.assertEqual(order[-len(wet) - len(why):-len(wet)], why)
+                self.assertEqual({t["colour"] for t in below if t["text"] in why}, {bw.WHY})
                 self.assertEqual(order[-len(wet):], wet)
                 self.assertEqual({t["colour"] for t in below if t["text"] in wet}, {bw.WET})
                 if s["window"]:

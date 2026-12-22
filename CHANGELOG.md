@@ -173,6 +173,24 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- The Race Day Brief's plans now **change only the tyres a stop needs**.
+  At each stop Bernie plans the fewest new tyres that keep every corner
+  inside the wear limit, with room, to the next stop or the flag, from each
+  corner's practice wear: for example "Front Mediums. Keep Rears." where
+  the rears are 30% worn and last to the flag. Before, a stop that needed
+  the fronts nearly always said "All New Mediums". A kept tyre must last to
+  the flag with the race 2 laps longer, and one lap past the next stop.
+  More tyres are only fitted when they cost no time: where Learn from past
+  races has a two-tyre time for the class, a stop for two tyres takes that
+  time in the plan's sums (said once in the plan's notes); without one, two
+  tyres take as long as four and fewer tyres save the sets. Fresher tyres
+  are fitted for their pace only when your practice measured the tyre fade
+  and they are at least 3 seconds quicker to the next stop or the flag. A
+  race with few tyre sets uses part changes to fit inside them. Every stop
+  on the plan cards, step 4 and Main's RACE BRIEF card now says why under
+  the tyre call: "Rears 30%: kept, 45% at the flag", "Rears 50%: new, 81%
+  at the flag if kept", "All four kept, front right 57% at lap 18", with
+  "new 7 s quicker" where your practice says fresher tyres would be.
 - The start window's **Race plan** button is gone; the **Race Day Brief**
   button beside Start and Restart takes its place.
 - A race plan for another class at the same track is no longer followed in
