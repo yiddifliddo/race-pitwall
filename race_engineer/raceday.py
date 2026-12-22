@@ -49,9 +49,12 @@ and said.
 
 Each stop also has its window: the earliest and latest box lap the plan works with that stop alone
 moved, the start load held as planned. And an "if wet" fill (decision 4): the energy, ratio and
-litres for All New Wets at that stop, worked on the car book's wet figures when there are some, else
-on the dry burn and the dry lap time slowed by WET_LAP_FACTOR, and then marked "estimate". In a
-timed race slower wet laps mean fewer laps, never more. No wet fill for a car without wets.
+litres for All New Wets at that stop, worked on the car book's wet figures when there are some (a
+plan made from wet practice: its own), else on the dry burn and the dry lap time slowed by
+WET_LAP_FACTOR, and then marked "estimate". In a timed race slower wet laps mean fewer laps, never
+more. No wet fill for a car without wets. It is shown under each stop (wet_text: "If wet: Energy 55%
+· 11 laps · Ratio 0.92 · 50 L (estimate)") on the dialog's strategy lines, in a saved plan's brief
+(Main's RACE BRIEF card) and, for the first stop, once at the end of Bernie's spoken brief.
 
 Multipliers: the race's tyre wear and fuel multipliers are taken against the practice figures (the
 car book does not say what the practice ran at), so a race at 2x practised at 2x is set at 1x. The
@@ -276,6 +279,8 @@ class _Setup:
         self.form = float(race["formation_laps"])
         sets = race.get("tyre_sets")
         self.tyres_allowed = None if sets is None else 4 * (sets - 1)
+        if not isinstance(wet_entry, dict) and self.entry.get("kind") == "wet":
+            wet_entry = self.entry                    # (wet practice: its own figures are the wet ones)
         self.wet_fig = _scaled(wet_entry, race) if isinstance(wet_entry, dict) else None
 
     def env(self, given: dict | None = None) -> dict:
@@ -631,23 +636,30 @@ def _wet_car(s: _Setup) -> tuple:
 def _wet_fills(s: _Setup, got: dict) -> None:
     """Each stop's "if wet" fill: All New Wets there, the fill for the stint to the next stop (or
     the flag), in the game's order. In a timed race the laps to the flag are the fewer the slower
-    wet laps give, never more than the dry plan's."""
+    wet laps give, never more than the dry plan's. Each fill carries the room the plan's own fill
+    there does (plans.fixed_plan's): to the next stop the margin and the reserve, to the flag the
+    margin and the finish margin, its energy rounded as that last fill's is. So on the same figures
+    (a plan from wet practice, or an estimate over the same laps) the "if wet" fill is the stop's own
+    fill, never a lap more."""
     name = s.names["wet"]
     if not name or not got["stops"]:
         return
     car, wet_lap, estimate = _wet_car(s)
     laps = got["stop_laps"]
-    finish = max(car.assume.finish_margin_laps, float(raceplan.EXTRA_LAPS))
     for i, stop in enumerate(got["stops"]):
         if i + 1 < len(laps):
-            stint, spare = laps[i + 1] - laps[i], plans.RESERVE_LAPS + raceplan.MARGIN_LAPS
+            stint = laps[i + 1] - laps[i]
+            want = stint + plans.RESERVE_LAPS + raceplan.MARGIN_LAPS
         else:
             stint = s.total - laps[i]
             if s.timed and wet_lap and s.lap_s:
                 left_s = s.race["minutes"] * 60.0 - laps[i] * s.lap_s
                 stint = max(1, min(stint, math.floor(max(0.0, left_s) / wet_lap + 1e-9) + 1))
-            spare = max(raceplan.MARGIN_LAPS, raceplan.SLACK_LAPS) + finish
-        shown, _, _ = raceplan._start(car, stint + spare)
+            want = stint + raceplan.MARGIN_LAPS + car.assume.finish_margin_laps
+            if car.epl:
+                # (The last fill's energy is rounded, not rounded up: fixed_plan's to the finish.)
+                want = max(1, round(min(want, 100.0 / car.epl) * car.epl)) / car.epl
+        shown, _, _ = raceplan._start(car, want)
         stop["wet"] = {"energy_pct": shown["energy_pct"], "energy_laps": shown["energy_laps"],
                        "fuel_ratio": shown["fuel_ratio"], "fuel_l": shown["fuel_l"],
                        "fuel_laps": shown["fuel_laps"], "laps": stint,
@@ -927,9 +939,29 @@ def wear_text(wear: dict | None) -> str:
     return "Wear " + "  ".join(f"{c} {'-' if wear.get(c) is None else format(wear[c], '.0f')}" for c in WHEELS)
 
 
+WET_HEAD = "If wet:"
+ESTIMATE_WORDS = "(estimate)"
+
+
+def wet_text(wet: dict | None) -> str:
+    """A stop's "if wet" fill as the cards show it, in the game's order, marked "(estimate)" unless
+    it was worked on wet figures: "If wet: Energy 55% · 11 laps · Ratio 0.92 · 50 L (estimate)"; a
+    car on litres only: "If wet: 50 L · 14 laps (estimate)"; "" with none."""
+    text = fuel_text(wet)
+    if not text:
+        return ""
+    return f"{WET_HEAD} {text}" + (f" {ESTIMATE_WORDS}" if wet.get("estimate") is not False else "")
+
+
 # -- the race brief (Main and Bernie, from a saved plan) ---------------------------------------------
 
 BRIEF_SESSIONS = range(1, 10)   # practice (1 to 4), qualifying (5 to 8) and warm-up (9): never test day or race
+
+
+def _book_fig(kept) -> dict:
+    """A saved plan's figures ({name: number}) as a car book entry's ({name: {"v", "from"}})."""
+    kept = kept if isinstance(kept, dict) else {}
+    return {name: {"v": v, "from": "game"} for name, v in raceplan.values(kept).items() if v is not None}
 
 
 def _brief_entry(saved: dict) -> dict:
@@ -938,7 +970,7 @@ def _brief_entry(saved: dict) -> dict:
     practice data it was made from has gone."""
     part = saved.get("plan") if isinstance(saved.get("plan"), dict) else {}
     kept = part.get("fig") if isinstance(part.get("fig"), dict) else {}
-    fig = {name: {"v": v, "from": "game"} for name, v in raceplan.values(kept).items() if v is not None}
+    fig = _book_fig(kept)
     corners = kept.get("corners")
     if isinstance(corners, list) and len(corners) == 4 and all(_num(c) is not None for c in corners):
         for name, c in zip(raceplan.CORNER_FIGURES, corners):
@@ -946,6 +978,17 @@ def _brief_entry(saved: dict) -> dict:
     return {"game": saved.get("game"), "track": saved.get("track"), "car": saved.get("car"), "cls": saved.get("cls"),
             "kind": saved.get("kind"), "sessions": {"60": "plan"}, "fig": fig,
             "tyres": list(saved.get("tyres") or []), "tyre_name": saved.get("tyre_name")}
+
+
+def _brief_wet_entry(saved: dict) -> dict | None:
+    """The car book's wet figures the plan was saved with (its "wet_fig", the multipliers in) as a
+    wet entry, so its "if wet" fills are not estimates; None when it kept none."""
+    part = saved.get("plan") if isinstance(saved.get("plan"), dict) else {}
+    fig = _book_fig(part.get("wet_fig"))
+    if not fig:
+        return None
+    return {"game": saved.get("game"), "track": saved.get("track"), "car": saved.get("car"), "cls": saved.get("cls"),
+            "kind": "wet", "sessions": {"60": "plan"}, "fig": fig}
 
 
 def _brief_rules(saved: dict) -> dict:
@@ -961,9 +1004,11 @@ def brief(saved) -> dict | None:
     "race": {"laps", "minutes"}, "race_laps", "timed", "formation_laps", "ok", "reasons", "wear":
     "corners", "worst" or None, "start": {"energy_pct", "energy_laps", "fuel_ratio", "fuel_l",
     "fuel_laps", "tyres"}, "stops": [{"n", "lap", "window", "energy_pct", "energy_laps",
-    "fuel_ratio", "fuel_l", "fuel_laps", "add_l", "wear", "corners", "tyres"}], "stop_laps", "flag":
-    {"lap", "wear"} or None}. A plan that cannot be worked out (no fuel figure kept) still has its
-    box laps and tyres, with no fuel. None when it is not a saved plan. Never raises."""
+    "fuel_ratio", "fuel_l", "fuel_laps", "add_l", "wear", "corners", "tyres", "wet": the "if wet"
+    fill as plan_race gives it, or None}], "stop_laps", "flag": {"lap", "wear"} or None}. The wet
+    fills are on the wet figures the plan was saved with ("wet_fig"), else estimates. A plan that
+    cannot be worked out (no fuel figure kept) still has its box laps and tyres, with no fuel. None
+    when it is not a saved plan. Never raises."""
     if not isinstance(saved, dict) or not isinstance(saved.get("plan"), dict):
         return None
     try:
@@ -977,7 +1022,8 @@ def brief(saved) -> dict | None:
         start = part.get("start") if isinstance(part.get("start"), dict) else {}
         energy = _num(start.get("energy_pct"))
         got = check(entry, race, stop_laps=laps, tyres=tyres, start_energy_pct=energy,
-                    start_fuel_l=None if energy is not None else _num(start.get("fuel_l")))
+                    start_fuel_l=None if energy is not None else _num(start.get("fuel_l")),
+                    wet_entry=_brief_wet_entry(saved))
         lap_s = _num((entry["fig"].get("lap_s") or {}).get("v"))
         length = raceplan.race_laps(race.get("laps"), race.get("minutes"), lap_s)
         letter = part.get("letter") if part.get("letter") in LETTERS else None
@@ -992,7 +1038,7 @@ def brief(saved) -> dict | None:
         out["wear"] = "corners" if corners_known else "worst" if (entry["fig"].get("wear_per_lap") or {}).get("v") else None
         if got.get("stops") is not None and isinstance(got.get("start"), dict):
             keep = ("n", "lap", "window", "energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps", "add_l",
-                    "wear", "corners", "tyres")
+                    "wear", "corners", "tyres", "wet")
             out.update(start=dict(got["start"]), stops=[{k: s.get(k) for k in keep} for s in got["stops"]],
                        flag=got.get("flag"))
         else:
@@ -1001,7 +1047,8 @@ def brief(saved) -> dict | None:
                                   tyres=tyre_words(OPTIONS[1], names["dry"])),
                        stops=[{"n": i + 1, "lap": lap, "window": None, "energy_pct": None, "energy_laps": None,
                                "fuel_ratio": None, "fuel_l": None, "fuel_laps": None, "add_l": None, "wear": None,
-                               "corners": [c for c in WHEELS if c in t], "tyres": tyre_words(t, names["dry"])}
+                               "corners": [c for c in WHEELS if c in t], "tyres": tyre_words(t, names["dry"]),
+                               "wet": None}
                               for i, (lap, t) in enumerate(zip(laps, tyres))], flag=None)
         return out
     except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError, IndexError):

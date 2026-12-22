@@ -604,8 +604,9 @@ def brief_words(b: dict | None) -> str:
     the plan's track): "Race plan: ELMS Super 60 Spa. 60 minutes, about 26 laps. One stop. Race
     start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New
     Mediums. Stop 1, box lap 17: ... Keep These Tyres. That gets you to the flag. Load your race
-    set-up and set race fuel before qualifying ends. I'll call each stop in the race." "" with no
-    brief to give."""
+    set-up and set race fuel before qualifying ends. I'll call each stop in the race. If it rains,
+    the first wet stop is about 55 percent." (the last line only when the first stop has an "if
+    wet" fill: brief_wet_words). "" with no brief to give."""
     if not isinstance(b, dict) or b.get("status") != "ok":
         return ""
     race = b.get("race") or {}
@@ -630,7 +631,23 @@ def brief_words(b: dict | None) -> str:
     before = "before the race starts" if b.get("session") == 9 else "before qualifying ends"
     out.append(f"That gets you to the flag. Load your race set-up and set race fuel {before}. "
                "I'll call each stop in the race.")
+    out.append(brief_wet_words(stops[0].get("wet") if stops else None))
     return " ".join(x for x in out if x)
+
+
+def brief_wet_words(wet: dict | None) -> str:
+    """The first stop's "if wet" fill, once at the very end of the full brief and short: "If it
+    rains, the first wet stop is about 55 percent." (a car on litres only, the litres it leaves in
+    the tank: "... about 50 litres in the tank."). The rest of it (the laps, the ratio, the litres,
+    whether it is an estimate) is on the RACE BRIEF card; in the race the wets stop's own call gives
+    the real fill. "" with none."""
+    if not isinstance(wet, dict):
+        return ""
+    if wet.get("energy_pct") is not None:
+        return f"If it rains, the first wet stop is about {_whole(wet['energy_pct'])} percent."
+    if wet.get("fuel_l") is not None:
+        return f"If it rains, the first wet stop is about {_whole(wet['fuel_l'])} litres in the tank."
+    return ""
 
 
 def brief_short_words(b: dict | None) -> str:

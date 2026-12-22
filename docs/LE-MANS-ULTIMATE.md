@@ -625,9 +625,15 @@ race rules the driver checks. See the
   does.
 - **The brief says "before qualifying ends".** Whether LMU still lets the
   fuel be changed once qualifying has ended has not been checked, so the brief
-  ends "Load your race set-up and set race fuel before qualifying ends." ("before
+  says "Load your race set-up and set race fuel before qualifying ends." ("before
   the race starts" in warm-up), and the reminders come with 5 and 2 minutes left
   in practice and qualifying.
+- **The "if wet" fill is mostly an estimate.** Each stop shows what to set for
+  All New Wets there (energy %, laps, fuel ratio, litres). Practice data runs
+  are usually on Mediums, so without a wet practice in that car at that track
+  it is worked on the dry burn with the lap 10% slower and marked
+  "(estimate)". In the race the wets stop's own call gives the real fill from
+  the game's pit menu and the laps.
 
 ## What has been checked in the real game
 

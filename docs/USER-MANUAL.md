@@ -804,6 +804,12 @@ the class. Under it the plan as one line from lap 1 to the flag:
   each corner's wear when you box ("FL 43%  FR 46%", "RL 32%  RR 32%"; "Wear
   42% (worst tyre)" when only the worst tyre's wear is known), and the tyre
   call in white ("Keep These Tyres", "Front Mediums." over "Keep Rears.").
+  Last, in teal, the stop's **"if wet" fill**: what to set if that stop
+  takes All New Wets ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L
+  (estimate)"; "If wet: 50 L · 14 laps (estimate)" for a car on litres). It
+  says "(estimate)" unless the plan was made with wet practice for that car
+  at that track (see [The "if wet" fill](#the-if-wet-fill)). None for a car
+  without wets or a race without them.
 - **At the flag,** the lap and the wear there.
 - **On the right,** PLAN A (B or C) and its name ("Fewest stops"), and how
   many stops.
@@ -1341,10 +1347,19 @@ class, Bernie says the plan through, in the game's order:
 > energy to 60 percent, 11 laps. Fuel ratio nought point ninety-two. You
 > should see 55 litres. Tyres about 46 percent worn, front right the most.
 > Keep These Tyres. That gets you to the flag. Load your race set-up and set
-> race fuel before qualifying ends. I'll call each stop in the race."
+> race fuel before qualifying ends. I'll call each stop in the race. If it
+> rains, the first wet stop is about 55 percent."
+
+The last line is the first stop's "if wet" fill, said once at the end and kept
+short so the brief does not get longer than it needs to: the laps, the ratio
+and the litres of every stop's wet fill are on the RACE BRIEF card, and in the
+race the wets stop's own call gives the real fill. It is left out for a car
+without wets, a race without them or a plan with no stop.
 
 A car on litres: "Race start: fuel 60 litres, 22 laps. All New Mediums. Stop 1,
 box lap 20: fuel, 20 litres. Tyres about 42 percent worn. All New Mediums."
+and at the end "If it rains, the first wet stop is about 23 litres in the
+tank."
 When only the worst tyre's wear is known she says "Tyres about 42 percent
 worn" with no corner.
 
@@ -1524,8 +1539,11 @@ missing ("Pick a race from the list, or press Offline / private race.").
    chequered flag. Above each stop its box lap and window; below it, in
    the game's order, the energy and laps, the fuel ratio and litres, then
    each corner's wear (red past the limit), then the tyres changed, and a
-   little car seen from above with the new tyres in white. The start shows
-   its load the same way, then its tyres. Pick one with **Use Plan A**,
+   little car seen from above with the new tyres in white. Under each stop,
+   in teal, its "if wet" fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 ·
+   50 L (estimate)"; see [The "if wet" fill](#the-if-wet-fill)). The lines
+   scroll when they are taller than the window. The start shows its load
+   the same way, then its tyres. Pick one with **Use Plan A**,
    **B** or **C**. **Ask Bernie to check these plans** (optional) sends the
    three plans, your practice figures, each corner's wear, the track
    temperature and the race length to Claude, and shows which plan Bernie
@@ -1540,7 +1558,10 @@ missing ("Pick a race from the list, or press Offline / private race.").
    tyres for that stop (All New Mediums, Front Mediums. Keep Rears., Left
    Mediums. Keep Rights., Just Front Left., Keep These Tyres and the rest;
    a GT3 only ever Mediums), the start energy (or litres), and **+ Add a
-   stop** or **- Remove a stop**. Every change is checked at once. One that
+   stop** or **- Remove a stop**. Under each stop its fill and wear, and under
+   them in teal its "if wet" fill in one line ("If wet: Energy 55% · 11 laps
+   · Ratio 0.92 · 50 L (estimate)"), worked out again with every change.
+   Every change is checked at once. One that
    does not work turns red with one line saying why, for example "Lap 14 is
    too far on 30% energy: latest lap is 7.", and **Save** stays greyed until
    it works again. Give it a name and **Save** (a name another plan has asks
@@ -1591,11 +1612,33 @@ What is behind the steps:
 - **Saved plans.** You can keep as many named plans as you like
   (`race-plans.json` in `logs`). Each keeps its own copy of the race and the
   race rules and where each came from, so it still works if the calendar
-  changes later. Saving under a name another plan has asks for another name.
+  changes later. It keeps your wet practice figures for that car and track
+  too, when there are some, so its "if wet" fills on Main are worked on them. Saving under a name another plan has asks for another name.
   The start window and the race engineer share the file safely. If the file
   is damaged, or is from a newer version of the app, it is never written over:
   saving says so, and a damaged one can be put aside (as
   `race-plans.bad.json`) to start a new one.
+
+### The "if wet" fill
+
+Each stop of every plan also shows what to set if that stop turns out to be
+the one for wets: All New Wets and the fill for the stint to the next stop
+(or to the flag), with the same room as the plan's own fill there, in the game's
+order: energy %, laps, fuel ratio, litres ("If wet: Energy 55% · 11 laps ·
+Ratio 0.92 · 50 L"). It is shown in teal in steps 3 and 4, on Main's RACE
+BRIEF card, and Bernie says the first stop's once at the end of the brief.
+
+- **"(estimate)"** is on it unless you have done the 60 or 90-minute practice
+  in the wet in that car at that track. Without wet practice it is worked on
+  your dry fuel use, with the lap 10% slower; with it, on the wet figures. A
+  plan made from wet practice uses its own figures and is not marked.
+- In a race in minutes, slower wet laps mean fewer laps to the flag, never
+  more.
+- None for a car without wets, or with the race rules' "Wets allowed" off.
+- It does not change the plan: the plan's stops stay on the dry tyre. In the
+  race, if it rains, Bernie puts wets on at the plan's next stop and works
+  out the real fill live (Le Mans Ultimate has no safety car and no working
+  full-course yellow, so no stop is planned around one).
 
 ## Practice data run
 
@@ -2065,7 +2108,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Track drying." | The track has been drying for a minute with no rain. Once each time. |
 | "Race plan was made dry. Stops will be re-worked as it goes." | A race plan made in the dry, on a race that starts on a wet track (10% wet or more on lap 1). Once, at the start; the plan is followed all the same. |
 | "Race plan: ELMS Super 60 Spa. First stop lap 30." ("Race plan: no stop." for a race on one load) | In a race, when the plan picked with Execute Race Plan is first followed (see [Race plan](#race-plan)). Once, when the voice is free. |
-| The race brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: ... Stop 1, box lap 17: ... That gets you to the flag. ..." | In practice, qualifying and warm-up with a race plan for this track and class: once a session on joining (in the garage or the pits), and at each press of Execute Race Plan. See [The race brief](#the-race-brief). |
+| The race brief: "Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop. Race start: ... Stop 1, box lap 17: ... That gets you to the flag. ... If it rains, the first wet stop is about 55 percent." | In practice, qualifying and warm-up with a race plan for this track and class: once a session on joining (in the garage or the pits), and at each press of Execute Race Plan. See [The race brief](#the-race-brief). |
 | "Five minutes left in qualifying. Load your race set-up. Race fuel: ..." | With 5 and 2 minutes left in practice and qualifying, with a race plan for this track and class. Once each. |
 | "Race plan ELMS Super 60 Spa is for Circuit de Spa-Francorchamps, not this track." ("... is for LMGT3, not this class."; "Plan made in the McLaren 720S GT3; you're in the Ferrari 296 GT3: fuel figures may differ.") | In practice, qualifying and warm-up when the race plan is for another track, class or car. Once. |
 | "Plan changed. Box lap 16." ("Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Mediums." when that stop is this lap, the next, or 3 or 5 laps away: it then takes the place of that countdown call; "Plan changed. No more stops." with none left) | The race plan no longer fits the race and has been placed again over what is left of it. At once, and never more than one a lap. |

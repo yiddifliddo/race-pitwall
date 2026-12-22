@@ -18,7 +18,9 @@ The file is {"v": FILE_VERSION, "plans": [plan, ...]}. A plan is (clean):
               raceplan.NAMES or None, "stop_laps": [box laps], "tyres": [[corners changed] for each
               stop], "start": {"energy_pct", "energy_laps", "fuel_ratio", "fuel_l", "fuel_laps"},
               "fig": the figures the plan was worked on, the multipliers in ({name: number}, and
-              "corners": [FL, FR, RL, RR] or None)}}
+              "corners": [FL, FR, RL, RR] or None), "wet_fig": the car book's wet figures for the
+              same car and track, the multipliers in ({name: number}), or None: its brief's "if
+              wet" fills are then worked on them, not estimated}}
 
 Written safely, by the start window (and, later, any program that saves a plan):
   - every write is to a temporary file of its own, then moved into place (os.replace), so a reader
@@ -144,10 +146,11 @@ def _plan_part(p) -> dict | None:
     else:
         fig["corners"] = None
     start = raceplan._numbers(p.get("start"), raceplan._START)
+    wet = {k: v for k, v in raceplan.values(p.get("wet_fig")).items() if v is not None}
     return {"letter": p.get("letter") if p.get("letter") in raceday.LETTERS else None,
             "shape": p.get("shape") if p.get("shape") in raceplan.NAMES else None,
             "stop_laps": list(laps), "tyres": tyres, "start": {k: start.get(k) for k in raceplan._START},
-            "fig": fig}
+            "fig": fig, "wet_fig": wet or None}
 
 
 def clean(plan) -> dict | None:
@@ -186,12 +189,13 @@ def clean(plan) -> dict | None:
         return None
 
 
-def make(name, *, card, race=None, rules=None, sources=None, entry=None, fig=None) -> dict | None:
+def make(name, *, card, race=None, rules=None, sources=None, entry=None, fig=None, wet_fig=None) -> dict | None:
     """A saved plan from the Race Day Brief: `card` a plan of raceday.plan_race (or as check gave it
     back after a change), `race` the calendar race picked (a row of schedule.upcoming) or the
     offline race typed (schedule.offline_race), `rules` and `sources` the race rules as checked
     (schedule.race_rules' or the offline race's), `entry` the practice data's row or car book
-    entry (game, track, car, class, kind, tyres), `fig` plan_race's figures. Cleaned (clean), with
+    entry (game, track, car, class, kind, tyres), `fig` plan_race's figures, `wet_fig` the car
+    book's wet figures for the same car and track the same way (None: none). Cleaned (clean), with
     no id yet (save gives it one); None when it is not a plan. Never raises."""
     race = race if isinstance(race, dict) else {}
     entry = entry if isinstance(entry, dict) else {}
@@ -213,7 +217,7 @@ def make(name, *, card, race=None, rules=None, sources=None, entry=None, fig=Non
             "sources": sources if isinstance(sources, dict) else race.get("sources"),
             "tyre_name": names["dry"], "tyres": names["list"],
             "plan": {"letter": card.get("letter"), "shape": card.get("shape"), "stop_laps": card.get("stop_laps"),
-                     "tyres": card.get("tyres"), "start": card.get("start"), "fig": fig}}
+                     "tyres": card.get("tyres"), "start": card.get("start"), "fig": fig, "wet_fig": wet_fig}}
     return clean(plan)
 
 

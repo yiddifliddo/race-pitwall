@@ -329,6 +329,30 @@ class DraftTests(Folder):
         self.assertIsNone(again.saved_plan("Copy", as_new=True)["id"])
         self.assertEqual(bw.saved_line(kept)["where"], f"{SPA} · McLaren 720S GT3")
         self.assertEqual(bw.race_from_saved(kept)["name"], "ELMS Super 60")
+        # No wet practice in the car book: no wet figures kept, and the brief's wet fills are estimates.
+        self.assertIsNone(kept["plan"]["wet_fig"])
+        self.assertTrue(all(s["wet"]["estimate"] for s in raceday.brief(kept)["stops"]))
+
+    def test_the_wet_figures_go_with_the_saved_plan(self):
+        wet = car(kind="wet")
+        wet["fig"]["lap_s"] = f(152.0)
+        wet["fig"]["fuel_per_lap"] = f(2.6)
+        write_book(self.folder, [car(), wet])
+        rows = rows_of(self.folder)
+        row = mclaren(rows)
+        res = raceday.plan_race(row["entry"], dict(RULES, fuel_x=1.5), bw.wet_entry(rows, row))
+        d = bw.Draft(row=row, rules=raceday.rules(dict(RULES, fuel_x=1.5)), sources=SOURCES, race=None,
+                     card=res["plans"][0], wet=bw.wet_entry(rows, row), name="Wet figures")
+        self.assertFalse(d.result["stops"][0]["wet"]["estimate"])
+        kept, words = savedplans.save(self.folder, d.saved_plan("Wet figures"))
+        self.assertIsNotNone(kept, words)
+        # Kept with the race's fuel multiplier in, as the plan's own figures are.
+        self.assertEqual((kept["plan"]["wet_fig"]["lap_s"], kept["plan"]["wet_fig"]["fuel_per_lap"]), (152.0, 2.6 * 1.5))
+        self.assertNotIn("corners", kept["plan"]["wet_fig"])
+        # The brief says the same wet fills as the dialog, none of them an estimate.
+        b = raceday.brief(kept)
+        self.assertEqual([s["wet"] for s in b["stops"]], [s["wet"] for s in d.result["stops"]])
+        self.assertFalse(any(s["wet"]["estimate"] for s in b["stops"]))
 
     def test_a_no_stop_plan_rechecked_with_its_own_start_held_stays_green(self):
         # The bug from the plan engine stage: a 30 or 45 minute GT3 race at Spa has no stop, and the
@@ -422,7 +446,7 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(energy.startswith("Energy ") and "laps" in energy)
                 self.assertTrue(ratio.startswith("Ratio ") and ratio.endswith(" L"))
                 # Below the line in the game's order: energy and laps, then ratio and litres, then
-                # the wear when you box, then the tyres changed.
+                # the wear when you box, then the tyres changed; last, in teal, the "if wet" fill.
                 below = [t for t in r["texts"] if t["anchor"] == "n" and abs(t["x"] - next(
                     t2["x"] for t2 in r["texts"] if t2["text"] == f"BOX LAP {s['lap']}")) < 1]
                 order = [t["text"] for t in sorted(below, key=lambda t: t["y"])]
@@ -432,7 +456,11 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(wear[0].split()[0], "FL")
                 self.assertLess(order.index(ratio), order.index(wear[0]))
                 self.assertLess(order.index(wear[-1]), order.index(bw.tyre_lines(s["tyres"])[0]))
-                self.assertEqual(order[-1], bw.tyre_lines(s["tyres"])[-1])
+                wet = bw.wet_lines(s["wet"])
+                self.assertEqual(wet, ["If wet: " + bw.fuel_lines(s["wet"])[0], bw.fuel_lines(s["wet"])[1] + " (estimate)"])
+                self.assertEqual(order[-len(wet) - 1], bw.tyre_lines(s["tyres"])[-1])
+                self.assertEqual(order[-len(wet):], wet)
+                self.assertEqual({t["colour"] for t in below if t["text"] in wet}, {bw.WET})
                 if s["window"]:
                     a, b = s["window"]
                     self.assertTrue(f"window lap {a} to {b}" in texts or f"box lap {a} only" in texts)
@@ -445,6 +473,34 @@ class LayoutTests(unittest.TestCase):
                 self.assertGreaterEqual(t["x"], 0)
                 self.assertLessEqual(t["x"], lay["width"])
         self.assertGreater(lay["height"], lay["rows"][-1]["y"])
+
+    def test_the_wet_fill_is_its_own_colour_and_marked_unless_on_wet_figures(self):
+        self.assertNotIn(bw.WET, set(bw.COLOURS.values()) | {bw.WHITE, bw.LIGHT, bw.MUTED, bw.RED, bw.LINE_AFTER})
+        wet = {"energy_pct": 55, "energy_laps": 11.4, "fuel_ratio": 0.92, "fuel_l": 50.2, "fuel_laps": 17.0,
+               "laps": 10, "tyres": "All New Wets", "estimate": True}
+        self.assertEqual(bw.wet_lines(wet), ["If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"])
+        self.assertEqual(raceday.wet_text(wet), "If wet: Energy 55% · 11 laps · Ratio 0.92 · 50 L (estimate)")
+        self.assertEqual(bw.wet_lines(dict(wet, estimate=False)), ["If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L"])
+        self.assertEqual(raceday.wet_text(dict(wet, estimate=False)), "If wet: Energy 55% · 11 laps · Ratio 0.92 · 50 L")
+        litres = {"energy_pct": None, "energy_laps": None, "fuel_ratio": None, "fuel_l": 50.2, "fuel_laps": 14.3,
+                  "estimate": True}
+        self.assertEqual(bw.wet_lines(litres), ["If wet: 50 L · 14 laps (estimate)"])
+        self.assertEqual(raceday.wet_text(litres), "If wet: 50 L · 14 laps (estimate)")
+        for nothing in (None, {}, "x"):
+            self.assertEqual(bw.wet_lines(nothing), [])
+            self.assertEqual(raceday.wet_text(nothing), "")
+        # Wet figures in the car book: no "(estimate)" on the lines.
+        wet_entry = car(kind="wet", tyres=("Medium", "Wet"))
+        wet_entry["fig"]["lap_s"] = f(152.0)
+        res = raceday.plan_race(self.entry, RULES, wet_entry)
+        lay = bw.layout(res["plans"], total_laps=res["race_laps"], width=1160)
+        teal = [t["text"] for r in lay["rows"] for t in r["texts"] if t["colour"] == bw.WET]
+        self.assertTrue(teal)
+        self.assertFalse([t for t in teal if "estimate" in t])
+        # No wets in the race: no teal at all.
+        res = raceday.plan_race(self.entry, dict(RULES, wets=False))
+        lay = bw.layout(res["plans"], total_laps=res["race_laps"], width=1160)
+        self.assertFalse([t for r in lay["rows"] for t in r["texts"] if t["colour"] == bw.WET])
 
     def test_texts_of_stops_close_together_do_not_run_into_each_other(self):
         res = self.plans(dict(RULES, minutes=600))
@@ -599,10 +655,21 @@ class WindowTests(Folder):
         self.assertEqual(d.rules["formation_laps"], 2)
         drawn = [d.l_canvas.itemcget(i, "text") for i in d.l_canvas.find_all() if d.l_canvas.type(i) == "text"]
         self.assertIn("PLAN A", drawn)
+        # Each stop's "if wet" fill, in teal, marked an estimate (no wet practice here).
+        teal = [d.l_canvas.itemcget(i, "text") for i in d.l_canvas.find_all()
+                if d.l_canvas.type(i) == "text" and d.l_canvas.itemcget(i, "fill") == bw.WET]
+        stops = sum(len(p["stops"]) for p in d.result["plans"] if not p.get("same_as"))
+        self.assertEqual(len([t for t in teal if t.startswith("If wet: ")]), stops)
+        self.assertEqual(len([t for t in teal if t.endswith(" (estimate)")]), stops)
         shown = [b.cget("text") for b in d.l_use.values() if b.winfo_manager()]
         self.assertTrue(shown and shown[0].startswith("Use Plan A"))
         d.use_plan("A")
         self.assertEqual(d.step, 3)
+        # Step 4: under each stop's fuel line, its "if wet" fill in one line, in teal.
+        wet_rows = [w.cget("text") for w in d.s_rows.winfo_children() if w.winfo_class() == "TLabel"
+                    and str(w.cget("style")) == "BriefWet.TLabel"]
+        self.assertEqual(wet_rows, [raceday.wet_text(s["wet"]) for s in d.draft.result["stops"]])
+        self.assertTrue(all(w.startswith("If wet: Energy ") and w.endswith(" (estimate)") for w in wet_rows))
         self.assertEqual(d.s_name.get(), "League round 3 Circuit de Spa-Francorchamps - Plan A")
         self.assertTrue(d.s_save.instate(["!disabled"]))
         # A change that does not work: red, Save greyed.

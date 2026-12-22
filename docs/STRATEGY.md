@@ -2564,13 +2564,24 @@ passes every check is the recommended one.
 - **The window** of each stop: the earliest and latest box lap that works with
   that stop alone moved, the start load held as planned.
 - **The "if wet" fill** at each stop: All New Wets there and the fill for the
-  stint to the next stop, or to the flag with the finish margin and 2 laps
-  room. On the car book's wet figures when there are some; else the dry burn
-  and the dry lap 10% slower, marked estimate. In a timed race the laps to the
-  flag are what the time left gives at the wet lap, never more than dry. No wet
-  fill for a car without wets, or a race without them. It is worked out with
-  every plan (`stop["wet"]`), but not shown yet: the dialog's strategy lines,
-  the saved plan's brief and Main's RACE BRIEF card leave it out.
+  stint to the next stop, or to the flag, with the same room as the plan's
+  own fill there (to the next stop the margin and the reserve, to the flag the
+  margin and the finish margin, the energy rounded as that last fill's is), so
+  on the same figures it is the stop's own fill. On the car book's wet figures when there are some (a plan made from
+  wet practice: its own); else the dry burn and the dry lap 10% slower, marked
+  estimate. In a timed race the laps to the flag are what the time left gives
+  at the wet lap, never more than dry. No wet fill for a car without wets, or
+  a race without them. It is worked out with every plan (`stop["wet"]`) and
+  shown under each stop in teal, after the tyre call so that is never read as
+  the wet one: on the dialog's strategy lines (two lines, "If wet: Energy 55% ·
+  11 laps", "Ratio 0.92 · 50 L (estimate)"), in step 4's stop rows (one line,
+  `raceday.wet_text`) and on Main's RACE BRIEF card. A saved plan keeps the
+  car book's wet figures it was made with (`wet_fig`, the multipliers in), so
+  its brief works the same wet fills on any PC. Bernie's spoken brief says
+  only the first stop's, once, short, at the end ("If it rains, the first wet
+  stop is about 55 percent."): the brief is long already, every number is on
+  the card, and in the race the wets stop's own call gives the real fill. It
+  never changes the plan: the plan's stops stay on the dry tyre.
 - **The checker** (`check`) works a changed plan again: the box laps, the tyres
   at each stop (refused, never swapped, when they do not work), the start
   energy (or litres) held. One line for each thing that does not work: a stop

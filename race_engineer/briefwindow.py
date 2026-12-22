@@ -19,16 +19,19 @@ Four steps, each one page of a big grey window (open_dialog):
               for each plan from lap 1 to the flag, a circle at each box lap with a small car seen
               from above whose new tyres are white, the box lap and its window above, the fuel
               in the game's order (energy, laps, fuel ratio, litres), each corner's wear and then
-              the tyre call below, and the plan's letter and name on the right. "Ask Bernie to
-              check these plans" (optional: the Claude link, claudecheck.check_plans) shows which
-              plan Bernie would run and why, and what to watch, in words only: it never changes a
-              number, and when it fails the calculated plans stand.
+              the tyre call below, under them the stop's "if wet" fill in teal (marked
+              "(estimate)" unless the car book has wet figures), and the plan's letter and name on
+              the right. "Ask Bernie to check these plans" (optional: the Claude link,
+              claudecheck.check_plans) shows which plan Bernie would run and why, and what to
+              watch, in words only: it never changes a number, and when it fails the calculated
+              plans stand.
   4 Save      the plan picked, changed as the driver likes: each stop's box lap - / +, its tyres
               (any change in the fixed wording), the start energy (litres for a car on litres),
-              a stop added or taken away. Every change is worked out again (raceday.check): a
-              change that does not work says why in one red line and Save stays greyed out. Then
-              a name and Save (savedplans.py), and the saved plans list: open, save as new,
-              delete (asked first).
+              a stop added or taken away; each stop's "if wet" fill under it. Every change is
+              worked out again (raceday.check): a change that does not work says why in one red
+              line and Save stays greyed out. Then a name and Save (savedplans.py, with the car
+              book's wet figures when there are some, so the brief's wet fills are not
+              estimates), and the saved plans list: open, save as new, delete (asked first).
 
 The pure parts (the rows, the rules boxes read back, the plan being changed, the strategy lines'
 layout) are separate from the window so the tests can use them without a screen. The window's
@@ -83,6 +86,8 @@ BG = "#0d1117"
 COLOURS = {"A": "#3fb950", "B": "#58a6ff", "C": "#d2a8ff"}
 LINE_AFTER = "#e6edf3"          # the line after the first stop
 WHITE, LIGHT, MUTED, RED = "#ffffff", "#c9d1d9", "#8b949e", "#ff7b72"
+WET = "#56d4dd"                 # a stop's "if wet" fill: teal, apart from the plans' own colours
+WET_ON_GREY = "#0b6e75"         # the same on the window's grey (step 4's stop rows)
 CAR_BODY, CAR_EDGE = "#30363d", "#8b949e"
 FONTS = {"title": ("Segoe UI", 17, "bold"), "sub": ("Segoe UI", 13), "box": ("Segoe UI", 15, "bold"),
          "window": ("Segoe UI", 11), "tyre": ("Segoe UI", 13, "bold"), "fuel": ("Segoe UI", 11),
@@ -472,8 +477,11 @@ class Draft:
     def saved_plan(self, name: str, *, as_new: bool = False) -> dict | None:
         """The plan to save (savedplans.make), keeping the opened plan's id unless `as_new`."""
         card = dict(self.result or {}, letter=self.letter, shape=self.shape)
+        wet_fig = fig_for(self.wet, self.rules) if isinstance(self.wet, dict) else None
+        if isinstance(wet_fig, dict):
+            wet_fig.pop("corners", None)
         plan = savedplans.make(name, card=card, race=self.race, rules=self.rules, sources=self.sources,
-                               entry=self.entry, fig=self.fig)
+                               entry=self.entry, fig=self.fig, wet_fig=wet_fig)
         if plan is not None and self.plan_id and not as_new:
             plan["id"] = self.plan_id
         return plan
@@ -558,6 +566,19 @@ def wear_lines(wear: dict | None) -> list[str]:
     return [f"{one('FL')}  {one('FR')}", f"{one('RL')}  {one('RR')}"]
 
 
+def wet_lines(wet: dict | None) -> list[str]:
+    """A stop's "if wet" fill in short lines, in the game's order, marked unless it was worked on wet
+    figures: ["If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"]; a car on litres
+    only: ["If wet: 50 L · 14 laps (estimate)"]; [] with none (raceday.wet_text says it in one line)."""
+    lines = fuel_lines(wet)
+    if not lines:
+        return []
+    lines[0] = f"{raceday.WET_HEAD} {lines[0]}"
+    if wet.get("estimate") is not False:
+        lines[-1] += f" {raceday.ESTIMATE_WORDS}"
+    return lines
+
+
 def tyre_lines(words: str) -> list[str]:
     """A stop's tyres on one or two lines: "Front Mediums." over "Keep Rears."."""
     words = words or ""
@@ -570,9 +591,10 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
     it with draw()). `plans`: raceday's plans (or one Draft.view()). Each plan is a line from lap 1
     (x0) to the flag (x1), the start's load and tyres left of it and the plan's letter and name
     right of it; a stop sits at its box lap, the box lap and its window above, the fuel (in the
-    game's order), each corner's wear and then the tyres below. A stop whose texts would run into
-    the stop's before it goes a level further from the line. `measure(text, font)`: a text's width
-    in pixels (an estimate when None).
+    game's order), each corner's wear and then the tyres below, and under them its "if wet" fill
+    in teal (after the tyres, so the tyre call is never read as the wet one). A stop whose texts
+    would run into the stop's before it goes a level further from the line. `measure(text, font)`:
+    a text's width in pixels (an estimate when None).
 
     {"width", "height", "title", "sub", "x0", "x1", "rows": [{"letter", "colour", "y" (the line),
     "same": the "No different strategy" words or None, "right": [(text, font, colour)], "segments":
@@ -622,7 +644,8 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
                 texts.append({"x": LEFT - 20, "y": ty, "text": t, "font": f, "colour": c, "anchor": "nw"})
                 ty += 21 if f == "tyre" else 18
         # Each stop: above, the box lap and its window; below, in the game's order, the fuel (energy,
-        # laps, ratio, litres), then the wear when you box, then the tyres changed. A block
+        # laps, ratio, litres), then the wear when you box, then the tyres changed, then the "if
+        # wet" fill in teal. A block
         # that would run into one placed before it moves further from the line, past that one.
         placed_below: list = []
         placed_above: list = []
@@ -650,6 +673,7 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
             below = [(t, "fuel", LIGHT) for t in fuel_lines(s)]
             below += [(t, "wear", _wear_colour(s.get("wear"))) for t in wear_lines(s.get("wear"))]
             below += [(t, "tyre", WHITE) for t in tyre_lines(s.get("tyres") or "")]
+            below += [(t, "fuel", WET) for t in wet_lines(s.get("wet"))]
             cx = x(s.get("lap", 0))
             for side, blk, placed in (("below", below, placed_below), ("above", above, placed_above)):
                 w = max([measure(t, f) for t, f, _ in blk if t] + [2 * RADIUS])
@@ -921,6 +945,7 @@ class BriefDialog:
         st.configure("BriefSub.TLabel", font=("Segoe UI", 14, "bold"))
         st.configure("BriefH2.TLabel", font=("Segoe UI", 16, "bold"))
         st.configure("BriefMuted.TLabel", font=("Segoe UI", 12), foreground="#555555")
+        st.configure("BriefWet.TLabel", font=("Segoe UI", 12), foreground=WET_ON_GREY)
         st.configure("BriefRed.TLabel", font=("Segoe UI", 13, "bold"), foreground="#c62828")
         st.configure("BriefAmber.TLabel", font=("Segoe UI", 13, "bold"), foreground="#b35c00")
         st.configure("BriefOk.TLabel", font=("Segoe UI", 13, "bold"), foreground="#1a7f37")
@@ -1665,6 +1690,9 @@ class BriefDialog:
         self.s_canvas = tk.Canvas(page, background=BG, highlightthickness=0, height=230)
         self.s_canvas.pack(fill="x", pady=(4, 6))
         self.s_canvas.bind("<Configure>", lambda _e: self.draw_draft())
+        # The mouse wheel scrolls the line when it is taller than its room (many stops, the wet fills).
+        self.s_canvas.bind("<MouseWheel>",
+                           lambda e: self.s_canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
         cols = ttk.Frame(page)
         cols.pack(fill="both", expand=True)
         left = ttk.Frame(cols)
@@ -1775,6 +1803,9 @@ class BriefDialog:
             bits = [raceday.fuel_text(s), raceday.wear_text(s.get("wear"))]     # (the window is on the line)
             ttk.Label(self.s_rows, text="   ".join(x for x in bits if x), style="BriefMuted.TLabel").pack(
                 anchor="w", padx=(96, 0))
+            wet = raceday.wet_text(s.get("wet"))
+            if wet:
+                ttk.Label(self.s_rows, text=wet, style="BriefWet.TLabel").pack(anchor="w", padx=(96, 0))
         self.s_scroll.yview_moveto(0)
         self.s_reason.config(text=d.reason())
         self._save_state()

@@ -4,7 +4,8 @@ its brief worked out again from the plan's own figures (raceday.brief), shown on
 card and said by Bernie (pitcalls.brief_*): in full on joining a practice, qualifying or warm-up at
 the plan's track (in the garage or the pits) and at each press, the reminder at 5 and 2 minutes left
 in practice and qualifying, the short brief on the repeat key, one line for a plan made for another
-track, class or car. The Race plan web page is gone.
+track, class or car. Each stop's "if wet" fill on the card and the saved plan, and once, short, at the
+end of the full brief. The Race plan web page is gone.
 
 The server tests run a real server on 127.0.0.1 on a port from RACE_ENGINEER_TEST_PORTS, over the
 demo race stepped by the test, with the voice off (nothing is played). Every file is written in a
@@ -22,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from race_engineer import raceday, raceplan, savedplans, server  # noqa: E402
 from race_engineer.pitcalls import (BRIEF_REMIND, SHAPE_NAMES, PitCalls, baseline_calls, brief_calls, brief_load_words,  # noqa: E402
                                     brief_remind_words, brief_short_words, brief_stop_words, brief_wear_words,
-                                    brief_words, next_stop)
+                                    brief_wet_words, brief_words, next_stop)
 from race_engineer.simulator import Simulator  # noqa: E402
 from test_plan_page import CLS, CAR, TRACK, ServerCase, Source  # noqa: E402
 
@@ -38,19 +39,21 @@ FULL_BRIEF = ("Race plan: ELMS Super 60 Spa. 60 minutes, about 27 laps. One stop
               "percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. All New Mediums. Stop 1, box lap 17: "
               "energy to 60 percent, 11 laps. Fuel ratio 0.92. You should see 55 litres. Tyres about 46 percent "
               "worn, front right the most. Keep These Tyres. That gets you to the flag. Load your race set-up and "
-              "set race fuel before qualifying ends. I'll call each stop in the race.")
+              "set race fuel before qualifying ends. I'll call each stop in the race. If it rains, the first wet "
+              "stop is about 55 percent.")
 SHORT_BRIEF = ("Race plan: ELMS Super 60 Spa. Race start: virtual energy 100 percent, 19 laps. Fuel ratio 0.92. "
                "You should see 92 litres. Box lap 17.")
 
 
 def saved(fig=None, start=None, *, stop_laps=(17,), tyres=((),), name="ELMS Super 60 Spa", game="lmu", track=SPA,
-          car="McLaren 720S GT3", cls="LMGT3", minutes=60, letter="A", shape="long_first", pid=PLAN_ID) -> dict:
+          car="McLaren 720S GT3", cls="LMGT3", minutes=60, letter="A", shape="long_first", pid=PLAN_ID,
+          wet_fig=None, wets=True, kind="dry", car_tyres=("Medium", "Wet")) -> dict:
     """A plan as the saved plans keep it (savedplans.clean), with its id."""
-    p = {"name": name, "game": game, "track": track, "car": car, "cls": cls, "kind": "dry", "race": {"from": "typed"},
-         "rules": {"minutes": minutes, "tyre_sets": 3, "dry_tyre": "Medium", "wets": True, "formation_laps": 1},
-         "tyre_name": "Medium", "tyres": ["Medium", "Wet"],
+    p = {"name": name, "game": game, "track": track, "car": car, "cls": cls, "kind": kind, "race": {"from": "typed"},
+         "rules": {"minutes": minutes, "tyre_sets": 3, "dry_tyre": "Medium", "wets": wets, "formation_laps": 1},
+         "tyre_name": "Medium", "tyres": list(car_tyres),
          "plan": {"letter": letter, "shape": shape, "stop_laps": list(stop_laps), "tyres": [list(t) for t in tyres],
-                  "start": start or {"energy_pct": 100.0}, "fig": dict(fig or VE_FIG)}}
+                  "start": start or {"energy_pct": 100.0}, "fig": dict(fig or VE_FIG), "wet_fig": wet_fig}}
     got = savedplans.clean(p)
     got["id"] = pid
     return got
@@ -124,8 +127,43 @@ class BriefSumsTests(unittest.TestCase):
         self.assertEqual((b["title"], b["stop_laps"], b["wear"]), ("ELMS Super 60 Spa", [9, 18], "worst"))
         self.assertEqual([s["tyres"] for s in b["stops"]], ["All New Mediums", "Keep These Tyres"])
 
+    def test_each_stops_if_wet_fill_an_estimate_without_wet_figures(self):
+        b = raceday.brief(saved(stop_laps=(9, 18), tyres=((), ())))
+        for stop in b["stops"]:
+            wet = stop["wet"]
+            self.assertEqual((wet["tyres"], wet["estimate"]), ("All New Wets", True))
+            self.assertEqual(list(wet)[:4], ["energy_pct", "energy_laps", "fuel_ratio", "fuel_l"])
+        # The same fills plan_race gives for the plan's own figures and laps.
+        again = raceday.check(raceday._brief_entry(saved(stop_laps=(9, 18), tyres=((), ()))),
+                              raceday._brief_rules(saved()), stop_laps=[9, 18], tyres=[[], []], start_energy_pct=100)
+        self.assertEqual([s["wet"] for s in b["stops"]], [s["wet"] for s in again["stops"]])
+        self.assertRegex(raceday.wet_text(b["stops"][0]["wet"]),
+                         r"^If wet: Energy \d+% · \d+ laps · Ratio 0\.92 · \d+ L \(estimate\)$")
+
+    def test_the_wet_figures_saved_with_the_plan_make_it_no_estimate(self):
+        wet_fig = dict(VE_FIG, lap_s=152.0, fuel_per_lap=2.5, energy_per_lap=4.5)
+        wet_fig.pop("corners")
+        b = raceday.brief(saved(wet_fig=wet_fig))
+        wet = b["stops"][0]["wet"]
+        self.assertFalse(wet["estimate"])
+        self.assertLess(wet["energy_pct"], raceday.brief(saved())["stops"][0]["wet"]["energy_pct"])   # less burn
+        self.assertNotIn("estimate", raceday.wet_text(wet))
+        # A plan made from wet practice: its own figures are the wet ones.
+        own = raceday.brief(saved(kind="wet"))
+        self.assertFalse(own["stops"][0]["wet"]["estimate"])
+
+    def test_no_wet_fill_without_wets(self):
+        for plan in (saved(wets=False), saved(car_tyres=("Medium",))):
+            b = raceday.brief(plan)
+            self.assertIsNone(b["stops"][0]["wet"])
+            self.assertNotIn("rains", brief_words(shown(b)))
+        # No fuel figure kept: the box laps and tyres only, and no wet fill either.
+        bare = raceday.brief(saved({"lap_s": 138.0}))
+        self.assertIsNone(bare["stops"][0]["wet"])
+
     def test_never_raises(self):
-        for junk in (None, 7, "x", [], {}, {"plan": "x"}, {"plan": {"stop_laps": "x"}}, {"plan": {"fig": [1]}}):
+        for junk in (None, 7, "x", [], {}, {"plan": "x"}, {"plan": {"stop_laps": "x"}}, {"plan": {"fig": [1]}},
+                     {"plan": {"wet_fig": [1]}}, {"plan": {"stop_laps": [9], "fig": dict(VE_FIG), "wet_fig": "x"}}):
             with self.subTest(junk=junk):
                 raceday.brief(junk)
                 raceday.executed(junk)
@@ -144,7 +182,8 @@ class BriefWordsTests(unittest.TestCase):
         self.assertEqual(brief_words(shown(self.b)), FULL_BRIEF)
         # Warm-up: the race is next.
         self.assertTrue(brief_words(shown(self.b, session=9)).endswith(
-            "Load your race set-up and set race fuel before the race starts. I'll call each stop in the race."))
+            "Load your race set-up and set race fuel before the race starts. I'll call each stop in the race. "
+            "If it rains, the first wet stop is about 55 percent."))
 
     def test_the_short_brief_and_the_reminders(self):
         self.assertEqual(brief_short_words(shown(self.b)), SHORT_BRIEF)
@@ -161,6 +200,33 @@ class BriefWordsTests(unittest.TestCase):
         self.assertIn("Race start: fuel 60 litres, 22 laps. All New Mediums.", said)
         self.assertIn("Stop 1, box lap 20: fuel, 20 litres. Tyres about 42 percent worn. All New Mediums.", said)
         self.assertNotIn("energy", said.lower())
+        wet = b["stops"][0]["wet"]
+        self.assertTrue(said.endswith(f"I'll call each stop in the race. If it rains, the first wet stop is about "
+                                      f"{round(wet['fuel_l'])} litres in the tank."))
+        self.assertRegex(raceday.wet_text(wet), r"^If wet: \d+ L · \d+ laps \(estimate\)$")
+
+    def test_the_wet_fill_said_once_short_at_the_end_of_the_full_brief_only(self):
+        said = brief_words(shown(self.b))
+        self.assertEqual(said.count("If it rains"), 1)
+        self.assertTrue(said.endswith(" If it rains, the first wet stop is about 55 percent."))
+        # (Below the stop's own 60 percent: in 60 minutes the wet laps, 10% slower, are fewer to the flag.)
+        self.assertLess(self.b["stops"][0]["wet"]["energy_pct"], self.b["stops"][0]["energy_pct"])
+        two = raceday.brief(saved(stop_laps=(9, 18), tyres=((), ())))
+        first = two["stops"][0]["wet"]["energy_pct"]
+        self.assertTrue(brief_words(shown(two)).endswith(f"the first wet stop is about {first} percent."))
+        self.assertEqual(brief_words(shown(two)).count("If it rains"), 1)
+        # Never in the short brief or the reminders.
+        self.assertNotIn("rains", brief_short_words(shown(self.b)))
+        self.assertNotIn("rains", brief_remind_words(shown(self.b), 5))
+        # The parts.
+        self.assertEqual(brief_wet_words({"energy_pct": 55, "fuel_l": 50.0}), "If it rains, the first wet stop is about 55 percent.")
+        self.assertEqual(brief_wet_words({"energy_pct": None, "fuel_l": 50.4}),
+                         "If it rains, the first wet stop is about 50 litres in the tank.")
+        for nothing in (None, {}, "x"):
+            self.assertEqual(brief_wet_words(nothing), "")
+        # No stop: nothing to say.
+        none = raceday.brief(saved(stop_laps=(), tyres=(), minutes=20))
+        self.assertNotIn("rains", brief_words(shown(none)))
 
     def test_the_parts(self):
         self.assertEqual(brief_wear_words({"worst": 43.2}), "Tyres about 43 percent worn.")
@@ -445,6 +511,15 @@ class MainPageTests(unittest.TestCase):
                     "'FLAG L' + total", "brWear(s.wear)", "brTyres(s.tyres)"):
             self.assertIn(bit, card)
         self.assertNotIn("innerHTML", card)
+
+    def test_the_brief_card_shows_each_stops_if_wet_fill_after_the_tyre_call(self):
+        card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
+        self.assertIn("const BR_WET = '#56d4dd';", card)
+        for bit in ("function brWet(wet)", "'If wet: ' + lines[0]", "if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';",
+                    "const lines = [...dry, ...tyres, ...wet];", "kind === 'wet' ? BR_WET"):
+            self.assertIn(bit, card)
+        # The teal is none of the plans' own colours, nor the tyre call's white.
+        self.assertNotIn("#56d4dd", card[card.index("BR_COL = {"):card.index("};", card.index("BR_COL = {"))])
 
     def test_no_link_to_the_old_page(self):
         self.assertNotIn("g-plan", self.main)

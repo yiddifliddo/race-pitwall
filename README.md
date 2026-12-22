@@ -95,10 +95,11 @@ and troubleshooting, in plain words. This README is the project overview.
   changed. Box lap 16."). Every plan has room for the race to run up to 2
   laps longer. Locking a plan of your own pauses it; rain still gets "Box for
   wets". In practice, qualifying and warm-up the **RACE BRIEF** card on Main
-  draws it as one line from lap 1 to the flag, and Bernie says the brief: the
-  start load and each stop's fuel in the game's order, its wear and its tyres,
-  with a reminder at 5 and 2 minutes left ("Load your race set-up. Race
-  fuel: ..."). In the rain the plan is kept and worked again as the weather
+  draws it as one line from lap 1 to the flag, each stop with its "if wet"
+  fill in teal, and Bernie says the brief: the start load and each stop's
+  fuel in the game's order, its wear and its tyres, ending "If it rains, the
+  first wet stop is about 55 percent.", with a reminder at 5 and 2 minutes
+  left ("Load your race set-up. Race fuel: ..."). In the rain the plan is kept and worked again as the weather
   changes: wets (or Mediums) at the plan's own next stop when that pays ("Wets
   at the next stop."), taken back if the lap times turn back ("No wets after
   all. Box lap 12. Keep These Tyres."), "You're still on Mediums." if the pit
@@ -353,7 +354,7 @@ As of 22 December 2026 (version 0.7.4, plus any changes listed under
 | Spoken gaps and fastest sectors | Working in the simulator and the replayed race, and against stand-ins for both games. **Not yet heard in either game.** |
 | Piper voice, urgent calls cutting in, figures in words | Working in tests and in a packaged build, checked by writing every kind of call to files (nothing played). Samples made by the voice program were listened to and approved. Each call takes 0.1 to 0.6 s to make on the sim PC. **Not yet used in a race.** |
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else learnt from Le Mans Ultimate's results files, else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. For other cars, what a stop takes in each class is also learnt from Le Mans Ultimate's results files once enough stops carry it; for your own class the game's own timing stays first. |
-| Race Day Brief, Execute Race Plan, the race brief and its reminders (Unreleased) | **Tests only.** The plans, the checker, the saved plans, the dialog's parts, the brief and the picker are covered by automated tests, and the calendar reader by saved copies of lmuportal's schedule (no live fetch in the tests). Not yet used before a real race. Whether Le Mans Ultimate lets you change the fuel after qualifying ends is not checked, so the brief says to set race fuel "before qualifying ends" and the reminders come 5 and 2 minutes before it ends. The "if wet" fill each stop has in the sums is not shown on the cards yet. |
+| Race Day Brief, Execute Race Plan, the race brief and its reminders (Unreleased) | **Tests only.** The plans, the checker, the saved plans, the dialog's parts, the brief and the picker are covered by automated tests, and the calendar reader by saved copies of lmuportal's schedule (no live fetch in the tests). Not yet used before a real race. Whether Le Mans Ultimate lets you change the fuel after qualifying ends is not checked, so the brief says to set race fuel "before qualifying ends" and the reminders come 5 and 2 minutes before it ends. Each stop's "if wet" fill is shown (marked "(estimate)" unless there is wet practice in that car at that track); how close the estimate comes to a real wet stop is not checked. |
 | Rain with a race plan, and Bernie's re-check in the rain (Unreleased) | **Simulated only.** Checked in simulated rain races (`rain-at`, `dry-at`, `start-wet`) with a saved plan, and the re-check with a made-up Claude answer. Never seen in real rain, and the re-check has never run against the real API. |
 | Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. The download's start window (Unreleased): the build's self-test makes and closes a window before the zip is made; not yet opened on a tester's PC. |
 | Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the Setup page (`/setup`). The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
@@ -844,13 +845,18 @@ running too, and never reads the game). Four steps in one big window:
    lap and window, the fuel in the game's order (energy %, laps, fuel ratio,
    litres), each corner's wear and the tyres ("All New Mediums", "Front
    Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"; a GT3 is only
-   ever given Mediums and Wets). **Ask Bernie to check these plans**
+   ever given Mediums and Wets), and under them in teal the stop's "if wet"
+   fill ("If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"),
+   marked an estimate unless you have done wet practice in that car there.
+   **Ask Bernie to check these plans**
    (optional, with a Claude key) says which she would run and why, in words
    only.
 4. **Change, name and save:** move a stop, pick its tyres, set the start
    energy, add or take away a stop; every change is checked and one that does
-   not work turns red and says why in one line. Save as many named plans as
-   you like (`logs\race-plans.json`).
+   not work turns red and says why in one line. Each stop's "if wet" fill is
+   under it. Save as many named plans as you like (`logs\race-plans.json`);
+   a plan keeps your wet practice figures too, so its wet fills stay worked
+   on them.
 
 See [Race Day Brief](docs/USER-MANUAL.md#race-day-brief) in the user manual.
 
@@ -1440,9 +1446,11 @@ help. A port already in use exits with code 3.
   change the fuel after qualifying ends (the brief says "before
   qualifying ends"), and the calendar's track and class names beyond the
   saved copies of lmuportal's schedule. A stop planned with only some new
-  tyres is counted in the race as a new set. Each stop's "if wet" fill is in
-  the sums but not on the cards yet. The calendar is for Le Mans Ultimate
-  only: plan iRacing races with **Offline / private race**.
+  tyres is counted in the race as a new set. Each stop's "if wet" fill is an
+  estimate (the dry burn, the lap 10% slower) unless you have done wet
+  practice in that car at that track; in the race the wets stop's own call
+  gives the real fill. The calendar is for Le Mans Ultimate only: plan
+  iRacing races with **Offline / private race**.
 - **Pit times learnt from the results files.** At a track where every stop
   seen took four tyres, a four-tyre stop is right but a stop with no tyres can
   read long until one with no tyres has been seen there. A tyre time seen on
@@ -1538,7 +1546,8 @@ and not yet decided:
 - **The Race Day Brief before a real race:** use it with a real calendar race
   and practice data, check the brief and the reminders in a real practice and
   qualifying, find out whether Le Mans Ultimate lets the fuel be changed after
-  qualifying, and show each stop's "if wet" fill on the cards.
+  qualifying, and see how close the "if wet" fill's estimate comes to a real
+  wet stop.
 - **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, a tyre change at a real stop, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).

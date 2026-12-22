@@ -110,6 +110,17 @@ class CleanTests(unittest.TestCase):
         short = savedplans.clean(plan(plan={"stop_laps": [10, 20], "tyres": [["RL"]]}))
         self.assertEqual(short["plan"]["tyres"], [["RL"], []])
 
+    def test_the_wet_figures_kept_checked_or_none(self):
+        self.assertIsNone(savedplans.clean(plan())["plan"]["wet_fig"])         # a plan from before: none
+        wet = {"lap_s": 152.0, "fuel_per_lap": 2.6, "energy_per_lap": 2.9, "capacity_l": 110.0}
+        got = savedplans.clean(plan(plan=dict(plan()["plan"], wet_fig=dict(wet, junk=5, wear_per_lap="x"))))
+        self.assertEqual(got["plan"]["wet_fig"], wet)                       # the known figures only, numbers
+        for bad in ("x", [], {}, {"lap_s": -1}, {"junk": 1}):
+            self.assertIsNone(savedplans.clean(plan(plan=dict(plan()["plan"], wet_fig=bad)))["plan"]["wet_fig"], bad)
+        made = savedplans.make("x", card={"stop_laps": [17], "tyres": [[]]}, rules={"minutes": 60}, wet_fig=wet)
+        self.assertEqual(made["plan"]["wet_fig"], wet)
+        self.assertIsNone(savedplans.make("x", card={"stop_laps": [17]}, rules={"minutes": 60})["plan"]["wet_fig"])
+
     def test_names_and_lines(self):
         self.assertEqual(savedplans.default_name("ELMS Super 60", "Spa", "A"), "ELMS Super 60 Spa - Plan A")
         self.assertEqual(savedplans.default_name("Spa 6 Hours", "Spa", "C"), "Spa 6 Hours - Plan C")

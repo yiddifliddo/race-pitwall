@@ -109,6 +109,17 @@ While the version starts with 0, anything can still change between versions.
   plan for another track or class, or made in another car of the class, gets
   one line saying so. Nothing is said on a test day, and in a race only the
   plan's first line.
+- Each stop's **"if wet" fill** is shown before the race: what to set if
+  that stop takes All New Wets, in the game's order ("If wet: Energy 55% ·
+  11 laps · Ratio 0.92 · 50 L"), in teal under the stop in the Race Day
+  Brief's steps 3 and 4 and on Main's RACE BRIEF card. It says "(estimate)"
+  unless you have done wet practice in that car at that track; a saved plan
+  keeps those wet figures, so its fills stay worked on them. Bernie's brief
+  ends with the first stop's, once and short: "If it rains, the first wet
+  stop is about 55 percent." None for a car without wets or a race without
+  them, and the plan's own stops stay on the dry tyre. Each wet fill carries
+  the same room as the plan's own fill at that stop, so on the same figures
+  and laps it is the stop's own fill, never a lap more.
 - Rain with a race plan: when "Wets at the next stop." was said and the lap
   times turn back before that stop, Bernie takes it back once with the stop
   as it now stands: "No wets after all. Box lap 12. Keep These Tyres." (and

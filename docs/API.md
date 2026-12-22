@@ -2067,7 +2067,9 @@ or none at each stop and the worst tyre's wear.
  "stops": [{"n": 1, "lap": 17, "window": [15, 19], "energy_pct": 60, "energy_laps": 11.5,
             "fuel_ratio": 0.92, "fuel_l": 55.2, "fuel_laps": 19.2, "add_l": 14.9,
             "wear": {"FL": 43.2, "FR": 45.9, "RL": 31.5, "RR": 32.4},
-            "corners": [], "tyres": "Keep These Tyres"}],
+            "corners": [], "tyres": "Keep These Tyres",
+            "wet": {"energy_pct": 60, "energy_laps": 11.5, "fuel_ratio": 0.92, "fuel_l": 55.2,
+                    "fuel_laps": 19.2, "laps": 9, "tyres": "All New Wets", "estimate": true}}],
  "flag": {"lap": 27, "wear": {"FL": 67.2, "FR": 71.4, "RL": 49.0, "RR": 50.4}}}
 ```
 
@@ -2082,7 +2084,8 @@ or none at each stop and the worst tyre's wear.
 | `ok`, `reasons` | bool, list | Whether the plan works on its figures, and up to three lines why not |
 | `wear` | string or null | `"corners"` (each corner's wear), `"worst"` (the worst tyre's only) or null (no wear figure) |
 | `start` | object | The load to start on, in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (the litres the cockpit shows), `fuel_laps`; then `tyres` |
-| `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`), `corners` (the tyres changed, FL FR RL RR) and `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres") |
+| `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`), `corners` (the tyres changed, FL FR RL RR), `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres") and `wet` |
+| `stops[].wet` | object or null | The stop's "if wet" fill: All New Wets there and the fill for the stint to the next stop (or the flag), in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (null where the car has no virtual energy), `fuel_laps`; `laps` the stint, `tyres` ("All New Wets", by the car's own wet tyre name) and `estimate`: false when worked on wet figures (the car book's, kept with the saved plan as `wet_fig`, or the plan's own when it was made from wet practice), true when on the dry burn with the lap 10% slower. Null for a car without wets, a race without them, or a plan that could not be worked out. Main draws it in teal under the stop's tyre call ("If wet: Energy 55% · 10 laps", "Ratio 0.92 · 51 L (estimate)") |
 | `flag` | object or null | The flag's lap and the wear there |
 
 What Bernie says from it (pitcalls.py `brief_calls`), each once a session: the
@@ -2090,7 +2093,10 @@ full brief on joining at the plan's track in the garage or the pits, and at
 each press, wherever the car is; the reminder with 5 minutes (between 300 and
 240 s) and 2 minutes (120 to 60 s) left in practice and qualifying, not
 warm-up; the one line for another track, class or car. The repeat key says
-the short brief: the start load and the box laps.
+the short brief: the start load and the box laps. The full brief ends with the
+first stop's wet fill, once and short: "If it rains, the first wet stop is
+about 55 percent." ("... about 23 litres in the tank." for a car on litres);
+not with no wet fill, and never in the short brief or the reminders.
 
 ### data_run
 

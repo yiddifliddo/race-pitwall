@@ -450,6 +450,48 @@ class WetFillTests(unittest.TestCase):
         self.assertFalse(s["wet"]["estimate"])
         self.assertLess(s["wet"]["energy_pct"], s["energy_pct"] + 1)
 
+    def test_a_plan_from_wet_practice_has_its_own_figures_as_the_wet_ones(self):
+        wet = entry(lap_s=140.0)
+        wet["kind"] = "wet"
+        got = raceday.plan_race(wet, {"minutes": 60})
+        self.assertTrue(got["ok"], got["why"])
+        self.assertTrue(all(s["wet"]["estimate"] is False for p in got["plans"] for s in p["stops"]))
+        self.assertTrue(all(s["wet"]["estimate"] for p in raceday.plan_race(entry(), {"minutes": 60})["plans"]
+                            for s in p["stops"]))
+
+    def test_on_the_same_figures_and_laps_the_wet_fill_is_the_stops_own_fill(self):
+        # Shown beside the dry fill, the "if wet" fill must never read higher on the same burn over the
+        # same laps: it carries the room the plan's own fill carries, to the next stop and to the flag
+        # (the last stop too: the margin and the finish margin, the energy rounded as that fill's is).
+        keys = ("energy_pct", "fuel_ratio", "fuel_l")
+        for litres in (False, True):
+            for race in ({"minutes": 60}, {"minutes": 120}, {"minutes": 180}, {"laps": 30}, {"laps": 45}):
+                own = entry(litres=litres)
+                own["kind"] = "wet"                               # a plan from wet practice: its own figures
+                for e, label in ((own, "wet practice"), (entry(litres=litres), "estimate")):
+                    if label == "estimate" and "laps" not in race:
+                        continue                                  # (timed: fewer, slower wet laps to the flag)
+                    got = raceday.plan_race(e, race)
+                    self.assertTrue(got["ok"], got["why"])
+                    for p in got["plans"]:
+                        for s in p["stops"]:
+                            with self.subTest(litres=litres, race=race, kind=label, plan=p["letter"], stop=s["n"]):
+                                if not litres:
+                                    self.assertEqual({k: s["wet"][k] for k in keys}, {k: s[k] for k in keys})
+                                else:     # (a litres car's fill is rounded to 0.1 L by two different sums)
+                                    self.assertIsNone(s["wet"]["energy_pct"])
+                                    self.assertAlmostEqual(s["wet"]["fuel_l"], s["fuel_l"], delta=0.1 + 1e-9)
+        # In a timed race on the estimate the last stint's wet laps are fewer: its fill no higher.
+        for p in raceday.plan_race(entry(), {"minutes": 60})["plans"]:
+            last = p["stops"][-1]
+            self.assertLessEqual(last["wet"]["energy_pct"], last["energy_pct"])
+
+    def test_the_wet_fill_in_one_line(self):
+        wet = raceday.plan_race(entry(), {"minutes": 60})["plans"][0]["stops"][0]["wet"]
+        self.assertEqual(raceday.wet_text(wet), f"If wet: {raceday.fuel_text(wet)} (estimate)")
+        self.assertEqual(raceday.wet_text(dict(wet, estimate=False)), f"If wet: {raceday.fuel_text(wet)}")
+        self.assertEqual(raceday.wet_text(None), "")
+
     def test_no_wet_fill_for_a_car_without_wets_or_a_race_without_them(self):
         for e, race in ((entry(tyres=("Medium",)), {"minutes": 60}), (entry(), {"minutes": 60, "wets": False})):
             got = raceday.plan_race(e, race)
