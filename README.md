@@ -271,7 +271,9 @@ and troubleshooting, in plain words. This README is the project overview.
 - **The engineer's radio:** over the line, the lap time with one of three in
   turn: against your lap before (and "best lap"), the gaps ahead and behind with
   what you gained or lost, or the last five laps' average; cold tyres after a
-  stop, then "in the window" with the tread and temperatures, a tyre report
+  stop (only really cold: more than 30 C under the game's best temperature,
+  in Le Mans Ultimate read from the inner layer, the closest to the game's
+  Tyres screen), then "in the window" with the tread and temperatures, a tyre report
   every 12 laps (or on a key) and the tread as it wears (each tyre, each 10
   percent from 80, a lap that took much more from one tyre, and below 45
   percent what the plan does about it); the track temperature moving more

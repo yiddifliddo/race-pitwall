@@ -8,6 +8,29 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Fixed
+
+- Le Mans Ultimate: Bernie no longer calls race-hot tyres cold. The tyre
+  temperature is now the tyre's inner layer, the reading closest to the
+  game's own Tyres screen (the carcass if the game gives no inner layer, the surface only
+  if it gives neither), for every call, the main page and the Pit page. The
+  surface it used before reads 20 to 30 C lower at race pace: at Interlagos
+  tyres the game showed green at 73 to 89 C were said as "Front left cold,
+  70 ... Rear left cold, 51", with "Tyres are cold" on the out-lap. A point
+  of a tyre's reading the game leaves at 0 is left out of its average, so it
+  cannot pull a hot tyre down to cold.
+
+### Changed
+
+- A tyre is cold only when it is more than 30 C under the game's best
+  temperature for it (under 62 when the game's best is 92) and hot only when
+  more than 20 C over it (was 12 either side). Without the game's best (and
+  in iRacing, whose temperatures are used as read) the usual window is as
+  wide: 58 to 108 C on slicks. "Tyres are cold" out of the pits is said only
+  when a tyre really is under that line.
+- The lap log keeps which temperature was used (`tyre_temps_from`: inner,
+  carcass or surface), and the live state keeps all three layers.
+
 ## [0.7.5] - 2026-12-22
 
 - The download now opens the grey start window, the same as running from

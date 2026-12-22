@@ -161,6 +161,13 @@ def tyre_temps(v) -> list[float] | None:
     return out if any(x > 0 for x in out) else None
 
 
+def _tyre_temp_fields(temps: list[float] | None) -> dict:
+    """The tyre temperature fields as Le Mans Ultimate's (lmu_source.tyre_temps): THE figure, and the
+    layer it is (iRacing's on-track figure is the carcass)."""
+    return {"tyre_temps_c": temps, "tyre_temps_from": "carcass" if temps else None,
+            "tyre_carcass_c": temps, "tyre_inner_c": None, "tyre_surface_c": None}
+
+
 def out_reasons(session: dict) -> dict[int, str]:
     """Cars out of the race (the session's ResultsPositions: ReasonOutId not 0), car index -> reason."""
     out = {}
@@ -1104,8 +1111,9 @@ class IracingSource:
                    # telemetry does not say drive-through or stop-and-go). None when it is not published.
                    **black_flag(v, player_id),
                    # Tyre temperatures (radio.py), FL FR RL RR in C: the carcass (LFtempCL/CM/CR), the
-                   # only tyre temperature iRacing gives on track. NOT YET SEEN LIVE.
-                   "tyre_temps_c": tyre_temps(v), "tyre_carcass_c": None, "tyre_optimal_c": None,
+                   # only tyre temperature iRacing gives on track, used as read (judged by the same
+                   # window as Le Mans Ultimate's: radio.window_for). NOT YET SEEN LIVE.
+                   **_tyre_temp_fields(tyre_temps(v)), "tyre_optimal_c": None,
                    # For the traffic calls (traffic.py): the blue flag, and each class's speed as
                    # iRacing gives it (CarClassRelSpeed, CarClassEstLapTime), by the class names used here.
                    "blue_flag": bool(flags & FLAG_BLUE), **class_speeds(drivers),

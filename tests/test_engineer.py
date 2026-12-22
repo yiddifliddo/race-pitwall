@@ -1051,6 +1051,18 @@ class RecommendationTests(unittest.TestCase):
         self.assertTrue(plain["tyre_risk"])
 
 
+class TyreTemperatureLogTests(unittest.TestCase):
+    def test_the_lap_log_keeps_the_temperature_used_and_which_it_is(self):
+        s = Stint(Engineer(log_dir=None))
+        s.extra.update(tyre_temps_c=[84.3, 88.9, 72.7, 75.6], tyre_temps_from="inner", tyre_optimal_c=[92.0] * 4,
+                       tyre_surface_c=[68.0, 70.0, 52.0, 54.0])
+        s.lap()
+        s.lap()
+        e = s.eng.lap_log[-1]
+        self.assertEqual((e["tyre_temps_c"], e["tyre_temps_from"], e["tyre_optimal_c"]),
+                         ([84.3, 88.9, 72.7, 75.6], "inner", [92.0] * 4))
+
+
 class NotRacingLapTests(unittest.TestCase):
     def test_laps_under_a_full_course_yellow_set_no_rates(self):
         s = Stint(Engineer(log_dir=None))

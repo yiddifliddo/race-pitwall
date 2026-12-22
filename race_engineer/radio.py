@@ -21,9 +21,14 @@ and Radio.calls, said at the voice's info level unless noted:
       temperature; or, still not all in it after two laps of the stint, the tyre report (which says
       which are cold). Every 12 laps, and on the tyre report key: "Tyre report. Tread: fronts 72 and
       70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the
-      window." (or "Front right hot, 104."). The window: the game's optimal temperature for the tyre
-      (Le Mans Ultimate's mOptimalTemp) plus or minus WINDOW_C; else a usual window for the kind of
-      tyre (DEFAULT_WINDOW).
+      window." (or "Front right hot, 106."). The window: from COLD_UNDER_C (30) under the game's
+      optimal temperature for the tyre (Le Mans Ultimate's mOptimalTemp) to HOT_OVER_C (20) over it;
+      else the same either side of a usual optimal for the kind of tyre (DEFAULT_OPTIMAL). A tyre is
+      "cold" only below it and "hot" only above it: with the game's optimal 92, cold is under 62 and
+      hot over 112. The temperature is the reading closest to the game's Tyres screen: in Le Mans Ultimate the
+      inner layer (lmu_source.tyre_temps; its surface reads 20 to 30 C lower at race pace and called
+      hot tyres cold), in iRacing the carcass. The out-lap "Tyres are cold" is said only when a tyre
+      really is under that line.
   Wear ("wear"), at the line: the worst tyre each time it goes below 80, 70, 60 ... percent ("Rear
       left tread down to 69 percent. Front left 82, front right 85, rear right 78."), and a lap that
       took much more from one tyre than from the others, a lock-up or a slide ("Rear left tread 78
@@ -179,8 +184,9 @@ LOSS_TIMES = 2.0            # ... and this many times the usual (the median of t
 LOSS_LAPS = 3               # laps back to back needed before a loss is judged
 LOSS_HISTORY = 6            # the recent laps of each tyre's loss kept
 TYRE_KEEP_S = 300.0         # the tyre calls wait this long for a moment to be said
-WINDOW_C = 12.0             # the window either side of the game's optimal temperature
-DEFAULT_WINDOW = {"dry": (75.0, 100.0), "inter": (50.0, 80.0), "wet": (40.0, 70.0)}
+COLD_UNDER_C = 30.0         # a tyre is cold only when more than this under the game's optimal...
+HOT_OVER_C = 20.0           # ... and hot only when more than this over it
+DEFAULT_OPTIMAL = {"dry": 88.0, "inter": 65.0, "wet": 55.0}   # with no optimal from the game
 # Temperatures.
 TEMP_STEP_C = 5.0           # the track must move more than this to be said
 # Stint pace.
@@ -517,9 +523,13 @@ def _steps_under(tread: list) -> set:
 
 
 def window_for(i: int, optimal: list | None, cat: str | None) -> tuple[float, float]:
+    """Tyre i's window (C): from COLD_UNDER_C under its optimal (the game's, else the usual one for
+    the kind of tyre) to HOT_OVER_C over it. Under it is cold, over it hot."""
     if optimal and optimal[i] is not None:
-        return optimal[i] - WINDOW_C, optimal[i] + WINDOW_C
-    return DEFAULT_WINDOW.get(cat or "dry", DEFAULT_WINDOW["dry"])
+        opt = optimal[i]
+    else:
+        opt = DEFAULT_OPTIMAL.get(cat or "dry", DEFAULT_OPTIMAL["dry"])
+    return opt - COLD_UNDER_C, opt + HOT_OVER_C
 
 
 def tyre_state(temps: list | None, optimal: list | None, cat: str | None) -> list[str] | None:
@@ -1218,7 +1228,8 @@ class Radio:
             "straight": room is not None, "straights": len(self._straights.runs) if self._straights.known else None,
             "tyres": None if not temps else {"temps_c": temps, "states": states,
                                              "window_c": [list(window_for(i, optimal, cat)) for i in range(4)],
-                                             "optimal_from": "game" if optimal else "usual"},
+                                             "optimal_from": "game" if optimal else "usual",
+                                             "from": extra.get("tyre_temps_from")},
             "temps": None if track is None else {
                 "track_c": round(track, 1), "air_c": None if air is None else round(air, 1),
                 "track_start_c": round(self._temps0[0], 1),

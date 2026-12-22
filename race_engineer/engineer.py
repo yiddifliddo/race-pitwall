@@ -5860,8 +5860,11 @@ class Engineer:
         # it was driven on, so later sessions can be matched by conditions (history.py).
         entry.update(self.weather.lap_conditions())
         entry.update(self.penalties.lap_fields())
-        # The tyre temperatures as the lap ended (FL FR RL RR, C), where the game gives them (radio.py).
+        # The tyre temperatures as the lap ended (FL FR RL RR, C), where the game gives them (radio.py):
+        # the figure the calls and screens use (in Le Mans Ultimate the inner layer, as the game's Tyres
+        # screen), and which layer it is ("inner", "carcass" or "surface"; iRacing's is the carcass).
         entry["tyre_temps_c"] = snap.extra.get("tyre_temps_c")
+        entry["tyre_temps_from"] = snap.extra.get("tyre_temps_from")
         # ... and the game's optimal temperature for each (Le Mans Ultimate), so a log shows the window.
         entry["tyre_optimal_c"] = snap.extra.get("tyre_optimal_c")
         stops = self.pitstops.take_for_log()

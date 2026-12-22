@@ -14,7 +14,7 @@ from race_engineer import iracing_source, lmu_source  # noqa: E402
 from race_engineer.model import CarSnap, Snapshot  # noqa: E402
 from race_engineer.pitcalls import PitCalls  # noqa: E402
 from race_engineer.radio import (Radio, Straights, lap_detail, lap_time_words, lap_words, out_words, pace_words, temp_change_words,  # noqa: E402
-                                 temp_report_words, tyre_report_words, tyre_state)
+                                 temp_report_words, tyre_report_words, tyre_state, window_for)
 from race_engineer.voice import INFO, TRAFFIC, spoken  # noqa: E402
 
 LENGTH = 5000.0
@@ -71,11 +71,12 @@ class WordsTests(unittest.TestCase):
         close = {"ahead": {"gap_s": 0.8, "laps_apart": 0}, "behind": {"gap_s": 3.0, "laps_apart": 1}}
         self.assertEqual(lap_words({"lap_time_s": 109.3}, [109.3, 109.0, 109.6], close, True, True),
                          "Lap 1:49.3. Last three average 1:49.3.")
-        self.assertEqual(tyre_report_words([72, 70, 80, 78], [88, 104, 85, 86], [85] * 4, "dry"),
+        self.assertEqual(tyre_report_words([72, 70, 80, 78], [88, 106, 85, 86], [85] * 4, "dry"),
                          "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 "
-                         "and 104, rears 85 and 86. Front right hot, 104.")
+                         "and 106, rears 85 and 86. Front right hot, 106.")
         self.assertTrue(tyre_report_words(None, [80, 80, 80, 80], None, "dry").endswith("All in the window."))
-        self.assertEqual(tyre_state([60, 80, 105, 90], None, "dry"), ["cold", "ok", "hot", "ok"])
+        self.assertEqual(tyre_state([55, 80, 110, 90], None, "dry"), ["cold", "ok", "hot", "ok"])
+        self.assertEqual(tyre_state([60, 80, 105, 90], None, "dry"), ["ok"] * 4)   # (dry: 58 to 108)
         self.assertEqual(temp_change_words(24.2, 30.4, 18.0, 21.0), "Track temperature down 6 degrees, now 24. Air 18, down 3.")
         self.assertEqual(temp_report_words(24, 18, 30, 18), "Track 24 degrees. Air 18. Since the start: track down 6, air unchanged.")
         self.assertEqual(out_words("7", "dnf", 3, True), "Car #7 is out, from P3 in class.")
@@ -140,7 +141,7 @@ class TyreTests(unittest.TestCase):
             heard += [(str(c), c.priority) for c in r.calls]
         self.assertEqual(heard, [("Tyres are cold. Rear left 38 degrees. Take care.", TRAFFIC),
                                  ("Tyres are in the window. Tread: fronts 90 and 90, rears 90 and 90 percent. "
-                                  "Temperatures: fronts 74 and 75, rears 73 and 74.", INFO)])
+                                  "Temperatures: fronts 60 and 62, rears 58 and 59.", INFO)])
 
     def test_report_every_twelve_laps_and_on_the_key(self):
         r = Radio()
@@ -217,10 +218,10 @@ class ReviewFixTests(unittest.TestCase):
     def test_in_the_window_only_with_all_four_in_it(self):
         r, heard = Radio(), []
         r.update(snap(100, [car(1, 0.9, in_pit=True)], temps=[35] * 4, optimal=[85] * 4), state(100), [])
-        for i, temps in enumerate([[100, 101, 60, 62], [100, 101, 80, 80], [95, 96, 80, 80]]):
+        for i, temps in enumerate([[108, 109, 50, 52], [108, 109, 80, 80], [95, 96, 80, 80]]):
             r.update(snap(101 + i * 30, [car(1, 0.95 + i * 0.01)], temps=temps, optimal=[85] * 4), state(101 + i * 30), [])
             heard.append([str(c) for c in r.calls])
-        self.assertEqual(heard, [["Tyres are cold. Rear left 60 degrees. Take care."], [],
+        self.assertEqual(heard, [["Tyres are cold. Rear left 50 degrees. Take care."], [],
                                  ["Tyres are in the window. Tread: fronts 90 and 90, rears 90 and 90 percent. "
                                   "Temperatures: fronts 95 and 96, rears 80 and 80."]])
 
@@ -644,16 +645,52 @@ class FeedbackTests(unittest.TestCase):
         t = 101
         for lap in range(1, 4):
             for _ in range(20):
-                r.update(snap(t, [car(1, (t % 100) / 100, laps=lap - 1)], temps=[60, 62, 55, 56], optimal=[85] * 4),
+                r.update(snap(t, [car(1, (t % 100) / 100, laps=lap - 1)], temps=[45, 47, 40, 41], optimal=[85] * 4),
                          state(t), log)
                 heard += said(r)
                 t += 1
             log.append({"lap": lap, "lap_time_s": 110.0, "clean": True, "pitted": False})
-        self.assertEqual(heard[0], "Tyres are cold. Rear left 55 degrees. Take care.")
+        self.assertEqual(heard[0], "Tyres are cold. Rear left 40 degrees. Take care.")
         report = [h for h in heard if h.startswith("Tyre report.")]
         self.assertEqual(report, ["Tyre report. Tread: fronts 90 and 90, rears 90 and 90 percent. Temperatures: "
-                                  "fronts 60 and 62, rears 55 and 56. Front left cold, 60. Front right cold, 62. "
-                                  "Rear left cold, 55. Rear right cold, 56."])
+                                  "fronts 45 and 47, rears 40 and 41. Front left cold, 45. Front right cold, 47. "
+                                  "Rear left cold, 40. Rear right cold, 41."])
+
+
+class RaceHotTyresTests(unittest.TestCase):
+    """Le Mans Ultimate, Interlagos, 22 December 2026, LMGT3 at race pace: the game's Tyres screen
+    showed FL 84.3, FR 88.9, RL 72.7, RR 75.6, all green, with its optimal 92. Every report called all
+    four cold (on the surface, 50 to 70 C, against a window of 80 to 104)."""
+    REAL, OPT = [84.3, 88.9, 72.7, 75.6], [92.0] * 4
+
+    def test_the_report_says_all_in_the_window(self):
+        self.assertEqual(tyre_state(self.REAL, self.OPT, "dry"), ["ok"] * 4)
+        self.assertEqual(tyre_report_words([80, 80, 80, 80], self.REAL, self.OPT, "dry"),
+                         "Tyre report. Tread: fronts 80 and 80, rears 80 and 80 percent. Temperatures: fronts 84 "
+                         "and 89, rears 73 and 76. All in the window.")
+
+    def test_cold_only_more_than_30_under_and_hot_only_more_than_20_over(self):
+        self.assertEqual(window_for(0, self.OPT, "dry"), (62.0, 112.0))
+        self.assertEqual(tyre_state([55, 62, 112, 113], self.OPT, "dry"), ["cold", "ok", "ok", "hot"])
+        self.assertEqual(window_for(0, None, "dry"), (58.0, 108.0))     # no optimal: the usual one, as wide
+
+    def test_no_cold_call_out_of_the_pits_at_race_temperature(self):
+        r, heard = Radio(), []
+        r.update(snap(100, [car(1, 0.9, in_pit=True)], temps=self.REAL, optimal=self.OPT), state(100), [])
+        for i in range(4):
+            r.update(snap(101 + i * 30, [car(1, 0.95 + i * 0.01)], temps=self.REAL, optimal=self.OPT,
+                          tyre_temps_from="inner"), state(101 + i * 30), [])
+            heard += said(r)
+        self.assertFalse([h for h in heard if "cold" in h], heard)
+        tyres = r.state["tyres"]                                         # the screens' figures: no "cold"
+        self.assertEqual((tyres["temps_c"], tyres["states"], tyres["from"]), (self.REAL, ["ok"] * 4, "inner"))
+        self.assertEqual(tyres["window_c"], [[62.0, 112.0]] * 4)
+
+    def test_the_cold_call_at_55_with_optimal_92(self):
+        r = Radio()
+        r.update(snap(100, [car(1, 0.9, in_pit=True)], temps=[40] * 4, optimal=self.OPT), state(100), [])
+        r.update(snap(101, [car(1, 0.95)], temps=[84.3, 88.9, 55.0, 75.6], optimal=self.OPT), state(101), [])
+        self.assertEqual(said(r), ["Tyres are cold. Rear left 55 degrees. Take care."])
 
 
 class OvertakeFeedbackTests(unittest.TestCase):
@@ -696,19 +733,80 @@ class OvertakeFeedbackTests(unittest.TestCase):
 
 class GameTests(unittest.TestCase):
     def test_lmu_tyre_temps(self):
-        W = lambda surf, carc, opt: SimpleNamespace(mTemperature=[surf + 273.15] * 3,     # noqa: E731
-                                                    mTireCarcassTemperature=carc + 273.15, mOptimalTemp=opt)
+        W = lambda surf, carc, opt, inner=-273.15: SimpleNamespace(  # noqa: E731
+            mTemperature=[surf + 273.15] * 3, mTireCarcassTemperature=carc + 273.15,
+            mTireInnerLayerTemperature=[inner + 273.15] * 3, mOptimalTemp=opt)
         got = lmu_source.tyre_temps([W(80, 70, 358.15), W(82, 71, 358.15), W(78, 69, 358.15), W(79, 70, 358.15)])
-        self.assertEqual(got["tyre_temps_c"], [80.0, 82.0, 78.0, 79.0])
+        self.assertEqual(got["tyre_temps_c"], [70.0, 71.0, 69.0, 70.0])     # no inner layer: the carcass
+        self.assertEqual(got["tyre_temps_from"], "carcass")
         self.assertEqual(got["tyre_optimal_c"], [85.0] * 4)
         none = lmu_source.tyre_temps([W(-273.15, -273.15, 0)] * 4)
         self.assertEqual((none["tyre_temps_c"], none["tyre_optimal_c"]), (None, None))
+
+    def test_lmu_inner_layer_then_carcass_then_surface(self):
+        # As read live at Interlagos (22 December 2026, LMGT3, race pace): the surface far under what
+        # the game's Tyres screen shows, the inner layer and carcass close to it.
+        def wheel(surf, carc, inner, opt=365.15):
+            return SimpleNamespace(mTemperature=[k + 273.15 for k in surf], mTireCarcassTemperature=carc + 273.15,
+                                   mTireInnerLayerTemperature=[k + 273.15 for k in inner], mOptimalTemp=opt)
+        surf = [[68, 70, 72], [66, 68, 70], [50, 52, 54], [52, 54, 56]]
+        inner = [[76, 77, 78], [75, 76, 77], [72, 73, 74], [73, 74, 75]]
+        got = lmu_source.tyre_temps([wheel(s, 76.0, i) for s, i in zip(surf, inner)])
+        self.assertEqual((got["tyre_temps_c"], got["tyre_temps_from"]), ([77.0, 76.0, 73.0, 74.0], "inner"))
+        self.assertEqual(got["tyre_inner_c"], [77.0, 76.0, 73.0, 74.0])
+        self.assertEqual(got["tyre_carcass_c"], [76.0] * 4)
+        self.assertEqual(got["tyre_surface_c"], [70.0, 68.0, 52.0, 54.0])
+        self.assertEqual(got["tyre_optimal_c"], [92.0] * 4)
+        # The inner layer 0 (not given) on one tyre: the carcass for all four, not a mix.
+        zero = [inner[0], inner[1], [-273.15] * 3, inner[3]]
+        got = lmu_source.tyre_temps([wheel(s, 75.0, i) for s, i in zip(surf, zero)])
+        self.assertEqual((got["tyre_temps_c"], got["tyre_temps_from"]), ([75.0] * 4, "carcass"))
+        # Neither the inner layer nor the carcass: the surface.
+        got = lmu_source.tyre_temps([wheel(s, -273.15, [-273.15] * 3) for s in surf])
+        self.assertEqual((got["tyre_temps_c"], got["tyre_temps_from"]), ([70.0, 68.0, 52.0, 54.0], "surface"))
+        # A build without the inner layer at all: the carcass.
+        old = [SimpleNamespace(mTemperature=[343.15] * 3, mTireCarcassTemperature=350.15, mOptimalTemp=365.15)] * 4
+        self.assertEqual(lmu_source.tyre_temps(old)["tyre_temps_from"], "carcass")
+        # One of a tyre's three inner points not filled (0): left out of its mean, never dragging a
+        # hot tyre down to "cold".
+        part = [[76 + 273.15, 78 + 273.15, 0.0]] + [[k + 273.15 for k in i] for i in inner[1:]]
+        got = lmu_source.tyre_temps([SimpleNamespace(mTemperature=[k + 273.15 for k in s], mTireCarcassTemperature=349.15,
+                                                     mTireInnerLayerTemperature=p, mOptimalTemp=365.15)
+                                     for s, p in zip(surf, part)])
+        self.assertEqual((got["tyre_temps_c"], got["tyre_temps_from"]), ([77.0, 76.0, 73.0, 74.0], "inner"))
+
+    def test_lmu_shared_memory_to_the_radio(self):
+        """The whole way, through the game's own wheel layout (lmu_source._Wheel): the Interlagos
+        tyres (surface 50 to 70, inner layer 73 to 77, optimal 92) are in the window, with no cold
+        call out of the pits and none on the screens, and the figure is the inner layer."""
+        wheels = (lmu_source._Wheel * 4)()
+        for w, s, i in zip(wheels, [69, 68, 52, 54], [77, 76, 73, 74]):
+            w.mTemperature[:] = [s + 273.15] * 3
+            w.mTireCarcassTemperature = 76 + 273.15
+            w.mTireInnerLayerTemperature[:] = [i + 273.15] * 3
+            w.mOptimalTemp = 92 + 273.15
+        got = lmu_source.tyre_temps(wheels)
+        self.assertEqual((got["tyre_temps_c"], got["tyre_temps_from"]), ([77.0, 76.0, 73.0, 74.0], "inner"))
+        r, heard = Radio(), []
+        r.update(snap(100, [car(1, 0.9, in_pit=True)], temps=[40] * 4, optimal=got["tyre_optimal_c"]), state(100), [])
+        fields = {k: v for k, v in got.items() if k not in ("tyre_temps_c", "tyre_optimal_c")}
+        for i in range(4):
+            r.update(snap(101 + i * 30, [car(1, 0.95 + i * 0.01)], temps=got["tyre_temps_c"],
+                          optimal=got["tyre_optimal_c"], **fields), state(101 + i * 30), [])
+            heard += said(r)
+        self.assertFalse([h for h in heard if "cold" in h.lower()], heard)
+        self.assertEqual((r.state["tyres"]["states"], r.state["tyres"]["from"]), (["ok"] * 4, "inner"))
+        self.assertTrue(r.report("tyres").endswith("All in the window."), r.report("tyres"))
 
     def test_iracing(self):
         class V:
             def get(self, name):
                 return {"LF": 80, "RF": 82, "LR": 70, "RR": 72}[name[:2]]
         self.assertEqual(iracing_source.tyre_temps(V()), [80.0, 82.0, 70.0, 72.0])
+        fields = iracing_source._tyre_temp_fields([80.0, 82.0, 70.0, 72.0])     # read as they are
+        self.assertEqual((fields["tyre_temps_c"], fields["tyre_temps_from"]), ([80.0, 82.0, 70.0, 72.0], "carcass"))
+        self.assertEqual(tyre_state(fields["tyre_temps_c"], None, "dry"), ["ok"] * 4)   # the same wide window
+        self.assertEqual(tyre_state([50.0, 82.0, 70.0, 72.0], None, "dry"), ["cold", "ok", "ok", "ok"])
         sess = {"ResultsPositions": [{"CarIdx": 3, "ReasonOutId": 0, "ReasonOutStr": "Running"},
                                      {"CarIdx": 5, "ReasonOutId": 32, "ReasonOutStr": "Disconnected"}]}
         self.assertEqual(iracing_source.out_reasons(sess), {5: "Disconnected"})
