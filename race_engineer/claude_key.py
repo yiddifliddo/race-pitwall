@@ -22,15 +22,20 @@ import sys
 ENV_NAME = "ANTHROPIC_API_KEY"
 KEYS_URL = "https://platform.claude.com/settings/keys"
 MIN_LEN, MAX_LEN = 20, 300
-INSTALL_HINT = "run python tools/setup_claude.py"
-# The download has the package built in: there the key is added with the double-click file.
+# The key is added with the same double-click file in the download and from source: the download's
+# runs RaceEngineer.exe --setup-claude (the package built in), the project folder's runs
+# tools/setup_claude.py with this PC's Python (and installs the package first when it is missing).
 SETUP_BAT = "Set up Claude link.bat"
 PACKAGED_HINT = f'double-click "{SETUP_BAT}"'
+# From source with no package: the same double-click file, which installs it before asking for the key.
+INSTALL_HINT = PACKAGED_HINT
 
 
 def setup_hint(frozen: bool) -> str:
-    """How to add a key: the double-click file in the download, the script from source."""
-    return PACKAGED_HINT if frozen else INSTALL_HINT
+    """How to add a key: double-click "Set up Claude link.bat", which is in the download's folder and
+    in the project folder alike, so a driver reads the same words either way. (`frozen` is kept for
+    the callers; the words no longer depend on it.)"""
+    return PACKAGED_HINT
 
 
 # What check_key() says, by outcome. None of them includes the key.

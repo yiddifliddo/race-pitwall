@@ -279,6 +279,9 @@ the start-up check's lines show in the window's box, and `started` is
 `updater.mark_started`, called once the window is built, so a new version's
 trial start is the start window. A window that cannot open shows the traceback
 in a Tk message box (`window_problem()`) with `--server` as the way round it.
+From source, `Race Engineer.pyw` (pythonw, no console) shows the same box
+through the same `window_problem()`, with `python run.py --source auto --lan`
+as the way round it (`window_problem_words()`).
 The process keeps the folder's lock from `at_start()` for as long as the window
 is open, so no swap starts under it. `self_test()` in the download also makes a
 Tk window and destroys it before it is drawn, so a build or an update with no
@@ -1810,7 +1813,8 @@ package can send the app's request; `claude_setup.py` uses it to update the
 package (from source) and `--check` to report it, and the build
 (`packaging\claude_packages.py check`) refuses a package too old for the
 request. `setup_hint()` is how the start-up line says to add a key: the
-double-click file in the download, the script from source. `scrub()` takes any key out of text
+double-click file, `Set up Claude link.bat`, which the download's folder and
+the project folder both have, so the words are the same either way. `scrub()` takes any key out of text
 before it is shown. Nothing here prints or returns the key.
 
 **Nobody needs a Claude API key to use the app.** Every number, plan,

@@ -590,6 +590,14 @@ window stops the race engineer. The settings are kept for next time in
 --server` with the options). Run it from the project folder: from source, `logs\`
 and `tracks\` are relative to the folder you start it in.
 
+Running from source, you see what a downloaded driver sees: the same start
+window, the same Race Day Brief and the same pages and buttons. The project
+folder has the download's double-click files too: `Set up Claude link.bat` and
+`Demo race (no game needed).bat` (both with this PC's Python). What still
+differs, and why (the Stream Deck key's file, the Claude package and the Piper
+voice installed once, updates told about only), is in
+[docs/PACKAGING.md](docs/PACKAGING.md#from-source-and-the-download).
+
 ```powershell
 python run.py --source lmu              # follow live Le Mans Ultimate
 python run.py --source lmu --lan        # ...and allow another PC or tablet to connect
@@ -682,8 +690,8 @@ Console account" after the first call.
   first call.
 
 The Setup page's panel and the start-up line say how it stands: "No key yet",
-"Ready (saved key)", "Claude's package not installed: run python
-tools/setup_claude.py", or "Last call failed: ..." with the reason. Once a call
+"Ready (saved key)", "Claude's package not installed: double-click "Set up
+Claude link.bat"" (from source: it installs the package), or "Last call failed: ..." with the reason. Once a call
 succeeds, the strategy panel says "Claude" instead of "Calculated". It has not
 yet been tried with a real key against the real API.
 

@@ -318,7 +318,7 @@ class CheckKeyTests(unittest.TestCase):
     def test_package_missing(self):
         outcome, message = claude_key.check_key(KEY, None, MODEL)
         self.assertEqual(outcome, "not_installed")
-        self.assertIn("python tools/setup_claude.py", message)
+        self.assertIn('double-click "Set up Claude link.bat"', message)
 
     def test_no_credit_says_so(self):
         # A 402 is not "try again": trying again will not help until credit is added.
@@ -391,7 +391,7 @@ class CredentialTests(WithSdk):
         self.assertEqual((s.state, s.credential), ("no_key", None))
         self.assertTrue(s.available)
         self.assertEqual(s.text(), "No key yet")
-        self.assertEqual(s.startup_text(), "no key - add one on the Setup page or run python tools/setup_claude.py")
+        self.assertEqual(s.startup_text(), 'no key - add one on the Setup page or double-click "Set up Claude link.bat"')
         ask(s)
         self.assertEqual((s.state, s.credential), ("ready", CRED_SIGNIN))
         self.assertEqual(s.current(PLANS)["source"], "claude")
@@ -425,9 +425,9 @@ class CredentialTests(WithSdk):
         s, _ = self.make(saved=KEY)
         self.assertEqual(s.state, "not_installed")
         self.assertFalse(s.info()["installed"])
-        self.assertEqual(s.text(), "Claude's package not installed: run python tools/setup_claude.py")
-        self.assertEqual(s.startup_text(), "package not installed - run python tools/setup_claude.py")
-        self.assertIn("python tools/setup_claude.py", s.status)
+        self.assertEqual(s.text(), 'Claude\'s package not installed: double-click "Set up Claude link.bat"')
+        self.assertEqual(s.startup_text(), 'package not installed - double-click "Set up Claude link.bat"')
+        self.assertIn('double-click "Set up Claude link.bat"', s.status)
 
     def test_switched_off(self):
         store, reg, _ = fake_store(KEY)
@@ -494,7 +494,7 @@ class RuntimeKeyTests(WithSdk):
         self.use_sdk(None)
         status, message = s.save_key(KEY)
         self.assertEqual(status, 409)
-        self.assertIn("python tools/setup_claude.py", message)
+        self.assertIn('double-click "Set up Claude link.bat"', message)
         self.assertEqual(reg.values, {})
 
     def test_windows_refusing_to_save(self):
@@ -1147,12 +1147,17 @@ class FrozenStrategistTests(WithSdk):
         self.assertEqual(s.save_key(KEY), (409, "The Claude link is not included in this build"))
         self.assertEqual(reg.values, {})
 
-    def test_from_source_the_hint_is_the_script(self):
-        with mock.patch.object(strategist, "FROZEN", False):
-            s = Strategist(store=fake_store()[0], environ={})
-            self.assertIn("python tools/setup_claude.py", s.startup_text())
-        self.assertEqual(claude_key.setup_hint(True), 'double-click "Set up Claude link.bat"')
-        self.assertEqual(claude_key.setup_hint(False), "run python tools/setup_claude.py")
+    def test_from_source_the_hint_is_the_same_double_click_file(self):
+        # What a source user sees is what a downloaded user sees: both folders have
+        # "Set up Claude link.bat" (the project's runs tools/setup_claude.py with this PC's Python).
+        for frozen in (False, True):
+            with mock.patch.object(strategist, "FROZEN", frozen):
+                s = Strategist(store=fake_store()[0], environ={})
+                self.assertEqual(s.startup_text(),
+                                 'no key - add one on the Setup page or double-click "Set up Claude link.bat"')
+            self.assertEqual(claude_key.setup_hint(frozen), 'double-click "Set up Claude link.bat"')
+        self.assertTrue((ROOT / claude_key.SETUP_BAT).is_file())
+        self.assertTrue((ROOT / "packaging" / claude_key.SETUP_BAT).is_file())
 
 
 class FrozenSetupTests(unittest.TestCase):

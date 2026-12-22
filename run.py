@@ -470,9 +470,23 @@ def hide_console(kernel32=None) -> bool:
     return True
 
 
-def window_problem(text: str) -> None:
+def without_window(packaged: bool | None = None) -> str:
+    """How to start the race engineer without the start window: the download's program with --server,
+    or run.py with this PC's Python from source (the same options as the window's defaults)."""
+    packaged = PACKAGED if packaged is None else packaged
+    return "RaceEngineer.exe --server" if packaged else "python run.py --source auto --lan"
+
+
+def window_problem_words(text: str, packaged: bool | None = None) -> str:
+    """The box's words: what went wrong (its last 1500 characters) and how to start without the window."""
+    return (f"The start window could not open. {without_window(packaged)} starts the race engineer without it."
+            "\n\n" + text[-1500:])
+
+
+def window_problem(text: str, packaged: bool | None = None) -> None:
     """The start window could not open: say so in a small box of its own (the console is gone), and
-    print it too in case the console is still there."""
+    print it too in case the console is still there. The same box from source ("Race Engineer.pyw",
+    which has no console at all) as in the download."""
     print(text)
     try:
         import tkinter
@@ -480,8 +494,7 @@ def window_problem(text: str) -> None:
         root = tkinter.Tk()
         root.withdraw()
         messagebox.showerror(f"Race engineer {__version__}",
-                             "The start window could not open. RaceEngineer.exe --server starts the race "
-                             "engineer without it.\n\n" + text[-1500:], parent=root)
+                             window_problem_words(text, packaged), parent=root)
         root.destroy()
     except Exception:                             # noqa: BLE001 - no toolkit at all: the print is all
         pass

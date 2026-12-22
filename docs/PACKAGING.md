@@ -10,7 +10,7 @@ Release. Back to the [README](../README.md).
 - [Building the zip](#building-the-zip)
 - [What build.ps1 does, step by step](#what-buildps1-does-step-by-step)
 - [What is in the zip](#what-is-in-the-zip)
-- [How the packaged app differs from running from source](#how-the-packaged-app-differs-from-running-from-source)
+- [From source and the download](#from-source-and-the-download)
 - [The icon](#the-icon)
 - [Bumping the version](#bumping-the-version)
 - [Publishing a GitHub Release](#publishing-a-github-release)
@@ -255,7 +255,46 @@ A `logs\` folder appears next to the exe after the first logged lap,
 page, and `update\` once the updater has checked (its state, downloads, the new
 version and the one before).
 
-## How the packaged app differs from running from source
+## From source and the download
+
+What a driver sees running from source, a downloaded driver sees too: the same
+start window, the same Race Day Brief (all four steps), the same Main, Pit,
+Stops, Review and Setup pages with the same buttons, and the same flow. The web
+pages are the same files in both (`_internal\race_engineer\web\` is a copy of
+`race_engineer\web\`). Both folders have the same double-click files: the start
+(`RaceEngineer.exe`, or `Start race engineer.bat` from source),
+`Set up Claude link.bat` and `Demo race (no game needed).bat`. Both start
+windows say a window that cannot open in the same small box, and both tell a
+driver with no Claude key to double-click `Set up Claude link.bat`.
+
+The differences that cannot go, and why:
+
+- **The Stream Deck key's file.** The start window's Stream Deck box and the
+  Setup page give `RaceEngineer.exe` in the download and `Start race engineer.bat`
+  from source: the file that opens the start window in that folder.
+- **The Claude package** is built into `RaceEngineer.exe`; from source,
+  `Set up Claude link.bat` (`tools/setup_claude.py`) installs it with pip first.
+  So "Claude's package not installed" can only be said from source, and "not
+  included in this build" only in the download.
+- **The Piper voice** is built into the download (`voice\`); from source it is
+  set up once with `python tools/setup_voice.py`, and until then the Setup page
+  says so and the Windows voice speaks.
+- **Updates.** The download can fetch and put in a new version by itself, so
+  its update choice has **Fetch new versions for me**, and its update row has
+  Download, Install and Go back. A source folder (a git checkout) is never
+  changed by the updater, so from source it only says a new version is out
+  ("Stop the race engineer, then git pull, or download the new source zip.").
+- **The program named** where a command or a firewall rule must name it:
+  `RaceEngineer.exe --server` or `python run.py`; "allow this program" or "allow
+  Python" through Windows Firewall.
+- **The console defaults** (no start window: `python run.py` or
+  `RaceEngineer.exe --server`). The start window gives every option itself, so
+  both start windows start the same race engineer; only a bare `python run.py`
+  is the demo race on this PC (the developers' quick check), where a bare
+  `RaceEngineer.exe --server` follows the live game with other PCs allowed.
+
+`tests/test_source_parity.py` keeps it so: only the files with a difference on
+this list may ask whether they run as `RaceEngineer.exe`.
 
 The app checks whether it is running as `RaceEngineer.exe` and changes a few
 defaults. Every option can still be given on the command line or in a shortcut.
@@ -268,9 +307,10 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | Piper voice | `.venv-voice\Scripts\python.exe` runs `race_engineer\voice_helper.py`, voice in `voices\en_GB-vctk-medium\` (after `python tools\setup_voice.py`); else the Windows voice | `voice\RaceEngineerVoice.exe`, voice in `voice\en_GB-vctk-medium\`; else the Windows voice |
 | `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
-| On an error | Python prints the error and exits | The console race engineer's window stays open with "Press Enter to close this window." so the tester can read it. A start window that cannot open says so in a small box of its own, with `RaceEngineer.exe --server` as the way round it |
-| Claude link | Optional (`python tools/setup_claude.py` or `python run.py --setup-claude`, which install the package with pip if needed, or the Setup page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the Setup page's Add key box (`/setup`). With no key, calculated plans only |
-| Start-up hint with no key | "run python tools/setup_claude.py" | "double-click "Set up Claude link.bat"" |
+| On an error | Python prints the error and exits. A start window that cannot open (`Race Engineer.pyw`) says so in the same small box as the download's, with `python run.py --source auto --lan` as the way round it | The console race engineer's window stays open with "Press Enter to close this window." so the tester can read it. A start window that cannot open says so in a small box of its own, with `RaceEngineer.exe --server` as the way round it |
+| Claude link | Optional (`Set up Claude link.bat`, which runs `python tools/setup_claude.py`, or `python run.py --setup-claude`: they install the package with pip if needed, or the Setup page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the Setup page's Add key box (`/setup`). With no key, calculated plans only |
+| Start-up hint with no key | "double-click "Set up Claude link.bat"" (the project folder's runs `tools/setup_claude.py`) | "double-click "Set up Claude link.bat"" |
+| Demo race | `Demo race (no game needed).bat` in the project folder (`run.py --source sim --lan`) | `Demo race (no game needed).bat` next to the exe (`RaceEngineer.exe --source sim --lan`) |
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
 | Start window | `Start race engineer.bat` or `Race Engineer.pyw` (settings, Start, Stop, Restart); its Start runs `run.py` | `RaceEngineer.exe` with no options (a double-click, a shortcut, the Stream Deck key, or the updater starting it again): the same window. Windows opens a console for the exe (it is a console program, for `--server`, the updater and `--setup-claude`); the start window lets it go so it closes, unless it is a command prompt's own console. Its Start runs `RaceEngineer.exe --server` with the options, with no window of its own. `--server` or any other option: the console race engineer, straight away |
 | Updates with the start window | The start window and `run.py` only say a new version is out | The start window's Updater fetches and installs (it holds the folder while it is open, and Install stops the race engineer it started first). The race engineer it started is told so (`RACE_ENGINEER_START_WINDOW=1`): its Setup page shows the state and can check, but never downloads, installs or goes back, so two programs never fetch into one `update\` folder. A new version's trial start is the start window: it writes `update\started.json` once it is built |

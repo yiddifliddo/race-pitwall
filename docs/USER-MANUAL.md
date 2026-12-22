@@ -217,6 +217,19 @@ code. It needs Python and nothing else.
    python run.py --source auto --lan
    ```
 
+   Or double-click **`Start race engineer.bat`** in that folder for the start
+   window.
+
+From source you see what a downloaded driver sees: the same start window, the
+same Race Day Brief, and the same screens and buttons. The folder has the
+download's double-click files too: **`Set up Claude link.bat`** and **`Demo
+race (no game needed).bat`**. Only a few things differ, because the download
+has them built in: the Claude link's package and the British voice are set up
+once from source (the `.bat` above, and `python tools/setup_voice.py`), the
+Stream Deck key opens `Start race engineer.bat` instead of `RaceEngineer.exe`,
+and a new version is only told about (you fetch it with git or the source
+zip).
+
 ### The start window
 
 In the download, double-click **`RaceEngineer.exe`**. From source, instead of
@@ -482,8 +495,8 @@ plans yet: need one clean lap."
 To try the screens without a game, double-click **"Demo race (no game
 needed).bat"** in the app folder. It runs a made-up two-hour race with three
 classes at 20 times real speed, with the spoken calls off, and lets a tablet
-connect. From source, `python run.py` runs the same demo race on this PC only
-(add `--lan` for a tablet). About 20 seconds after the demo race finishes, a new
+connect. From source, the project folder has the same file, or `python run.py`
+runs the same demo race on this PC only (add `--lan` for a tablet). About 20 seconds after the demo race finishes, a new
 one starts.
 
 To see what the app does after a spin, give the demo race a lap to spin on:
@@ -1960,8 +1973,9 @@ A small panel for the optional Claude link (in the download since
 `--no-claude`, since there is nothing to set up then. Otherwise it says how the
 link stands, in plain words:
 
-- "Claude's package not installed: run python tools/setup_claude.py" (from
-  source only: the download has it built in).
+- "Claude's package not installed: double-click "Set up Claude link.bat""
+  (from source only: the download has it built in; the project folder's
+  `.bat` installs it, then asks for the key).
 - "No key yet".
 - "Ready (saved key)", or "Ready (key in this app's environment)" or "Ready
   (Claude sign-in)".

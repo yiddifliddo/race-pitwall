@@ -280,7 +280,7 @@ From source, without the package:
 ```json
 {"installed": false, "sdk_version": null, "credential": null, "status": "not_installed",
  "model": "claude-opus-5-5", "last_error": null,
- "text": "Claude's package not installed: run python tools/setup_claude.py", "can_set_key": true}
+ "text": "Claude's package not installed: double-click \"Set up Claude link.bat\"", "can_set_key": true}
 ```
 
 The packaged app (0.5.0 and later), with the package built in and no key yet:
@@ -339,7 +339,7 @@ Then:
 | Anthropic did not accept the key (401, 403) | `400`, "Anthropic did not accept that key". Nothing is saved. |
 | Anthropic could not be reached | `503`, "Could not reach Anthropic to check the key - try again". Nothing is saved: a key is never saved unchecked. |
 | Any other answer from Anthropic | `502`. Nothing is saved. A 402 says "No credit on the Claude Console account - add some at platform.claude.com". |
-| The package is not installed | `409`, "Claude's package is not installed: run python tools/setup_claude.py" (from source), or "The Claude link is not included in this build" (a packaged app built without it) |
+| The package is not installed | `409`, "Claude's package is not installed: double-click "Set up Claude link.bat"" (from source: the project folder's runs `tools/setup_claude.py`, which installs it), or "The Claude link is not included in this build" (a packaged app built without it) |
 | `--no-claude` | `409` |
 | Windows would not save it | `500` |
 | Not Windows | `501`: set `ANTHROPIC_API_KEY` yourself |

@@ -69,7 +69,8 @@ While the version starts with 0, anything can still change between versions.
   when both save at once. A damaged file, or one from a newer version, is
   never written over: saving says why, and a damaged one can be put aside to
   start a new one. A saved plan is worked out again from what it keeps: a
-  race with no stop passes with its start load as saved.
+  race with no stop passes with its start load as saved (opened again, or
+  its start energy taken down and back up, it stays green).
 - The Race Day Brief, in the start window: the **Race Day Brief** button
   beside Start and Restart opens it, with the race engineer stopped or
   running. Four steps in one big grey window. 1 Practice: each car and track
@@ -188,6 +189,16 @@ While the version starts with 0, anything can still change between versions.
   the rain calls with a race plan and Bernie's re-check in the rain, and say
   what each Claude check costs. The 0.7.3 design for the old Race plan page
   is marked as replaced by the Race Day Brief.
+- Running from source and the download are the same to look at and to use:
+  the start window, all four steps of the Race Day Brief and the Main, Pit,
+  Stops, Review and Setup pages were checked side by side, row by row and
+  button by button. Running from source, the line for a missing Claude key
+  (or a missing Claude package) now says the same as the download
+  ("double-click "Set up Claude link.bat""), and the project folder has the download's **Demo race (no
+  game needed).bat** too. What still differs, and why, is listed in
+  docs/PACKAGING.md: the file the Stream Deck key opens, the Claude package
+  and the Piper voice installed once from source, and updates (a source
+  folder is only told about a new version).
 
 ### Removed
 
@@ -208,6 +219,8 @@ While the version starts with 0, anything can still change between versions.
   tyres, or two across the car, is not used either: Bernie's tyre calls are
   always all four, none, a pair ("Front Mediums. Keep Rears.") or one tyre
   ("Just Front Left.").
+- Running from source, a start window that cannot open now says so in a
+  small box, as the download's does, instead of closing without a word.
 
 ## [0.7.4] - 2026-12-22
 

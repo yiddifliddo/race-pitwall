@@ -330,6 +330,42 @@ class DraftTests(Folder):
         self.assertEqual(bw.saved_line(kept)["where"], f"{SPA} · McLaren 720S GT3")
         self.assertEqual(bw.race_from_saved(kept)["name"], "ELMS Super 60")
 
+    def test_a_no_stop_plan_rechecked_with_its_own_start_held_stays_green(self):
+        # The bug from the plan engine stage: a 30 or 45 minute GT3 race at Spa has no stop, and the
+        # plan re-checked with its own start load held (- then + on the start energy, or the plan saved
+        # and opened again) read "No stop: the start load does not reach the flag with 2 laps room."
+        for litres in (False, True):
+            write_book(self.folder, [car(litres=litres)])
+            row = rows_of(self.folder)[0]
+            key = "fuel_l" if litres else "energy_pct"
+            for minutes in (30, 45):
+                for form in (0, 1, 3):
+                    rules = dict(RULES, minutes=minutes, formation_laps=form)
+                    a = raceday.plan_race(row["entry"], rules)["plans"][0]
+                    where = (litres, minutes, form)
+                    self.assertEqual(a["stop_laps"], [], where)
+                    self.assertTrue(a["ok"], (where, a["reasons"]))
+                    d = bw.Draft(row=row, rules=raceday.rules(rules), sources=SOURCES, race=None, card=a,
+                                 name="Sprint - Plan A")
+                    held = raceday.check(row["entry"], rules, stop_laps=[], tyres=a["tyres"],
+                                         **{"start_" + key: a["start"][key]})
+                    self.assertTrue(held["ok"], (where, held["reasons"]))
+                    d.recheck()                                   # the plan's own start, held
+                    self.assertTrue(d.ok, (where, d.reason()))
+                    step = 2.87 if litres else 1
+                    d.nudge_start(-step)
+                    self.assertFalse(d.ok, where)                 # a lap's fuel (a percent) less does not do
+                    self.assertEqual(d.reason(), "No stop: the start load does not reach the flag with 2 laps room.")
+                    d.nudge_start(step)
+                    self.assertTrue(d.ok, (where, d.reason()))
+                    self.assertEqual(d.result["start"][key], a["start"][key])
+                    kept, words = savedplans.save(self.folder, d.saved_plan(f"Sprint {minutes} {form} {litres}"))
+                    self.assertIsNotNone(kept, words)
+                    again, why = bw.draft_from_saved(kept, rows_of(self.folder))
+                    self.assertEqual(why, "")
+                    self.assertTrue(again.ok, (where, again.reason()))
+                    self.assertEqual(again.start, a["start"][key])
+
     def test_a_plan_with_no_practice_data_here_cannot_be_opened(self):
         plan = savedplans.save(self.folder, self.draft().saved_plan("x"))[0]
         self.assertEqual(bw.draft_from_saved(plan, []), (None, bw.NO_ENTRY_WORDS))
