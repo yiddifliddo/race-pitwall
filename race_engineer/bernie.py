@@ -585,12 +585,16 @@ def tyre_words(ask: dict) -> str:
     """The tyres the plan fits, in the words the box calls use (pitcalls.tyre_words): "All New
     Mediums." ("tyre_name": the game's name for the compound on the car, put in by the Engineer;
     without it "All New Tyres."), "All New Wets.", "Front Mediums. Keep Rears.", "Just Front Left.",
-    "Keep These Tyres."."""
+    "Keep These Tyres.". A change of kind by the compound's own name, the first of that kind in the
+    car's list ("tyre_list", put in by the Engineer): "All New Mediums.", never "All New Slicks."."""
     from .pitcalls import tyre_words as said     # (here: pitcalls is not needed to load this module)
     corners = [c for c in WHEELS if c in (ask.get("corners") or [])]
     kind = ask.get("compound") if ask.get("compound") in CAT_WORDS and len(corners) == 4 else None
+    names = ask.get("tyre_list") if isinstance(ask.get("tyre_list"), list) else []
+    name = next((str(n).strip() for n in names if isinstance(n, str) and compound_category(n) == kind), None) \
+        if kind else None
     take = {"new_tyres": bool(corners), "corners": corners, "compound": kind, "compound_change": kind is not None,
-            "compound_name": None}
+            "compound_name": name}
     return said(take, ask.get("tyre_name")) + "."
 
 
@@ -676,6 +680,9 @@ def brief(plan: dict | None) -> dict | None:
                                  "stand_s", "rejoin", "stops_after", "next_stop_lap", "compare", "source",
                                  "headline")}
     out["head"] = head_words(a)
+    # The tyres in the words the plan is said in (tyre_words, without the last full stop): the page
+    # shows what the voice says, by the compound's own name ("All New Mediums", never "Slicks").
+    out["tyres"] = tyre_words(a)[:-1]
     return out
 
 

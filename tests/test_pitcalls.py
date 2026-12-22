@@ -333,6 +333,44 @@ class PitCallTests(unittest.TestCase):
         failed = {"laps_left": None, "worst_wheel": None, "sets_used": 1, "failed": ["FL"]}
         self.assertEqual(said_with(0.5, failed), ["The front left tyre has failed. Box this lap."])
 
+    def test_the_tyre_warning_goes_by_the_likely_race_length(self):
+        # The count the fuel goes by is held a lap long while the extra lap could be; the warning
+        # goes by the race as it most likely is (racelength's plain forecast).
+        worn = {"laps_left": 1.6, "worst_wheel": "RL", "sets_used": 1}
+
+        def said_with(held, likely):
+            calls, said = PitCalls(), []
+            for i in range(11):
+                state = make_state(lap=31, stop_lap=None, tyres=worn, t=100.0 + i * 0.5)
+                state["player"].update(laps_to_finish=held, laps_to_finish_likely=likely)
+                said += calls.update(state)
+            return said
+
+        self.assertEqual(said_with(2.4, 1.4), [])
+        self.assertEqual(said_with(2.4, 2.4), ["Tyre warning. The rear left is nearly at the wear limit."])
+        self.assertEqual(said_with(2.4, None), ["Tyre warning. The rear left is nearly at the wear limit."])
+
+    def test_no_tyre_warning_when_the_stop_that_changes_the_tyre_comes_first(self):
+        # 1.6 laps to the wear limit; the stop at the end of lap 10, its pit entry at 0.95 of the lap.
+        worn = {"laps_left": 1.6, "worst_wheel": "RL", "sets_used": 1}
+        warning = ["Tyre warning. The rear left is nearly at the wear limit."]
+
+        def said_with(frac, **take):
+            calls, said = PitCalls(), []
+            for i in range(11):
+                state = make_state(lap=9, frac=frac, stop_lap=10, tyres=worn, t=100.0 + i * 0.5)
+                state["plans"][0]["stops"][0].update(take)
+                state["next_stop"] = next_stop(state)
+                said += calls.update(state)
+            return [w for w in said if w.startswith("Tyre warning")]
+
+        self.assertEqual(said_with(0.5), [])                     # 1.45 laps to the pit entry: new tyres first
+        self.assertEqual(said_with(0.2), warning)                  # 1.75 laps: the limit comes first
+        self.assertEqual(said_with(0.5, new_tyres=False), warning)  # the stop keeps the tyres
+        self.assertEqual(said_with(0.5, corners=["RL", "RR"]), [])  # "Rear ... Keep Fronts.": that wheel is new
+        self.assertEqual(said_with(0.5, corners=["FL", "FR"]), warning)    # the worn rear left is kept
+        self.assertEqual(said_with(0.5, new_tyres=False, compound="dry", compound_change=True), [])
+
 
 class FakeWindows:
     """Stands in for the Windows voice's player: never started, never heard."""

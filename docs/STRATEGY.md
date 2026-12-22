@@ -821,8 +821,9 @@ call):
   the fuel or the tread say, with the tyre change time (with iRacing's
   pits-only tread too). Later tyre stops fit the same kind. The stop carries
   `compound` and `compound_name` from then on, and `compound_change` on the
-  stop that changes it. The plan card says "new tyres (wets)", the pit screen
-  and the voice "All New Wets".
+  stop that changes it. The plan card says "new tyres (Wets)", the pit screen
+  and the voice "All New Wets" (back onto slicks "new tyres (Mediums)" and "All
+  New Mediums": the compound's own name, never "Slicks").
 - **Wear after it** uses the new kind's rate in the conditions now (see
   [Wear per condition](#wear-per-condition)).
 - **The laps after it are run on the new kind**, and the stop that changes it is
@@ -2753,7 +2754,7 @@ the pit calls (the weather calls have no switch).
 | "Box for slicks." | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
-| "Tyre warning. The rear right is nearly at the wear limit." | the worst tyre is 2 laps or less from the 25% limit, unless this lap is the stop and it takes new tyres, or the race ends before the tyre reaches the limit | once per set of tyres |
+| "Tyre warning. The rear right is nearly at the wear limit." | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Rejoin P14." ("Rejoin P5 in class.") | a call of its own, one lap before the pit entry of the stop (straight after the box call when the pit entry is late in the lap) and half a lap before it. Urgent, but waits for the box call and for the voice to be free, then is worded with the place of that moment; dropped rather than said late | once per point, per stop |
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |
@@ -2785,7 +2786,9 @@ player's car (`compounds.player.name`, used only when it is one of
 `compounds.available` and of a known kind; a car on two compounds has none),
 in the plural: "All New Mediums.", "All New Wets."; "All New Tyres." with no
 name; "All New Wets." / "All New Mediums." (the game's name for the slicks,
-never "Slicks") when the stop changes the kind of tyre; "Keep These Tyres." for none (once the tyre
+never "Slicks"; with no name for the new kind, the name of the tyres on the car
+when they are that kind, else "Mediums", "Inters" or "Wets", as a GT3 in Le Mans
+Ultimate has them) when the stop changes the kind of tyre; "Keep These Tyres." for none (once the tyre
 wear rate is known). Ask Bernie's plans from Claude can change only some
 tyres: two on an axle or a side "Front Mediums. Keep Rears.", "Rear Mediums.
 Keep Fronts.", "Left Mediums. Keep Rights.", "Right Mediums. Keep Lefts.";

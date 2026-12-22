@@ -114,6 +114,31 @@ def rejoin_point(to_go: float | None, laps_until: int | None, entry: float | Non
     return None
 
 
+def tyres_pass_limit(state: dict, stop: dict, left: float) -> bool:
+    """Whether the worst tyre (state["tyres"]: `left` laps to the wear limit, at the wear it has now)
+    really will pass the limit before the next stop that changes it or the flag: the tyre warning is
+    said only then. Not when the stop to drive to (`stop`: next_stop) puts a new tyre on that wheel
+    and the car reaches its pit entry first (`to_entry_laps`), or the stop is this lap (the box
+    call is the instruction). Not when the race ends first: the laps to the flag as they most likely
+    are (player "laps_to_finish_likely": the race length with no doubt in it), else as the fuel
+    goes by them ("laps_to_finish", held a lap long when the extra lap could be). Said when neither
+    is known."""
+    take = stop.get("take") or {}
+    worst = (state.get("tyres") or {}).get("worst_wheel")
+    corners = take.get("corners")
+    part = isinstance(corners, list) and 0 < len(corners) < 4
+    changes = bool(take.get("new_tyres") or take.get("compound_change")) and (not part or worst in corners)
+    if changes and stop.get("phase") in ("run", "box"):
+        until, to_go = stop.get("laps_until"), stop.get("to_entry_laps")
+        if (until is not None and until <= 0) or (to_go is not None and to_go <= left):
+            return False
+    player = state.get("player") or {}
+    flag = player.get("laps_to_finish_likely")
+    if flag is None:
+        flag = player.get("laps_to_finish")
+    return not (flag is not None and flag <= left)
+
+
 def next_stop(state: dict) -> dict:
     """The stop to drive to: the locked plan's if one is locked, else the recommended plan's.
 
@@ -209,6 +234,9 @@ def _plural(name: str) -> str:
     return words + " Tyres" if words.lower().endswith(("y", "rain")) else words + "s"
 
 
+KIND_NOUNS = {"dry": "Mediums", "inter": "Inters", "wet": "Wets"}   # with no name from the game
+
+
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -221,14 +249,21 @@ def tyre_words(take: dict | None, name: str | None = None) -> str:
     Mediums. Keep Rears.", "Rear Mediums. Keep Fronts.", "Left Mediums. Keep Rights.", "Right
     Mediums. Keep Lefts.", one tyre "Just Front Left.", three "Front Left, Front Right and Rear Left
     Mediums. Keep Rear Right."; none: "Keep These Tyres". Without the last full stop (the caller
-    adds it). "" when the stop says nothing about tyres."""
+    adds it). "" when the stop says nothing about tyres. A change of kind with no name for it is
+    named by `name` when that is the same kind, else as the plans name that kind with none
+    (KIND_NOUNS: "All New Mediums" for slicks, as a GT3 in Le Mans Ultimate has them): never "All
+    New Slicks", which is no compound."""
     if not take:
         return ""
     if take.get("compound_change") and take.get("compound"):
-        cname = take.get("compound_name")
-        noun = _plural(cname) if cname and "/" not in str(cname) and compound_category(cname) != "unknown" \
-            else CAT_WORDS.get(take["compound"], "tyres").title()
-        return f"All New {noun}"
+        cat = take["compound"]
+
+        def fits(n) -> bool:
+            n = str(n or "").strip()
+            return bool(n) and "/" not in n and compound_category(n) == cat
+
+        cname = next((n for n in (take.get("compound_name"), name) if fits(n)), None)
+        return f"All New {_plural(str(cname).strip()) if cname else KIND_NOUNS.get(cat, 'Tyres')}"
     noun = _plural(name) if name else "Tyres"
     corners = take.get("corners")
     if isinstance(corners, list) and 0 < len(corners) < 4:
@@ -243,9 +278,6 @@ def tyre_words(take: dict | None, name: str | None = None) -> str:
     if take.get("new_tyres") is None:
         return ""
     return f"All New {noun}" if take["new_tyres"] else "Keep These Tyres"
-
-
-KIND_NOUNS = {"dry": "Mediums", "inter": "Inters", "wet": "Wets"}   # with no name from the game
 
 
 def kind_noun(state: dict, cat: str | None, take: dict | None = None) -> str:
@@ -1372,9 +1404,7 @@ class PitCalls:
             which = " and ".join(WHEEL_WORDS.get(w, w) for w in failed)
             gone = "tyre has failed" if len(failed) == 1 else "tyres have failed"
             wanted[("failed", tuple(failed), tyres.get("sets_used"))] = f"The {which} {gone}. Box this lap."
-        elif (left is not None and left <= 2.0 and not (until is not None and until <= 0 and take and take.get("new_tyres"))
-              and not (player.get("laps_to_finish") is not None and player["laps_to_finish"] < left)):
-            # Not when the race ends before the tyres reach the limit (the last lap or two).
+        elif left is not None and left <= 2.0 and tyres_pass_limit(state, stop, left):
             wheel = WHEEL_WORDS.get(tyres.get("worst_wheel"), "one tyre")
             wanted[("tyres", tyres.get("sets_used"))] = f"Tyre warning. The {wheel} is nearly at the wear limit."
 

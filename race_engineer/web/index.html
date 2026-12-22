@@ -727,7 +727,8 @@ function incidentText(s) {
 function drawTyres(s) {
   const t = s.tyres, box = $('wheels'), cp = (s.compounds || {}).player || {};
   // After an incident the wear rate is measured again from the laps since (tyres.py rate_since_hit).
-  $('t-compound').textContent = [s.tyre_compound || '', cp.cat && cp.cat !== 'unknown' && s.weather ? CAT_NAME[cp.cat] : '',
+  // The kind (slicks) only when the game gives no name: with one, the name says it (Medium).
+  $('t-compound').textContent = [s.tyre_compound || '', cp.cat && cp.cat !== 'unknown' && s.weather && !s.tyre_compound ? CAT_NAME[cp.cat] : '',
                                  t && t.rate_since_hit != null ? 're-measuring since the hit'
                                  : t && WEAR_FROM[t.wear_from] ? WEAR_FROM[t.wear_from] : ''].filter(Boolean).join(' · ');
   $('t-incident').textContent = incidentText(s);
@@ -824,7 +825,7 @@ function drawStrategy(s) {
       const bits = ['Next stop: end of lap ' + first.lap];
       if (first.energy_to_pct != null) bits.push('energy to ' + first.energy_to_pct + '%');
       bits.push(first.fuel_ratio != null ? 'ratio ' + num(first.fuel_ratio, 2) : '+' + num(first.add_l, 0) + ' L');
-      bits.push(first.new_tyres ? 'new tyres' + (first.compound_change ? ' (' + (CAT_WORD[first.compound] || 'other tyres') + ')' : '')
+      bits.push(first.new_tyres ? 'new tyres' + (first.compound_change && first.compound ? ' (' + kindNoun(first) + ')' : '')
         : first.new_tyres === false ? 'keep tyres' : '');
       if (first.repair_s) bits.push('repair +' + first.repair_s + ' s');   // already in the time below
       bits.push('about ' + first.est_stop_s + ' s');
@@ -835,7 +836,7 @@ function drawStrategy(s) {
       if (pw && pw.from < pw.to && pw.to >= lap)
         d.append(el('div', 'stops', pw.from <= lap ? 'Pit window open: box by lap ' + pw.to
           : 'Pit window: lap ' + pw.from + '–' + pw.to + ' (earlier needs another stop)'));
-      const rest = p.stops.slice(1).map(x => 'L' + x.lap + (x.compound_change ? ' (' + (CAT_WORD[x.compound] || 'tyres') + ')'
+      const rest = p.stops.slice(1).map(x => 'L' + x.lap + (x.compound_change && x.compound ? ' (' + kindNoun(x) + ')'
         : x.new_tyres ? ' (tyres)' : ''));
       const tail = [rest.length ? 'Then ' + rest.join(', ') : 'Then to the finish', plural(p.stop_count, 'stop') + ' in all'];
       if (p.save_pct) tail.push('save ' + p.save_pct + '% a lap');
@@ -873,7 +874,15 @@ function recheckText(s) {
 
 // The lap-time crossover between kinds of tyre: what it says, the evidence ("Wets 4.2 s a lap
 // quicker (car #7, 2 laps)") and the sum behind a change ("Worth 23 s over 9 laps against ...").
-const CAT_WORD = { dry: 'slicks', inter: 'inters', wet: 'wets' };
+// A change of kind by the compound's own name (pitcalls.tyre_words): the stop's compound_name, else
+// the name the plans give a kind with none ('Mediums' for slicks, as a GT3 has): never 'Slicks'.
+const KIND_NOUN = { dry: 'Mediums', inter: 'Inters', wet: 'Wets' };
+function tyrePlural(name) {
+  const w = titleCase(String(name).trim());
+  return /s$/i.test(w) ? w : /(y|rain)$/i.test(w) ? w + ' Tyres' : w + 's';
+}
+const kindNoun = t => t.compound_name && !String(t.compound_name).includes('/') ? tyrePlural(t.compound_name)
+  : KIND_NOUN[t.compound] || 'Tyres';
 const WATCH_WORD = /Watching:/, WATCH_LEAD = /^Watching:\s*/;
 function drawCrossover(xo) {
   const line = $('xo-line');
@@ -967,7 +976,7 @@ function takeText(t, multi, tyres) {
   // The tyres as the voice says them (state.next_stop.setup.tyres, pitcalls.tyre_words): 'All New
   // Mediums', 'All New Wets', 'Front Mediums. Keep Rears.' (Ask Bernie's plan from Claude), 'Keep These Tyres'.
   if (tyres) bits.push(tyres);
-  else if (t.compound_change && t.compound) bits.push('All New ' + titleCase(CAT_WORD[t.compound] || 'tyres'));
+  else if (t.compound_change && t.compound) bits.push('All New ' + kindNoun(t));
   else if (t.new_tyres != null) bits.push(t.new_tyres ? 'All New Tyres' : 'Keep These Tyres');
   // ... and whether to repair (Ask Bernie's plan from Claude).
   if (t.repair === true) bits.push('Repair'); else if (t.repair === false) bits.push('No repair');

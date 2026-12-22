@@ -1114,6 +1114,23 @@ class PageTests(unittest.TestCase):
         self.assertLess(take.index("if (t.compound_change && t.compound)"),
                         take.index("else if (t.new_tyres && t.corners"))
 
+    def test_a_change_to_slicks_is_named_by_the_compound(self):
+        # Claude's plan fits slicks on all four: said and shown by the car's own dry compound, never
+        # "All New Slicks." (a GT3 in Le Mans Ultimate: Medium and Wet).
+        ask = {"corners": ["FL", "FR", "RL", "RR"], "compound": "dry", "tyre_name": "Wet",
+               "tyre_list": ["Medium", "Wet"]}
+        self.assertEqual(bernie.tyre_words(ask), "All New Mediums.")
+        self.assertEqual(bernie.tyre_words(dict(ask, tyre_list=["Soft", "Hard", "Wet"])), "All New Softs.")
+        self.assertEqual(bernie.tyre_words(dict(ask, tyre_list=None)), "All New Mediums.")
+        self.assertEqual(bernie.tyre_words(dict(ask, compound="wet", tyre_name="Medium")), "All New Wets.")
+        shown = bernie.brief({"ask": dict(ask, box_words="Box next lap")})
+        self.assertEqual(shown["tyres"], "All New Mediums")
+        # The Pit screen shows those words, and its own stand-ins never say "Slicks".
+        take = self.pit[self.pit.index("function bernieTake"):]
+        self.assertIn("p.tyres ||", take[:take.index("\n}\n")])
+        for page in (self.pit, self.main):
+            self.assertNotIn("'slicks'", page.replace("CAT_NAME = { dry: 'slicks'", ""))
+
     def test_the_icon_is_the_stream_decks(self):
         self.assertEqual((ROOT / "race_engineer" / "web" / "bernie.png").read_bytes(),
                          (ROOT / "streamdeck" / "png" / "bernie.png").read_bytes())

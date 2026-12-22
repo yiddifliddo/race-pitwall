@@ -820,6 +820,15 @@ class Engineer:
             # Standing in the pit box before the fuel goes in, the sums read "will not reach
             # the pits": true of the numbers, and no use to anyone.
             plan["advice"] = "In the pits."
+        # The laps to the flag as they most likely are: the race length with no doubt in it
+        # (racelength's plain forecast). The count the fuel goes by is held a lap up as soon as
+        # the extra lap could be; the tyre warning (pitcalls) is said only when the tyres really
+        # will reach the wear limit before the flag, so it goes by this one.
+        likely = plan["laps_to_finish"]
+        if (likely is not None and not final and race_laps is not None and laps_after
+                and self.race_length.plain is not None):
+            likely -= min(laps_after, max(0, race_laps - self.race_length.plain))
+        plan["laps_to_finish_likely"] = likely
         self._seed_tyres(snap, player)
         self._tyre_names()
         worst = self.tyres.worst()

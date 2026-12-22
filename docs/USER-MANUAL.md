@@ -869,8 +869,8 @@ shown in a race (the banner and the stop box take over) or on a test day.
 
 ### Tyres (middle)
 
-- In the header: the compound name, and when the game gives weather the kind of
-  tyre ("Medium · slicks"). "wear from the practice data run", "wear from
+- In the header: the compound name ("Medium"); when the game gives weather but no
+  name, the kind of tyre ("slicks"). "wear from the practice data run", "wear from
   earlier sessions" or "wear from other conditions" when the wear rate is not yet from your own laps in these
   conditions (see [Tyre wear in the wet](#tyre-wear-in-the-wet)).
 - Each wheel's tread left in percent (100 = new), with its wear a lap, or "wear
@@ -2146,7 +2146,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Box for slicks." | The tyres for this stop changed after "Box this lap." was said. Once. |
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
-| "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit (not when this lap's stop takes new tyres, nor when the race ends first). Once a set. |
+| "Tyre warning. The rear right is nearly at the wear limit." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
@@ -3828,8 +3828,10 @@ out).
 ### What changes in the plans
 
 - The stop that changes kind fits **new tyres of that kind** (with the tyre
-  change time), whatever the fuel or the tread say: "new tyres (wets)" on the
-  plan card, "All New Wets" on the screens and in the voice.
+  change time), whatever the fuel or the tread say: "new tyres (Wets)" on the
+  plan card, "All New Wets" on the screens and in the voice. Back onto slicks
+  they are named by the compound, "new tyres (Mediums)" and "All New Mediums",
+  never "Slicks".
 - After it, the plans use the wear rate for those tyres in the conditions now.
 - Every lap still run on the wrong tyres counts against a plan, so running long
   costs time.

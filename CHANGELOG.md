@@ -264,6 +264,20 @@ While the version starts with 0, anything can still change between versions.
   ("Just Front Left.").
 - Running from source, a start window that cannot open now says so in a
   small box, as the download's does, instead of closing without a word.
+- The tyre warning ("Tyre warning. The front left is nearly at the wear
+  limit.") is said only when the tyre really will reach the limit first. Not
+  when the next stop puts a new tyre on that wheel before it gets there (with
+  a stop for some tyres only, only when that tyre is one of them), and not
+  for a last lap the race most likely will not run: in a race to the clock
+  the lap count the fuel is planned on stays a lap long while that lap could
+  still come, and the warning came for it with the tyres lasting to the
+  flag. When wets kept on a track that has dried wear past the limit before
+  the flag, the warning is still said.
+- A stop that changes back to slicks always names the compound: "All New
+  Mediums." (the car's own dry tyre), never "All New Slicks.", also when
+  the game gives no name for it, in Ask Bernie's plan and on the screens.
+  Main's plan card says "new tyres (Mediums)" or "new tyres (Wets)", and
+  the tyres header shows "Medium" without "slicks" after it.
 
 ## [0.7.4] - 2026-12-22
 

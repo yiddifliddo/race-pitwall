@@ -309,6 +309,25 @@ def wet_race(name: str) -> dict:
         if name == "three stops":
             sim["weather"] = "rain-at:5:0.9"
         return drive(plan_of([10, 20, 30]), seed=7, until_lap=9, sim_kw=sim, **kw)
+    if name in ("drying, short first", "drying, even split"):
+        # 60 minutes, rain from minute 10 to 30: wets at the first stop, the track dry again before the
+        # flag. Every update's worst tyre is kept: (lap, set, lowest tread %, laps to the wear limit,
+        # wear a lap of that wheel, laps to the flag as the fuel goes by them and as most likely).
+        tyres = []
+
+        def each(eng, state):
+            t, p = state.get("tyres") or {}, state["player"]
+            if t.get("tread_pct") and not p["in_pit"] and not p.get("finished"):
+                worst = t["wheels"].index(t["worst_wheel"]) if t.get("worst_wheel") else None
+                tyres.append((p["lap"], t["sets_used"], min(t["tread_pct"]), t.get("laps_left"),
+                              None if worst is None else t["wear_per_lap"][worst],
+                              p.get("laps_to_finish"), p.get("laps_to_finish_likely")))
+        plan, seed = (dict(SHORT_FIRST, kind="dry"), 1) if name == "drying, short first" \
+            else (dict(test_baseline.EVEN_SPLIT, kind="dry"), 3)
+        run = drive(plan, seed=seed, each=each,
+                    sim_kw={"weather": "rain-at:10,dry-at:30", "follow_calls": True, "exact_pits": True}, **kw)
+        run["tyres"] = tyres
+        return run
     if name == "base":
         # What the crossover's sums are weighed against, up to the plan's first stop.
         seen = []
@@ -478,6 +497,37 @@ class WetFiguresTests(unittest.TestCase):
         fig = seen["fig"]
         self.assertEqual((fig["wear_per_lap"], fig["wear_fl"], fig["lap_s"], fig["fuel_per_lap"]), (2.0, 2.0, 104.0, 3.0))
         self.assertAlmostEqual(seen["tyre_laps"], 5.0)               # (100 - 90) / 2.0
+
+
+WARNING = "Tyre warning. The front left is nearly at the wear limit."
+
+
+class TyreWarningRaceTests(unittest.TestCase):
+    """The tyre warning only when the tyres really will pass the wear limit before the stop or the
+    flag ("rain-at:10,dry-at:30" with a saved plan: the wets go on at the first stop, and wear fast
+    once the track is dry)."""
+
+    def test_not_said_when_the_tyres_last_to_the_flag(self):
+        run = wet_race("drying, short first")
+        self.assertFalse([w for _lap, w in run["said"] if w.startswith("Tyre warning")], run["said"])
+        # The count the fuel goes by read a lap more than the race most likely runs on the last laps
+        # (the leader against the clock, too close to call): that lap was the warning's, before.
+        self.assertTrue([r for r in run["tyres"] if r[5] is not None and r[6] is not None and r[5] - r[6] >= 0.99])
+        # ... and the set on at the flag is still above the limit there (the simulator ends the race at
+        # the clock: the rest of the lap to the flag at the wheel's own wear).
+        _lap, _set, tread, _left, rate, _held, likely = run["tyres"][-1]
+        self.assertGreater(tread - likely * rate, 25.0)
+
+    def test_said_when_they_will_not(self):
+        # The plan keeps the wets at its stop on lap 22, sized on the wear the wets have on a wet
+        # track; on the dry track from lap 25 they wear four times as fast, and the front left goes
+        # past the limit before the flag. The warning is right, and said once.
+        run = wet_race("drying, even split")
+        said = [(lap, w) for lap, w in run["said"] if w.startswith("Tyre warning")]
+        self.assertEqual(said, [(28, WARNING)])
+        last = run["tyres"][-1][1]
+        under = [r[0] for r in run["tyres"] if r[1] == last and r[2] < 25.0]
+        self.assertTrue(under and under[0] > 28, under)
 
 
 class RivalsOnWetsRaceTests(unittest.TestCase):

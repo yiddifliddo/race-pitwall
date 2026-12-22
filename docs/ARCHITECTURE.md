@@ -186,7 +186,7 @@ In words:
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
-| `pitcalls.py` | The next stop, and which calls to say, urgent or not; the stop's set-up in words (fuel in the game's order, the tyres by the game's compound name) and Main's stop box | `next_stop()`, `PitCalls`, `Call`, `take_words()`, `fuel_words()`, `fuel_text()`, `tyre_words()`, `tyre_name()`, `setup()`, `StopBox`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
+| `pitcalls.py` | The next stop, and which calls to say, urgent or not; the stop's set-up in words (fuel in the game's order, the tyres by the game's compound name) and Main's stop box | `next_stop()`, `PitCalls`, `Call`, `take_words()`, `fuel_words()`, `fuel_text()`, `tyre_words()`, `tyre_name()`, `tyres_pass_limit()`, `setup()`, `StopBox`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
 | `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate, and the backtick alone for Ask Bernie; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
@@ -2310,7 +2310,18 @@ nothing is saved until Start or the window closes.
   back before the stop ("No wets after all. Box lap 12. Keep These Tyres."), and
   "You're still on Mediums." is said at the pit exit when a stop called for a
   change of kind left the car on the same kind. `take_words()` says "All New Wets."
-  for a stop that changes the kind. After a hit, Claude's re-check answer
+  for a stop that changes the kind (`tyre_words()`: the stop's `compound_name`,
+  else the name of the tyres on the car when they are that kind, else `KIND_NOUNS`,
+  "Mediums" for slicks: never "All New Slicks."; Ask Bernie's `bernie.tyre_words()`
+  names a change of kind by the first of that kind in the car's `tyre_list`, and
+  `bernie.brief()` gives the Pit screen those words as `tyres`). The tyre warning
+  ("Tyre warning. The rear left is nearly at the wear limit.", two laps or less to
+  the limit) is said only when `tyres_pass_limit()` says the tyre really will pass
+  the limit first: not when the stop to drive to puts a new tyre on that wheel and
+  its pit entry (`to_entry_laps`) comes first, or this lap is that stop; not when the
+  flag comes first by `player.laps_to_finish_likely` (the Engineer's
+  `laps_to_finish` with `race_length.plain` in place of the held count, which reads
+  a lap long while the extra lap could come). After a hit, Claude's re-check answer
   gives one more information call (key `("recheck", n)`, in `INFO`):
   `recheck_words()`, "Plans re-checked after the spin. Plan B recommended." (or
   the contact, the hit, the incident; with a locked plan "Locked plan still

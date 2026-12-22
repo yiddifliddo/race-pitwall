@@ -199,9 +199,10 @@ class WearByConditionTests(unittest.TestCase):
 
 
 def new_slicks_in(words: str) -> bool:
-    """A change to slicks as said: by the game's name for the car's dry compound ("All New Mediums.")
-    or, with no name, by the kind ("All New Slicks.")."""
-    return "All New Slicks." in words or "All New Mediums." in words
+    """A change to slicks as said: by the game's name for the car's dry compound ("All New Mediums."),
+    and with no name by the name the plans give slicks with none (also "All New Mediums."): never
+    "All New Slicks.", which is no compound."""
+    return "All New Mediums." in words and "All New Slicks." not in words
 
 
 def call_state(*, lap=7, frac=0.2, t=100.0, in_pit=False, stop_lap=10, xo=None, weather=None, take=None):
@@ -246,8 +247,15 @@ class CrossoverCallTests(unittest.TestCase):
     def test_take_words_name_the_tyres(self):
         self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "wet", "compound_change": True}),
                          "No fuel. All New Wets.")
+        # A change to slicks with no name for them: the car's dry compound as the plans name it with
+        # none (a GT3 in Le Mans Ultimate: Mediums), never "All New Slicks.".
         self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "dry", "compound_change": True}),
-                         "No fuel. All New Slicks.")
+                         "No fuel. All New Mediums.")
+        # ... and by the name of the tyres on the car when they are of that kind.
+        self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "dry", "compound_change": True},
+                                    "Soft"), "No fuel. All New Softs.")
+        self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "dry", "compound_change": True},
+                                    "Wet"), "No fuel. All New Mediums.")
         self.assertEqual(take_words({"add_l": 0, "new_tyres": True, "compound": "wet", "compound_change": False}),
                          "No fuel. All New Tyres.")
 
@@ -766,10 +774,13 @@ class PageTests(unittest.TestCase):
         self.assertIn("Word + ' quicker: locked plan ' + (xo.locked_stop_lap != null ? 'stops lap '", self.main)
 
     def test_the_take_names_the_tyres(self):
-        # As said (next_stop.setup.tyres), or with no set-up the kind: "All New Wets".
-        self.assertIn("bits.push('All New ' + (CAT_WORD[t.compound] || 'tyres').replace(/^\\w/, c => c.toUpperCase()))",
-                      self.pit)
-        self.assertIn("bits.push('All New ' + titleCase(CAT_WORD[t.compound] || 'tyres'))", self.main)
+        # As said (next_stop.setup.tyres), or with no set-up by the compound's own name ("All New
+        # Wets"; the stop's compound_name, else the kind as the plans name it with none: "All New
+        # Mediums" for slicks, never "All New Slicks").
+        for page in (self.pit, self.main):
+            self.assertIn("bits.push('All New ' + kindNoun(t))", page)
+            self.assertIn("const KIND_NOUN = { dry: 'Mediums', inter: 'Inters', wet: 'Wets' };", page)
+            self.assertNotIn("'All New Slicks'", page)
 
     def test_the_main_page_shows_the_evidence(self):
         for words in ('id="xo-line"', 'id="xo-why"', "function drawCrossover", "drawCrossover(s.crossover)",
