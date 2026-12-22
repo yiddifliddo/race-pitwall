@@ -66,7 +66,8 @@ class PathTests(unittest.TestCase):
                 mock.patch.object(streamdeck.sys, "executable", str(exe)):
             info = streamdeck.info()
         self.assertEqual((info["path"], info["kind"]), (str(exe.resolve()), "exe"))
-        self.assertEqual(len(info["steps"]), 3)                        # no start window to tick in
+        self.assertEqual(len(info["steps"]), 4)                        # it opens the start window too
+        self.assertIn("Tick 'Start the race engineer when this window opens' in the start window", info["steps"][3])
 
     def test_the_steps(self):
         self.assertEqual(streamdeck.steps(False), [
@@ -81,6 +82,7 @@ class PathTests(unittest.TestCase):
         # download's steps too.
         for packaged in (False, True):
             self.assertIn("use Open.", streamdeck.steps(packaged)[0])
+        self.assertEqual(streamdeck.steps(True), streamdeck.steps(False))   # both open the start window
         info = streamdeck.info(False)
         self.assertEqual(info["path"], str(ROOT / streamdeck.START_BAT))
         self.assertTrue(info["icons_found"])

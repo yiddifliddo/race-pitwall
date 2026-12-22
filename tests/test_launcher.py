@@ -4,6 +4,7 @@ voice off, on a test port), opening the window itself without a person, and its 
 
 Settings are written to a temporary folder, never the real settings.json."""
 import gc
+import io
 import json
 import os
 import shutil
@@ -193,6 +194,15 @@ class ArgumentTests(unittest.TestCase):
                 mock.patch.object(launcher.Path, "exists", return_value=True):
             self.assertEqual(launcher.python_for_child(), str(Path(r"C:\Python") / "python.exe"))
 
+    def test_in_the_download_start_runs_the_exe_with_the_server_switch(self):
+        # RaceEngineer.exe with no options opens the start window, so Start gives --server first.
+        exe = str(Path(tempfile.gettempdir()) / "RaceEngineer" / "RaceEngineer.exe")
+        s = dict(launcher.DEFAULTS)
+        with mock.patch.object(launcher, "PACKAGED", True), mock.patch.object(launcher.sys, "executable", exe):
+            cmd = launcher.command(s)
+        self.assertEqual(cmd[:2], [exe, "--server"])
+        self.assertEqual(cmd[2:], launcher.arguments(s))
+
 
 class StatusTests(unittest.TestCase):
     def test_words(self):
@@ -289,6 +299,33 @@ class EngineTests(unittest.TestCase):
 
     def test_stop_when_not_started_is_harmless(self):
         launcher.Engine().stop()
+
+    def test_the_race_engineer_is_told_the_window_runs_it(self):
+        # RACE_ENGINEER_START_WINDOW=1 (in the download its /setup then leaves fetching and installing
+        # to this window), and never the updater's one-run markers (a trial start, a held update).
+        seen = {}
+
+        class Proc:
+            stdout = io.StringIO("")
+
+            def wait(self, *_a):
+                return 0
+
+            def poll(self):
+                return 0
+
+        def popen(cmd, **kw):
+            seen.update(kw, cmd=cmd)
+            return Proc()
+        up = launcher.updater
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(launcher.subprocess, "Popen", popen), \
+                mock.patch.dict(os.environ, {up.TRIAL_ENV: "1", up.HELD_ENV: "x"}):
+            launcher.Engine(state_path=Path(d) / "game-volume.json").start(["race-engineer"])
+        env = seen["env"]
+        self.assertEqual(env[up.WINDOW_ENV], "1")
+        self.assertNotIn(up.TRIAL_ENV, env)
+        self.assertNotIn(up.HELD_ENV, env)
+        self.assertEqual((env["PYTHONIOENCODING"], env["PYTHONUNBUFFERED"]), ("utf-8", "1"))
 
 
 def all_widgets(w):
@@ -607,6 +644,39 @@ class IcoCheckTests(unittest.TestCase):
         self.assertFalse(launcher.ico_ok(ico[:-1]))                         # cut short
 
 
+class WindowWordsTests(unittest.TestCase):
+    def test_the_updaters_lines_point_at_this_window(self):
+        got = []
+        say = launcher.window_words(got.append)
+        say(launcher.updater.OUT_TELL.format(v="0.7.5"))
+        say(launcher.updater.READY_LINE.format(v="0.7.5"))
+        say("Up to date")
+        self.assertEqual(got, ["Race engineer 0.7.5 is out. Press Download here to fetch it.",
+                               "Race engineer 0.7.5 is ready. It goes in the next time this window opens, "
+                               "or press Install and restart now here.",
+                               "Up to date"])
+
+    def test_an_update_goes_in_when_this_window_next_opens(self):
+        # In the download the window holds the folder while it is open, so pressing Start never puts an
+        # update in: only opening RaceEngineer.exe (this window) again, or Install and restart now.
+        up = launcher.updater
+        self.assertEqual(launcher.here_words(up.READY_LINE.format(v="0.7.5")),
+                         "Race engineer 0.7.5 is ready. It goes in the next time this window opens, or press "
+                         "Install and restart now here.")
+        self.assertEqual(launcher.here_words(up.GAME_LATER.format(v="0.7.5")),
+                         "A game is running, so 0.7.5 goes in next time this window opens.")
+        self.assertEqual(launcher.here_words(up.CARD_TEXT), "Updates are on: new versions download while the "
+                         "game is closed and go in next time this window opens.")
+        st = {"kind": "packaged", "state": "ready", "ready": "0.7.5", "line": "0.7.5 is ready: used next time you start.",
+              "can": {"install": True}}
+        self.assertEqual(launcher.update_view(st)["line"], "0.7.5 is ready: used next time this window opens.")
+        view = launcher.update_view({"kind": "packaged", "card": True, "card_text": up.CARD_TEXT, "can": {}})
+        self.assertIn("go in next time this window opens.", view["line"])
+        # From source the lines are tell only and none of them changes.
+        line = up.OUT_SOURCE.format(v="0.7.5")
+        self.assertEqual(launcher.here_words(line), line)
+
+
 class UpdateLineTests(unittest.TestCase):
     def test_the_source_line_is_tell_only(self):
         from race_engineer import updater
@@ -635,7 +705,8 @@ class StartKeyTests(unittest.TestCase):
         with mock.patch.object(launcher, "PACKAGED", True), mock.patch.object(launcher.sys, "executable", exe):
             self.assertEqual(launcher.start_key_path(), str(Path(exe).resolve()))
             words = launcher.start_key_words()
-        self.assertNotIn("Tick", words)                                 # no start window in the download
+        # RaceEngineer.exe opens the start window too: its tick makes one press start everything.
+        self.assertIn("4 Tick 'Start the race engineer when this window opens'", words)
 
     def test_the_steps(self):
         words = launcher.start_key_words()
@@ -729,7 +800,7 @@ class UpdateViewTests(unittest.TestCase):
     def test_the_one_time_cards(self):
         view = launcher.update_view(status(card=True, card_text=launcher.updater.CARD_TEXT))
         self.assertEqual(view["card"], "first_run")
-        self.assertTrue(view["line"].startswith(launcher.updater.CARD_TEXT))
+        self.assertTrue(view["line"].startswith(launcher.here_words(launcher.updater.CARD_TEXT)))
         view = launcher.update_view(status(updated={"version": "0.7.2", "notes": ["Touch tabs"]}), NOTES)
         self.assertEqual((view["card"], view["notes_url"]), ("updated", NOTES("0.7.2")))
         self.assertEqual(view["line"], "Updated to 0.7.2. What's new: Touch tabs")
@@ -1316,6 +1387,33 @@ class SetupWindowTests(TempSettings):
         self.assertLess(bodies.index({"speed": 1.0}), bodies.index({"traffic": False}))
         self.assertEqual(self.tests, [])                    # the running race engineer said it, not the window
         self.assertNotIn("Restart", seen["note"])           # used at once: no Restart asked for
+
+    def test_the_downloads_start_lines_show_and_started_is_called_once_built(self):
+        # In the download the console goes as the window opens: what the start-up check said shows in
+        # the window, and a new version's trial start is marked once the window is built.
+        line = "A game is running, so 0.7.5 goes in next time you start the race engineer."
+        calls, seen = [], {}
+
+        def mainloop(root):
+            root.withdraw()                          # never shown (see WindowTests)
+            root.update()
+            try:
+                seen["out"] = next(w for w in all_widgets(root) if w.winfo_class() == "Text").get("1.0", "end")
+                seen["calls"] = list(calls)
+            finally:
+                close_window(root)
+        with mock.patch("tkinter.Tk.mainloop", mainloop):
+            launcher.main(first_lines=[line], started=lambda: calls.append("started"))
+        gc.collect()
+        self.assertIn("A game is running, so 0.7.5 goes in next time this window opens.", seen["out"])
+        self.assertEqual(seen["calls"], ["started"])
+
+        def broken():
+            raise OSError("disk full")
+        with mock.patch("tkinter.Tk.mainloop", mainloop):
+            launcher.main(started=broken)            # the window opens all the same
+        gc.collect()
+        self.assertIn("Choose the settings", seen["out"])
 
     def test_remove_key(self):
         removed = []

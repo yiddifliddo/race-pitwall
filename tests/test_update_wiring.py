@@ -446,12 +446,14 @@ class RunTests(unittest.TestCase):
             def fake_run(cmd, **kw):
                 answers.append(cmd)
                 return types.SimpleNamespace(returncode=rc, stdout=said)
-            with mock.patch.dict(sys.modules, {"anthropic": types.ModuleType("anthropic")}):
+            with mock.patch.dict(sys.modules, {"anthropic": types.ModuleType("anthropic")}), \
+                    mock.patch("tkinter.Tk") as tk:              # the start window's toolkit: made, never drawn
                 rc, said = 0, '{"helper": "RaceEngineerVoice", "engine": "sherpa-onnx 1.13.8"}'
                 self.assertEqual(run.self_test(home, packaged=True, run=fake_run), 0)
                 rc, said = 2, '{"error": "ImportError"}'
                 self.assertEqual(run.self_test(home, packaged=True, run=fake_run), 1)
             self.assertEqual(answers[0], [str(home / "voice" / "RaceEngineerVoice.exe"), "--version"])
+            tk.return_value.destroy.assert_called()
 
     def test_no_press_enter_on_a_trial_start(self):
         with mock.patch("builtins.input", side_effect=AssertionError("waited for Enter")), \
@@ -477,7 +479,7 @@ class RunTests(unittest.TestCase):
         self.assertIn("Installing 0.7.1", out.getvalue())
         plan = updater.StartPlan()                    # nothing to do: the race engineer starts
         order.clear()
-        with mock.patch.object(sys, "argv", ["RaceEngineer.exe"]), \
+        with mock.patch.object(sys, "argv", ["RaceEngineer.exe", run.SERVER_FLAG]), \
                 mock.patch.object(run.updater, "at_start", side_effect=lambda *a, **k: order.append("at_start") or plan), \
                 mock.patch.object(run, "main", side_effect=lambda: order.append("main")):
             run.run_packaged()
@@ -487,7 +489,7 @@ class RunTests(unittest.TestCase):
         # An in-place repair that hit a file in use raised out of at_start: the window closed with a
         # traceback on every start. Now it says so, waits for Enter, then the race engineer starts.
         order = []
-        with mock.patch.object(sys, "argv", ["RaceEngineer.exe"]), \
+        with mock.patch.object(sys, "argv", ["RaceEngineer.exe", run.SERVER_FLAG]), \
                 mock.patch.object(run.updater, "at_start", side_effect=updater.Locked(updater.LOCKED)), \
                 mock.patch.object(run.updater, "hold_folder", return_value=True) as hold, \
                 mock.patch.object(run, "main", side_effect=lambda: order.append("main")), \
@@ -548,6 +550,121 @@ class RunTests(unittest.TestCase):
         self.assertIn("--no-update-check", text)
         self.assertIn("--self-test", text)
         self.assertNotIn(updater.APPLY_FLAG, text)     # the updater's own: not for drivers
+
+
+class StartWindowTests(unittest.TestCase):
+    """The download's start window: RaceEngineer.exe with no options opens it (after the updater's
+    start-up check), any option starts the console race engineer as before, the console Windows opened
+    goes, the start-up check's lines show in the window, a trial start is marked once it is built, and a
+    window that cannot open says so. No window is drawn here: the window itself is a stand-in."""
+
+    def test_no_options_opens_the_window_any_option_the_console(self):
+        self.assertTrue(run.opens_window([]))
+        for argv in ([run.SERVER_FLAG], ["--source", "sim", "--lan"], ["--version"], ["--no-update-check"],
+                     ["--port", "8770"]):
+            self.assertFalse(run.opens_window(argv), argv)
+
+    def test_the_server_switch_is_an_option_of_its_own(self):
+        with mock.patch.object(sys, "argv", ["run.py", run.SERVER_FLAG, "--no-lan", "--no-update-check"]), \
+                mock.patch.object(run, "serve", side_effect=SystemExit(0)), \
+                mock.patch.object(run, "App") as app, redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                run.main()
+        self.assertEqual(cm.exception.code, 0)
+        app.assert_called_once()
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["run.py", "--help"]), redirect_stdout(out), self.assertRaises(SystemExit):
+            run.main()
+        self.assertIn(run.SERVER_FLAG, out.getvalue())
+
+    def test_run_packaged_with_no_options_opens_the_window_after_the_updater(self):
+        order = []
+        plan = updater.StartPlan(lines=[updater.GAME_LATER.format(v="0.7.5")])
+        with mock.patch.object(sys, "argv", ["RaceEngineer.exe"]), \
+                mock.patch.object(run.updater, "at_start", side_effect=lambda *a, **k: order.append("at_start") or plan), \
+                mock.patch.object(run, "main", side_effect=lambda: order.append("main")), \
+                mock.patch.object(run, "run_window", side_effect=lambda lines: order.append(("window", lines)) or 0), \
+                redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as cm:
+                run.run_packaged()
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(order, ["at_start", ("window", plan.lines)])      # never the console race engineer
+        self.assertIn("0.7.5", out.getvalue())                             # printed before the console goes
+        # A ready update is handed over first: no window from this copy.
+        order.clear()
+        plan = updater.StartPlan("exit", [updater.INSTALLING.format(v="0.7.5")], 0)
+        with mock.patch.object(sys, "argv", ["RaceEngineer.exe"]), \
+                mock.patch.object(run.updater, "at_start", side_effect=lambda *a, **k: order.append("at_start") or plan), \
+                mock.patch.object(run, "run_window", side_effect=AssertionError("window")), \
+                redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                run.run_packaged()
+        self.assertEqual(order, ["at_start"])
+
+    def test_the_window_gets_the_lines_and_marks_a_trial_start(self):
+        seen = {}
+        hidden = []
+
+        def window(first_lines, started):
+            seen["lines"] = first_lines
+            seen["marked"] = started()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "UPDATE_HOME", Path(d)), \
+                mock.patch.dict(os.environ, {updater.TRIAL_ENV: "1"}):
+            self.assertEqual(run.run_window(["A line"], hide=lambda: hidden.append(1), open_window=window), 0)
+            started = json.loads((Path(d) / "update" / "started.json").read_text(encoding="utf-8"))
+            self.assertNotIn(updater.TRIAL_ENV, os.environ)          # the race engineer it starts is no trial
+        self.assertEqual(seen["lines"], ["A line"])
+        self.assertTrue(seen["marked"])
+        self.assertEqual(started["version"], run.__version__)
+        self.assertEqual(hidden, [1])
+        # An ordinary start writes nothing.
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "UPDATE_HOME", Path(d)), \
+                mock.patch.dict(os.environ, {updater.TRIAL_ENV: ""}):
+            run.run_window([], hide=lambda: None, open_window=window)
+            self.assertFalse((Path(d) / "update" / "started.json").exists())
+        self.assertFalse(seen["marked"])
+
+    def test_a_window_that_cannot_open_says_so(self):
+        def broken(**_kw):
+            raise RuntimeError("no Tcl")
+        with mock.patch.object(run, "window_problem") as problem:
+            self.assertEqual(run.run_window([], hide=lambda: None, open_window=broken), 1)
+        self.assertIn("no Tcl", problem.call_args.args[0])
+
+    def test_a_test_build_can_fail_at_start_before_the_window(self):
+        with mock.patch.object(run, "__version__", "0.7.0-test1"), \
+                mock.patch.dict(os.environ, {updater.FAIL_START_ENV: "1", updater.TRIAL_ENV: "1"}), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(run.run_window([], hide=AssertionError, open_window=AssertionError), 1)
+        self.assertIn("on purpose", out.getvalue())
+
+    def test_the_console_goes_only_when_it_is_this_programs_own(self):
+        class Kernel:
+            def __init__(self, count):
+                self.count, self.freed = count, 0
+
+            def GetConsoleProcessList(self, _pids, _size):     # noqa: N802 - Windows' own name
+                return self.count
+
+            def FreeConsole(self):                             # noqa: N802
+                self.freed += 1
+                return 1
+        own = Kernel(1)
+        with mock.patch.object(sys, "stdout", sys.stdout), mock.patch.object(sys, "stderr", sys.stderr):
+            self.assertTrue(run.hide_console(own))
+            self.assertEqual(sys.stdout.name, os.devnull)     # printing goes nowhere, never an error
+            sys.stdout.close()
+        self.assertEqual(own.freed, 1)
+        shared = Kernel(2)                                    # started from a command prompt: it stays
+        self.assertFalse(run.hide_console(shared))
+        self.assertEqual(shared.freed, 0)
+
+    def test_the_self_test_checks_the_windows_toolkit_in_the_download(self):
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out, \
+                mock.patch.dict(sys.modules, {"anthropic": types.ModuleType("anthropic")}), \
+                mock.patch("tkinter.Tk", side_effect=RuntimeError("no Tcl")):
+            self.assertEqual(run.self_test(Path(d), packaged=True), 1)
+        self.assertIn("start window's toolkit (Tcl/Tk) does not load", out.getvalue())
 
 
 class VoiceVersionTests(unittest.TestCase):

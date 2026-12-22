@@ -8,6 +8,32 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- The download has the start window. Double-click RaceEngineer.exe and the
+  same grey window as running from source opens: choose the game and the
+  settings, then press Start. It has the voice with Test voice, the Claude
+  key, the keys, updates and the Stream Deck key. Tick "Start the race
+  engineer when this window opens" and it starts by itself from then on.
+- `RaceEngineer.exe --server` starts the race engineer straight away in the
+  black window, as every double-click did before. Any other option (the demo
+  race, a shortcut with options) does the same, so those keep working as
+  they were.
+
+### Changed
+
+- The Stream Deck start key opens the start window too. Tick "Start the race
+  engineer when this window opens" so one press starts everything, as before.
+- Updates in the download are fetched and put in from the start window's
+  Updates row. The race engineer it starts shows on its Setup page where an
+  update is, and can check, but leaves the download and Install to the
+  window, so two programs never fetch the same update at once. A downloaded
+  update goes in the next time the start window opens (or at Install and
+  restart now), and the window's words now say so.
+- The build checks the finished program before it is zipped: every part
+  loads, the pages are there, the start window's toolkit is in it, and the
+  voice answers.
+
 ## [0.7.4] - 2026-12-22
 
 - Practice is now two sessions for each car and track, 60 and 90 minutes,

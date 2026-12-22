@@ -2,7 +2,9 @@
 engineer, all in one place. Double-click "Race Engineer.pyw" (or "Start race engineer.bat").
 
 The window runs `run.py` as a separate process with the chosen options, shows what it prints,
-and checks /api/health every 2 seconds for the status line. Closing the window stops it.
+and checks /api/health every 2 seconds for the status line. Closing the window stops it. In the
+download, RaceEngineer.exe started with no options opens this window (run.py run_window), and its
+Start runs RaceEngineer.exe --server with the options.
 
 Settings are kept in settings.json next to run.py, under "launcher". The voice (engine, speaker,
 speed) is the same "voice" entry /setup saves, so the window and the page always agree.
@@ -20,8 +22,8 @@ a game runs, and every button is off then and while the race engineer reports a 
 window asks its Updater every UPDATE_POLL_S seconds on a worker thread, and Check now and Not this one
 are passed on to a running race engineer (POST /api/update), so /setup agrees. A live session is
 /api/health's "live" (session_live), never a guess from an empty "waiting".
-(The download itself has no start window yet: tkinter is left out of its build, so it has the same
-controls on its Setup page, /setup.)
+In the download this window's Updater fetches and installs: the race engineer it starts is told so
+(RACE_ENGINEER_START_WINDOW=1), and its Setup page, /setup, then only checks and tells.
 Standard library only (tkinter); the pure parts (defaults, checks, the command line, what the update
 row shows, the posts to a running race engineer) are separate from the window so the tests can use
 them without a screen.
@@ -269,7 +271,8 @@ def update_view(st: dict | None, notes_url=None) -> dict:
             view["notes_url"] = notes_url(v)
     elif st.get("card"):
         card, line = "first_run", str(st.get("card_text") or updater.CARD_TEXT) + " Choose below, or OK to keep it."
-    view["card"], view["line"] = card, line
+    view["card"], view["line"] = card, here_words(line)
+    line = view["line"]
     if not view["notes_url"] and st.get("notes") and st.get("notes_url"):
         view["notes_url"] = st["notes_url"]          # the newest version's release page: its notes and the rest
     if st.get("game"):
@@ -279,6 +282,29 @@ def update_view(st: dict | None, notes_url=None) -> dict:
     if st.get("previous"):
         view["go_back"] = f"Go back to {st['previous']}"
     return view
+
+
+# The Updater's words as this window shows them. Its buttons are right here, so "on the Setup page (/setup)"
+# becomes "here". In the download an update goes in when RaceEngineer.exe, this window, next opens: never at
+# Start, as the window holds the folder while it is open, so "next time you start" becomes "next time this
+# window opens". From source none of these lines is ever said (updates are tell only there).
+HERE_WORDS = ((" on the Setup page (/setup)", " here"),
+              ("next time you start the race engineer", "next time this window opens"),
+              ("used next time you start.", "used next time this window opens."))
+
+
+def here_words(line) -> str:
+    """One of the Updater's lines (or a line from the download's start-up check) for this window."""
+    text = str(line)
+    for old, new in HERE_WORDS:
+        text = text.replace(old, new)
+    return text
+
+
+def window_words(put):
+    """The Updater's lines for this window's update row, in this window's words (here_words): "Press
+    Download here to fetch it."."""
+    return lambda line: put(here_words(line))
 
 
 def update_do(upd, action: str, *, card: str | None = None, mode: str | None = None) -> tuple[bool, str]:
@@ -650,8 +676,10 @@ def python_for_child() -> str:
 
 
 def command(s: dict) -> list[str]:
+    """The race engineer to start: run.py from source; in the download RaceEngineer.exe itself with
+    --server (started with no options it would open another start window)."""
     if PACKAGED:
-        return [sys.executable, *arguments(s)]
+        return [sys.executable, "--server", *arguments(s)]
     return [python_for_child(), "-u", str(ROOT / "run.py"), *arguments(s)]
 
 
@@ -707,7 +735,9 @@ class Engine:
         return self.proc is not None and self.proc.poll() is None
 
     def start(self, cmd: list[str], cwd: Path = ROOT) -> None:
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        # Never a one-run marker of the updater's (a trial start, a held update); and it is told that
+        # this window looks after updates (in the download its /setup then only checks and tells).
+        env = updater.child_env(PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", **{updater.WINDOW_ENV: "1"})
         flags = CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -800,7 +830,10 @@ def set_icon(root, folder: Path | None = None) -> bool:
     return False
 
 
-def main() -> None:
+def main(first_lines=(), started=None) -> None:
+    """The start window. `first_lines`: what the download's start-up check said (its console has
+    gone), shown first. `started`: called once the window is built (the download marks a new
+    version's trial start as up with it)."""
     import tkinter as tk
     from tkinter import ttk
 
@@ -813,8 +846,8 @@ def main() -> None:
     # back (a downloaded copy only) close this window once the updater's own program has started.
     upd_lines: queue.Queue[str] = queue.Queue()
     closing = threading.Event()
-    upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, settings_path=SETTINGS, say=upd_lines.put,
-                          argv=sys.argv[1:], exit_app=closing.set)
+    upd = updater.Updater(UPDATE_HOME, __version__, frozen=PACKAGED, settings_path=SETTINGS,
+                          say=window_words(upd_lines.put), argv=sys.argv[1:], exit_app=closing.set)
     # Answers from the running race engineer and the voice test, handed to the window's own thread.
     answers: queue.Queue = queue.Queue()
     piper = piper_ready()
@@ -1255,7 +1288,7 @@ def main() -> None:
     # -- updates: the row's buttons -----------------------------------------------------------------
     def say_update(words: str) -> None:
         if words:
-            upd_text.config(text=words)
+            upd_text.config(text=here_words(words))
             upd_view["said_at"] = time.monotonic()
 
     def update_press(action: str) -> None:
@@ -1279,7 +1312,7 @@ def main() -> None:
             target = st.get("ready") if action == "install" else st.get("previous")
             what = f"Install {target} now?" if action == "install" else f"Go back to {target}?"
             if not messagebox.askokcancel("Updates", what + " The race engineer stops and this window closes; "
-                                          "the updater then starts the race engineer again by itself.", parent=root):
+                                          "the updater then opens this window again by itself.", parent=root):
                 return
             if engine.running:
                 was = (list(last_cmd), dict(started_with))
@@ -1457,6 +1490,13 @@ def main() -> None:
 
     root.protocol("WM_DELETE_WINDOW", on_close)
     show(f"Race engineer {__version__}. Choose the settings, then press Start. Closing this window stops it.")
+    for line in first_lines:
+        show(here_words(line))
+    if started is not None:
+        try:
+            started()
+        except Exception:                        # noqa: BLE001 - the window opens all the same
+            pass
     refresh()
     poll_health()
     if s["autostart"]:

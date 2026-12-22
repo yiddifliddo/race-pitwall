@@ -259,7 +259,8 @@ should run to start the race engineer, and where the key icons are
  "icons": "D:\\RaceEngineer\\streamdeck\\png", "icons_found": true,
  "steps": ["In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, use Open.",
            "Paste the path into App/File.",
-           "Set the icon from file: D:\\RaceEngineer\\streamdeck\\png\\start.png."]}
+           "Set the icon from file: D:\\RaceEngineer\\streamdeck\\png\\start.png.",
+           "Tick 'Start the race engineer when this window opens' in the start window so one press starts everything."]}
 ```
 
 | Key | Meaning |
@@ -268,7 +269,7 @@ should run to start the race engineer, and where the key icons are
 | `path` | `RaceEngineer.exe` in the download; from source `Start race engineer.bat` in the project folder, or `""` if it is not there |
 | `kind` | `"exe"` or `"bat"` |
 | `icons`, `icons_found` | The `streamdeck\png` folder, and whether it is there |
-| `steps` | The set-up, one step each; from source a fourth: tick **Start the race engineer when this window opens** in the start window |
+| `steps` | The set-up, one step each, the same from source and in the download (both keys open the start window): the fourth is the tick **Start the race engineer when this window opens** |
 
 ### GET /api/claude
 
@@ -440,7 +441,15 @@ page's Updates panel and cards (`/setup`). The main page does not read it: it
 shows no version and no update news. Anyone may read it. The start window has
 its own `Updater` and does not read this; it passes its **Check now** and
 **Not this one** on with [POST /api/update](#post-apiupdate) while the race
-engineer runs, so the two agree.
+engineer runs, so the two agree. In the download the start window's `Updater`
+fetches and installs, and the race engineer it starts is told so
+(`RACE_ENGINEER_START_WINDOW=1`): its `by_window` is true, its `can.download`,
+`can.install` and `can.go_back` are always false, it checks only on **Check
+now**, and `download`, `install` and `go_back` answer `409` with "The start
+window fetches and installs updates: use its Updates row." Its `line` then
+points at the window: "0.7.1 is out. The start window fetches it: use its
+Updates row." and "0.7.1 is ready: it goes in the next time the start window
+opens, or press Install and restart now in its Updates row."
 
 While a session is live (on the screens and not waiting, the demo race
 included) or a game is running, the answer is only
@@ -456,7 +465,7 @@ Otherwise:
  "notes": [{"version": "0.7.1", "notes": ["...", "...", "..."]}],
  "notes_url": "https://github.com/yiddifliddo/race-pitwall/releases/tag/v0.7.1",
  "previous": null, "checked_at": 1797500000.0, "updated": null, "rolled_back": null, "went_back": null,
- "game": false, "test_source": false, "source_note": null,
+ "game": false, "test_source": false, "source_note": null, "by_window": false,
  "can": {"download": false, "install": true, "skip": true, "check": true, "go_back": false}}
 ```
 
@@ -475,6 +484,7 @@ Otherwise:
 | `notes_url` | The release page of `latest`, built from the project's own address |
 | `previous` | The version Go back would put back, else null |
 | `updated`, `rolled_back`, `went_back` | For the one-time cards after a start, else null: `updated` is `{"version", "from", "notes"}`, `went_back` is `{"version", "from"}`, `rolled_back` is `{"version", "from", "reason", "issue_url"}` (`issue_url`: a pre-filled GitHub issue the driver reads and sends themselves) |
+| `by_window` | True in the download when the start window started this race engineer: the window's own updater fetches and installs, so this one never does (see above) |
 | `can` | Which buttons work now |
 
 ### POST /api/update

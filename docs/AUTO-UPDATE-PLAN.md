@@ -34,6 +34,20 @@ RaceEngineer.exe is the black console plus the web pages. The update screens
 for the download live on the Setup page (`/setup`) and in the console. The Tk
 start window (launcher.py) is only for people who run from source.
 
+**Since then (after 0.7.4): the download has the start window.** build.ps1
+packs tkinter and Tcl/Tk, and RaceEngineer.exe with no options opens the start
+window (run.py `run_window()`), after `at_start()` as before; `--server` or any
+option is the console race engineer. The start window's Updater fetches and
+installs (its process holds the folder's lock while it is open; Install and Go
+back stop the race engineer it started first). That race engineer gets
+`RACE_ENGINEER_START_WINDOW=1`, so its own Updater (`by_window`) only checks
+when asked and has no Download, Install or Go back: two updaters never fetch
+into one `update\` folder. The trial start of a new version started from the
+window is the start window itself, which writes `started.json` once it is
+built. The self-test also makes and closes a Tk window, so a version with no
+Tcl/Tk never goes in. The Setup page keeps its Updates panel for the console
+race engineer and for a tablet.
+
 **Moved after 0.7.1 (not yet released).** In 0.7.0 and 0.7.1 the cards, the
 grey "Update ready" chip and the Updates panel below were on the main page
 (`/`). The cards and the panel moved, as they were, to the Setup page

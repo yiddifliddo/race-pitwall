@@ -205,6 +205,7 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 | `--lan` default | off | on (`--no-lan` turns it off) |
 | `logs/` and `tracks/` | relative to the current folder | next to the exe |
 | On an error | normal traceback | the window waits for Enter, so a tester can read it |
+| No options | the demo race (`sim`) | the start window (`run_window()`); `--server` or any option: the console race engineer |
 
 Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
 simulator (`--voice on|off` overrides). `voice_choice()` settles the voice: an
@@ -254,6 +255,26 @@ the old version again (`held_env()`), so the old version runs as normal. If
 holds the folder's lock (`hold_folder()`) and starts the race engineer as it is.
 The apply program gets `_pause()` too: it waits for Enter only when no race
 engineer could be started at the end.
+
+The start window in the download. After `at_start()`, `run_packaged()` asks
+`opens_window(argv)`: with no options (a double-click, a shortcut, the Stream
+Deck key, or the updater starting the start window again) it calls
+`run_window(plan.lines)` instead of `main()`; with any option, `--server`
+included (a no-op flag for `argparse`), the console race engineer starts as
+before. `run_window()` honours `RACE_ENGINEER_TEST_FAIL_START` first, then
+`hide_console()` lets go of the console Windows opened for the exe (it is a
+console program, for `--server`, `--apply-update` and `--setup-claude`) with
+`FreeConsole()`, only when `GetConsoleProcessList()` says this process is its
+only one (started from a command prompt, the prompt's console stays), and sends
+`print()` to `os.devnull`. Then `launcher.main(first_lines=..., started=...)`:
+the start-up check's lines show in the window's box, and `started` is
+`updater.mark_started`, called once the window is built, so a new version's
+trial start is the start window. A window that cannot open shows the traceback
+in a Tk message box (`window_problem()`) with `--server` as the way round it.
+The process keeps the folder's lock from `at_start()` for as long as the window
+is open, so no swap starts under it. `self_test()` in the download also makes a
+Tk window and destroys it before it is drawn, so a build or an update with no
+Tcl/Tk fails its self-test.
 
 ### model.py
 
@@ -1641,16 +1662,24 @@ check (the folder itself is saved with `results_xml.save_dir()`, top-level
 with `simulator.parse_spins()`, imported only when the field is filled).
 `Engine` runs `run.py` as a process
 with no console window (`python.exe -u`, even when the window runs under
-`pythonw.exe`), reads what it prints on a thread, and stops it with
+`pythonw.exe`; in the download `RaceEngineer.exe --server`, from `command()`),
+with `updater.child_env()` (never the updater's one-run markers) plus
+`RACE_ENGINEER_START_WINDOW=1`, reads what it prints on a thread, and stops it with
 `taskkill /T`, so the Piper voice helper it started stops too. The window
 checks `/api/health` every 2 seconds for its status line, refuses to start on a
 port already in use, and says "press Restart" when the settings differ from
 those it started with.
 
 It does everything the main page's set-up panels did, which moved off the
-main page (to it, and to `/setup` for the download, which has no start
-window: `build.ps1` leaves tkinter out). The pure parts, tested without a
-screen:
+main page (to it, and to `/setup`, for a tablet and the console race engineer).
+`build.ps1` packs tkinter and Tcl/Tk, so the download opens it too. In the
+download its `Updater` is the one that fetches and installs: the race engineer
+it starts sees `RACE_ENGINEER_START_WINDOW=1` and its `Updater.by_window` only
+checks when asked and refuses download, install and go back (`BY_WINDOW`), so
+two updaters never fetch into one `update\` folder; Install and Go back stop
+the race engineer first. `window_words()` turns the updater's "on the Setup
+page (/setup)" into "here" for the window's Updates row. The pure parts, tested
+without a screen:
 
 - **Live voice.** `running_port()` is the port while the race engineer
   process this window started is running (it does not wait for `/api/health`).

@@ -15,7 +15,9 @@
 # and, for the Claude link built into RaceEngineer.exe, Anthropic's package at the version the notices
 # credit (python -m pip install anthropic==2.20.0; packaging\claude_packages.py has every pin).
 # The Piper voice also needs the project's .venv-voice and voices\ (python tools\setup_voice.py, run
-# here if they are missing). Testers need nothing installed: they unzip and double-click RaceEngineer.exe.
+# here if they are missing). Testers need nothing installed: they unzip and double-click RaceEngineer.exe,
+# which opens the grey start window (tkinter, with Tcl/Tk packed in); RaceEngineer.exe --server (or any
+# other option) is the console race engineer, as before.
 param([switch]$SkipTests, [switch]$NoVoice, [string]$Version = "", [string]$UpdateTestRoot = "",
       [string]$Blocked = "", [switch]$ManualOnly)
 $ErrorActionPreference = "Stop"
@@ -80,7 +82,8 @@ $init = Join-Path $src "race_engineer\__init__.py"
 $initText = [IO.File]::ReadAllText($init) -replace '__version__ = "[^"]*"', "__version__ = `"$version`""
 [IO.File]::WriteAllText($init, $initText)
 
-# The race engineer: standard library only, apart from the optional Claude link (Anthropic's package
+# The race engineer: standard library only (tkinter too, for the start window: PyInstaller packs Tcl/Tk's
+# own files with it), apart from the optional Claude link (Anthropic's package
 # and what it imports). The speech engine is never packed into it. anthropic loads parts of itself
 # lazily, so all of it goes in; httpx2 and httpcore2 read their own version from their metadata, and
 # every Claude link package's metadata (its dist-info, with its licence files) goes in with it.
@@ -97,12 +100,13 @@ Push-Location $src
     --collect-submodules race_engineer `
     --collect-submodules anthropic --exclude-module anthropic._vendor `
     --hidden-import truststore._windows `
+    --hidden-import tkinter --hidden-import tkinter.ttk --hidden-import tkinter.messagebox `
     --copy-metadata anthropic --copy-metadata annotated-types --copy-metadata anyio `
     --copy-metadata docstring-parser --copy-metadata h11 --copy-metadata httpcore2 --copy-metadata httpx2 `
     --copy-metadata idna --copy-metadata jiter --copy-metadata opentelemetry-api --copy-metadata pydantic `
     --copy-metadata pydantic-core --copy-metadata sniffio --copy-metadata truststore `
     --copy-metadata typing-extensions --copy-metadata typing-inspection `
-    --exclude-module tkinter --exclude-module unittest --exclude-module pydoc --exclude-module aiohttp `
+    --exclude-module unittest --exclude-module pydoc --exclude-module aiohttp `
     --exclude-module pydantic.mypy --exclude-module pydantic.v1.mypy --exclude-module setuptools `
     --exclude-module sherpa_onnx --exclude-module onnx --exclude-module numpy
 if ($LASTEXITCODE -ne 0) { Pop-Location; throw "PyInstaller failed." }
@@ -167,6 +171,12 @@ if (-not $NoVoice) {
         --python "$voicePyVersion" --pyinstaller "$pyiVersion" --out (Join-Path $voiceApp "voice-id.txt")
     if ($LASTEXITCODE -ne 0) { throw "Could not write voice\voice-id.txt." }
 }
+
+# The whole program starts: every part loads, the pages are there, the start window's Tcl/Tk is in it
+# (made and closed again, never drawn) and the voice program answers. No window, nothing said.
+$selfTest = & (Join-Path $app "RaceEngineer.exe") --self-test
+$selfTest | ForEach-Object { Write-Host "  self-test: $_" }
+if ($LASTEXITCODE -ne 0) { throw "The built race engineer failed its self-test (above)." }
 
 # What the tester sees next to the exe.
 Copy-Item (Join-Path $PSScriptRoot "READ ME.txt") $app

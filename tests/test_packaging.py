@@ -392,6 +392,69 @@ class VoicePackagingTests(unittest.TestCase):
             self.assertNotRegex(text, r"192\.168\.2\.", path.name)
 
 
+class StartWindowPackagingTests(unittest.TestCase):
+    """RaceEngineer.exe opens the same grey start window as running from source: tkinter and Tcl/Tk go
+    in (never into the voice program), the built program's self-test makes a Tk window and closes it
+    before anything is zipped, Tcl/Tk is credited, and the files next to the exe still start the
+    console race engineer with their options."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.build = (PACKAGING / "build.ps1").read_text(encoding="utf-8")
+        cls.main = pyinstaller_call(cls.build, "run.py")
+        cls.helper = pyinstaller_call(cls.build, r"race_engineer\voice_helper.py")
+
+    def test_tkinter_goes_into_the_race_engineer_only(self):
+        self.assertIsNone(re.search(r"--exclude-module tkinter(\s|`|$)", self.main))
+        self.assertRegex(self.helper, r"--exclude-module tkinter(\s|`)")
+        # Every tkinter part the start window (and run.py's "could not open" box) imports goes in.
+        used = set()
+        for name in ("race_engineer/launcher.py", "run.py"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            used |= set(re.findall(r"from tkinter import (\w+)", text))
+        self.assertTrue(used)
+        self.assertIn("--hidden-import tkinter ", self.main)
+        for part in used:
+            self.assertIn(f"--hidden-import tkinter.{part}", self.main)
+
+    def test_the_built_program_passes_its_self_test_before_it_is_zipped(self):
+        check = self.build.index('& (Join-Path $app "RaceEngineer.exe") --self-test')
+        self.assertLess(self.build.index("Move-Item (Join-Path $voiceDist"), check)   # the voice is in by then
+        self.assertLess(check, self.build.index("release.py\"), \"publish\""))
+        self.assertIn("failed its self-test", self.build[check:check + 400])
+
+    def test_tcl_tk_is_credited_word_for_word(self):
+        notices = (PACKAGING / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        name = "tcl-tk-8.6.15-license-terms.txt"
+        licence = PACKAGING / "licences" / name
+        self.assertIn(name, notices)
+        self.assertIn("Tcl/Tk 8.6.15", notices)
+        text = licence.read_text(encoding="utf-8")
+        self.assertIn("copied word for word", text)
+        try:
+            import tkinter
+            patch = tkinter.Tcl().eval("info patchlevel")
+        except Exception:                            # noqa: BLE001 - no Tcl here: the text is still there
+            patch = None
+        if patch is not None:
+            self.assertEqual(patch, "8.6.15", "the build Python's Tcl/Tk changed: credit the new version")
+        import sys
+        terms = Path(sys.base_prefix) / "tcl" / "tk8.6" / "license.terms"
+        if terms.is_file():
+            self.assertIn(" ".join(terms.read_text(encoding="utf-8").split()), " ".join(text.split()))
+
+    def test_the_files_next_to_the_exe_still_start_the_console(self):
+        demo = (PACKAGING / "Demo race (no game needed).bat").read_text(encoding="utf-8")
+        self.assertRegex(demo, r'"%~dp0RaceEngineer\.exe" --source sim')
+        claude = (PACKAGING / "Set up Claude link.bat").read_text(encoding="utf-8")
+        self.assertIn('"%~dp0RaceEngineer.exe" --setup-claude', claude)
+
+    def test_the_read_me_tells_the_tester_about_the_start_window(self):
+        text = " ".join((PACKAGING / "READ ME.txt").read_text(encoding="utf-8").split())
+        for words in ("start window", "RaceEngineer.exe --server", "Start the race engineer when this window opens"):
+            self.assertIn(words, text)
+
+
 class ReleaseFilesTests(unittest.TestCase):
     """What build.ps1 makes for updates, and the words that go with a version."""
 

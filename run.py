@@ -25,8 +25,12 @@
     python run.py --self-test        check this copy can start (every part loads, the pages are
                                      there, the voice program answers), then stop: exit code 0 if so
 
-The packaged app (RaceEngineer.exe) starts with --source auto --lan, and keeps its logs and
-track maps in the folder it is in. RaceEngineer.exe --source sim runs the demo race.
+The packaged app (RaceEngineer.exe), started with no options (a double-click, a shortcut, the Stream
+Deck key), opens the grey start window (race_engineer/launcher.py), the same as "Race Engineer.pyw"
+from source; its Start runs RaceEngineer.exe --server with the chosen options. Started with any
+option it is the console race engineer, as before: RaceEngineer.exe --server starts it straight
+away with --source auto --lan, and keeps its logs and track maps in the folder it is in.
+RaceEngineer.exe --source sim runs the demo race.
 RaceEngineer.exe --setup-claude adds the Claude link's key ("Set up Claude link.bat" runs it):
 the package is built in, so nothing is installed. The packaged app updates itself
 (race_engineer/updater.py): a new version is fetched while no game runs and goes in the next time
@@ -57,6 +61,9 @@ SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "
 
 
 SETUP_FLAG = "--setup-claude"
+# The download with no options opens the start window; --server (or any other option) starts the
+# console race engineer straight away, as before. The start window's Start uses --server too.
+SERVER_FLAG = "--server"
 # Every module of the race engineer: --self-test imports each (tests/test_run_update.py checks the
 # list against the folder). The download cannot list its own modules, so they are named here.
 MODULES = ("auto_source", "bernie", "claude_key", "claude_setup", "compounds", "crossover", "datarun", "debuglog", "ducking",
@@ -87,6 +94,13 @@ def self_test(home: Path | None = None, *, packaged: bool | None = None, run=Non
             importlib.import_module("anthropic")  # the Claude link is built into the download
         except Exception as exc:                  # noqa: BLE001
             problems.append(f"the Claude link's package does not load ({type(exc).__name__})")
+        try:                                      # the start window's toolkit (Tcl/Tk) is built in too:
+            import tkinter                        # made and closed again before it is ever drawn
+            root = tkinter.Tk()
+            root.withdraw()
+            root.destroy()
+        except Exception as exc:                  # noqa: BLE001
+            problems.append(f"the start window's toolkit (Tcl/Tk) does not load ({type(exc).__name__})")
     from race_engineer import server
     for page in sorted(set(server.PAGES.values())):
         try:
@@ -132,6 +146,9 @@ def main() -> None:
     if updater.SELF_TEST_FLAG in sys.argv[1:]:
         raise SystemExit(self_test())
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(SERVER_FLAG, action="store_true",
+                    help="start the race engineer itself, with no start window (RaceEngineer.exe started with "
+                         "no options opens the start window; with any option it starts as this console)")
     ap.add_argument("--source", choices=list(SOURCES), default="auto" if PACKAGED else "sim",
                     help="sim = the demo race, lmu = Le Mans Ultimate, iracing = iRacing, auto = whichever "
                          f"game is running (default: {'auto' if PACKAGED else 'sim'})")
@@ -424,13 +441,80 @@ def _pause(message: str) -> None:
         pass
 
 
+def opens_window(argv) -> bool:
+    """RaceEngineer.exe with no options (a double-click, a shortcut, the Stream Deck key, the updater
+    starting it again) opens the start window. Any option, --server or the demo .bat's included,
+    starts the console race engineer, as before."""
+    return not list(argv)
+
+
+def hide_console(kernel32=None) -> bool:
+    """The start window needs no black console. Windows opened one for this program (it is a console
+    program, so the console race engineer and the updater keep theirs): let it go, so it closes.
+    Only when this program is the console's only one: started from a command prompt, the prompt's own
+    window stays. Afterwards printing goes nowhere (os.devnull). True when it was let go."""
+    if sys.platform != "win32" and kernel32 is None:
+        return False
+    try:
+        import ctypes
+        k = kernel32 or ctypes.WinDLL("kernel32", use_last_error=True)
+        pids = (ctypes.c_uint32 * 4)()
+        if k.GetConsoleProcessList(pids, 4) != 1 or not k.FreeConsole():
+            return False
+    except (OSError, AttributeError):
+        return False
+    quiet = open(os.devnull, "w", encoding="utf-8")   # noqa: SIM115 - for the life of the process
+    sys.stdout = sys.stderr = quiet
+    return True
+
+
+def window_problem(text: str) -> None:
+    """The start window could not open: say so in a small box of its own (the console is gone), and
+    print it too in case the console is still there."""
+    print(text)
+    try:
+        import tkinter
+        from tkinter import messagebox
+        root = tkinter.Tk()
+        root.withdraw()
+        messagebox.showerror(f"Race engineer {__version__}",
+                             "The start window could not open. RaceEngineer.exe --server starts the race "
+                             "engineer without it.\n\n" + text[-1500:], parent=root)
+        root.destroy()
+    except Exception:                             # noqa: BLE001 - no toolkit at all: the print is all
+        pass
+
+
+def run_window(lines=(), *, hide=hide_console, open_window=None) -> int:
+    """The download's start window (race_engineer/launcher.py), after the updater's start-up check
+    (run_packaged). `lines`: what that check said, shown in the window as the console is let go. On a
+    new version's trial start the window marks it started (update\\started.json) once it is built."""
+    if updater.test_fail_start(__version__):
+        print(f"Test build {__version__}: stopping at start on purpose ({updater.FAIL_START_ENV}=1).")
+        _pause("\nPress Enter to close this window.")
+        return 1
+    hide()
+    if open_window is None:
+        from race_engineer.launcher import main as open_window
+    try:
+        open_window(first_lines=list(lines), started=lambda: updater.mark_started(UPDATE_HOME, __version__))
+    except Exception:                             # noqa: BLE001 - shown, never a silent close
+        import traceback
+        window_problem(traceback.format_exc())
+        return 1
+    return 0
+
+
 def run_packaged() -> None:
     """Double-clicked: keep the window open on an error, or the tester never sees what went wrong.
     First the updater (updater.at_start): an update cut short is put right, a ready update is handed
     to update\\new\\RaceEngineer.exe --apply-update (this window then closes), or the folder is
     tidied after a good update. With a game running, or another race engineer from this folder
     running, it starts as normal and the update waits. If the updater itself goes wrong here, the
-    window says so and waits, then the race engineer starts as it is."""
+    window says so and waits, then the race engineer starts as it is.
+    Then, with no options, the start window (run_window: this console closes, and the start window
+    holds the folder's lock while it is open, so an update goes in only from it); with any option,
+    the console race engineer."""
     argv = sys.argv[1:]
     if SETUP_FLAG in argv or updater.APPLY_FLAG in argv or updater.SELF_TEST_FLAG in argv:
         main()                                    # no pause: "Set up Claude link.bat" pauses itself,
@@ -452,6 +536,8 @@ def run_packaged() -> None:
         if plan.code:
             _pause("\nPress Enter to close this window.")
         raise SystemExit(plan.code)
+    if opens_window(argv):
+        raise SystemExit(run_window(plan.lines))
     try:
         main()
     except SystemExit as exc:

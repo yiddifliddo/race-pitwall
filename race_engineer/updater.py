@@ -81,6 +81,8 @@ HELD_ENV = "RACE_ENGINEER_UPDATE_HELD"            # set by the apply program on 
                                                   # again: that one start never hands over (no loop)
 FAIL_START_ENV = "RACE_ENGINEER_TEST_FAIL_START"  # "-test" builds only: fail at start
 NO_CHECK_ENV = "RACE_ENGINEER_NO_UPDATE_CHECK"    # "1": updates off for this run (as --no-update-check)
+WINDOW_ENV = "RACE_ENGINEER_START_WINDOW"         # "1": started by the start window, whose own Updater
+                                                  # fetches and installs (this one only checks and tells)
 
 APPLY_FLAG = "--apply-update"
 SELF_TEST_FLAG = "--self-test"
@@ -170,6 +172,11 @@ JOURNAL_BAD = ("An update was cut short, its record could not be read and the ra
 HELD = "The update did not go in this time."
 GAME_LATER = "A game is running, so {v} goes in next time you start the race engineer."
 CLOSE_GAME = "Close the game first: updates never go in while a game is running."
+BY_WINDOW = "The start window fetches and installs updates: use its Updates row."
+# /api/update's line for the race engineer the start window started (by_window): no buttons of its own.
+BY_WINDOW_OUT = "{v} is out. The start window fetches it: use its Updates row."
+BY_WINDOW_READY = ("{v} is ready: it goes in the next time the start window opens, or press Install and restart "
+                   "now in its Updates row.")
 COPY_FOLDER = ("This is the updater's own copy of the race engineer. Start RaceEngineer.exe in the main "
                "race engineer folder instead.")
 
@@ -883,8 +890,9 @@ def release_held() -> None:
 
 def child_env(**extra) -> dict:
     """This process's environment for a race engineer the updater starts: RACE_ENGINEER_TRIAL and
-    RACE_ENGINEER_UPDATE_HELD are left out (each is for one start only), then `extra` is added."""
-    drop = {TRIAL_ENV, HELD_ENV}
+    RACE_ENGINEER_UPDATE_HELD are left out (each is for one start only), and RACE_ENGINEER_START_WINDOW
+    (only the start window sets it, for the race engineer it starts), then `extra` is added."""
+    drop = {TRIAL_ENV, HELD_ENV, WINDOW_ENV}
     env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
     env.update(extra)
     return env
@@ -2018,6 +2026,9 @@ class Updater:
         self.source = update_source(self.env)
         self.gate = gate or (lambda: game_running(live_game))
         self.no_check = no_check or NO_CHECK_FLAG in self.argv or self.env.get(NO_CHECK_ENV) == "1"
+        # Started by the download's start window: the window's own Updater (which holds the folder)
+        # fetches and installs; this one only checks and says what the state is.
+        self.by_window = self.kind == "packaged" and self.env.get(WINDOW_ENV) == "1"
         self.launch = launch or Launch()
         self.opener = opener
         self.clock, self.sleep, self.say, self.exit_app = clock, sleep, say, exit_app
@@ -2168,7 +2179,7 @@ class Updater:
         """Download, check and unpack the latest version, self-test it, then write pending.json. Only for
         the packaged app, only with no game running. True once it is ready."""
         with self._lock:
-            if self._busy or self.kind != "packaged" or self._journal():
+            if self._busy or self.kind != "packaged" or self.by_window or self._journal():
                 return False
             state = self._state()
             m = self._latest(state)
@@ -2316,6 +2327,10 @@ class Updater:
             self._paused = True
             return
         self._paused = False
+        if self.by_window:                          # the start window's Updater fetches and tells
+            if force:
+                self.check(force=True)
+            return
         offer = self.check(force=force)
         if offer not in ("available", "manual"):
             return
@@ -2375,6 +2390,8 @@ class Updater:
     def download(self) -> tuple[bool, str]:
         if self.kind != "packaged":
             return False, "Updates are fetched only by the downloaded race engineer."
+        if self.by_window:
+            return False, BY_WINDOW
         m = self._latest()
         offer = self.offer(m)
         if offer == "manual":
@@ -2392,6 +2409,8 @@ class Updater:
         (exit_app). Refused while a game runs."""
         if self.kind != "packaged":
             return False, "Updates go in only in the downloaded race engineer."
+        if self.by_window:
+            return False, BY_WINDOW
         pending = self._ready(discard=True)
         if not pending:
             return False, "Nothing is ready to install."
@@ -2403,6 +2422,8 @@ class Updater:
 
     def go_back(self) -> tuple[bool, str]:
         """Back to the version in update\\previous (it starts from there and swaps)."""
+        if self.by_window:
+            return False, BY_WINDOW
         prev = self.previous()
         if not prev:
             return False, "There is no version to go back to."
@@ -2516,6 +2537,10 @@ class Updater:
             phase, line = "error", "Could not check (no internet?)"
         else:
             phase, line = "idle", "Not checked yet."
+        if self.by_window and phase == "ready":      # it goes in when the start window next opens
+            line = BY_WINDOW_READY.format(v=ready["version"])
+        elif self.by_window and phase == "available":
+            line = BY_WINDOW_OUT.format(v=latest)
         notes = state.get("notes") if isinstance(state.get("notes"), dict) else {}
         failed = state.get("failed") if isinstance(state.get("failed"), dict) else {}
         shown = sorted((v for v in notes if is_newer(v, self.version) and v not in failed), key=parse_version,
@@ -2525,10 +2550,11 @@ class Updater:
             rolled = {**rolled, "issue_url": issue_url(rolled.get("version", "?"), rolled.get("from", "?"),
                                                        rolled.get("reason", "?"))}
         prev = self.previous()
-        packaged = self.kind == "packaged"
+        packaged = self.kind == "packaged" and not self.by_window   # by_window: the window does these
         idle = busy is None
         return {
             "version": self.version, "kind": self.kind, "mode": mode, "card": self.show_card(),
+            "by_window": self.by_window,
             "card_text": CARD_TEXT if self.show_card() else None,
             "state": phase, "line": line, "latest": latest,
             "ready": ready["version"] if ready else None,

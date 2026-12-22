@@ -172,9 +172,15 @@ START
   2. Double-click RaceEngineer.exe. Start it before or after the game.
      - "Windows protected your PC": click More info, then Run anyway.
        (The test build is not signed.)
+  3. The grey start window opens (a black window may flash and close first).
+     Choose the game and the settings, then press Start. Tick "Start the race
+     engineer when this window opens" and from then on it starts by itself.
+     The start window also has the voice (with Test voice), the Claude key,
+     updates and the Stream Deck key.
      - Windows Firewall asks about network access: allow it on PRIVATE
        networks, so another PC or tablet can open the screens.
-  3. The black window shows where to open it, for example:
+  4. The box at the right of the start window shows where to open it, for
+     example:
         On this PC:       http://localhost:8765
         Setup page:       http://localhost:8765/setup   (voice, Claude key, updates, Stream Deck)
         From another PC:  http://192.168.1.50:8765
@@ -183,7 +189,14 @@ START
      The main screen also shows the address at the top. Open it by that
      address: another name for the PC is refused ("does not answer to the
      name ...") unless you add --allow-host NAME.
-  4. Keep the black window open while you race. Close it to stop.
+  5. Keep the start window open while you race (minimise it if you like).
+     Press Stop, or close it, to stop.
+
+  Without the start window: RaceEngineer.exe --server, in a shortcut or a
+  command prompt, starts the race engineer straight away in a black window,
+  as before (Game: whichever is running; reachable from another PC). Any
+  other option (OPTIONS below) does the same. Keep that black window open
+  while you race; close it to stop.
 
   - Ask Bernie: press the backtick key ` on its own (top left, under Esc), a
     Stream Deck key with the BERNIE icon, or the big ASK BERNIE button on the
@@ -253,11 +266,13 @@ RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
 STREAM DECK
   One key can start the race engineer: in the Stream Deck app drag
   System > Open onto a key, and put the full path of RaceEngineer.exe in its
-  App/File box. Newer Stream Deck software lists both "Open" and "Open
-  Application" under System: use "Open". (With "Open Application", the Long
+  App/File box. It opens the start window: tick "Start the race engineer when
+  this window opens" there so one press starts everything. Newer Stream Deck
+  software lists both "Open" and "Open Application" under System: use "Open". (With "Open Application", the Long
   Press: Quit Application and Bring to front options do not apply to a .bat
-  file.) The Setup page (http://localhost:8765/setup), opened on this
-  PC, shows that path with a Copy button (in its Stream Deck panel, before a
+  file.) The start window's Stream Deck box, and the Setup page
+  (http://localhost:8765/setup) opened on this PC, show that path with a
+  Copy button (in its Stream Deck panel, before a
   session starts); tablets never see it. For the key's picture choose Set from File and pick
   streamdeck\png\start.png in this folder. The streamdeck\png folder has an
   icon for every key action too (plan_a.png, gaps.png and the rest): use
@@ -270,10 +285,10 @@ THE VOICE
   The calls are said by Piper, a British voice (VCTK speaker p254, a Surrey
   male, a little slower than normal). It lives in the voice\ folder, which is
   most of this download's size (about 100 MB in all): keep that folder next to
-  RaceEngineer.exe. On the Setup page (http://localhost:8765/setup), the
-  Voice panel picks another speaker (two more British men, one woman, or the
-  Windows voice) and the speed (0.75, 0.85 or 1.0), and has a Test voice
-  button. The choice is kept
+  RaceEngineer.exe. In the start window, or on the Setup page
+  (http://localhost:8765/setup), the Voice panel picks another speaker (two
+  more British men, one woman, or the Windows voice) and the speed (0.75,
+  0.85 or 1.0), and has a Test voice button. The choice is kept
   for next time in settings.json. If the Piper voice cannot start, the Windows
   voice says the calls instead and the panel says why. A box call is never
   lost. The Voice panel shows as soon as the app starts, even while it is
@@ -296,8 +311,9 @@ THE CLAUDE LINK  (optional)
      https://platform.claude.com/settings/keys
      The Console is separate from claude.ai and has its own billing. Add some
      credit first, or the key will not work.
-  2. Double-click "Set up Claude link.bat". Paste the key and press Enter (it
-     does not show). It is checked with Anthropic (free, no tokens) and saved.
+  2. Double-click "Set up Claude link.bat" (or press "Add or change the key..."
+     in the start window). Paste the key and press Enter (it does not
+     show). It is checked with Anthropic (free, no tokens) and saved.
      Or, on this PC, open the Setup page (http://localhost:8765/setup), find
      the Claude link panel under the Voice panel, click Add key, paste the
      key and press Save.
@@ -322,21 +338,31 @@ UPDATES
   next time you start the race engineer. Nothing is checked, downloaded or
   put in while Le Mans Ultimate or iRacing is running, and it never restarts
   by itself.
-  The update buttons are on the Setup page (http://localhost:8765/setup).
-  Before a session, the main page's top bar has a Setup link that opens it.
-  The main page itself shows no version and no update news.
+  The update buttons are in the start window's Updates row. The start
+  window fetches and puts in the updates; the Setup page
+  (http://localhost:8765/setup) of the race engineer it started only shows
+  where they are. With the start window, "the next time you start the race
+  engineer" below means the next time you open RaceEngineer.exe (the start
+  window): pressing Start in a window that is already open does not put an
+  update in. Started without the start window (--server), the update
+  buttons are on the Setup page: before a session, the main page's top bar
+  has a Setup link that opens it. The main page itself shows no version and
+  no update news.
   - The first time, a card at the top of the Setup page says so, with three
     choices: Keep that, Just tell me (nothing downloads until you press
     Download; then it goes in the next time you start the race engineer, or
-    press Install and restart now), or Never check. Change it any time in the Updates panel on
-    the Setup page, under the Claude link panel.
-  - When a new version is ready, the Setup page says so, and the black window
-    says so once. It goes in the next time you start the race engineer with
-    no game running (this window closes and it opens again by itself in a few
-    seconds), or press Install and restart now.
+    press Install and restart now), or Never check. Change it any time in
+    the start window's Updates row, or the Updates panel on the Setup page,
+    under the Claude link panel.
+  - When a new version is ready, the start window says so (or, with
+    --server, the Setup page, and the black window once). It goes in the
+    next time you start the race engineer with no game running (this window
+    closes and it opens again by itself in a few seconds), or press Install
+    and restart now.
   - If it cannot go in this time (a file still in use, or another program
     has the race engineer's port), the old version starts as normal and its
-    black window says why. It tries again the next time you start it.
+    start window (or black window) says why. It tries again the next time
+    you start it.
   - If the new version does not start on this PC, the old one comes back by
     itself and the Setup page says why. Nothing is lost. Press Tell us to
     send us what happened (you see the message before it is sent).
@@ -510,8 +536,7 @@ KNOWN LIMITS
   nor its track limits points: the "-radio" log file records the game's
   figures each time they change, so please send it after a race with track
   limits.
-  The keys are changed in the start window, which comes with the source only
-  for now. In the download they can be changed by hand in settings.json next
+  The keys are changed in the start window, or by hand in settings.json next
   to RaceEngineer.exe, for example
   {"keys": {"bind": {"undercut": "Ctrl+1", "repeat": "F9"}}}. The actions
   are plan_a, plan_b, plan_c, undercut, cover, unlock, plans, repeat, voice,

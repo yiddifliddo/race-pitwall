@@ -1780,8 +1780,54 @@ class NoLoop(TempHome):
         self.assertEqual(plan.lines, [up.BUSY.format(v="0.7.1")])
 
 
+class StartedByTheWindow(UpdaterHome):
+    """The race engineer the download's start window starts (RACE_ENGINEER_START_WINDOW=1): the window's
+    own Updater, which holds the folder, fetches and installs, so this one checks only when asked and says
+    what the state is. Two Updaters fetching into one update folder at once would spoil each other's files."""
+
+    def test_it_never_fetches_or_installs(self):
+        u = self.updater(env={**self.env, up.WINDOW_ENV: "1"})
+        self.assertTrue(u.by_window)
+        u.tick()
+        self.assertEqual(self.server.requests, [])             # the window's own Updater checks
+        self.assertTrue(u.check_now()[0])                       # Check now (on /setup, or passed on) still checks
+        u.tick()
+        self.assertEqual(self.names(), ["latest.json"])
+        self.assertIsNone(self.pending())
+        self.assertEqual(self.said, [])
+        st = u.status()
+        self.assertTrue(st["by_window"])
+        self.assertEqual(st["state"], "available")
+        self.assertEqual(st["line"], up.BY_WINDOW_OUT.format(v="0.7.1"))    # where to fetch it, with no button here
+        self.assertFalse(any(st["can"][k] for k in ("download", "install", "go_back")))
+        self.assertTrue(st["can"]["check"] and st["can"]["skip"])
+        for action in (u.download, u.install_now, u.go_back):
+            self.assertEqual(action(), (False, up.BY_WINDOW))
+        self.assertFalse(u.fetch(by_driver=True))
+        self.assertEqual(self.names(), ["latest.json"])
+        # The window's own Updater (no marker) fetches as before ...
+        w = self.updater()
+        self.assertFalse(w.by_window)
+        self.assertFalse(w.status()["by_window"])
+        w.tick()
+        self.assertEqual(self.pending()["version"], "0.7.1")
+        # ... and the race engineer it started shows the update ready, with no Install of its own.
+        st = u.status()
+        self.assertEqual(st["state"], "ready")
+        self.assertEqual(st["line"], "0.7.1 is ready: it goes in the next time the start window opens, or press "
+                                     "Install and restart now in its Updates row.")
+        self.assertFalse(st["can"]["install"])
+        self.assertTrue(w.status()["can"]["install"])
+        self.assertEqual(w.status()["line"], "0.7.1 is ready: used next time you start.")   # the window's own
+
+    def test_from_source_or_with_no_marker_nothing_changes(self):
+        self.assertFalse(self.updater(frozen=False, env={**self.env, up.WINDOW_ENV: "1"}).by_window)
+        self.assertFalse(self.updater(env={**self.env, up.WINDOW_ENV: "0"}).by_window)
+
+
 class OneRunMarkers(TempHome):
-    """RACE_ENGINEER_TRIAL and RACE_ENGINEER_UPDATE_HELD never pass on to a later start."""
+    """RACE_ENGINEER_TRIAL and RACE_ENGINEER_UPDATE_HELD never pass on to a later start (nor
+    RACE_ENGINEER_START_WINDOW)."""
 
     def test_child_env(self):
         with mock.patch.dict(os.environ, {up.TRIAL_ENV: "1", up.HELD_ENV: "x", "RACE_ENGINEER_KEEP": "y"}):
@@ -1789,6 +1835,8 @@ class OneRunMarkers(TempHome):
             self.assertNotIn(up.TRIAL_ENV, env)
             self.assertNotIn(up.HELD_ENV, env)
             self.assertEqual(env["RACE_ENGINEER_KEEP"], "y")
+        with mock.patch.dict(os.environ, {up.WINDOW_ENV: "1"}):        # only the start window sets it
+            self.assertNotIn(up.WINDOW_ENV, up.child_env())
             self.assertEqual(up.child_env(**{up.TRIAL_ENV: "1"})[up.TRIAL_ENV], "1")
 
     def test_launch_start_leaves_the_trial_marker_out(self):

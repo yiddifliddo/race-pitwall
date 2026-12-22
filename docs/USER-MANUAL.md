@@ -11,7 +11,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 
 - [What it is](#what-it-is)
 - [What it never does](#what-it-never-does)
-- [Install](#install)
+- [Install](#install) (with [The start window](#the-start-window))
 - [Your first race](#your-first-race)
 - [Moving between screens](#moving-between-screens)
 - [The main screen](#the-main-screen)
@@ -128,7 +128,19 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing.
    for example your Desktop or Documents. **Not Program Files**: the app keeps
    its lap logs and track maps next to itself, and Windows does not let it
    write there.
-4. In the unzipped folder, double-click `RaceEngineer.exe`.
+4. In the unzipped folder, double-click `RaceEngineer.exe`. The grey start
+   window opens (a black window may flash up and close first). Choose the game
+   and the settings, then press **Start**: see [The start window](#the-start-window).
+   Tick **Start the race engineer when this window opens** and from then on it
+   starts by itself.
+
+**Without the start window.** `RaceEngineer.exe --server`, in a shortcut or a
+command prompt, starts the race engineer straight away in a black window, as
+a double-click did before the start window came to the download: it follows
+whichever game is running and lets other PCs connect. Any other option (see
+[Options](#options)) does the same, and so does
+`Demo race (no game needed).bat`. Keep that black window open while you race;
+close it to stop.
 
 The zip is about 100 MB. Most of that is the engineer's voice, in the `voice`
 folder: keep it next to `RaceEngineer.exe`, or the calls are said in Windows'
@@ -191,9 +203,12 @@ code. It needs Python and nothing else.
    python run.py --source auto --lan
    ```
 
-**The start window (easiest).** Instead of typing a command, double-click
-**`Start race engineer.bat`** in the project folder (or `Race Engineer.pyw`).
-A window opens with all the settings in plain words. It is also where the
+### The start window
+
+In the download, double-click **`RaceEngineer.exe`**. From source, instead of
+typing a command, double-click **`Start race engineer.bat`** in the project
+folder (or `Race Engineer.pyw`). The same window opens either way, with all
+the settings in plain words. It is also where the
 set-up lives (the voice, the Claude key, updates and the Stream Deck key):
 the main screen keeps its room for the race.
 
@@ -240,7 +255,8 @@ the main screen keeps its room for the race.
   button (see [Keys and a Stream Deck while driving](#keys-and-a-stream-deck-while-driving)).
 - **Stream Deck: one key to start the race engineer:** the path a Stream Deck
   **System > Open** key should run on your PC (`Start race engineer.bat` in the
-  project folder), **Copy path**, **Open icons folder** (`streamdeck\png` in
+  project folder; `RaceEngineer.exe` in the download), **Copy path**,
+  **Open icons folder** (`streamdeck\png` in
   Explorer) and the four steps (see
   [A key that starts the race engineer](#a-key-that-starts-the-race-engineer)).
 
@@ -262,9 +278,15 @@ settings are kept for next time, and you can tick **Start the race engineer
 when this window opens**.
 
 **Updates, in the start window.** Under the screen buttons: **Updates** with
-the choice (**Just tell me** or **Never check**), then only the buttons that
-can be used now: **Check now**, **Not this one** (that version is not offered
-again) and **What's new** (the release page). Run from source, a new version
+the choice, then only the buttons that can be used now. In the download:
+**Fetch new versions for me**, **Just tell me** or **Never check**, and
+**Check now**, **Not this one** (that version is not offered again),
+**What's new** (the release page), **Download**, **Install and restart now**
+(it stops the race engineer, the window closes, and the new version's start
+window opens by itself a few seconds later) and **Go back**: see
+[Updates](#updates). The start window fetches and puts in the updates; the
+race engineer it starts leaves that to it (its Setup page shows where an
+update is, and can check). Run from source, a new version
 is only told about ("Race engineer 0.7.2 is out. Stop the race engineer, then
 git pull, or download the new source zip."); nothing is ever downloaded into
 the project folder. The line under the row says where things stand. Nothing is
@@ -272,11 +294,9 @@ checked while a game is running, and the buttons go while one is: "A game is
 running: nothing is checked or put in until it is closed." They go while a
 session is live too: "A session is live: nothing is checked or put in until it
 ends." With the race engineer running, **Check now** and **Not this one**
-reach it too, so the main screen's note and the Setup page agree. (The window also
-knows the downloaded app's buttons, **Download**, **Install and restart now**,
-**Go back** and **Fetch new versions for me**, for when the download gets a
-start window; for now the download has them on its Setup page: see
-[Updates](#updates).)
+reach it too, so the main screen's note and the Setup page agree.
+
+### From the command line (source)
 
 From the command line instead, the app starts the demo race unless you give
 `--source`, and allows only this PC unless you give `--lan`. Run it from the project folder: its logs
@@ -319,16 +339,19 @@ and Shift+B); keys you saved stay as they are.
 
 **The downloaded app, into a new folder:**
 
-1. Close the old app's black window. Only one copy can use port 8765 at a time.
+1. Close the old app's start window (or its black window). Only one copy can
+   use port 8765 at a time.
 2. Download the new `RaceEngineer-<version>.zip` and unzip it into a **new**
    folder. Do not unzip it over the old one.
 3. To keep what the old copy recorded, copy its `tracks` folder (the track maps)
    and, if you want your past laps on the review page, its `logs` folder into
    the new folder, next to `RaceEngineer.exe`. Without `tracks` the app records
    each map again from your first clean lap. To keep the voice you picked on
-   the Setup page, copy `settings.json` across too.
-4. Start the new `RaceEngineer.exe`. Its first line shows the new version, for
-   example `Race engineer 0.7.2 (...)`. SmartScreen and the firewall may ask
+   the Setup page or in the start window, and the start window's settings,
+   copy `settings.json` across too.
+4. Start the new `RaceEngineer.exe`. Its start window's title shows the new
+   version, for example `Race engineer 0.7.2` (with `--server`, the black
+   window's first line: `Race engineer 0.7.2 (...)`). SmartScreen and the firewall may ask
    again, because Windows sees a new program; answer as the first time. A
    Claude key you added before is kept: it is saved for your Windows user, not
    in the app's folder.
@@ -364,11 +387,14 @@ Start them in either order. With the downloaded app (or `--source auto`), the
 app finds Le Mans Ultimate or iRacing by itself, whichever is running. If both
 are running, it uses Le Mans Ultimate, unless only iRacing has a session loaded.
 
-Keep the black window open while you race. Close it to stop the app.
+Keep the start window open while you race (minimise it if you like). Press
+**Stop**, or close it, to stop the app. (Started with `--server` or another
+option: keep the black window open, and close it to stop.)
 
 ### 2. The addresses it prints
 
-The black window says where to open the screens, for example:
+The box on the right of the start window (or the black window) says where to
+open the screens, for example:
 
 ```text
 Race engineer 0.7.2 (live Le Mans Ultimate or iRacing, whichever is running)
@@ -1694,16 +1720,15 @@ and the Race plan page say **Practice Track Data Required**.
 ## The Setup page
 
 Address `/setup`. It is not a tab: the **Setup** link in the main screen's top
-bar opens it (before a session starts), and the black window gives its
-address when the race engineer starts
+bar opens it (before a session starts), and the start window's box (or the
+black window) gives its address when the race engineer starts
 ("Setup page: http://localhost:8765/setup"). It has what used to be on the
 main screen for setting up (the voice, the Claude link, updates and the Stream
 Deck key), the Le Mans Ultimate results folder, the pit times learnt, and a
-panel that opens the [Race plan](#race-plan) page. It is there
-mainly for the downloaded app, which has no start window yet; run from source,
-the start window has all of it too (see
-[Running from source instead](#running-from-source-instead)), and the two
-always agree. Updates and the Stream Deck key show only before a session
+panel that opens the [Race plan](#race-plan) page. The start window has
+all of it too (see [The start window](#the-start-window)), and the two always
+agree: the Setup page is there for a tablet, and for the race engineer started
+without the start window (`RaceEngineer.exe --server`). Updates and the Stream Deck key show only before a session
 starts: "Updates and the Stream Deck key show in the garage only: they come
 back once no session is live."
 
@@ -2154,9 +2179,9 @@ a call is being said, and comes back after:
   game is lowered (only the game's process number, name and volume).
 - **To switch it off,** untick **Game quieter while the engineer speaks** in
   the start window, or set the amount beside it to 0, then **Restart**. From a
-  command prompt: `--duck-game off`, or `--duck-percent 20` for less. The
-  downloaded app has no start window: add `"launcher": {"duck_game": false}`
-  (or `"duck_percent": 20`) to `settings.json` next to `RaceEngineer.exe`.
+  command prompt: `--duck-game off`, or `--duck-percent 20` for less. By
+  hand: `"launcher": {"duck_game": false}` (or `"duck_percent": 20`) in
+  `settings.json` next to `RaceEngineer.exe`.
 - The console says at the start what it will do ("Game volume during calls:
   30% quieter"). If Windows refuses the change, it is switched off until the
   next start, said once in the console, and the voice carries on as normal.
@@ -2212,8 +2237,8 @@ follow while driving.
 
 ### Picking the voice and speed
 
-In the start window's **Voice** box (from source), or on the Setup page's
-**Voice** panel (`/setup`; in the download, which has no start window yet):
+In the start window's **Voice** box, or on the Setup page's **Voice** panel
+(`/setup`):
 
 | Voice | What it is |
 |---|---|
@@ -2800,9 +2825,8 @@ any of them.
   Typing `{` (Shift+[) in Discord or a browser does nothing. Untick **Only while
   Le Mans Ultimate or iRacing is the window in front** in the start window to
   let them count anywhere.
-- **Choosing other keys:** the start window's **Keys and Stream Deck** box (from
-  source only for now: the download has no start window yet) has a box for
-  each action. Write keys like `Shift+B`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
+- **Choosing other keys:** the start window's **Keys and Stream Deck** box has
+  a box for each action. Write keys like `Shift+B`, `Ctrl+Alt+F5`, `NumPad1` or `-`:
   Ctrl, Alt, Shift and Win with a letter, a figure, F1 to F24, NumPad0 to
   NumPad9, Space, Home, End, Insert, Delete, PageUp, PageDown, the arrows
   (`Up`, `Down`, `Left`, `Right`), Pause, ScrollLock, the number pad's
@@ -2822,8 +2846,7 @@ any of them.
   changing them. While it runs, the window lists the keys that are working.
 - **From the command line:** the keys are kept in `settings.json`;
   `--keys off` switches them off for one run.
-- **In the download,** which has no start window yet, the suggested keys work
-  as they are. To change one, add it by hand to `settings.json` next to
+- **By hand,** without the start window: add a key to `settings.json` next to
   `RaceEngineer.exe` (inside its outer braces if it is already there), for
   example `{"keys": {"bind": {"undercut": "Ctrl+1", "repeat": "F9"}}}`. The
   actions are `plan_a`, `plan_b`, `plan_c`, `undercut`, `cover`, `unlock`,
@@ -2857,14 +2880,15 @@ One Stream Deck key can start everything:
    and **Bring to front** options do not apply to a .bat file.)
 2. Paste the path into **App/File**. From source it is `Start race
    engineer.bat` in the project folder: the start window's **Stream Deck** box
-   shows it, with **Copy path**. In the download it is `RaceEngineer.exe`: the
-   Setup page (`/setup`), opened on the race PC before a session, shows it in
-   its **Stream Deck** panel with **Copy**.
+   shows it, with **Copy path**. In the download it is `RaceEngineer.exe`,
+   which opens the same start window: its **Stream Deck** box shows the path,
+   and so does the Setup page (`/setup`), opened on the race PC before a
+   session, in its **Stream Deck** panel with **Copy**.
 3. Set the icon from file: `streamdeck\png\start.png` (**Open icons folder**
    in the start window opens that folder).
-4. From source, tick **Start the race engineer when this window opens** in the
-   start window (bottom left), so one press starts everything. The download
-   starts straight away.
+4. Tick **Start the race engineer when this window opens** in the start
+   window (bottom left), so one press starts everything, from source and in
+   the download.
 
 **The plans read out.** In a race, with the voice on and no plan locked, the
 engineer reads the plans out **20 laps before the earliest stop**, and asks
@@ -3678,6 +3702,24 @@ running. Nothing about updates shows while a session is on the screens (the
 demo race too), though during the demo race a new version may still download
 in the background. It never restarts by itself.
 
+**In the start window.** Double-clicked, `RaceEngineer.exe` opens the start
+window, and its Updates row has the choice and the buttons below (see
+[The start window](#the-start-window)). The start window fetches and puts in
+the updates: it stops the race engineer it started before **Install and
+restart now** or **Go back**, and the new version's start window opens by
+itself. The race engineer it started leaves that to it: its Setup page shows
+where an update is ("0.7.2 is out. The start window fetches it: use its Updates
+row.") and can **Check now** and **Not this one**, but has no **Download**,
+**Install** or **Go back** of its own ("The start window fetches and installs
+updates: use its Updates row."), so two programs never fetch the same update at
+once. A downloaded update goes in the next time the start window opens (or at
+**Install and restart now**), never when you press **Start** in a window that
+is already open: the window keeps the folder while it is open. So the start
+window says "the next time this window opens" where the lines below say "the
+next time you start the race engineer". Started without the start window
+(`--server`), the race engineer does all of this itself, on its Setup page, as
+below.
+
 ### The first time
 
 A card at the top of the Setup page (`/setup`) says, until it is answered:
@@ -3725,14 +3767,19 @@ the disk full and so on), the panel's state is Problem with the reason.
 When a version is ready, the Setup page says so, and the black window
 says so once: "Race engineer 0.7.2 is ready. It goes in the next time you
 start the race engineer, or press Install and restart now on the Setup page
-(/setup)."
+(/setup)." The start window says it in its Updates row: "Race engineer 0.7.2
+is ready. It goes in the next time this window opens, or press Install and
+restart now here."
 
 ### How it goes in
 
-The next time you start `RaceEngineer.exe` with no game running, the black
+The next time you start `RaceEngineer.exe` with no game running, a black
 window says "Installing X: this window closes and the race engineer opens
 again in a few seconds." The new version is put in, started once on trial, and
-kept if it starts within 90 seconds. The Setup page then says "Updated to X"
+kept if it starts within 90 seconds (the start window counts as started once
+it is open; started with options, once the race engineer is up). It opens the
+way you started it: the start window, or the race engineer with the same
+options. The Setup page then says "Updated to X"
 with what is new.
 
 If a game is running when you start it, the update waits for the next start:
@@ -3740,7 +3787,7 @@ If a game is running when you start it, the update waits for the next start:
 
 If it cannot go in this time, for example because a file is still in use or
 another program has the race engineer's port, the old version starts as
-normal and its black window says why. It tries again the next time you start
+normal and its start window (or black window) says why. It tries again the next time you start
 the race engineer. If the new version's files were damaged or removed (by
 Windows Security, say), they are thrown away and fetched again.
 
@@ -3836,8 +3883,14 @@ the downloaded app, the easiest way is a shortcut: right-click
 "C:\Users\<you>\Desktop\RaceEngineer\RaceEngineer.exe" --source lmu --voice off
 ```
 
+With any option the downloaded app starts the race engineer straight away in
+a black window, with no start window (and so without the start window's own
+settings: the options and the defaults below are used). With none it opens the
+start window.
+
 | Option | Default | What it does | Example |
 |---|---|---|---|
+| `--server` | the start window, in the download | Starts the race engineer straight away, with no start window, with every other option at its default (in the download: whichever game is running, other PCs allowed). The start window's **Start** uses it too. From source it changes nothing: `python run.py` never opens the start window. | `--server` |
 | `--source {sim,lmu,iracing,auto}` | `auto` downloaded, `sim` from source | `auto`: whichever game is running. `lmu`: Le Mans Ultimate only. `iracing`: iRacing only (beta). `sim`: the demo race. | `--source lmu` |
 | `--lan` | on downloaded, off from source | Let a tablet or another PC open the screens. | `--lan` |
 | `--no-lan` | | This PC only. | `--no-lan` |
@@ -4017,6 +4070,16 @@ and work the screens from your browser.
 - A button that does nothing on a page opened some other way (from a saved
   file, or inside another site) is refused for the same reason: open the page
   from the app's address.
+
+### The start window does not open
+
+If `RaceEngineer.exe` cannot open its start window, a small box says "The
+start window could not open" with the details. Send a screenshot of it (see
+what to send back in the README). Meanwhile `RaceEngineer.exe --server`, in a
+shortcut or a command prompt, starts the race engineer without the start
+window, in a black window, as before. A new version whose start window cannot
+open is never put in: its self-test fails first and you stay on the version
+you have.
 
 ### The port is busy
 

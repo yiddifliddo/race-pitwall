@@ -1,9 +1,9 @@
 """One Stream Deck key that starts the race engineer: what its "System > Open" action should run on
 this install, where the key icons are, and the steps to set it up.
 
-From source the key opens "Start race engineer.bat" (the start window; tick "Start the race engineer
-when this window opens" there so one press starts everything). The download has no start window: the
-key runs RaceEngineer.exe itself. The start window (launcher.py) shows this in its Stream Deck box, and
+From source the key opens "Start race engineer.bat", in the download RaceEngineer.exe: both open the
+start window (tick "Start the race engineer when this window opens" there so one press starts
+everything). The start window (launcher.py) shows this in its Stream Deck box, and
 the Setup page (/setup) asks GET /api/streamdeck (server.py), which gives the path to this PC only, never to a
 tablet or another PC on the network. Standard library only.
 
@@ -55,17 +55,14 @@ def icons_folder(is_frozen: bool | None = None, executable: str | None = None,
 
 def steps(is_frozen: bool | None = None, where: str = "(bottom left)", icon: str | None = None) -> list[str]:
     """The set-up, one short step each. `where`: where the start window's tick is, as the reader sees
-    it; `icon`: the start icon's path as shown (streamdeck\\png\\start.png by default). The download has
-    no start window, so no tick to set."""
-    is_frozen = frozen() if is_frozen is None else is_frozen
-    out = ["In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, "
-           "use Open.",
-           "Paste the path into App/File.",
-           f"Set the icon from file: {icon or ICONS / START_ICON}."]
-    if not is_frozen:
-        out.append(f"Tick 'Start the race engineer when this window opens' {where} so one press starts "
-                   "everything.")
-    return out
+    it; `icon`: the start icon's path as shown (streamdeck\\png\\start.png by default). The key opens the
+    start window, from source and in the download, so the last step is its tick. `is_frozen` is kept
+    for the callers: the steps are the same either way."""
+    return ["In Stream Deck drag System > Open onto a key. If it lists both Open and Open Application, "
+            "use Open.",
+            "Paste the path into App/File.",
+            f"Set the icon from file: {icon or ICONS / START_ICON}.",
+            f"Tick 'Start the race engineer when this window opens' {where} so one press starts everything."]
 
 
 def steps_line(is_frozen: bool | None = None) -> str:

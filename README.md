@@ -149,8 +149,8 @@ and troubleshooting, in plain words. This README is the project overview.
   sector line.
 - **A British voice for the engineer:** Piper's neural voice en_GB-vctk-medium,
   run on the PC's own processor (no internet), speaker p254 (a Surrey male) at
-  speed 0.85 by default. The start window (or, for the download, the Setup
-  page at `/setup`) picks one of four speakers or the Windows voice, and the
+  speed 0.85 by default. The start window (or the Setup page at `/setup`)
+  picks one of four speakers or the Windows voice, and the
   speed, with a **Test voice** button. Windows' own voice takes over any call the
   Piper voice cannot say, so a box call is never lost.
 - **The game quieter while the engineer speaks** (Windows): as a call starts,
@@ -444,16 +444,22 @@ detail. To move from an older version, see
 3. Le Mans Ultimate: in the game, make sure "Enable external plugins" is on.
    iRacing needs no setting.
 4. Double-click `RaceEngineer.exe` in the unzipped folder. You can start it
-   before or after the game. It uses whichever game is running
-   (`--source auto`); add `--source lmu` or `--source iracing` in a shortcut
-   to fix it to one game.
+   before or after the game. The grey start window opens, the same as
+   running from source (see [Run from source](#run-from-source)): choose the
+   game (whichever is running, by default) and the settings, then press
+   **Start**. Tick **Start the race engineer when this window opens** and it
+   starts by itself from then on.
    - **"Windows protected your PC"** (SmartScreen): click **More info**, then
      **Run anyway**. The test build is not signed, so Windows does not know it
      yet.
    - **Windows Firewall** asks about network access: allow it on **private**
      networks, so another PC or tablet can open the screens. If you only use
      this PC, you can cancel.
-5. The black window shows where to open the app, for example:
+   - Without the start window: `RaceEngineer.exe --server` (in a shortcut or
+     a command prompt) starts the race engineer straight away in a black
+     window, as before; so does any other option, such as `--source lmu`.
+5. The box on the right of the start window (or the black window) shows where
+   to open the app, for example:
 
    ```text
    Race engineer 0.7.2 (live Le Mans Ultimate or iRacing, whichever is running)
@@ -507,7 +513,8 @@ race summary goes to Anthropic (see [Privacy and safety](#privacy-and-safety)).
 - `version.txt` from the unzipped folder;
 - the `logs` folder (one file per session, lap by lap; zip it up);
 - a short note of what looked wrong and roughly what time it happened;
-- if the app will not start, a screenshot of the black window;
+- if the app will not start, a screenshot of the start window, the black
+  window, or the box that says the start window could not open;
 - if the game itself freezes: before closing it, open Task Manager > Details,
   right-click the game ("Le Mans Ultimate.exe", or the iRacing sim) > Create
   memory dump file, and send the path it shows. See [Known issues](#known-issues).
@@ -546,8 +553,9 @@ voice, speaker or speed, or the faster-cars tick, goes to the running race
 engineer at once; change any other setting while it runs and the window says
 to press **Restart**. Closing the
 window stops the race engineer. The settings are kept for next time in
-`settings.json`, and can start it as soon as the window opens. (From source only
-for now; the download still starts straight away.) Run it from the project folder: from source, `logs\`
+`settings.json`, and can start it as soon as the window opens. The download's
+`RaceEngineer.exe` opens the same window (its Start runs `RaceEngineer.exe
+--server` with the options). Run it from the project folder: from source, `logs\`
 and `tracks\` are relative to the folder you start it in.
 
 ```powershell
@@ -680,7 +688,7 @@ call and plan for drivers.
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
 | `/plan` | Race plan: the race length, the figures with where each came from, the pit spreads side by side with **Use this plan**, and the practice data run with its checklist. Not a tab: the Setup page's Race plan panel and the start window's **Race plan** button open it. |
-| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Race plan panel (the plan in use, a link to `/plan` and the Practice data run button), the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. For the download, which has no start window yet. |
+| `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Race plan panel (the plan in use, a link to `/plan` and the Practice data run button), the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. The start window has the same; this page is for a tablet, and for the race engineer started without the start window (`--server`). In the download, a race engineer the start window started leaves Download, Install and Go back to the window. |
 
 Every page has the same bar of four touch tabs at the top, **Main**, **Pit**, **Stops** and
 **Review**, one tap each (`/tabs.css` and `/tabs.js`). On Main, Stops, Review and Setup the Pit tab
@@ -1098,18 +1106,21 @@ from `streamdeck\png\start.png`. Newer Stream Deck software lists both
 Application, the **Long Press: Quit Application** and **Bring to front**
 options do not apply to a .bat file). The path is shown, with a copy button, in the
 start window's **Stream Deck** box (from source: `Start race engineer.bat` in
-the project folder; tick **Start the race engineer when this window opens** so
-one press starts everything) and on the Setup page's **Stream Deck** panel
-(`/setup`) before a session (the download: `RaceEngineer.exe`). The Setup page gives that
+the project folder; the download: `RaceEngineer.exe`, which opens the same
+start window; tick **Start the race engineer when this window opens** so one
+press starts everything) and on the Setup page's **Stream Deck** panel
+(`/setup`) before a session. The Setup page gives that
 path to this PC only: a tablet never sees it.
 
 ## Options
 
 From `python run.py --help` (version 0.7.4). The packaged `RaceEngineer.exe`
-takes the same options.
+takes the same options. With none it opens the start window; with any (or
+`--server` alone) it starts the race engineer straight away in a black window.
 
 | Option | Default | What it does |
 |---|---|---|
+| `--server` | off | Start the race engineer itself, with no start window. `RaceEngineer.exe` with no options opens the start window, whose Start uses this; with any option it starts as this console. From source it changes nothing. |
 | `--source {sim,lmu,iracing,auto}` | `sim` from source, `auto` packaged | `sim`: the built-in simulated race. `lmu`: live Le Mans Ultimate. `iracing`: live iRacing (not yet checked against the real game). `auto`: whichever of the two games is running. |
 | `--speed SPEED` | `20` | Simulator time multiplier. `1` is real time. |
 | `--race-minutes RACE_MINUTES` | `120` | Simulated race length. |

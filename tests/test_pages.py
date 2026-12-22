@@ -365,7 +365,7 @@ class UpdatePageTests(unittest.TestCase):
 
 class SetupPageTests(unittest.TestCase):
     """The set-up (voice, Claude link, updates, Stream Deck) is off the Main screen: in the start window,
-    and on /setup for the download, which has no start window."""
+    and on /setup (for a tablet, or the console race engineer)."""
 
     @classmethod
     def setUpClass(cls):
@@ -373,8 +373,8 @@ class SetupPageTests(unittest.TestCase):
         cls.setup = (WEB / "setup.html").read_text(encoding="utf-8")
 
     def test_main_always_links_to_the_setup_page(self):
-        # The download has no start window: Main's top bar always has a plain Setup link before a session
-        # (no version, no update news), and hides it once a session is live.
+        # A tablet or the console race engineer has no start window: Main's top bar always has a plain
+        # Setup link before a session (no version, no update news), and hides it once a session is live.
         self.assertIn('<a class="chip" id="h-setup" href="/setup"', self.main)
         self.assertIn(">Setup</a>", self.main)
         head = self.main[self.main.index("<header>"):self.main.index("</header>")]

@@ -24,7 +24,12 @@ Release. Back to the [README](../README.md).
 
 A folder with `RaceEngineer.exe` and its own copy of Python, made with
 PyInstaller in "onedir" mode and zipped. Testers unzip it and double-click the
-exe. They do not need Python, a Claude account or an API key. All the strategy
+exe, which opens the same grey start window as running from source
+(`race_engineer/launcher.py`: the settings, Start, Stop and Restart, the voice,
+the Claude key, updates and the Stream Deck key); its **Start** runs
+`RaceEngineer.exe --server` with the chosen options. `RaceEngineer.exe --server`,
+or any other option, is the console race engineer, as before the start window
+came to the download. They do not need Python, a Claude account or an API key. All the strategy
 works without the Claude link. Since 0.5.0 the packaged build includes it
 (Anthropic's `anthropic` package and what it uses, inside `RaceEngineer.exe`),
 so a tester who has a key can add it with `Set up Claude link.bat` or on the
@@ -157,7 +162,11 @@ The zip is named after the version only, so building again without a new
    (`.dist-info`, with its licence files) of every pinned package, because
    httpx2 and httpcore2 read their own version from it. HTTPS uses Windows' own
    certificate store through truststore, so no certificate bundle is needed. It
-   leaves out `tkinter`, `unittest` and `pydoc`, which the app does not need;
+   packs `tkinter` (named as hidden imports: `tkinter`, `tkinter.ttk` and
+   `tkinter.messagebox`) for the start window, and PyInstaller's own tkinter
+   hook packs Tcl/Tk with it (`tcl86t.dll`, `tk86t.dll` and their script
+   folders under `_internal\`). It leaves out `unittest` and `pydoc`, which the
+   app does not need;
    `anthropic._vendor` and `aiohttp` (anthropic's optional aiohttp transport;
    aiohttp is not installed); pydantic's mypy plugins and `setuptools` (they
    would only pull in build tools); and `sherpa_onnx`, `onnx` and `numpy` (the
@@ -172,7 +181,7 @@ The zip is named after the version only, so building again without a new
      `packaging\pyi_run.py`, which adds the build PC's PyInstaller folder to the
      *end* of the search path. So the venv's own pinned sherpa-onnx is the one
      packed, never another copy in the build PC's packages. It collects
-     sherpa-onnx's binaries and leaves out `onnx`, `numpy`, `ssl` and
+     sherpa-onnx's binaries and leaves out `tkinter`, `onnx`, `numpy`, `ssl` and
      `hashlib`, which the helper does not need;
    - moves it to `dist\RaceEngineer\voice\`, deletes sherpa-onnx's C API DLLs
      and `.lib` files (not used), and copies the converted voice into
@@ -188,7 +197,13 @@ The zip is named after the version only, so building again without a new
      `build\voice-check\`, so the line is written to a WAV file and never played.
      It stops if no WAV was made, or if the ready line does not say
      `"engine": "sherpa-onnx 1.13.8"`.
-7. Copies into the app folder what the tester sees next to the exe:
+7. Runs the built `RaceEngineer.exe --self-test` and stops if it fails: every
+   module loads, the pages are there, the Claude link's package loads, a Tk
+   window is made and closed again before it is ever drawn (so Tcl/Tk is
+   really in), and the voice program answers `--version`. No window shows and
+   nothing is said. (The updater runs the same self-test on every new version
+   before it is used.)
+8. Copies into the app folder what the tester sees next to the exe:
    `packaging\READ ME.txt`, `packaging\Demo race (no game needed).bat`,
    `packaging\Set up Claude link.bat`, the
    project's `LICENSE` as `LICENSE.txt`, `packaging\THIRD-PARTY-NOTICES.txt` and
@@ -200,9 +215,9 @@ The zip is named after the version only, so building again without a new
    update brings new ones), and the track maps
    committed to the project in `tracks\` (`git ls-files`, so a known track has a map from the
    first lap; a map the build PC recorded but never committed is not shipped).
-8. Writes `version.txt`, for example `Race engineer 0.7.0, built 2026-12-17
+9. Writes `version.txt`, for example `Race engineer 0.7.0, built 2026-12-17
    18:48`.
-9. Runs `packaging\release.py publish` (after deleting old release files from
+10. Runs `packaging\release.py publish` (after deleting old release files from
    `dist\`): writes `files.txt` in the app folder (the path, size and SHA-256
    of every program file; never `settings.json`, `logs\` or `update\`; shipped
    maps as `tracks/<name>.json`, which the updater only adds where no file of
@@ -218,7 +233,7 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 
 | File or folder | What it is |
 |---|---|
-| `RaceEngineer.exe` | The app. Double-click to follow whichever live game is running (Le Mans Ultimate or iRacing). |
+| `RaceEngineer.exe` | The app. Double-click it for the grey start window (choose the settings, then Start; its "Start the race engineer when this window opens" tick starts it by itself). `RaceEngineer.exe --server` starts the race engineer straight away in a console window, following whichever live game is running (Le Mans Ultimate or iRacing); so does any other option. |
 | `Demo race (no game needed).bat` | Runs a simulated race with `--source sim --lan`. |
 | `Set up Claude link.bat` | Runs `RaceEngineer.exe --setup-claude` and waits for a key press: asks for the Claude API key (hidden), checks it with Anthropic and saves it for the Windows user. No Python needed. (The project folder's own `Set up Claude link.bat` is different: it runs `tools\setup_claude.py` with the PC's Python.) |
 | `READ ME.txt` | Short instructions for testers. |
@@ -227,10 +242,10 @@ Everything sits in one top-level folder, `RaceEngineer\`:
 | `voice\voice-id.txt` | The voice id (not in `-NoVoice` builds). |
 | `LICENSE.txt` | The project's MIT licence. |
 | `THIRD-PARTY-NOTICES.txt` | Credits and licences for everything inside the two programs, each at the version built in, with its copyright lines as its project writes them: the voice (VCTK and Hi-Fi TTS, CC BY 4.0, and the voice's model card), sherpa-onnx 1.13.8 (Apache-2.0) and the parts built into it, espeak-ng (GPL-3.0 or later, with directions to the voice program's source), ONNX Runtime 1.28.2 (MIT) and its parts, the Claude link's packages (anthropic 2.20.0 and what it uses), Python and PyInstaller. |
-| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words), `python-LICENSE.txt`, one `<package>-<version>-licence.txt` for each Claude link package (its own licence files, word for word), and the CycloneDX lists of the Rust parts of pydantic-core and jiter. `build.ps1` copies the whole folder. |
-| `streamdeck\png\` | The Stream Deck key icons, 144 x 144: `start.png` for a **System > Open** key that runs `RaceEngineer.exe` (the Setup page, `/setup`, shows the exe's path, on this PC only), `bernie.png`, and one for each key action. `tools\make_streamdeck_icons.py` draws them. |
+| `licences\` | The licence texts: `sherpa-onnx-Apache-2.0.txt`, `espeak-ng-GPL-3.0.txt`, `espeak-ng-Unicode-data.txt`, `onnxruntime-MIT.txt`, `onnxruntime-ThirdPartyNotices.txt` (ONNX Runtime's own list for 1.28.2), `MIT-and-BSD-components.txt` (each MIT or BSD part's licence in its own words), `python-LICENSE.txt`, `tcl-tk-8.6.15-license-terms.txt` (Tcl/Tk's licence, for the start window's toolkit), one `<package>-<version>-licence.txt` for each Claude link package (its own licence files, word for word), and the CycloneDX lists of the Rust parts of pydantic-core and jiter. `build.ps1` copies the whole folder. |
+| `streamdeck\png\` | The Stream Deck key icons, 144 x 144: `start.png` for a **System > Open** key that runs `RaceEngineer.exe`, which opens the start window (its tick "Start the race engineer when this window opens" makes one press start everything; the start window's Stream Deck box and the Setup page, `/setup`, show the exe's path, on this PC only), `bernie.png`, and one for each key action. `tools\make_streamdeck_icons.py` draws them. |
 | `tracks\` | Track maps recorded so far. New maps are added here. |
-| `_internal\` | Python, its libraries, the Claude link's packages (with their `.dist-info` folders) and the web pages. Testers leave it alone. |
+| `_internal\` | Python, its libraries, Tcl/Tk (for the start window), the Claude link's packages (with their `.dist-info` folders) and the web pages. Testers leave it alone. |
 | `voice\RaceEngineerVoice.exe` and `voice\_internal\` | The voice program (not in `-NoVoice` builds). Under the GPL 3 as a whole, because it contains espeak-ng. |
 | `voice\en_GB-vctk-medium\` | The voice: `en_GB-vctk-medium.onnx` (73 MB, converted for sherpa-onnx), `en_GB-vctk-medium.onnx.json`, `tokens.txt`, `MODEL_CARD` (shipped as Piper publishes it), `SOURCE.txt` (the original files and their checksums) and `espeak-ng-data\` (the English part only, under 1 MB). |
 
@@ -252,11 +267,12 @@ defaults. Every option can still be given on the command line or in a shortcut.
 | Piper voice | `.venv-voice\Scripts\python.exe` runs `race_engineer\voice_helper.py`, voice in `voices\en_GB-vctk-medium\` (after `python tools\setup_voice.py`); else the Windows voice | `voice\RaceEngineerVoice.exe`, voice in `voice\en_GB-vctk-medium\`; else the Windows voice |
 | `settings.json` (the voice picked on the page) | In the folder you start it from | Next to the exe |
 | `logs\` and `tracks\` | In the folder you start it from | Next to the exe, wherever it is started from |
-| On an error | Python prints the error and exits | The window stays open with "Press Enter to close this window." so the tester can read it |
+| On an error | Python prints the error and exits | The console race engineer's window stays open with "Press Enter to close this window." so the tester can read it. A start window that cannot open says so in a small box of its own, with `RaceEngineer.exe --server` as the way round it |
 | Claude link | Optional (`python tools/setup_claude.py` or `python run.py --setup-claude`, which install the package with pip if needed, or the Setup page's Add key box once the package is installed) | Built in (`anthropic` 2.20.0). Add the key with `Set up Claude link.bat` (`RaceEngineer.exe --setup-claude`, never pip) or the Setup page's Add key box (`/setup`). With no key, calculated plans only |
 | Start-up hint with no key | "run python tools/setup_claude.py" | "double-click "Set up Claude link.bat"" |
 | Firewall hint at start-up (with `--lan`) | Names "Python" | Names "this program" |
-| Start window | `Start race engineer.bat` or `Race Engineer.pyw` (settings, Start, Stop, Restart) | None: it starts straight away; options go in a shortcut |
+| Start window | `Start race engineer.bat` or `Race Engineer.pyw` (settings, Start, Stop, Restart); its Start runs `run.py` | `RaceEngineer.exe` with no options (a double-click, a shortcut, the Stream Deck key, or the updater starting it again): the same window. Windows opens a console for the exe (it is a console program, for `--server`, the updater and `--setup-claude`); the start window lets it go so it closes, unless it is a command prompt's own console. Its Start runs `RaceEngineer.exe --server` with the options, with no window of its own. `--server` or any other option: the console race engineer, straight away |
+| Updates with the start window | The start window and `run.py` only say a new version is out | The start window's Updater fetches and installs (it holds the folder while it is open, and Install stops the race engineer it started first). The race engineer it started is told so (`RACE_ENGINEER_START_WINDOW=1`): its Setup page shows the state and can check, but never downloads, installs or goes back, so two programs never fetch into one `update\` folder. A new version's trial start is the start window: it writes `update\started.json` once it is built |
 | Version | `--version` | `--version` and `version.txt` |
 
 ## The icon
@@ -427,7 +443,11 @@ On this PC, with a fake release (no game running, and never on port 8765):
    the next start. `python tools\check_release.py --url http://127.0.0.1:8799/latest.json`
    checks the fake release the same way as a real one. The Updates panel is
    hidden during the demo race, so to press its buttons start with
-   `--source auto` and no game running.
+   `--source auto` and no game running. Started with options, test1 is the
+   console race engineer and comes back with the same options. To try the
+   start window's own updates (its Updates row, and a trial start that is the
+   start window), start test1 with no options, the same
+   `RACE_ENGINEER_UPDATE_URL`, and set its Port to 8770 before pressing Start.
 5. Close the race engineer you use, and its start window, first: while the
    fake map is there, every race engineer on this PC sees a game.
    `python tools\fake_game_map.py lmu` (or `iracing`) makes the game's shared
@@ -482,8 +502,12 @@ Drivers who chose "Just tell me" never get a version without pressing Download.
   whether `RaceEngineer.exe` may use the network. Allow it on **private**
   networks so a tablet or another PC can connect. If they only use one PC they
   can cancel; `http://localhost:8765` still works.
-- **The black console window** with the addresses to open. Closing it stops the
-  app.
+- **The grey start window** when they double-click `RaceEngineer.exe` (a black
+  console window may flash and close first). Its Start starts the race
+  engineer; the box on its right shows the addresses to open. Closing it stops
+  the app. With `--server` (or any option, such as the demo `.bat`) they see
+  **the black console window** with the addresses instead; closing that stops
+  the app.
 - **The Claude link line** at start-up: "Claude link: no key - add one on the
   Setup page or double-click "Set up Claude link.bat"" until they add a key. It
   is optional; the plans work without it.
