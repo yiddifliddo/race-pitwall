@@ -1224,11 +1224,13 @@ class SetupWindowTests(TempSettings):
         self.addCleanup(logs.cleanup)
         opened = []
 
-        def fake_open(root, *, folder, tyre_sets):
+        def fake_open(root, *, folder, tyre_sets, claude):
             import tkinter
             top = tkinter.Toplevel(root)
             top.withdraw()                               # never shown
-            opened.append((folder, tyre_sets()))
+            # (The Claude link for "Ask Bernie to check these plans" is only made when that button is
+            # pressed: never here, so no key is read.)
+            opened.append((folder, tyre_sets(), callable(claude)))
             return top
 
         def drive(root, seen):
@@ -1253,7 +1255,7 @@ class SetupWindowTests(TempSettings):
         self.assertTrue(seen["on_stopped"])
         self.assertEqual(seen["opened"], 1)
         self.assertEqual(seen["once"], 1)
-        self.assertEqual(opened[0], (Path(logs.name), "4"))      # the Tyre sets box as it is now
+        self.assertEqual(opened[0], (Path(logs.name), "4", True))  # the Tyre sets box as it is now; the Claude tick on
         self.assertTrue(seen["on_running"])
         self.assertTrue(seen["on_again"])
         self.assertEqual(self.posts, [])                 # it sends nothing to the race engineer

@@ -123,6 +123,29 @@ While the version starts with 0, anything can still change between versions.
   once at the start: "Race plan was made dry. Stops will be re-worked as it
   goes." The plan is followed all the same. The Race Day Brief now gives the
   race plan the conditions it was made in.
+- Bernie re-checks your race plan in the rain. While it is wet (raining, or
+  the track wet), with your race plan followed, Bernie (Claude) looks at the
+  plan again when it turns wet, every 5 laps after that, each time you press
+  Ask Bernie, and once more when it has dried. She keeps it or moves its
+  stops, and a change is only made when the app's own sums say the car can
+  drive it: "Plan changed. Box lap 11." on the radio and "Plan changed.
+  Bernie re-checked the plan in the rain." on Main. Main also says each check
+  for a lap ("Bernie re-checked the plan: keep it.", with what to watch).
+  When the weather swings she says so once, by the tyre's own name: "The
+  rain is building: Wets may be needed soon." or "The track is drying:
+  Mediums may be needed soon." The call for wets or slicks itself still
+  comes from the lap times. This needs your Claude key and the start
+  window's "Ask Claude to pick between the plans" tick, and uses API calls
+  in wet races. Without them nothing changes: the app's own sums do it all.
+- **Ask Bernie to check these plans** in the Race Day Brief's step 3: Bernie
+  (Claude) reads Plans A, B and C, your practice figures, each corner's wear,
+  the track temperature and the race length, and says which plan she would
+  run and why in a few lines, and what to watch ("Bernie (API) would run Plan
+  C. The front right wears fastest; C keeps it under 50%."). She never
+  changes a number: anything else she suggests is shown as words only. It
+  needs your Claude key and the "Ask Claude to pick between the plans" tick;
+  if she cannot answer it says "Bernie could not answer: calculated plan
+  shown."
 
 ### Changed
 
@@ -146,6 +169,9 @@ While the version starts with 0, anything can still change between versions.
   again from those tyres' own wear, burn and lap time until the new set has
   laps of its own, never the plan's dry wear (nor, on the out-lap, the wear
   of the tyres that came off).
+- Ask Bernie with your race plan followed compares with that plan by its
+  name: "8 seconds quicker than your race plan, ELMS Super 60 Spa." Before,
+  it compared with the engineer's own Plan A, B or C.
 
 - The Stream Deck start key opens the start window too. Tick "Start the race
   engineer when this window opens" so one press starts everything, as before.
@@ -174,6 +200,12 @@ While the version starts with 0, anything can still change between versions.
 - The late reminder for a stop back onto slicks says the compound: "Box, box.
   All New Mediums." (it said "All New Slicks."), and the pit menu line says
   "Set Mediums in the pit menu.". The game has no tyre called Slicks.
+- Ask Bernie never names a tyre your car does not have. An answer from
+  Claude with Inters (or Softs or Hards) on a GT3, which has Mediums and Wets
+  only, is not used: the app's own plan is said instead. A change of three
+  tyres, or two across the car, is not used either: Bernie's tyre calls are
+  always all four, none, a pair ("Front Mediums. Keep Rears.") or one tyre
+  ("Just Front Left.").
 
 ## [0.7.4] - 2026-12-22
 

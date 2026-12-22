@@ -26,7 +26,8 @@ from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, session_kind
-from .pitcalls import WHEEL_WORDS, StopBox, next_stop, rejoin_point, setup as stop_setup, to_entry, tyre_name
+from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
+                       tyre_name)
 from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
 from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
@@ -41,6 +42,7 @@ from .tyres import TyreTracker
 from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
 from . import __version__
 from . import bernie
+from . import claudecheck
 from . import datarun
 from . import pitbook
 from . import raceplan
@@ -270,6 +272,12 @@ class Engineer:
         self._base_n = 0                         # the plans given so far (state["baseline"]["n"])
         self._base_changes = 0                   # ... and the times one was spread again (its "changed"["n"])
         self._base_lap_s: float | None = None    # the lap time the race is planned on (_ref_lap), this update
+        self._base_cost: float | None = None     # the race plan's race time as followed now (_base_guide), for Ask Bernie
+        # The rain check (claudecheck.RainCheck): Claude re-checks the race plan followed while it is
+        # wet, through the same link as the plan picker; its answer waits in `_rain_take` for
+        # _base_guide to work it out at the next update.
+        self.rain = claudecheck.RainCheck(self.strategist)
+        self._rain_take: dict | None = None
         # The practice data run (data_run, set_car_book; datarun.py), worked inside update() only
         # (_run_tick). `_run_in` and `_book_in` are the two things another thread sets: (True, minutes)
         # or (False, None) asked for, and (the car book,) given, each waiting to be taken up by update().
@@ -543,13 +551,30 @@ class Engineer:
         me = st.get("player") or {}
         cars = st.get("cars") or []
         field = len([c for c in cars if c.get("cls") == me.get("cls")]) if ctx["multi"] else len(cars)
+        # Nothing locked and the race plan followed (Execute Race Plan): the comparison is with it, by
+        # its own name, as followed now (_base_guide's race time), never the engineer's own plans.
+        b = self._baseline
+        rp = None
+        if self._locked is None and b is not None and b["key"] == "raceplan" and b["status"] == "following" \
+                and self._base_cost is not None and (st.get("guide") or {}).get("key") == "raceplan":
+            rp = {"name": b["name"], "est_time_cost_s": self._base_cost}
         plan = bernie.calc_plan(follow, race, plans=st.get("plans") or [],
                                 recommended=(st.get("call") or {}).get("recommended"),
                                 locked=self._locked, walk=self._walk, multi=ctx["multi"],
-                                locked_cost=self._locked_cost if self._locked else None, field=field or None)
+                                locked_cost=self._locked_cost if self._locked else None, field=field or None,
+                                race_plan=rp)
         if plan is not None and isinstance(plan.get("ask"), dict):
             plan["ask"]["tyre_name"] = tyre_name(st)     # the tyres named as the box calls name them
+            # The tyres this car has: Claude's answer never names another (bernie.validate).
+            have = self._car_tyres(me)
+            plan["ask"]["tyre_kinds"], plan["ask"]["tyre_list"] = have["kinds"], have["names"]
         return plan
+
+    def _car_tyres(self, me: dict | None = None) -> dict:
+        """bernie.car_tyres for the player's car: the game's list of its compounds, else its class."""
+        if me is None:
+            me = ((self._last_state or {}).get("player") or {})
+        return bernie.car_tyres(self.compounds.available, me.get("cls"))
 
     def ask_payload(self, plan: dict) -> dict:
         """Everything Claude needs to work Ask Bernie's plan out (bernie.SYSTEM): the race picture the
@@ -1030,6 +1055,12 @@ class Engineer:
             # plan says otherwise (see above): the driving screen and the voice say this.
             state["call"]["headline"] = f"BOX FOR {(xo.get('to_word') or 'tyres').upper()}"
         del self.pit_events[:-200]               # (the server writes them to the radio log as they come)
+        # The rain check (claudecheck.py): Claude re-checks the race plan followed while it is wet.
+        try:
+            state["rain_check"] = self._rain_tick(state, player, race, over)
+        except Exception:                          # noqa: BLE001 - Claude's check never stops an update
+            traceback.print_exc()
+            state["rain_check"] = None
         # For Ask Bernie (ask_plan), worked out at a press from this update's numbers.
         self._ask_ctx = None if over else {"race": race, "multi": len({c.cls for c in order}) > 1}
         self._last_state = state
@@ -1063,6 +1094,7 @@ class Engineer:
             self._run_base = False                 # (not the data run's own: it gives its plan again, _run_base_sync)
         if over:
             self._locked = self.orders = self._select = self._last_guide = self._locked_cost = None
+            self._base_cost = self._rain_take = None
             if self._baseline is not None:
                 self._baseline.update(status="done", drift=None)
             return None
@@ -1107,6 +1139,8 @@ class Engineer:
         base = self._base_on(snap)
         if base is not None:
             self._base_wet_start(base, race)
+        if base is None or base["key"] != "raceplan" or self._locked is not None:
+            self._base_cost = None                 # (Ask Bernie compares with the race plan only while it is followed)
         # A practice data run that is on: its one stop is the plan, and the run itself says when that
         # stop is made, moved or given up (datarun.DataRun; _run_tick keeps the plan as the run has it).
         run = self._run_live(player)
@@ -1313,8 +1347,9 @@ class Engineer:
                 made = max(1, sum(1 for n in b["stop_laps"] if n <= p["lap"]))
                 del b["stop_laps"][:made], b["new_tyres"][:made]
             if served:
-                # A stop made: the plan as it was before is behind, and so is what was held against it.
-                b.update(was=None, spare=None, back=None, drift=None)
+                # A stop made: the plan as it was before is behind, and so is what was held against it
+                # (and the stops Claude's rain check gave are the engine's to re-work from here).
+                b.update(was=None, spare=None, back=None, drift=None, by_claude=False)
                 if ts is not None and ts["lap"] == p["lap"]:
                     # The stop was the crossover's ("Box for wets"), not one of the plan's on its lap:
                     # the plan is spread again from here, and says so once (_base_guide).
@@ -1511,7 +1546,7 @@ class Engineer:
             plan's as they were)."""
             old = list(laps) if old is None else list(old)
             laps[:], tyres[:] = got["laps"], got["tyres"]
-            b.update(spread=True, drift=None)
+            b.update(spread=True, drift=None, by_claude=False)
             if list(laps) != old:
                 self._base_changes += 1
                 b["changed"] = {"n": self._base_changes, "at_lap": lap, "why": reason, "from": old, "to": list(laps)}
@@ -1557,7 +1592,7 @@ class Engineer:
                     b.update(was=None, spare=None, back=was["short"], spread=was["spread"], drift=None)
                     live = as_it_was
         if live is not None and fresh and not steady and own and (b["spread"] or self._base_kind_moved(b)) \
-                and laps and not (b["was"] is not None and b["spare"] is not None):
+                and laps and not (b["was"] is not None and b["spare"] is not None) and not b.get("by_claude"):
             # A plan that was spread again, with a stop still to make: when the live numbers need
             # fewer stops than it has, it is spread again to the fewest. (A re-spread counts its
             # stops with more in hand than the plan needs to go on fitting, so this does not go
@@ -1570,6 +1605,13 @@ class Engineer:
                 if b["was"] is not None:           # (an added stop goes this way too: not added again for less)
                     b.update(was=None, spare=None, back=b["was"]["short"])
                 live = take_up(got, "Fewer stops are needed now.")
+        # Claude's rain check (claudecheck.RainCheck), taken in at the last update (_rain_tick): its
+        # stops are worked out here like any other plan, from the live numbers, and taken up only when
+        # the engine can drive them (_rain_apply). While they are the plan, a stop is not taken off
+        # again for "Fewer stops" (above) until the next stop is made or the plan changes otherwise.
+        rain, self._rain_take = self._rain_take, None
+        if rain is not None:
+            live = self._rain_apply(rain, b, lap, live, steady, why, worked, take_up)
         meanwhile = False
         if live is None:
             # The plan does not fit the race as it reads, or a stop was missed.
@@ -1683,8 +1725,114 @@ class Engineer:
                 out["alt"] = {"id": best["id"], "name": best["name"], "gain_s": round(gain)}
         else:
             self._alt_seen = None
+        self._base_cost = live.get("est_time_cost_s")      # (Ask Bernie's comparison: ask_plan)
         self._last_guide = out
         return out
+
+    def _rain_tick(self, state: dict, player: CarSnap, race: dict, over: bool) -> dict:
+        """The rain check, once an update after the guide (claudecheck.RainCheck): an answer that has
+        come is handed to _base_guide for the next update (`_rain_take`) and its weather swing noted
+        (the line said once, by the compound's own name); a new check is started when one is due. Only
+        with the race plan followed and nothing locked, the Claude link up (a key, not --no-claude), the
+        car on the track and the race's figures known. state["rain_check"] (RainCheck.state)."""
+        rc = self.rain
+        lap = race["current_lap"]
+        b = self._baseline
+        followed = (not over and b is not None and b["key"] == "raceplan" and b["status"] == "following"
+                    and self._locked is None and self._race_plan_guide(state))
+        wet = claudecheck.wet_now(self.weather)
+        on = followed and rc.usable()
+        got = rc.poll()
+        if got is not None:
+            if not got["ok"]:
+                rc.done(lap, "failed", claudecheck.FAILED_WORDS, n=got["n"], why=got.get("why"))
+            elif not followed:
+                rc.done(lap, "dropped", "", n=got["n"], why="the race plan is no longer followed")
+            else:
+                old = self._rain_take
+                if old is not None:                # an earlier answer still held (over a stop shown): the newer wins
+                    rc.done(lap, "dropped", "", n=old.get("n"), why="a newer check came")
+                self._rain_take = got
+                to = {"wetter": "wet", "drying": "dry"}.get(got["answer"].get("swing"))
+                cat = self.compounds.player_cat
+                kinds = self._car_tyres(state.get("player"))["kinds"]
+                if to is not None and ((cat in ("dry", "inter", "wet") and (cat == "dry") == (to == "dry"))
+                                       or (kinds and to not in kinds)):
+                    to = None                      # on that kind already, or the car has none of it
+                rc.swung(to, kind_noun(state, to) if to else None, end=got.get("trigger") == "dry")
+        if on and not player.in_pit and race["fuel_per_lap"] and race["laps_to_finish"] is not None:
+            trigger = rc.due(lap, wet)
+            if trigger is not None:
+                payload, ctx = self._rain_payload(state, b, race, trigger, lap)
+                rc.start(lap, trigger, payload, ctx)
+        else:
+            rc.forget_press()
+        return rc.state(on, wet, lap)
+
+    def _rain_payload(self, state: dict, b: dict, race: dict, trigger: str, lap: int) -> tuple[dict, dict]:
+        """What Claude reads for the rain check (claudecheck.RAIN_SYSTEM), and what its answer is checked
+        against (claudecheck.check_rain): the race picture the plan picker gets, the race plan as followed
+        now (its stops still to make, their fills and tyres), the car's tyres, the last lap a stop can be
+        on and the most stops (the plan's and two more)."""
+        g = state.get("guide") or {}
+        left = race["laps_to_finish"]
+        last = lap + max(1, math.ceil(left)) - 1
+        ahead = [n for n in b["stop_laps"] if n >= lap]
+        most = min(BASELINE_MAX_STOPS, len(ahead) + 2)
+        have = self._car_tyres(state.get("player"))
+        summary = self.summary(state)
+        stops = [{k: s.get(k) for k in ("lap", "energy_to_pct", "energy_laps", "fuel_ratio", "fuel_after_l", "add_l",
+                                        "new_tyres", "compound", "compound_change", "est_stop_s")}
+                 for s in g.get("stops") or []]
+        payload = {"trigger": trigger, "lap": lap, "last_stop_lap": last, "most_stops": most,
+                   "laps_to_finish": _r(left, 2), "race": summary,
+                   "race_plan": dict(summary.get("race_plan") or {}, stops=stops), "tyres": have}
+        ctx = {"lap": lap, "last_stop_lap": last, "most_stops": most, "kinds": have["kinds"], "names": have["names"],
+               "no_fcy": summary.get("full_course_yellow") is None}
+        return payload, ctx
+
+    def _rain_apply(self, rain: dict, b: dict, lap: int, live: dict | None, steady: bool, why: str | None,
+                    worked, take_up) -> dict | None:
+        """Claude's rain check (`rain`: claudecheck.RainCheck.poll's answer) against the race plan, in
+        _base_guide: "keep" keeps it; stops given are worked out by `worked` (plans.fixed_plan from the
+        live numbers, with the margins every fill carries) and taken up with `take_up` only when the
+        engine can drive them ("Plan changed. Bernie re-checked the plan in the rain."). Never on a lap
+        whose stop has been shown (the answer waits for the next lap), never after a missed stop, and
+        not when it comes later than the lap after the one it was asked on. Returns the plan as live."""
+        rc, a, n = self.rain, rain["answer"], rain.get("n")
+        if why is not None or b["key"] != "raceplan":
+            # A stop missed (the plan is spread again from here) or no race plan: the answer is about
+            # a plan that is gone, so it is dropped with nothing on Main ("plan kept" would be wrong).
+            rc.done(lap, "dropped", "", n=n, why=why or "the race plan is no longer followed")
+            return live
+        if lap - rain["lap"] > claudecheck.KEEP_LAPS:
+            rc.done(lap, "late", claudecheck.LATE_WORDS, n=n, why="came after the lap it was asked for")
+            return live
+        if steady:                                 # the stop shown this lap is made first
+            self._rain_take = rain
+            return live
+        laps, tyres = b["stop_laps"], b["new_tyres"]
+        if a["keep"]:
+            rc.done(lap, "kept", claudecheck.KEPT_WORDS, watch=a.get("watch"), n=n)
+            return live
+        new_laps, new_tyres = list(a["laps"]), list(a["tyres"])
+        if new_laps and new_laps[0] <= lap:
+            rc.done(lap, "late", claudecheck.LATE_WORDS, n=n, why=f"a stop on lap {new_laps[0]}, now under way")
+            return live
+        if new_laps == list(laps) and new_tyres == (list(tyres) + [None] * len(laps))[:len(laps)]:
+            rc.done(lap, "kept", claudecheck.KEPT_WORDS, watch=a.get("watch"), n=n)
+            return live
+        got = worked(new_laps, new_tyres)
+        if got is None:
+            rc.done(lap, "refused", claudecheck.REFUSED_WORDS, watch=a.get("watch"), n=n, to=new_laps,
+                    why="the race engine cannot drive those stops")
+            return live
+        b.update(was=None, spare=None)             # (an added stop is not put back over Claude's plan)
+        live = take_up({"laps": new_laps, "tyres": new_tyres, "live": got}, claudecheck.RAIN_WHY)
+        b["by_claude"] = True
+        words = "Bernie re-checked the plan: " + (f"box lap {new_laps[0]}." if new_laps else "no more stops.")
+        rc.done(lap, "changed", words, watch=a.get("watch"), n=n, to=new_laps)
+        return live
 
     def _base_idle(self, b: dict, out: dict, lap: int | None = None) -> dict | None:
         """The race plan cannot be worked at this moment. While it is followed, what was last shown
@@ -1938,7 +2086,8 @@ class Engineer:
         self._baseline = None if given is None else dict(
             self._base_copy(given), n=self._base_n, status="waiting", changed=None, note=None, pit=None,
             drift=None, was=None, spare=None, back=None, spread=False, at_lap=None,
-            called=None, hold=None, tyre_stop=None, again=None, wet_start=None, xo_next=None, xo_back=None)
+            called=None, hold=None, tyre_stop=None, again=None, wet_start=None, xo_next=None, xo_back=None,
+            by_claude=False)
         if self._locked is None:                   # what the plan before it showed is spent
             self.orders = self._pit_take = self._last_take = self._last_until = self._last_guide = None
 
@@ -5577,8 +5726,11 @@ class Engineer:
             # The player's latest hit and the damage (hits.py; see strategist.SYSTEM).
             "incident": state.get("incident"),
             "damage": state.get("damage"),
-            "driver_locked_plan": None if not state.get("guide") else {
+            # The plan the driver locked; with none, the race plan followed (Execute Race Plan), by
+            # its own name and with its stops still to make: not a plan the driver locked.
+            "driver_locked_plan": None if not state.get("guide") or self._race_plan_guide(state) else {
                 k: state["guide"][k] for k in ("name", "phase", "stop_lap", "laps_until", "warning")},
+            "race_plan": self._race_plan_summary(state),
             "class_rivals": state["rivals"],
             "open_incidents": [{"sector": i["sector"], "car": i["number"], "seconds": i["duration_s"]}
                                for i in state["incidents"] if i["open"]],
@@ -5602,6 +5754,26 @@ class Engineer:
             # around (pitbook.prompt_block: never over pitbook.PROMPT_CAP bytes): see strategist.SYSTEM.
             "pit_book": self._pit_book(state),
         }
+
+    @staticmethod
+    def _race_plan_guide(state: dict) -> bool:
+        """The guide is the race plan's (Execute Race Plan, followed with nothing locked)."""
+        return (state.get("guide") or {}).get("key") == "raceplan"
+
+    def _race_plan_summary(self, state: dict) -> dict | None:
+        """The race plan followed now, for Claude: its own name, the conditions it was made in, its stops
+        still to make and their tyres, the countdown to the next, any change; None when it is not the plan
+        in force (none, another kind of session, or a plan the driver locked comes first)."""
+        if not self._race_plan_guide(state):
+            return None
+        g, b = state["guide"], state.get("baseline") or {}
+        kept = self._baseline or {}
+        laps = list(b.get("stop_laps") or [])
+        tyres = list(kept.get("new_tyres") or [])[:len(laps)] if kept.get("key") == "raceplan" else []
+        return {"name": b.get("name") or g.get("name"), "kind": b.get("kind") or "dry",
+                "stop_laps": laps, "new_tyres": tyres + [None] * (len(laps) - len(tyres)),
+                "phase": g.get("phase"), "stop_lap": g.get("stop_lap"), "laps_until": g.get("laps_until"),
+                "warning": g.get("warning"), "est_time_cost_s": _r(self._base_cost, 1)}
 
     def _pit_book(self, state: dict) -> dict | None:
         """The stand book's block for the plan picker and Ask Bernie: car numbers only, never a name."""

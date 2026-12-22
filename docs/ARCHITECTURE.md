@@ -181,6 +181,7 @@ In words:
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
+| `claudecheck.py` | Claude in the rain: the race plan re-checked while wet (when it turns wet, every 5 laps, on each Ask Bernie press), adjusted only through the plan's own sums, the weather swing said once; and the Race Day Brief's "Ask Bernie to check these plans" (words only). Only with the Claude link | `RainCheck`, `check_rain()`, `wet_now()`, `check_plans()`, `check_answer()`, `check_words()` |
 | `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
@@ -1727,6 +1728,66 @@ credential then), never any part of the key; the state's `claude.tick`, `bernie.
 `/api/health`'s `claude_key` carry it. A new session (`App._new_engineer()`)
 resets it.
 
+With the race plan followed and nothing locked (`Engineer._base_cost`, the race
+time `_base_guide()` gives the plan as it follows it now), `calc_plan(race_plan=)`
+compares with "your race plan, <name>". `plan["ask"]` carries `tyre_kinds` and
+`tyre_list` (`car_tyres()`: the game's compound list, a GT3 with none Medium and
+Wet), and `validate()` refuses a compound of a kind the car lacks, a headline that
+names one (`missing_tyre()`: inters, softs, hards and the rest), and a set of
+corners the calls cannot say (`CORNER_SETS`: all four, none, a pair front, rear,
+left or right, or one), so the take is always said in `pitcalls.tyre_words()`'s
+fixed words.
+
+### claudecheck.py
+
+Claude in the rain and the Race Day Brief's check (the Race Day Brief plan's
+phase 12 and section 8's decisions 3 and 4). Two parts, both only with the
+Claude link up, both told never to change a figure of the app's own.
+
+`check_plans(strategist, result, race, row)`: the Race Day Brief's **Ask Bernie
+to check these plans** (step 3). One `Strategist.ask_once(CHECK_SYSTEM,
+CHECK_SCHEMA, check_payload(...), 60 s)` with the plans shown (their letters,
+loads, stops, wear and tyres), the race, the practice row (the figures, each
+corner's wear, the track temperature, when it was measured) and the tyres the
+car has. `check_answer()` takes a pick only of a plan shown, with a why that
+names no tyre the car lacks and (outside iRacing) no yellow; the watch and other
+lines are blanked when they do. The words (`check_words()`) are shown in the
+dialog only: the plans are never changed. A failure gives `CHECK_FAIL_WORDS`, no
+link `NO_LINK_WORDS`. The dialog's link comes from the start window
+(`launcher.brief_link()`: a `Strategist(enabled=True, store=claude_key.default_store())`
+when the "Ask Claude to pick between the plans" tick was on as the dialog opened,
+made on the worker thread only when the button is pressed).
+
+`RainCheck`, owned by the `Engineer` (`Engineer.rain`). Each update
+`Engineer._rain_tick()` reads `wet_now()` (raining, or the track at
+`TRACK_WET_FROM` or wetter) and asks `RainCheck.due(lap, wet)`: `"wet"` when it
+turns wet, `"laps"` every 5 laps after the last check while wet, `"press"`
+after an Ask Bernie press in the wet (`App.ask_bernie()` calls `rain.press()`),
+`"dry"` once when it has dried after a check; never more than one at a time and
+only when `usable()` (the strategist on, a client and a credential), a race
+plan is followed in a race, and the race is not over. The question
+(`_rain_payload()`: the race summary with the race plan, its stops and tyres,
+the laps, the weather, the tyres the car has) goes on a thread (`rain-check`,
+`RAIN_WAIT_S` 30 s); `poll()` takes the answer on the polling thread and
+`check_rain()` validates it (stops in order, after the lap under way, before the
+finish, at most the plan's stops still to make plus two, and never more than
+`BASELINE_MAX_STOPS`; tyres `new`, `keep` or `auto`; no tyre
+the car lacks, no yellow where the game has none). `_base_guide()` then applies
+it (`_rain_apply()`) through the race plan's own `fixed_plan()` sums as any
+other change: a plan that does not work is refused ("Bernie's change did not
+work out: plan kept."), one that does is taken up with `RAIN_WHY` as its reason
+and `by_claude` set, so the "fewer stops" drop does not undo it straight away.
+`swing` ("wetter" or "drying") sets `swing_words` once per new swing, said by
+`pitcalls` as `rain_swing` with the compound's own name (`kind_noun()`); an
+answer with no swing between does not make the same swing new again (one
+shower, one line), only the check once it has dried ends the spell. An answer
+for a plan that is gone (a stop missed) is `"dropped"` with nothing on Main,
+and so is an older answer still held when a newer one comes. In words, a dry
+compound counts as a tyre only as one ("Softs", "hard tyres"): "push hard"
+or "inter-class traffic" names no tyre. The
+state's `rain_check` (`RainCheck.state()`) carries the last outcome and
+Main's note; `App._bernie_tick()` writes `take_events()` to the radio log.
+
 ### claude_key.py
 
 Where the Claude key is kept and how a new one is checked. `RegistryStore`
@@ -2849,6 +2910,7 @@ answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 | `lmu-web-api` | `LmuSource.poll()`, the first time the game is found | Wakes every 5 s and GETs from the game's web API with a 2.5 s timeout: the pit-menu stop estimate (all its parts) and the pit menu's settings (tyres and the DAMAGE text included) every time, car numbers, new tyres and the car's compounds every sixth time (about 30 s), the pit timing until it has an answer. While the car is in the pit lane it also wakes every second for the pit menu and the estimate only (`FAST_PATHS`, so a repair chosen in the box shows at once); the full passes stay 5 s apart by the clock (`due()`), so the large garage screens are not read more often. Keeps the latest values. Not started with `--no-web-api`. |
 | Claude request | `Strategist.maybe_ask()` (daemon) | One at a time, only with the Claude link. |
 | `ask-bernie` | `AskBernie.tick()` (daemon) | One Ask Bernie question to Claude (`Strategist.ask_once()`, at most 20 s); its answer is taken only while that ask is still waiting. |
+| `rain-check` | `RainCheck.start()` from `Engineer._rain_tick()` (daemon) | One re-check of the race plan in the wet (`Strategist.ask_once()`, at most 30 s); taken on the polling thread by `RainCheck.poll()` only while that check is still waiting. |
 | `updater` | `Updater.start()` from `serve()` (daemon), and the start window | Waits 20 s, then about once a minute: checks GitHub at most once a day (`latest.json`), and in "auto" mode (packaged only) downloads at idle priority, unpacks and self-tests the new version. Does nothing while a game runs or a session is live. |
 | `results-check` | `App.start()` via `Watcher.start()` (daemon) | Every 10 s, at background priority (`updater.background_mode()`): with races waiting and no game running and no session live, looks for their results files and checks them (results_xml.py); while a game runs, only finds the folder from the game's path (at most every 5 minutes). |
 | `started` | `when_ready()` (daemon) | Waits for the first poll pass, then writes `update\started.json` on a trial start. |

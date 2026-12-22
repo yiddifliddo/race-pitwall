@@ -152,7 +152,7 @@ The live state. It has one of these shapes:
 | Shape | When | Pages |
 |---|---|---|
 | `{}` | Right after start-up, before the first update | Draw nothing yet |
-| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null, "data_run_sessions": null}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
+| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null, "data_run_sessions": null, "rain_check": null}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
 | The full state, below | Normally | Draw everything |
 | The full state with `"waiting": "Waiting for your car's data"` | A snapshot came without your car in it: this is the last good state again | Draw it and show the message |
 | `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
@@ -537,7 +537,8 @@ are as in the state. `race`:
 | `player` | A subset of `player`: lap, place, class_place, cls, in_pit, fuel and energy figures, burn_provisional, avg_lap_s, laps left, limiting, laps_to_finish, fuel_to_finish_l, margin_laps, status, pit_in_laps |
 | `tyres` | As `tyres` in the state |
 | `incident`, `damage` | As in the state: your latest hit while it is current, and the damage and its repair time (each null when there is none) |
-| `driver_locked_plan` | `{name, phase, stop_lap, laps_until, warning}` from the guide, or null |
+| `driver_locked_plan` | `{name, phase, stop_lap, laps_until, warning}` from the guide, or null (null too while the race plan is the plan in force: see `race_plan`) |
+| `race_plan` | The race plan followed, when it is the plan in force (no plan locked over it): `{name, kind (the conditions it was made in, "dry" or "wet"), stop_laps (the stops still to make), new_tyres, phase, stop_lap, laps_until, warning, est_time_cost_s}`; null otherwise. Ask Bernie and the rain check compare with it by its name |
 | `class_rivals` | As `rivals` |
 | `open_incidents` | `[{sector, car, seconds}]` for incidents still in progress |
 | `recent_laps` | The last six lap-log entries (see `/api/laps`) |
@@ -1531,6 +1532,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `voice` | object | Spoken-call switch, last line, which voice says the calls and how its helper is doing |
 | `claude` | object | The Claude link's status: [GET /api/claude](#get-apiclaude) without `can_set_key` (which depends on who asks), and `tick`, the "Key loaded" tick as `claude_key` in [GET /api/health](#get-apihealth). Also in the waiting state. |
 | `bernie` | object | Ask Bernie ([bernie](#bernie)). Also in the waiting state. |
+| `rain_check` | object or null | Claude's re-check of the race plan in the wet ([rain_check](#rain_check)); null in the waiting state |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
 | `error_log` | string or null | With `error`: the name of the file in the log folder that holds the error's details (`errors.log`), or null when none was written |
 
@@ -2181,6 +2183,35 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 | `lock_left_s` | number or null | Seconds left to lock it; null while it is still being said |
 | `window_s` | number | The time to lock: 15 |
 | `last` | object or null | How the last offer ended: `{"what": "locked", "how", "source", "box_lap"}`, `{"what": "lapsed", "source", "box_lap"}` or `{"what": "missed", "how", "source", "box_lap"}` (a lock after the box lap had gone by: nothing locked) |
+
+Ask Bernie's plan never names a tyre the car does not have (`plan.ask.tyre_kinds` and `tyre_list`, from the
+game's list; a GT3 with none is Medium and Wet): Claude's answer that does, in its compound or its
+headline, or that changes three tyres or two across the car, is refused and the app's own plan said
+(`source` `"fallback"`). With the race plan followed and nothing locked, `compare.name` is
+`"your race plan, <name>"`.
+
+### rain_check
+
+Claude's re-check of the race plan while it is wet (claudecheck.py; section 8 decisions 3 and 4 of the
+Race Day Brief plan). Only with the Claude link up (a key, the start window's "Ask Claude to pick
+between the plans" tick, not `--no-claude`) and the race plan followed; asked when it turns wet (raining,
+or `weather.wetness` 0.10 or more), every 5 laps while wet, on each Ask Bernie press while wet, and once
+when it has dried. An answer is taken only through the race plan's own checks (`plans.fixed_plan`).
+
+| Key | Type | Meaning |
+|---|---|---|
+| `on` | bool | Claude re-checks the plan now (the link up and the race plan followed in a race) |
+| `wet` | bool | Raining, or the track 10% wet or more |
+| `checking` | bool | A check is with Claude now (30 s at most) |
+| `n` | number | Checks asked so far this race |
+| `every_laps` | number | 5 |
+| `last` | object or null | The last check's outcome: `{"lap", "what", "words", "watch", "n"}`. `what`: `"kept"`, `"changed"` (the plan's stops moved: `"Bernie re-checked the plan: box lap 11."`), `"refused"` (the engine could not drive it: "Bernie's change did not work out: plan kept."), `"failed"` (no usable answer), `"late"` or `"dropped"` (the race moved on) |
+| `note` | string or null | Main's line under the plan, on the check's lap and the next: `words` and "Watch: ..." |
+| `swing_n` | number | Weather swings said so far (the call `rain_swing` is said once per new one) |
+| `swing_words` | string or null | "The rain is building: Wets may be needed soon." or "The track is drying: Mediums may be needed soon." (the car's own compound name, never "Slicks") |
+
+The radio log has a `bernie` line for each ask (`"what": "rain_ask"`) and each outcome (`"rain_kept"`,
+`"rain_changed"` with `to`, the new stops, and the rest).
 
 ### pit_times
 

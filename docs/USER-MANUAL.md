@@ -1447,6 +1447,26 @@ A plan made in the dry (the Race Day Brief keeps the conditions it was made
 in) on a race that starts wet says so once: "Race plan was made dry. Stops
 will be re-worked as it goes." It is followed all the same.
 
+**Bernie re-checks the plan in the rain** (with your Claude key and the start
+window's "Ask Claude to pick between the plans" tick). While it is wet
+(raining, or the track 10% wet or more) and your race plan is followed,
+Bernie (Claude) looks at the plan again when it turns wet, every 5 laps after
+that, every time you press Ask Bernie, and once more when it has dried. She
+keeps the plan or moves its stops; the app's own sums check her stops first,
+and a change the car cannot drive (the fuel, the tyres, the tyre sets) is not
+made: "Bernie's change did not work out: plan kept." A change she makes is
+said like any other, "Plan changed. Box lap 11.", and Main shows "Plan
+changed. Bernie re-checked the plan in the rain." Under the plan Main says
+each check for a lap, with "(API)" after it: "Bernie re-checked the plan:
+keep it. Watch: the rain on sector 2." When the weather swings she says so
+once, by the tyre's own name: "The rain is building: Wets may be needed
+soon." or "The track is drying: Mediums may be needed soon." When to box for
+wets or back onto Mediums still comes from the lap times (above). She never
+names a tyre the car does not have and never counts on a yellow in Le Mans
+Ultimate. Without a key or the tick nothing is asked: the app's own sums do it
+all, as before. Each check is an API call (one each 5 laps in the wet, and one
+for each Ask Bernie press in the wet), and each is in the radio log.
+
 ## Race Day Brief
 
 The Race Day Brief plans a race before you start the race engineer. Open it
@@ -1480,7 +1500,16 @@ missing ("Pick a race from the list, or press Offline / private race.").
    each corner's wear (red past the limit), then the tyres changed, and a
    little car seen from above with the new tyres in white. The start shows
    its load the same way, then its tyres. Pick one with **Use Plan A**,
-   **B** or **C**.
+   **B** or **C**. **Ask Bernie to check these plans** (optional) sends the
+   three plans, your practice figures, each corner's wear, the track
+   temperature and the race length to Claude, and shows which plan Bernie
+   would run and why in a few lines, with what to watch: "Bernie (API) would
+   run Plan C. The front right wears fastest; C keeps it under 50%." She
+   never changes a number; anything else she suggests is shown in words only.
+   It needs your Claude key and the start window's "Ask Claude to pick
+   between the plans" tick ("Calculated plan (no API)" says what to do
+   without them). If she cannot answer: "Bernie could not answer: calculated
+   plan shown."
 4. **Change, name and save.** Each stop's box lap with **-** and **+**, the
    tyres for that stop (All New Mediums, Front Mediums. Keep Rears., Left
    Mediums. Keep Rights., Just Front Left., Keep These Tyres and the rest;
@@ -3435,18 +3464,24 @@ says one plan:
 
 - the fuel to add, or the virtual energy to fill to (with the fuel ratio on a
   car that has one);
-- the tyres: all four, the fronts, the rears or the corners named, the compound
-  when it changes, or keep them;
+- the tyres in the same words as every stop: "All New Mediums.", "Front
+  Mediums. Keep Rears." (or Rears, Lefts, Rights), "Just Front Left." for one
+  tyre, or "Keep These Tyres."; the compound when it changes. Never three
+  tyres or two across the car, and never a tyre your car does not have: an
+  answer from Claude with Inters on a GT3 (Mediums and Wets only) is not
+  used, and the app's own plan is said instead;
 - whether to repair the damage, and how long the repair takes;
 - the stop time, about how long the stop costs: the pit lane, the stand and the
   repair;
 - where you rejoin: your place (in class with more than one class), and the
   cars just ahead and behind with their gaps;
 - whether another stop is needed, and on which lap;
-- how it compares with the plan in force (the locked plan, else the
-  recommended one). A locked plan that is not plan A, B or C (an earlier Ask
-  Bernie, the undercut, the cover) is compared as it is followed now: "8
-  seconds quicker than the locked plan, Bernie's plan."
+- how it compares with the plan in force (the locked plan, else your race
+  plan when one is followed, else the recommended one). A locked plan that is
+  not plan A, B or C (an earlier Ask Bernie, the undercut, the cover) is
+  compared as it is followed now: "8 seconds quicker than the locked plan,
+  Bernie's plan." Your race plan is compared by its name: "8 seconds quicker
+  than your race plan, ELMS Super 60 Spa."
 
 The box lap is said as it stands when the plan is said: once you have crossed
 the line into the lap of the stop, "Box this lap." If the lap of the stop goes

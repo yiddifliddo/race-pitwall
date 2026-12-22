@@ -352,6 +352,7 @@ html.stack #map{height:60vw}
 <section id="guide" aria-live="polite">
   <div class="g-main"><div class="g-lbl" id="g-lbl"></div><div id="g-head"></div><div class="small" id="g-sub"></div></div>
   <div class="g-mid"><div id="g-take"></div><div class="small" id="g-then"></div><div class="small" id="g-save"></div>
+    <div class="small" id="g-rain"></div>
     <div id="g-warn"></div><div id="g-alt"><span id="g-alt-text"></span> <button class="b" id="g-switch"></button></div></div>
   <div class="g-side"><button class="b" id="g-unlock">Unlock plan</button></div>
 </section>
@@ -1059,6 +1060,10 @@ function drawGuide(s) {
     (sv.still_to_find_pct > 0.2 ? '  ·  still ' + num(sv.still_to_find_pct, 1) + '% to find' : '  ·  on target');
   // The change note stands in for the engine's own "Plan changed. <why>" (it says that and the new
   // stop lap), in the same place: one line, so the countdown is no taller for it.
+  // Bernie's (Claude's) check of the race plan in the rain (state.rain_check.note): kept, changed or
+  // not, and what to watch, on the lap it came and the next. Only under the race plan's own guide.
+  const rc = s.rain_check;
+  $('g-rain').textContent = rc && rc.note && g.key === 'raceplan' ? rc.note + ' (API)' : '';
   const change = planChange(s.baseline, s.player ? s.player.lap : null);
   const other = g.warning && !(change && g.warning.startsWith('Plan changed.')) ? 'Warning: ' + g.warning : '';
   const warn = [change, other].filter(Boolean).join(' · ');

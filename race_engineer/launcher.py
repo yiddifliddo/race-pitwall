@@ -228,6 +228,17 @@ def key_loaded(environ=None, store=None) -> bool:
         return False
 
 
+def brief_link(on: bool, store=None):
+    """The Claude link for the Race Day Brief's "Ask Bernie to check these plans": a Strategist of the
+    start window's own (the same model and key as the race engineer's), or None when the "Ask Claude to
+    pick between the plans" tick is off (`on`). Made only when the button is pressed, on the dialog's
+    worker thread. `store`: the saved key's store (the tests' own; the Windows user's when None)."""
+    if not on:
+        return None
+    from .strategist import Strategist         # (the Claude package is loaded only now)
+    return Strategist(enabled=True, store=store or claude_key.default_store())
+
+
 def key_tick_words(h: dict | None, loaded: bool) -> tuple[str, str]:
     """The tick beside "Add or change the key...": (words, state). From a running race engineer's
     /api/health "claude_key" (which also knows a key that is failing), else whether one is loaded."""
@@ -1081,7 +1092,11 @@ def main(first_lines=(), started=None) -> None:
         except tk.TclError:
             pass
         from . import briefwindow
-        brief["top"] = briefwindow.open_dialog(root, folder=LOGS, tyre_sets=lambda: v["tyre_sets"].get())
+        # Ask Bernie to check these plans: the "Ask Claude to pick between the plans" tick as it is when
+        # the dialog is opened (brief_link: off, no link and no API call).
+        claude_on = bool(v["claude"].get())
+        brief["top"] = briefwindow.open_dialog(root, folder=LOGS, tyre_sets=lambda: v["tyre_sets"].get(),
+                                               claude=(lambda: brief_link(True)) if claude_on else None)
     brief_btn.config(command=open_brief)
     pages = ttk.Frame(right)
     pages.pack(anchor="w", pady=(0, 8))

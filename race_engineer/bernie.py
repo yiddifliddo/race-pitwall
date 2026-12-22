@@ -10,6 +10,16 @@ stop time) and says one plan:
     Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40.
     8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan.
 
+The comparison is with the plan in force: the plan the driver locked, else the race plan picked with
+Execute Race Plan while it is followed, by its own name ("8 seconds quicker than your race plan, ELMS
+Super 60 Spa."), else the recommended one of the engineer's own Plans A, B and C.
+
+Claude's answer never names a tyre the car does not have (a GT3 in Le Mans Ultimate has Mediums and Wets
+only: an answer with Inters is refused, and the app's own plan is said), and its tyres are one of the
+changes the box calls can say in their fixed words: all four, none, the two fronts, the two rears, the
+two lefts, the two rights, or one tyre ("Front Mediums. Keep Rears.", "Just Front Left."). Three tyres,
+or two across the car, are refused the same way.
+
 Who works it out:
     claude      a Claude key is loaded and the link is not switched off (--no-claude); a link whose
                 last call failed is tried again (claude_usable):
@@ -52,6 +62,7 @@ import time
 from pathlib import Path
 
 from .strategist import names_neutralisation
+from .weather import CATS, compound_category
 
 CHECKING_WORDS = "We are checking."
 LOCK_PROMPT = "Press lock within 15 seconds to keep this plan."
@@ -71,6 +82,11 @@ WHEELS = ("FL", "FR", "RL", "RR")
 WHEEL_WORDS = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
 CAT_WORDS = {"dry": "slicks", "inter": "inters", "wet": "wets"}
 SETTING = "ask_bernie"    # settings.json
+RACE_PLAN_WORDS = "your race plan"   # the comparison with the race plan followed: "your race plan, <its name>"
+# The tyre changes the box calls can say in their fixed words (pitcalls.tyre_words): none ("Keep These
+# Tyres."), all four, the two on an axle or a side ("Front Mediums. Keep Rears."), or one ("Just Front Left.").
+CORNER_SETS = frozenset(frozenset(s) for s in (
+    (), WHEELS, ("FL", "FR"), ("RL", "RR"), ("FL", "RL"), ("FR", "RR"), ("FL",), ("FR",), ("RL",), ("RR",)))
 
 # Claude's part: the same model and request as the plan picker (strategist.request_params), with this
 # prompt and answer shape. Structured outputs take no number ranges, so validate() checks them.
@@ -86,7 +102,14 @@ rules, the time and laps left). `calculated` is the team software's own plan for
 energy, tyre change, stop seconds (pit lane loss plus the stand plus any repair), where the car rejoins and the
 stops after it are correct arithmetic. Change them only where your judgement differs (for example a longer fill
 to save a later stop, only the most worn corners, or not repairing light damage). `current_plan` is the plan
-in force now, to compare against.
+in force now, to compare against: when its name starts "your race plan" it is the race plan the driver made
+before the race and picked for it (`race.race_plan` gives its stops), and vs_current_s is against that plan.
+
+Tyres: `calculated.ask.tyre_kinds` (or null when not known) lists the kinds of tyre this car has ("dry",
+"inter", "wet") and `calculated.ask.tyre_list` the game's own names for them. Never fit or name any other: a GT3
+in Le Mans Ultimate has Medium and Wet tyres only, never Inters, Softs or Hards. corners is one of: none, all
+four, the two fronts, the two rears, the two lefts, the two rights, or one tyre; never three tyres and never
+two across the car (front left with rear right). compound is the kind for all four new tyres, or null.
 
 `race.pit_book` (or null) is extra context: what pit stops take here, learnt from the game's own results files of
 past races (`pit`: each figure as [seconds, past stops that carry it, where from]: `fill_s` a whole fill, `tyres4_s`
@@ -216,16 +239,77 @@ def _side(s: dict | None) -> dict | None:
     return {"car": f"#{s.get('number')}" if s.get("number") not in (None, "") else None, "gap_s": _num(s.get("gap_s"))}
 
 
+# -- the tyres this car has --------------------------------------------------------------------------
+
+def _gt3(cls) -> bool:
+    return isinstance(cls, str) and "gt3" in cls.replace(" ", "").lower()
+
+
+def car_tyres(available, cls=None) -> dict:
+    """The tyres a plan may name for the player's car: {"kinds": the kinds of tyre it has ("dry",
+    "inter", "wet"), "names": the game's own names (dry ones too)}, each None when not known. From the
+    game's list of the car's compounds; with none, a GT3 (Le Mans Ultimate's LMGT3) has Medium and Wet
+    only; any other car with no list: not known, nothing is refused for it."""
+    names = [str(n).strip() for n in available or () if isinstance(n, str) and str(n).strip()]
+    if names:
+        kinds = [c for c in CATS if any(compound_category(n) == c for n in names)]
+        return {"kinds": kinds or None, "names": names}
+    if _gt3(cls):
+        return {"kinds": ["dry", "wet"], "names": ["Medium", "Wet"]}
+    return {"kinds": None, "names": None}
+
+
+# (Not "inter-class": a multi-class race's traffic is no tyre.)
+_INTER_RE = re.compile(r"\binter(?:mediate)?s?\b(?!-)", re.I)
+_WETS_RE = re.compile(r"\bwets\b|\bwet\s+tyres?\b|\bfull\s+wets?\b|\brain\s+tyres?\b", re.I)
+_DRY_WORDS = r"(hypersoft|ultrasoft|supersoft|soft|medium|hard)"
+# In words a dry compound is a tyre only as one: "Softs", "soft tyres", "the hard compound". So "push
+# hard", "hard to pass" or "a medium fuel load" name no tyre. A compound field is the name alone.
+_DRY_RE = re.compile(r"\b" + _DRY_WORDS + r"(?:s\b|\s+(?:tyres?|tires?|compound|rubber)\b)", re.I)
+_DRY_FIELD_RE = re.compile(r"\b" + _DRY_WORDS + r"s?\b", re.I)
+
+
+def missing_tyre(text, kinds=None, names=None, *, field: bool = False) -> str | None:
+    """The first tyre `text` names that the car does not have (car_tyres: its `kinds` and `names`),
+    as named ("Inters", "Softs"); None when it names none, or what the car has is not known. A GT3
+    in Le Mans Ultimate (Medium and Wet) is never told Inters, Softs or Hards. In words (a headline,
+    a reason) a dry compound counts only as a tyre ("Softs", "hard tyres", not "push hard");
+    `field`: `text` is a compound field ("Soft"), the name alone counts."""
+    if not isinstance(text, str) or not text:
+        return None
+    if kinds:
+        m = _INTER_RE.search(text)
+        if m and "inter" not in kinds:
+            return m.group(0)
+        m = _WETS_RE.search(text)
+        if m and "wet" not in kinds:
+            return m.group(0)
+    dry = [n.casefold() for n in names or () if compound_category(n) == "dry"]
+    if dry:
+        for m in (_DRY_FIELD_RE if field else _DRY_RE).finditer(text):
+            if m.group(1).casefold() not in dry:
+                return m.group(0)
+    return None
+
+
+def corners_said(corners) -> bool:
+    """The tyres changed are a change the box calls can say in their fixed words (CORNER_SETS)."""
+    return frozenset(corners or ()) in CORNER_SETS
+
+
 def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None, locked: dict | None,
               walk=None, multi: bool = False, locked_cost: float | None = None,
-              field: int | None = None) -> dict | None:
+              field: int | None = None, race_plan: dict | None = None) -> dict | None:
     """The app's own plan for boxing at the end of next lap: `follow(stop_lap, fresh_tyres)` is
     plans.follow_plan on the live numbers (Engineer.ask_plan). Keeping the tyres and new ones are
     both worked out; the quicker one that does not run a set past the wear limit is taken. None when
     there is nothing to plan from (no burn figure yet, or the car cannot reach the stop).
     `locked_cost`: the race time of the locked plan as it is followed now (Engineer._guide), the
     comparison when the locked plan is not one of `plans` (an earlier Ask Bernie, the undercut, the
-    cover). `field`: the cars in the race (in the class, multi-class), the most a rejoin place can be."""
+    cover). `field`: the cars in the race (in the class, multi-class), the most a rejoin place can be.
+    `race_plan`: {"name", "est_time_cost_s"}, the race plan followed with nothing locked (Execute
+    Race Plan), as it is followed now: then the comparison is with it, by its own name ("your race
+    plan, ELMS Super 60 Spa"), never with the engineer's own plans by their letter."""
     if not race.get("fuel_per_lap") or race.get("laps_to_finish") is None:
         return None
     cur = race["current_lap"]
@@ -250,8 +334,9 @@ def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None,
         walk(plan["stops"], plan.get("save_pct") or 0.0)
     costs = [p["est_time_cost_s"] for p in plans if _num(p.get("est_time_cost_s")) is not None]
     plan["vs_best_s"] = round(plan["est_time_cost_s"] - min(costs), 1) if costs else 0.0
-    # The plan in force: the locked plan (by its key), else the recommended one.
+    # The plan in force: the locked plan (by its key), else the race plan followed, else the recommended one.
     cmp_cost, cmp_name = None, None
+    rp = race_plan if isinstance(race_plan, dict) and _num(race_plan.get("est_time_cost_s")) is not None else None
     if locked:
         cmp_plan = next((p for p in plans if p.get("key") == locked.get("key")), None)
         if cmp_plan is not None:
@@ -259,6 +344,9 @@ def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None,
         else:                                    # not among A, B, C: the locked plan as followed now
             cmp_cost = _num(locked_cost)
             cmp_name = f"the locked plan, {locked.get('name') or ''}".rstrip(", ")
+    elif rp is not None:
+        name = str(rp.get("name") or "").strip()
+        cmp_cost, cmp_name = _num(rp["est_time_cost_s"]), f"{RACE_PLAN_WORDS}, {name}" if name else RACE_PLAN_WORDS
     elif plans:
         cmp_plan = next((p for p in plans if p.get("id") == recommended), None) or \
             min(plans, key=lambda p: p["est_time_cost_s"])
@@ -321,7 +409,10 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
     out of range: then the calculated plan is said instead. The ranges: litres no more than the room
     in the tank at the stop (`space_l`, else the tank's capacity), a stop no shorter than the pit
     lane loss (and the repair, when it repairs), a rejoin place no worse than the cars in the race (the
-    class, multi-class), and the next stop after this one and before the finish."""
+    class, multi-class), and the next stop after this one and before the finish. The tyres: a change the
+    box calls can say in their fixed words (corners_said: never three tyres or two across the car), and
+    never a tyre the car does not have, in the compound or the headline (the calculated plan's
+    "tyre_kinds" and "tyre_list": car_tyres; an Inter on a GT3 is refused)."""
     if not isinstance(data, dict):
         raise ValueError("not an object")
     missing = [k for k in SCHEMA["required"] if k not in data]
@@ -342,6 +433,17 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
     corners = data["corners"]
     if not isinstance(corners, list) or any(c not in WHEELS for c in corners) or len(set(corners)) != len(corners):
         raise ValueError("corners must be FL, FR, RL, RR")
+    if not corners_said(corners):
+        raise ValueError("a tyre change the calls cannot say (three tyres, or two across the car)")
+    # Never a tyre this car does not have (Engineer.ask_plan puts what it has in: car_tyres).
+    kinds, names = ask.get("tyre_kinds"), ask.get("tyre_list")
+    if isinstance(data["compound"], str) and data["compound"].strip():
+        cat = compound_category(data["compound"])
+        if (kinds and cat in CATS and cat not in kinds) or missing_tyre(data["compound"], kinds, names, field=True):
+            raise ValueError(f"a tyre this car does not have ({data['compound'].strip()[:20]})")
+    gone = missing_tyre(data.get("headline"), kinds, names)
+    if gone:
+        raise ValueError(f"named a tyre this car does not have ({gone})")
     if not isinstance(data["repair"], bool):
         raise ValueError("repair must be true or false")
     stop_s = data["stop_s"]

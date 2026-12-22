@@ -19,7 +19,10 @@ Four steps, each one page of a big grey window (open_dialog):
               for each plan from lap 1 to the flag, a circle at each box lap with a small car seen
               from above whose new tyres are white, the box lap and its window above, the fuel
               in the game's order (energy, laps, fuel ratio, litres), each corner's wear and then
-              the tyre call below, and the plan's letter and name on the right.
+              the tyre call below, and the plan's letter and name on the right. "Ask Bernie to
+              check these plans" (optional: the Claude link, claudecheck.check_plans) shows which
+              plan Bernie would run and why, and what to watch, in words only: it never changes a
+              number, and when it fails the calculated plans stand.
   4 Save      the plan picked, changed as the driver likes: each stop's box lap - / +, its tyres
               (any change in the fixed wording), the start energy (litres for a car on litres),
               a stop added or taken away. Every change is worked out again (raceday.check): a
@@ -42,7 +45,7 @@ import queue
 import threading
 from pathlib import Path
 
-from . import datarun, raceday, raceplan, savedplans, schedule
+from . import claudecheck, datarun, raceday, raceplan, savedplans, schedule
 
 TITLE = "Race Day Brief"
 STEPS = ("Practice", "Race", "Plans", "Save")
@@ -819,26 +822,33 @@ def _number(text):
     return x if math.isfinite(x) else None
 
 
-def open_dialog(root, *, folder, tyre_sets=None, gate=None, opener=None, modal: bool = True):
+def open_dialog(root, *, folder, tyre_sets=None, gate=None, opener=None, modal: bool = True, claude=None):
     """Open the Race Day Brief over the start window `root`. `folder`: the logs folder (the car
     book is read from it, the calendar copy and the saved plans kept in it); `tyre_sets()`: the
     start window's Tyre sets box now (its text; 0 or blank is no limit); `gate()`: is a game
     running (the updater's own check when None; the calendar is never fetched then); `opener`:
-    opens the Race info page (the browser when None). Returns the dialog (a Toplevel)."""
-    return BriefDialog(root, folder=folder, tyre_sets=tyre_sets, gate=gate, opener=opener, modal=modal).top
+    opens the Race info page (the browser when None); `claude()`: the Claude link for "Ask Bernie
+    to check these plans" (a strategist.Strategist), or None when the start window's "Ask Claude to
+    pick between the plans" tick is off; called on a worker thread, only when that button is
+    pressed (None: no link). Returns the dialog (a Toplevel)."""
+    return BriefDialog(root, folder=folder, tyre_sets=tyre_sets, gate=gate, opener=opener, modal=modal,
+                       claude=claude).top
 
 
 class BriefDialog:
     """The Race Day Brief's window. Its state: the practice row picked, the race, the race rules and
     their sources, the plans worked out, and the Draft being changed."""
 
-    def __init__(self, root, *, folder, tyre_sets=None, gate=None, opener=None, modal=True):
+    def __init__(self, root, *, folder, tyre_sets=None, gate=None, opener=None, modal=True, claude=None):
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
         self.folder = Path(folder) if folder is not None else None
         self.tyre_sets = tyre_sets or (lambda: "")
         self.gate, self.opener = gate, opener
+        self.claude = claude                            # the Claude link, made when first needed (check_link)
+        self._link = None
+        self.checked = None                             # Bernie's check of the plans shown (claudecheck.check_plans)
         self.rows: list = []
         self.book_words = ""
         self.row = None
@@ -1517,6 +1527,13 @@ class BriefDialog:
         page = ttk.Frame(self.body)
         self.l_notes = ttk.Label(page, text="", style="BriefAmber.TLabel", wraplength=1120, justify="left")
         self.l_notes.pack(anchor="w")
+        # Ask Bernie to check these plans (optional: the Claude link): her pick and why, in words only.
+        crow = ttk.Frame(page)
+        crow.pack(fill="x", pady=(4, 0))
+        self.l_check = ttk.Button(crow, text=claudecheck.CHECK_BUTTON, style="Brief.TButton", command=self.ask_check)
+        self.l_check.pack(side="left", anchor="n")
+        self.l_said = ttk.Label(crow, text="", style="Brief.TLabel", wraplength=860, justify="left")
+        self.l_said.pack(side="left", fill="x", expand=True, padx=(12, 0))
         holder = ttk.Frame(page)
         holder.pack(fill="both", expand=True, pady=(4, 4))
         self.l_canvas = tk.Canvas(holder, background=BG, highlightthickness=0, height=470)
@@ -1553,6 +1570,9 @@ class BriefDialog:
             self.say(got.get("why") or "No plan could be made for this race.")
             return
         self.result = got
+        self.checked = None
+        self.l_said.config(text="", style="Brief.TLabel")
+        self.l_check.state(["!disabled"])
         self.show(2)
         notes = list(got.get("notes") or [])
         if (self.row or {}).get("kind") == "wet":
@@ -1569,6 +1589,39 @@ class BriefDialog:
                 b.pack(side="left", padx=(0, 8))
                 b.config(text=f"Use Plan {letter}" + (" (recommended)" if p.get("recommended") else ""))
         self.draw_plans()
+
+    def check_link(self):
+        """The Claude link for Bernie's check (on the worker thread): None with the start window's tick off."""
+        if self.claude is None:
+            return None
+        if self._link is None:
+            self._link = self.claude()
+        return self._link
+
+    def ask_check(self) -> None:
+        """Ask Bernie to check these plans: Claude's pick and why, shown under the notes. The plans are
+        never changed by it; a failure says so and the calculated plans stand."""
+        result = self.result
+        if not result or not result.get("plans") or "check" in self.jobs.busy:
+            return
+        if self.claude is None:
+            self.l_said.config(text=claudecheck.NO_LINK_WORDS, style="BriefAmber.TLabel")
+            return
+        self.l_said.config(text=claudecheck.CHECKING_WORDS, style="BriefAmber.TLabel")
+        self.l_check.state(["disabled"])
+        race, row = self.race, self.row
+        self.jobs.run("check", lambda: claudecheck.check_plans(self.check_link(), result, race, row),
+                      lambda got, err: self.got_check(result, got, err))
+
+    def got_check(self, result, got, err) -> None:
+        self.l_check.state(["!disabled"])
+        if result is not self.result:                   # the plans were worked out again meanwhile
+            return
+        if err is not None or not isinstance(got, dict):
+            got = {"ok": False, "words": claudecheck.CHECK_FAIL_WORDS}
+        self.checked = got
+        self.l_said.config(text=got.get("words") or claudecheck.CHECK_FAIL_WORDS,
+                           style="BriefOk.TLabel" if got.get("ok") else "BriefAmber.TLabel")
 
     def draw_plans(self) -> None:
         if not self.result or not self.result.get("plans"):

@@ -2349,6 +2349,21 @@ lap on the kind it began on: the tyre tracker's `condition`); its burn (`_new_ki
 no lap on it; and the lap time expected on it. A plan made dry (`kind`) on a
 race that starts 10% wet or more on lap 1 says so once: "Race plan was made
 dry. Stops will be re-worked as it goes."
+With the Claude link up (a key and the start window's "Ask Claude to pick
+between the plans" tick), Claude re-checks the race plan while it is wet
+(raining, or the track 10% wet or more; claudecheck.py): when it turns wet,
+every 5 laps, on each Ask Bernie press, and once when it has dried. It may keep
+the plan or give new stop laps and tyres for them (`new`, `keep` or `auto`);
+the answer is checked (in order, after the lap under way, before the flag, no
+tyre the car lacks, no yellow in a game without full-course yellows) and then
+goes through the same `plans.fixed_plan` sums as any change of the plan: one
+that does not work is not taken ("Bernie's change did not work out: plan
+kept."), one that does is the plan from then on ("Plan changed. Box lap 11.",
+"Plan changed. Bernie re-checked the plan in the rain." on the screens), and
+the "fewer stops" drop leaves it alone until the next stop. Its weather swing
+("wetter" or "drying") is said once per swing with the compound's own name:
+"The rain is building: Wets may be needed soon." The change of kind itself
+stays with the crossover above. Without the link nothing of this runs.
 A plan the driver locks (A, B, C, the undercut, the cover, an Ask Bernie
 plan) suspends the race plan; unlocking goes back to it.
 
@@ -2680,7 +2695,10 @@ tyres: two on an axle or a side "Front Mediums. Keep Rears.", "Rear Mediums.
 Keep Fronts.", "Left Mediums. Keep Rights.", "Right Mediums. Keep Lefts.";
 one "Just Front Left."; three "Front Left, Front Right and Rear Left Mediums.
 Keep Rear Right." Stop planning is not changed by any of this: the words
-follow the take.
+follow the take. Ask Bernie no longer takes a three-tyre or diagonal answer
+from Claude (`bernie.CORNER_SETS`), nor one naming a tyre the car does not
+have (Inters on a GT3): the app's own plan is said instead, so its calls are
+always all four, a pair, one tyre or none.
 
 Where you come out (see
 [Where you come out after a stop](#where-you-come-out-after-a-stop)) is not in

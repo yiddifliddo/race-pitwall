@@ -1002,7 +1002,7 @@ class App:
                                           "bernie": self.bernie_state(),
                                           # No session: no race plan followed, no data run, no brief.
                                           "baseline": None, "data_run": None, "race_brief": None,
-                                          "data_run_sessions": None}).encode()
+                                          "data_run_sessions": None, "rain_check": None}).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -1028,6 +1028,7 @@ class App:
                     state.setdefault("baseline", None)
                     state.setdefault("data_run", None)
                     state.setdefault("data_run_sessions", None)
+                    state.setdefault("rain_check", None)
                     self._note_session(snap, state)        # the car and track, for the race plan's addresses
                     # The race plan's brief in practice, qualifying and warm-up (Main's card, Bernie's brief).
                     try:
@@ -1623,6 +1624,11 @@ class App:
         if got != "ask":
             return False, bernie.OFF_WORDS
         self._bernie_log("ask", how=how, claude=b.claude_ready())
+        # While it is wet, the race plan followed is checked again by Claude too (claudecheck.RainCheck:
+        # only with the link up and the plan followed; the engineer decides at its next update).
+        rain = getattr(self.engineer, "rain", None)
+        if rain is not None:
+            rain.press()
         self._say(bernie.CHECKING_WORDS, src="bernie", urgent=True, tag="bernie")
         return True, bernie.CHECKING_WORDS
 
@@ -1651,6 +1657,9 @@ class App:
         offer not locked in time lapsed without a word. All of it goes in the radio log."""
         got = self.bernie.tick(self.engineer)
         for ev in self.bernie.take_events():
+            self._bernie_log(**ev)
+        rain = getattr(self.engineer, "rain", None)
+        for ev in (rain.take_events() if rain is not None else ()):     # the rain check: asked, kept, changed ...
             self._bernie_log(**ev)
         if not got:
             return

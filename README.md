@@ -235,7 +235,11 @@ and troubleshooting, in plain words. This README is the project overview.
   lap, and says one plan: fuel or energy to take, which tyres, repair or not,
   the stop time (the pit lane, the stand and any repair), where you rejoin with
   the cars and gaps either side, whether another stop is needed and when, and
-  how it compares with the plan in force. With a Claude key loaded, Claude
+  how it compares with the plan in force (your race plan by its name: "8
+  seconds quicker than your race plan, ELMS Super 60 Spa."). The tyres are
+  always said in the stop's own words ("Front Mediums. Keep Rears.", "Just
+  Front Left.") and never a tyre the car does not have: Claude's Inters on a
+  GT3 are not used, the app's own plan is said instead. With a Claude key loaded, Claude
   works it out from the whole race picture; without one (or if Claude does not
   answer within 20 seconds: "Claude didn't answer, here's my own sums.") the
   app's own sums are said, never both. Then "Press lock within 15 seconds to
@@ -962,6 +966,14 @@ With a race plan followed, the sums are made against the plan's own stops,
 "Wets at the next stop." is taken back once if the lap times turn back ("No
 wets after all. Box lap 12. Keep These Tyres."), and after a change of tyre
 kind the plan is worked out again from the new tyres' own wear and burn.
+With a Claude key and the start window's "Ask Claude to pick between the
+plans" tick, Bernie (Claude) also re-checks the race plan while it is wet:
+when it turns wet, every 5 laps, and on each Ask Bernie press. She keeps it
+or moves its stops (only when the app's own sums say the car can drive
+them: "Plan changed. Box lap 11."), and says a weather swing once ("The
+rain is building: Wets may be needed soon."). Without the key nothing
+changes. Before the race, the Race Day Brief's **Ask Bernie to check these
+plans** shows which plan she would run and why, in words only.
 The change becomes part of the plans (the stop fits new tyres of that kind), the
 pit screen shows "BOX FOR WETS" with the evidence, and the voice says it as an
 urgent pit call. Tyre wear is kept per condition, and earlier sessions are

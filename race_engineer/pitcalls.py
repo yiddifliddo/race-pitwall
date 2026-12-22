@@ -992,7 +992,7 @@ class PitCalls:
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
     INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "plan_wet",
-            "datarun", "brief", "brief_note", "brief_remind")
+            "datarun", "brief", "brief_note", "brief_remind", "rain_swing")
     # No settling: they do not flicker (or are held already), or belong to their moment (the rejoin).
     # (A lock called off is held by the engineer already, and the lock has gone back to the plan by
     # the next update: said at once. So is a cover call -- the engineer offers it only once the car has
@@ -1001,12 +1001,13 @@ class PitCalls:
     # (A data run's line is made once by the run and does not change: nothing to settle.)
     # (The race brief's lines are made from the plan and the clock: nothing to settle either.)
     # (The race plan made dry on a wet start: made once from the plan and the start, nothing to settle.)
+    # (The rain check's weather swing: made once from Claude's answer, nothing to settle.)
     AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
-               "plan_changed", "plan_off", "plan_wet", "datarun", "brief", "brief_note", "brief_remind")
+               "plan_changed", "plan_off", "plan_wet", "datarun", "brief", "brief_note", "brief_remind", "rain_swing")
     STILL_ON_S = 60.0            # "You're still on Mediums." is looked for this long after the pit exit
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
     # call too: "box this lap" said late is the wrong lap).
-    LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now")
+    LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now", "rain_swing")
     OUT_MOVE = 2                 # "Out P14." from the box when the place has moved this much since last said
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
@@ -1381,6 +1382,11 @@ class PitCalls:
             wanted[("rain_stop", eps["rain_stop"])] = "Rain stopping."
         if wx.get("drying") and eps.get("drying"):
             wanted[("drying", eps["drying"])] = "Track drying."
+        # Claude's rain check saw the weather swing to wetter or drier (claudecheck.RainCheck), by the
+        # compound's own name: "The track is drying: Mediums may be needed soon." Once a swing.
+        rc = state.get("rain_check") or {}
+        if rc.get("swing_n") and rc.get("swing_words") and state["session"].get("race"):
+            wanted[("rain_swing", rc["swing_n"])] = rc["swing_words"]
         # The race plan, once when it is first followed: "Race plan: long first. First stop lap 29."
         # And, made dry on a wet start: "Race plan was made dry. Stops will be re-worked as it goes."
         wanted.update({k: w for k, w in plan_said.items() if k[0] == "plan_start"})
