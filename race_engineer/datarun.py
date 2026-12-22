@@ -35,8 +35,11 @@ Three parts, none of which knows the engineer (it feeds them plain numbers):
             both stints), stand_check (the time stood still against the game's own estimate).
   DataRun   the run itself: garage -> run1 -> box -> run2 -> done. It says what to set in the
             garage, gives the engineer the one stop to call (a baseline plan), counts the laps, says
-            what it measured, and at the end gives the figures for the car book (and, when the run
-            was completed by its plan, which session it was).
+            what it measured, gives its figures so far for the car book as it goes (once a lap, and
+            at the stop: take_progress), and at the end gives them all (and, when the run was
+            completed by its plan, which session it was). Every write of one run carries its own
+            mark (run_id), so the book keeps it as one run however often it is written, and a run
+            cut off by the app being closed or killed has its figures in the book up to its last lap.
 
 The app only reads the game: every number here is advice the driver sets by hand, so a load is given
 in the order the game's garage shows it (virtual energy %, the laps beside it, the fuel ratio, the
@@ -58,8 +61,9 @@ kept for good, with the track and air temperature its latest run was measured at
 dropped for being old. The engineer reads this car's entry by itself in every session (practice,
 qualifying and the race), so a race plans from what the data run measured from lap 1.
 
-Standard library only. Pure sums: no clock (the date a run was made is given by the caller), no
-threads of its own, no network, and no file touched but the car book's own.
+Standard library only (and pitcalls.tyre_words, for the tyres the ratio line names). Pure sums: no
+clock (the date a run was made is given by the caller; a run's mark is random), no threads of its
+own, no network, and no file touched but the car book's own.
 """
 from __future__ import annotations
 
@@ -132,6 +136,7 @@ STOP_MARGIN_LAPS = raceplan.MARGIN_LAPS + plans.Assumptions().finish_margin_laps
 
 _LOCK = threading.RLock()  # one reader or writer of a book file at a time
 _DATE = re.compile(r"^(\d{4})-(\d\d)-(\d\d)$")
+_RUN_ID = re.compile(r"^[0-9a-f]{8,32}$")   # a run's own mark in the book (DataRun.run_id): no name, no clock
 _PIT = ("stationary_s", "refuel_l_per_s", "energy_pct_per_s", "tyre_change_s")
 
 
@@ -288,10 +293,28 @@ def _entry(row) -> dict | None:
         return None
     runs = row.get("runs")
     runs = runs if isinstance(runs, int) and not isinstance(runs, bool) and 1 <= runs <= 100000 else 1
-    return {"game": row["game"], "track": track, "car": car, "cls": cls, "kind": row["kind"],
-            "car_known": row.get("car_known") is not False, "runs": runs, "at": at,
-            "track_temp_c": _temp(row.get("track_temp_c")), "air_temp_c": _temp(row.get("air_temp_c")), "fig": fig,
-            "sessions": sessions_of(row.get("sessions"))}
+    out = {"game": row["game"], "track": track, "car": car, "cls": cls, "kind": row["kind"],
+           "car_known": row.get("car_known") is not False, "runs": runs, "at": at,
+           "track_temp_c": _temp(row.get("track_temp_c")), "air_temp_c": _temp(row.get("air_temp_c")), "fig": fig,
+           "sessions": sessions_of(row.get("sessions"))}
+    run = _run_mark(row.get("run"), at)
+    if run is not None:
+        out["run"] = run
+    return out
+
+
+def _run_mark(got, at: str | None = None) -> dict | None:
+    """The latest run's mark in an entry, checked (the file can be edited): {"id": the run's own
+    mark, "was": the entry's figures from before that run}, or None when it is not one."""
+    if not isinstance(got, dict) or not isinstance(got.get("id"), str) or not _RUN_ID.match(got["id"]):
+        return None
+    was_in = got.get("was") if isinstance(got.get("was"), dict) else {}
+    was = {}
+    for name in raceplan.FIGURES:
+        f = _figure(name, was_in.get(name), at) if isinstance(was_in.get(name), dict) else None
+        if f is not None:
+            was[name] = f
+    return {"id": got["id"], "was": was}
 
 
 class CarBook:
@@ -305,7 +328,9 @@ class CarBook:
     is what raceplan.figures takes as `car_entry`; "sessions" is {"60": "YYYY-MM-DD" or None, "90":
     ...}, the practice sessions (kinds of data run) completed for this car here, each with the day of
     the last one. The temperatures are the latest run's (degrees C as the
-    game gives them, the mean over its counted laps; None when the game gave none).
+    game gives them, the mean over its counted laps; None when the game gave none). In the file an
+    entry may also hold "run": {"id", "was"}, the latest run's own mark and the figures from before
+    it, so a run written as it goes is one run (put's `run`); it is never given out.
 
     Every entry is kept for good: nothing is ever dropped for being old, however many there are.
 
@@ -483,7 +508,7 @@ class CarBook:
 
     # -- writing -----------------------------------------------------------------------------------
     def put(self, game, track, car, kind, cls, fig, at, temps: dict | None = None,
-            session=None) -> bool:
+            session=None, run=None) -> bool:
         """Merge one run's figures into the entry for this car and save the book. `fig`: {name:
         {"v", "n", "from": "measured" or "game"}} by raceplan.FIGURES' names (a plain number is taken
         as measured); `at`: the day of the run, "YYYY-MM-DD". Each figure the run gives replaces the
@@ -493,7 +518,14 @@ class CarBook:
         run measured them (the entry then has this run's; None for one the game did not give).
         `session`: "60" or "90" when the run was a
         practice session completed by its plan (DataRun.result), so the entry's "sessions" keeps
-        it with the day; None (a run ended early) leaves the sessions as they were.
+        it with the day; None (a run ended early, or a run still on) leaves the sessions as they were.
+
+        `run`: the run's own mark (DataRun.run_id), for a run written again and again as it goes
+        (DataRun.take_progress, then its result). The put of a run the entry already has is the
+        same run again: its runs are not counted again, and its figures so far go over the entry's
+        figures from before that run (kept in the entry as "run": {"id", "was"}), so a figure an
+        earlier put of it gave and this one does not give is the one from before the run again.
+        None: a run written once (the entry's mark is dropped).
 
         False when nothing was saved: no folder, a game, track, kind or date that is not one, no
         figure in range, a file that cannot be read or moved now, or a book that would grow past
@@ -520,12 +552,20 @@ class CarBook:
                 if session in SESSIONS:
                     done[session] = when
                 temps = temps if isinstance(temps, dict) else {}
+                mark = run if isinstance(run, str) and _RUN_ID.match(run) else None
+                again = mark is not None and old is not None and (old.get("run") or {}).get("id") == mark
+                # The figures this run goes over: the entry's from before it (the same run again), else
+                # the entry's as they are.
+                was = old["run"]["was"] if again else (old["fig"] if old else {})
+                runs = old["runs"] if again else (old["runs"] if old else 0) + 1
                 entry = {"game": game, "track": raceplan.short_name(track), "car": model or cls_name,
                          "cls": cls_name, "kind": kind, "car_known": known,
-                         "runs": min(100000, (old["runs"] if old else 0) + 1), "at": when,
+                         "runs": min(100000, runs), "at": when,
                          "track_temp_c": _temp(temps.get("track_temp_c")),
                          "air_temp_c": _temp(temps.get("air_temp_c")),
-                         "fig": {**(old["fig"] if old else {}), **new}, "sessions": done}
+                         "fig": {**was, **new}, "sessions": done}
+                if mark is not None:
+                    entry["run"] = {"id": mark, "was": {k: dict(f) for k, f in was.items()}}
                 cars = {k: e for k, e in self._cars.items() if k != key}
                 cars[key] = entry                # the newest last; every other entry is kept as it is
                 if not self._write(cars):
@@ -962,7 +1002,39 @@ def load_words(start: dict) -> str:
     return " ".join(out)
 
 
-RATIO_WORDS = "Fuel ratio measured: {ratio:.2f}."
+def ratio_line(need, *, on=None, stop_ratio=None, tyres: str = "") -> str:
+    """The ratio line, said once the ratio is measured: "This car needs fuel ratio 0.82. You are on
+    0.60: the fuel runs out before the energy. Set 0.82 at the stop. All New Mediums." `need`: the
+    ratio the car needs (fuel_ratio's "say"); `on`: the ratio the car is on (what it left the pits
+    with), its sentence left out when None: lower than `need` by more than RATIO_RIGHT the fuel runs
+    out first, higher the energy does, else "right"; `stop_ratio`: the ratio to set at the stop
+    still to come (None: no stop to set it at, or a car set in litres); `tyres`: the stop's tyres
+    as the box calls say them (pitcalls.tyre_words), "" for none. The ratios to two places, as the
+    menu shows them (the voice says "nought point eighty-two")."""
+    need = round(float(need), 2)
+    out = [NEED_WORDS.format(need=need)]
+    got = _pos(on)
+    if got is not None:
+        got = round(got, 2)
+        if abs(got - need) <= RATIO_RIGHT + 1e-9:
+            out.append(ON_RIGHT_WORDS.format(on=got))
+        else:
+            out.append((ON_SHORT_WORDS if got < need else ON_LONG_WORDS).format(on=got))
+    if _pos(stop_ratio) is not None:
+        out.append(SET_WORDS.format(ratio=round(float(stop_ratio), 2)))
+    if tyres:
+        out.append(tyres.rstrip(".") + ".")
+    return " ".join(out)
+
+
+# The ratio line (ratio_line), said once the ratio is measured: what the car needs, what it is on
+# (when that is known), what to set at the stop and the stop's tyres.
+NEED_WORDS = "This car needs fuel ratio {need:.2f}."
+ON_SHORT_WORDS = "You are on {on:.2f}: the fuel runs out before the energy."
+ON_LONG_WORDS = "You are on {on:.2f}: the energy runs out before the fuel."
+ON_RIGHT_WORDS = "You are on {on:.2f}: right."
+SET_WORDS = "Set {ratio:.2f} at the stop."
+RATIO_RIGHT = 0.02         # the ratio on the car is right when it is this close to the one needed
 FULL_START_WORDS = "Not enough known yet for a light start: start full."
 # The 60 kind that cannot start light enough (LIGHT_MIN_LAPS, light_enough): a car that uses its load
 # fast, or a first run's bigger margin. It does not count as the 60 minute session.
@@ -975,6 +1047,9 @@ MOVED_WORDS = "Box earlier, at the end of lap {lap}: the {what} will not last to
 GARAGE_WORDS = "That was the garage, not a pit stop."
 DONE_WORDS = "Data run complete."
 ENDED_WORDS = "Data run ended."
+# A run ended early (stopped, the session over, the game gone, the app closed) with figures for the
+# car book: its end line says they are kept (they are written as the run goes, and once more at its end).
+KEPT_WORDS = "Kept in the car book."
 NOT_STARTED_WORDS = "It never started: it starts in the pits or the garage."
 WAIT_WORDS = "Data run: box to start it."
 # What was measured, in the words the last call uses, the most useful first.
@@ -1017,7 +1092,14 @@ class DataRun:
                        plan is {"key": "datarun", "name": "Practice data run", "shape": "even",
                        "stop_laps": [lap], "new_tyres": [True], "start": {...}}
       state()          state["data_run"]
+      take_progress()  the figures so far for the car book while the run is on, once a lap at most
+                       (after a lap with something measured, and after the stop): result()'s
+                       shape, never with a session; None when there is nothing new
       result()         the figures for the car book once the run is done (take_result(): once)
+
+    Every write of this run carries `run_id` (CarBook.put's `run`): the book keeps it as one run.
+    `keeps`: the engineer has a car book to write to (the end line of a run ended early then says
+    its figures are kept: KEPT_WORDS).
 
     `car` is the car MODEL (None, or the class name, when it is not known: the class then stands
     in); `car_entry` the car book's entry for this car here (CarBook.entry), for the ratio to start
@@ -1038,7 +1120,11 @@ class DataRun:
     ("YYYY-MM-DD", given by the caller: there is no clock here), for state()["sessions"]."""
 
     def __init__(self, *, game=None, track=None, car=None, cls=None, kind="dry", car_entry: dict | None = None,
-                 minutes=None, day=None):
+                 minutes=None, day=None, keeps: bool = True, run_id: str | None = None):
+        # This run's own mark in the car book (CarBook.put's `run`): random, so no name and no clock.
+        self.run_id = run_id if isinstance(run_id, str) and _RUN_ID.match(run_id) else os.urandom(8).hex()
+        self.keeps = bool(keeps)
+        self._progress_due = False               # something new was measured: take_progress gives it
         self.game = game if game in raceplan.GAMES else None
         self.track = raceplan.short_name(track)
         self.cls = _name(cls)
@@ -1151,10 +1237,32 @@ class DataRun:
         "from"}}, "temps": {"track_temp_c", "air_temp_c"}, "session": "60" or "90" when the run was
         completed by its plan (session_done), else None} for CarBook.put (which wants the day as
         well), with raceplan.FIGURES' names and "from" "measured" or "game"; the temperatures are
-        the mean over the run's counted laps (None when the game gave none). None while the run is
-        on, and when nothing was measured."""
+        the mean over the run's counted laps (None when the game gave none), "run": run_id. None
+        while the run is on, and when nothing was measured."""
         return None if self._result is None else dict(self._result, fig={k: dict(v) for k, v in self._result["fig"].items()},
                                                       temps=dict(self._result["temps"]))
+
+    def take_progress(self) -> dict | None:
+        """While the run is on: its figures so far for the car book, in result()'s shape with
+        "session" None (a run not done is never its practice session), when something was measured
+        since they were last taken (a lap with a measured figure, or the stop made); else None. So
+        a run cut off with no end (the app killed) has its figures in the book up to its last lap.
+        Once the run is done its figures are result()'s."""
+        if not self._progress_due or self.phase == "done":
+            return None
+        self._progress_due = False
+        got = self._figures()
+        return None if got is None else dict(got, session=None)
+
+    def _figures(self) -> dict | None:
+        """The run's figures as they stand, for the car book: result()'s shape with "session" None,
+        or None when nothing is measured yet."""
+        if not any(v["from"] == "measured" for v in self._fig.values()):
+            return None
+        return {"game": self.game, "track": self.track, "car": self.car, "cls": self.cls, "kind": self.kind,
+                "fig": {k: dict(v) for k, v in self._fig.items()},
+                "temps": {k: round(statistics.fmean(v), 1) if v else None for k, v in self._temps.items()},
+                "session": None, "run": self.run_id}
 
     def take_result(self) -> dict | None:
         """result(), handed out once."""
@@ -1207,7 +1315,8 @@ class DataRun:
                lap_s=None, fuel_per_lap=None, energy_per_lap=None,
                ratio_set=None, ratio_max=None, fuel_item: bool | None = None,
                still_s=None, est_stop_s=None, pit_times: dict | None = None,
-               lane_loss_s=None, cold_tyre_s=None, wear_per_lap=None, burn_measured: bool | None = None) -> None:
+               lane_loss_s=None, cold_tyre_s=None, wear_per_lap=None, burn_measured: bool | None = None,
+               tyre_name: str | None = None) -> None:
         """Once every update, with what the engineer has (leave out, or give None for, what it has
         not):
 
@@ -1231,7 +1340,10 @@ class DataRun:
                                             wear of the fastest-wearing wheel
           burn_measured True: `fuel_per_lap` (and `energy_per_lap`) are this session's own laps,
                         not earlier sessions' (a light start then takes the usual margin; None
-                        keeps what was last said, False at first)"""
+                        keeps what was last said, False at first)
+          tyre_name     the game's name for the compound on the car ("Medium": pitcalls.tyre_name),
+                        for the stop's tyres in the ratio line ("All New Mediums"); None: "All
+                        New Tyres\""""
         f = self._f
         for key, v in (("elapsed_s", elapsed_s), ("time_left_s", time_left_s), ("fuel_l", fuel_l),
                        ("energy_pct", energy_pct), ("capacity_l", capacity_l), ("tyre_age", tyre_age),
@@ -1248,6 +1360,11 @@ class DataRun:
             f["fuel_item"] = fuel_item
         if isinstance(burn_measured, bool):
             f["burn_measured"] = burn_measured
+        name = tyre_name.strip()[:CAR_MAX] if isinstance(tyre_name, str) else ""
+        if name:
+            f["tyre_name"] = name
+        else:
+            f.pop("tyre_name", None)             # a reading of now, as the fuel is
         if isinstance(pit_times, dict):
             f["pit_times"] = {k: _pos(pit_times.get(k)) for k in _PIT if _pos(pit_times.get(k)) is not None}
         n = _num(laps)
@@ -1329,8 +1446,10 @@ class DataRun:
                 fuel += used / 2.0               # on board at the middle of the lap
             leg["rows"].append((float(leg["laps"]) if age is None else age, t, fuel))
         self._measure()
+        if any(v["from"] == "measured" for v in self._fig.values()):
+            self._progress_due = True            # the figures so far, for the car book (take_progress)
         if self._ratio is not None and "datarun_ratio" not in self._said:
-            self._say("datarun_ratio", RATIO_WORDS.format(ratio=self._ratio["say"]))
+            self._say("datarun_ratio", self._ratio_words())
         if self.phase == "run2":
             if self._plan is not None and self._f["laps"] >= self._plan["end_lap"]:
                 self._finish(reached=True)       # the end of the plan
@@ -1363,6 +1482,27 @@ class DataRun:
 
     def _burn(self) -> tuple[float | None, float | None]:
         return self._burn_of("fuel_per_lap"), (self._burn_of("energy_per_lap") if self._energy_car else None)
+
+    def _on_ratio(self) -> float | None:
+        """The fuel ratio the car is on: the litres over the energy it left the pits with, else the
+        start load's ratio; None when neither is known."""
+        seen = self._seen or {}
+        fuel, energy = _pos(seen.get("fuel_l")), _pos(seen.get("energy_pct"))
+        if fuel is not None and energy is not None:
+            return fuel / energy
+        return _pos((self._start or {}).get("fuel_ratio"))
+
+    def _ratio_words(self) -> str:
+        """The ratio line (ratio_line): what the car needs (the measured ratio with its margin),
+        what it is on, and, with the stop still to come, the ratio to set there (the stop's own:
+        fill_load, none for a car set in litres) and its tyres (all four new: pitcalls.tyre_words
+        with the game's name for the compound, "All New Tyres" when it is not known)."""
+        stop_ratio, tyres = None, ""
+        if self.phase in ("run1", "box") and not self._no_time():
+            from .pitcalls import tyre_words     # (here: pitcalls is not needed to load this module)
+            stop_ratio = fill_load(**self._load_args())["fuel_ratio"]
+            tyres = tyre_words({"new_tyres": True}, self._f.get("tyre_name"))
+        return ratio_line(self._ratio["say"], on=self._on_ratio(), stop_ratio=stop_ratio, tyres=tyres)
 
     def _say(self, key: str, text: str) -> None:
         if key not in self._said:
@@ -1719,6 +1859,9 @@ class DataRun:
                       "session_laps": left}
         self._emit()                             # (the stop is made: the plan is taken away)
         self._run2_note()
+        # The stop's figures, for the car book at once (update() works them out again before the
+        # engineer takes them: the phase changed).
+        self._progress_due = True
 
     def _median_lap(self) -> float | None:
         return statistics.median(self._lap_times) if self._lap_times else None
@@ -1741,11 +1884,10 @@ class DataRun:
         driven = bool(stop_made and len(self._legs) >= 2 and reached and self.session in SESSIONS)
         light = (self._start or {}).get("fill") == "light" or "fuel_s_per_l" in measured
         self.session_done = driven and (self.session != "60" or light)
-        self._result = None if not measured else {
-            "game": self.game, "track": self.track, "car": self.car, "cls": self.cls, "kind": self.kind,
-            "fig": {k: dict(v) for k, v in self._fig.items()},
-            "temps": {k: round(statistics.fmean(v), 1) if v else None for k, v in self._temps.items()},
-            "session": self.session if self.session_done else None}
+        got = self._figures()
+        self._result = None if not measured or got is None else dict(
+            got, session=self.session if self.session_done else None)
+        self._progress_due = False
         names = []
         for key, word in _SAID:
             if key in measured:
@@ -1754,6 +1896,7 @@ class DataRun:
             told = NOT_STARTED_WORDS if not self._legs else "Nothing could be measured: not enough clean laps."
         else:
             told = "Measured " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]) + "."
+        said = told
         if self._result is not None and book_key(self.game, self.track, self.car, self.kind) is not None:
             # Which practice sessions this car still needs here (the car book's, with this one).
             sessions = dict(self._sessions)
@@ -1761,9 +1904,14 @@ class DataRun:
                 sessions[self.session] = self.day or "done"
             elif driven and self.session == "60":
                 told = f"{told} {SIXTY_FULL_WORDS}"
+            # Ended early: what it measured is kept all the same (said; the screen's note says
+            # what became of the write itself: Engineer._run_state).
+            kept = f" {KEPT_WORDS}" if self.keeps and not self.complete else ""
+            said = f"{told}{kept} {sessions_words(sessions)}"
             told = f"{told} {sessions_words(sessions)}"
-        self._say("datarun_done", f"{DONE_WORDS if self.complete else ENDED_WORDS} {told}")
-        self._note = f"{DONE_WORDS if self.complete else ENDED_WORDS} {told}"
+        head = DONE_WORDS if self.complete else ENDED_WORDS
+        self._say("datarun_done", f"{head} {said}")
+        self._note = f"{head} {told}"
         self._base_laps, self._base_out = None, (None,)
 
     # -- what is measured ----------------------------------------------------------------------------

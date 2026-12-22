@@ -407,7 +407,8 @@ Phases, in `state["data_run"]["phase"]`:
    Bernie, once: "Practice data run. Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You should
    see 96 litres. One stop, I will call it." (litres cars: "Fuel 60 litres, 22 laps.")
    Shown on the screens in the game's order so it can be read against the garage screen.
-2. `run1`: counts clean laps. At 5 clean laps the ratio is measured: "Fuel ratio measured: 0.86."
+2. `run1`: counts clean laps. At 5 clean laps the ratio is measured: "This car needs fuel ratio 0.86.
+   You are on 0.99: the energy runs out before the fuel. Set 0.86 at the stop. All New Mediums."
 3. `box`: the one stop, called like any stop (it is a baseline with `key: "datarun"`): "Box this
    lap. Energy to 55 percent. Fuel ratio 0.86. New tyres." The stop takes **four new tyres** and
    **less energy than the car started on** (only what stint 2 needs): two stints on different loads

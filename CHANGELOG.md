@@ -47,9 +47,31 @@ While the version starts with 0, anything can still change between versions.
   car is in the pits for it, and in the data run's garage phase (after
   "That was the garage, not a pit stop." on its own, with the load to set
   added). Otherwise it repeats the last call as before.
+- In the data run's first stint the repeat key says the ratio line again
+  (below), from when it is said until the stop's countdown takes over 5 laps
+  before the stop.
+- A practice data run is saved as it goes: its figures so far go into the
+  car book once the first are measured, then after every lap and at the
+  stop, so closing or losing the app loses at most the lap under way. The
+  book keeps the run as one run however often it is written, and a run is
+  only ever counted as its 60 or 90 minute session when it was completed by
+  its plan.
 
 ### Changed
 
+- The data run's ratio line says what the car needs, what it is on and what
+  to do at the stop: "This car needs fuel ratio 0.82. You are on 0.60: the
+  fuel runs out before the energy. Set 0.82 at the stop. All New Mediums."
+  ("the energy runs out before the fuel" when the car is on more than it
+  needs, "You are on 0.82: right." within 0.02). It used to say only "Fuel
+  ratio measured: 0.82.". The ratio on the car is the one it left the pits
+  with; that sentence is left out when it is not known.
+- A data run ended early says its figures are kept: "Data run ended.
+  Measured fuel ratio 0.82, fuel use and tyre wear. Kept in the car book. 60
+  and 90 minute sessions still to do." ("Kept in the car book." is left out
+  when the car book could not be written.)
+- New in the API: the car book's `put` takes the run's own mark (`run`), and
+  a data run's result has it; the car book file may hold `run` in an entry.
 - The Race plan page starts with the practice data run, the step done
   first, before the race: it is now part 1, then Race, The figures and The
   plans.
@@ -131,6 +153,16 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- A practice data run was lost when the app was stopped by closing its
+  console window (the usual way): nothing was written to the car book, so
+  the fuel ratio, fuel use and lap times measured had to be driven again.
+  Closing the console window now puts the game's volume back, then ends the
+  run and writes it to the car book, then closes the radio log, all within
+  the few seconds Windows gives (it never holds the close up). The game
+  going away or its session ending mid-run also ends the run and writes it,
+  as a new session does. A short wait after which the same session comes
+  back (a replay, iRacing's data stalling, the car not in the session yet)
+  leaves the run on, counting laps.
 - In the practice data run the stop's instructions were never said: "Box in
   3 laps." and "Box next lap." had no set-up in them, and the driver came in
   at the next pit entry, a lap before the stop planned, so the box call on

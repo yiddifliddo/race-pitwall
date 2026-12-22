@@ -85,6 +85,11 @@ MAP_NAME = "LMU_Data"
 WEB_API_PORT = 6397          # "WebUI port" in the game's UserData\player\Settings.JSON
 MAX_VEHICLES = 104
 MAX_PATH = 260
+# Two waits that mean the session is over for good (App._wait ends a practice data run on them): the
+# game closed, and the game back in its menus with no session loaded. Every LMU wait that starts
+# "Waiting for Le Mans Ultimate" means the game is not there.
+GONE_HEAD = "Waiting for Le Mans Ultimate"
+NO_SESSION = "Le Mans Ultimate is running. Waiting for a session to load."
 
 # ScoringInfoV01.mSectorFlag index for sectors 1, 2, 3, and the values it takes.
 # Checked on the live game (Watkins Glen, 11 December 2026): a car stopped in sector 2
@@ -1119,7 +1124,7 @@ class LmuSource:
         length = info.mLapDist
         count = info.mNumVehicles
         if not (0 < count <= MAX_VEHICLES) or not track or not math.isfinite(length) or length <= 0:
-            raise SourceNotReady("Le Mans Ultimate is running. Waiting for a session to load.")
+            raise SourceNotReady(NO_SESSION)
         vehicles = [scoring.vehScoringInfo[i] for i in range(count)]
         me = next((v for v in vehicles if v.mIsPlayer), None)
         if me is None:

@@ -2445,7 +2445,22 @@ kind of tyre, what the plans above would otherwise assume.
 - **The car book.** One entry per game, track, car model and kind of tyre. A run's
   figures replace the old ones they measured again; the others keep their own
   date. `sessions` keeps `{"60": date, "90": date}`: a completed run sets its
-  own kind's day, a run ended early leaves both as they were.
+  own kind's day, a run ended early leaves both as they were. A run is written
+  as it goes (its figures so far once the first are measured, then after every
+  lap and at the stop) and once more at its end, every write with the run's own
+  mark: the book counts it as one run, and its figures go over the entry's from
+  before the run, so a figure an earlier write gave that the laps no longer pin
+  down is the one from before again. A run cut off with no end (the app closed
+  or killed) is in the book up to its last lap, never as a session done.
+- **The ratio line.** Once 5 clean laps have measured the ratio: what the car
+  needs (the thirstiest recent lap with the usual margin), what it is on (the
+  litres over the energy it left the pits with, else the start load's ratio;
+  left out when neither is known), and with the stop still to come the ratio to
+  set there and its tyres: "This car needs fuel ratio 0.82. You are on 0.60: the
+  fuel runs out before the energy. Set 0.82 at the stop. All New Mediums." On
+  more than it needs, "the energy runs out before the fuel"; within 0.02, "You
+  are on 0.82: right." The repeat key says it again until the stop's countdown
+  takes over.
 - **Which load gives what.** The lap time per litre needs two stints on loads
   10 L or more apart at the same tyre ages: the 60 kind gives that (a light
   stint 1, a full stint 2). The 90 kind's two stints start on the same load, so
@@ -2574,8 +2589,9 @@ Rules:
   countdown jumps (from 4 laps straight to 2, say), that call is skipped.
 - **The stop box and the repeat key.** Main's stop box (`next_stop.countdown`,
   `pitcalls.StopBox`) shows the same stop from 5 laps out until the car leaves
-  the pit lane. The repeat key says its `words` while it is shown, and in a
-  practice data run's garage phase the run's set-up line.
+  the pit lane. The repeat key says its `words` while it is shown, in a
+  practice data run's garage phase the run's set-up line, and in its first
+  stint, from the ratio line until the countdown, the ratio line.
 - **"Box this lap" can repeat** on the next lap if you did not pit and the plan
   still asks for a stop on that lap. A locked plan always does: it moves a
   missed stop to the lap you are on.

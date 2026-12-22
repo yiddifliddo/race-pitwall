@@ -463,7 +463,8 @@ class Engineer:
     def set_car_book(self, book) -> None:
         """Give the engineer the car book (a datarun.CarBook, or None: nothing is kept). A practice
         data run reads this car's entry from it, for the fuel ratio to start on, and writes what it
-        measured into it once, when the run is done. Safe to call from another thread, before the
+        measured into it as it goes (once a lap at most) and once more when the run is done, as one
+        run. Safe to call from another thread, before the
         first update too: the book is handed over to update() the way select_plan's plan is."""
         self._book_in = (book,)
 
@@ -490,9 +491,10 @@ class Engineer:
         return True
 
     def close(self) -> None:
-        """This engineer is done with (a new session's takes its place, the game went away, the app
-        stops): a data run still under way is ended with what it has, and what a run measured is
-        written to the car book if it has not been. Call it on the update loop's thread. Never
+        """This engineer is done with (a new session's takes its place, the game went away or the
+        session ended, the app stops or its console window is closed): a data run still under way is
+        ended with what it has, and what a run measured is written to the car book if it has not
+        been. Call it on the update loop's thread, or with the loop held (App._close_run). Never
         raises; calling it again does nothing more."""
         try:
             run = self._run
@@ -1865,9 +1867,10 @@ class Engineer:
         What another thread handed over is taken up (the car book, the wish to start or stop); the
         run is fed what this update already has (_run_feed); its lines for the voice, its plan and,
         once it is done, its figures are taken from it (_run_collect, _run_base_sync); and the
-        figures go to the car book (_run_write). Everything is in memory but that one write, which
-        is made when the run is done (it completed, it was stopped, the session ended): never
-        while the run is still counting laps.
+        figures go to the car book: as the run goes (_run_keep: its figures so far, once a lap at
+        most and at the stop, so a run cut off with no end keeps them up to its last lap) and once
+        more when it is done (_run_write: it completed, it was stopped, the session ended, the game
+        went away, the app closed), all of them one run in the book.
 
         A fault in any of it never stops an update: the run is dropped and the state says so."""
         try:
@@ -1919,7 +1922,8 @@ class Engineer:
             self._run_write()                      # the run before it, if its figures are still waiting
             self._run_result = None
         self._run = datarun.DataRun(game=game, track=snap.track_name, car=car, cls=player.cls, kind=kind,
-                                    car_entry=entry, minutes=minutes, day=time.strftime("%Y-%m-%d"))
+                                    car_entry=entry, minutes=minutes, day=time.strftime("%Y-%m-%d"),
+                                    keeps=self._car_book is not None)
         self._run_n += 1
         self._run_lines = []
         self._run_saved = self._run_fault = self._run_hold = None
@@ -1963,7 +1967,9 @@ class Engineer:
             wear_per_lap=max(rates) if rates else None,
             # The burn is this session's own laps (_burn_rates), not earlier sessions': a light
             # start then carries the usual margin, not a first run's.
-            burn_measured=bool(self.fuel.samples) and (not energy_car or bool(self.energy.samples)))
+            burn_measured=bool(self.fuel.samples) and (not energy_car or bool(self.energy.samples)),
+            # The compound on the car, named as the box calls name it: the ratio line's tyres.
+            tyre_name=tyre_name({"compounds": self.compounds.state()}))
         if lap_done:
             wear = [tr.last_lap_used for tr in self.tyres.trackers if tr.last_lap_counted and tr.last_lap_used]
             # A lap with a spin, an off, a hit, a yellow where the car was or the game's lap-invalid
@@ -1990,9 +1996,34 @@ class Engineer:
         ratio = run.measured_ratio
         if ratio is not None:
             self._run_ratio = ratio
+        got = run.take_progress()
+        if got is not None and self._run_result is None:
+            self._run_keep(got)                    # the figures so far, as the run goes (once a lap)
         res = run.take_result()
         if res is not None:
             self._run_result = {"res": res, "tries": 0}
+
+    def _run_keep(self, got: dict) -> None:
+        """A run's figures so far into the car book while it is on (datarun.DataRun.take_progress:
+        once a lap at most, and at the stop), with the run's own mark, so the book keeps it as one
+        run however often it is written and never as a practice session done (CarBook.put). A run
+        cut off with no end (the app killed, the console window closed before the save) then has its
+        figures in the book up to its last lap. A write that fails is not tried again: the next lap's
+        figures go in its place (the note says they are not saved meanwhile). Never raises."""
+        book = self._car_book
+        if book is None:
+            return
+        try:
+            ok = bool(book.put(got["game"], got["track"], got["car"], got["kind"], got["cls"], got["fig"],
+                               time.strftime("%Y-%m-%d"), temps=got.get("temps"), session=None,
+                               run=got.get("run")))
+        except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
+            ok = False
+        if ok:
+            self._run_saved = None
+            return
+        problem = getattr(book, "problem", None)
+        self._run_saved = f"{problem} {DATARUN_NOT_SAVED}" if isinstance(problem, str) and problem else DATARUN_NOT_SAVED
 
     def _run_base_sync(self) -> None:
         """The plan the engineer follows kept as the data run has it: given when the run has planned
@@ -2015,7 +2046,8 @@ class Engineer:
 
     def _run_write(self) -> None:
         """A finished run's figures into the car book: one put (CarBook.put merges this run into the
-        car's entry and saves the file), and what became of it in plain words for the state. A put
+        car's entry and saves the file; with the run's own mark, so the writes made as it went and
+        this one are one run), and what became of it in plain words for the state. A put
         that fails is tried again as the car next comes into the pits and at close(), a few times
         at most; until one succeeds the note says the figures are not saved. Never raises."""
         held = self._run_result
@@ -2030,7 +2062,7 @@ class Engineer:
         try:
             ok = bool(book.put(res["game"], res["track"], res["car"], res["kind"], res["cls"], res["fig"],
                                time.strftime("%Y-%m-%d"), temps=res.get("temps"),
-                               session=res.get("session")))
+                               session=res.get("session"), run=res.get("run")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:
@@ -2039,6 +2071,12 @@ class Engineer:
             return
         problem = getattr(book, "problem", None)
         self._run_saved = f"{problem} {DATARUN_NOT_SAVED}" if isinstance(problem, str) and problem else DATARUN_NOT_SAVED
+        # The end line of a run ended early says its figures are kept (datarun.KEPT_WORDS): not when
+        # they could not be written. Changed before it is said (the first write is made in the same
+        # update as the line); the line is said once a run whatever its words (PitCalls).
+        kept = f" {datarun.KEPT_WORDS}"
+        self._run_lines = [dict(x, text=x["text"].replace(kept, "")) if x.get("key") == "datarun_done"
+                           and kept in x.get("text", "") else x for x in self._run_lines]
         if held["tries"] >= DATARUN_WRITE_TRIES:
             self._run_result = None
 

@@ -651,6 +651,9 @@ SESSION_EXPIRED = 2                  # AudioSessionStateExpired
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 ERROR_ACCESS_DENIED = 5
 CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT = 2, 5, 6
+# Windows ends a process whose console window is being closed about 5 seconds after it tells it; the
+# close handler waits at most this long for what it runs, then lets Windows go on.
+CONSOLE_CLOSE_WAIT_S = 4.0
 
 
 def name_from_identifier(identifier: str | None) -> str | None:
@@ -664,23 +667,35 @@ def name_from_identifier(identifier: str | None) -> str | None:
     return name if name.lower().endswith(".exe") else None
 
 
-def console_close_handler(close):
+def console_close_handler(close, wait_s: float = CONSOLE_CLOSE_WAIT_S):
     """For SetConsoleCtrlHandler: when the console window is closed (or Windows logs off or shuts
-    down), `close()` runs first, so a lowered game goes back up. Ctrl+C is left to Python (it
-    stops the app through its normal finish). Always lets Windows carry on as usual."""
+    down), `close()` runs first (the app's console_close: a lowered game back up, a data run
+    written to the car book, the radio log closed). It runs on a thread of its own and is waited
+    for `wait_s` seconds at most, so the close never hangs past the grace Windows gives. Ctrl+C is
+    left to Python (it stops the app through its normal finish). Always lets Windows carry on as
+    usual."""
+    def run() -> None:
+        try:
+            close()
+        except Exception:                      # noqa: BLE001 - the window is closing whatever happens
+            pass
+
     def handler(event) -> bool:
         if event in (CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT):
             try:
-                close()
-            except Exception:                  # noqa: BLE001 - the window is closing whatever happens
+                t = threading.Thread(target=run, name="console-close", daemon=True)
+                t.start()
+                t.join(max(0.0, wait_s))
+            except Exception:                  # noqa: BLE001 - (no thread: nothing more to do)
                 pass
         return False
     return handler
 
 
 def watch_console_close(close):
-    """Register console_close_handler(close) with Windows. Returns the callback (keep it: if it is
-    collected Windows calls freed memory), or None (not Windows, or refused)."""
+    """Register console_close_handler(close) with Windows (server.serve gives it the app's
+    console_close). Returns the callback (keep it: if it is collected Windows calls freed memory),
+    or None (not Windows, or refused)."""
     if sys.platform != "win32":
         return None
     try:

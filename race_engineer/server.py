@@ -16,8 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import (__version__, bernie, datarun, debuglog, ducking, history, keys, lmu_source, netinfo, pitbook, raceplan,
-               results_xml, streamdeck, voice)
+from . import (__version__, auto_source, bernie, datarun, debuglog, ducking, history, iracing_source, keys,
+               lmu_source, netinfo, pitbook, raceplan, results_xml, streamdeck, voice)
 from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
@@ -64,6 +64,10 @@ UPDATE_BODY_MAX = 1024          # POST /api/update: {"action": ...} and one shor
 PLAN_BODY_MAX = 4096            # POST /api/plan: {"plan": {...}} or {"clear": true}
 SPREADS_BODY_MAX = 4096         # POST /api/plan/spreads: the race, the car and what was typed
 DATARUN_BODY_MAX = 100          # POST /api/datarun: {"on": true} or {"on": true, "minutes": 90}
+# The way out (App.close, App.console_close) waits at most this long for the update loop's pass under
+# way, before a data run is ended and written: well inside the few seconds Windows gives a console
+# window that is being closed.
+CLOSE_WAIT_S = 2.0
 PLAN_QUERY_MAX = 4096           # GET /api/plan/figures: the text after the "?"
 PLAN_DRAIN_MAX = 65536          # a body refused for its size is still read up to this, so the refusal arrives
 PLAN_METHODS = {"/api/plan": "GET, POST", "/api/plan/figures": "GET", "/api/plan/spreads": "POST",
@@ -515,6 +519,18 @@ def plan_checked(plan) -> dict:
     return kept
 
 
+def game_gone(message) -> bool:
+    """A wait (SourceNotReady's words) that means the session is over for good: the game closed or
+    not running (either game's, or the auto reader's with neither), or LMU back in its menus with no
+    session loaded (leaving an iRacing session closes the sim). App._wait ends a practice data run
+    on these only: a replay, iRacing's data stalling, a car not in the session yet or a reader's
+    read error are short waits after which the same session comes back, and the run goes on."""
+    if not isinstance(message, str):
+        return False
+    return (message in (auto_source.WAITING, iracing_source.WAITING, lmu_source.NO_SESSION)
+            or message.startswith(lmu_source.GONE_HEAD))
+
+
 def engineer_done(engineer) -> None:
     """An Engineer is done with (a new session's takes its place, or the app stops): Engineer.close
     ends a practice data run still under way and writes what it measured to the car book. Nothing
@@ -645,6 +661,11 @@ class App:
         # version on its trial start says it is up only then (updater.mark_started, via serve()).
         self.first_pass = threading.Event()
         self._live = False                       # the last poll had a session (False while waiting)
+        # Held by the update loop for each pass, and by the way out (close, console_close) while a
+        # data run is ended and written, so the Engineer is never worked on by two threads at once.
+        # Once `_closing` is set the loop makes no more passes.
+        self._loop_lock = threading.Lock()
+        self._closing = False
         # Le Mans Ultimate's results file after each race (results_xml.py): the pending list, read by a
         # low-priority thread (App.start) only while no session is live and no game runs.
         # The stand book (pitbook.py): what pit stops take, learnt from those files. One Book for the
@@ -859,9 +880,17 @@ class App:
         return None if self.backfill is None else self.backfill.status()
 
     def _wait(self, message: str) -> None:
+        before = getattr(self, "waiting", None)
         self._queue_results(left=True)           # the game gone (or between sessions): the race waits for its file
         self.waiting, self.error = message, None
         self._live = False
+        if game_gone(message) and not game_gone(before):
+            # The game went away or its session ended: a practice data run still on is ended with what
+            # it has and written to the car book, as at a new session (Engineer.close). Once, as the
+            # game goes: not again on every pass while the app waits. A short wait (a replay, iRacing
+            # stalling, the car not in the session yet) leaves the run on: the same session comes
+            # back and its laps go on being counted (its figures are in the book up to its last lap).
+            engineer_done(getattr(self, "engineer", None))
         self._run_now = None                     # no session: no data run on the screens
         log = getattr(self, "radio_log", None)
         if log is not None and log.is_live:
@@ -886,102 +915,105 @@ class App:
         finished_at = None
         while True:
             started = time.monotonic()
-            try:
-                snap = self.source.poll()
-                self._recent.append(snap)
-                qk = getattr(self, "_queued_key", None)
-                if qk and qk[3]:                       # back in the session: the next leaving counts again
-                    self._queued_key = qk[:3] + (False,)
-                if getattr(self.source, "session_id", None) != self._session_id:
-                    self._new_engineer()               # new track, session or car in the live game
-                if getattr(self.source, "outline_rev", 0) != self._track_rev:
-                    self._publish_track(snap)          # a live source records the map as cars go round
-                self._offer_plan(snap)                 # the saved race plan, to a race at its game and track
-                state = self.engineer.update(snap)
-                # The race plan followed and the practice data run, for every page: always there,
-                # null when there is none (the Engineer puts them in its state).
-                state.setdefault("baseline", None)
-                state.setdefault("data_run", None)
-                state.setdefault("data_run_sessions", None)
-                self._note_session(snap, state)        # the car and track, for the Race plan page
-                if snap.finished:
-                    # The flag + RESULTS_AFTER_S: the race goes on the pending list for its results file.
-                    self._over_at = self._over_at or started
-                    if started - self._over_at > RESULTS_AFTER_S:
-                        self._queue_results()
-                        self._over_at = float("inf")
-                if isinstance(state.get("stops"), dict):
-                    state["stops"]["check"] = self.results.summary()
-                    if self.backfill is not None:      # Learn from past races: the pass under way or the last
-                        learnt = state["stops"].get("learnt")
-                        state["stops"]["learnt"] = {**(learnt or {}), "backfill": self.backfill.status()}
-                if hasattr(self.source, "follow"):     # the simulated driver obeys the locked plan
-                    self.source.follow(self.engineer.orders)
-                if hasattr(self.source, "advise"):     # ... and, in a team race, the recommended stop
-                    # (and with --follow-calls, the crossover's change of tyres: see Simulator.advise)
-                    self.source.advise(state.get("next_stop"), crossover=state.get("crossover"))
-                state["session"]["track_rev"] = self._track_rev
-                state["server_time"] = time.time()
-                self._log_where(snap, state)
-                # The stop's own moments for the radio log: the game's estimate at the pit entry and at
-                # each change in the pit lane, the rejoin at each point, the place at the pit exit.
-                for ev in self.engineer.pit_events:
-                    self.radio_log.event("pit", None, **ev)
-                self.engineer.pit_events.clear()
-                self._log_limits()
-                # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
-                # Made first, so an info call does not go in the same update and wait behind one.
-                state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
-                # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
-                # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
-                # to the voice only when it is free, so each is said at once with the figures it was
-                # worded from (radio.py, pitcalls.py).
-                free = self.speaker.free() and not self.traffic.calls
-                self.radio.note_laps(snap)
-                state["radio"] = self.radio.update(snap, state, self.engineer.lap_log, voice_free=free)
-                radio_info = any(c.priority == INFO for c in self.radio.calls)
-                pit = self.calls.update(state, voice_free=free and not radio_info, speaker_free=free)
-                if any(getattr(w, "urgent", True) for w in pit):
-                    # An urgent call goes now: a held radio call handed over this update waits for the
-                    # next free moment instead (behind the urgent call it would be dropped as stale).
-                    getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
-                for words in pit:
-                    urgent = getattr(words, "urgent", True)
-                    self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None))
-                    if not urgent:                     # one info call at a time: the radio's wait for it
-                        self.radio.spoke(words)
-                for words in self.radio.calls:
-                    self._say(words, src="radio", urgent=False, priority=words.priority, stale_s=words.stale_s,
-                              tag=words.tag)
-                for words in self.traffic.calls:
-                    self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
-                              tag=words.tag)
-                self.speaker.precache(self.traffic.phrases())
-                self._bernie_tick()                    # Ask Bernie: the plan worked out, said, lapsed
-                state["voice"] = self.speaker.status()
-                state["claude"] = self.claude_state()
-                state["bernie"] = self.bernie_state()
-                with self.lock:
-                    self.state_json = json.dumps(state).encode()
-                    self.summary_json = json.dumps(
-                        {"race": self.engineer.summary(state), "plans": state["plans"], "call": state["call"]},
-                        default=str).encode()
-                    self.laps_json = json.dumps(self.engineer.lap_log).encode()
-                self.error = self.waiting = None
-                self._live = True
-                if snap.finished and self.restart:
-                    finished_at = finished_at or started
-                    if started - finished_at > 20:
-                        finished_at = None
-                        self._start_session()
-            except SourceNotReady as exc:
-                self._wait(str(exc))
-            except Exception as exc:          # keep serving the last good state, marked as stopped
-                self._show_error(exc)
-            try:
-                self._book_tick()             # the stand book: lane samples handed on, saved when not live
-            except Exception:                 # noqa: BLE001 - never stop the app over it
-                traceback.print_exc()
+            with self._loop_lock:                # (the way out waits for this pass: _close_run)
+                if self._closing:
+                    return                       # the app is closing: no more passes
+                try:
+                    snap = self.source.poll()
+                    self._recent.append(snap)
+                    qk = getattr(self, "_queued_key", None)
+                    if qk and qk[3]:                       # back in the session: the next leaving counts again
+                        self._queued_key = qk[:3] + (False,)
+                    if getattr(self.source, "session_id", None) != self._session_id:
+                        self._new_engineer()               # new track, session or car in the live game
+                    if getattr(self.source, "outline_rev", 0) != self._track_rev:
+                        self._publish_track(snap)          # a live source records the map as cars go round
+                    self._offer_plan(snap)                 # the saved race plan, to a race at its game and track
+                    state = self.engineer.update(snap)
+                    # The race plan followed and the practice data run, for every page: always there,
+                    # null when there is none (the Engineer puts them in its state).
+                    state.setdefault("baseline", None)
+                    state.setdefault("data_run", None)
+                    state.setdefault("data_run_sessions", None)
+                    self._note_session(snap, state)        # the car and track, for the Race plan page
+                    if snap.finished:
+                        # The flag + RESULTS_AFTER_S: the race goes on the pending list for its results file.
+                        self._over_at = self._over_at or started
+                        if started - self._over_at > RESULTS_AFTER_S:
+                            self._queue_results()
+                            self._over_at = float("inf")
+                    if isinstance(state.get("stops"), dict):
+                        state["stops"]["check"] = self.results.summary()
+                        if self.backfill is not None:      # Learn from past races: the pass under way or the last
+                            learnt = state["stops"].get("learnt")
+                            state["stops"]["learnt"] = {**(learnt or {}), "backfill": self.backfill.status()}
+                    if hasattr(self.source, "follow"):     # the simulated driver obeys the locked plan
+                        self.source.follow(self.engineer.orders)
+                    if hasattr(self.source, "advise"):     # ... and, in a team race, the recommended stop
+                        # (and with --follow-calls, the crossover's change of tyres: see Simulator.advise)
+                        self.source.advise(state.get("next_stop"), crossover=state.get("crossover"))
+                    state["session"]["track_rev"] = self._track_rev
+                    state["server_time"] = time.time()
+                    self._log_where(snap, state)
+                    # The stop's own moments for the radio log: the game's estimate at the pit entry and at
+                    # each change in the pit lane, the rejoin at each point, the place at the pit exit.
+                    for ev in self.engineer.pit_events:
+                        self.radio_log.event("pit", None, **ev)
+                    self.engineer.pit_events.clear()
+                    self._log_limits()
+                    # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
+                    # Made first, so an info call does not go in the same update and wait behind one.
+                    state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
+                    # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
+                    # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
+                    # to the voice only when it is free, so each is said at once with the figures it was
+                    # worded from (radio.py, pitcalls.py).
+                    free = self.speaker.free() and not self.traffic.calls
+                    self.radio.note_laps(snap)
+                    state["radio"] = self.radio.update(snap, state, self.engineer.lap_log, voice_free=free)
+                    radio_info = any(c.priority == INFO for c in self.radio.calls)
+                    pit = self.calls.update(state, voice_free=free and not radio_info, speaker_free=free)
+                    if any(getattr(w, "urgent", True) for w in pit):
+                        # An urgent call goes now: a held radio call handed over this update waits for the
+                        # next free moment instead (behind the urgent call it would be dropped as stale).
+                        getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
+                    for words in pit:
+                        urgent = getattr(words, "urgent", True)
+                        self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None))
+                        if not urgent:                     # one info call at a time: the radio's wait for it
+                            self.radio.spoke(words)
+                    for words in self.radio.calls:
+                        self._say(words, src="radio", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                                  tag=words.tag)
+                    for words in self.traffic.calls:
+                        self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                                  tag=words.tag)
+                    self.speaker.precache(self.traffic.phrases())
+                    self._bernie_tick()                    # Ask Bernie: the plan worked out, said, lapsed
+                    state["voice"] = self.speaker.status()
+                    state["claude"] = self.claude_state()
+                    state["bernie"] = self.bernie_state()
+                    with self.lock:
+                        self.state_json = json.dumps(state).encode()
+                        self.summary_json = json.dumps(
+                            {"race": self.engineer.summary(state), "plans": state["plans"], "call": state["call"]},
+                            default=str).encode()
+                        self.laps_json = json.dumps(self.engineer.lap_log).encode()
+                    self.error = self.waiting = None
+                    self._live = True
+                    if snap.finished and self.restart:
+                        finished_at = finished_at or started
+                        if started - finished_at > 20:
+                            finished_at = None
+                            self._start_session()
+                except SourceNotReady as exc:
+                    self._wait(str(exc))
+                except Exception as exc:          # keep serving the last good state, marked as stopped
+                    self._show_error(exc)
+                try:
+                    self._book_tick()             # the stand book: lane samples handed on, saved when not live
+                except Exception:                 # noqa: BLE001 - never stop the app over it
+                    traceback.print_exc()
             self.first_pass.set()             # round once: a trial start may now say it is up
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
 
@@ -1212,7 +1244,9 @@ class App:
             print("Game volume: put back to where it was (the last run stopped part way through a call)")
 
     def close(self) -> None:
-        """The app stops: the game's volume goes back at once, and the radio log gets its "end" line."""
+        """The app stops: the game's volume goes back at once, a data run still on is ended and
+        written to the car book (_close_run), and the radio log gets its "end" line."""
+        self._closing = True
         ducker = getattr(self, "ducker", None)
         if ducker is not None:
             ducker.close()
@@ -1224,8 +1258,46 @@ class App:
             backfill.stop()
         if book is not None:
             book.save_if_dirty()
-        engineer_done(getattr(self, "engineer", None))   # a data run still on: what it measured goes to the car book
+        self._close_run()                        # a data run still on: what it measured goes to the car book
         self.radio_log.close()
+
+    def _close_run(self, wait_s: float | None = None) -> None:
+        """On the way out: the Engineer done with (engineer_done: a data run still on is ended and
+        its figures written to the car book), with the update loop held so it is not in the middle
+        of an update (it waits at most `wait_s`, CLOSE_WAIT_S when None, for the pass under way,
+        then goes on all the same: the way out never hangs). Never raises."""
+        lock = getattr(self, "_loop_lock", None)
+        held = False
+        try:
+            wait = CLOSE_WAIT_S if wait_s is None else wait_s
+            held = bool(lock.acquire(timeout=max(0.0, wait))) if lock is not None else False
+        except Exception:                        # noqa: BLE001 - the save goes on without the loop held
+            held = False
+        try:
+            engineer_done(getattr(self, "engineer", None))
+        finally:
+            if held:
+                lock.release()
+
+    def console_close(self) -> None:
+        """The console window is being closed (or Windows logs off or shuts down): called by
+        ducking.watch_console_close on a thread of Windows' own, and Windows ends the process a few
+        seconds later (closing the window is the usual way to stop the packaged app, and never
+        reaches close()). What matters, in order, each step never stopping the next: the game's
+        volume back first, then a data run still on ended and written to the car book (_close_run,
+        the update loop held and stopped), then the radio log closed. The results reader and Learn
+        from past races are left: Windows ends them with the process."""
+        self._closing = True
+        ducker = getattr(self, "ducker", None)
+        steps = ((ducker.close if ducker is not None else None), self._close_run,
+                 getattr(getattr(self, "radio_log", None), "close", None))
+        for step in steps:
+            if step is None:
+                continue
+            try:
+                step()
+            except Exception:                    # noqa: BLE001 - the window is closing whatever happens
+                traceback.print_exc()
 
     def start(self) -> None:
         ducker = getattr(self, "ducker", None)
@@ -1262,7 +1334,10 @@ class App:
         "Box in 3 laps. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New
         Mediums.", "In the pits. ..."); in a practice data run's garage, the run's garage line (what
         to set; "That was the garage, not a pit stop." alone gets the load to set added). "" otherwise,
-        or with no fresh update (then the last thing said is repeated)."""
+        or with no fresh update (then the last thing said is repeated). In a data run's first stint,
+        once its ratio line is said and until the countdown takes over (5 laps before the stop): that
+        line again ("This car needs fuel ratio 0.82. You are on 0.60: ... Set 0.82 at the stop. All
+        New Mediums.")."""
         st = self.engineer._last_state or {}
         if self.waiting or not st or not self._fresh():
             return ""
@@ -1280,6 +1355,12 @@ class App:
                 if said.strip() == datarun.GARAGE_WORDS:
                     said = f"{said.strip()} {datarun.load_words(run.get('start') or {})}".strip()
                 return said
+        if run.get("phase") in ("run1", "box"):
+            # The ratio line, from when it is said until the stop's countdown (above) takes over.
+            lines = [x for x in ((st.get("data_run_calls") or {}).get("lines") or [])
+                     if x.get("key") == "datarun_ratio" and x.get("text")]
+            if lines:
+                return lines[-1]["text"]
         return ""
 
     def key_action(self, action: str) -> tuple[bool, str]:
@@ -1289,8 +1370,9 @@ class App:
         if action == "ask":
             return self.ask_bernie("key")
         if action == "repeat":
-            # While a stop is coming (5 laps out to the pit exit) or a practice data run waits in the
-            # garage: what to do now, worded afresh (stop_words). Otherwise the last thing said.
+            # While a stop is coming (5 laps out to the pit exit), a practice data run waits in the
+            # garage or has said its ratio line in the first stint: what to do now (stop_words).
+            # Otherwise the last thing said.
             now_words = self.stop_words()
             if now_words:
                 self._say(now_words, src="key", urgent=True)
@@ -2410,9 +2492,11 @@ def serve(app: App, host: str, port: int, *, updater=None, started=None, console
     if app.waiting:
         print(app.waiting)
     # Closing the console window (the usual way to stop the packaged app) never reaches the
-    # finally below: Windows ends the process. Put a lowered game back up first.
-    if getattr(app, "ducker", None) is not None and not os.environ.get(voice.DRYRUN_ENV):
-        app.console_watch = ducking.watch_console_close(app.ducker.close)
+    # finally below: Windows ends the process. In the seconds it gives first: a lowered game put
+    # back up, a data run still on written to the car book, the radio log closed (console_close).
+    # (Never in a dry run: the tests never hand Windows a handler.)
+    if not os.environ.get(voice.DRYRUN_ENV):
+        app.console_watch = ducking.watch_console_close(app.console_close)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

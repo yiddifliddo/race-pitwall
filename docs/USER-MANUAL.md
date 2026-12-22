@@ -1544,7 +1544,14 @@ pits with: Virtual Energy 100% · 99 L"), to check against what was to be set.
 
 1. **First stint.** About half the laps the session allows, at least 8, and
    never more than the load reaches. Drive clean laps. After 5 of them Bernie
-   says "Fuel ratio measured: 0.88."
+   says what the car needs, what it is on and what to set at the stop: "This
+   car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the
+   energy. Set 0.82 at the stop. All New Mediums." On more than it needs: "You
+   are on 0.95: the energy runs out before the fuel."; within 0.02 of it: "You
+   are on 0.82: right." "You are on" is the ratio the car left the pits with
+   (the litres over the energy); it is left out when that is not known. Until
+   the stop's countdown begins (5 laps before the stop) the repeat key says
+   this line again.
 2. **The one stop.** It is called like any stop, and every call says the
    whole stop: "Box in 5 laps. Energy to 100 percent, 33 laps. Fuel ratio
    0.88. 88 litres. All New Mediums.", then the same after "Box in 3 laps.",
@@ -1570,8 +1577,19 @@ pits with: Virtual Energy 100% · 99 L"), to check against what was to be set.
 5. **Done.** "Data run complete. Measured fuel ratio 0.88, fuel use, tyre
    wear, tyre fade, lap time per litre and the pit lane. 60 minute session
    done. 90 minute session still to do." A run ended early says "Data run
-   ended." and what it did measure, then which sessions are still to do. You
+   ended." and what it did measure, "Kept in the car book." (left out if the
+   car book could not be written), then which sessions are still to do. You
    can carry on driving: the ordinary practice calls come back.
+
+A run also ends, with what it has, when you leave the session for the game's
+menus, when the game is closed, when you stop the app with Ctrl+C, and when you
+close the app's console window: it is written to the car book on the way out
+(the game's volume is put back first). A short wait after which the same
+session comes back (watching a replay, iRacing's data stalling for a moment)
+leaves the run on. Stopping the app from the start window ends it at once:
+what was written up to the last lap is kept, but the run is not ended. And it
+never waits for its end to be kept: see
+[Where it shows next time](#where-it-shows-next-time).
 
 While the run is on, the practice box-for-fuel calls are quiet and the plan
 picker is not asked (the run's own stop is the plan); the gaps, tyre and flag
@@ -1609,10 +1627,14 @@ take 0.030: too unsure to keep."
 
 ### Where it shows next time
 
-When the run is done its figures are saved in the car book
-(`car-book.json` in the `logs` folder) and the note says "Saved in the car
-book." There is one entry for each game, track, car model and kind of tyre
-(dry, intermediate, wet).
+The run's figures are saved in the car book (`car-book.json` in the `logs`
+folder) as it goes: as soon as the first are measured (the tyre wear, after 2
+clean laps), then after every lap and at the stop, and once more when the run
+is done, when the note says "Saved in the car book." If the app is closed or
+stops part way, what was measured up to the last lap is in the book. However
+often it is written, a run counts as one run, and only a run completed by its
+plan counts as its 60 or 90 minute session. There is one entry for each game,
+track, car model and kind of tyre (dry, intermediate, wet).
 
 - On the Race plan page the car is in the **Track and car** list ("measured
   20 Dec") and its figures carry the green **measured** chip instead of
@@ -1866,10 +1888,10 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Race plan off. Following the best plan." | The race plan cannot be placed again and has been let go. Once, at once. |
 | "Box this lap." with what to take, said a second time | A race plan is followed and what the stop takes moved after "Box this lap." was said: what you heard last is what to set. |
 | "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99. You should see 50 litres. One stop, I will call it." ("Practice data run, 90 minutes. Virtual energy 100 percent, 33 laps. ..." for the 90 minute run; "Practice data run, 60 minutes. Fuel 50 litres, 18 laps. One stop, I will call it." for a car without virtual energy) | A practice data run has been started and the car is in the garage or the pits (see [Practice data run](#practice-data-run)). Once a run, and only in the pits. |
-| "Fuel ratio measured: 0.88." | Data run: 5 clean laps have measured the ratio. Once a run. |
+| "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the energy. Set 0.82 at the stop. All New Mediums." ("the energy runs out before the fuel" when the car is on more than it needs, "You are on 0.82: right." within 0.02; "You are on" left out when not known; "Set" and the tyres left out once the stop is made) | Data run: 5 clean laps have measured the ratio. Once a run; the repeat key says it again until the stop's countdown begins. |
 | "Box earlier, at the end of lap 11: the energy will not last to lap 14." ("the fuel" for a car without virtual energy) | Data run: the laps show the load will not reach the planned stop, so the stop is brought earlier. Each time it moves. |
 | "That was the garage, not a pit stop." | Data run: the car went back to the garage by the game's menu instead of making the stop. Once a run, in the pits. |
-| "Data run complete. Measured fuel ratio 0.88, fuel use, tyre wear, tyre fade, lap time per litre and the pit lane. 60 minute session done. 90 minute session still to do." ("Data run ended." when it was stopped early; "Both practice sessions done." once both are) | The data run is done. Once, also in the pits and after the chequered flag. |
+| "Data run complete. Measured fuel ratio 0.88, fuel use, tyre wear, tyre fade, lap time per litre and the pit lane. 60 minute session done. 90 minute session still to do." ("Data run ended. ... Kept in the car book." when it was stopped early; "Both practice sessions done." once both are) | The data run is done. Once, also in the pits and after the chequered flag. |
 
 What to take is said in the order the game's pit menu has it: "Energy to N
 percent." (if the car has energy; "Energy to 100 percent, 33 laps." when the
@@ -2124,7 +2146,8 @@ a call is being said, and comes back after:
   brings the new one up to your volume with the rest.
 - **If the app closes part way through a call**, the game is put back to your
   volume. Closing its console window, logging off or shutting down Windows
-  puts it back before the app ends; the start window puts it back as it stops
+  puts it back before the app ends (first, before a practice data run still on
+  is written to the car book); the start window puts it back as it stops
   the app. After a crash the next start puts it back, as long as the game is
   still running and its volume is still the lowered one. For that the app
   keeps a small file, `game-volume.json`, next to `settings.json` while the
@@ -2670,7 +2693,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Ctrl+[** | Locks the cover, when one is on offer | "Cover locked. Box lap 19." |
 | **Alt+'** | Unlocks the plan | "Plan unlocked." |
 | **`Shift+\`** | Reads the plans out, and which is locked | "Plan A is locked. Plan A, run long: ..." |
-| **`Ctrl+\`** | Says the last call again. While a stop is 5 laps away or less, while you are in the pits for it, and in a practice data run's garage phase, it says the stop's instructions instead | The last call, as it was said. Near a stop: "Box in 3 laps. Energy to 100 percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums." In the garage of a data run: the set-up line ("Practice data run, 60 minutes. Virtual energy 50 percent, ..."), or after going back to the garage by the menu, "That was the garage, not a pit stop. Set virtual energy 50 percent. Fuel ratio 0.99. You should see 50 litres." |
+| **`Ctrl+\`** | Says the last call again. While a stop is 5 laps away or less, while you are in the pits for it, and in a practice data run's garage phase, it says the stop's instructions instead; in a data run's first stint, once the ratio line is said and until the countdown, that line ("This car needs fuel ratio 0.82. You are on 0.60: ...") | The last call, as it was said. Near a stop: "Box in 3 laps. Energy to 100 percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums." In the garage of a data run: the set-up line ("Practice data run, 60 minutes. Virtual energy 50 percent, ..."), or after going back to the garage by the menu, "That was the garage, not a pit stop. Set virtual energy 50 percent. Fuel ratio 0.99. You should see 50 litres." |
 | **`Alt+\`** | Voice on or off | "Voice on." or "Voice off." |
 | **Alt+8** | Tyre report | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. ..." |
 | **Ctrl+'** | Track and air temperatures | "Track 24 degrees. Air 18. ..." |

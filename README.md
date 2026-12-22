@@ -808,7 +808,10 @@ plans the run on that (the game's clock wins when it shows less time left). In t
 in the order the game shows it: "Practice data run. Virtual energy 100
 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will
 call it." The game never works the ratio out and its own figure is
-conservative; after 5 clean laps Bernie says "Fuel ratio measured: 0.88." The
+conservative; after 5 clean laps Bernie says what the car needs and what it is
+on: "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before
+the energy. Set 0.82 at the stop. All New Mediums." The run is saved to the car
+book as it goes, and closing the app's console window writes it too. The
 one stop takes four new tyres and less energy than the car started on, so the
 two stints carry different loads: that is what lets the lap time a litre costs
 be measured. (In an hour the car often still holds more than the stop's

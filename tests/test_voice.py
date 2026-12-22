@@ -161,6 +161,14 @@ class WordingTests(unittest.TestCase):
                                 "All New Mediums."),
                          "Box in five laps. Energy to one hundred percent, thirty laps. Fuel ratio nought point "
                          "eighty-two. eighty-two litres. All New Mediums.")
+        # The data run's ratio line: what the car needs, what it is on and what to set, each to two places.
+        self.assertEqual(spoken("This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the "
+                                "energy. Set 0.82 at the stop. All New Mediums."),
+                         "This car needs fuel ratio nought point eighty-two. You are on nought point sixty: the "
+                         "fuel runs out before the energy. Set nought point eighty-two at the stop. All New Mediums.")
+        self.assertEqual(spoken("This car needs fuel ratio 0.82. You are on 0.80: right."),
+                         "This car needs fuel ratio nought point eighty-two. You are on nought point eighty: right.")
+        self.assertEqual(spoken("You are on 0.60 laps."), "You are on nought point six laps.")   # (no ratio line)
         # Only in a line about the ratio: any other figure is said place by place, as before.
         self.assertEqual(spoken("Set 1.20."), "Set one point two.")
         self.assertEqual(spoken("Gap ahead 0.95 seconds."), "Gap ahead nought point nine five seconds.")

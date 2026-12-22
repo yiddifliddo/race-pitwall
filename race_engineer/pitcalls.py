@@ -55,7 +55,7 @@ fits at all.
 
 The practice data run (state["data_run_calls"], datarun_calls): its own lines, each once a run and
 never urgent: what to set in the garage ("Practice data run. Virtual energy 100 percent, 33 laps.
-Fuel ratio 0.99. You should see 96 litres. One stop, I will call it."), "Fuel ratio measured: 0.86.",
+Fuel ratio 0.99. You should see 96 litres. One stop, I will call it."), "This car needs fuel ratio 0.86. ...",
 "That was the garage, not a pit stop." and "Data run complete." with what was measured. They are
 said in the pits and the garage too, and the last one after the flag, where no other call is made.
 The run's one stop is called by the box countdown like any stop.
@@ -1044,7 +1044,7 @@ class PitCalls:
             wanted[("tyres", tyres.get("sets_used"))] = f"Tyre warning. The {wheel} is nearly at the wear limit."
 
         # The calls not about the stop: after the pit calls in `wanted`, in this order.
-        # A practice data run's own lines, each once ("Fuel ratio measured: 0.86.", "Data run complete.").
+        # A practice data run's own lines, each once ("This car needs fuel ratio 0.86. ...", "Data run complete.").
         wanted.update(datarun_calls(state, False))
         sector = state.get("fastest_sector") if self.sector_calls else None
         if sector and 0 <= now - sector["at_s"] <= self.SECTOR_FRESH_S:

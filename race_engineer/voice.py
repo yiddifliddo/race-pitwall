@@ -125,8 +125,8 @@ def ratio_words(whole: str, tens: str, units: str) -> str:
 def spoken(text: str) -> str:
     """A call worded for the voice, British style, numbers in words:
         "Fuel ratio 0.60."              -> "Fuel ratio nought point sixty." (ratio_words: in a line
-                                           about the fuel ratio, the 0.xx or 1.xx after "ratio" or
-                                           "Set" keeps both places)
+                                           about the fuel ratio, the 0.xx or 1.xx after "ratio",
+                                           "Set" or "are on" keeps both places)
         "Burn 0.95 seconds."            -> "Burn nought point nine five seconds."
         "Rejoin P14."                   -> "Rejoin P fourteen."
         "Fastest sector 2, 1 minute 2.35." -> "Fastest sector two, one minute two point three five."
@@ -152,9 +152,10 @@ def spoken(text: str) -> str:
     text = re.sub(r"(\d)\s*%", r"\1 percent", text)
     text = re.sub(r"(?<![\w.])-(?=\d)", "minus ", text)
     if re.search(r"(?i)ratio", text):            # the fuel ratio, as the menu shows it: "nought point sixty"
-        # Only the figure that follows "ratio" or "Set" ("Fuel ratio 0.82.", "Fuel ratio too low. Set
-        # 0.82.", "Fuel ratio measured: 0.88."): any other figure in the line is said as ever.
-        text = re.sub(r"(?i)(\b(?:ratio|set)\b\D{0,16}?)(?<![\d.])([01])\.(\d)(\d)(?!\d|\.\d)",
+        # Only the figure that follows "ratio", "Set" or "are on" ("Fuel ratio 0.82.", "Fuel ratio too
+        # low. Set 0.82.", the data run's "This car needs fuel ratio 0.82. You are on 0.60: ..."): any
+        # other figure in the line is said as ever.
+        text = re.sub(r"(?i)(\b(?:ratio|set|are on)\b\D{0,16}?)(?<![\d.])([01])\.(\d)(\d)(?!\d|\.\d)",
                       lambda m: m.group(1) + ratio_words(*m.groups()[1:]), text)
     text = re.sub(r"(?<![\d.])(\d+)\.(\d+)(?!\d)", lambda m: decimal_words(m.group(1), m.group(2)), text)
     text = re.sub(r"\d+", lambda m: number_words(int(m.group())), text)

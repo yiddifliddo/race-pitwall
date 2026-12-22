@@ -948,19 +948,27 @@ to it. While a plan is followed the Strategist's pick is not asked
 (`state["call"]["note"]`) and the plans read-out begins "Race plan followed."
 (server.py).
 
-**datarun.py** imports only `plans`, `raceplan` and `undercut`. `DataRun` is fed
+**datarun.py** imports only `plans`, `raceplan` and `undercut` (and
+`pitcalls.tyre_words` inside the call that words the ratio line). `DataRun` is fed
 plain numbers by the Engineer, once an update (`update()`) and once a completed
 lap (`lap()`), all in memory; it hands out its lines (`take_words()`), its plan
-(`take_baseline()`, a baseline with key `"datarun"`) and, once done, its figures
-(`take_result()`), each once. The Engineer's part is `_run_tick()`: it takes up
+(`take_baseline()`, a baseline with key `"datarun"`), its figures so far while it
+is on (`take_progress()`: after a lap with something measured and after the stop,
+never with a session) and, once done, all its figures (`take_result()`), each
+once. Every set of figures carries the run's own mark (`DataRun.run_id`, random). The Engineer's part is `_run_tick()`: it takes up
 what another thread handed over (`set_car_book()`, `data_run()`; both one-way
 hand-offs like `select_plan()`), feeds the run, keeps its lines with the session
 time for `state["data_run_calls"]` (they outlive the run, so the last line is
 still said after it is switched off), follows the run's stop directly
-(`_run_guide`: no fit test, no re-spread) and, once the run is done (complete,
-switched off, the flag), writes the figures to the car book in one
-`CarBook.put()`, on the loop's thread, never while the run is still counting
-laps. The session length chosen on Main's Practice Session button (`minutes`,
+(`_run_guide`: no fit test, no re-spread) and writes the figures to the car book
+with `CarBook.put()` on the loop's thread: the figures so far as the run goes
+(`_run_keep`: once a lap at most and at the stop; a write that fails is not tried
+again, the next lap's takes its place), and all of them once the run is done
+(`_run_write`: complete, switched off, the flag, the game gone, the app closed;
+a write that fails takes "Kept in the car book." out of the end line before it
+is said),
+every write with the run's mark, so the book holds it as one run. A run cut off
+with no end (the app killed) is in the book up to its last lap. The session length chosen on Main's Practice Session button (`minutes`,
 60 or 90, `datarun.RUN_MINUTES`) goes with the start through `data_run(True,
 minutes)` to `_run_begin()` and the new `DataRun(minutes=...)`, and lives only
 as long as that run (it is not a saved setting): `DataRun._time_left()` plans
@@ -984,7 +992,11 @@ passes it on as `book_problem`. One entry per game, track, car model and kind of
 tyre, every entry kept for good: nothing deletes one, and a `put` that would make
 the file larger than `BOOK_MAX_BYTES` (50 MB, some 25,000 entries) is refused and
 the file stays as it was. Each run's figures replace the entry's, figure by
-figure; what a run did not measure stays as an earlier run had it. The lap time
+figure; what a run did not measure stays as an earlier run had it. A `put` with
+a run's mark (`run=`) that the entry already has is the same run written again:
+its runs are not counted again, and its figures go over the entry's from before
+that run, which the entry keeps with the mark (`"run": {"id", "was"}` in the
+file, never given out by `entry()` or `rows()`). The lap time
 a litre costs and the tyre fade are put in only when the run's laps pin them
 down (one standard error no more than a quarter of the lap time per litre,
 taken as 0.03 s at most, or 0.004 s, whichever is larger; and no more than half
@@ -1009,9 +1021,16 @@ disagree. `GET /api/plan` gives the same `sessions` for the session's car
 (`now.sessions`, null with no book or no car known) and for each book row.
 
 **Session changes.** The Engineer cannot see a session change or the app
-stopping, so `App._new_engineer()` and `App.close()` call `engineer_done()` on
-the old Engineer first: `Engineer.close()` ends a run still under way and writes
-what it measured. The new Engineer gets the car book at once and the saved plan,
+stopping, so `App._new_engineer()`, `App._wait()` (the game gone or LMU's
+session ended, `game_gone()`: once, as that wait begins; a short wait, such as
+a replay, iRacing stalling or the car not in the session yet, leaves the run on,
+as the same session comes back), `App.close()` and
+`App.console_close()` (the console window being closed) call `engineer_done()`
+on the Engineer: `Engineer.close()` ends a run still under way and writes what it
+measured. `close()` and `console_close()` do it through `App._close_run()`, which
+holds `App._loop_lock` (the update loop holds it for each pass) for at most
+`CLOSE_WAIT_S` (2 s), so the Engineer is not worked on by two threads at once and
+the way out never hangs; `_closing` then stops the loop's passes. The new Engineer gets the car book at once and the saved plan,
 read again from the file, at its first update (`_offer_plan`).
 
 ### team.py
@@ -2179,9 +2198,12 @@ default: the volume times 0.70) and put back after.
 - **Closing the console window.** Windows ends the process on `CTRL_CLOSE_EVENT`
   (and on log off and shut down) without a `KeyboardInterrupt`, so `serve()`'s
   `finally` never runs. `serve()` therefore registers
-  `watch_console_close(ducker.close)` (`SetConsoleCtrlHandler` through ctypes;
-  only with a ducker and not in a dry run), which puts the game back before
-  Windows ends the app; Ctrl+C is left to Python.
+  `watch_console_close(app.console_close)` (`SetConsoleCtrlHandler` through
+  ctypes; not in a dry run), which in the seconds Windows gives puts the game
+  back first, then ends a practice data run still on and writes it to the car
+  book, then closes the radio log. `console_close_handler` runs it on a thread
+  of its own and waits `CONSOLE_CLOSE_WAIT_S` (4 s) at most, so the close never
+  hangs; Ctrl+C is left to Python.
 - **Errors.** A session whose device went (`AUDCLNT_E_DEVICE_INVALIDATED`,
   `SessionGone`) is dropped. Any other error from Windows: whatever can be put
   back is, and lowering is off for the rest of the run (noted "off", printed
@@ -2721,7 +2743,9 @@ update.
 The car book and the saved race plan live for the whole run too. Before the old
 Engineer is dropped, `engineer_done()` calls its `close()`, so a practice data
 run still under way is ended and what it measured goes to the car book (the
-same at `App.close()`, as the app stops). The new Engineer is given the car book
+same when the game goes away or its session ends (`game_gone()`; not on a short
+wait such as a replay or iRacing stalling), at `App.close()` as the app
+stops, and at `App.console_close()` as its console window is closed). The new Engineer is given the car book
 at once, and the saved plan, read again from `logs\race-plan.json`, at its first
 update when the new session is a race at the plan's game and track.
 

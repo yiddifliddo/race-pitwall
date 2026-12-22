@@ -37,6 +37,8 @@ START_RATIO_CAR = ("Practice data run. Virtual energy 100 percent, 33 laps. Fuel
 START_LITRES_CAR = "Practice data run. Fuel 60 litres, 22 laps. One stop, I will call it."
 # A run ended early, nothing in the car book: both practice sessions are still to do.
 STILL_TO_DO = " 60 and 90 minute sessions still to do."
+# ... and what it measured is kept all the same (its end line says so).
+KEPT_STILL_TO_DO = " " + datarun.KEPT_WORDS + STILL_TO_DO
 
 
 def fig(v, n=9, src="measured"):
@@ -110,6 +112,47 @@ class CarBookTests(unittest.TestCase):
         self.assertEqual((e["runs"], e["at"]), (2, DAY))
         self.assertEqual(e["fig"]["fuel_per_lap"], {"v": 2.5, "n": 12, "from": "measured", "at": DAY})
         self.assertEqual(e["fig"]["fade_s_per_lap"], {"v": 0.04, "n": 20, "from": "measured", "at": "2026-12-01"})
+
+    def test_a_run_written_again_and_again_as_it_goes_is_one_run_in_the_book(self):
+        book = datarun.CarBook(self.folder)
+        # An earlier run, the 90 minute session.
+        self.assertTrue(book.put("lmu", "Portimao", "Model GT3 Evo", "dry", "GT3",
+                                 {"fuel_per_lap": fig(2.5), "fade_s_per_lap": fig(0.04, 20)}, "2026-12-01", session="90"))
+        mark = "0123456789abcdef"
+        # This run, written as it goes: the figures so far each time, never a session.
+        for n, figs in enumerate(({"wear_per_lap": fig(1.9, 2)},
+                                  {"wear_per_lap": fig(1.9, 7), "fuel_per_lap": fig(2.73, 5), "fade_s_per_lap": fig(0.06, 5)},
+                                  {"wear_per_lap": fig(1.9, 8), "fuel_per_lap": fig(2.74, 6)})):
+            self.assertTrue(book.put("lmu", "Portimao", "Model GT3 Evo", "dry", "GT3", figs, DAY, run=mark), n)
+            e = book.entry("lmu", "Portimao", "Model GT3 Evo")
+            self.assertEqual((e["runs"], e["sessions"]), (2, {"60": None, "90": "2026-12-01"}), n)
+        self.assertEqual(e["fig"]["fuel_per_lap"]["v"], 2.74)
+        # A figure an earlier write of this run gave and the latest does not: the one from before the run.
+        self.assertEqual(e["fig"]["fade_s_per_lap"], {"v": 0.04, "n": 20, "from": "measured", "at": "2026-12-01"})
+        self.assertNotIn("run", e)                               # its mark is the file's own, never given out
+        # Read from the file by another book (the app started again): still the same run.
+        again = datarun.CarBook(self.folder)
+        self.assertTrue(again.put("lmu", "Portimao", "Model GT3 Evo", "dry", "GT3",
+                                  {"fuel_per_lap": fig(2.73, 20), "fuel_s_per_l": fig(0.03, 24)}, DAY, session="60", run=mark))
+        e = datarun.CarBook(self.folder).entry("lmu", "Portimao", "Model GT3 Evo")
+        self.assertEqual((e["runs"], e["sessions"]), (2, {"60": DAY, "90": "2026-12-01"}))
+        self.assertEqual((e["fig"]["fuel_per_lap"]["v"], e["fig"]["fuel_s_per_l"]["v"]), (2.73, 0.03))
+        row = json.loads(self.file.read_text(encoding="utf-8"))["cars"][0]
+        self.assertEqual(row["run"]["id"], mark)
+        self.assertEqual(set(row["run"]["was"]), {"fuel_per_lap", "fade_s_per_lap"})
+        # Another run (its own mark), and a write with no mark: each one more run.
+        self.assertTrue(book.put("lmu", "Portimao", "Model GT3 Evo", "dry", "GT3", {"lap_s": fig(104.0)}, DAY,
+                                 run="fedcba9876543210"))
+        self.assertTrue(book.put("lmu", "Portimao", "Model GT3 Evo", "dry", "GT3", {"lap_s": fig(103.0)}, DAY))
+        self.assertTrue(book.put("lmu", "Portimao", "Model GT3 Evo", "dry", "GT3", {"lap_s": fig(103.5)}, DAY,
+                                 run="not a mark"))
+        self.assertEqual(book.entry("lmu", "Portimao", "Model GT3 Evo")["runs"], 5)
+        self.assertNotIn("run", json.loads(self.file.read_text(encoding="utf-8"))["cars"][0])
+        # A mark edited by hand into something else is dropped, and the entry kept.
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        data["cars"][0]["run"] = {"id": "D:\\games\\x", "was": {"driver": "Someone"}}
+        self.file.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(datarun.CarBook(self.folder).entry("lmu", "Portimao", "Model GT3 Evo")["runs"], 5)
 
     def test_the_book_keeps_which_practice_sessions_were_completed_and_when(self):
         book = datarun.CarBook(self.folder)
@@ -690,12 +733,13 @@ class RunPlanTests(unittest.TestCase):
                          "Practice data run. Fuel 60 litres, 22 laps. Not enough time for a stop.")
 
     def test_the_words_use_no_km_per_hour_no_dash_and_no_product_name(self):
-        said = [START_RATIO_CAR, START_LITRES_CAR, datarun.RATIO_WORDS.format(ratio=0.86), datarun.GARAGE_WORDS,
-                datarun.DONE_WORDS, datarun.ENDED_WORDS] + [c[1] + c[3] for c in datarun.CHECKS]
+        said = [START_RATIO_CAR, START_LITRES_CAR, datarun.GARAGE_WORDS, datarun.DONE_WORDS, datarun.ENDED_WORDS,
+                datarun.KEPT_WORDS] + [c[1] + c[3] for c in datarun.CHECKS] + [
+            datarun.ratio_line(0.86, on=on, stop_ratio=0.86, tyres="All New Mediums") for on in (0.6, 0.86, 1.1)]
         for text in said:
             for bad in ("km/h", "kph", "\u2014", "\u2013", "Cl" + "aude", "pit this lap"):
                 self.assertNotIn(bad.lower(), text.lower())
-        self.assertEqual(datarun.RATIO_WORDS.format(ratio=0.86), "Fuel ratio measured: 0.86.")
+        self.assertEqual(datarun.ratio_line(0.86), "This car needs fuel ratio 0.86.")
         self.assertEqual(datarun.GARAGE_WORDS, "That was the garage, not a pit stop.")
         self.assertEqual(datarun.DONE_WORDS, "Data run complete.")
 
@@ -848,7 +892,8 @@ class DataRunTests(unittest.TestCase):
         self.assertEqual(car.phases, ["garage", "run1", "box", "run2", "done"])
         self.assertEqual([k for k, _ in car.words], ["datarun_start", "datarun_ratio", "datarun_done"])
         self.assertEqual(car.words[0][1], START_60)
-        self.assertEqual(car.words[1][1], "Fuel ratio measured: 0.86.")
+        self.assertEqual(car.words[1][1], "This car needs fuel ratio 0.86. You are on 0.99: the energy runs out before "
+                                          "the fuel. Set 0.86 at the stop. All New Tyres.")
         self.assertEqual(car.words[2][1], "Data run complete. Measured fuel ratio 0.86, fuel use, tyre wear, tyre fade "
                                           "and lap time per litre. 60 minute session done. 90 minute session still to do.")
         self.assertTrue(car.run.complete)
@@ -863,6 +908,87 @@ class DataRunTests(unittest.TestCase):
             car.run.end()
         self.assertEqual(len(car.words), 3)
         self.assertEqual(car.phases[-1], "done")
+
+    def test_the_ratio_line_says_what_the_car_needs_what_it_is_on_and_the_stop(self):
+        # The first real data run, a GT3 at Portimao: 3.36 % of energy and 2.73 L a lap, out of the
+        # garage on 100 % and 60 L (a ratio of 0.60), the stop on lap 16. The line said "Fuel ratio
+        # measured: 0.82." and nothing of the 0.60 the car was on.
+        def drive(fuel_l, name="Medium"):
+            run = new_run(track="Portimao")
+            car = ScriptCar(run, burn=2.73, eburn=3.36, base=104.0, plan_lap_s=108.0,
+                            extra={"tyre_name": name} if name else None)
+            car.tick(1.0)
+            car.energy, car.fuel, car.menu_ratio = 100.0, fuel_l, fuel_l / 100.0     # as the driver set it
+            car.set_n += 1
+            car.leave()
+            while "datarun_ratio" not in [k for k, _ in car.words]:
+                car.lap()
+            return run, car
+
+        run, car = drive(60.0)
+        self.assertEqual(car.words[-1], ("datarun_ratio", "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs "
+                                                          "out before the energy. Set 0.82 at the stop. All New Mediums."))
+        self.assertEqual((car.laps, run.phase), (6, "run1"))             # the out-lap and 5 clean laps
+        stop = run.state()["stop"]
+        self.assertEqual((stop["lap"], stop["fuel_ratio"], stop["new_tyres"]), (16, 0.82, True))  # what the box calls say
+        self.assertEqual(run.state()["start"]["seen"], {"energy_pct": 100.0, "fuel_l": 60.0})
+        # On a ratio within 0.02 of the one needed: right. Higher: the energy runs out first.
+        self.assertTrue(drive(83.0)[1].words[-1][1].startswith("This car needs fuel ratio 0.82. You are on 0.83: right. "
+                                                               "Set 0.82 at the stop."))
+        self.assertIn("You are on 0.95: the energy runs out before the fuel.", drive(95.0)[1].words[-1][1])
+        # The compound not known: "All New Tyres".
+        self.assertTrue(drive(60.0, name=None)[1].words[-1][1].endswith("Set 0.82 at the stop. All New Tyres."))
+        # The words: the ratio on the car left out when it is not known, the stop when there is none to come.
+        self.assertEqual(datarun.ratio_line(0.82), "This car needs fuel ratio 0.82.")
+        self.assertEqual(datarun.ratio_line(0.8166, on=0.6049), "This car needs fuel ratio 0.82. You are on 0.60: "
+                                                               "the fuel runs out before the energy.")
+        self.assertEqual(datarun.ratio_line(0.82, on=0.80, stop_ratio=0.82, tyres="All New Wets"),
+                         "This car needs fuel ratio 0.82. You are on 0.80: right. Set 0.82 at the stop. All New Wets.")
+        self.assertEqual(datarun.ratio_line(0.82, on=0.79), "This car needs fuel ratio 0.82. You are on 0.79: "
+                                                            "the fuel runs out before the energy.")
+
+    def test_the_figures_so_far_are_given_for_the_car_book_once_a_lap_and_at_the_stop(self):
+        times = {"stationary_s": 8.0, "refuel_l_per_s": 2.2, "energy_pct_per_s": 2.5, "tyre_change_s": 18.0}
+        run = new_run()
+        car = ScriptCar(run, est_s=30.0, pit_times=times)
+        self.assertIsNone(run.take_progress())
+        car.session(until=2)                                    # the out-lap and one clean lap: nothing yet
+        self.assertIsNone(run.take_progress())
+        car.lap()                                               # two clean laps: the tyre wear
+        got = run.take_progress()
+        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run"})
+        self.assertEqual((got["session"], got["run"]), (None, run.run_id))
+        self.assertEqual({k for k, f in got["fig"].items() if f["from"] == "measured"}, {"wear_per_lap"})
+        self.assertIsNone(run.take_progress())                  # once a lap
+        car.tick(5.0)
+        self.assertIsNone(run.take_progress())                  # (an update is not a lap)
+        car.session(until=car.box_lap - 1)
+        got = run.take_progress()
+        self.assertIn("fuel_ratio_lap", got["fig"])
+        self.assertIsNone(got["session"])
+        car.box()                                               # the lap in, the stop and out
+        got = run.take_progress()
+        self.assertEqual(run.phase, "run2")
+        self.assertEqual(got["fig"]["stationary_s"]["from"], "measured")      # the stop's own figures, at once
+        self.assertIsNone(run.take_progress())
+        car.session()
+        self.assertIsNone(run.take_progress())                  # done: the result is the run's
+        self.assertEqual((run.result()["run"], run.result()["session"]), (run.run_id, "60"))
+        # Each run its own mark; a mark given is kept, one that is not one is not.
+        self.assertNotEqual(new_run().run_id, new_run().run_id)
+        self.assertEqual(new_run(run_id="00112233aabbccdd").run_id, "00112233aabbccdd")
+        self.assertRegex(new_run(run_id="Someone").run_id, r"^[0-9a-f]{16}$")
+
+    def test_a_run_ended_early_says_its_figures_are_kept_unless_there_is_no_car_book(self):
+        for keeps, want in ((True, KEPT_STILL_TO_DO), (False, STILL_TO_DO)):
+            run = new_run(keeps=keeps)
+            ScriptCar(run).session(until=9)
+            run.end()
+            self.assertEqual(run.take_words()[-1][1], "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear." + want)
+        # A run completed says it is complete (the screen's note says it was saved).
+        run = new_run()
+        car = ScriptCar(run).session()
+        self.assertNotIn(datarun.KEPT_WORDS, car.words[-1][1])
 
     def test_a_90_minute_run_starts_full_and_tops_up_to_full_and_the_stop_is_called_earlier_when_needed(self):
         # A GT3 at 6.1 % of energy a lap (5.2 L) in a 90 minute session (the clock shows it: the 90
@@ -1039,7 +1165,8 @@ class DataRunTests(unittest.TestCase):
         got = run.result()
         self.assertEqual({k: got[k] for k in ("game", "track", "car", "cls", "kind")},
                          {"game": "lmu", "track": "Sebring", "car": "Model GT3 Evo", "cls": "GT3", "kind": "dry"})
-        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session"})
+        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run"})
+        self.assertEqual(got["run"], run.run_id)                # the run's own mark: one run in the car book
         self.assertEqual(got["session"], "60")                  # completed by its plan: the 60 minute session
         self.assertTrue(set(got["fig"]) <= set(raceplan.FIGURES))
         self.assertEqual({f["from"] for f in got["fig"].values()}, {"measured", "game"})
@@ -1174,7 +1301,7 @@ class DataRunTests(unittest.TestCase):
         self.assertEqual([k for k, _ in car.words], ["datarun_start", "datarun_ratio", "datarun_garage", "datarun_done"])
         # (No tyre fade from one stint: within it the fuel falls as the tyres age, and with no lap time
         # per litre measured for this car the two cannot be told apart.)
-        self.assertEqual(car.words[-1][1], "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear." + STILL_TO_DO)
+        self.assertEqual(car.words[-1][1], "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear." + KEPT_STILL_TO_DO)
         self.assertFalse(run.complete)
         self.assertEqual(car.plans[-1], None)
         got = run.result()["fig"]
@@ -1187,7 +1314,9 @@ class DataRunTests(unittest.TestCase):
         car = ScriptCar(run).session(until=9)
         car.tick(1.0, over=True)                                # the session is over
         self.assertEqual(car.phases, ["garage", "run1", "done"])
-        self.assertEqual(car.words[-1], ("datarun_done", "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear." + STILL_TO_DO))
+        self.assertEqual(car.words[-1], ("datarun_done", "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear." + KEPT_STILL_TO_DO))
+        self.assertEqual(run.state()["note"], "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear."
+                         + STILL_TO_DO)                  # (the screen's note says what became of the write)
         self.assertEqual(car.plans[-1], None)                   # the plan is taken away
         self.assertEqual(sorted(k for k, f in run.result()["fig"].items() if f["from"] == "measured"),
                          ["energy_per_lap", "fuel_per_lap", "fuel_ratio_lap", "lap_s", "wear_per_lap"])
@@ -1229,7 +1358,7 @@ class DataRunTests(unittest.TestCase):
         car = ScriptCar(run).session(until=3)
         run.end()
         car.collect()
-        self.assertEqual(car.words[-1], ("datarun_done", "Data run ended. Measured tyre wear." + STILL_TO_DO))
+        self.assertEqual(car.words[-1], ("datarun_done", "Data run ended. Measured tyre wear." + KEPT_STILL_TO_DO))
         self.assertEqual([k for k, f in run.result()["fig"].items() if f["from"] == "measured"], ["wear_per_lap"])
 
     def test_a_stop_that_is_missed_is_planned_again_for_a_later_lap(self):
@@ -1959,7 +2088,8 @@ class SimulatorDataRunTests(unittest.TestCase):
         # The 60 kind (the clock shows an hour): a light start for the 14 laps of stint 1 and the margin.
         self.assertEqual(said[0][1], "Practice data run, 60 minutes. Virtual energy 47 percent, 16 laps. Fuel ratio "
                                      "0.99. You should see 46 litres. One stop, I will call it.")
-        self.assertEqual(said[1][1], "Fuel ratio measured: 0.88.")
+        self.assertEqual(said[1][1], "This car needs fuel ratio 0.88. You are on 0.99: the energy runs out before the "
+                                     "fuel. Set 0.88 at the stop. All New Tyres.")
         self.assertTrue(run.complete)
         self.assertTrue(said[2][1].endswith("60 minute session done. 90 minute session still to do."))
         self.assertEqual([p and p["stop_laps"] for p in plans_out], [[14], None, None])
@@ -2136,7 +2266,7 @@ class SimulatorDataRunTests(unittest.TestCase):
 
 REPO = Path(__file__).resolve().parent.parent
 ON = ("garage", "run1", "box", "run2")
-RUN_LINES = ("Practice data run", "Fuel ratio measured", "That was the garage", "Data run ")
+RUN_LINES = ("Practice data run", "This car needs fuel ratio", "That was the garage", "Data run ")
 GARAGE_LINE = "That was the garage, not a pit stop."
 # ... with the load to set when it is not the one said at the start (the ratio measured since, and a
 # light start now that the burn is this session's own).
@@ -2148,16 +2278,25 @@ NEVER_SAID = ("Plan changed", "Race plan", "Data run plan off", "Missed", "misse
 SIM_PER_L, SIM_RATIO = 0.03, 2.6 / 3.0        # what practice() gives the simulator's GT3
 
 
+# The ratio line in practice(): the simulator's GT3 leaves the garage on the menu's 0.99 (full: nothing
+# known yet), the laps measure 0.88, and the stop fits four new Mediums.
+SIM_RATIO_LINE = ("This car needs fuel ratio 0.88. You are on 0.99: the energy runs out before the fuel. "
+                  "Set 0.88 at the stop. All New Mediums.")
+
+
 class CountingBook(datarun.CarBook):
-    """A car book that counts its writes: True for one that was made, False for one that failed."""
+    """A car book that counts its writes: True for one that was made, False for one that failed;
+    `given` has each write's session and run mark."""
 
     def __init__(self, folder):
         super().__init__(folder)
         self.puts = []
+        self.given = []
 
     def put(self, *a, **kw):
         ok = super().put(*a, **kw)
         self.puts.append(ok)
+        self.given.append((kw.get("session"), kw.get("run")))
         return ok
 
 
@@ -2271,6 +2410,7 @@ class EngineerDataRunTests(unittest.TestCase):
         cls.real_before = (files_under(REPO / "logs"), files_under(REPO / "tracks"))
         cls.book = CountingBook(cls.tmp.name)
         cls.got = practice(book=cls.book)
+        cls.puts_n = len(cls.book.puts)
         cls.real_after = (files_under(REPO / "logs"), files_under(REPO / "tracks"))
         cls.rows, cls.said = cls.got["rows"], cls.got["said"]
         cls.final = cls.rows[-1]["run"] or {}
@@ -2309,7 +2449,7 @@ class EngineerDataRunTests(unittest.TestCase):
         self.assertEqual(len(words), 3, words)
         self.assertEqual(words[0], FULL_START + " Virtual energy 100 percent. Fuel ratio 0.99. "
                                    "You should see 99 litres. One stop, I will call it.")
-        self.assertEqual(words[1], "Fuel ratio measured: 0.88.")
+        self.assertEqual(words[1], SIM_RATIO_LINE)
         self.assertEqual(words[2], "Data run complete. Measured fuel ratio 0.88, fuel use, tyre wear, tyre fade, "
                                    "lap time per litre and the pit lane." + SIXTY_DONE)
         # Said where they belong: the load in the garage, the ratio after 5 clean laps, the end at the end.
@@ -2379,13 +2519,31 @@ class EngineerDataRunTests(unittest.TestCase):
         for name in ("lap_s", "wear_per_lap", "cold_tyre_s", "pit_lane_loss_s"):
             self.assertEqual(fig[name]["from"], "measured", name)
 
-    def test_the_car_book_is_written_once_and_only_when_the_run_is_done(self):
-        self.assertEqual(self.book.puts, [True])
-        self.assertEqual({r["puts"] for r in self.rows if r["phase"] != "done"}, {0})
-        self.assertEqual({r["puts"] for r in self.rows if r["phase"] == "done"}, {1})
+    def test_the_car_book_is_written_as_the_run_goes_and_holds_it_as_one_run(self):
+        # Written as soon as something is measured (2 clean laps: the tyre wear), then once a lap at
+        # most (and at the stop), and once more at the end: every write the same run.
+        puts = self.book.puts
+        self.assertGreater(len(puts), 10)
+        self.assertEqual(set(puts), {True})
+        laps = self.rows[-1]["lap"]
+        self.assertLessEqual(len(puts), laps + 2)
+        self.assertEqual({r["puts"] for r in self.rows if r["phase"] in (None, "garage")}, {0})
+        first = next(r for r in self.rows if r["puts"])
+        self.assertEqual((first["phase"], first["lap"]), ("run1", 4))    # the out-lap and 2 clean laps done
+        by_lap = {}
+        for r in self.rows:
+            by_lap.setdefault(r["lap"], set()).add(r["puts"])
+        for lap, seen in by_lap.items():                 # never more than twice in one lap (a lap and the stop)
+            self.assertLessEqual(max(seen) - min(seen), 2, lap)
+        runs = {run for _, run in self.book.given}
+        self.assertEqual(len(runs), 1)                   # one run's own mark on every write
+        self.assertRegex(runs.pop(), r"^[0-9a-f]{16}$")
+        # Never a session done until the run was completed by its plan: only the last write says "60".
+        self.assertEqual([s for s, _ in self.book.given], [None] * (len(puts) - 1) + ["60"])
         self.assertEqual(os.listdir(self.tmp.name), [datarun.BOOK_NAME])
         entry = self.entry
         self.assertEqual((entry["car"], entry["cls"], entry["runs"], entry["kind"]), ("Sim GT3", "LMGT3", 1, "dry"))
+        self.assertNotIn("run", entry)                   # (its mark stays in the file, never given out)
         self.assertLessEqual(set(entry["fig"]), set(raceplan.FIGURES))
         self.assertEqual(sorted(entry["fig"]), ["capacity_l", "cold_tyre_s", "energy_per_lap", "fade_s_per_lap",
                                                 "fuel_per_lap", "fuel_ratio_lap", "fuel_ratio_max", "fuel_s_per_l",
@@ -2417,7 +2575,7 @@ class EngineerDataRunTests(unittest.TestCase):
         start = got["rows"][-1]["run"]["start"]
         self.assertEqual((start["fill"], start["margin_laps"], start["ratio_from"]), ("light", 1.5, "measured"))
         self.assertAlmostEqual(start["seen"]["fuel_l"], 41.4, delta=0.2)
-        self.assertEqual(self.book.puts, [True])
+        self.assertEqual(len(self.book.puts), self.puts_n)
 
 
 class EngineerDataRunEarlyStopTests(unittest.TestCase):
@@ -2486,7 +2644,8 @@ class EngineerDataRunGarageTests(unittest.TestCase):
             got["entry"] = book.entry("sim", got["track"], CAR_MODELS["LMGT3"])
         self.assertEqual(went, [lap])
         self.assertEqual(got["errors"], "")
-        self.assertEqual(book.puts, [True])
+        self.assertEqual(set(book.puts), {True})
+        self.assertEqual(got["entry"]["runs"], 1)        # written as it went: one run
         return got
 
     def check_no_plan_change(self, got):
@@ -2505,7 +2664,7 @@ class EngineerDataRunGarageTests(unittest.TestCase):
         rows = got["rows"]
         self.assertEqual(phases(rows), [None, "garage", "run1", "garage", "run1", "box", "run2", "done"])
         self.check_no_plan_change(got)
-        self.assertEqual(run_words(got["said"])[1:], ["Fuel ratio measured: 0.88.", GARAGE_AGAIN,
+        self.assertEqual(run_words(got["said"])[1:], [SIM_RATIO_LINE, GARAGE_AGAIN,
                                                       "Data run complete. Measured fuel ratio 0.88, fuel use, tyre wear, "
                                                       "tyre fade, lap time per litre and the pit lane." + SIXTY_DONE])
         # The light start that is left still reaches the stop: never dry.
@@ -2564,7 +2723,7 @@ class EngineerDataRunGarageTests(unittest.TestCase):
         self.assertEqual((stop["made"], stop["lap"]), (True, laps[-1]))
         self.assertGreater(stop["lap"], 15)
         self.assertEqual(got["sim"].player.pit_stops, 1)
-        self.assertEqual(book.puts, [True])
+        self.assertEqual(set(book.puts), {True})
 
 
 class EngineerDataRunLitresCarTests(unittest.TestCase):
@@ -2606,7 +2765,8 @@ class EngineerDataRunLitresCarTests(unittest.TestCase):
         self.assertGreater(after["fuel"], 74.0)                          # ... and a full tank after it
         self.assertGreater(stop["fuel_added_l"], 40.0)
         self.assertGreater(after["tread"], 99.0)
-        self.assertEqual(book.puts, [True])
+        self.assertEqual(set(book.puts), {True})
+        self.assertEqual(entry["runs"], 2)               # the earlier run, and this one once however often written
         self.assertEqual(entry["sessions"]["60"], time.strftime("%Y-%m-%d"))
         fig, car = entry["fig"], got["sim"].player
         self.assertNotIn("fuel_ratio_lap", fig)
@@ -2633,19 +2793,22 @@ class EngineerDataRunOffTests(unittest.TestCase):
         rows = got["rows"]
         self.assertEqual((off, got["errors"]), ([True], ""))
         self.assertEqual(phases(rows), [None, "garage", "run1", None])
-        self.assertEqual(run_words(got["said"])[1:], ["Fuel ratio measured: 0.88.",
+        self.assertEqual(run_words(got["said"])[1:], [SIM_RATIO_LINE,
                                                       "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear."
-                                                      + STILL_TO_DO])
+                                                      + KEPT_STILL_TO_DO])
         self.assertFalse([w for _, _, w in got["said"] if any(x in w for x in NEVER_SAID)])
         # The stop was four laps off when the run went off: "Box in 5 laps." only, never the rest.
         self.assertEqual([w.split(".")[0] for w in box_words(got["said"])], ["Box in 5 laps"])
         after = rows[next(i for i, r in enumerate(rows) if r["lap"] == 10 and r["phase"] is None):]
         self.assertEqual({(r["run"], r["base"], r["guide"]) for r in after}, {(None, None, None)})
         self.assertTrue(all(r["asked"] for r in after))  # the plan picker is asked again
-        # Written once, on the update the run went off.
-        self.assertEqual(book.puts, [True])
-        self.assertEqual({r["puts"] for r in rows if r["phase"] in ON}, {0})
-        self.assertEqual({r["puts"] for r in after}, {1})
+        # Written as it went, and once more on the update the run went off: one run, no session.
+        self.assertEqual(set(book.puts), {True})
+        on = [r["puts"] for r in rows if r["phase"] in ON]
+        self.assertGreater(max(on), 3)
+        self.assertEqual({r["puts"] for r in after}, {max(on) + 1})
+        self.assertEqual({s for s, _ in book.given}, {None})
+        self.assertEqual(entry["sessions"], {"60": None, "90": None})
         self.assertEqual(after[-1]["calls"]["note"], engmod.DATARUN_SAVED)
         fig = entry["fig"]
         self.assertEqual(entry["runs"], 1)
@@ -2675,13 +2838,18 @@ class EngineerDataRunOffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             book = CountingBook(tmp)
             got = practice(book=book, stop_when=lambda s: s["player"]["lap"] >= 9)
-            self.assertEqual(book.puts, [])
+            n = len(book.puts)
             got["eng"].close()
             got["eng"].close()                   # again: nothing more
             entry = book.entry("sim", got["track"], CAR_MODELS["LMGT3"])
-        self.assertEqual(book.puts, [True])
+        self.assertEqual(book.puts, [True] * (n + 1))
         self.assertEqual(entry["runs"], 1)
         self.assertLess(abs(entry["fig"]["fuel_ratio_lap"]["v"] - SIM_RATIO), 0.03 * SIM_RATIO)
+        self.assertEqual(run_words(got["said"])[-1], SIM_RATIO_LINE)       # (the end line: made, not yet said)
+        done = got["eng"]._run_lines[-1]
+        self.assertEqual(done["key"], "datarun_done")
+        self.assertTrue(done["text"].startswith("Data run ended. Measured fuel ratio 0.88"), done)
+        self.assertIn(datarun.KEPT_WORDS, done["text"])
 
     def test_a_session_that_ends_before_the_stop_ends_the_run_and_saves_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2691,10 +2859,174 @@ class EngineerDataRunOffTests(unittest.TestCase):
             entry = book.entry("sim", got["track"], CAR_MODELS["LMGT3"])
         self.assertEqual(got["errors"], "")
         self.assertEqual(phases(got["rows"]), [None, "garage", "run1", "done"])
-        self.assertEqual(book.puts, [True])
-        self.assertEqual({r["puts"] for r in got["rows"] if r["phase"] != "done"}, {0})
+        self.assertEqual(set(book.puts), {True})
+        self.assertEqual({s for s, _ in book.given}, {None})                 # ended early: no session done
+        self.assertEqual(entry["runs"], 1)
         self.assertTrue(run_words(got["said"])[-1].startswith("Data run ended. Measured fuel ratio 0.88"))
+        self.assertTrue(run_words(got["said"])[-1].endswith(KEPT_STILL_TO_DO))
         self.assertIn("fuel_ratio_lap", entry["fig"])
+
+
+class EngineerDataRunKeptTests(unittest.TestCase):
+    """The first real data run was lost: the app was stopped by closing its console window, which
+    ends the process, and the run's figures were only ever written at its end. Now they are written
+    as the run goes, the console window's close writes the run, and so does the game going away."""
+
+    def kept(self, until):
+        """A simulated practice driven to the end of lap `until` and then cut off: no close(), no end."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        book = CountingBook(tmp.name)
+        got = practice(book=book, stop_when=lambda s: s["player"]["lap"] >= until)
+        got["book"], got["folder"] = book, tmp.name
+        return got
+
+    def test_a_run_cut_off_with_no_end_has_its_figures_in_the_book_after_the_lap_before(self):
+        for until, phase in ((9, "run1"), (20, "run2")):
+            got = self.kept(until)
+            run = got["rows"][-1]["run"]
+            self.assertEqual((got["errors"], run["phase"]), ("", phase), until)
+            # As the app finds it after a kill: a new book reading the file.
+            entry = datarun.CarBook(got["folder"]).entry("sim", got["track"], CAR_MODELS["LMGT3"])
+            fig = entry["fig"]
+            self.assertEqual(entry["runs"], 1, until)
+            self.assertEqual(entry["sessions"], {"60": None, "90": None}, until)   # never a session for a part run
+            self.assertLess(abs(fig["fuel_ratio_lap"]["v"] - SIM_RATIO), 0.03 * SIM_RATIO, until)
+            self.assertEqual(fig["lap_s"]["n"], run["laps"]["clean"], until)          # every clean lap so far
+            self.assertEqual(set(got["book"].puts), {True})
+            self.assertEqual({s for s, _ in got["book"].given}, {None})
+            if phase == "run2":
+                for name in ("pit_lane_loss_s", "cold_tyre_s"):        # measured at the stop and after it
+                    self.assertIn(name, fig, name)
+
+    def app(self, got):
+        from race_engineer import server
+        from race_engineer.strategist import Strategist
+        app = server.App(lambda: Simulator(race_minutes=60, seed=12), log_dir=None, use_claude=False,
+                         strategist=Strategist(enabled=False), voice=False)
+        app.engineer, app.car_book = got["eng"], got["book"]
+        return app, server
+
+    def ended(self, got):
+        """The run ended and written: its done line, the last write one of the same run, one run in the book."""
+        eng = got["eng"]
+        self.assertEqual(eng._run.phase, "done")
+        done = eng._run_lines[-1]
+        self.assertEqual(done["key"], "datarun_done")
+        self.assertTrue(done["text"].startswith("Data run ended. Measured fuel ratio 0.88"), done)
+        self.assertIn(datarun.KEPT_WORDS, done["text"])
+        self.assertEqual(len({r for _, r in got["book"].given}), 1)
+        self.assertEqual(datarun.CarBook(got["folder"]).entry("sim", got["track"], CAR_MODELS["LMGT3"])["runs"], 1)
+        self.assertEqual(eng._run_calls_state()["note"], engmod.DATARUN_SAVED)
+
+    def test_closing_the_console_window_puts_the_volume_back_writes_the_run_and_closes_the_radio_log(self):
+        from race_engineer import ducking
+        got = self.kept(9)
+        app, server = self.app(got)
+        order, eng = [], got["eng"]
+        close = eng.close
+        eng.close = lambda: (order.append("run"), close())
+        app.ducker = mock.Mock(close=lambda: order.append("volume"))
+        app.radio_log = mock.Mock(close=lambda: order.append("radio log"))
+        n = len(got["book"].puts)
+        self.assertFalse(ducking.console_close_handler(app.console_close)(ducking.CTRL_CLOSE_EVENT))
+        self.assertEqual(order, ["volume", "run", "radio log"])
+        self.assertEqual(len(got["book"].puts), n + 1)
+        self.ended(got)
+        self.assertTrue(app._closing)                   # the update loop makes no more passes
+
+    def test_the_console_close_never_waits_long_for_a_loop_that_is_stuck(self):
+        from race_engineer import ducking
+        got = self.kept(9)
+        app, server = self.app(got)
+        app._loop_lock.acquire()                        # a pass of the loop that never ends
+        try:
+            with mock.patch.object(server, "CLOSE_WAIT_S", 0.2):
+                began = time.monotonic()
+                ducking.console_close_handler(app.console_close)(ducking.CTRL_CLOSE_EVENT)
+                self.assertLess(time.monotonic() - began, 2.0)
+        finally:
+            app._loop_lock.release()
+        self.ended(got)                                 # written all the same
+
+    def test_the_game_going_away_ends_the_run_and_writes_it(self):
+        got = self.kept(9)
+        app, server = self.app(got)
+        closed = []
+        close = got["eng"].close
+        got["eng"].close = lambda: (closed.append(1), close())
+        app._live = True                                # a session was on ...
+        app._wait("Waiting for Le Mans Ultimate. The game has been closed.")     # ... and the game went away
+        self.assertEqual(closed, [1])
+        self.ended(got)
+        n = len(got["book"].puts)
+        app._wait("Waiting for Le Mans Ultimate. The game has been closed.")     # still waiting: nothing more
+        self.assertEqual((closed, len(got["book"].puts)), ([1], n))
+
+    def test_a_short_wait_leaves_the_run_on_and_the_same_session_goes_on_counting_laps(self):
+        # A replay, iRacing's data stalling, the car not in the session yet: the same session comes
+        # back. The run was ended for good on any wait, so a 60 or 90 minute session was lost.
+        from race_engineer import iracing_source
+        got = self.kept(8)
+        app, server = self.app(got)
+        eng, sim = got["eng"], got["sim"]
+        closed = []
+        close = eng.close
+        eng.close = lambda: (closed.append(1), close())
+        laps = eng._run.state()["laps"]["clean"]
+        app._live = True
+        for message in (iracing_source.REPLAY, iracing_source.STALLED, iracing_source.NO_CAR,
+                        iracing_source.NO_SESSION, "Session found. Waiting for your car to join it."):
+            app._wait(message)
+            self.assertFalse(server.game_gone(message), message)
+        self.assertEqual(closed, [])
+        self.assertEqual(eng._run.phase, "run1")
+        n = len(got["book"].puts)
+        state = None
+        for _ in range(600):                            # the same session back: two more laps
+            sim.step(0.5)
+            state = eng.update(sim.snapshot())
+            sim.follow(eng.orders)
+            if state["player"]["lap"] >= 10:
+                break
+        run = state["data_run"]
+        self.assertIn(run["phase"], ("run1", "box"))
+        self.assertGreater(run["laps"]["clean"], laps)  # still counting laps
+        self.assertGreater(len(got["book"].puts), n)    # and still written as it goes, as one run
+        self.assertEqual(len({r for _, r in got["book"].given}), 1)
+        self.assertEqual(closed, [])
+
+    def test_only_the_game_gone_or_its_session_over_is_an_end(self):
+        from race_engineer import auto_source, iracing_source, lmu_source, server
+        for message in (auto_source.WAITING, iracing_source.WAITING, lmu_source.NO_SESSION,
+                        "Waiting for Le Mans Ultimate. The game has been closed.",
+                        'Waiting for Le Mans Ultimate. Start the game (with "Enable external plugins" on in its settings).'):
+            self.assertTrue(server.game_gone(message), message)
+        for message in (iracing_source.REPLAY, iracing_source.STALLED, iracing_source.NO_CAR, iracing_source.NO_SESSION,
+                        "Session found. Waiting for your car to join it.", None, ""):
+            self.assertFalse(server.game_gone(message), message)
+
+    def test_the_game_going_away_after_a_short_wait_still_ends_the_run(self):
+        from race_engineer import iracing_source
+        got = self.kept(9)
+        app, server = self.app(got)
+        app._live = True
+        app._wait(iracing_source.REPLAY)                # a replay ...
+        self.assertEqual(got["eng"]._run.phase, "run1")
+        app._wait(iracing_source.WAITING)               # ... then iRacing closed
+        self.ended(got)
+
+    def test_a_run_ended_early_never_says_kept_when_the_book_could_not_be_written(self):
+        got = self.kept(9)
+        eng = got["eng"]
+        with mock.patch.object(got["book"], "put", return_value=False):
+            eng.close()
+        done = eng._run_lines[-1]
+        self.assertEqual(done["key"], "datarun_done")
+        self.assertTrue(done["text"].startswith("Data run ended. Measured fuel ratio 0.88"), done)
+        self.assertNotIn(datarun.KEPT_WORDS, done["text"])
+        self.assertTrue(done["text"].endswith(STILL_TO_DO), done)
+        self.assertIn(engmod.DATARUN_NOT_SAVED, eng._run_calls_state()["note"])
 
 
 class EngineerDataRunOnTrackTests(unittest.TestCase):
@@ -2819,7 +3151,9 @@ class EngineerDataRunFailureTests(unittest.TestCase):
         self.assertTrue(got["state"]["session"]["finished"])
         self.assertTrue(book.puts)
         self.assertEqual(set(book.puts), {False})
-        self.assertLessEqual(len(book.puts), engmod.DATARUN_WRITE_TRIES)
+        # Written as it went (once a lap at most, never tried again), then the end a few times at most.
+        self.assertLessEqual(len(book.puts), rows[-1]["lap"] + 2 + engmod.DATARUN_WRITE_TRIES)
+        self.assertLessEqual(sum(1 for s, _ in book.given if s), engmod.DATARUN_WRITE_TRIES)
         note = rows[-1]["run"]["note"]
         self.assertTrue(note.startswith("Data run complete."))
         self.assertTrue(note.endswith(engmod.DATARUN_NOT_SAVED), note)
@@ -2851,8 +3185,10 @@ class EngineerDataRunFailureTests(unittest.TestCase):
         got = practice(book=book, steer=steer, stop_when=lambda s: s["player"]["lap"] >= 9)
         self.assertEqual((off, got["errors"]), ([True], ""))
         self.assertEqual(phases(got["rows"]), [None, "garage", "run1", None])
-        self.assertEqual(book.puts, [False])
+        self.assertTrue(book.puts)
+        self.assertEqual(set(book.puts), {False})
         self.assertEqual(got["rows"][-1]["calls"]["note"], engmod.DATARUN_NOT_SAVED)
+        # Never "Kept in the car book." when the book could not be written (the screen note says so).
         self.assertEqual(run_words(got["said"])[-1], "Data run ended. Measured fuel ratio 0.88, fuel use and tyre wear." + STILL_TO_DO)
 
     def test_a_fault_in_the_run_stops_the_run_and_not_the_engineer(self):
@@ -2904,7 +3240,7 @@ class LapLogHeaderTests(unittest.TestCase):
 
 # -- the run's lines in the pit calls ----------------------------------------------------------------
 
-RATIO_LINE, DONE_LINE = "Fuel ratio measured: 0.86.", "Data run complete. Measured fuel ratio 0.86 and fuel use."
+RATIO_LINE, DONE_LINE = "This car needs fuel ratio 0.86.", "Data run complete. Measured fuel ratio 0.86 and fuel use."
 START_LINE = "Practice data run. Fuel 60 litres. One stop, I will call it."
 
 

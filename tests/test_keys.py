@@ -458,6 +458,11 @@ class PlansWordsTests(unittest.TestCase):
         self.assertEqual(calls.update(self.state(session={"elapsed_s": 110.0, "race": True})), [])
 
 
+# The data run's ratio line, with the first real data run's figures (datarun.ratio_line).
+RATIO_LINE = ("This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the energy. "
+              "Set 0.82 at the stop. All New Mediums.")
+
+
 class AppKeyTests(unittest.TestCase):
     """App.key_action and POST /api/key with the demo race and the voice off (nothing is played)."""
 
@@ -541,8 +546,8 @@ class AppKeyTests(unittest.TestCase):
     def test_repeat_says_the_data_runs_garage_line_in_the_garage(self):
         start = "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99."
         lines = {"n": 1, "lines": [{"key": "datarun_start", "text": start, "at_s": 10.0},
-                                   {"key": "datarun_ratio", "text": "Fuel ratio measured: 0.88.", "at_s": 400.0}]}
-        self.app.speaker.last = "Fuel ratio measured: 0.88."
+                                   {"key": "datarun_ratio", "text": RATIO_LINE, "at_s": 400.0}]}
+        self.app.speaker.last = "Gap ahead 2.4 seconds."
         self.fresh_state(player={"id": 1, "lap": 0, "in_pit": True}, data_run={"phase": "garage"},
                          data_run_calls=lines)
         self.assertEqual(self.app.key_action("repeat"), (True, start))
@@ -562,9 +567,44 @@ class AppKeyTests(unittest.TestCase):
         self.fresh_state(player={"id": 1, "lap": 9, "in_pit": True}, data_run={"phase": "garage", "start": start_load},
                          data_run_calls=newer)
         self.assertEqual(self.app.key_action("repeat")[1], new)
-        # On track in the first stint: the last call again.
+        # On track in the first stint: the ratio line (below).
         self.fresh_state(data_run={"phase": "run1"}, data_run_calls=lines)
-        self.assertEqual(self.app.key_action("repeat"), (True, "Fuel ratio measured: 0.88."))
+        self.assertEqual(self.app.key_action("repeat"), (True, RATIO_LINE))
+
+    def test_repeat_says_the_data_runs_ratio_line_until_the_countdown_takes_over(self):
+        # The first real data run: 2.73 L and 3.36 % a lap, out on 100 % and 60 L, the stop on lap 16.
+        start = "Practice data run, 60 minutes. Virtual energy 63 percent, 18 laps. Fuel ratio 0.99."
+        lines = {"n": 1, "lines": [{"key": "datarun_start", "text": start, "at_s": 10.0}]}
+        self.app.speaker.last = "Gap ahead 2.4 seconds."
+        # Before the line is said: the last call.
+        self.fresh_state(player={"id": 1, "lap": 5, "in_pit": False}, data_run={"phase": "run1"},
+                         data_run_calls=lines)
+        self.assertEqual(self.app.key_action("repeat"), (True, "Gap ahead 2.4 seconds."))
+        # Said on lap 7: the key says it again, on every lap until the countdown.
+        said = dict(lines, lines=lines["lines"] + [{"key": "datarun_ratio", "text": RATIO_LINE, "at_s": 700.0}])
+        for lap in (7, 9, 10):
+            self.fresh_state(player={"id": 1, "lap": lap, "in_pit": False}, data_run={"phase": "run1"},
+                             data_run_calls=said)
+            self.assertEqual(self.app.key_action("repeat"), (True, RATIO_LINE), lap)
+        # 5 laps out the countdown takes over, to the pit exit (the rules as they were).
+        words = "Box in 5 laps. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums."
+        self.fresh_state(player={"id": 1, "lap": 11, "in_pit": False}, data_run={"phase": "run1"},
+                         data_run_calls=said, next_stop={"phase": "run", "laps_until": 5,
+                                                         "countdown": {"head": "BOX IN 5 LAPS", "words": words}})
+        self.assertEqual(self.app.key_action("repeat"), (True, words))
+        pit = "In the pits. Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres. All New Mediums."
+        self.fresh_state(player={"id": 1, "lap": 15, "in_pit": True}, data_run={"phase": "box"},
+                         data_run_calls=said, next_stop={"phase": "pit", "countdown": {"head": "IN THE PITS",
+                                                                                       "words": pit}})
+        self.assertEqual(self.app.key_action("repeat"), (True, pit))
+        # After the stop: the line is spent (it was for the stop), the last call again.
+        self.fresh_state(player={"id": 1, "lap": 17, "in_pit": False}, data_run={"phase": "run2"},
+                         data_run_calls=said)
+        self.assertEqual(self.app.key_action("repeat"), (True, "Gap ahead 2.4 seconds."))
+        # An old update: never the line as if it were now.
+        self.fresh_state(data_run={"phase": "run1"}, data_run_calls=said)
+        self.app.engineer.car_seen_at = time.monotonic() - 60.0
+        self.assertEqual(self.app.key_action("repeat"), (True, "Gap ahead 2.4 seconds."))
 
     def test_repeat_in_the_demo_race_says_the_countdown_of_the_stop(self):
         # Through the real Engineer: 5 laps or less before the stop, the repeat key says the stop's

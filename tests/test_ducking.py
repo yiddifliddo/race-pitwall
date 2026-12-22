@@ -695,6 +695,21 @@ class WindowsPartsTests(unittest.TestCase):
         broken = ducking.console_close_handler(mock.Mock(side_effect=OSError("boom")))
         self.assertFalse(broken(ducking.CTRL_CLOSE_EVENT))
 
+    def test_the_console_close_never_hangs_past_the_grace_windows_gives(self):
+        # Windows ends the process a few seconds after the close: what the handler runs is waited
+        # for CONSOLE_CLOSE_WAIT_S at most (well inside them), then Windows is let go on.
+        self.assertLess(ducking.CONSOLE_CLOSE_WAIT_S, 5.0)
+        release = threading.Event()
+        handler = ducking.console_close_handler(lambda: release.wait(10.0), wait_s=0.2)
+        began = time.monotonic()
+        self.assertFalse(handler(ducking.CTRL_CLOSE_EVENT))
+        self.assertLess(time.monotonic() - began, 2.0)
+        release.set()
+        # One that is quick is waited for to its end.
+        done = []
+        ducking.console_close_handler(lambda: (time.sleep(0.1), done.append(1)))(ducking.CTRL_CLOSE_EVENT)
+        self.assertEqual(done, [1])
+
     def test_closing_the_console_with_a_real_thread_lowered(self):
         s = FakeSession("a", volume=0.8)
         d = Ducker(lambda: FakeMixer(s), state_path=None)
@@ -708,9 +723,11 @@ class WindowsPartsTests(unittest.TestCase):
         self.assertEqual(s.volume, 0.8)
         self.assertTrue(d.finished)
 
-    def test_the_handler_is_registered_only_with_a_ducker_outside_a_dry_run(self):
+    def test_the_handler_is_registered_outside_a_dry_run_with_the_apps_console_close(self):
+        # With or without a ducker: the console close also writes a data run to the car book.
         from race_engineer import server
-        for ducker, dry, registered in ((mock.Mock(), "", True), (mock.Mock(), "x", False), (None, "", False)):
+        for ducker, dry, registered in ((mock.Mock(), "", True), (mock.Mock(), "x", False), (None, "", True),
+                                        (None, "x", False)):
             app = mock.MagicMock()
             app.ducker = ducker
             app.speaker.engine, app.speaker.speed = "windows", 1.0
@@ -725,6 +742,8 @@ class WindowsPartsTests(unittest.TestCase):
                     mock.patch("builtins.print"):
                 server.serve(app, "127.0.0.1", 8779)
             self.assertEqual(watch.called, registered, (ducker, dry))
+            if registered:
+                watch.assert_called_once_with(app.console_close)
             app.close.assert_called_once_with()
 
 
