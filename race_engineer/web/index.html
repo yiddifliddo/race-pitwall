@@ -113,6 +113,10 @@ main.paged[data-page="3"] > .col-b > .panel{flex:1 !important}
 .ratio-warn.low{color:var(--crit)}
 /* No practice data stored for this car at this track (state.practice.required): glanceable, amber. */
 .practice-req{display:none;margin:4px 0 6px;font-size:22px;font-weight:750;color:var(--warn)}
+/* A practice session done for this car here: big and green. The yellow line below it is only what is
+   still to do. */
+.practice-done{margin:0 0 6px;font-size:22px;font-weight:750;color:var(--good)}
+.practice-done:empty{display:none}
 .practice-ses{margin:0 0 6px;font-size:16px;font-weight:650;color:var(--warn)}
 .practice-ses:empty{display:none}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -226,6 +230,7 @@ button.chip{font-family:inherit;background:transparent;cursor:pointer;color:var(
   border:2px solid var(--line);border-radius:10px;cursor:pointer;font-family:inherit;
   touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #ps-go.on{border-color:var(--good)}
+#ps-go.done{border-color:var(--good);color:var(--good)}
 #ps-go:focus-visible{outline:3px dashed #fff;outline-offset:2px}
 /* The dialog is outside the scaled canvas (#fit), so its sizes are real points on any screen: buttons
    72 points tall, more than the tabs' 64. Tapping outside it, Escape or Cancel closes it. */
@@ -391,6 +396,7 @@ html.stack #map{height:60vw}
       <div class="hero"><span class="n" id="f-laps">–</span><span class="u"><span id="f-laps-u">laps left</span><br><span id="f-limit"></span></span></div>
       <div class="advice" id="f-advice"></div>
       <div class="practice-req" id="f-practice">Practice Track Data Required</div>
+      <div class="practice-done" id="f-practice-done"></div>
       <div class="practice-ses" id="f-practice-ses"></div>
       <div class="advice" id="f-ratio" style="display:none"><span id="f-ratio-v"></span> <span class="ratio-warn" id="f-ratio-w"></span></div>
       <div class="tiles">
@@ -590,14 +596,17 @@ function drawLimits(tl) {
 
 // Where the figures come from when a practice data run measured them: "practice data run (20 Dec)".
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// The two practice sessions (60 and 90 minutes, both needed) still to do, in words: "60 minute session
-// done · 90 minute session still to do", "60 and 90 minute sessions still to do"; '' when both are done.
-function sesWords(missing) {
-  const left = ['60', '90'].filter(m => (missing || []).includes(m));
-  if (!left.length) return '';
-  if (left.length === 2) return '60 and 90 minute sessions still to do';
-  const done = left[0] === '60' ? '90' : '60';
-  return done + ' minute session done · ' + left[0] + ' minute session still to do';
+// The two practice sessions (60 and 90 minutes, both needed) for this car here, as two lines: what is
+// done, for the big green line ("60 minute session done", "60 and 90 minute sessions done"), and only
+// what is still to do, for the yellow one ("90 minute session still to do", "60 and 90 minute sessions
+// still to do"); '' for none. The app's own words (data_run_sessions done_words and todo_words), else
+// worked from its "missing"; nothing known: ['', ''].
+function sesLines(ses) {
+  if (!ses || typeof ses !== 'object' || !Array.isArray(ses.missing)) return ['', ''];
+  if (typeof ses.done_words === 'string' && typeof ses.todo_words === 'string') return [ses.done_words, ses.todo_words];
+  const left = ['60', '90'].filter(m => ses.missing.includes(m)), done = ['60', '90'].filter(m => !left.includes(m));
+  const say = (ms, tail) => !ms.length ? '' : ms.length === 2 ? '60 and 90 minute sessions ' + tail : ms[0] + ' minute session ' + tail;
+  return [say(done, 'done'), say(left, 'still to do')];
 }
 function practiceWords(pr) {
   const m = /^(\d{4})-(\d\d)-(\d\d)/.exec((pr && pr.at) || '');
@@ -615,8 +624,11 @@ function drawFuel(p, pr, ses) {
   $('f-advice').textContent = p.advice || '';
   // No practice data stored for this car at this track: the figures are not this car's measured ones.
   $('f-practice').style.display = pr && pr.required && !p.finished ? 'block' : 'none';
-  // ... and which of the two practice sessions for this car here are still to do (none known: nothing).
-  $('f-practice-ses').textContent = ses && typeof ses === 'object' && Array.isArray(ses.missing) && !p.finished ? sesWords(ses.missing) : '';
+  // ... the practice sessions done for this car here, big and green, and below it in yellow only the
+  // ones still to do (none known: nothing).
+  const sesNow = p.finished ? ['', ''] : sesLines(ses);
+  $('f-practice-done').textContent = sesNow[0];
+  $('f-practice-ses').textContent = sesNow[1];
   $('f-burn').textContent = num(p.fuel_per_lap, 2);
   // Until three laps have been measured, one odd lap can still show: say how many it rests on.
   $('f-burn-s').textContent = 'L per lap' + (p.burn_from === 'book' ? ' · ' + practiceWords(pr) : p.burn_from === 'history' ? ' · from earlier sessions' : p.burn_provisional ? ' · provisional' : p.burn_laps < 3 ? ' · from ' + plural(p.burn_laps, 'lap') : '') +
@@ -1185,8 +1197,12 @@ function drawPractice(d, fromPost) {
   if (!fromPost && Date.now() < psHold) return;      // just after a press, an older state in flight must not undo it
   psRun = d && typeof d === 'object' && d.on !== false ? d : null;
   const go = $('ps-go');
-  go.textContent = psRun ? 'Practice Session: ' + (PS_PHASE[psRun.phase] || 'on') : 'Practice Session';
-  go.classList.toggle('on', !!psRun);
+  // A run done that completed its session: "Practice Session: 60 done", in green.
+  const done = !!psRun && psRun.phase === 'done' && psRun.session_done === true && (psRun.session === '60' || psRun.session === '90');
+  go.textContent = done ? 'Practice Session: ' + psRun.session + ' done'
+    : psRun ? 'Practice Session: ' + (PS_PHASE[psRun.phase] || 'on') : 'Practice Session';
+  go.classList.toggle('on', !!psRun && !done);
+  go.classList.toggle('done', done);
 }
 // The two sessions for the session's own car: "✓ done 2026-12-21" or "still to do"; nothing when the
 // car is not known yet.

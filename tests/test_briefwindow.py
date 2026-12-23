@@ -102,11 +102,19 @@ class PracticeTests(Folder):
         self.assertEqual(done["tyres"], "Tyres: Medium, Wet")
         self.assertEqual(done["title"], f"{SPA} · McLaren 720S GT3 · Dry")
         part = lines["Ferrari 296 LMGT3" + SPA]
-        self.assertEqual((part["s90"], part["level"], part["status"]), ("not done", "part", "60 only: 90 not done yet."))
+        # The 60 shown done the way Main shows it (big and green), the amber words only what is still to do.
+        self.assertEqual((part["s90"], part["level"], part["status"]), ("not done", "part", "90 minute session still to do"))
+        self.assertEqual((part["done"], part["todo"]), ("60 minute session done", "90 minute session still to do"))
+        self.assertEqual((done["done"], done["todo"], done["status"]), ("60 and 90 minute sessions done", "", ""))
         self.assertEqual(part["wear"], raceday.WORST_ONLY_WORDS)
         need = lines["McLaren 720S GT3Paul Ricard"]
         self.assertEqual(need["level"], "need")
         self.assertTrue(need["status"].startswith("PRACTICE TRACK DATA REQUIRED"))
+        # Step 1 shows the selected row's sessions done in its own big green label, as Main does.
+        src = Path(bw.__file__).read_text(encoding="utf-8")
+        self.assertIn('st.configure("BriefDone.TLabel", font=("Segoe UI", 16, "bold"), foreground="#1a7f37")', src)
+        self.assertIn('self.p_done = ttk.Label(page, text="", style="BriefDone.TLabel"', src)
+        self.assertIn('self.p_done.config(text=v["done"])', src)
 
     def test_no_book_or_a_damaged_one_says_so(self):
         self.assertEqual(bw.practice(self.folder), {"rows": [], "words": bw.BOOK_WORDS["none"]})

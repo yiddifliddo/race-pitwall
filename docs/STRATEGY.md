@@ -426,12 +426,14 @@ track's row (`state["practice"]["required"]`, `/api/plan/figures`
 practice session the line goes once the session has 3 clean laps of its own, or
 once a data run is saved.
 
-Under it, both screens say in smaller amber type which of the two practice
-sessions (60 and 90 minutes) is still to do for this car at this track on this
-kind of tyre: "60 minute session done · 90 minute session still to do", or "60
-and 90 minute sessions still to do" (`state["data_run_sessions"]["missing"]`;
-`GET /api/plan`'s `sessions` gives the same to a script, for the car asked about). It
-shows in a race too, even when other practice data is stored, and is gone once
+Under it, both screens show the two practice sessions (60 and 90 minutes) for
+this car at this track on this kind of tyre: what is done in large green type
+("60 minute session done", `state["data_run_sessions"]["done_words"]`), and
+below it in smaller amber type only what is still to do ("90 minute session
+still to do", or "60 and 90 minute sessions still to do": `todo_words`, from
+`missing`; `GET /api/plan`'s `sessions` gives the same to a script, for the car
+asked about). A data run of this session that completes its session shows it
+done at once, before the book is read again. The amber line shows in a race too, even when other practice data is stored, and is gone once
 both are done, or while the car is not known. The engineer reads the sessions
 from the car book every 10 seconds; when it sees a session done for a car it
 had found no practice data for, it looks again, so **Practice Track Data
@@ -2499,9 +2501,14 @@ kind of tyre, what the plans above would otherwise assume.
   kind stays open in the garage until one is read, the start line is said or
   the car leaves. The car book keeps, per entry, the day each kind was last
   completed by its plan (the stop made and stint 2 driven to the end of the
-  plan); a 60 also has to have started light, or measured the lap time per
-  litre all the same, else it is not recorded and the end line says "A full
-  start is not the 60 minute session."
+  plan). A 60 that started full counts when Bernie called the full start
+  (`FULL_START_WORDS` or `LIGHT_SHORT_WORDS`: start `fill` `"full_called"`).
+  One the driver took out full against her light call (the energy he left
+  with more than `LIGHT_SLACK`, 5, over hers and no longer light; `fill`
+  `"full_driver"`) counts only if it measured the lap time per litre all the
+  same, else it is not recorded and the end line says "A full start against
+  my light call is not the 60 minute session." The book keeps how each kind's
+  start was loaded (`starts`: `{"60": {"fill", "ratio", "ratio2", "at"}}`).
 - **The run plan.** The laps the session allows are `floor(time left / lap time)`
   less one lap for the stop (a session with no clock is taken as 60 minutes).
   With minutes chosen, the time left is those minutes counted from when the car
@@ -2514,7 +2521,10 @@ kind of tyre, what the plans above would otherwise assume.
   no stop.
 - **The start load.** The 90 kind: 100% energy; the ratio the car book
   measured, with its margin, else the ratio the pit menu is set to now (the
-  game's own, which is cautious); litres = 100 x ratio, never over the tank. A
+  game's own, which is cautious; `ratio_from` `"menu"`); litres = 100 x ratio,
+  never over the tank. A menu ratio plans the load but is never said as the
+  car's: the start line then says "I will read the fuel ratio from the car
+  and measure it." and no litres. A
   car without virtual energy starts on a full tank. The 60 kind: stint 1's laps
   plus a margin, worked as a stop's load is (`datarun.light_load`: the energy in
   whole percent rounded up, the ratio for that energy, the litres for a car
@@ -2539,6 +2549,25 @@ kind of tyre, what the plans above would otherwise assume.
   energy), so fuel always goes in. The box call says "Energy to 100 percent.",
   or "Fuel, full tank." for a car without virtual energy (the take's
   `full_tank`).
+- **The load read from the car.** Out of the pits, on each stint's out-lap,
+  the tank and the energy are read once the car is moving (10 m/s, about
+  22 mph: `MOVING_KPH`; fuel and energy above 0, not the garage's junk), and again
+  when the fuel rises by more than 1 L (`RISE_L`: the game's load put in
+  late), as CrewChief reads Le Mans Ultimate. That is the stint's `seen`
+  (`{"energy_pct", "fuel_l", "fuel_ratio", "set_ratio", "set_from"}`): the
+  ratio is the litres over the energy %, `set_ratio` the one Bernie gave
+  (`"said"`) or the pit menu showed (`"menu"`). Stint 1's is said once ("The
+  car reads virtual energy 100 percent. Fuel ratio 0.60. 60 litres. The fuel
+  runs out first. Box at the end of lap 14.", with "Not the 0.60 in the pit
+  menu: the run follows the car." when they differ by more than 0.015) and
+  the run follows it: a full start's stop is planned again from that load on
+  whichever of the fuel and the energy runs out first (`_reach`), a light
+  start's only brought forward. With no lap time or burn known as the car
+  left, the check has no lap to box on: that is said once the stop is first
+  planned ("The fuel runs out first. Box at the end of lap 14.",
+  `datarun_plan`). Stint 2's is said only when it is not the
+  ratio the stop asked for. Each stint keeps its own: the start's is never
+  written over by the stop's.
 - **Never dry.** While stint 1 runs, the stop lap is checked against what the
   load in the car reaches on the burn measured so far: when it will not reach
   the planned stop, the stop is moved to the last lap it does reach (less 0.3
@@ -2593,13 +2622,15 @@ kind of tyre, what the plans above would otherwise assume.
   worst tyre as before); the Race Day Brief's plans do (below).
 - **The ratio line.** Once 5 clean laps have measured the ratio: what the car
   needs (the thirstiest recent lap with the usual margin), what it is on (the
-  litres over the energy it left the pits with, else the start load's ratio;
-  left out when neither is known), and with the stop still to come the ratio to
-  set there and its tyres: "This car needs fuel ratio 0.82. You are on 0.60: the
-  fuel runs out before the energy. Set 0.82 at the stop. All New Mediums." On
-  more than it needs, "the energy runs out before the fuel"; within 0.02, "You
-  are on 0.82: right." The repeat key says it again until the stop's countdown
-  takes over.
+  stint's `seen` ratio, the car's own reading, never the menu's; left out when
+  not read), and with the stop still to come the ratio to set there and its
+  tyres: "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out
+  before the energy. Set 0.82 at the stop. All New Mediums." On more than it
+  needs, "the energy runs out before the fuel"; within 0.02, "You are on 0.82:
+  right." When the car's reading is not the ratio set (`set_ratio`, more than
+  0.015 apart), "You are on" becomes "The car reads 0.85, not the 0.60 in the
+  pit menu" (or "not the 0.82 I gave"). The repeat key says the out-lap check,
+  then this line, until the stop's countdown takes over.
 - **Which load gives what.** The lap time per litre needs two stints on loads
   10 L or more apart at the same tyre ages: the 60 kind gives that (a light
   stint 1, a full stint 2). The 90 kind's two stints start on the same load, so

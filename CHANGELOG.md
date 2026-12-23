@@ -32,9 +32,59 @@ While the version starts with 0, anything can still change between versions.
   the app) is shown until a new one has been drawn from clean laps, then
   replaced, once and on its own; the pit lane measured from your stops stays
   in the same file. Maps drawn the new way are marked `"outline_v": 2`.
+- Practice data run: "You are on 0.85" and the start load are now what is
+  in the car. The cause, found in the code: the start load's fuel ratio was
+  the pit menu's, read again on every garage update until the car left, and
+  "You should see 60 litres" was that menu ratio times the energy, taken to
+  be what the game loads. So the ratio said at the start call (the menu as
+  read a few seconds into the garage) and the start load the run kept (the
+  menu as last read before the car left: 0.85 on that run) could differ,
+  and nothing said so. Out of the pits the run then took litres over
+  energy % from the first reading off the pit lane as the ratio "you are
+  on", with no word that it was the car's reading and not what the driver
+  set. When the two differ (60 litres on the dash, 85 litres in the tank)
+  the run said a ratio the driver never set. The code cannot tell which of
+  the game's two figures was wrong on that first stint (nothing keeps the
+  tank reading from before the garage load), so now the run reads the tank
+  the way CrewChief does: out of the pits, once the car is moving, and again
+  on the out-lap when the fuel rises by more than 1 litre. Bernie says once,
+  plainly, what the car reads: "The car reads virtual energy 100 percent.
+  Fuel ratio 0.85. 85 litres. Not the 0.60 in the pit menu: the run follows
+  the car." The stop is planned from that load, on whichever of the fuel
+  and the energy runs out first. The ratio line says "The car reads 0.85,
+  not the 0.60 in the pit menu" when the car's figure is not the one he set.
+- With no lap time or burn known as the car leaves (a first run), the
+  out-lap check cannot say the lap to box on: Bernie now says it once the
+  stop is first planned, on what the car really carries: "The fuel runs out
+  first. Box at the end of lap 14."
+- With nothing known yet, the start call no longer says "Fuel ratio 0.60.
+  You should see 60 litres" from the pit menu. It says what to set (full
+  energy) and "I will read the fuel ratio from the car and measure it". The
+  Pit page shows "Fuel Ratio: read from the car" for it.
+- A 60 minute data run that started full because Bernie called a full start
+  (nothing known yet, or a car too thirsty for a light start) now counts as
+  the 60 minute session. Only a full start the driver chose against her
+  light call does not, and only then does the end line say so ("A full
+  start against my light call is not the 60 minute session."). The car book
+  keeps why each session's start was full (`starts`).
+- Each stint keeps its own load: the first stint the car's real start ratio,
+  the second the real ratio after the stop. The stop's ratio never writes
+  over the start's.
+- A session done shows at once on the main screen when the data run ends,
+  not only once the car book is read again.
 
 ### Changed
 
+- Main screen: a practice session done is shown in big green letters ("60
+  minute session done"); the yellow line below it says only what is still
+  to do ("90 minute session still to do"), and is gone once both are done.
+  The Practice Session button says "Practice Session: 60 done" in green when
+  the run completed its session. The Race Day Brief's step 1 shows the done
+  sessions the same way, in green, with only what is still to do beside the
+  row.
+- The repeat key, in a data run's first stint, says the out-lap check (what
+  the car reads, with the lap to box on when that was said after it) until
+  the ratio line is said, then the ratio line.
 - A tyre is cold only when it is more than 30 C under the game's best
   temperature for it (under 62 when the game's best is 92) and hot only when
   more than 20 C over it (was 12 either side). Without the game's best (and

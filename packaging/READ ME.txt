@@ -319,15 +319,21 @@ RACE DAY BRIEF, RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
      see 99 litres. One stop, I will call it." You set the energy and the
      ratio; the game shows the laps and the litres to check against. The
      game never works the fuel ratio out for you and its own ratio is
-     cautious: after 5 clean laps Bernie says the real one ("Fuel ratio
-     measured: 0.88.").
+     cautious: with no ratio measured yet Bernie says "I will read the fuel
+     ratio from the car and measure it." and no litres. Out of the pits she
+     says what the car really carries ("The car reads virtual energy 100
+     percent. Fuel ratio 0.60. 60 litres.") and the run follows the car.
+     After 5 clean laps she says the ratio the car needs.
   4. Box when called: one stop, four new tyres and less energy than you
      started on. Drive in and out of the pit lane: going back to the garage
      from the menu measures nothing ("That was the garage, not a pit stop.").
   5. At the end: "Data run complete." and what was measured (the fuel ratio,
      fuel use, tyre wear, tyre fade, the lap time a litre costs, the pit
      lane). It is saved for that car at that track in logs\car-book.json, and
-     the Race Day Brief plans on it next time.
+     the Race Day Brief plans on it next time. Main shows the session done in
+     big green letters ("60 minute session done"); the yellow line under it
+     says only what is still to do. A full start Bernie called counts as the
+     60 minute session.
 
   Results folder: the app finds Le Mans Ultimate's results folder by itself.
   Then the empty box on the Setup page says "Found automatically, nothing to

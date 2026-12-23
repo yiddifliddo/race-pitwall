@@ -1118,6 +1118,14 @@ and air temperature (`track_temp_c`, `air_temp_c`, null when the game gave none)
 and `sessions` `{"60": date or null, "90": date or null}`: the day each of the two
 practice sessions was last completed by its plan (`put(..., session=)`; a run
 ended early leaves them as they were). `CarBook.sessions()` reads the dates only.
+`starts` (`put(..., start=)`, `datarun.starts_of`) keeps how each kind's start
+was loaded: `{"60": {"fill": "light" | "full_called" | "full_driver", "ratio",
+"ratio2", "at"}}` (the ratio the car read out of the garage, and after the
+stop), so a full 60 Bernie called counts and one the driver chose against her
+light call does not. The run reads the load from the car itself, not from the
+pit menu: out of the pits, once moving (`MOVING_KPH`), and again on the out-lap
+when the fuel rises by more than `RISE_L` (`DataRun._watch_tank`, fed
+`speed_kph` by `Engineer._run_feed`).
 
 In every session, a race included, the Engineer reads this car's entry
 (`CarBook.entry`, the car model, else the class) once a session for each kind

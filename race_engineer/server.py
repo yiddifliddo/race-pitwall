@@ -1441,9 +1441,12 @@ class App:
         Mediums.", "In the pits. ..."); in a practice data run's garage, the run's garage line (what
         to set; "That was the garage, not a pit stop." alone gets the load to set added). "" otherwise,
         or with no fresh update (then the last thing said is repeated). In a data run's first stint,
-        once its ratio line is said and until the countdown takes over (5 laps before the stop): that
-        line again ("This car needs fuel ratio 0.82. You are on 0.60: ... Set 0.82 at the stop. All
-        New Mediums."). Otherwise, in practice, qualifying or warm-up with a race plan for this track
+        until the countdown takes over (5 laps before the stop): the latest of its out-lap check ("The
+        car reads virtual energy 100 percent. Fuel ratio 0.60. 60 litres. ...", with the lap to box
+        on when that was said after it: "... The fuel runs out first. Box at the end of lap 14.") and
+        its ratio line
+        ("This car needs fuel ratio 0.82. You are on 0.60: ... Set 0.82 at the stop. All New
+        Mediums."). Otherwise, in practice, qualifying or warm-up with a race plan for this track
         and class (state["race_brief"]): the short brief, "Race plan: ELMS Super 60 Spa. Race start:
         virtual energy 100 percent, 19 laps. Fuel ratio 0.92. You should see 92 litres. Box lap 17."."""
         st = self.engineer._last_state or {}
@@ -1464,11 +1467,19 @@ class App:
                     said = f"{said.strip()} {datarun.load_words(run.get('start') or {})}".strip()
                 return said
         if run.get("phase") in ("run1", "box"):
-            # The ratio line, from when it is said until the stop's countdown (above) takes over.
+            # The out-lap check (what the car reads), then the ratio line once it is said, until the
+            # stop's countdown (above) takes over.
             lines = [x for x in ((st.get("data_run_calls") or {}).get("lines") or [])
-                     if x.get("key") == "datarun_ratio" and x.get("text")]
+                     if (x.get("key") == "datarun_ratio"
+                         or str(x.get("key") or "").startswith(("datarun_seen", "datarun_plan")))
+                     and x.get("text")]
             if lines:
-                return lines[-1]["text"]
+                said = lines[-1]["text"]
+                if str(lines[-1].get("key")).startswith("datarun_plan") and len(lines) > 1 \
+                        and str(lines[-2].get("key")).startswith("datarun_seen"):
+                    # The lap to box on, said after the out-lap check: the two together.
+                    said = f"{lines[-2]['text']} {said}"
+                return said
         # Practice, qualifying and warm-up with a race plan for here: the short brief, the start
         # load and the box laps (pitcalls.brief_short_words).
         return brief_short_words(st.get("race_brief"))

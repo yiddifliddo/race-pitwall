@@ -1009,8 +1009,11 @@ class MainPracticeSessionTests(unittest.TestCase):
         from race_engineer import datarun
         draw = func(self.main, "drawPractice")
         self.assertIn("psRun = d && typeof d === 'object' && d.on !== false ? d : null;", draw)
-        self.assertIn("go.textContent = psRun ? 'Practice Session: ' + (PS_PHASE[psRun.phase] || 'on') : "
-                      "'Practice Session';", draw)
+        self.assertIn("go.textContent = done ? 'Practice Session: ' + psRun.session + ' done'\n"
+                      "    : psRun ? 'Practice Session: ' + (PS_PHASE[psRun.phase] || 'on') : 'Practice Session';", draw)
+        # A run done that completed its session: green, and says which ("Practice Session: 60 done").
+        self.assertIn("const done = !!psRun && psRun.phase === 'done' && psRun.session_done === true", draw)
+        self.assertIn("go.classList.toggle('done', done);", draw)
         self.assertIn("if (!fromPost && Date.now() < psHold) return;", draw)
         phases = re.search(r"const PS_PHASE = \{([^}]*)\};", self.main).group(1)
         self.assertEqual(re.findall(r"(\w+): '", phases), ["garage", "run1", "box", "run2", "done"])
@@ -1413,6 +1416,9 @@ class RacePlanOnTheDrivingScreensTests(unittest.TestCase):
         self.assertLess(energy, ratio)
         self.assertLess(ratio, litres)
         self.assertIn("out.push('Fuel ' + whole(st.fuel_l) + ' L' + laps(st.fuel_laps));", lines)
+        # The pit menu's ratio (nothing measured yet) is never shown as the car's, nor litres from it.
+        self.assertIn("if (st.fuel_ratio != null && st.ratio_from !== 'menu') {", lines)
+        self.assertIn("out.push('Fuel Ratio: read from the car');", lines)
         line = func(self.pit, "planLine")
         self.assertIn("'Data run: ' + checks.filter(c => c.state === 'measured').length + ' of ' + checks.length + ' measured'",
                       line)

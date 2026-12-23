@@ -433,6 +433,9 @@ class PracticeRequiredTests(unittest.TestCase):
             sim.step(0.5)
             st = eng.update(sim.snapshot())
         self.assertEqual(st["data_run_sessions"]["missing"], ["60"])
+        # Main's two lines: the 90 done (big, green), and only the 60 still to do (yellow).
+        self.assertEqual((st["data_run_sessions"]["done_words"], st["data_run_sessions"]["todo_words"]),
+                         ("90 minute session done", "60 minute session still to do"))
         self.assertIs(st["practice"]["required"], False)
 
     def test_a_car_book_entry_on_any_kind_of_tyre_is_practice_data(self):
@@ -457,18 +460,59 @@ class PracticeRequiredTests(unittest.TestCase):
         self.assertIn("and with no practice data at all the main screen\nand the Race Day Brief say **Practice Track Data Required**.",
                       manual)
 
-    def test_the_pages_say_which_practice_session_is_still_to_do(self):
+    def test_main_shows_a_session_done_big_and_green_and_only_what_is_still_to_do_in_yellow(self):
         main = (ROOT / "race_engineer" / "web" / "index.html").read_text(encoding="utf-8")
-        # The same words as the data run's end line has them (datarun.sessions_words).
-        self.assertIn("return '60 and 90 minute sessions still to do';", main)
-        self.assertIn("return done + ' minute session done · ' + left[0] + ' minute session still to do';", main)
-        self.assertIn(".practice-ses:empty{display:none}", main)   # both done: nothing at all
+        # A green line for what is done, the yellow one only for what is still to do; each hidden empty.
+        self.assertIn('<div class="practice-done" id="f-practice-done"></div>', main)
         self.assertIn('<div class="practice-ses" id="f-practice-ses"></div>', main)
+        self.assertIn(".practice-done{margin:0 0 6px;font-size:22px;font-weight:750;color:var(--good)}", main)
+        self.assertIn(".practice-done:empty{display:none}", main)
+        self.assertIn(".practice-ses:empty{display:none}", main)   # nothing still to do: no yellow line
         self.assertIn("drawFuel(s.player, s.practice, s.data_run_sessions);", main)
-        self.assertIn("Array.isArray(ses.missing) && !p.finished ? sesWords(ses.missing) : ''", main)
+        self.assertIn("const sesNow = p.finished ? ['', ''] : sesLines(ses);", main)
+        self.assertIn("$('f-practice-done').textContent = sesNow[0];", main)
+        self.assertIn("$('f-practice-ses').textContent = sesNow[1];", main)
+        # The app's own words, else the same words worked from "missing".
+        self.assertIn("return [ses.done_words, ses.todo_words];", main)
+        self.assertIn("'60 and 90 minute sessions ' + tail : ms[0] + ' minute session ' + tail;", main)
+        self.assertIn("return [say(done, 'done'), say(left, 'still to do')];", main)
+        self.assertNotIn("sesWords", main)                          # (the one line saying both is gone)
+        # The Practice Session button once the run completed its session: "Practice Session: 60 done".
+        self.assertIn("go.textContent = done ? 'Practice Session: ' + psRun.session + ' done'", main)
+        self.assertIn("#ps-go.done{border-color:var(--good);color:var(--good)}", main)
+        lines = datarun.sessions_lines
+        self.assertEqual(lines({"60": "2026-12-21", "90": None}), ("60 minute session done", "90 minute session still to do"))
+        self.assertEqual(lines({"60": "2026-12-21", "90": "2026-12-22"}), ("60 and 90 minute sessions done", ""))
+        self.assertEqual(lines({"60": None, "90": None}), ("", "60 and 90 minute sessions still to do"))
+        # The end line says it the same way (datarun.sessions_words).
         words = datarun.sessions_words
         self.assertEqual(words({"60": "2026-12-21", "90": None}), "60 minute session done. 90 minute session still to do.")
         self.assertEqual(words({"60": None, "90": None}), "60 and 90 minute sessions still to do.")
+
+    def test_a_data_run_that_completes_its_60_shows_it_done_at_once(self):
+        # The run's own session counts in the state as soon as it is done, before the book is read again.
+        folder = self.tmp / "book"
+        sim = Simulator(race_minutes=60, seed=3)
+        eng = Engineer(log_dir=self.logs, strategist=Strategist(enabled=False))
+        eng.set_car_book(datarun.CarBook(folder))
+        sim.step(0.5)
+        st = eng.update(sim.snapshot())
+        self.assertEqual(st["data_run_sessions"]["todo_words"], "60 and 90 minute sessions still to do")
+
+        class Done:
+            phase, session_done, session, kind = "done", True, "60", "dry"
+            game, track = "sim", TRACK
+            car = st["data_run_sessions"]["car"]
+
+            def state(self):
+                return {"sessions": {"60": DAY, "90": None}}
+
+        eng._run = Done()
+        snap = sim.snapshot()
+        got = eng._sessions_state(snap, next(c for c in snap.cars if c.id == snap.player_id))
+        self.assertEqual((got["sessions"]["60"], got["missing"], got["done_words"], got["todo_words"]),
+                         (DAY, ["90"], "60 minute session done", "90 minute session still to do"))
+        eng._run = None
 
 
 if __name__ == "__main__":

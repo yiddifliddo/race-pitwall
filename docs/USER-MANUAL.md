@@ -855,12 +855,16 @@ shown in a race (the banner and the stop box take over) or on a test day.
   start from earlier sessions and assumed figures. It goes once there is
   practice data (in a practice session, once you have 3 clean laps). See
   [Practice data in the race](#practice-data-in-the-race).
-- Under it, in smaller amber type, which of the two practice sessions (60 and
-  90 minutes, see [Two sessions: 60 and 90 minutes](#two-sessions-60-and-90-minutes))
-  is still to do for this car at this track on the tyres fitted: "60 minute
-  session done · 90 minute session still to do", or "60 and 90 minute
-  sessions still to do". It shows even when other practice data is stored,
-  and goes once both sessions are done.
+- Under it, the two practice sessions (60 and 90 minutes, see
+  [Two sessions: 60 and 90 minutes](#two-sessions-60-and-90-minutes)) for
+  this car at this track on the tyres fitted. What is done is in large green
+  type: "60 minute session done" (or "60 and 90 minute sessions done"). Below
+  it, in smaller amber type, only what is still to do: "90 minute session
+  still to do", or "60 and 90 minute sessions still to do". The amber line
+  shows even when other practice data is stored, and goes once both sessions
+  are done. A session shows done as soon as the data run that completed it
+  ends ("Data run complete."), and the **Practice Session** button then
+  reads "Practice Session: 60 done" in green.
 - Six tiles: **Burn rate** in litres a lap ("practice data run (20 Dec)" until
   your first whole lap when a practice data run measured this car here, see
   [Practice data in the race](#practice-data-in-the-race); "from earlier
@@ -1560,9 +1564,11 @@ missing ("Pick a race from the list, or press Offline / private race.").
 
 1. **Practice.** Each car and track you have practised, with the 60 and
    90-minute sessions: "DONE 21 Dec" or "not done", the track temperature
-   and what is still to do. A row with neither session done says
-   **Practice Track Data Required** in red; one with only one done is in
-   amber. Under the list, the chosen row's tyres and whether the tyre wear
+   and what is still to do ("90 minute session still to do"). A row with
+   neither session done says **Practice Track Data Required** in red; one
+   with only one done is in amber. Under the list, the chosen row's sessions
+   done are shown in large green type, as on the main screen ("60 minute
+   session done"), then the chosen row's tyres and whether the tyre wear
    is kept for each corner or for the worst tyre only (older practice: the
    plans then change all four tyres or none). Below it, your saved plans.
 2. **Race.** The calendar races at that track for your car's class (Le Mans
@@ -1779,11 +1785,14 @@ start light, fill to 100% at the stop · ✓ done 2026-12-21", "90 minutes:
 start full, top up to 100% at the stop · still to do". A session counts as
 done when its run was driven to the end of its plan (the stop made, the
 second stint driven). A run stopped early, or cut short by the session's end,
-keeps what it measured but does not count. A 60 minute run that had to start
-full (see below) does not count as the 60 minute session either, unless it
-measured the lap time per litre all the same: Bernie ends it with "A full
-start is not the 60 minute session." Bernie says where you stand at the end of
-each run: "60 minute session done. 90 minute session still to do." or "Both
+keeps what it measured but does not count. A 60 minute run that started full
+because Bernie said so (she knew too little for a light start, or the car is
+too thirsty for one: see below) counts as the 60 minute session. Only a full
+start you chose against her light call does not, unless it measured the lap
+time per litre all the same: she ends that run with "A full start against my
+light call is not the 60 minute session." The car book keeps why each
+session's start was full. Bernie says where you stand at the end of each
+run: "60 minute session done. 90 minute session still to do." or "Both
 practice sessions done."
 
 ### Starting it
@@ -1826,17 +1835,22 @@ carried). A 60 minute run, a light start:
 "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel
 ratio 0.99. You should see 50 litres. One stop, I will call it."
 
-A 90 minute run, a full start:
+The fuel ratio and the litres are said only when a data run before measured
+this car's ratio. With only the pit menu's ratio to go on, Bernie never says
+it as what is in the car, nor litres worked from it. She says what to set and
+that she will read the ratio from the car. A 90 minute run, a full start, with
+nothing measured yet:
 
-"Practice data run, 90 minutes. Virtual energy 100 percent, 33 laps. Fuel
-ratio 0.99. You should see 99 litres. One stop, I will call it."
+"Practice data run, 90 minutes. Virtual energy 100 percent, 33 laps. I will
+read the fuel ratio from the car and measure it. One stop, I will call it."
 
 The pit screen shows the same, a line each, so you can read them against the
 game (its call reads "Data run · 60 min"):
 
 - "Virtual Energy 100% (33.3 laps)"
-- "Fuel Ratio 0.99"
-- "99.0 L Fuel Carried"
+- "Fuel Ratio 0.99" (or "Fuel Ratio: read from the car" when only the pit
+  menu's ratio is known)
+- "99.0 L Fuel Carried" (only with a measured ratio)
 
 You set the energy and the ratio. The game shows the laps and the litres
 (litres = energy % × ratio): if your garage screen shows the same litres, the
@@ -1863,19 +1877,21 @@ the fuel runs out first. More on what each of the game's screens shows:
   full." and the run starts full.
 - When it knows nothing yet (no lap time or no fuel use at all) it does not
   guess: "Practice data run, 60 minutes. Not enough known yet for a light
-  start: start full." and the run starts full.
+  start: start full. Virtual energy 100 percent. I will read the fuel ratio
+  from the car and measure it. One stop, I will call it." and the run starts
+  full.
 - A 60 minute run that starts full shows the reason in the pit screen's
-  garage note, and it does not count as the 60 minute
-  session (the lap time per litre is still to measure): run the 60 again
-  once the app knows the car, which it does after any data run in it.
+  garage note. Because Bernie called the full start, it counts as the 60
+  minute session.
 - **A light start never runs dry.** Once your laps show what the car really
   uses, if the load will not reach the planned stop the stop is brought
   earlier and Bernie says so: "Box earlier, at the end of lap 11: the energy
   will not last to lap 14."
 - **The ratio** is the one a data run measured for this car before, with its
-  margin, when there is one. Otherwise it is the ratio the pit menu is set to
-  now, which is the game's own conservative figure. That is fine: finding the
-  real one is what the run is for.
+  margin, when there is one. Otherwise set any ratio you like: the run never
+  takes the pit menu's ratio to be what is in the car. Out of the pits it
+  reads what the car really carries and works from that. Finding the real
+  ratio is what the run is for.
 - A car without virtual energy is given litres: "Practice data run, 60
   minutes. Fuel 50 litres, 18 laps. One stop, I will call it." (a 90 minute
   run starts on a full tank).
@@ -1885,6 +1901,20 @@ the fuel runs out first. More on what each of the game's screens shows:
 Once you drive out, the page shows what the car left with ("The car left the
 pits with: Virtual Energy 100% · 99 L"), to check against what was to be set.
 
+**What the car reads, out of the pits.** Bernie reads the tank and the energy
+from the car once you are moving out of the pits, and again on the out-lap if
+the fuel goes up by more than a litre (the game's load can come in late). She
+says it once, in the game's order: "The car reads virtual energy 100 percent.
+Fuel ratio 0.60. 60 litres. The fuel runs out first. Box at the end of lap
+14." If that is not the ratio she gave you, or not the one in the pit menu,
+she says so: "Not the 0.60 in the pit menu: the run follows the car." The
+run then follows the car. Its stop is planned on what the car really
+carries, on whichever of the fuel and the energy runs out first, with the
+burn measured. A ratio lower than the car needs is fine: the fuel runs out
+first and the stop comes earlier. Each stint keeps its own load: the first
+stint the ratio the car left the garage with, the second the ratio it left
+the stop with.
+
 ### The run
 
 1. **First stint.** About half the laps the session allows, at least 8, and
@@ -1893,10 +1923,13 @@ pits with: Virtual Energy 100% · 99 L"), to check against what was to be set.
    car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the
    energy. Set 0.82 at the stop. All New Mediums." On more than it needs: "You
    are on 0.95: the energy runs out before the fuel."; within 0.02 of it: "You
-   are on 0.82: right." "You are on" is the ratio the car left the pits with
-   (the litres over the energy); it is left out when that is not known. Until
-   the stop's countdown begins (5 laps before the stop) the repeat key says
-   this line again.
+   are on 0.82: right." "You are on" is the ratio the car read out of the pits
+   (the litres over the energy); it is left out when that is not known. When
+   that is not the ratio she gave you or the pit menu shows, she never says
+   you are on it: "The car reads 0.85, not the 0.60 in the pit menu: the
+   energy runs out before the fuel." Until the stop's countdown begins (5
+   laps before the stop) the repeat key says the out-lap check, then this
+   line once it is said.
 2. **The one stop.** It is called like any stop, and every call says the
    whole stop: "Box in 5 laps. Energy to 100 percent, 33 laps. Fuel ratio
    0.88. 88 litres. All New Mediums.", then the same after "Box in 3 laps.",
@@ -2226,8 +2259,10 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Plan changed. Box lap 16." ("Plan changed. Box lap 16. Energy to 85 percent. Fuel ratio 0.84. All New Mediums." when that stop is this lap, the next, or 3 or 5 laps away: it then takes the place of that countdown call; "Plan changed. No more stops." with none left) | The race plan no longer fits the race and has been placed again over what is left of it. At once, and never more than one a lap. |
 | "Race plan off. Following the best plan." | The race plan cannot be placed again and has been let go. Once, at once. |
 | "Box this lap." with what to take, said a second time | A race plan is followed and what the stop takes moved after "Box this lap." was said: what you heard last is what to set. |
-| "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99. You should see 50 litres. One stop, I will call it." ("Practice data run, 90 minutes. Virtual energy 100 percent, 33 laps. ..." for the 90 minute run; "Practice data run, 60 minutes. Fuel 50 litres, 18 laps. One stop, I will call it." for a car without virtual energy) | A practice data run has been started and the car is in the garage or the pits (see [Practice data run](#practice-data-run)). Once a run, and only in the pits. |
-| "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the energy. Set 0.82 at the stop. All New Mediums." ("the energy runs out before the fuel" when the car is on more than it needs, "You are on 0.82: right." within 0.02; "You are on" left out when not known; "Set" and the tyres left out once the stop is made) | Data run: 5 clean laps have measured the ratio. Once a run; the repeat key says it again until the stop's countdown begins. |
+| "Practice data run, 60 minutes. Virtual energy 50 percent, 16 laps. Fuel ratio 0.99. You should see 50 litres. One stop, I will call it." ("Practice data run, 90 minutes. Virtual energy 100 percent, 33 laps. ..." for the 90 minute run; "Practice data run, 60 minutes. Fuel 50 litres, 18 laps. One stop, I will call it." for a car without virtual energy; "I will read the fuel ratio from the car and measure it." in place of the ratio and the litres when no ratio has been measured for the car) | A practice data run has been started and the car is in the garage or the pits (see [Practice data run](#practice-data-run)). Once a run, and only in the pits. |
+| "The car reads virtual energy 100 percent. Fuel ratio 0.60. 60 litres. The fuel runs out first. Box at the end of lap 14." ("Not the 0.60 in the pit menu: the run follows the car." or "Not the 0.82 I gave: ..." when the car reads another ratio; "The car reads 45 litres." for a car without virtual energy) | Data run: out of the pits, once you are moving on the out-lap, what the car really carries. Once a stint start; after the stop only when the car does not read the ratio the stop asked for. |
+| "The fuel runs out first. Box at the end of lap 14." ("The energy runs out first. ..."; "Box at the end of lap 14." alone when the burn is not known yet) | Data run: no lap time or burn was known as the car left the pits, so the out-lap check could not say the lap to box on; said once the stop is first planned, on what the car really carries. Once a stint start. |
+| "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before the energy. Set 0.82 at the stop. All New Mediums." ("the energy runs out before the fuel" when the car is on more than it needs, "You are on 0.82: right." within 0.02; "You are on" left out when not known; "The car reads 0.85, not the 0.60 in the pit menu" (or "not the 0.82 I gave") in place of "You are on" when the car's figure is not the ratio set; "Set" and the tyres left out once the stop is made) | Data run: 5 clean laps have measured the ratio. Once a run; the repeat key says it again until the stop's countdown begins. |
 | "Box earlier, at the end of lap 11: the energy will not last to lap 14." ("the fuel" for a car without virtual energy) | Data run: the laps show the load will not reach the planned stop, so the stop is brought earlier. Each time it moves. |
 | "That was the garage, not a pit stop." | Data run: the car went back to the garage by the game's menu instead of making the stop. Once a run, in the pits. |
 | "Data run complete. Measured fuel ratio 0.88, fuel use, tyre wear, tyre fade, lap time per litre and the pit lane. 60 minute session done. 90 minute session still to do." ("Data run ended. ... Kept in the car book." when it was stopped early; "Both practice sessions done." once both are) | The data run is done. Once, also in the pits and after the chequered flag. |
@@ -3041,7 +3076,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Ctrl+[** | Locks the cover, when one is on offer | "Cover locked. Box lap 19." |
 | **Alt+'** | Unlocks the plan | "Plan unlocked." |
 | **`Shift+\`** | Reads the plans out, and which is locked | "Plan A is locked. Plan A, run long: ..." |
-| **`Ctrl+\`** | Says the last call again. While a stop is 5 laps away or less, while you are in the pits for it, and in a practice data run's garage phase, it says the stop's instructions instead; in a data run's first stint, once the ratio line is said and until the countdown, that line ("This car needs fuel ratio 0.82. You are on 0.60: ...") | The last call, as it was said. Near a stop: "Box in 3 laps. Energy to 100 percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums." In the garage of a data run: the set-up line ("Practice data run, 60 minutes. Virtual energy 50 percent, ..."), or after going back to the garage by the menu, "That was the garage, not a pit stop. Set virtual energy 50 percent. Fuel ratio 0.99. You should see 50 litres." |
+| **`Ctrl+\`** | Says the last call again. While a stop is 5 laps away or less, while you are in the pits for it, and in a practice data run's garage phase, it says the stop's instructions instead; in a data run's first stint, until the countdown, the out-lap check ("The car reads virtual energy 100 percent. ...") and then the ratio line once it is said ("This car needs fuel ratio 0.82. You are on 0.60: ...") | The last call, as it was said. Near a stop: "Box in 3 laps. Energy to 100 percent, 33 laps. Fuel ratio 0.88. 88 litres. All New Mediums." In the garage of a data run: the set-up line ("Practice data run, 60 minutes. Virtual energy 50 percent, ..."), or after going back to the garage by the menu, "That was the garage, not a pit stop. Set virtual energy 50 percent. Fuel ratio 0.99. You should see 50 litres." |
 | **`Alt+\`** | Voice on or off | "Voice on." or "Voice off." |
 | **Alt+8** | Tyre report | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. ..." |
 | **Ctrl+'** | Track and air temperatures | "Track 24 degrees. Air 18. ..." |

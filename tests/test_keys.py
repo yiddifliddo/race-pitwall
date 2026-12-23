@@ -580,6 +580,21 @@ class AppKeyTests(unittest.TestCase):
         self.fresh_state(player={"id": 1, "lap": 5, "in_pit": False}, data_run={"phase": "run1"},
                          data_run_calls=lines)
         self.assertEqual(self.app.key_action("repeat"), (True, "Gap ahead 2.4 seconds."))
+        # The out-lap check (what the car reads) is said first: the key says that until the ratio line.
+        seen = ("The car reads virtual energy 100 percent. Fuel ratio 0.60. 60 litres. The fuel runs out first. "
+                "Box at the end of lap 16.")
+        lines = dict(lines, lines=lines["lines"] + [{"key": "datarun_seen", "text": seen, "at_s": 60.0}])
+        self.fresh_state(player={"id": 1, "lap": 5, "in_pit": False}, data_run={"phase": "run1"},
+                         data_run_calls=lines)
+        self.assertEqual(self.app.key_action("repeat"), (True, seen))
+        # With nothing known as the car left, the lap to box on comes after the check: the two together.
+        plain = "The car reads virtual energy 100 percent. Fuel ratio 0.60. 60 litres."
+        box = "The fuel runs out first. Box at the end of lap 14."
+        later = dict(lines, lines=lines["lines"][:1] + [{"key": "datarun_seen", "text": plain, "at_s": 60.0},
+                                                        {"key": "datarun_plan", "text": box, "at_s": 200.0}])
+        self.fresh_state(player={"id": 1, "lap": 2, "in_pit": False}, data_run={"phase": "run1"},
+                         data_run_calls=later)
+        self.assertEqual(self.app.key_action("repeat"), (True, f"{plain} {box}"))
         # Said on lap 7: the key says it again, on every lap until the countdown.
         said = dict(lines, lines=lines["lines"] + [{"key": "datarun_ratio", "text": RATIO_LINE, "at_s": 700.0}])
         for lap in (7, 9, 10):

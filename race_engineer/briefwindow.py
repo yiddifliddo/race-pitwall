@@ -157,19 +157,22 @@ def row_title(row: dict) -> str:
 
 def practice_lines(row: dict) -> dict:
     """A practice row as step 1 shows it: {"title", "s60", "s90": "DONE 20 Dec" or "not done",
-    "temp": "track 24 C" or "", "status": raceday's status ("" when both are done), "level": "need"
-    (Practice Track Data Required: red), "part" (one session: amber) or "", "wear": the tyre wear
-    line, "tyres": "Tyres: Medium, Wet" or ""}."""
+    "temp": "track 24 C" or "", "status": only what is still to do ("90 minute session still to
+    do"; "" when both are done), "done": what is done, shown big and green as Main shows it ("60
+    minute session done", "" for none), "todo": the same words as Main's yellow line, "level":
+    "need" (Practice Track Data Required: red), "part" (one session: amber) or "", "wear": the tyre
+    wear line, "tyres": "Tyres: Medium, Wet" or ""}."""
     ses = row.get("sessions") or {}
+    done_words, todo_words = datarun.sessions_lines(ses)
 
     def done(k: str) -> str:
         return f"DONE {_day(ses.get(k))}".strip() if ses.get(k) else "not done"
     temp = row.get("track_temp_c")
     level = "need" if not row.get("can_plan") else "part" if row.get("status") else ""
-    status = row.get("status") or ""
+    status = todo_words if row.get("status") else ""
     if level == "need":
         status = f"{raceday.NO_DATA_WORDS.upper()} (no 60 or 90 yet)"
-    return {"title": row_title(row), "s60": done("60"), "s90": done("90"),
+    return {"title": row_title(row), "s60": done("60"), "s90": done("90"), "done": done_words, "todo": todo_words,
             "temp": f"track {temp:.0f} C" if isinstance(temp, (int, float)) and not isinstance(temp, bool) else "",
             "status": status, "level": level, "wear": row.get("wear_words") or "",
             "tyres": "Tyres: " + ", ".join(row["tyres"]) if row.get("tyres") else ""}
@@ -993,6 +996,8 @@ class BriefDialog:
         st.configure("BriefRed.TLabel", font=("Segoe UI", 13, "bold"), foreground="#c62828")
         st.configure("BriefAmber.TLabel", font=("Segoe UI", 13, "bold"), foreground="#b35c00")
         st.configure("BriefOk.TLabel", font=("Segoe UI", 13, "bold"), foreground="#1a7f37")
+        # A practice session done (step 1): big and green, as Main shows it.
+        st.configure("BriefDone.TLabel", font=("Segoe UI", 16, "bold"), foreground="#1a7f37")
         st.configure("Brief.TButton", font=("Segoe UI", 13), padding=(14, 6))
         st.configure("BriefPri.TButton", font=("Segoe UI", 14, "bold"), padding=(18, 8))
         st.configure("BriefSmall.TButton", font=("Segoe UI", 14, "bold"), padding=(6, 2))
@@ -1099,6 +1104,9 @@ class BriefDialog:
         frame.pack(fill="both", expand=True, pady=(6, 4))
         self.p_tree.bind("<<TreeviewSelect>>", lambda _e: self.show_row())
         self.p_tree.bind("<Double-1>", lambda _e: self.next())
+        # The selected row's sessions done, big and green; below it what is still to do and the rest.
+        self.p_done = ttk.Label(page, text="", style="BriefDone.TLabel", wraplength=1100, justify="left")
+        self.p_done.pack(anchor="w")
         self.p_detail = ttk.Label(page, text="", style="Brief.TLabel", wraplength=1100, justify="left")
         self.p_detail.pack(anchor="w")
         self.p_words = ttk.Label(page, text=MEASURED_WORDS, style="BriefMuted.TLabel", wraplength=1100, justify="left")
@@ -1142,9 +1150,11 @@ class BriefDialog:
     def show_row(self) -> None:
         row = self.selected_row()
         if row is None:
+            self.p_done.config(text="")
             self.p_detail.config(text="")
             return
         v = practice_lines(row)
+        self.p_done.config(text=v["done"])
         bits = [v["wear"]] + ([v["tyres"]] if v["tyres"] else [])
         if v["level"] == "need":
             bits = [schedule.need_words(row.get("track"), row.get("car"))]

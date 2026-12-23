@@ -609,16 +609,22 @@ function planChange(b, lap) {
 }
 // What to set in the garage for a practice data run (state.data_run.start), a line each in the
 // order the game's garage screen shows it: "Virtual Energy 100% (33 laps)", "Fuel Ratio 0.99",
-// "96.0 L Fuel Carried" (the game works the litres out: energy % x ratio). A car without virtual
-// energy: "Fuel 60 L (22 laps)".
+// "96.0 L Fuel Carried" (the game works the litres out: energy % x ratio). A ratio known only from
+// the pit menu (ratio_from "menu": nothing measured yet) is never shown as the car's, nor litres from
+// it: "Fuel Ratio: read from the car" (Bernie reads it from the car out of the pits). A car without
+// virtual energy: "Fuel 60 L (22 laps)".
 function loadLines(st) {
   if (!st) return [];
   const out = [], whole = v => String(Number(Number(v).toFixed(1))), laps = v => v != null ? ' (' + whole(v) + ' laps)' : '';
   if (st.energy_pct != null) {
     out.push('Virtual Energy ' + num(st.energy_pct, 0) + '%' + laps(st.energy_laps));
-    if (st.fuel_ratio != null) {
+    if (st.fuel_ratio != null && st.ratio_from !== 'menu') {
       out.push('Fuel Ratio ' + num(st.fuel_ratio, 2));
       if (st.fuel_l != null) out.push(num(st.fuel_l, 1) + ' L Fuel Carried');
+      return out;
+    }
+    if (st.fuel_ratio != null || st.fuel_l == null) {
+      out.push('Fuel Ratio: read from the car');
       return out;
     }
   }

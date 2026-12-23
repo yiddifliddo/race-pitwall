@@ -2343,6 +2343,8 @@ class Engineer:
             laps=player.laps, in_pit=player.in_pit, in_garage=garage if isinstance(garage, bool) else None,
             entry_seen=player.id not in self._pit_unseen,
             standing=player.in_pit and player.speed_kph < STILL_KPH,
+            # The speed: the tank is read out of the pits once the car is moving (datarun.MOVING_KPH).
+            speed_kph=player.speed_kph,
             elapsed_s=snap.elapsed_s, time_left_s=snap.time_left_s, over=over,
             fuel_l=snap.fuel_l, energy_pct=snap.energy_pct, capacity_l=snap.fuel_capacity_l,
             tyre_age=self.tyres.set_laps, tyre_set=self.tyres.sets_used,
@@ -2457,7 +2459,8 @@ class Engineer:
         try:
             ok = bool(book.put(res["game"], res["track"], res["car"], res["kind"], res["cls"], res["fig"],
                                time.strftime("%Y-%m-%d"), temps=res.get("temps"),
-                               session=res.get("session"), run=res.get("run"), tyres=res.get("tyres")))
+                               session=res.get("session"), run=res.get("run"), tyres=res.get("tyres"),
+                               start=res.get("start")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:
@@ -2491,7 +2494,10 @@ class Engineer:
         """state["data_run_sessions"]: the practice sessions the car book has completed for this
         session's car (its MODEL, else its class) at this track on the kind of tyre fitted:
         {"track", "car", "car_known", "kind", "sessions": {"60": "YYYY-MM-DD" or None, "90": ...},
-        "missing": ["60", "90"] those still to do, "both_done"}. None with no car book, or when the
+        "missing": ["60", "90"] those still to do, "both_done", "done_words": "60 minute session
+        done" (Main's green line, "" for none), "todo_words": "90 minute session still to do" (its
+        yellow line, "" for none)}. A data run of this session that is done and completed its
+        session counts at once, before the book is read again. None with no car book, or when the
         game, track or car is not known. Read from the book only now and then (_ses_kept); a book
         that cannot be read is no sessions. Never raises."""
         try:
@@ -2523,8 +2529,15 @@ class Engineer:
                     "track": raceplan.short_name(snap.track_name), "car": name or cls,
                     "car_known": known, "kind": kind, "sessions": done})
             out = dict(kept[3], sessions=dict(kept[3]["sessions"]))
+            run = self._run
+            if run is not None and run.phase == "done" and run.session_done and run.session in datarun.SESSIONS \
+                    and datarun.book_key(run.game, run.track, run.car, run.kind) == key \
+                    and not out["sessions"].get(run.session):
+                # Done just now: shown done at once, not after the book is next read.
+                out["sessions"][run.session] = run.state()["sessions"].get(run.session) or time.strftime("%Y-%m-%d")
             out["missing"] = [k for k in datarun.SESSIONS if not out["sessions"][k]]
             out["both_done"] = not out["missing"]
+            out["done_words"], out["todo_words"] = datarun.sessions_lines(out["sessions"])
             return out
         except Exception:                          # noqa: BLE001 - never stops an update
             return None

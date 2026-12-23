@@ -509,7 +509,16 @@ ratio 0.92. You should see 92 litres.", and Main's RACE BRIEF card shows
 "Energy 100% · 19 laps", "Ratio 0.92 · 92 L", so it can be read against the
 garage screen; the
 data run says "Virtual energy 100 percent, 33 laps. Fuel ratio 0.99. You
-should see 99 litres." (the laps once the energy a lap is known). A stop is
+should see 99 litres." (the laps once the energy a lap is known) when a data
+run before measured the car's ratio. With only the pit menu's ratio it never
+says that ratio, or litres from it, as what is in the car: "I will read the
+fuel ratio from the car and measure it." Out of the pits it reads the tank
+(`mFuel`) and the energy (`mVirtualEnergy`) once the car is moving, and again
+on the out-lap when the fuel rises by more than a litre (the game's load can
+come in late, as CrewChief allows for), and says what it reads: "The car
+reads virtual energy 100 percent. Fuel ratio 0.85. 85 litres. Not the 0.60 in
+the pit menu: the run follows the car." The ratio is the litres over the
+energy %; the run plans on that, not on the menu. A stop is
 given as the pit menu takes it: "Lap 29: energy to 100% (29 laps), ratio 0.84,
 4 new tyres" (the energy laps a whole number, as the menu shows them); the box
 call says "Energy to 85 percent. Fuel ratio 0.84." A car without virtual energy

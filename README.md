@@ -939,7 +939,12 @@ plans the run on that (the game's clock wins when it shows less time left). In t
 in the order the game shows it: "Practice data run. Virtual energy 100
 percent, 33 laps. Fuel ratio 0.99. You should see 99 litres. One stop, I will
 call it." The game never works the ratio out and its own figure is
-conservative; after 5 clean laps Bernie says what the car needs and what it is
+conservative, so with no ratio measured yet she says "I will read the fuel
+ratio from the car and measure it." in place of the ratio and the litres. Out
+of the pits she reads what the car really carries and says it once: "The car
+reads virtual energy 100 percent. Fuel ratio 0.60. 60 litres. The fuel runs
+out first. Box at the end of lap 14." The run follows the car, not the pit
+menu. After 5 clean laps Bernie says what the car needs and what it is
 on: "This car needs fuel ratio 0.82. You are on 0.60: the fuel runs out before
 the energy. Set 0.82 at the stop. All New Mediums." The run is saved to the car
 book as it goes, and closing the app's console window writes it too. The
