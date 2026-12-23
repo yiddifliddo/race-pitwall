@@ -199,7 +199,8 @@ In words:
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `claudecheck.py` | Claude in the rain: the race plan re-checked while wet (when it turns wet, every 5 laps, on each Ask Bernie press), adjusted only through the plan's own sums, the weather swing said once; and the Race Day Brief's "Ask Bernie to check these plans" (words only). Only with the Claude link | `RainCheck`, `check_rain()`, `wet_now()`, `check_plans()`, `check_answer()`, `check_words()` |
-| `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
+| `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `app_headline()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
+| `claudewords.py` | Ask Bernie: Claude's headline and each sentence of its reason checked against the app's own figures for the plan as shown and the race picture Claude was sent (places, laps, cars, litres, percent, seconds, the fuel ratio, the stops left, the tyres, and the direction: quicker or slower, ahead or behind, box or stay out), spoken forms and rounding allowed | `facts()`, `problems()`, `keep_sentences()`, `sentences()`, `spoken()` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
@@ -2029,8 +2030,40 @@ game's name for a kind the plan did not fit comes from
 `TyreTracker.compound_names`. Not
 locked in time, the offer lapses (`_lapse()`, an event for the radio log) and
 nothing is said. Every step is a radio log line with no call (`"event":
-"bernie"`, `what` `ask`, `ignored`, `answer` with `source` and the figures,
-`recheck`, `lock`, `missed`, `lapse` or `switch`), listed by `tools/radio_log.py`.
+"bernie"`, `what` `ask`, `ignored`, `reworded` (what of Claude's words was
+dropped, below), `answer` with `source` and the figures, `recheck`, `lock`,
+`missed`, `lapse` or `switch`), listed by `tools/radio_log.py`.
+
+Claude's words are checked last in `validate()` (its `context`: the payload
+Claude was sent, `dropped`: a list it fills), on the plan as it will be shown:
+`claudewords.facts(plan, context)` gathers the plan's own figures by kind (the
+rejoin's places from `lo` to `hi`, the cars either side and their gaps, the stop,
+stand, lane and repair seconds and the comparison's, the litres, the energy, the
+ratio, the stop laps and the laps between them, the stops after) and the race
+picture's by their keys (never `calculated`, `current_plan` or `plans`: not the
+plan shown). `problems(text, facts, headline=...)` reads one sentence with its
+numbers in words made digits (`spoken()`: each marked, so a word like "one" is
+never a figure by itself), finds each figure by its unit or its words ("P4",
+"in third", "lap 32", "28 laps", "#12", "car 12", "50 litres", "24%", "2.4
+seconds", "ratio 0.81", "one more stop", "the last stop") and checks it against
+its own kind, with rounding to its last digit, or to a round 5 or 10, and
+"about", "under" and "over" read as such ("under 30 seconds" is a figure from
+about half of 30 up to it, never any below it). The headline, and a sentence about the
+rejoin or the stop itself (`REJOIN`), take places and seconds from the plan
+only. A digit with no unit must be one of the figures. The directions (box or
+stay out, "Pit" in a headline, ahead or behind for the two cars at the rejoin,
+places gained or lost against the place now, quicker or slower than the plan in
+force when it is 3 s or more apart) and the tyres (the corners changed or kept
+by the last verb before them, or a headline's; "new tyres" or "fresh Mediums" as
+all four only when the clause names no corner, side or count of its own; corners
+said as not needed as kept, and "not all four" as no claim on the corners unless
+the plan changes all four; the kind fitted) come after; a clause about later
+("next stop", "if", "may") is not read for tyres.
+`keep_sentences()` drops each sentence of the reason with a problem; a headline
+with one gives way to `app_headline()` (`headline_by` `"app"`: `head_words()`
+then shows the box words alone and `_on_lap()` works it out again on the lap in
+progress). `AskBernie._ask_claude()` puts what was dropped in a `reworded`
+event (`dropped`: `{"part", "words", "why"}`) when the answer is taken.
 
 The switch: `AskBernie.on`, from `--ask-bernie`, else `saved_ask()` (the
 top-level `"ask_bernie"` in `settings.json`, else the start window's), else on.

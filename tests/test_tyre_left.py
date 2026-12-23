@@ -244,7 +244,9 @@ class ClaudeInRaceTests(WithSdk):
         self.assertFalse(tyreleft.says_worn(json.dumps(call, default=str)))
 
     def test_ask_bernies_headline_says_left(self):
-        plan = check(dict(GOOD, headline="Box next lap, FR 76% worn."), bernie_calc())
+        # (The figure agrees with the tread the race picture gives Claude: test_bernie_words.)
+        picture = {"race": {"tyres": {"tread_pct": [30.0, 24.0, 40.0, 50.0]}}}
+        plan = check(dict(GOOD, headline="Box next lap, FR 76% worn."), bernie_calc(), context=picture)
         self.assertEqual(plan["ask"]["headline"], "Box next lap, FR 24% left.")
         self.assertEqual(check(GOOD, bernie_calc())["ask"]["headline"], GOOD["headline"])   # else as it is
 

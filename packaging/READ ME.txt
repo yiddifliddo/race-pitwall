@@ -236,7 +236,11 @@ START
     the call (the tick beside ASK BERNIE then reads "API", and the plan is
     marked "(API)"): it picks the fuel, the tyres, the repair and the next
     stop, and the stop time, where you rejoin, the gaps and the comparison
-    are always the app's own sums for those choices. Without a key, or if
+    are always the app's own sums for those choices. Claude's own headline
+    and reason are checked against those figures: a sentence that gives a
+    place, a lap, a car, litres, percent, seconds or tyres the plan does not
+    have, or says the opposite, is dropped, and a headline that fails gives
+    way to the app's own ("Box next lap. All New Mediums."). Without a key, or if
     Claude takes more than 20 seconds ("Claude didn't answer, here's my own
     sums."), the app's own plan is said. Then "Press lock within 15
     seconds to keep this plan.": press the key again, or Lock this plan on

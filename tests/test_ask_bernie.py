@@ -808,23 +808,27 @@ class ClaudeTests(WithSdk):
         self.assertEqual(bernie.validate(own, c)["ask"]["stop_s"], c["ask"]["stop_s"])
 
     def test_a_headline_with_claudes_own_figures_is_not_shown(self):
-        """The headline is shown on the Pit screen (head_words): one that still gives a place or seconds
-        (the prompt asks for none) would stand beside the app's own place. The app's box words are
-        shown instead, and Claude's choices stand."""
+        """The headline is shown on the Pit screen (head_words): one that gives a place, seconds, a lap,
+        litres or a car the plan as shown does not have (claudewords; test_bernie_words has the rest)
+        would stand beside the app's own figures. The app's own headline is used instead ("Box next lap.
+        Left Tyres. Keep Rights."), the page leads with the box words, and Claude's choices stand."""
         c = calc()
         for head in ("Box next lap, rejoin P4.", "Box now, 48 s stop.", "Box next lap, 8 seconds quicker.",
-                     "Box next lap, out in 3rd place.", "Box next lap, position 4."):
+                     "Box next lap, out in 3rd place.", "Box next lap, position 4.", "Box lap 12, two lefts.",
+                     "Box next lap, 62 litres.", "Box next lap, cover #99."):
             with self.subTest(head=head):
                 plan = check(dict(GOOD, headline=head), c)
                 a = plan["ask"]
-                self.assertEqual(a["headline"], c["ask"]["headline"])               # "Box next lap."
+                self.assertEqual(a["headline"], "Box next lap. Left Tyres. Keep Rights.")
                 self.assertEqual(bernie.head_words(a), a["box_words"])
                 self.assertEqual((a["source"], a["fuel_l"], a["corners"]), ("claude", 50.0, ["FL", "RL"]))
-        # Laps, litres, percent left and car numbers are Claude's to say.
-        for head in ("Box lap 12, two lefts.", "Box next lap, 62 litres.", "Box next lap, FR 24% left.",
-                     "Box next lap, cover #12."):
+        # The plan's own figures are Claude's to say: its box lap, its litres, its place and the cars
+        # either side; a tyre's % left and a car from the race picture Claude was sent.
+        picture = {"race": {"tyres": {"tread_pct": [30.0, 24.0, 40.0, 50.0]}}, "cars_around": [{"number": 12}]}
+        for head in ("Box lap 11, two lefts.", "Box next lap, 50 litres.", "Box next lap, out P7.",
+                     "Box next lap, #77 ahead.", "Box next lap, FR 24% left.", "Box next lap, cover #12."):
             with self.subTest(head=head):
-                self.assertEqual(check(dict(GOOD, headline=head), c)["ask"]["headline"], head)
+                self.assertEqual(check(dict(GOOD, headline=head), c, context=picture)["ask"]["headline"], head)
 
     def test_a_longer_fill_is_a_longer_stop_and_a_later_place(self):
         """Claude picks a longer fill: the stop is longer by the app's own sums for it, and the car comes

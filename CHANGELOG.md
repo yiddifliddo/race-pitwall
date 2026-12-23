@@ -608,10 +608,27 @@ While the version starts with 0, anything can still change between versions.
   that does not reach Claude's next stop (or the finish, when it says there
   is none) by the app's sums gives the app's own plan. Rival driver names,
   the track-limit calls, the model and the timeouts are as they were. The
-  radio log's Ask Bernie line has the place's range too. A headline from
-  Claude that still gives a place or a number of seconds ("rejoin P4", "48 s
-  stop") is not shown on the Pit screen, so it never stands beside the app's
-  own place: the box words are shown instead, and Claude's choices stand.
+  radio log's Ask Bernie line has the place's range too. Claude's headline
+  and reason are checked against the app's own figures (next entry).
+- Ask Bernie: Claude's own words are checked against the app's figures. Claude
+  still writes the headline (shown on the Pit screen) and a short reason (in
+  the radio log). Each sentence is now checked against the plan as shown and
+  the race picture Claude was sent. A sentence that gives a place, a lap, a car
+  number, litres, percent, seconds, the fuel ratio, the stops left or tyres the
+  plan does not have ("We rejoin in P3." when the app has P6 to P8, "Two
+  fronts." when it changes the lefts), or that says the opposite of it
+  (quicker against slower than the plan in force, a car ahead against behind
+  at the rejoin, gaining places against losing them, staying out against
+  boxing), is dropped and the rest of the reason kept. Spoken forms and
+  sensible rounding pass: "nought point eight one" for 0.81, "third" for P3,
+  "2 seconds" for 2.4, "about 50 litres" for 54. A headline that fails, or says
+  "Pit", gives way to the app's own: the box words and the tyres as the box
+  calls say them ("Box next lap. All New Mediums."), with the Pit screen
+  leading with the box words alone. Before, any place or seconds in the
+  headline was dropped even when it was the app's own, and the reason was not
+  checked. What was dropped goes in the radio log as a `reworded` line, and
+  `tools/radio_log.py` shows it. Claude's choices, rival drivers' names and
+  the spoken plan are as they were.
 
 ## [0.7.5] - 2026-12-22
 

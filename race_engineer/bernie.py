@@ -68,7 +68,7 @@ import time
 from pathlib import Path
 
 from .strategist import names_neutralisation
-from . import tyreleft
+from . import claudewords, tyreleft
 from .weather import CATS, compound_category
 
 CHECKING_WORDS = "We are checking."
@@ -419,21 +419,17 @@ def box_words(lap: int, cur: int) -> str:
     return "Box this lap" if lap <= cur else "Box next lap" if lap == cur + 1 else f"Box lap {lap}"
 
 
+def app_headline(ask: dict) -> str:
+    """The app's own headline for a plan of Claude's choices, in place of a headline of Claude's that
+    gives what the plan does not (validate): the box words and the tyres as the box calls say them,
+    "Box next lap. All New Mediums.", "Box this lap. Front Mediums. Keep Rears." ("Box", never "Pit")."""
+    return f"{ask.get('box_words') or 'Box next lap'}. {tyre_words(ask)}"
+
+
 # -- Claude's answer ---------------------------------------------------------------------------------
 
 def _is_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
-
-
-# A figure only the app gives for Ask Bernie's plan (app_sums): a place ("P4", "4th place", "position
-# 4") or seconds ("48 s", "8 seconds quicker"). Laps, litres, percent and car numbers are not these.
-_FIGURES = re.compile(r"\bP\d{1,2}\b|\b(?:position|place)\s+\d|\b\d{1,2}(?:st|nd|rd|th)\s+(?:place|position)\b"
-                      r"|\b\d+(?:\.\d+)?\s*(?:s|secs?|seconds?)\b", re.I)
-
-
-def gives_figures(text) -> bool:
-    """Claude's words give a place or a number of seconds (_FIGURES): the app's own sums say those."""
-    return isinstance(text, str) and bool(_FIGURES.search(text))
 
 
 def _pick(corners) -> bool | tuple:
@@ -524,7 +520,8 @@ def app_sums(calc: dict, choice: dict, *, fixed, field=None, pace: float | None 
     return {"stop_s": stop_s, "rejoin": r, "cost_delta_s": d_cost, "plan": mine}
 
 
-def validate(data, calc: dict, *, capacity_l: float | None = None, sums=None) -> dict:
+def validate(data, calc: dict, *, capacity_l: float | None = None, sums=None, context=None,
+             dropped: list | None = None) -> dict:
     """Claude's answer checked against SCHEMA and the race, as the plan to say and lock: a copy of the
     calculated plan with Claude's choices in it and the app's own figures for them. Raises ValueError
     (in plain words) when any of it is out of range: then the calculated plan is said instead. The
@@ -539,7 +536,15 @@ def validate(data, calc: dict, *, capacity_l: float | None = None, sums=None) ->
     (same_choices) keep the app's figures unchanged; any other choice is worked out by `sums(choices)`
     (app_sums, made by Engineer.ask_sums): the stop's time, the rejoin with its range, the stops after
     and the comparison. Other choices with no sums to work them out are refused (ValueError), and so
-    are choices the sums say do not work."""
+    are choices the sums say do not work.
+
+    Claude's words are checked last, against the app's own figures for the plan as shown (claudewords:
+    the plan's figures, and the race picture Claude was sent, `context`, Engineer.ask_payload): a
+    headline that gives a place, a lap, a car, litres, percent, seconds or tyres the plan does not have,
+    or says the opposite (gain or lose, ahead or behind, box or stay out), gives way to the app's own
+    (app_headline: "Box next lap. All New Mediums."), and so does one that says "Pit"; each sentence
+    of the reason that does is dropped, the rest kept. What was dropped is put in `dropped` (each
+    {"part": "headline" or "reason", "words", "why"}) for the radio log."""
     if not isinstance(data, dict):
         raise ValueError("not an object")
     missing = [k for k in CHOICES if k not in data]
@@ -625,13 +630,6 @@ def validate(data, calc: dict, *, capacity_l: float | None = None, sums=None) ->
         plan["stops"] = plan["stops"][:1] + later
     else:
         new["next_stop_lap"] = own["next_stop_lap"]
-    # (A tyre figure given as worn is said as left: the driver reads % left, as the game shows tread.)
-    # A headline that still gives a figure only the app works out (a place, seconds: the prompt asks
-    # for none) is not shown: the Pit screen would say Claude's "P4" beside the app's "P6 to P8". The
-    # app's own box words are shown instead (head_words); Claude's choices stand.
-    head = data["headline"].strip()[:80]
-    new["headline"] = (None if gives_figures(head) else tyreleft.worn_to_left(head)) or new["headline"]
-    new["reason"] = tyreleft.worn_to_left((reason or "").strip()[:200]) or None
     new["source"] = "claude"
     # What the lock takes at the stop (Engineer._guide puts it on the plan's first stop).
     first = plan["stops"][0]
@@ -649,6 +647,20 @@ def validate(data, calc: dict, *, capacity_l: float | None = None, sums=None) ->
         new.update(redo)
     plan["stops"][0] = take_stop(first, plan["take_set"])   # (the game's name for a new kind: Engineer._guide)
     plan["fresh_tyres"] = new["new_tyres"]
+    # Claude's words, checked against the plan as now shown (claudewords). (A tyre figure given as worn
+    # is said as left first: the driver reads % left, as the game shows tread.) A headline that fails
+    # gives way to the app's own, and the Pit screen then leads with the box words alone (head_words);
+    # a sentence of the reason that fails is dropped. Claude's choices stand either way.
+    facts = claudewords.facts(plan, context)
+    head = tyreleft.worn_to_left(data["headline"].strip()[:80])
+    bad = claudewords.problems(head, facts, headline=True) if head else ["no headline"]
+    lost = [{"part": "headline", "words": head, "why": "; ".join(bad)}] if bad and head else []
+    new["headline"], new["headline_by"] = (app_headline(new), "app") if bad else (head, "claude")
+    kept, cut = claudewords.keep_sentences(tyreleft.worn_to_left((reason or "").strip()[:200]), facts)
+    new["reason"] = kept
+    lost += [dict(d, part="reason") for d in cut]
+    if dropped is not None:
+        dropped.extend({"part": d["part"], "words": d["words"][:200], "why": d["why"][:160]} for d in lost)
     return plan
 
 
@@ -776,8 +788,8 @@ def head_words(ask: dict) -> str:
     it adds something, with its own word on when to box taken out: it was worked out when Claude was
     asked, and says "Box next lap" still after the line. "Box this lap · Two lefts, no repair"."""
     box = ask.get("box_words") or ""
-    if ask.get("source") != "claude":
-        return box                                   # the app's headline is its box words
+    if ask.get("source") != "claude" or ask.get("headline_by") == "app":
+        return box                                   # the app's own headline: the box words lead, the take follows
     rest = _BOX_WHEN.sub(" ", ask.get("headline") or "")
     if re.search(r"\b(?:box|pit)\b", rest, re.I):
         rest = _WHEN.sub(" ", rest)
@@ -829,6 +841,8 @@ def _on_lap(plan: dict, lap: int | None) -> dict:
     new = dict(a, box_words=words)
     if a.get("source") != "claude":
         new["headline"] = f"{words}."
+    elif a.get("headline_by") == "app":
+        new["headline"] = app_headline(new)       # the app's own headline in place of Claude's
     return dict(plan, ask=new)
 
 
@@ -979,14 +993,17 @@ class AskBernie:
     def _ask_claude(self, job: dict, payload: dict, calc: dict, capacity, sums=None) -> None:
         try:
             data = self.strategist.ask_once(self.system, self.schema, payload, timeout_s=self.wait_s)
-            plan = validate(data, calc, capacity_l=capacity, sums=sums)
+            # Claude's words checked against the plan as shown and the race picture it was sent: what
+            # does not agree is dropped (claudewords) and goes in the radio log ("reworded").
+            dropped: list[dict] = []
+            plan = validate(data, calc, capacity_l=capacity, sums=sums, context=payload, dropped=dropped)
             # The headline is read out. In a game with no full-course yellow (the race picture's
             # `full_course_yellow` is None: Le Mans Ultimate) one that names a full-course yellow, a
             # safety car, a caution or any yellow at all ("Box now under the yellow": the same test
             # as the plan picker's, strategist.no_yellow_words) is not said: the app's own plan is.
             # (Claude's headline is in the plan's "ask" block: validate puts it there. Its own words are
-            # looked at too: a headline that also gives seconds or a place is not shown, the box words
-            # are, but the answer still rests on a yellow.)
+            # looked at too: a headline or a sentence that fails the check is not shown, the app's own
+            # headline is, but the answer still rests on a yellow.)
             race = payload.get("race") if isinstance(payload, dict) else None
             words = [(plan.get("ask") or {}).get(k) for k in ("headline", "reason")]
             words += [data.get(k) for k in ("headline", "reason")] if isinstance(data, dict) else []
@@ -1002,6 +1019,10 @@ class AskBernie:
         with self._lock:
             if job is self._job and job["claude"] == "waiting":
                 job["claude"], job["answer"] = "answered", plan
+                if dropped:
+                    a = plan["ask"]
+                    self._events.append({"what": "reworded", "source": "claude", "box_lap": a.get("box_lap"),
+                                         "headline": a.get("headline_by"), "dropped": dropped})
 
     def _finish(self, job: dict, plan: dict | None, source: str, why: str | None = None,
                 lap: int | None = None) -> dict | None:

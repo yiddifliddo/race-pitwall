@@ -15,8 +15,10 @@ stopped, leaving the box), and the place the car came out in. Then, from Le Mans
 change of the game's raw track limits figures ("limits" lines: the steps, the steps a point and the
 steps a penalty, and the points and the penalty the app worked out from them). Then each Ask Bernie
 ("bernie" lines): the press, where the answer came from (claude, calculated, or fallback when Claude
-did not answer in time), its figures, and whether the plan was locked or lapsed (or its box lap went
-by first: worked out again, or a lock that missed). Standard library only.
+did not answer in time), its figures, what of Claude's words was dropped for not agreeing with the
+plan's own figures (the headline replaced by the app's own, a sentence of the reason cut), and whether
+the plan was locked or lapsed (or its box lap went by first: worked out again, or a lock that missed).
+Standard library only.
 """
 from __future__ import annotations
 
@@ -130,6 +132,13 @@ def bernie_report(rows: list[dict]) -> list[str]:
                        "nothing locked")
         elif what == "switch":
             out.append(f"{head}  Ask Bernie switched {'on' if row.get('on') else 'off'}")
+        elif what == "reworded":
+            # Claude's words that did not agree with the plan's own figures (bernie.validate, claudewords).
+            for d in row.get("dropped") or []:
+                if not isinstance(d, dict):
+                    continue
+                part = "headline replaced by the app's" if d.get("part") == "headline" else "reason: sentence dropped"
+                out.append(f"{head}  Claude's {part} ({d.get('why') or '-'}): \"{d.get('words') or ''}\"")
     return out
 
 

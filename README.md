@@ -319,7 +319,14 @@ and troubleshooting, in plain words. This README is the project overview.
   and the stop time, where you rejoin (with its range, "Rejoin P6 to P8"), the
   cars and gaps either side and the comparison are the app's own sums for
   those choices, never figures of Claude's. Where Claude chooses what the app
-  would, the app's figures are said as they are. Without a key (or if Claude does not
+  would, the app's figures are said as they are. Claude's own headline and
+  short reason are checked against the app's figures for the plan: a sentence
+  with a place, lap, car, litres, percent, seconds or tyres the plan does not
+  have, or that says the opposite (quicker or slower, ahead or behind, box or
+  stay out), is dropped and the rest kept; a headline that fails gives way to
+  the app's own ("Box next lap. All New Mediums."). Spoken forms and rounding
+  pass ("nought point eight one", "third", "2 seconds" for 2.4), and what was
+  dropped is in the radio log. Without a key (or if Claude does not
   answer within 20 seconds: "Claude didn't answer, here's my own sums.") the
   app's own plan is said, never both. Where you rejoin counts the cars due to
   stop around your stop, by their own stints, their class's, earlier races or,

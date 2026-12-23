@@ -44,6 +44,7 @@ The rules live in these files, all under `race_engineer/`:
 | `strategist.py` | which plan is recommended, and the optional Claude link |
 | `claudecheck.py` | Bernie (Claude) checking the race plan: the Race Day Brief's "Ask Bernie to check these plans" before the race, and the re-check while it is wet with the race plan followed |
 | `bernie.py` | Ask Bernie: one plan for boxing next lap, compared with the race plan by its name when one is followed. Claude makes the call (its choices only); the stop time, the rejoin and the comparison are the app's own sums for those choices (`app_sums`) |
+| `claudewords.py` | Ask Bernie: Claude's headline and reason checked against the app's own figures for the plan as shown; what does not agree is dropped |
 | `sectors.py` | which of your sector times count, your best in each sector, and when one is beaten |
 | `pitcalls.py` | the next stop, and when to say it out loud; the tyre calls; the gap, fastest sector and weather calls |
 | `incidents.py` | stopped cars on the map |
@@ -3253,6 +3254,28 @@ follow the take. Ask Bernie no longer takes a three-tyre or diagonal answer
 from Claude (`bernie.CORNER_SETS`), nor one naming a tyre the car does not
 have (Inters on a GT3): the app's own plan is said instead, so its calls are
 always all four, a pair, one tyre or none.
+
+Claude's own words for Ask Bernie (the headline the Pit screen shows and the
+short reason in the radio log) are checked against the app's own figures for
+the plan as shown (`claudewords.py`). Each kind of figure is checked apart: a
+place against the rejoin's range, a lap against the plan's stop laps, a car
+against the cars either side at the rejoin and the cars in the race picture,
+litres, percent, the fuel ratio and seconds against the plan's own and, outside
+a sentence about the rejoin or the stop itself, the race picture Claude was
+sent (the tread left per corner, the gaps, the fuel, the laps left; never the
+app's own first plan for the stop, which is not the plan shown). The tyres are
+checked against the corners the plan changes and the kind it fits ("Two
+fronts." against the lefts, "All new wets." against Mediums kept on), and the
+direction against the plan: quicker against slower than the plan in force,
+ahead against behind at the rejoin, places gained against lost, box against
+stay out. Spoken forms count as the figures they say ("nought point eight one",
+"third", "under a second") and rounding to the figure's own last digit passes,
+or to a round 5 or 10 ("about 50 litres" for 54). A sentence of the reason that
+fails is dropped and the rest kept; a headline that fails, or says "Pit", gives
+way to `bernie.app_headline()`: the box words and the tyres in the box call's
+words ("Box next lap. All New Mediums.", "Box this lap. Left Mediums. Keep
+Rights."). Rival drivers' names are words, never checked, and a number in a
+car's name ("the Porsche 963") is no figure.
 
 Where you come out (see
 [Where you come out after a stop](#where-you-come-out-after-a-stop)) is not in

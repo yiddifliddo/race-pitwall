@@ -4200,9 +4200,27 @@ gaps either side and how it compares with the plan in force are the app's own
 sums for those choices, the same sums as the app's own plan: a longer fill is
 a longer stop and, by the app's own count of the cars around, a later place.
 Every number you hear is the app's, and so is every place and stop time on the
-pit screen: a headline of Claude's that still gives a place or seconds ("rejoin
-P4") is not shown there, only the box words. When Claude chooses what the app's own plan
-has, the app's figures are said as they are. Its answer is checked before a
+pit screen. When Claude chooses what the app's own plan has, the app's figures
+are said as they are.
+
+**Claude's own words are checked.** Claude writes the headline the pit screen
+shows and a short reason (in the radio log, never said). Before they are used,
+each sentence is checked against the app's own figures for the plan as shown,
+and against the race picture Claude was sent (the tyres' % left, the cars
+around and their gaps, the fuel, the laps left). A sentence that gives a place,
+a lap, a car number, litres, percent, seconds, the fuel ratio, the stops left
+or tyres the plan does not have ("We rejoin in P3." when the app has P6 to P8,
+"Two fronts." when the plan changes the lefts, "All new wets." when it keeps
+the Mediums on), or that says the opposite of it (quicker than the plan in
+force when it is slower, a car ahead at the rejoin that the app has behind,
+gaining places when you rejoin lower, staying out), is dropped, and the rest
+of the reason is kept. Spoken forms and sensible rounding pass: "nought point
+eight one" for 0.81, "third" for P3, "2 seconds" for 2.4, "about 50 litres"
+for 54. If the headline fails, or says "Pit", the app's own is used: the box
+words and the tyres as the box calls say them ("Box next lap. All New
+Mediums."), and the pit screen leads with the box words alone. Claude's
+choices stand either way. Rival drivers' names are left as Claude wrote them.
+What was dropped, and why, is in the radio log. Its answer is checked before a
 word of it is said: no more litres than the room in the tank when you box,
 real corners, a next stop before the finish, and a fill that reaches that next
 stop (or the finish, when it says there is none) by the app's own sums. Without a key, with `--no-claude`, or without
