@@ -433,6 +433,12 @@ THE VOICE
   cars of your class on the same lap are the game's own timing gaps where
   valid; other classes, cars a lap or more apart and iRacing keep the app's
   own figure.
+  Rival stops and laps (both games): a lap with a stop in it, the other
+  car's or yours, is never said or shown as time gained or lost. Bernie says
+  "Gap ahead 32.4 seconds, they boxed." and Main shows "boxed". Other cars'
+  pace leaves out their opening lap, pit laps, caution laps (iRacing) and
+  laps far off their pace, and a driver change in a car starts its pace
+  again.
   Le Mans Ultimate cars without virtual energy (LMP2, LMP3): the pit menu's
   FUEL setting ("45L/4 laps") is read and checked against the next stop (the
   idea from CrewChief). Main shows "Pit menu fuel: set 45L/4 laps, needs

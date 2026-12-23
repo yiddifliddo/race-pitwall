@@ -1311,9 +1311,9 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
   "tyre_compound": "Medium",
   "rivals": {
     "ahead": {"number": "5", "driver": "Devereux", "gap_s": 0.9, "closing_s_per_lap": 0.48,
-              "gap_from": "estimate", "pit_stops": 0, "in_pit": false},
+              "stop_in_lap": null, "gap_from": "estimate", "pit_stops": 0, "in_pit": false},
     "behind": {"number": "28", "driver": "Brandt", "gap_s": 5.4, "closing_s_per_lap": -1.57,
-               "gap_from": "estimate", "pit_stops": 0, "in_pit": false}
+               "stop_in_lap": null, "gap_from": "estimate", "pit_stops": 0, "in_pit": false}
   },
   "cars": [
     {
@@ -1722,6 +1722,7 @@ such car (leading the class, or last): the page shows "Class ahead: none".
 | `est_gap_s` | number | s | Only with `gap_from` `"game"`: the app's own figure, for comparison (the lap log keeps both as `game_gaps`). |
 | `laps_apart` | int or null | laps | Whole laps between the two cars (0 = on the same lap). Null when not known. The gap call leaves out a side 1 lap or more away. Always 0 outside a race. |
 | `closing_s_per_lap` | number or null | s/lap | Change in the gap over the last lap; positive = the gap is shrinking. Null until the same car has been there for two crossings of the line with its gap from the same place both times (`gap_from`: the game's figure is never compared with the app's own), and always null outside a race. |
+| `stop_in_lap` | string or null | | Whose stop is in the lap between the last two crossings of the line: `"rival"` (that car was in the pit lane at any update of it, at either crossing too, or its stop count went up), `"player"` (you were), null for none. With one, `closing_s_per_lap` is null: a stop is not pace (the radio says "they boxed" for the rival's, Main shows "boxed"). Kept until the next crossing; null when another car is on that side, and always null outside a race. |
 | `pit_stops` | int | | Its pit stops so far |
 | `in_pit` | bool | | It is in the pits now |
 

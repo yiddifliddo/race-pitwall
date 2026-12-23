@@ -263,7 +263,7 @@ class EngineerTests(unittest.TestCase):
         update(eng, 205.0, [car(1, 1, 6, 0.0, last=100.0),
                             car(2, 2, 5, 0.9, last=101.0, best=104.6, last_lap_counts=False)])
         state = update(eng, 310.0, [car(1, 1, 7, 0.0, last=100.0), car(2, 2, 6, 0.9, last=105.4, best=104.6)])
-        self.assertEqual(list(eng._car_laps[2][2]), [105.0, 105.4])
+        self.assertEqual(eng.rival_laps.times(2), [105.0, 105.4])
         row = next(c for c in state["cars"] if c["id"] == 2)
         self.assertIs(row["last_lap_counts"], None)
 
@@ -317,7 +317,7 @@ class PaceKeeperTests(unittest.TestCase):
             player_id=1, fuel_l=50, fuel_capacity_l=100, energy_pct=None, track_name="Test", track_length_m=5000.0)
         for laps, last, counts in ((19, 100.0, None), (20, 100.0, True), (21, 97.0, False), (22, 100.2, True)):
             r.note_laps(cars(laps, last, counts))
-        self.assertEqual([(x["lap"], x["lap_time_s"]) for x in r._car_laps[2]], [(20, 100.0), (22, 100.2)])
+        self.assertEqual([(x["lap"], x["lap_time_s"]) for x in r.rival_laps.laps(2)], [(20, 100.0), (22, 100.2)])
 
     def test_the_traffic_lap_time(self):
         self.assertEqual(Traffic._lap_s(car(2, 2, 5, 0.0, last=100.0, best=101.0), {}, {}), 100.0)

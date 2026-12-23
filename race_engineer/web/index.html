@@ -1184,11 +1184,12 @@ function drawTiming(s) {
   drawRadio(s);
   // Who is ahead and behind is sent afresh every update. The closing rate is only sent once the
   // same car has been there for two crossings of the line, so it never belongs to an earlier car.
+  // A lap with a stop in it has none (stop_in_lap): a stop is not pace. That car's stop says "boxed".
   // Outside a race (practice, qualifying, warm-up) the places are by best lap and every gap is the
   // difference in best laps (gap_from 'best_lap'), to the thousandth as the game's standings show it.
   const best = s.session && s.session.race === false;
   const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : r[k].gap_from === 'best_lap' ? num(r[k].gap_s, 3) + ' s on best lap' : num(r[k].gap_s) + ' s'}` +
-    (r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) : `${label}: none`;
+    (r[k].stop_in_lap === 'rival' ? ', boxed' : r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) : `${label}: none`;
   // The player's best valid sector times this session (the ones the voice calls "Fastest sector").
   const bs = s.player.best_sectors || [];
   $('rivals').textContent = side('ahead', 'Class ahead') + '   ·   ' + side('behind', 'Class behind') +

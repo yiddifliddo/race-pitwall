@@ -358,7 +358,7 @@ class Stints:
                 s = self.cars[c.id] = self._new(c)
                 s.watch = watch
                 continue
-            # As engineer._note_car_laps: a lap through the pits, under a full-course yellow, or with
+            # As rivallaps.RivalLaps: a lap through the pits, under a full-course yellow, or with
             # the car nearly stopped on track (a spin) is not a pace lap; nor is the opening lap.
             spoiled = c.in_pit or fcy or c.speed_kph < slow_kph
             if c.laps != s.laps:

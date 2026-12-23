@@ -146,7 +146,7 @@ class EngineerTests(unittest.TestCase):
                             **yellow)
             eng.update(snap)
             tg.update(eng, 300.0, cars(5, 106.0))
-            return list(eng._car_laps[2][2])
+            return eng.rival_laps.times(2)
         self.assertEqual(laps_kept(flag="yellow", yellow_sectors=ALL, extra=dict(LMU)), [105.0, 106.0])
         self.assertEqual(laps_kept(flag="yellow", yellow_sectors=ALL,
                                    extra={"game": "iracing", "full_course_yellow": True}), [105.0])

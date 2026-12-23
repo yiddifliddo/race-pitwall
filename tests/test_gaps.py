@@ -93,11 +93,12 @@ class GapTests(unittest.TestCase):
         self.assertAlmostEqual(gap(state(0.0, 3, 109.0)), 10.8, delta=0.05)     # nothing seen yet: its best
         self.assertAlmostEqual(gap(state(110.0, 4, 110.0)), 11.0, delta=0.05)   # its last lap, an ordinary one
         self.assertAlmostEqual(gap(state(221.0, 5, 111.0)), 11.1, delta=0.05)
-        # A lap with a spin in it is not its pace: the middle of its last few is.
-        self.assertAlmostEqual(gap(state(371.0, 6, 150.0)), 11.1, delta=0.05)
+        # A lap with a spin in it is not its pace (far off it, rivallaps.MARGIN: not kept): the middle of
+        # its laps before is (110.5).
+        self.assertAlmostEqual(gap(state(371.0, 6, 150.0)), 11.05, delta=0.06)
         # Nor is a lap through the pits.
         state(400.0, 6, 150.0, in_pit=True)
-        self.assertAlmostEqual(gap(state(541.0, 7, 170.0)), 11.1, delta=0.05)
+        self.assertAlmostEqual(gap(state(541.0, 7, 170.0)), 11.05, delta=0.06)
         self.assertAlmostEqual(gap(state(651.0, 8, 109.0)), 10.9, delta=0.05)   # back to its last lap
 
     def test_laps_on_which_a_car_stopped_on_track_are_not_its_pace(self):
@@ -116,7 +117,7 @@ class GapTests(unittest.TestCase):
         self.assertAlmostEqual(gap(state(232.0, 5, 127.0)), 10.5, delta=0.05)
         state(280.0, 5, 127.0, frac=0.4, speed=3.0)                   # and again
         self.assertAlmostEqual(gap(state(365.0, 6, 132.6)), 10.5, delta=0.05)
-        self.assertEqual(list(eng._car_laps[2][2]), [105.0])          # neither lap was kept
+        self.assertEqual(eng.rival_laps.times(2), [105.0])          # neither lap was kept
         self.assertAlmostEqual(gap(state(470.0, 7, 105.2)), 10.5, delta=0.05)
 
     def test_a_lap_behind_the_safety_car_is_not_a_cars_pace(self):
@@ -126,7 +127,7 @@ class GapTests(unittest.TestCase):
         update(eng, 105.0, cars(4, 105.0))
         update(eng, 200.0, cars(4, 105.0), full_course_yellow=True)
         state = update(eng, 300.0, cars(5, 190.0))
-        self.assertEqual(list(eng._car_laps[2][2]), [105.0])
+        self.assertEqual(eng.rival_laps.times(2), [105.0])
         self.assertAlmostEqual(state["rivals"]["behind"]["gap_s"], 10.5, delta=0.05)
 
     def test_the_car_ahead_is_timed_at_the_players_pace(self):

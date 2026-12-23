@@ -183,6 +183,30 @@ While the version starts with 0, anything can still change between versions.
   table row has
   `last_lap_counts`. The app only reads. iRacing gives no such flag. Not yet
   seen live: the flag on a cut lap.
+- A rival's pit stop is no longer said or shown as pace. When the class car
+  ahead stopped and came out still ahead, the next lap call said "Gap ahead
+  12.4 seconds, gained 28 seconds", Main showed "closing 28 s/lap" and Claude
+  saw a rival 28 seconds a lap slower. Now a lap with a stop in it has no
+  closing rate: that car or you in the pit lane at any moment of the lap (a
+  pit lane across the line spoils the lap after it too), or its stop count
+  going up. The radio says "Gap ahead 32.4 seconds, they boxed." for that
+  car's stop and the gap alone for yours, Main shows "boxed", and Claude and
+  Ask Bernie get no closing rate, with `stop_in_lap` saying whose stop it was
+  (`"rival"` or `"player"`). Le Mans Ultimate and iRacing.
+- One rule now decides which of another car's laps are its pace
+  (`rivallaps.py`), for the gaps in seconds, the race end, the rejoin and the
+  stint pace call against the car ahead alike. Up to now the stint pace call
+  kept lap 1 of the race and laps under iRacing's caution, so one of them
+  could turn "same pace" into "4 tenths quicker". A lap counts when it is not
+  the opening lap, has no time in the pit lane or under a full-course yellow,
+  the car never nearly stopped on it, the game counted it, it was seen from
+  the line to the line (its time may come a moment after the line), and it is
+  within 7% of the car's own pace (the middle of its last five such laps).
+  Laps that really are slower, in rain, count again from the third.
+- A driver change in a car starts its pace laps again: in a team race the new
+  driver's pace is not the old one's. The change is seen from the driver in
+  the car (a short salted code held in memory only, never the name). Le Mans
+  Ultimate and iRacing.
 
 ### Changed
 

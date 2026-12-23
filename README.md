@@ -310,7 +310,8 @@ and troubleshooting, in plain words. This README is the project overview.
   flag, shown on the pit screen too.
 - **The engineer's radio:** over the line, the lap time with one of three in
   turn: against your lap before (and "best lap"), the gaps ahead and behind with
-  what you gained or lost, or the last five laps' average; cold tyres after a
+  what you gained or lost (never over a lap with a stop in it: "Gap ahead 32.4
+  seconds, they boxed."), or the last five laps' average; cold tyres after a
   stop (once out of the pit lane, only under 55 C), then "in the window" with
   the tread and temperatures, a tyre report every 12 laps (or on a key), a
   warning for a tyre cold, hot or very hot over the lap (from the third lap,
@@ -318,7 +319,9 @@ and troubleshooting, in plain words. This README is the project overview.
   percent from 80, a lap that took much more from one tyre, and below 45
   percent what the plan does about it); the track temperature moving more
   than 5 C, with the air; a car of your class out of the race; every 5
-  laps of a stint, the pace to the car ahead and an inconsistent sector. The
+  laps of a stint, the pace to the car ahead (its laps by the same rule as the
+  gaps: no opening lap, pit lap, caution lap or lap far off its pace, and a
+  driver change starts them again) and an inconsistent sector. The
   tyre temperatures are read and judged as CrewChief does it: in Le Mans
   Ultimate the inner layer averaged with the carcass, and each tyre's peak
   over the lap against its class (GT3, GTE, LMP2, Hypercar: cold under 55 C,

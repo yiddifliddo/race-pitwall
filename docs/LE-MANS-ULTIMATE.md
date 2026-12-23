@@ -290,7 +290,7 @@ every car on every poll:
 | Garage | `mInGarageStall` | A garage visit says nothing about the tyres. |
 | Penalties | `mNumPenalties` | A fall during the visit is a penalty served. |
 | Who drives it | `mControl`: player, AI or online | Tags the pit lane samples kept in the track file. |
-| Driver change | `mDriverName` | Turned at once into a short salted code held in memory only; the name is never kept or written. |
+| Driver change | `mDriverName` | Turned at once into a short salted code held in memory only; the name is never kept or written. A change starts that car's pace laps again (`rivallaps.py`). |
 | Tyre wear | The car's telemetry slot, `mWheel[].mWear` (1 = new) | A wheel rising by more than 0.005 was changed. |
 | Dents | The car's telemetry slot, `mDentSeverity` | A rise since the last stop is damage; a fall over the stop is a repair seen. |
 | Compound and model | The car's telemetry slot (`mFrontTireCompoundName`, `mRearTireCompoundName`, `mVehicleModel`) | A new compound at the stop is a tyre change. |
@@ -298,6 +298,12 @@ every car on every poll:
 | Standings field names | The web API's `/rest/watch/standings` | Only the field names are kept (no values), written into the stops file to learn which ones the game gives. Not used yet. |
 
 An empty telemetry slot gives no wear and no dents (not known), never zero.
+
+A lap in which a car was in the pit lane (`mInPits`), or its `mNumPitstops`
+went up, has no closing rate to it for the gaps on the radio, Main and Claude:
+a stop is not pace (see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)). Le Mans
+Ultimate has no safety car and no working full-course yellow, so a yellow
+never takes a lap out of a car's pace there.
 
 A car standing still in its box in the update it is first seen in the pit lane
 did not drive in then. A saved race resumed, a tow or a reset to the pits does

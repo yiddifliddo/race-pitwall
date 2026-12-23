@@ -1032,7 +1032,9 @@ Shown only when there are two or more drivers (see
 
 - "Class ahead #5 Test Driver 4 0.9 s, closing 0.48 s/lap · Class behind #28 ..."
   The closing rate shows once the same car has been there for two crossings of
-  the line.
+  the line. A stop is not pace: over a lap with a stop in it (that car's or
+  yours) there is no closing rate, and "boxed" shows when that car stopped
+  ("Class ahead #5 Test Driver 4 32.4 s, boxed").
 - The table: place, class, car number, driver, gap to the leader ("Leader",
   "+1 lap", or a dash while it is not known), last lap ("In pit" while in the
   pits), the three sector times (purple: class best, green: the car's own best;
@@ -2472,7 +2474,7 @@ track and the cars around you:
 |---|---|
 | "Lap 1:49.3." ("Lap 1:49.3, best lap.") | Each time you cross the line (said "Lap one forty-nine point three"), at once, whatever the traffic and wherever the line is: the lap time is never held back. Then one of three details in turn, below. |
 | "4 tenths quicker than last lap." | A few seconds later, when you are on a long straight or no car is within 3 seconds of you: the lap against your lap before, "4 tenths quicker", "2 tenths slower" or "The same as last lap." (both laps clean). Dropped if no such moment comes within 45 seconds. |
-| "Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | The next lap's detail, at the same kind of moment: in a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. |
+| "Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | The next lap's detail, at the same kind of moment: in a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). Never over a lap with a stop in it, that car's or yours: "Gap ahead 32.4 seconds, they boxed." when that car stopped, the gap alone when you did. A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. |
 | "Last five average 1:49.8." | The lap after's detail: the average of your last five clean laps ("Last three average" from three laps). |
 | "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre really is cold: under 55 degrees. Said only once you are out of the pit lane, never in it, and once a stint at most. The coldest tyre is named. Said ahead of the other information calls. Never said on tyres at race temperature. |
 | "Tyres are in the window. Tread: fronts 98 and 97, rears 96 and 96 percent. Temperatures: fronts 84 and 86, rears 80 and 81." | All four have reached their window, after "Tyres are cold". If they are still not all in it after two laps, the tyre report instead (it names the cold ones). |
@@ -2485,7 +2487,7 @@ track and the cars around you:
 | "Tyre temperatures. Front right hot, 97." | At the line, when a tyre was cold, hot or very hot over the lap you just drove (its peak). From the third lap of the session (two laps done), never in the pit lane, once a lap at most, and not again while the same tyres stay the same (all back in the window, the next one out is said again). Not on the out-lap's cold tyres (the calls above say them), nor on a tyre report's lap (the report says them). |
 | "Track temperature down 6 degrees, now 24. Air 18, down 3." | The track has warmed or cooled by more than 5 degrees since it was last said (or the session began). |
 | "Car #7 is out, from P3 in class." ("Car #7 disqualified.") | Races only: a car of your class has retired (the game says so, or it has left the session). Cars of other classes are listed on the main page, not said, and so are cars already out when the app starts. |
-| "Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2, 3 tenths." | Races only, every 5 laps of a stint, from 4 clean laps: the car one place ahead in your class over the same laps. "You are 3 tenths a lap quicker than car #7 ahead this stint." when you are quicker. Only a difference of 2 tenths or more. |
+| "Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2, 3 tenths." | Races only, every 5 laps of a stint, from 4 clean laps: the car one place ahead in your class over the same laps. Its laps are taken by the same rule as its gaps: no opening lap, no lap through the pits, under a full-course yellow (iRacing) or nearly stopped on, none the game did not count, none far off its pace, and a driver change in that car starts them again. "You are 3 tenths a lap quicker than car #7 ahead this stint." when you are quicker. Only a difference of 2 tenths or more. |
 | "Sector 2 is inconsistent, 6 tenths between laps. Best 31.2, average 31.6." | With the pace call: the sector whose times spread the most over your last 6 clean laps, when the spread is worth saying. That is the sector to work on. |
 | "Clear." | A car you were alongside is now clear: after a pass with a car of your class, either way, or a faster class getting by. Not when you pass a slower class (a Hypercar in the GT3s would hear it all the time). |
 | "Clear. Nice move, that's P5." | Races only. You followed a car of your class (within 1.5 seconds) for a while and passed it, and the place is yours. Your class place in a race with more than one class ("P5 in class"). Lapping a car is only "Clear.". At most once every 30 seconds, and the same place not again within two minutes (a place lost and taken back is only "Clear."). |

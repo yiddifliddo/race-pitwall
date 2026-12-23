@@ -31,6 +31,7 @@ from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point,
                        tyre_name)
 from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
 from .punctures import PunctureWatch
+from .rivallaps import RivalLaps
 from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
                      own_cost_se, pit_lane_car, player_in_pit)
@@ -244,7 +245,9 @@ class Engineer:
         # "monitor", "ai"; the at-the-monitor one wins), or None. The lap log says it (_log_lap).
         self._lap_not_driven: str | None = None
         self._lap_seen_at: float | None = None   # session time the lap in progress was first seen
-        self._car_laps: dict[int, list] = {}     # car id -> [laps done, pitted this lap, recent lap times]
+        # Every car's pace laps, by the one rule for another car's laps (rivallaps.py; the radio's stint
+        # pace keeps its own with the same rule).
+        self.rival_laps = RivalLaps()
         self._flag_laps: int | None = None       # laps the player had done when the chequered flag came out
         self._final: dict | None = None          # the player's numbers as the car finished
         # The chequered flag on the Main and Pit screens (state["chequered"], _chequered_state): the
@@ -259,8 +262,13 @@ class Engineer:
         self.limits = TrackLimits()              # track limits points (Le Mans Ultimate; limits.py)
         self.pitstops = PitStopTracker()         # every stop the player makes (pitlog.py)
         self._stop_expect: dict | None = None
-        # Per side: (car id, gap, closing rate, where the gap came from) as the player last crossed the line.
-        self._rival_line: dict[str, tuple[int, float | None, float | None, str]] = {}
+        # Per side: (car id, gap, closing rate, where the gap came from, whose stop is in the lap: "rival",
+        # "player" or None) as the player last crossed the line.
+        self._rival_line: dict[str, tuple[int, float | None, float | None, str, str | None]] = {}
+        # The cars seen in the pit lane, or whose stop count went up, since the player last crossed the
+        # line (and the stop counts last seen): a gap change over that lap is no closing rate.
+        self._pit_since_line: set[int] = set()
+        self._stops_seen: dict[int, int] = {}
         self._rivals: dict[str, dict | None] = {"ahead": None, "behind": None}
         self._trigger: str | None = None
         self._last_flag = "green"
@@ -739,7 +747,7 @@ class Engineer:
         # The car book's figures for this car here on the tyres fitted (read once a session).
         self._book_fig = self._book_figures(snap, player)
         pit = self._pit_times(snap, player)
-        self._note_car_laps(order, fcy, own_away=player.id if away else None)
+        self.rival_laps.update(order, fcy, self.detector.stop_kph, not_live=player.id if away else None)
         self._stops_start(snap, player, order)
         self._stop_models = {}
         self._stop_ctx = (snap, player, pit)
@@ -4171,7 +4179,7 @@ class Engineer:
         best: dict[str, float] = {}
         rates = (self._fctx or {}).get("cls_fade") or {}
         for c in order:
-            seen = self._car_laps.get(c.id)
+            seen = self.rival_laps.times(c.id)
             st = self.stints.cars.get(c.id)
             # Another car's pace: its laps since its last new tyres (uc.Stints: in one race a car that
             # had stopped early was taken 5 s a lap slower than it was, from its worn-tyre laps before
@@ -4186,8 +4194,8 @@ class Engineer:
             elif c.id != player.id and ss and ss.get("pace") and rates.get(c.cls) is not None \
                     and (c.in_pit or (st is not None and st.stops and st.stops[-1] == ss["lap"])):
                 own[c.id] = ss["pace"] - rates[c.cls] * max(0, ss["lap"] - ss["start"] - 3)
-            elif seen and seen[2]:
-                own[c.id] = statistics.median(seen[2])
+            elif seen:
+                own[c.id] = statistics.median(seen)
             if c.id in own and c.id != player.id:
                 by_cls.setdefault(c.cls, []).append(own[c.id])
             if c.best_lap_s and c.id != player.id:
@@ -4644,7 +4652,7 @@ class Engineer:
             rate = ctx["cls_fade"].get(cls)
             if rate is None:
                 continue
-            # Its pace is the middle of its laps since its last stop (engineer._note_car_laps): new tyres
+            # Its pace is the middle of its laps since its last stop (_rejoin_field): new tyres
             # take off its fade x their tyre age. With none (in the pits now, or just out) its pace is
             # already for new tyres (_rejoin_field): nothing more.
             n_c = len(uc.pace_laps(st.clean)[-5:])            # its pace laps (_rejoin_field)
@@ -5133,8 +5141,7 @@ class Engineer:
         mine = [x[1] for x in uc.pace_laps(ctx["mine"])[-5:]]
         if len(mine) >= 3:
             return mine
-        seen = self._car_laps.get(ctx["player"].id)
-        return list(seen[2]) if seen else []
+        return self.rival_laps.times(ctx["player"].id)
 
     def _cycle(self, field: Field, r: dict, t: float, x: float, pace: float, until: float | None, stop: dict,
                include: tuple = (), first: bool = True) -> dict | None:
@@ -5702,31 +5709,14 @@ class Engineer:
         started = player.lap_start_s if player.lap_start_s is not None else self._lap_seen_at
         self.profile.note(player.lap_frac, None if started is None else snap.elapsed_s - started)
 
-    def _note_car_laps(self, order: list[CarSnap], fcy: bool = False, own_away: int | None = None) -> None:
-        """Keep every car's last few ordinary lap times: the leader's decide when the race ends,
-        and each car's own turn its distance behind into seconds. `own_away`: the player's car id while
-        it is not driven live by the player (model.not_driven): its laps then are not its pace."""
-        for c in order:
-            # Not its usual pace: a lap through the pits, a lap under a full-course yellow, a lap on
-            # which it came nearly to a stop on track (a spin, a crash), or the player's not driven live.
-            spoiled = c.in_pit or fcy or c.speed_kph < self.detector.stop_kph or c.id == own_away
-            seen = self._car_laps.get(c.id)
-            if seen is None:
-                self._car_laps[c.id] = [c.laps, spoiled, deque(maxlen=5)]
-            elif c.laps != seen[0]:
-                # Nor is the opening lap, nor a lap the game did not count (track limits, a cut: lapcount.py).
-                if c.laps >= 2 and c.last_lap_s and not seen[1] and not spoiled \
-                        and getattr(c, "last_lap_counts", None) is not False:
-                    seen[2].append(c.last_lap_s)
-                seen[0], seen[1] = c.laps, spoiled
-            elif spoiled:
-                seen[1] = True
-
     def _car_lap(self, car: CarSnap, fallback: float) -> float:
-        """The lap time to expect from another car: the middle one of its last five."""
-        seen = self._car_laps.get(car.id)
-        if seen and seen[2]:
-            return statistics.median(seen[2])
+        """The lap time to expect from another car: the middle one of its last five pace laps (the one
+        rule for another car's laps, rivallaps.py: no opening lap, no lap through the pits, under a
+        full-course yellow or nearly stopped on, none the game did not count, none far off its pace,
+        and only its present driver's)."""
+        pace = self.rival_laps.pace(car.id)
+        if pace is not None:
+            return pace
         return (car.best_lap_s if car.laps >= 2 else None) or fallback
 
     # -- gaps between cars ----------------------------------------------------
@@ -5742,10 +5732,10 @@ class Engineer:
         reference lap; an opening lap only when there is nothing better. None = no lap
         time to go on yet, so the gap is not known.
         """
-        seen = self._car_laps.get(car.id)
-        usual = statistics.median(seen[2]) if seen and seen[2] else None
+        times = self.rival_laps.times(car.id)
+        usual = statistics.median(times) if times else None
         # Only ordinary laps are kept, so the last lap was one if it is the newest of them.
-        if usual and car.last_lap_s == seen[2][-1] and car.last_lap_s <= usual * 1.03:
+        if usual and car.last_lap_s == times[-1] and car.last_lap_s <= usual * 1.03:
             return car.last_lap_s
         return self._car_lap(car, fallback) or car.best_lap_s or car.last_lap_s
 
@@ -6355,7 +6345,21 @@ class Engineer:
         Outside a race (practice, qualifying, warm-up) it is the difference in best laps
         ("best_lap", _best_gap): the places there are by best lap, so the cars are 0 laps apart and
         there is no closing rate.
+
+        A stop is no pace: when the car on that side or the player was in the pit lane at any update
+        of the lap between the two crossings (at either crossing too: a lap that crossed the pit lane),
+        or its count of stops went up, there is no closing rate for that lap ("closing_s_per_lap"
+        None) and "stop_in_lap" says whose stop it was ("rival", "player"; None with none). Up to 0.7.5
+        a class car ahead that stopped and came out still ahead was "gained 28 seconds" on the radio,
+        on Main and to Claude. Le Mans Ultimate and iRacing alike.
         """
+        # Who was in the pit lane over the lap (kept for every car, race or not).
+        pits = self._pit_since_line
+        for c in order:
+            before = self._stops_seen.get(c.id)
+            if c.in_pit or (before is not None and c.pit_stops > before):
+                pits.add(c.id)
+            self._stops_seen[c.id] = c.pit_stops
         same = [c for c in order if c.cls == player.cls]
         i = same.index(player)
         pairs = {"ahead": same[i - 1] if i > 0 else None,          # leading the class: nobody ahead
@@ -6372,7 +6376,7 @@ class Engineer:
                 gap = self._best_gap(front, back)
                 shown[side] = {"number": car.number, "driver": car.driver, "gap_s": gap,
                                "laps_apart": 0, "closing_s_per_lap": None, "gap_from": "best_lap",
-                               "pit_stops": car.pit_stops, "in_pit": car.in_pit}
+                               "stop_in_lap": None, "pit_stops": car.pit_stops, "in_pit": car.in_pit}
                 continue
             laps, pace = self._laps_behind(front, back), self._pace(back, ref_lap)
             gap = laps * pace if laps is not None and pace else None
@@ -6385,16 +6389,25 @@ class Engineer:
                 # The same car, and a gap from the same place (the game's against the game's, the
                 # estimate against the estimate): two figures from different sums are no closing rate.
                 same_car = at_line is not None and at_line[0] == car.id and at_line[3] == gap_from
+                # A stop in the lap, the rival's or the player's: the gap's change is the stop, not pace.
+                stop = "rival" if car.id in pits else "player" if player.id in pits else None
                 # Positive = the gap shrank over the lap just done.
-                closing = round(at_line[1] - gap, 2) if same_car and None not in (at_line[1], gap) else None
-                at_line = self._rival_line[side] = (car.id, gap, closing, gap_from)
+                closing = round(at_line[1] - gap, 2) if same_car and stop is None \
+                    and None not in (at_line[1], gap) else None
+                at_line = self._rival_line[side] = (car.id, gap, closing, gap_from,
+                                                    stop if at_line is not None and at_line[0] == car.id else None)
+            mine = at_line is not None and at_line[0] == car.id
             shown[side] = {"number": car.number, "driver": car.driver, "gap_s": _r(gap, 1),
                            # Whole laps between the two (0 = on the same lap; None = not known).
                            "laps_apart": None if laps is None else int(laps),
-                           "closing_s_per_lap": at_line[2] if at_line and at_line[0] == car.id else None,
+                           "closing_s_per_lap": at_line[2] if mine else None,
+                           "stop_in_lap": at_line[4] if mine else None,
                            "gap_from": gap_from, "pit_stops": car.pit_stops, "in_pit": car.in_pit}
             if gap_from == "game":
                 shown[side]["est_gap_s"] = _r(est, 1)
+        if crossed:
+            # A new lap between crossings: the cars in the pit lane at this crossing are in it already.
+            self._pit_since_line = {c.id for c in order if c.in_pit}
         self._rivals = shown                     # a new dict each time: the last state sent keeps its own
 
     def summary(self, state: dict) -> dict:

@@ -182,7 +182,7 @@ class CompoundBook:
         have.cat, have.name, have.src, have.flipped = cat, name, src, flipped
 
     def _note_lap(self, now: float, c, fcy: bool, stop_kph: float) -> None:
-        """Each car's clean laps with the kind of tyre it ran them on (as _note_car_laps keeps them)."""
+        """Each car's clean laps with the kind of tyre it ran them on (by rivallaps.RivalLaps's spoiled-lap rule)."""
         spoiled = c.in_pit or fcy or c.speed_kph < stop_kph
         cur = self.cars.get(c.id)
         cat = cur.cat if cur else "unknown"

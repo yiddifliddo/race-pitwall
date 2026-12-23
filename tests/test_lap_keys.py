@@ -220,8 +220,9 @@ class LapReportTests(unittest.TestCase):
 
     def radio(self):
         r = Radio()
-        r._car_laps = {3: [dict(x, lap=n) for n, x in enumerate(QUICKER, start=2)],
-                       4: [dict(x, lap=n, lap_time_s=100.0) for n, x in enumerate(QUICKER, start=2)]}
+        for n, x in enumerate(QUICKER, start=2):
+            r.rival_laps.put(3, x["lap_time_s"], lap=n, sectors_s=x.get("sectors_s"))
+            r.rival_laps.put(4, 100.0, lap=n, sectors_s=x.get("sectors_s"))
         return r
 
     def test_the_car_ahead_in_a_race(self):

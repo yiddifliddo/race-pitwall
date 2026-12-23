@@ -177,6 +177,7 @@ In words:
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
 | `lapcount.py` | Laps the game does not count: Le Mans Ultimate's `mCountLapFlag` for every car, a lap marked once the flag drops from 2 on it (out-laps and in-laps left aside), the verdict at the line, and the best lap with such laps left out (the idea from CrewChief V4; not yet seen live) | `CountedLaps`, `flag_value()` |
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
+| `rivallaps.py` | Which of another car's laps are its pace: the one rule for the engineer (gaps, race end, rejoin) and the radio's stint pace (no opening lap, pit lap, full-course yellow lap or nearly stopped lap, none the game did not count, none missed, within 7% of the car's pace), and a driver change starting a car's laps again | `RivalLaps`, `car_driver()` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
@@ -582,7 +583,7 @@ Its parts:
   (`_note_invalid`, `_lap_invalid_from`: Le Mans Ultimate's `mLapInvalidated`
   and `CarSnap.lap_counts` / `last_lap_counts`; the row says `invalid` and
   `invalid_from`); its fuel, energy and wear, counted as it is driven, still
-  count. Every car's pace (`_note_car_laps`), the timing table's sector bests,
+  count. Every car's pace (`rivallaps.RivalLaps`), the timing table's sector bests,
   the compound book, the stints, the crossover, the radio's laps against the
   car ahead and the traffic's lap time leave out a lap with `last_lap_counts`
   false too.
@@ -666,7 +667,10 @@ Its parts:
   unknown gap is `None`, never 0.0. The class cars ahead and behind are worked
   out on every update, with the whole laps between them (`laps_apart`); the
   closing rate needs two crossings of the line against the same car, with
-  the gap from the same place both times (`gap_from`). The
+  the gap from the same place both times (`gap_from`), and none over a lap
+  with a stop in it (`stop_in_lap`: that car or the player in the pit lane at
+  any update of the lap, at either crossing too, or its stop count up). Each
+  car's pace laps come from `rivallaps.RivalLaps` (`engineer.rival_laps`). The
   spoken gap call uses these same figures. In a race `_rows()` never shows a
   car's gap to the leader smaller than that of the car one place ahead (each
   is at its own pace, so a car on new tyres just behind a slower one read

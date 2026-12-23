@@ -9,7 +9,9 @@ and Radio.calls, said at the voice's info level unless noted:
       lap." (against the lap before, when both were clean; "the same as last lap"), "Lap 1:49.3. Gap
       ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." (in a race: the
       cars one place ahead and behind in the class; a side is left out as the old gap call left it
-      out: 1 s or less, a lap or more apart, in the pits), "Lap 1:49.3. Last five average 1:49.8."
+      out: 1 s or less, a lap or more apart, in the pits; never "gained" or "lost" over a lap with
+      a stop in it, that car's or the player's: "Gap ahead 32.4 seconds, they boxed." when that car
+      stopped, the gap alone when the player did), "Lap 1:49.3. Last five average 1:49.8."
       (from three clean laps: "Last three average"). One with nothing to add gives way to the next.
       ", best lap" goes with any of them when the lap beats every clean lap before it this session
       (from the third). It replaces the once-a-lap gap call (PitCalls is made with gap_calls off
@@ -74,7 +76,9 @@ and Radio.calls, said at the voice's info level unless noted:
   Stint pace ("pace"): every 5 laps of a stint, from 4 clean laps on, when there is something worth
       saying: how far off (or ahead of) the pace of the car ahead in the class over the stint, and
       in which sector most ("Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2,
-      3 tenths."), and a sector whose times spread too much ("Sector 2 is inconsistent, 5 tenths
+      3 tenths."; the car ahead's laps by the one rule for another car's laps, rivallaps.py: no
+      opening lap, pit lap, full-course yellow lap or lap far off its pace, and a driver change in
+      it starts them again), and a sector whose times spread too much ("Sector 2 is inconsistent, 5 tenths
       between laps. Best 31.2, average 31.6.").
   Track limits ("limits", Le Mans Ultimate; limits.py): when the player's track limits points go up,
       "Track limits, 3 of 4.", and with one point or less left before the penalty "Track limits, 3 of
@@ -151,6 +155,7 @@ from . import limits as limitsmod
 from .model import full_course_yellow, not_driven
 from .plans import TYRE_CHANGE_PCT
 from .radiolog import RadioLog
+from .rivallaps import RivalLaps
 from .voice import INFO, LIVE_STALE_S, TRAFFIC
 from .weather import compound_category
 
@@ -297,7 +302,7 @@ def _gap_figures(rivals: dict | None) -> dict:
         r = (rivals or {}).get(side)
         if r:
             out[side] = {"number": r.get("number"), "gap_s": r.get("gap_s"),
-                         "closing_s_per_lap": r.get("closing_s_per_lap")}
+                         "closing_s_per_lap": r.get("closing_s_per_lap"), "stop_in_lap": r.get("stop_in_lap")}
     return out
 
 
@@ -320,7 +325,9 @@ def delta_words(x: float) -> str:
 
 
 def gap_part(r: dict | None, side: str) -> str:
-    """ "Gap ahead 2.4 seconds, gained 3 tenths." (the old gap call's words, and the change) for one side, or "" when it is not said (see the module notes)."""
+    """ "Gap ahead 2.4 seconds, gained 3 tenths." (the old gap call's words, and the change) for one side, or "" when it is not said (see the module notes).
+    A lap with a stop in it has no change (engineer._update_rivals: "stop_in_lap"): "Gap ahead 32.4
+    seconds, they boxed." for that car's stop, the gap alone for the player's: a stop is not pace."""
     if not r or r.get("in_pit") or r.get("gap_s") is None or (r.get("laps_apart") or 0) >= 1:
         return ""
     gap = math.floor(r["gap_s"] * 10 + 0.5) / 10
@@ -328,7 +335,9 @@ def gap_part(r: dict | None, side: str) -> str:
         return ""
     words = f"Gap {side} {gap:.1f} seconds"
     closing = r.get("closing_s_per_lap")
-    if closing is not None:
+    if r.get("stop_in_lap") == "rival":
+        words += ", they boxed"
+    elif closing is not None and not r.get("stop_in_lap"):
         gained = closing if side == "ahead" else -closing
         if math.floor(abs(gained) * 10 + 0.5) == 0:
             words += ", no change"
@@ -1033,8 +1042,9 @@ class Radio:
         self._last_lap: dict | None = None
         self._seen: dict[int, dict] = {}      # car id -> {"number", "cls", "last", "place"} (race retirements)
         self._out: list[dict] = []
-        self._car_laps: dict[int, list] = {}  # car id -> its recent laps: {"lap", "lap_time_s", "sectors_s"}
-        self._car_last: dict[int, tuple] = {}
+        # Every car's pace laps ({"lap", "lap_time_s", "sectors_s"}) for the stint pace against the car
+        # ahead, by the engineer's rule for another car's laps (rivallaps.py).
+        self.rival_laps = RivalLaps()
         self._pace_said_lap = None
         self._straights = Straights()
         self._quiet_until = -1e9               # no info call before this (one at a time, spaced)
@@ -1084,7 +1094,7 @@ class Radio:
         player = state.get("player") or {}
         ahead = self._car_ahead(state)
         return pace_report(lap_log, stint_from=self._stint_start_lap, ahead=ahead,
-                           ahead_laps=self._car_laps.get(ahead["id"], []) if ahead else [],
+                           ahead_laps=self.rival_laps.laps(ahead["id"]) if ahead else [],
                            race=bool((state.get("session") or {}).get("race")), in_pit=bool(player.get("in_pit")))
 
     # -- every update -----------------------------------------------------------------------------
@@ -1727,7 +1737,7 @@ class Radio:
         mine = [e for e in stint if e.get("clean") and not e.get("pitted") and e.get("lap_time_s")]
         if self.pace_calls and race and len(mine) >= PACE_MIN_LAPS and stint_laps % PACE_EVERY == 0 and not quiet:
             ahead = self._car_ahead(state)
-            theirs = self._car_laps.get(ahead["id"], []) if ahead else []
+            theirs = self.rival_laps.laps(ahead["id"]) if ahead else []
             words = pace_words(mine, theirs, ahead["number"] if ahead else None)
             self._pace = {"lap": laps_done, "words": words or None}
             if words:
@@ -1924,7 +1934,7 @@ class Radio:
                 return words, base
             now = self._car_ahead(ctx.get("state") or {})
             same = now is not None and ahead is not None and now.get("id") == ahead.get("id")
-            theirs = self._car_laps.get(now["id"], []) if same else []
+            theirs = self.rival_laps.laps(now["id"]) if same else []
             return pace_words(mine, theirs, now["number"] if same else None), \
                 {"ahead": now.get("number") if now else None, "same_car": same}
         return build
@@ -1952,30 +1962,12 @@ class Radio:
         return next((c for c in cars if c["cls"] == mine["cls"] and c["class_place"] == mine["class_place"] - 1), None)
 
     def note_laps(self, snap) -> None:
-        """Every car's completed laps (for the stint pace against the car ahead): called every update."""
-        for c in snap.cars:
-            key = (c.laps, c.last_lap_s)
-            if self._car_last.get(c.id) == key:
-                continue
-            first = c.id not in self._car_last
-            self._car_last[c.id] = key
-            if first or not c.last_lap_s or c.in_pit:
-                continue
-            laps = self._car_laps.setdefault(c.id, [])
-            if getattr(c, "last_lap_counts", None) is False:     # the game did not count it (lapcount.py)
-                if laps and laps[-1]["lap"] == c.laps:
-                    laps.pop()
-                continue
-            # One entry a lap: the lap time can change after the line (iRacing: the reader's own
-            # timing first, the game's figure a moment later), and the newer figure replaces it.
-            if laps and laps[-1]["lap"] == c.laps:
-                laps.pop()
-            best = c.best_lap_s or c.last_lap_s
-            if c.last_lap_s > best * 1.07:
-                continue                                  # a slow lap: a stop, an incident, a yellow
-            laps.append({"lap": c.laps, "lap_time_s": c.last_lap_s,
-                         "sectors_s": list(c.last_sectors) if c.last_sectors else None})
-            del laps[:-PACE_LAPS * 2]
+        """Every car's completed laps (for the stint pace against the car ahead): called every update.
+        The one rule for another car's laps (rivallaps.py): no opening lap, none through the pits, under
+        a full-course yellow or nearly stopped on, none the game did not count, none far off the car's
+        pace, and a driver change starts the car's laps again."""
+        self.rival_laps.update(snap.cars, full_course_yellow(snap),
+                               not_live=snap.player_id if not_driven(snap) else None)
 
     def _retirements(self, snap, me, now: float, multi: bool, over: bool) -> None:
         if self._race_t0 is None:

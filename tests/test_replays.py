@@ -263,7 +263,7 @@ class LmuReplayTests(unittest.TestCase):
             self.frame(dist, 6, **kw)
             eng.update(self.src.poll())
             if dist == 0.0:
-                times = len(eng._car_laps[pid][2])          # lap 6's time taken (a live lap)
+                times = len(eng.rival_laps.laps(pid))          # lap 6's time taken (a live lap)
             if third == 1 and not seen_monitor:
                 seen_monitor = True
                 self.assertTrue(eng.sectors._bad)
@@ -273,7 +273,7 @@ class LmuReplayTests(unittest.TestCase):
         eng.update(self.src.poll())
         self.assertEqual([(e["lap"], e["clean"], e.get("not_driven")) for e in eng.lap_log][-2:],
                          [(6, True, None), (7, False, "monitor")])
-        self.assertEqual(len(eng._car_laps[pid][2]), times)    # lap 7's time not taken as the car's pace
+        self.assertEqual(len(eng.rival_laps.laps(pid)), times)    # lap 7's time not taken as the car's pace
         self.assertIn(7, eng._spoiled_laps)
 
     def test_an_out_lap_driven_at_the_monitor_is_no_cold_tyre_figure(self):

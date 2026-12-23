@@ -65,7 +65,7 @@ def rejoins(cars, stops, *, paces=None, ref=100.0, save_pct=0.0, t=1000.0, eng=N
     snap = snapshot(t, cars)
     eng.update(snap)
     for cid, pace in (paces or {}).items():
-        eng._car_laps[cid][2].append(pace)
+        eng.rival_laps.put(cid, pace)
     plan = {"stops": [{"lap": lap, "est_stop_s": est} for lap, est in stops], "save_pct": save_pct}
     order = sorted(snap.cars, key=lambda c: c.place)
     player = next(c for c in snap.cars if c.id == 1)

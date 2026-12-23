@@ -239,7 +239,7 @@ class ReviewFixTests(unittest.TestCase):
         r.note_laps(snap(0, [car(1, 0.1), car(2, 0.2, laps=19, last=109.0, best=108.9)]))
         r.note_laps(snap(1, [car(1, 0.1), car(2, 0.2, laps=20, last=109.31, best=108.9)]))
         r.note_laps(snap(2, [car(1, 0.1), car(2, 0.2, laps=20, last=109.3127, best=108.9)]))
-        self.assertEqual([(x["lap"], x["lap_time_s"]) for x in r._car_laps[2]], [(20, 109.3127)])
+        self.assertEqual([(x["lap"], x["lap_time_s"]) for x in r.rival_laps.laps(2)], [(20, 109.3127)])
 
     def test_a_temperature_change_waits_out_a_long_stop(self):
         r = Radio()

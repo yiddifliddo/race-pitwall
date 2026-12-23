@@ -111,6 +111,31 @@ decides which laps those are. A lap does **not** count if it is:
 | A lap the game says is invalid or does not count (Le Mans Ultimate) | Your car's lap-invalid flag (`mLapInvalidated`) set on the lap, or the game's count-lap flag (`mCountLapFlag`, every car) dropping from 2 on it: track limits, a cut (`lapcount.py`, the idea from CrewChief). The lap is no lap time, lap shape, practice data run or car book lap, and not used for pace, best laps or comparisons for any car: every car's pace, the gaps worked out from it, the stint against the car ahead, the tyre book, the stints, the crossover, the timing table's sector bests, and a best lap the game gave from such a lap (the best before it, or of the laps seen counted, is used). The live fuel, energy and tyre wear still count it: they are counted as the lap is driven. Out-laps and in-laps are left aside for the count-lap flag, as CrewChief does (they never count anyway). The lap log marks it `invalid`, with `invalid_from`. iRacing gives no such flag. Not yet seen live. |
 | Any lap with time not driven live by you (Le Mans Ultimate) | At the monitor or in the garage screen (`mInRealtime` 0), or with the AI driving your car (`mControl` 1), the lap is not your pace, fuel or wear (`model.not_driven`). It feeds no sector best, crossover, cold-tyre or practice data run figure either, the lap log marks it `not_driven`, and at the monitor no driving call is made. A replay is never read at all: the app waits until it ends. |
 
+**Other cars' laps.** One rule in `rivallaps.py` decides which of another car's
+laps are its pace, for every figure that uses one: the gaps in seconds, the
+race end, the rejoin's pace and the stint pace call against the car ahead
+(engineer and radio keep their laps with the same rule). A car's lap counts
+only when:
+
+- it is not the opening lap, and the car was seen on it from the line to the
+  line (a lap count that jumps or goes back is laps missed: none counts);
+- it has no time in the pit lane, none under a full-course yellow (iRacing's
+  caution), and the car never nearly stopped on it (under about 15 mph on
+  the track);
+- it was driven live (your car at the monitor or with the AI: not), and the
+  game did not say it does not count (Le Mans Ultimate's `mCountLapFlag`);
+- it is within 7% of the car's own pace, slower or quicker: the middle of its
+  last five laps that pass the rules above, once it has three; before that, no
+  more than 7% over its best lap. A lift for a local yellow, a moment off or a
+  slow car in the way is left out; laps that really are slower (rain) soon make
+  the middle themselves, and count again from the third.
+
+A driver change in a car (the driver in it changes: a short salted code made
+from the driver's name, held in memory only) starts that car's laps again: in
+a team race the new driver's pace is not the old one's. Up to 0.7.5 the stint
+pace call kept any lap not ended in the pit lane within 7% of the car's best,
+so lap 1 of a race and a caution lap could tip it.
+
 **What a full-course yellow is.** The game has the whole field slowed. Only the
 game's reader can say so (`extra["full_course_yellow"]` is `True`,
 `model.full_course_yellow`); it is never read from the flag or from the sector
@@ -601,6 +626,17 @@ shrank). It is blank until there have been two crossings, and blank again as
 soon as the car on that side changes. In a Le Mans Ultimate race it also needs
 the gap from the same place at both crossings: the game's own figure at one and
 the app's own at the next are two different sums, not the car closing in.
+
+**A stop is not pace.** When that car or you were in the pit lane at any update
+of the lap between the two crossings (at either crossing too, so a pit lane
+that crosses the line spoils the lap after it as well), or that car's count of
+stops went up, the lap has no closing rate, and `stop_in_lap` says whose stop
+it was (`"rival"` or `"player"`). The radio then says "Gap ahead 32.4 seconds,
+they boxed." for that car's stop and the gap alone for yours, Main shows
+"boxed", and Claude and Ask Bernie see no closing rate. Up to 0.7.5 a class car
+ahead that stopped and came out still ahead was "gained 28 seconds" on the
+radio, "closing 28 s/lap" on Main and a rival 28 s a lap slower to Claude. The
+same in both games.
 
 In the first real race the old method (distance times your own lap time) was up
 to 10 s out, and the rivals only changed once a lap. The replay tests now check
