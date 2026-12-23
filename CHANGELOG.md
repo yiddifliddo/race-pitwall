@@ -96,7 +96,9 @@ While the version starts with 0, anything can still change between versions.
   row.
 - The repeat key, in a data run's first stint, says the out-lap check (what
   the car reads, with the lap to box on when that was said after it) until
-  the ratio line is said, then the ratio line.
+  the ratio line is said, then the ratio line. When the stop is brought
+  forward, it says the new box lap ("Box earlier, at the end of lap 13"),
+  never the out-lap check's older lap.
 - "Tyres are cold" on the out-lap is said only once the car has left the
   pit lane, only when a tyre really is under 55 C, and once a stint at most.
 - New tyre temperature warning, as CrewChief's: at the line, a tyre that was

@@ -595,6 +595,12 @@ class AppKeyTests(unittest.TestCase):
         self.fresh_state(player={"id": 1, "lap": 2, "in_pit": False}, data_run={"phase": "run1"},
                          data_run_calls=later)
         self.assertEqual(self.app.key_action("repeat"), (True, f"{plain} {box}"))
+        # The stop brought forward after the out-lap check: the key says the new lap, never the old one.
+        moved = "Box earlier, at the end of lap 13: the fuel will not last to lap 14."
+        earlier = dict(later, lines=later["lines"] + [{"key": "datarun_moved", "text": moved, "at_s": 300.0}])
+        self.fresh_state(player={"id": 1, "lap": 3, "in_pit": False}, data_run={"phase": "run1"},
+                         data_run_calls=earlier)
+        self.assertEqual(self.app.key_action("repeat"), (True, moved))
         # Said on lap 7: the key says it again, on every lap until the countdown.
         said = dict(lines, lines=lines["lines"] + [{"key": "datarun_ratio", "text": RATIO_LINE, "at_s": 700.0}])
         for lap in (7, 9, 10):

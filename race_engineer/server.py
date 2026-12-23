@@ -1468,10 +1468,11 @@ class App:
                 return said
         if run.get("phase") in ("run1", "box"):
             # The out-lap check (what the car reads), then the ratio line once it is said, until the
-            # stop's countdown (above) takes over.
+            # stop's countdown (above) takes over. A stop brought forward ("datarun_moved") is the
+            # newest box lap, so the key says that, never the out-lap check's older lap.
             lines = [x for x in ((st.get("data_run_calls") or {}).get("lines") or [])
                      if (x.get("key") == "datarun_ratio"
-                         or str(x.get("key") or "").startswith(("datarun_seen", "datarun_plan")))
+                         or str(x.get("key") or "").startswith(("datarun_seen", "datarun_plan", "datarun_moved")))
                      and x.get("text")]
             if lines:
                 said = lines[-1]["text"]
