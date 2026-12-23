@@ -255,8 +255,11 @@ RACE DAY BRIEF, RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
      for its tyre details. Or press Offline / private race for anything
      else (a private lobby, a league, iRacing): a name, the track and car,
      the length in minutes or laps and the rest. Then check the race rules
-     (tyre sets, the dry tyre and wets, the wear and fuel multipliers against
-     your practice, formation laps) and tick that you have checked them.
+     (tyre sets, the dry tyre and wets, the race's own wear and fuel
+     multipliers, formation laps) and tick that you have checked them. With
+     Le Mans Ultimate running at that race's track in your class, the game's
+     own session settings fill the multipliers, formation laps, length and
+     tyre rules (read only; a calendar race keeps the calendar's length).
   3. Plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre
      saver), each drawn as a line from lap 1 to the flag. At each stop: the
      box lap and its window, the energy, laps, fuel ratio and litres, each

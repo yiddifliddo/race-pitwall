@@ -1584,8 +1584,9 @@ missing ("Pick a race from the list, or press Offline / private race.").
    **race rules**: the length in minutes or laps, the tyre sets, the dry
    tyre and wets, the wear and fuel multipliers and the formation laps, each
    with where it came from: "calendar", "start window" (the Tyre sets
-   box), "your practice data", "not in any feed: check it" or "you" (a rule
-   you typed or changed). An offline race is prefilled the same way.
+   box), "your practice data", "the game's session", "not in any feed: check
+   it" or "you" (a rule you typed or changed). An offline race is prefilled
+   the same way.
    Check them against the race's own info and tick "I have checked these
    rules against the race's own info".
 3. **Plans.** Plan A, B and C drawn as strategy lines from lap 1 to the
@@ -1720,9 +1721,27 @@ What is behind the steps:
   from: the race length from the calendar; the tyre sets from the start
   window's Tyre sets (blank for no limit); the dry tyre and whether wets are
   allowed from your practice data (a GT3 is Medium); the wear and fuel
-  multipliers 1x and one formation lap, which no calendar gives. The
-  multipliers are compared with your practice: if you practised at the
-  race's multiplier, set 1x.
+  multipliers the practice was driven at (else 1x) and one formation lap,
+  which no calendar gives. The multipliers are the race's own (1x is
+  normal): the app keeps your practice at 1x (a 60-minute practice at 2x
+  tyre wear is kept as half the wear it measured) and works the plan at the
+  race's multipliers.
+- **From the game.** When Le Mans Ultimate is running at that race's track
+  in your class (in the session you will race, or one set up the same), the
+  game's own session settings fill the wear and fuel multipliers, the
+  formation laps, the length, and the tyre rules (limited tyres off: no limit
+  on sets), each saying "the game's session", and the notes say what the
+  game said ("From the game's session settings (check them): fuel use 2x,
+  tyre wear 3x, 1 formation lap, 45 min."). A calendar race keeps the
+  calendar's length; if the game's session says another, the notes say so
+  ("The game's session is 45 min, the calendar's race 60 min: the
+  calendar's kept. The game may not be in this race's session: check the
+  rules it gave."). Rules you have typed, ticked or gone on from are never
+  changed by the game. A setting that does not read
+  plainly is never guessed: "The game's tyre wear setting reads "Normal":
+  not used, set it yourself." You can still change every one. With no game
+  the brief is as before. The app only reads the game's settings, never
+  changes them.
 - **Offline / private race**, for offline races, private lobbies, leagues,
   iRacing, or any race not on the calendar. You give a name, a track and a car
   you have practised, the length in minutes or in laps, the tyre sets, the

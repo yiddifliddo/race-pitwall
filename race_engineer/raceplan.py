@@ -84,6 +84,7 @@ FIGURES = ("lap_s", "fuel_per_lap", "energy_per_lap", "fuel_ratio_lap", "fuel_ra
 # figures() do not: wear_per_lap stays the figure a set lasts by, so older readers are unchanged.
 CORNER_FIGURES = ("wear_fl_per_lap", "wear_fr_per_lap", "wear_rl_per_lap", "wear_rr_per_lap")
 BOOK_FIGURES = FIGURES + CORNER_FIGURES   # every figure the car book keeps
+MULT_RANGE = (0.1, 10.0)   # a fuel use or tyre wear multiplier outside this is not one
 WORDS = ("measured", "game", "history", "assumed", "typed")     # where a figure came from, best first but "typed"
 
 TYRE_LIMIT_PCT = 25.0      # assumed: tread below this is a finished set (tyres.TyreTracker's own figure)
@@ -241,6 +242,68 @@ def values(fig) -> dict:
         x = fig.get(name) if isinstance(fig, dict) else None
         out[name] = _ok(name, x.get("v") if isinstance(x, dict) else x)
     return out
+
+
+# -- the session's multipliers -----------------------------------------------------------------------
+# The idea is CrewChief's (its Fuel.cs keeps each lap's fuel divided by the session's fuel multiplier,
+# and multiplies it back when the data is used). The fuel use multiplier scales the burn (fuel and
+# energy alike: the fuel ratio is unchanged), the tyre wear multiplier the wear (each corner's too).
+# A run's figures are kept at 1x, each with "x", the multiplier it was driven at; a figure with no
+# "x" (a run from before this version, or one the game gave no multiplier for) is taken as 1x.
+
+MULT_FIGURES = {"fuel_per_lap": "fuel_x", "energy_per_lap": "fuel_x", "wear_per_lap": "wear_x",
+                **{name: "wear_x" for name in CORNER_FIGURES}}
+
+
+def mult(v) -> float | None:
+    """A multiplier inside MULT_RANGE, else None."""
+    x = _num(v)
+    lo, hi = MULT_RANGE
+    return x if x is not None and lo <= x <= hi else None
+
+
+def multipliers(got) -> dict:
+    """The fuel use and tyre wear multipliers of a session (the source's extra["session_rules"], a
+    run's result "rules", or {"fuel_x", "wear_x"}): {"fuel_x": float or None, "wear_x": float or
+    None}, None for one not known. Never raises."""
+    got = got if isinstance(got, dict) else {}
+    return {"fuel_x": mult(got.get("fuel_x")), "wear_x": mult(got.get("wear_x"))}
+
+
+def driven_at(entry) -> dict:
+    """The multipliers an entry's figures were driven at, from its figures' "x": {"fuel_x", "wear_x":
+    the multiplier, or None when no figure says (taken as 1x)}. Two figures that differ (runs at
+    different multipliers merged): the burn's or the worst tyre's."""
+    fig = entry.get("fig") if isinstance(entry, dict) and isinstance(entry.get("fig"), dict) else {}
+    out = {"fuel_x": None, "wear_x": None}
+    for name in ("fuel_per_lap", "energy_per_lap", "wear_per_lap", *CORNER_FIGURES):
+        key = MULT_FIGURES[name]
+        f = fig.get(name)
+        if out[key] is None and isinstance(f, dict):
+            out[key] = mult(f.get("x"))
+    return out
+
+
+def at_rules(entry, rules=None) -> dict | None:
+    """A car book entry (datarun.CarBook.entry's copy, datarun.read_book's) with its burn and wear at
+    a session's multipliers (`rules`: multipliers()'s, or the source's extra["session_rules"]): each
+    such figure kept at 1x is multiplied by the session's. A multiplier the session does not give (no web API, a
+    setting that does not read, another game) leaves the figure at the multiplier it was driven at,
+    as it was measured: what the app did before it knew of multipliers. A copy; None for no entry."""
+    if not isinstance(entry, dict):
+        return None
+    want = multipliers(rules)
+    fig = entry.get("fig") if isinstance(entry.get("fig"), dict) else {}
+    out = {}
+    for name, f in fig.items():
+        f = dict(f) if isinstance(f, dict) else f
+        key = MULT_FIGURES.get(name)
+        v = _num(f.get("v")) if key and isinstance(f, dict) else None
+        if v is not None:
+            x = want[key] if want[key] is not None else (mult(f.get("x")) or 1.0)
+            f["v"] = round(v * x, 5)
+        out[name] = f
+    return dict(entry, fig=out)
 
 
 # -- the race length ---------------------------------------------------------------------------------

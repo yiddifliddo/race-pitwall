@@ -862,9 +862,12 @@ running too, and never reads the game). Four steps in one big window:
    runs; the last copy works offline and says how old it is), each with a
    **Race info** link to its lmuschedule.com page for the tyre details. Or
    **Offline / private race** for anything else, iRacing included. Then the
-   race rules (length, tyre sets, the dry tyre and wets, the wear and fuel
-   multipliers against your practice, formation laps), each saying where it
-   came from, to check and tick.
+   race rules (length, tyre sets, the dry tyre and wets, the race's own wear
+   and fuel multipliers, formation laps), each saying where it came from, to
+   check and tick. With Le Mans Ultimate running at that race's track in your
+   class, the game's own session settings fill the multipliers, formation
+   laps, length and tyre rules (read only; a calendar race keeps the
+   calendar's length; a setting that does not read plainly is left for you).
 3. **Plans:** Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre
    saver), each drawn as a line from lap 1 to the flag: at every stop its box
    lap and window, the fuel in the game's order (energy %, laps, fuel ratio,

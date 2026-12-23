@@ -52,6 +52,15 @@ Three parts, none of which knows the engineer (it feeds them plain numbers):
             mark (run_id), so the book keeps it as one run however often it is written, and a run
             cut off by the app being closed or killed has its figures in the book up to its last lap.
 
+The session's multipliers (the idea is CrewChief's: its Fuel.cs keeps each lap's fuel at 1x): Le Mans
+Ultimate's session settings, read from its web API (lmu_source.parse_session_rules), give the fuel
+use and tyre wear multipliers. The run keeps the ones it was driven at, and the car book keeps the
+burn (fuel and energy) and the wear (the worst tyre and each corner) divided by them, at 1x, each
+figure with "x", the multiplier it was driven at. They are multiplied back for the session that uses
+them (at_rules: the engineer, the plan page; the Race Day Brief by the race's own multipliers). A
+figure with no "x" (an entry from before this version, or a run with no multiplier read) is taken
+as 1x, and where a session's multiplier is not known a figure is used as it was driven.
+
 The app only reads the game: every number here is advice the driver sets by hand, so a load is given
 in the order the game's garage shows it (virtual energy %, the laps beside it, the fuel ratio, the
 litres carried; litres = energy % x ratio). A car without virtual energy gets litres and laps.
@@ -257,9 +266,10 @@ def _put_aside(path: Path) -> str:
 # -- the car book ------------------------------------------------------------------------------------
 
 def _figure(name: str, got, at: str | None = None) -> dict | None:
-    """One figure as the book keeps it: {"v", "n", "from", "at"}, or None when it is not one (an
-    unknown name, a value outside its range, a word that is not "measured" or "game"). A plain
-    number is taken as measured."""
+    """One figure as the book keeps it: {"v", "n", "from", "at"}, and for a figure a multiplier
+    scales (MULT_FIGURES) "x": the multiplier the run was driven at, when it was known (its "v" is
+    then at 1x); or None when it is not one (an unknown name, a value outside its range, a word that
+    is not "measured" or "game"). A plain number is taken as measured."""
     if isinstance(got, dict):
         v, n, src, when = got.get("v"), got.get("n"), got.get("from"), got.get("at")
     else:
@@ -268,7 +278,22 @@ def _figure(name: str, got, at: str | None = None) -> dict | None:
     if v is None or src not in FROM:
         return None
     n = n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 100000 else None
-    return {"v": round(v, 5), "n": n, "from": src, "at": _date(when) or at}
+    out = {"v": round(v, 5), "n": n, "from": src, "at": _date(when) or at}
+    x = _mult(got.get("x")) if isinstance(got, dict) and name in MULT_FIGURES else None
+    if x is not None:
+        out["x"] = x
+    return out
+
+
+# -- the session's multipliers -----------------------------------------------------------------------
+# The sums are raceplan's (pure: the Race Day Brief's raceday.py uses them too): the burn and the wear
+# are kept at 1x, each with "x", the multiplier it was driven at (see raceplan.at_rules).
+
+MULT_FIGURES = raceplan.MULT_FIGURES
+_mult = raceplan.mult
+multipliers = raceplan.multipliers
+driven_at = raceplan.driven_at
+at_rules = raceplan.at_rules
 
 
 def sessions_of(got) -> dict:
@@ -502,7 +527,10 @@ class CarBook:
     hold the wear of each corner (raceplan.CORNER_FIGURES: from this version on, beside the worst
     tyre's wear_per_lap), and the entry "tyre_name" and "tyres" (tyre_names: the compound the run
     was driven on and the compounds the car has); an entry from before this version has neither,
-    and an older version reading the book drops them (it rebuilds each entry from its own keys). In the file an
+    and an older version reading the book drops them (it rebuilds each entry from its own keys). The
+    burn and the wear (MULT_FIGURES) are kept at 1x, each with "x": the session multiplier the run
+    was driven at (put's `rules`); one with no "x" is taken as 1x (at_rules scales them for a
+    session, driven_at says what they were driven at). In the file an
     entry may also hold "run": {"id", "was"}, the latest run's own mark and the figures from before
     it, so a run written as it goes is one run (put's `run`); it is never given out.
 
@@ -651,7 +679,8 @@ class CarBook:
 
     # -- writing -----------------------------------------------------------------------------------
     def put(self, game, track, car, kind, cls, fig, at, temps: dict | None = None,
-            session=None, run=None, tyres: dict | None = None, start: dict | None = None) -> bool:
+            session=None, run=None, tyres: dict | None = None, start: dict | None = None,
+            rules: dict | None = None) -> bool:
         """Merge one run's figures into the entry for this car and save the book. `fig`: {name:
         {"v", "n", "from": "measured" or "game"}} by raceplan.BOOK_FIGURES' names (a plain number is
         taken as measured); `at`: the day of the run, "YYYY-MM-DD". Each figure the run gives replaces the
@@ -679,6 +708,13 @@ class CarBook:
         plan: the entry's "starts" keeps it for that kind of run, with the day, over the one before
         (starts_of). None leaves the entry's as they were.
 
+        `rules`: the fuel use and tyre wear multipliers the run was driven at (multipliers():
+        DataRun.result's "rules", from the game's session settings). The burn (fuel and energy) is
+        kept divided by the fuel multiplier and the wear (the worst tyre and each corner) by the
+        wear multiplier, so the book holds them at 1x, each with "x": the multiplier it was driven
+        at. One not known (None, or no `rules`) keeps the figure as measured, with no "x": taken as
+        1x, as every entry from before this version is.
+
         False when nothing was saved: no folder, a game, track, kind or date that is not one, no
         figure in range, a file that cannot be read or moved now, or a book that would grow past
         BOOK_MAX_BYTES. Never raises."""
@@ -689,10 +725,19 @@ class CarBook:
             if self.folder is None or key is None or when is None or not isinstance(fig, dict):
                 return False
             new = {}
+            mult = multipliers(rules)
             for name in raceplan.BOOK_FIGURES:
                 f = _figure(name, fig.get(name), when) if fig.get(name) is not None else None
                 if f is not None:
-                    new[name] = dict(f, at=when)
+                    f = dict(f, at=when)
+                    f.pop("x", None)             # (only `rules` says what a run was driven at)
+                    x = mult[MULT_FIGURES[name]] if name in MULT_FIGURES else None
+                    if x is not None:            # kept at 1x, with the multiplier it was driven at
+                        v = _ok(name, f["v"] / x)
+                        if v is None:
+                            continue
+                        f.update(v=round(v, 5), x=x)
+                    new[name] = f
             # The corners' wear is kept from one run, all four, or not at all: a run that measured
             # the worst tyre without all four corners leaves none (the worst tyre only), so a corner
             # from an older run never stands beside this run's worst tyre.
@@ -1426,6 +1471,7 @@ class DataRun:
         self._wear_c: list[list[float]] = [[] for _ in raceplan.CORNER_FIGURES]   # each corner's, FL FR RL RR
         self._tyre_seen: str | None = None       # the compound the run was driven on, as the game names it
         self._tyre_list: list[str] | None = None # the compounds the car has, as the game lists them
+        self._rules = multipliers(None)          # the session's multipliers the run is driven at (update)
         self._temps: dict[str, list[float]] = {"track_temp_c": [], "air_temp_c": []}   # on the counted laps
         self._ratio: dict | None = None          # fuel_ratio() of the laps so far
         self._fit: dict | None = None            # load_fit() of the stints so far
@@ -1492,13 +1538,15 @@ class DataRun:
         corners' wear too (raceplan.CORNER_FIGURES) when all four were measured. "start": for a
         run driven to the end of its plan, how its first stint was loaded, {"session", "fill" (one
         of START_FILLS), "ratio" (the first stint's ratio as the car read it leaving the pits),
-        "ratio2" (the second stint's)}, for CarBook.put's `start`; None otherwise. None
-        while the run is on, and when nothing was measured."""
+        "ratio2" (the second stint's)}, for CarBook.put's `start`; None otherwise. "rules": the
+        session's {"fuel_x", "wear_x"} the run was driven at (None: not known), for CarBook.put's
+        `rules`. None while the run is on, and when nothing was measured."""
         if self._result is None:
             return None
         start = self._result.get("start")
         return dict(self._result, fig={k: dict(v) for k, v in self._result["fig"].items()},
                     temps=dict(self._result["temps"]), tyres=dict(self._result["tyres"]),
+                    rules=dict(self._result["rules"]),
                     start=None if start is None else dict(start))
 
     def take_progress(self) -> dict | None:
@@ -1522,7 +1570,8 @@ class DataRun:
                 "fig": {k: dict(v) for k, v in self._fig.items()},
                 "temps": {k: round(statistics.fmean(v), 1) if v else None for k, v in self._temps.items()},
                 "session": None, "run": self.run_id,
-                "tyres": tyre_names({"tyre_name": self._tyre_seen, "tyres": self._tyre_list})}
+                "tyres": tyre_names({"tyre_name": self._tyre_seen, "tyres": self._tyre_list}),
+                "rules": dict(self._rules)}
 
     def take_result(self) -> dict | None:
         """result(), handed out once."""
@@ -1588,7 +1637,8 @@ class DataRun:
                ratio_set=None, ratio_max=None, fuel_item: bool | None = None,
                still_s=None, est_stop_s=None, pit_times: dict | None = None,
                lane_loss_s=None, cold_tyre_s=None, wear_per_lap=None, burn_measured: bool | None = None,
-               tyre_name: str | None = None, wear_rates=None, tyre_list=None, speed_kph=None) -> None:
+               tyre_name: str | None = None, wear_rates=None, tyre_list=None, speed_kph=None,
+               rules: dict | None = None) -> None:
         """Once every update, with what the engineer has (leave out, or give None for, what it has
         not):
 
@@ -1621,7 +1671,13 @@ class DataRun:
           tyre_list     the compounds the car has, as the game lists them (["Medium", "Wet"]),
                         kept for the car book
           speed_kph     the car's speed: the tank is read as the car leaves the pits once it is
-                        moving (MOVING_KPH); None: taken as moving"""
+                        moving (MOVING_KPH); None: taken as moving
+          rules         the session's fuel use and tyre wear multipliers (the source's
+                        extra["session_rules"]: multipliers()), for the car book: its figures are
+                        kept at 1x. One once known is kept for the run; None: not known (1x)"""
+        for key, x in multipliers(rules).items():
+            if x is not None:
+                self._rules[key] = x
         f = self._f
         for key, v in (("elapsed_s", elapsed_s), ("time_left_s", time_left_s), ("fuel_l", fuel_l),
                        ("energy_pct", energy_pct), ("capacity_l", capacity_l), ("tyre_age", tyre_age),

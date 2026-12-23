@@ -14,7 +14,13 @@ Four steps, each one page of a big grey window (open_dialog):
               (schedule.py: fetched only on Refresh, never with a game running, the last copy
               kept with its age), the Race info link, or Offline / private race typed in. Under
               it the race rules, each with where its value came from, and the tick "I have
-              checked these rules against the race's own info" that Next needs.
+              checked these rules against the race's own info" that Next needs. When Le Mans
+              Ultimate is running at the row's track in its class (game_rules: shared memory read,
+              then one GET of the game's web API /rest/sessions, on a worker thread), the game's
+              session settings fill the multipliers, the formation laps, the length and the tyre
+              rules where they read plainly ("the game's session"), each still the driver's to
+              change; with no game the rules are filled as ever. The multipliers are the race's
+              own: the car book keeps the practice figures at 1x.
   3 Plans     Plan A, B and C (raceday.plan_race) drawn as strategy lines on a canvas: one line
               for each plan from lap 1 to the flag, a circle at each box lap with a small car seen
               from above whose new tyres are white, the box lap and its window above, the fuel
@@ -296,6 +302,24 @@ def rules_text(rules: dict, key: str) -> str:
 def source_words(source) -> str:
     """Where a rule came from, as the panel says it ("calendar", "your practice data", "you")."""
     return schedule.SOURCE_WORDS.get(source, "you")
+
+
+def game_rules(row, live) -> dict | None:
+    """The race rules the game gives for a practice row's race (schedule.race_rules' `game`): the
+    session rules of `live` (lmu_source.live_session_rules: the session Le Mans Ultimate has loaded)
+    when the row is Le Mans Ultimate's and the game's session is at the row's track with the row's
+    class; None otherwise (no game, another track or class, another game). So the game fills a
+    race's rules only from that race's own session."""
+    if not isinstance(row, dict) or row.get("game") != "lmu" or not isinstance(live, dict):
+        return None
+    rules = live.get("rules")
+    track = schedule._fold(raceplan.short_name(live.get("track")))
+    if not isinstance(rules, dict) or not track or track != schedule._fold(row.get("track")):
+        return None
+    mine, theirs = schedule.class_key(row.get("cls")), schedule.class_key(live.get("cls"))
+    if mine and theirs and mine != theirs:
+        return None
+    return rules
 
 
 def offline_row(rows, race: dict | None) -> dict | None:
@@ -893,7 +917,8 @@ def _number(text):
     return x if math.isfinite(x) else None
 
 
-def open_dialog(root, *, folder, tyre_sets=None, gate=None, opener=None, modal: bool = True, claude=None):
+def open_dialog(root, *, folder, tyre_sets=None, gate=None, opener=None, modal: bool = True, claude=None,
+                game=None):
     """Open the Race Day Brief over the start window `root`. `folder`: the logs folder (the car
     book is read from it, the calendar copy and the saved plans kept in it); `tyre_sets()`: the
     start window's Tyre sets box now (its text; 0 or blank is no limit); `gate()`: is a game
@@ -901,22 +926,32 @@ def open_dialog(root, *, folder, tyre_sets=None, gate=None, opener=None, modal: 
     opens the Race info page (the browser when None); `claude()`: the Claude link for "Ask Bernie
     to check these plans" (a strategist.Strategist), or None when the start window's "Ask Claude to
     pick between the plans" tick is off; called on a worker thread, only when that button is
-    pressed (None: no link). Returns the dialog (a Toplevel)."""
+    pressed (None: no link); `game()`: the session Le Mans Ultimate has loaded and its rules
+    (lmu_source.live_session_rules when None: shared memory read, then one GET of the web API),
+    called on a worker thread as step 2 opens for a Le Mans Ultimate row. Returns the dialog (a
+    Toplevel)."""
     return BriefDialog(root, folder=folder, tyre_sets=tyre_sets, gate=gate, opener=opener, modal=modal,
-                       claude=claude).top
+                       claude=claude, game=game).top
 
 
 class BriefDialog:
     """The Race Day Brief's window. Its state: the practice row picked, the race, the race rules and
     their sources, the plans worked out, and the Draft being changed."""
 
-    def __init__(self, root, *, folder, tyre_sets=None, gate=None, opener=None, modal=True, claude=None):
+    def __init__(self, root, *, folder, tyre_sets=None, gate=None, opener=None, modal=True, claude=None,
+                 game=None):
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.ttk = tk, ttk
         self.folder = Path(folder) if folder is not None else None
         self.tyre_sets = tyre_sets or (lambda: "")
         self.gate, self.opener = gate, opener
+        if game is None:
+            from . import lmu_source
+            game = lmu_source.live_session_rules
+        self.read_game = game                           # the game's session and its rules (game_rules)
+        self.game = None                                # ... for the row picked: None with no game there
+        self._typed = False                             # a rules box changed since the rules were filled
         self.claude = claude                            # the Claude link, made when first needed (check_link)
         self._link = None
         self.checked = None                             # Bernie's check of the plans shown (claudecheck.check_plans)
@@ -1333,7 +1368,7 @@ class BriefDialog:
             else:
                 ttk.Entry(cell, textvariable=self.b_vars[key], width=6, font=("Segoe UI", 13)).pack(side="left")
                 hint = {"tyre_sets": "blank = no limit (the dry sets, the one you start on too)",
-                        "wear_x": "against your practice", "fuel_x": "against your practice",
+                        "wear_x": "the race's own (1 = normal)", "fuel_x": "the race's own (1 = normal)",
                         "formation_laps": "0 to 5"}.get(key, "")
                 ttk.Label(cell, text=hint, style="BriefMuted.TLabel").pack(side="left", padx=8)
             self.b_from[key] = ttk.Label(rf, text="", style="BriefMuted.TLabel")
@@ -1374,10 +1409,12 @@ class BriefDialog:
             label.config(text=source_words((sources or {}).get(k)) if sources else "you")
         self.b_notes.config(text="  ".join(n for n in notes if n))
         self.b_tick.set(False)
+        self._typed = False
 
     def _mark_typed(self, box: str | None = None) -> None:
         if getattr(self, "_filling", False):
             return
+        self._typed = True
         self.b_tick.set(False)                          # (a rule changed: check them again)
         label = self.b_from.get(box_rule(box)) if box else None
         if label is not None:
@@ -1396,6 +1433,7 @@ class BriefDialog:
         """Step 2 as it was left, or afresh for a new practice row."""
         self.r_age.config(text="")
         self._race_mode()
+        self.load_game()
         if self.offline:
             self.offline_fill()
         else:
@@ -1434,6 +1472,41 @@ class BriefDialog:
             self._fill_rules(None, None)
             self.b_notes.config(text=PICK_RACE_WORDS)
         self._show_sub()
+
+    def load_game(self) -> None:
+        """The game's session rules for the row picked (game_rules), asked on a worker thread for a
+        Le Mans Ultimate row: with no game nothing comes back and the rules are filled as ever."""
+        self.game = None
+        row = self.row
+        if (row or {}).get("game") != "lmu":
+            return
+        read = self.read_game
+        self.jobs.run("game", lambda: game_rules(row, read()), lambda got, err: self.got_game(row, got, err))
+
+    def got_game(self, row, got, err) -> None:
+        """The game's rules came back: kept for the row they were asked for, and the rules boxes
+        filled again with them only while they are still the prefilled ones: nothing typed in them,
+        the tick not ticked and the rules not taken on with Next (the driver's own always stay)."""
+        if err is not None or got is None or row is not self.row:
+            return
+        self.game = got
+        if self._typed or self.b_tick.get():
+            return
+        if self.offline:
+            if (self.race or {}).get("from") != "offline":
+                self.offline_rules()                    # (the rules only: the name, track and start stay)
+        elif self.race is not None and not self.race.get("from") and not self.race.get("saved") \
+                and self.prefilled is not None and self.rules is self.prefilled.get("rules"):
+            self._prefill(self.race, self.prefilled.get("text_notes") or [])
+
+    def _prefill(self, race: dict, text_notes: list) -> None:
+        """A calendar race's rules prefilled (schedule.race_rules, with the game's when it gave them)."""
+        self.prefilled = schedule.race_rules(race, (self.row or {}).get("entry"), _number(self.tyre_sets()),
+                                             game=self.game)
+        self.rules, self.sources = self.prefilled["rules"], self.prefilled["sources"]
+        self.prefilled["notes"] = list(text_notes) + self.prefilled["notes"]
+        self.prefilled["text_notes"] = list(text_notes)
+        self._fill_rules(self.rules, self.sources, self.prefilled["notes"])
 
     def load_calendar(self) -> None:
         if (self.row or {}).get("game") != "lmu":
@@ -1497,10 +1570,7 @@ class BriefDialog:
                             and race.get("id") == self.race.get("id")):
             return                                      # (the list picking it again: the rules typed stay)
         self.race = race
-        self.prefilled = schedule.race_rules(race, (self.row or {}).get("entry"), _number(self.tyre_sets()))
-        self.rules, self.sources = self.prefilled["rules"], self.prefilled["sources"]
-        self.prefilled["notes"] = text["notes"] + self.prefilled["notes"]
-        self._fill_rules(self.rules, self.sources, text["notes"] + self.prefilled["notes"])
+        self._prefill(race, text["notes"])
         self.r_note.config(text="  ".join([x for x in (text.get("info"),) if x] + text["notes"]))
         self.r_info.state(["!disabled"] if schedule.info_url(race) else ["disabled"])
         self._show_sub()
@@ -1522,16 +1592,28 @@ class BriefDialog:
         start = (race or {}).get("start")
         self.o_vars["start"].set(_local_box(start) if start else "")
         self.offline_cars(keep=(race or self.row or {}).get("car"))
+        self.offline_rules()
+        self.o_words.config(text="")
+
+    def offline_rules(self) -> None:
+        """The offline race's rules boxes: a saved offline race's own, else prefilled as for a calendar
+        race (with the game's session rules when it gave them: got_game)."""
+        race = self.race if (self.race or {}).get("from") == "offline" else None
         rules, sources = (race or {}).get("rules"), (race or {}).get("sources")
         if rules is None:
             # Prefilled as for a calendar race (the tyre sets from the start window, the tyres from
             # the practice data, the rest defaults), the length yours to type.
-            pre = schedule.race_rules(None, (self.row or {}).get("entry"), _number(self.tyre_sets()))
-            rules, sources = pre["rules"], dict(pre["sources"], length="typed")
+            pre = schedule.race_rules(None, (self.row or {}).get("entry"), _number(self.tyre_sets()),
+                                      game=self.game)
+            rules, sources = pre["rules"], dict(pre["sources"])
+            if sources.get("length") != "game":
+                sources["length"] = "typed"
+            notes = [n for n in pre["notes"] if n != schedule.NO_TYRE_RULES_WORDS]
+        else:
+            notes = [raceday.MULT_WORDS]
         sources = sources if isinstance(sources, dict) else {k: "typed" for k in schedule.RULES}
         self.o_prefilled = {"rules": rules, "sources": sources}
-        self._fill_rules(rules, sources, [raceday.MULT_WORDS])
-        self.o_words.config(text="")
+        self._fill_rules(rules, sources, notes)
 
     def offline_cars(self, keep=None) -> None:
         t = next((t for t in getattr(self, "o_choices", []) if t["track"] == self.o_vars["track"].get()), None)

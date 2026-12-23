@@ -2006,7 +2006,10 @@ class App:
                          # Not for the page: whose session it is, the folder name of the track's logs
                          # and the class as the logs have it (history.seed), and the figures above.
                          "_eng": self.engineer, "_slug": track_slug(snap.track_name), "_cls": cls,
-                         "_stand": stand, "_lane": lane}
+                         "_stand": stand, "_lane": lane,
+                         # The game's session settings (the multipliers the car book's figures
+                         # are scaled to for this session: datarun.at_rules), or None.
+                         "_rules": extra.get("session_rules") if isinstance(extra.get("session_rules"), dict) else None}
             run = state.get("data_run")
             self._run_now = json.loads(json.dumps(run)) if isinstance(run, dict) else None
         except Exception:                        # noqa: BLE001 - never stop the loop over it
@@ -2050,7 +2053,9 @@ class App:
     def plan_figures_for(self, game, track, car, cls, kind: str = "dry", typed: dict | None = None) -> tuple[dict, bool]:
         """(the figures a race is planned on for this car at this track, whether the car book has the
         car there). Layered by raceplan.figures, best first: what was typed; the car book's entry
-        (the class stands in for a car MODEL that is not known); when the car and track are those of
+        (the class stands in for a car MODEL that is not known), its burn and wear (kept at 1x) at the
+        live session's fuel use and tyre wear multipliers for the live session's car, else as they
+        were driven (datarun.at_rules); when the car and track are those of
         the live session, the game's own pit figures, tank and top of the fuel ratio, and the pit
         lane as the Engineer plans with it; earlier sessions at this track in this class on this
         kind of tyre (history.seed); else assumed. With nothing asked for at all, the live session's
@@ -2071,6 +2076,9 @@ class App:
         slug, seed_cls = (track_slug(track) if track else None), cls
         if ours:
             stand, lane, slug, seed_cls = now["_stand"], now["_lane"], now["_slug"], now["_cls"] or cls
+        # The book keeps the burn and the wear at 1x: at the live session's multipliers for its own
+        # car, else as each figure was driven (datarun.at_rules).
+        entry = datarun.at_rules(entry, now.get("_rules") if ours else None)
         seed = self._plan_seed(slug, seed_cls, kind, game) if self.log_dir and slug and seed_cls else None
         return raceplan.figures(car_entry=entry, seed=seed, lane=lane, stand=stand, typed=typed), entry is not None
 

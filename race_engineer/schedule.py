@@ -16,9 +16,13 @@ ETag so an unchanged calendar is not sent again.
 What the calendar gives: no tyre rules. lmuportal's schedule has no tyre, multiplier, warmer,
 formation-lap or weather field. The race rules are prefilled from the driver's practice data and
 the start window's Tyre sets setting (race_rules), each with where it came from, and the driver
-checks them. For a race's tyre details there is its Race info link (info_url): the race's page on
-lmuschedule.com for its type and level, opened in the driver's browser, where pressing the arrow
-on the race shows them (INFO_WORDS). That page is opened, never fetched or read by the app.
+checks them. When Le Mans Ultimate is running at the practised track in the car's class, the
+game's own session settings (its web API's /rest/sessions, read by the Race Day Brief) fill the
+multipliers, the formation laps, the length and whether tyres are limited, where they read plainly
+("the game's session"); the driver can still change each. For a race's tyre details there is its
+Race info link (info_url): the race's page on lmuschedule.com for its type and level, opened in the
+driver's browser, where pressing the arrow on the race shows them (INFO_WORDS). That page is
+opened, never fetched or read by the app.
 
 Start times. A week whose times are out (the live week) gives each start (events[]): the next
 starts are the ones after now, never the race's own race_starts_at as given (that is the week's
@@ -97,9 +101,9 @@ NO_STARTS_WORDS = "No starts left this week"
 NOT_OUT_WORDS = "expected: times not out yet"
 
 # Where a race rule came from (race_rules, and each saved plan's rules).
-SOURCES = ("calendar", "practice", "setting", "typed", "default")
+SOURCES = ("calendar", "practice", "setting", "typed", "default", "game")
 SOURCE_WORDS = {"calendar": "calendar", "practice": "your practice data", "setting": "start window",
-                "typed": "you", "default": "not in any feed: check it"}
+                "typed": "you", "default": "not in any feed: check it", "game": "the game's session"}
 RULES = ("length", "tyre_sets", "dry_tyre", "wets", "wear_x", "fuel_x", "formation_laps")
 
 # Other names a track goes by, by the calendar's slug: the game's names for it, without accents,
@@ -488,13 +492,22 @@ def open_info(race, opener=None) -> bool:
 
 # -- the race rules ----------------------------------------------------------------------------------
 
-def race_rules(race=None, entry=None, tyre_sets=None) -> dict:
+def race_rules(race=None, entry=None, tyre_sets=None, game=None) -> dict:
     """The race rules prefilled for a calendar race (decision 2: no tyre rules come from any feed),
     each with where it came from: {"rules": raceday.rules(), "sources": {rule: one of SOURCES},
     "notes": [lines]}. The length is the calendar's (minutes); the tyre sets the start window's Tyre
     sets setting (`tyre_sets`: 0 or None is no limit); the dry tyre and whether wets are allowed are
     from the practice data (`entry`, the car book entry: raceday.tyre_names, so an LMGT3 is Medium);
-    the multipliers 1x and one formation lap are defaults for the driver to check."""
+    the multipliers are the ones the practice was driven at when the car book says
+    (raceplan.driven_at), else 1x, and one formation lap is a default, for the driver to check.
+
+    `game`: the session rules the game has loaded for this race (lmu_source.parse_session_rules's,
+    from the Race Day Brief when Le Mans Ultimate is running at this track in this class), or None.
+    Each one it gives plainly (the multipliers, the formation laps, the race length) is taken from
+    it ("game"), but a calendar race keeps the calendar's length: the calendar is that race's own, and
+    a game whose session says another length is not in that race's session (said in a note,
+    GAME_LENGTH_WORDS, to check the rest by). Its limited tyre rules off is no limit on tyre sets
+    ("game"), and its tyre rules are said in a note (game_notes). None: exactly as without it."""
     race = race if isinstance(race, dict) else {}
     names = raceday.tyre_names(entry)
     sets = raceplan._num(tyre_sets)
@@ -508,12 +521,83 @@ def race_rules(race=None, entry=None, tyre_sets=None) -> dict:
                "dry_tyre": "practice" if from_practice else "default",
                "wets": "practice" if from_practice else "default",
                "wear_x": "default", "fuel_x": "default", "formation_laps": "default"}
-    notes = [NO_TYRE_RULES_WORDS, raceday.MULT_WORDS]
+    # The multipliers the practice was driven at (its figures are kept at 1x): the race is likely at
+    # the same, so a plan from them matches the practice as before multipliers were kept.
+    for key, x in raceplan.driven_at(entry).items():
+        if x is not None:
+            given[key], sources[key] = x, "practice"
+    g = game if isinstance(game, dict) else None
+    if g is not None:
+        for key in ("wear_x", "fuel_x", "formation_laps"):
+            if g.get(key) is not None:
+                given[key], sources[key] = g[key], "game"
+    other = None                                 # the game's length, not taken: the calendar's stays
+    if g is not None:
+        length = {k: g[k] for k in ("laps", "minutes") if g.get(k) is not None}
+        if length and sources["length"] == "calendar":
+            if length != {"minutes": raceplan._num(race.get("minutes"))}:
+                other = length
+        elif length:
+            given.pop("minutes", None)
+            given.update(length)
+            sources["length"] = "game"
+        if g.get("limited_tyres") is False:      # the game's limited tyre rules off: no limit on sets
+            given["tyre_sets"], sources["tyre_sets"] = None, "game"
+    notes = [NO_TYRE_RULES_WORDS, raceday.MULT_WORDS] + game_notes(g, length=sources["length"] == "game")
+    if other is not None:
+        notes.append(GAME_LENGTH_WORDS.format(_length_words(other), _length_words({"minutes": race.get("minutes")})))
     if race.get("driver_swap"):
         notes.append(SWAP_WORDS)
     if names.get("note"):
         notes.append(names["note"])
     return {"rules": raceday.rules(given), "sources": sources, "notes": notes}
+
+
+GAME_RULES_WORDS = "From the game's session settings (check them): {}."
+GAME_TYRES_WORDS = "The game's tyre rules: {}."
+GAME_UNREAD_WORDS = "The game's {} setting reads \"{}\": not used, set it yourself."
+GAME_LENGTH_WORDS = ("The game's session is {}, the calendar's race {}: the calendar's kept. The game may "
+                     "not be in this race's session: check the rules it gave.")
+_GAME_NAMES = (("fuel_x", "fuel use"), ("wear_x", "tyre wear"), ("formation_laps", "formation"))
+
+
+def _length_words(length: dict) -> str:
+    """{"laps": 25} as "25 laps", {"minutes": 45} as "45 min"."""
+    if length.get("laps") is not None:
+        return f"{length['laps']} laps"
+    return f"{raceplan._num(length.get('minutes')) or 0:g} min"
+
+
+def game_notes(game, length: bool = True) -> list[str]:
+    """The notes for the rules the game gave (race_rules' `game`): what was taken ("From the game's
+    session settings (check them): fuel use 2x, tyre wear 3x, 1 formation lap, 45 min."; the length
+    only when it was taken, `length`), its tyre
+    rules ("The game's tyre rules: limited tyres on, tyre warmers off."), and each setting whose
+    words did not read ("The game's tyre wear setting reads "Normal": not used, set it yourself.").
+    [] for none."""
+    if not isinstance(game, dict):
+        return []
+    said = game.get("said") if isinstance(game.get("said"), dict) else {}
+    took = []
+    if game.get("fuel_x") is not None:
+        took.append(f"fuel use {game['fuel_x']:g}x")
+    if game.get("wear_x") is not None:
+        took.append(f"tyre wear {game['wear_x']:g}x")
+    if game.get("formation_laps") is not None:
+        n = game["formation_laps"]
+        took.append(f"{n:g} formation lap" + ("" if n == 1 else "s"))
+    if length and (game.get("laps") is not None or game.get("minutes") is not None):
+        took.append(_length_words(game))
+    out = [GAME_RULES_WORDS.format(", ".join(took))] if took else []
+    tyres = [f"{words} {'on' if game[key] else 'off'}" for key, words in
+             (("limited_tyres", "limited tyres"), ("tyre_warmers", "tyre warmers")) if game.get(key) is not None]
+    if tyres:
+        out.append(GAME_TYRES_WORDS.format(", ".join(tyres)))
+    for key, words in _GAME_NAMES:
+        text = said.get(key)
+        if game.get(key) is None and isinstance(text, str) and text:
+            out.append(GAME_UNREAD_WORDS.format(words, text))
+    return out
 
 
 # -- the offline / private race ----------------------------------------------------------------------
@@ -638,7 +722,7 @@ def offline_race(fields, rows, tz=None) -> tuple[dict | None, list[str]]:
         x = raceplan._num(_number(v))
         lo, hi = raceday.MULT_RANGE
         if x is None or not lo <= x <= hi:
-            errors.append(f"{words}: a number from {lo:g} to {hi:g} (1 is as you practised).")
+            errors.append(f"{words}: a number from {lo:g} to {hi:g} (the race's own: 1 is normal).")
         else:
             given[key] = x
     form = _box(f.get("formation_laps"))

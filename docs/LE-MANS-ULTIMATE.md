@@ -433,6 +433,7 @@ for them:
 | `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
 | `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation (the app divides by four to get sets left), the car's compounds (`optimalCompoundConditions`: `Medium` and `Wet` for the GT3) and which are offered as new sets (`tireInvGarageOptions`). The game counts new tyres only in all, not per compound. |
 | `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
+| `/rest/sessions/?` | Every round until it answers, then not again in that session | The session | The session's rules: the fuel use and tyre wear multipliers, the formation laps, the race length and the tyre rules (see [The session's rules](#the-sessions-rules)). |
 
 Each endpoint is asked once a round, even when the app takes several things from
 its answer (the pit menu gives the fuel ratio, the DRIVER item, the tyres and the
@@ -472,6 +473,62 @@ and assumes 32 s until then (see
 [STRATEGY.md](STRATEGY.md#the-pit-stop-time-estimate)). The race plan and the
 practice data run use these same pit timing figures while the session is live
 (`/api/plan/figures` marks them "game").
+
+### The session's rules
+
+The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4)
+(MIT licence; thanks to its authors: its LMU web API reader asks `rest/sessions`
+once a session for the fuel multiplier, and its fuel event keeps each lap's fuel
+divided by that multiplier and multiplies it back when the figures are used).
+The rules below are the app's own code. The app only reads: one GET a session,
+with the same 2.5 s timeout as every other web API read, and it never writes
+the game's settings or the pit menu.
+
+| Setting (`SESSSET_...`) | What the app takes from its words | Used for |
+|---|---|---|
+| `Fuel_Usage` | The fuel use multiplier: "2x" (or "x2") is 2 | The practice burn (fuel and energy) kept at 1x; the race's fuel multiplier |
+| `Tire_Wear` | The tyre wear multiplier: "3x" is 3 | The practice wear (each corner) kept at 1x; the race's wear multiplier |
+| `formation` | The formation laps: "1 lap", "2 formation laps", "Formation lap" (1), "No formation" (0) | The Race Day Brief's formation laps |
+| `Finish_Criteria`, `Race_Laps`, `race_time` | The race length: laps ("25 laps") when the race is to laps, minutes ("45 minutes", "1h 30m") when it is to time | The Race Day Brief's race length for an offline / private race (a calendar race keeps the calendar's) |
+| `limited_tire_rules`, `tire_warmers` | On or off | The Race Day Brief: limited tyre rules off is no limit on tyre sets; both are said in its notes |
+
+Each setting has a `currentValue` and a `stringValue` (CrewChief's classes show
+both). CrewChief takes the fuel multiplier from `currentValue`, but the settings
+are lists of steps (`numStepsTotal`), so `currentValue` may be the step's place
+in the list, not the multiplier. The app reads only `stringValue`, the words
+the game shows, and only a value that reads plainly: "Normal", a bare "2", "0x"
+(fuel off) or "Laps & Time" (which comes first is not known) is not used, and
+the Race Day Brief says so ("The game's tyre wear setting reads "Normal": not
+used, set it yourself."). Nothing is guessed.
+
+What the app does with them:
+
+- **The car book keeps the practice at 1x.** A practice data run keeps the
+  multipliers the session was driven at, and the car book keeps its burn (fuel
+  and energy a lap) divided by the fuel multiplier and its wear (the worst tyre
+  and each corner) divided by the wear multiplier, each with the multiplier it
+  was driven at. The fuel ratio, the lap time and the tank are not scaled. A
+  run with no multiplier read (no web API, a setting that does not read), and
+  every entry from before this version, is taken as 1x.
+- **Scaled back up for the session.** The engineer, the data run's own load and
+  the plan page (`/api/plan/figures` for the live session's car) use the book's
+  figures at the session's multipliers. When the session's are not known (no
+  web API, iRacing) each figure is used as it was driven, as before.
+- **The Race Day Brief** (start window) fills the race's multipliers, formation
+  laps, length and tyre rules from the game when Le Mans Ultimate is running at
+  that race's track in its class: it looks at the shared memory first (no game:
+  nothing more is asked, and the brief works as before), then asks
+  `/rest/sessions/?` once. Each rule says "the game's session" and stays the
+  driver's to change. A calendar race keeps the calendar's length (a game
+  session set to another length is said in the notes: it may not be that
+  race's session), and an answer that comes late never changes rules the
+  driver typed, ticked or went on from. With no game the multipliers are the
+  ones the practice was driven at, else 1x.
+
+**Not yet seen live:** the answer itself (its keys and words are taken from
+CrewChief's classes), and whether an online server's settings show there or
+only the PC's own single-player settings. Check the brief's rules against the
+race's own info, as ever.
 
 ### The fuel ratio
 
@@ -666,7 +723,11 @@ race rules the driver checks. See the
   formation-lap or weather field. The tyre sets come from the start window's
   Tyre sets box, the dry tyre and wets from the practice data (the compounds
   the car had in the pit menu; an LMGT3 from before the names were kept is
-  Medium), and the multipliers and formation laps are defaults to check. Each
+  Medium), and the multipliers are the ones the practice was driven at (else
+  1x) and the formation laps a default, to check. With Le Mans Ultimate running
+  at that race's track in its class, the game's own session settings fill the
+  multipliers, the formation laps, the length and the tyre rules where they
+  read plainly (see [The session's rules](#the-sessions-rules)). Each
   race's **Race info** link opens its lmuschedule.com page in the driver's
   browser for the tyre details; the app never fetches that site.
 - **On race day the game wins.** In a session LMU's own count of new tyres

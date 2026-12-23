@@ -2349,6 +2349,8 @@ class Engineer:
                 entry = self._car_book.entry(game, snap.track_name, car or player.cls, kind)
             except Exception:                      # noqa: BLE001 - a book that cannot be read is no book
                 entry = None
+            # The book's burn and wear (kept at 1x) at this session's multipliers, for the run's load.
+            entry = datarun.at_rules(entry, snap.extra.get("session_rules"))
         if self._run_result is not None:
             self._run_write()                      # the run before it, if its figures are still waiting
             self._run_result = None
@@ -2405,7 +2407,10 @@ class Engineer:
             tyre_name=tyre_name({"compounds": self.compounds.state()}),
             # Each corner's wear (FL, FR, RL, RR) and the car's compounds, for the car book: the
             # Race Day Brief plans each corner and names only tyres the car has.
-            wear_rates=self.tyres.rates(self.tyres.condition), tyre_list=self.compounds.available)
+            wear_rates=self.tyres.rates(self.tyres.condition), tyre_list=self.compounds.available,
+            # The session's fuel use and tyre wear multipliers (the game's settings): the car book
+            # keeps the run's burn and wear at 1x.
+            rules=x.get("session_rules"))
         if lap_done:
             corners = [tr.last_lap_used if tr.last_lap_counted and tr.last_lap_used else None
                        for tr in self.tyres.trackers]
@@ -2454,7 +2459,7 @@ class Engineer:
         try:
             ok = bool(book.put(got["game"], got["track"], got["car"], got["kind"], got["cls"], got["fig"],
                                time.strftime("%Y-%m-%d"), temps=got.get("temps"), session=None,
-                               run=got.get("run"), tyres=got.get("tyres")))
+                               run=got.get("run"), tyres=got.get("tyres"), rules=got.get("rules")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:
@@ -2501,7 +2506,7 @@ class Engineer:
             ok = bool(book.put(res["game"], res["track"], res["car"], res["kind"], res["cls"], res["fig"],
                                time.strftime("%Y-%m-%d"), temps=res.get("temps"),
                                session=res.get("session"), run=res.get("run"), tyres=res.get("tyres"),
-                               start=res.get("start")))
+                               start=res.get("start"), rules=res.get("rules")))
         except Exception:                          # noqa: BLE001 - a write that fails is a note, never a raise
             ok = False
         if ok:
@@ -3330,13 +3335,17 @@ class Engineer:
         kind = cat if cat in datarun.KINDS else "dry"
         game = snap.extra.get("game")
         car = _car_model(snap.extra.get("car")) or player.cls
-        key = (game, snap.track_name, car, kind)
+        # The burn and the wear at this session's multipliers (the book keeps them at 1x: datarun.at_rules);
+        # read again when the game's session settings first answer.
+        rules = datarun.multipliers(snap.extra.get("session_rules"))
+        key = (game, snap.track_name, car, kind, rules["fuel_x"], rules["wear_x"])
         if key not in self._book_entries:
             try:
                 got = book.entry(game, snap.track_name, car, kind)
             except Exception:                      # noqa: BLE001 - a book that cannot be read is no book
                 got = None
-            self._book_entries[key] = got if isinstance(got, dict) and isinstance(got.get("fig"), dict) else None
+            got = datarun.at_rules(got, rules) if isinstance(got, dict) and isinstance(got.get("fig"), dict) else None
+            self._book_entries[key] = got
         return self._book_entries[key]
 
     def _book_figures(self, snap: Snapshot, player: CarSnap, cat: str | None = None,

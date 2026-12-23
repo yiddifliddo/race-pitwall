@@ -1088,7 +1088,9 @@ class DataRunTests(unittest.TestCase):
         self.assertIsNone(run.take_progress())
         car.lap()                                               # two clean laps: the tyre wear
         got = run.take_progress()
-        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run", "tyres"})
+        self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run", "tyres",
+                                    "rules"})
+        self.assertEqual(got["rules"], {"fuel_x": None, "wear_x": None})     # (no session settings fed)
         self.assertEqual((got["session"], got["run"]), (None, run.run_id))
         self.assertEqual({k for k, f in got["fig"].items() if f["from"] == "measured"}, {"wear_per_lap"})
         self.assertIsNone(run.take_progress())                  # once a lap
@@ -1301,7 +1303,7 @@ class DataRunTests(unittest.TestCase):
         self.assertEqual({k: got[k] for k in ("game", "track", "car", "cls", "kind")},
                          {"game": "lmu", "track": "Sebring", "car": "Model GT3 Evo", "cls": "GT3", "kind": "dry"})
         self.assertEqual(set(got), {"game", "track", "car", "cls", "kind", "fig", "temps", "session", "run", "tyres",
-                                    "start"})
+                                    "start", "rules"})
         self.assertEqual(got["start"], {"session": "60", "fill": "light", "ratio": 0.99, "ratio2": 0.88})
         self.assertEqual(got["tyres"], {})                      # (this made-up car never names its tyres)
         self.assertEqual(got["run"], run.run_id)                # the run's own mark: one run in the car book

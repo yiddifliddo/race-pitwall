@@ -97,11 +97,15 @@ more. No wet fill for a car without wets. It is shown under each stop (wet_text:
 · 11 laps · Ratio 0.92 · 50 L (estimate)") on the dialog's strategy lines, in a saved plan's brief
 (Main's RACE BRIEF card) and, for the first stop, once at the end of Bernie's spoken brief.
 
-Multipliers: the race's tyre wear and fuel multipliers are taken against the practice figures (the
-car book does not say what the practice ran at), so a race at 2x practised at 2x is set at 1x. The
-wear multiplier scales each corner's wear; the fuel multiplier scales the burn, fuel and energy
-alike (the fuel ratio is unchanged). The plan's "fig" is the figures with both already in, so a plan
-kept from here needs no multiplier in the race.
+Multipliers: the car book keeps the practice burn and wear at 1x, each with the multiplier it was
+driven at (datarun.py and raceplan.at_rules: the idea is CrewChief's), so the race's tyre wear and
+fuel multipliers are the race's own: a race at 2x is set at 2x, whatever the practice ran at. A
+figure from before the multipliers were kept (or one the game gave no multiplier for) is taken as
+1x. The rules are filled from the game's session settings when Le Mans Ultimate is running in the
+race's session, else from what the practice was driven at (schedule.race_rules), and the driver
+can change them. The wear multiplier scales each corner's wear; the fuel multiplier scales the burn,
+fuel and energy alike (the fuel ratio is unchanged). The plan's "fig" is the figures with both
+already in, so a plan kept from here needs no multiplier in the race.
 
 No plan counts on a cheap stop: Le Mans Ultimate has no safety car and no working full-course
 yellow, and every stop is planned at racing speed.
@@ -139,14 +143,15 @@ MORE_STOPS = 2             # a plan may have up to this many stops more than the
 FIRST_STOP_LAP = raceplan.SHORT_FIRST_LAPS     # no stop before the end of this lap
 TYRE_LIMIT_PCT = raceplan.TYRE_LIMIT_PCT       # tread left at the wear limit (assumed, as in the race)
 WET_LAP_FACTOR = 1.10      # assumed: a wet lap this much slower than a dry one, with no wet figures
-MULT_RANGE = (0.1, 10.0)   # a wear or fuel multiplier outside this is not one
+MULT_RANGE = raceplan.MULT_RANGE   # a wear or fuel multiplier outside this is not one
 FORMATION_DEFAULT = 1
 TYRE_SETS_MAX = 99
 RELAX_STEP = 5.0           # nothing keeps above the limit: the limit is lowered this much at a time
 NO_DATA_WORDS = "Practice Track Data Required"
 WORST_ONLY_WORDS = "Tyre wear: worst tyre only. Run the 60 or 90 again for each corner."
 NO_WEAR_WORDS = "No tyre wear figure yet: the wear limit is not checked."
-MULT_WORDS = "If you practised at the race's multiplier, set 1x."
+MULT_WORDS = "Practice data is kept at 1x: set the race's own multipliers (1x is normal)."
+NO_MULT_WORDS = "This practice data does not say what multiplier it was driven at: taken as 1x."
 RAIN_WORDS = "Rain: Bernie puts wets on at this plan's next stop and works out the fill live."
 
 
@@ -161,7 +166,7 @@ def rules(given) -> dict:
     calendar): {"laps" or "minutes" (laps when both: raceplan's own range), "tyre_sets": the sets
     for the race with the one the car starts on (1 to TYRE_SETS_MAX; None: no limit), "dry_tyre":
     the game's name for the dry tyre or None, "wets": wets allowed (True unless said not),
-    "wear_x", "fuel_x": the multipliers against practice (MULT_RANGE; 1.0 when not one),
+    "wear_x", "fuel_x": the race's own multipliers (MULT_RANGE; 1.0 when not one),
     "formation_laps": 0 to 5 (FORMATION_DEFAULT when not given)}. Never raises."""
     g = given if isinstance(given, dict) else {}
     out: dict = {}
@@ -993,7 +998,11 @@ def _notes(s: _Setup) -> list[str]:
     elif not s.corners_known:
         out.append(WORST_ONLY_WORDS)
     if s.race["wear_x"] != 1.0 or s.race["fuel_x"] != 1.0:
-        out.append(f"Wear x{s.race['wear_x']:g} and fuel x{s.race['fuel_x']:g} against your practice. {MULT_WORDS}")
+        line = f"Race multipliers: tyre wear x{s.race['wear_x']:g}, fuel use x{s.race['fuel_x']:g}. {MULT_WORDS}"
+        at = raceplan.driven_at(s.entry)
+        if any(s.race[k] != 1.0 and at[k] is None for k in ("wear_x", "fuel_x")):
+            line += f" {NO_MULT_WORDS}"
+        out.append(line)
     if s.names["note"]:
         out.append(s.names["note"])
     if s.two_s is not None:

@@ -196,7 +196,7 @@ class RaceTests(Folder):
         boxes.update(wear_x="lots", formation_laps="9", dry_tyre="Soft")
         rules, sources, errors = bw.read_rules(boxes, self.row, self.rows)
         self.assertIsNone(rules)
-        self.assertIn("Wear x: a number from 0.1 to 10 (1 is as you practised).", errors)
+        self.assertIn("Wear x: a number from 0.1 to 10 (the race's own: 1 is normal).", errors)
         self.assertIn("Formation laps: a whole number from 0 to 5.", errors)
         self.assertIn("The McLaren 720S GT3 has no Soft tyre: pick Medium.", errors)
         boxes = bw.rule_boxes(raceday.rules(RULES))
@@ -683,9 +683,11 @@ class WindowTests(Folder):
             self.root.after_cancel(after_id)
         self.root.destroy()
 
-    def open(self):
+    def open(self, game=lambda: None):
+        # (`game`: the game's session as lmu_source.live_session_rules gives it; None: no game. Never
+        # the real reader: tests must not look at a game on this PC.)
         top = bw.open_dialog(self.root, folder=self.folder, tyre_sets=lambda: "3", gate=lambda: True,
-                             opener=lambda url: True, modal=False)
+                             opener=lambda url: True, modal=False, game=game)
         top.withdraw()                                       # before it is first drawn
         d = top.race_day_brief
         self.addCleanup(d.close)

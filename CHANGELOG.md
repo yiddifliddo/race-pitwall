@@ -163,6 +163,30 @@ While the version starts with 0, anything can still change between versions.
   limiter bit of `EngineWarnings`, none on ovals, and "Limiter off." waits
   until the car is past the approach to the pits. The app only reads the
   limiter: it never sets it. Not yet seen live in either game.
+- Le Mans Ultimate: race rules from the game (the idea from CrewChief). The
+  app reads the session's settings from the game's web API
+  (`/rest/sessions`, one GET a session, read only): the fuel use and tyre
+  wear multipliers, the formation laps, the race length and the tyre rules.
+  Only words that read plainly are used ("2x" is 2); "Normal" or a bare
+  number is never guessed.
+- The practice data is kept at 1x. A data run keeps the multipliers it was
+  driven at, and the car book keeps the burn (fuel and energy a lap) and
+  each tyre's wear divided by them, with the multiplier each was driven at.
+  The engineer and the plan page scale them back up to the session's
+  multipliers, or use them as driven when the session's are not known. An
+  entry from before is taken as 1x.
+- The Race Day Brief's multipliers are now the race's own (1x is normal),
+  not "against your practice". They are prefilled with the multipliers the
+  practice was driven at, else 1x. With Le Mans Ultimate running at that
+  race's track in your class, the game's own session settings fill the
+  multipliers, formation laps, length and tyre rules, each saying "the
+  game's session" and still yours to change; a setting that does not read
+  is named in the notes and left to you. A calendar race keeps the
+  calendar's length: when the game's session says another, the notes say
+  so (the game may not be in that race's session). A game answer that
+  comes late never changes rules you have typed, ticked or taken on with
+  Next. With no game the brief is as before. Not yet seen live: the answer itself, and whether an online
+  server's settings show there.
 
 ## [0.7.5] - 2026-12-22
 

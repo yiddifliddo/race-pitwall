@@ -2669,7 +2669,7 @@ kind of tyre, what the plans above would otherwise assume.
 `raceday.py` works out three plans for one race before it, from the car book
 entry for the car at the track and the race rules (the length in minutes or
 laps, the formation laps, the tyre sets, the dry tyre, wets allowed, and the
-tyre wear and fuel multipliers against practice). A car with no 60 or 90
+race's own tyre wear and fuel multipliers). A car with no 60 or 90
 minute session gets none: "Practice Track Data Required".
 
 | Plan | What it is |
@@ -2689,7 +2689,17 @@ passes every check is the recommended one.
   load sized as `raceplan.spreads` sizes it. Each start and stop: energy %,
   laps, fuel ratio, litres you should see; a litres car, litres and laps.
 - **The multipliers** go into the figures: wear x the wear of each corner,
-  fuel x the fuel and energy a lap. The plan's `fig` keeps them in.
+  fuel x the fuel and energy a lap. The plan's `fig` keeps them in. The car
+  book keeps the practice at 1x: a run driven at 2x fuel keeps half the burn
+  it measured, with `"x": 2` on the figure (`raceplan.MULT_FIGURES`: the fuel
+  and energy a lap by the fuel multiplier, the worst tyre's and each corner's
+  wear by the wear multiplier; the fuel ratio, lap time and tank are not
+  scaled). An entry from before, with no `"x"`, is taken as 1x.
+  `raceplan.at_rules` puts a session's multipliers back in for the engineer
+  and the plan page; where the session's are not known (no web API, iRacing)
+  each figure is used as it was driven (its own `"x"`), as before. The
+  notes say "Race multipliers: tyre wear x2, fuel use x1." and, for an entry
+  that does not say what it was driven at, that it is taken as 1x.
 - **The wear** of each corner when you box and at the flag: its laps (the set
   the car starts on has the formation laps) x its rate. An entry from before
   the corners were kept: the worst tyre only, labelled so.
@@ -2828,11 +2838,20 @@ Mans Ultimate's calendar (lmuportal.com), only the length (minutes) comes from
 the calendar: it has no tyre, multiplier, warmer, formation-lap or weather
 field. The tyre sets come from the start window's Tyre sets setting (0 is no
 limit), the dry tyre and whether wets are allowed from the practice data (the
-tyres the car has; an older LMGT3 entry is Medium), and the multipliers (1x)
-and formation laps (1) are defaults for the driver to check. Each rule keeps
-its source ("calendar", "practice", "setting", "typed", "default"), and a saved
-plan keeps them all (`savedplans.py`). The multipliers are taken against the
-practice figures, as above. An offline / private race has every rule typed.
+tyres the car has; an older LMGT3 entry is Medium), the multipliers the ones
+the practice was driven at (`raceplan.driven_at`, source "practice"), else 1x,
+and the formation laps (1) a default, all for the driver to check. With Le Mans Ultimate running at that race's track in
+its class (`briefwindow.game_rules`), its session settings
+(`lmu_source.live_session_rules`, read from `/rest/sessions`) fill the
+multipliers, formation laps, length and tyre rules where their words read
+plainly (source "game"; a calendar race keeps the calendar's length, and a
+game session of another length is said in the notes, `GAME_LENGTH_WORDS`; see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#the-sessions-rules)); a setting that
+does not read is named in the notes and left to the driver. Each rule keeps
+its source ("calendar", "practice", "setting", "game", "typed", "default"), and
+a saved plan keeps them all (`savedplans.py`). The multipliers are the race's
+own, the figures kept at 1x, as above. An offline / private race is prefilled
+the same way and every rule can be typed.
 On race day LMU's own count of new tyres still wins over the typed sets.
 
 A saved plan is checked again from what it keeps (`raceday.check` with its

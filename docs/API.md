@@ -984,6 +984,11 @@ A data run keeps the lap time a litre costs (`fuel_s_per_l`) and the tyre fade
 (`fade_s_per_lap`) in the car book only when its laps pin them down (a small
 enough give or take); otherwise the book keeps what an earlier run measured,
 else those two stay assumed (0.02 and 0.03).
+The car book keeps the fuel and energy a lap and the tyre wear at 1x (divided
+by the multiplier its run was driven at, read from Le Mans Ultimate's
+`/rest/sessions`). They are given here at the live session's multipliers when
+the car and track are the live session's and the game says them, else as they
+were driven (an entry from before is 1x). The answer's shape is unchanged.
 A value left empty (`car=`) is not known. With no `game`, `track`, `car` and
 `cls` at all, the live session's car is used.
 

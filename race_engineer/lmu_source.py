@@ -61,6 +61,11 @@ matched the game's results file), except where marked:
   not drawn. NOT YET SEEN LIVE: the values the game gives in a replay and at the monitor.
 - The number of new tyres left comes from the game's web API (it matched the game in
   the race). Without the web API the app counts tyre changes itself against --tyre-sets.
+- The session's rules (extra["session_rules"]: parse_session_rules) come from one GET of the web
+  API's /rest/sessions a session, the way CrewChief reads its fuel multiplier: the fuel use and
+  tyre wear multipliers, the formation laps, the race length and the tyre rules, each only from
+  the game's own words for it ("2x"), never guessed. NOT YET SEEN LIVE, and not known whether an
+  online server's settings show there.
 - Weather (Snapshot.weather): mRaining, mMin/Avg/MaxPathWetness, mTrackTemp, mAmbientTemp,
   mDarkCloud and the size of mWind (taken as m/s), from the scoring info. Every car's tyre
   compound is read from its telemetry slot (only the two compound names). The pit menu's TIRES
@@ -1004,6 +1009,135 @@ def parse_menu_swap(data) -> dict | None:
     return {"driver_swap_s": float(swap), "swap_alongside": along}
 
 
+# The session's rules (/rest/sessions): the idea is CrewChief's (its LMU_REST_API.cs reads
+# SESSSET_Fuel_Usage once a session and its Fuel.cs keeps each lap's fuel at 1x). Each SESSSET_ item
+# has a "currentValue" and a "stringValue"; CrewChief casts currentValue to a whole number for the
+# fuel multiplier, but the items also carry "numStepsTotal" (a list of steps), so currentValue may
+# be a step's index, not the multiplier. Only the words the game shows (stringValue, "2x") are read
+# here, and only a value that reads plainly is used: anything else is None, for the driver to set.
+# NOT YET SEEN LIVE: the answer itself, and whether an online server's settings show in it.
+SESSION_PATH = "/rest/sessions/?"
+SESSION_KEYS = {"fuel_x": "sessset_fuel_usage", "wear_x": "sessset_tire_wear",
+                "formation_laps": "sessset_formation", "finish": "sessset_finish_criteria",
+                "laps": "sessset_race_laps", "minutes": "sessset_race_time",
+                "limited_tyres": "sessset_limited_tire_rules", "tyre_warmers": "sessset_tire_warmers"}
+SESSION_MULT_MAX = 10.0      # a multiplier above this is not one (raceplan.MULT_RANGE)
+SESSION_SAID_MAX = 40        # a setting's words longer than this are not kept
+_TIMES = re.compile(r"^\s*(?:[x\u00d7]\s*(\d{1,2}(?:[.,]\d{1,3})?)|(\d{1,2}(?:[.,]\d{1,3})?)\s*[x\u00d7])\s*$", re.I)
+_LAPS = re.compile(r"^\s*(\d{1,4})\s*laps?\s*$", re.I)
+_MINUTES = re.compile(r"^\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:m|min|mins|minutes?)\s*$", re.I)
+_HOURS = re.compile(r"^\s*(\d{1,3})\s*(?:h|hr|hrs|hours?)\s*(?:(\d{1,2})\s*(?:m|min|mins|minutes?))?\s*$", re.I)
+_FORMATION = re.compile(r"^\s*(\d)\s*(?:formation\s+)?laps?\b", re.I)
+_ON = ("on", "yes", "enabled", "true")
+_OFF = ("off", "no", "disabled", "false", "none")
+
+
+def _said(item) -> str | None:
+    """A SESSSET_ item's stringValue, stripped: printable, SESSION_SAID_MAX long at most; else None."""
+    text = item.get("stringValue") if isinstance(item, dict) else None
+    if not isinstance(text, str):
+        return None
+    text = " ".join(text.split())
+    return text if text and len(text) <= SESSION_SAID_MAX and text.isprintable() else None
+
+
+def _times(text: str | None) -> float | None:
+    """"2x", "x2", "1.5x" as the multiplier; None for anything else ("Normal", "Off", "0x", "2")."""
+    m = _TIMES.match(text) if text else None
+    if not m:
+        return None
+    x = float((m.group(1) or m.group(2)).replace(",", "."))
+    return x if 0.1 <= x <= SESSION_MULT_MAX else None
+
+
+def _length(finish: str | None, laps: str | None, minutes: str | None) -> dict:
+    """The race length the settings give in so many words: {"laps": n} for a race to laps, {"minutes":
+    m} for one to time; {} when the finish rule is not plainly one of them, or its figure does not
+    read ("Laps & Time": the one that comes first is not known)."""
+    f = (finish or "").lower()
+    if "lap" in f and "time" not in f:
+        m = _LAPS.match(laps or "")
+        n = int(m.group(1)) if m else 0
+        return {"laps": n} if 1 <= n <= 5000 else {}
+    if "time" in f and "lap" not in f:
+        m, h = _MINUTES.match(minutes or ""), _HOURS.match(minutes or "")
+        x = float(m.group(1).replace(",", ".")) if m else \
+            int(h.group(1)) * 60.0 + int(h.group(2) or 0) if h else 0.0
+        return {"minutes": x} if 1 <= x <= 6000 else {}
+    return {}
+
+
+def _formation(text: str | None) -> int | None:
+    """The formation laps the setting says: "1 lap", "2 formation laps", "Formation lap" (one),
+    "No formation" (none); None for words that do not say a number of laps ("Rolling start")."""
+    if not text:
+        return None
+    m = _FORMATION.match(text)
+    if m:
+        n = int(m.group(1))
+        return n if 0 <= n <= 5 else None
+    low = text.lower()
+    if re.search(r"\bno formation\b", low):
+        return 0
+    if re.search(r"\bformation lap\b", low) and not re.search(r"\d", low):
+        return 1
+    return None
+
+
+def _on_off(text: str | None) -> bool | None:
+    low = (text or "").strip().lower()
+    return True if low in _ON else False if low in _OFF else None
+
+
+def parse_session_rules(data) -> dict | None:
+    """/rest/sessions -> the session's rules as the game's settings give them, each None unless its
+    words read plainly: {"fuel_x", "wear_x": the fuel use and tyre wear multipliers ("2x" is 2.0),
+    "formation_laps", "finish": "laps", "time", "both" or None, "laps" or "minutes": the race length
+    when the finish rule is plainly one of them, "limited_tyres", "tyre_warmers": True, False or None,
+    "said": {each of those: the game's own words, or None}}. The keys are matched whatever their case
+    (CrewChief's classes spell them both ways). None when the answer has no such setting at all."""
+    if not isinstance(data, dict):
+        return None
+    items = {k.lower(): v for k, v in data.items() if isinstance(k, str) and isinstance(v, dict)}
+    said = {key: _said(items.get(name)) for key, name in SESSION_KEYS.items()}
+    if not any(name in items for name in SESSION_KEYS.values()):
+        return None
+    finish = (said["finish"] or "").lower()
+    out = {"fuel_x": _times(said["fuel_x"]), "wear_x": _times(said["wear_x"]),
+           "formation_laps": _formation(said["formation_laps"]),
+           "finish": ("both" if "lap" in finish and "time" in finish else "laps" if "lap" in finish
+                      else "time" if "time" in finish else None),
+           "laps": None, "minutes": None,
+           "limited_tyres": _on_off(said["limited_tyres"]), "tyre_warmers": _on_off(said["tyre_warmers"]),
+           "said": said}
+    out.update(_length(said["finish"], said["laps"], said["minutes"]))
+    return out
+
+
+def live_session_rules(*, port: int = WEB_API_PORT, map_name: str = MAP_NAME, timeout: float = 2.5) -> dict | None:
+    """For the Race Day Brief in the start window (no engine running): the session the game has
+    loaded and its rules, {"track": the game's track name, "cls": the player's class, "race": the
+    session is a race, "rules": parse_session_rules()}, or None. Shared memory is looked at first
+    (read only): with no game, nothing else is done, so the brief works as it does without one. Then
+    one GET of /rest/sessions on the game's web API (the timeout the background reads have). Never
+    raises."""
+    try:
+        _generic, scoring, _telem, _size, _slots = read_raw(map_name)
+        info = scoring.scoringInfo
+        track = _text(info.mTrackName)
+        count = info.mNumVehicles
+        me = next((scoring.vehScoringInfo[i] for i in range(count) if scoring.vehScoringInfo[i].mIsPlayer), None) \
+            if 0 < count <= MAX_VEHICLES else None
+        if not track or me is None:
+            return None
+        cls = class_name(_text(me.mVehicleClass))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{SESSION_PATH}", timeout=timeout) as resp:
+            rules = parse_session_rules(json.loads(resp.read().decode("utf-8-sig", "replace")))
+    except Exception:                            # noqa: BLE001 - no game, no answer, a changed API: no rules
+        return None
+    return None if rules is None else {"track": track, "cls": cls, "race": info.mSession >= 10, "rules": rules}
+
+
 class _WebApi(threading.Thread):
     """Reads the game's web API in the background so a slow answer never holds up the screen.
 
@@ -1034,6 +1168,9 @@ class _WebApi(threading.Thread):
         ("new_tyres", "/rest/garage/UIScreen/TireManagement", parse_new_tyres, 6, 120.0),
         ("compounds", "/rest/garage/UIScreen/TireManagement", parse_tyre_compounds, 6, 120.0),
         ("pit_times", "/rest/garage/UIScreen/RepairAndRefuel", parse_pit_times, 0, None),   # 0 = until it answers
+        # The session's rules (the fuel and tyre wear multipliers, the formation laps, the length):
+        # once a session, until it answers (clear() at a new session asks again).
+        ("session_rules", SESSION_PATH, parse_session_rules, 0, None),
     )
     CYCLE_S = 5.0
     PIT_CYCLE_S = 1.0      # while the player is in the pit lane: a repair chosen in the box shows at once
@@ -1487,6 +1624,10 @@ class LmuSource:
             tyre_tread_pct=tele["tread"], tyre_compound=tele["compound"],
             extra={"new_tyres_left": api.get("new_tyres"), "pit_times": api.get("pit_times"),
                    "pit_menu_stop_s": api.get("menu_stop_s"),
+                   # The session's rules from the web API (parse_session_rules: the multipliers,
+                   # formation laps, length and tyre rules), None until it has answered. The car
+                   # book keeps practice figures at 1x and scales them by these (datarun.at_rules).
+                   "session_rules": api.get("session_rules"),
                    # The pit menu as set now (None until it has been read): the fuel ratio and the
                    # energy target, and whether there is a fuel item at all (no: the tank is
                    # filled to energy x ratio).
@@ -1725,6 +1866,9 @@ def _report() -> None:
             src._api.start()
         print(f"  web API: new tyres left {snap.extra['new_tyres_left']}  pit times {snap.extra['pit_times']}  "
               f"stop as set in the pit menu {snap.extra['pit_menu_stop_s']} s")
+        rules = snap.extra.get("session_rules") or {}
+        print(f"  session rules (rest/sessions): {({k: v for k, v in rules.items() if k != 'said'}) or 'not read'}  "
+              f"the game's words {rules.get('said')}")
         print(f"  pit menu: fuel item {snap.extra['pit_menu_fuel_item']}  fuel ratio {snap.extra['fuel_ratio_set']} "
               f"(menu up to {snap.extra['fuel_ratio_max']})  energy target {snap.extra['energy_target_set_pct']}%")
         print(f"  team: drivers {snap.extra['team_drivers']}  driving {snap.extra['driver_name']}  menu DRIVER "

@@ -1242,7 +1242,18 @@ letters; the class with `class_key` (`pitbook.class_key`, with "LMP2 (ELMS)"
 and "LMP2_ELMS" read as LMP2). A race whose classes are not listed is kept,
 marked. The feed has no tyre, multiplier, warmer, formation-lap or weather
 field, so `race_rules()` takes the length from the calendar and the rest from
-the practice data, the Tyre sets setting and defaults, each with its source.
+the practice data, the Tyre sets setting and defaults, each with its source;
+with Le Mans Ultimate running at that race's track in its class
+(`briefwindow.game_rules`), the game's session settings
+(`lmu_source.live_session_rules`: the shared memory first, then one GET of
+`/rest/sessions/?`) fill the multipliers, formation laps, length and tyre
+rules where they read plainly (source "game"; a calendar race keeps the
+calendar's length). `BriefDialog.got_game` fills the boxes again only while
+they are still the prefilled ones (nothing typed, not ticked, not taken on
+with Next). The car book keeps the burn and
+wear at 1x with the multiplier each was driven at (`"x"`), and
+`raceplan.at_rules` scales them to the session's for the engineer
+(`_book_entry`, `_run_begin`) and the plan page (`plan_figures_for`).
 `info_url()` builds the Race info address from the race's type and level only
 (`https://www.lmuschedule.com/daily-races/beginner`; weekly-races,
 special-event and championship-races follow lmuschedule's menu), and
