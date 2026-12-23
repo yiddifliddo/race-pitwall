@@ -17,6 +17,8 @@ INCIDENT_KEYS = {"n", "open", "kind", "lap", "at_s", "ago_s", "before_pct", "aft
                  "damage_before", "damage_after", "points", "uneven_pct", "stops_before", "current",
                  "impact", "minor"}
 DAMAGE_KEYS = {"level", "repair_s", "repair_from", "repair_set", "optional_s"}
+# ... and with a wheel or the bodywork off (lostparts.py), these as well.
+LOST_KEYS = {"major", "lost_wheels", "lost_bodywork", "lost_n"}
 LAP_LOG_INCIDENT_KEYS = {"n", "kind", "lost_pct", "damage_before", "damage_after"}
 # "damage": the damage level rose with no impact recorded by the game and no tread lost (hits.py).
 KINDS = {"spin", "contact", "tyres", "damage"}
@@ -47,7 +49,7 @@ class IncidentPageTests(unittest.TestCase):
             self.assertLessEqual(fields, INCIDENT_KEYS, (name, fields - INCIDENT_KEYS))
             dmg = set(re.findall(r"\bdmg\.([a-z_]+)\b", script))
             self.assertTrue(dmg, name)
-            self.assertLessEqual(dmg, DAMAGE_KEYS, (name, dmg - DAMAGE_KEYS))
+            self.assertLessEqual(dmg, DAMAGE_KEYS | LOST_KEYS, (name, dmg - DAMAGE_KEYS - LOST_KEYS))
             self.assertIn("s.damage", script)
             self.assertIn("s.incident", script)
 

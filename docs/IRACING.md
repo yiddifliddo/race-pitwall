@@ -253,6 +253,9 @@ What that means on screen and in the calls:
   flag (only the cold pressures set in the garage, `LFcoldPressure` ...;
   CrewChief does not call punctures in iRacing either), so the puncture watch
   is given nothing there;
+- no lost wheel or lost bodywork call: iRacing gives no flag for a part off the
+  car, so the lost-part watch (`lostparts.py`) is given nothing there and the
+  damage comes from the repair time alone;
 - sets used are still counted from the jump in tread when new tyres are fitted;
 - a spin or crash that takes a lump of tread off a tyre is not seen as tyre
   loss (see [Your own spin or contact](#your-own-spin-or-contact)).

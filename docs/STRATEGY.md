@@ -14,6 +14,7 @@ The rules live in these files, all under `race_engineer/`:
 | `fuel.py` | fuel and energy per lap, laps left, the "Pit within N laps" advice |
 | `tyres.py` | tyre wear per lap (kept per condition), laps to the wear limit, failed tyres, sets left, the wear measured again after a hit |
 | `punctures.py` | a puncture, corner by corner (Le Mans Ultimate's flat flag and tyre pressures), and when the tyre has been changed |
+| `lostparts.py` | a wheel or the bodywork off the car (Le Mans Ultimate's `mDetached` flags), major damage until the repair |
 | `hits.py` | your own spin, contact or lump of tread off the tyres, and when it stops describing the car |
 | `limiter.py` | the pit limiter reminders: "Limiter." at the pit entry with it off, "Limiter off." after the pit exit with it still on |
 | `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
@@ -2933,6 +2934,7 @@ the pit calls (the weather calls have no switch).
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (`pitcalls.tyre_warning_words`: the tread as % left, never "worn"; "... is nearly at the limit, 25 percent left." with no tread figure) | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
 | "Puncture, front left. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears.") | a tyre is punctured (`tyres.punctured`). First of all the calls, at once (no settling), never in the pit lane; a failed tyre that is the puncture, and the tyre warning, are not said beside it. A lap the driver stays out on gets its own box call as any stop does | once per corners down, per set |
+| "You've lost the front left wheel. Box." / "Bodywork off: heavy damage. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage.") | a wheel or the bodywork is off (`damage.major`, `lostparts.py`). First of all the calls, before a puncture, at once (no settling), never in the pit lane or at the monitor; a puncture found at the same moment is named in it ("... Puncture, rear right. Box."), and a puncture, failed tyre or tyre warning on a wheel that is off is not said. A lap the driver stays out on gets its own box call as any stop does | once per part lost (`damage.lost_n`) |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Limiter." | the car comes into the pit lane with the pit limiter off, moving (`limiter.py`, `state["limiter"]`: the car has a limiter and is driven live). Urgent, first of the update, dropped rather than said late | at most once per 30 s |
 | "Limiter off." | the limiter is still on 2 s after the pit exit, the car out of the pit lane all that time (iRacing: past the approach to the pits). Urgent, dropped rather than said late | at most once per 30 s (its own clock; held until then if still on) |
@@ -3085,7 +3087,11 @@ A failed tyre also overrides the headline on both screens: "Box this lap: the
 front left tyre has failed." (main screen) and "BOX THIS LAP" (pit screen),
 whatever the plan says. A puncture comes before it: "Box this lap: puncture,
 front left." (main screen) and "BOX THIS LAP" with "Puncture, front left." and
-what the stop takes (pit screen).
+what the stop takes (pit screen). A wheel or the bodywork off comes before
+that: "Box this lap: front left wheel lost." or "Box this lap: bodywork off,
+heavy damage." (main screen) and "BOX THIS LAP" with "Front left wheel lost."
+or "Bodywork off: heavy damage." and what the stop takes, the repair in it
+(pit screen).
 
 In the Watkins Glen race no stop was needed and no tyre came near the limit, so
 the replay checks that no pit call was said (only the gaps, once a lap from lap
@@ -3463,6 +3469,38 @@ new set    = fastest tyre's wear per lap before the hit
 Assumptions: the 11 seconds a damage point is the app's figure until repaired
 stops teach it better, used only when the game gives no repair time above 0;
 the repair is made at the next stop, whatever else that stop does.
+
+### A wheel or the bodywork off
+
+Le Mans Ultimate flags a wheel that has come off (each wheel's `mDetached`)
+and a part of the car that has come off (the car's own `mDetached`), read by
+`lostparts.py` (the idea from CrewChief V4, which takes a detached part as major
+damage; the rules are the app's own):
+
+- **Found** at once, from the game's flag, only out on the track with the car
+  driven live by the player: never in the pit lane or the garage, at the monitor
+  or with the AI driving (`model.not_driven`), nor in a replay (never read). A
+  part still off when the driver is back in the car is found then.
+- **Major damage.** `Engineer._damage_state` makes the damage state with it even
+  with no dents at all, and adds `major` true, `lost_wheels`, `lost_bodywork` and
+  `lost_n` (one more each time something more is lost). With no repair figure
+  above 0 from the game, the repair is at least 4 dent points
+  (`LOST_REPAIR_DENTS`: about 44 s at 11 s a point, or the rate learnt for the
+  class); more dents than that count as ever; the game's own figure wins.
+- **The stop is this lap and repairs the car** (`Engineer._lost_stop`): a stop
+  this lap already (a puncture's, the plan's) is kept, with `repair` true and the
+  repair in it; otherwise `follow_plan` with a stop this lap (the repair is in its
+  time stood, as on every plan's first stop); with no burn figure, the repair
+  alone (`fuel_unknown`). `next_stop["lost"]` says what is off. A locked plan's
+  countdown is made the same stop (`_puncture_guide`); in the pits with the part
+  still off the stop being made repairs it (`_lost_pit`). The set-up says "Repair
+  the damage." and Main's stop box "Repair".
+- **Cleared** by the repair: the flag read off in the pits. Out on the track a
+  flag read off for 10 s (`CLEAR_S`) is let go too, quietly. The pit lane alone,
+  with the flag still on, clears nothing. A stop made with a part off teaches
+  no repair rate (its repair is not so many seconds a dent): its record in the
+  pit log says `lost_part`, and the saved logs leave it out too.
+- iRacing gives no such flag: nothing there.
 
 ### Claude re-checks the plans
 

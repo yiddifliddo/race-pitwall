@@ -1674,6 +1674,9 @@ class LmuSource:
                    "damage": tele.get("damage"),
                    # Punctures (punctures.py): the flat flags and the pressures in kPa, FL FR RL RR.
                    "tyre_flat": tele.get("tyre_flat"), "tyre_pressure_kpa": tele.get("tyre_pressure_kpa"),
+                   # Lost parts (lostparts.py): each wheel's flag that it has come off, FL FR RL RR, and
+                   # the car's own flag that a part of it has come off (the bodywork).
+                   "wheel_detached": tele.get("wheel_detached"), "part_detached": tele.get("part_detached"),
                    # The pit limiter (limiter.py): the car has one (mSpeedLimiterAvailable), it is
                    # switched on (mSpeedLimiter), and the car is being driven live: the driver in the
                    # car, not at the monitor (mInRealtime), with the car in the player's own hands
@@ -1761,6 +1764,9 @@ class LmuSource:
                 # pressure in kPa (None where the figure is not a number). NOT YET SEEN LIVE on a puncture.
                 "tyre_flat": [bool(w.mFlat) for w in t.mWheel],
                 "tyre_pressure_kpa": [float(w.mPressure) if math.isfinite(w.mPressure) else None for w in t.mWheel],
+                # Lost parts (lostparts.py): each wheel's mDetached, FL FR RL RR, and the car's own
+                # mDetached (a part of the car off it). NOT YET SEEN LIVE on a lost wheel or part.
+                "wheel_detached": [bool(w.mDetached) for w in t.mWheel], "part_detached": bool(t.mDetached),
                 # The pit limiter (limiter.py): on, and whether the car has one. NOT YET SEEN LIVE.
                 "limiter_on": bool(t.mSpeedLimiter), "limiter_available": bool(t.mSpeedLimiterAvailable),
                 # Tyre temperatures (radio.py), FL FR RL RR in C: THE figure (each point's inner layer
@@ -1878,6 +1884,7 @@ def _report() -> None:
               f"last impact at {snap.extra['impact_s']} s, size {snap.extra['impact_force']}  repair adds "
               f"{snap.extra.get('pit_repair_s', 'nothing')} s  menu DAMAGE set to repair {snap.extra['repair_set']}")
         print(f"  punctures: flat {snap.extra['tyre_flat']}  pressure kPa {snap.extra['tyre_pressure_kpa']}")
+        print(f"  lost parts: wheels off {snap.extra['wheel_detached']}  bodywork off {snap.extra['part_detached']}")
         print(f"  pit limiter: {snap.extra['limiter']} (raw mSpeedLimiter {telem.mSpeedLimiter if telem is not None else None}"
               f"  available {telem.mSpeedLimiterAvailable if telem is not None else None}  active (not read) "
               f"{telem.mSpeedLimiterActive if telem is not None else None}  realtime {info.mInRealtime})")

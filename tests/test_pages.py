@@ -840,7 +840,7 @@ class MainStopBoxTests(unittest.TestCase):
     def test_it_shows_the_countdown_and_goes_when_there_is_none(self):
         self.assertIn("const c = (s.next_stop || {}).countdown", self.draw)
         for part in ("$('sb-head').textContent = c.head;", "$('sb-fuel').textContent = c.fuel || '';",
-                     "$('sb-tyres').textContent = c.tyres || '';"):
+                     "$('sb-tyres').textContent = [c.tyres || '', c.repair ? 'Repair' : '']"):
             self.assertIn(part, self.draw)
         self.assertIn("box.className = !on ? '' :", self.draw)
         self.assertIn("#stopbox{display:none;", self.code)
@@ -1244,7 +1244,7 @@ class PartSeenStopTests(unittest.TestCase):
         from race_engineer import pitlog
         source = Path(pitlog.__file__).read_text(encoding="utf-8")
         saved = source[source.index("def session_stops"):]
-        self.assertIn('"lane_loss_s", "entry_seen")})', saved)            # carried from the saved record
+        self.assertIn('"lane_loss_s", "entry_seen", "lost_part")})', saved)   # carried from the saved record
         self.assertIn("p.entry_seen === false ? 'seen only from part-way through: its times run from then' : ''",
                       self.review)
 

@@ -76,7 +76,8 @@ class PitStopTracker:
         "add_l", "energy_to_pct", "new_tyres", "repair_s", "stand_from", "locked", "predicted"}),
         from the next stop as last shown. `live`: this update's figures ({"game_stop": the game's
         estimate (stoptime.game_stop), "repair_s", "repair_from": the app's repair, "game_repair_s":
-        the game's, "class_place", "rejoin": the stop under way's rejoin (engineer.pit_rejoin)})."""
+        the game's, "class_place", "rejoin": the stop under way's rejoin (engineer.pit_rejoin),
+        "lost_part": a wheel or the bodywork off the car now (lostparts.py)})."""
         live = live or {}
         now = snap.elapsed_s
         dt = 0.0 if self._last_t is None else max(0.0, min(1.0, now - self._last_t))
@@ -118,12 +119,18 @@ class PitStopTracker:
                 # stood are from then only, and the stop is not one to learn the pit lane or a repair
                 # from (engineer._measure_lane). One test for all (rejoin.entry_seen).
                 "entry_seen": entry_seen(player.speed_kph, watched),
+                # A wheel or the bodywork off the car at any moment in the pit lane (lostparts.py,
+                # engineer.py): its repair is not so many seconds a dent, so no repair rate is learnt
+                # from this stop, now or from the saved logs (stoptime.log_repair_rates).
+                "lost_part": bool(live.get("lost_part")),
             }
             self._note_estimate(live, now)
             self._predict("pit entry", live, now)
         elif player.in_pit and self._cur is not None:
             c = self._cur
             self._note_estimate(live, now)
+            if live.get("lost_part"):
+                c["lost_part"] = True
             if live.get("stand_base_s") is not None:
                 # The game's figure without the repair as latched in the pit lane (engineer.py): tyres
                 # or a bigger fill chosen in the box raise it, the work being done does not lower it.
@@ -207,6 +214,7 @@ class PitStopTracker:
             "estimates": c.get("estimates") or [], "predicted": c.get("predicted") or [],
             "box_at_s": c.get("box_at_s"), "box_left_s": c.get("box_left_s"),
             "entry_seen": c.get("entry_seen", True),
+            "lost_part": bool(c.get("lost_part")),
             # Where the car really came out: the place and class place at the pit exit.
             "out_place": getattr(player, "place", None), "out_class_place": live.get("class_place"),
         }
@@ -310,7 +318,7 @@ def session_stops(laps: list[dict]) -> list[dict]:
                                                  "menu_still_s", "menu_base_s", "menu_repair_in_s",
                                                  "menu_repair_set", "damage_before", "damage_after", "repair_s",
                                                  "repair_from", "estimates", "out_place", "out_class_place",
-                                                 "lane_loss_s", "entry_seen")})
+                                                 "lane_loss_s", "entry_seen", "lost_part")})
             # The rejoin predicted before the stop against where the car came out (the review page).
             stop["predicted"] = rec.get("predicted") or []
         else:

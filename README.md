@@ -86,7 +86,11 @@ and troubleshooting, in plain words. This README is the project overview.
   Ultimate, damage that goes up with nothing hit (the game records no impact
   and no tyre loses tread) is called "Body damage", not contact: at Barcelona
   on 18 December 2026 a dent appeared just after a pit stop with nothing
-  touched. Its repair still goes onto the next stop. iRacing
+  touched. Its repair still goes onto the next stop. A lost wheel or lost
+  bodywork (Le Mans Ultimate's flags for a part off the car; the idea from
+  CrewChief) is major damage: Bernie says "You've lost the front left wheel.
+  Box." or "Bodywork off: heavy damage. Box this lap." once, at once, and the
+  stop is planned for this lap with the repair. iRacing
   measures tread only in the pit stall, so there a hit is seen only from your
   incident points (your speed tells a spin), its repair time goes on the stop,
   and no tyre loss is claimed. Seen live once in Le Mans Ultimate (Barcelona,
@@ -1138,6 +1142,7 @@ are in the pits, and never after the flag.
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |
 | Le Mans Ultimate: a puncture (the game marks the tyre flat, it reads under 30 kPa, or it has lost 30 kPa more than any other tyre since the pit exit and is the lowest of the four, for 2 seconds). Said first, at once and once, never in the pit lane | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." It is the box call itself: the stop is planned for this lap with at least that tyre's axle new. |
+| Le Mans Ultimate: a wheel or the bodywork comes off (the game's own flags), out on the track with you driving. Said first of all, at once and once for each part lost, never in the pit lane, at the monitor or in a replay | "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." With the box call for the lap still to say it is that call too, with what the car takes: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." The stop is planned for this lap with the repair. |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
 | You come into the pit lane with the pit limiter off (Le Mans Ultimate and iRacing, while you are driving; at most once every 30 s) | "Limiter." (at once, ahead of any other call) |
 | The pit limiter is still on 2 seconds after the pit exit (at most once every 30 s) | "Limiter off." |

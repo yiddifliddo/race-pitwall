@@ -264,12 +264,13 @@ def _stop_dents(stop: dict, laps: list[dict]) -> float | None:
 
 def log_repair_rates(laps: list[dict]) -> list[float]:
     """The repair rates from one saved session's lap rows: every stop that repaired the car with
-    the game's figure for the stop recorded, and no driver change or penalty in it."""
+    the game's figure for the stop recorded, and no driver change, penalty or part off the car (a
+    wheel or the bodywork, "lost_part": lostparts.py) in it."""
     out = []
     for row in laps:
         for stop in row.get("stops") or []:
             if not isinstance(stop, dict) or not stop.get("repaired") or stop.get("driver_change") \
-                    or stop.get("penalty_served") or stop.get("entry_seen") is False:
+                    or stop.get("penalty_served") or stop.get("entry_seen") is False or stop.get("lost_part"):
                 continue                         # (first seen standing in its box: the time stood is not whole)
             base = stop.get("menu_base_s") if stop.get("menu_base_s") is not None else stop.get("menu_still_s")
             rate = repair_rate(stop.get("still_s"), base, _stop_dents(stop, laps))

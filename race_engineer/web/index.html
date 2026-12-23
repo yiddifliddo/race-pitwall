@@ -730,6 +730,17 @@ const hitWheels = lost => (lost || []).map((v, i) => [v, i]).filter(x => x[0] !=
 // "Spin on lap 12: lost FL 8%, RL 5% · uneven 61–70% · repair adds about 25 s at the next stop"
 // The tread is not measured on track (iRacing, or no reading before the hit) when the record has
 // no before_pct; lost_pct is null on every open hit (still settling), LMU included.
+// A wheel or the bodywork off (state.damage, lostparts.py), as the voice has it: 'Front left wheel
+// lost', 'Bodywork off: heavy damage', 'Front left wheel lost · bodywork off'. '' with nothing off.
+function lostText(dmg) {
+  if (!dmg || !dmg.major) return '';
+  const off = dmg.lost_wheels || [], bits = [];
+  if (off.length) bits.push(off.map(x => WHEEL_NAME[x] || x).join(' and ') + (off.length === 1 ? ' wheel lost' : ' wheels lost'));
+  if (dmg.lost_bodywork) bits.push(off.length ? 'bodywork off' : 'Bodywork off: heavy damage');
+  const out = bits.join(' · ');
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+const WHEEL_NAME = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear right' };
 function incidentText(s) {
   const inc = s.incident, dmg = s.damage, t = s.tyres, parts = [];
   let lead = '';
@@ -746,7 +757,9 @@ function incidentText(s) {
     parts.push('repair adds ' + (dmg.repair_from === 'estimate' ? 'about ' : '') + num(dmg.repair_s, 0) + ' s at the next stop');
   else if (dmg && dmg.repair_set === false && dmg.level > 0) parts.push('the pit menu is set not to repair the damage');
   if (!lead && parts.length) lead = 'Damage';
-  return [lead, ...parts].filter(Boolean).join(' · ');
+  // A wheel or the bodywork off (lostparts.py): major damage, first of all.
+  const gone = lostText(dmg);
+  return [gone, lead, ...parts].filter(Boolean).join(' · ');
 }
 
 function drawTyres(s) {
@@ -762,12 +775,13 @@ function drawTyres(s) {
   box.replaceChildren(...t.wheels.map((w, i) => {
     const v = t.tread_pct[i], hit = lost[i] != null && lost[i] >= 1, d = el('div', 'wheel' + (hit ? ' hit' : ''));
     const down = (t.punctured || []).includes(w);      // a puncture (punctures.py) marks the wheel as a hit does
-    if (down && !hit) d.className += ' hit';
+    const off = !!(s.damage && s.damage.major && (s.damage.lost_wheels || []).includes(w));   // the wheel is off (lostparts.py)
+    if ((down || off) && !hit) d.className += ' hit';
     const big = el('span', 'v', num(v, 0) + '%'), word = el('small', 'left', ' left');    // tread left, as the game shows it
     big.append(word);
     d.append(el('span', 'w', w), big);
     d.append(el('span', 's', (t.wear_per_lap[i] == null ? 'wear rate: measuring' : num(t.wear_per_lap[i], 2) + '% per lap') +
-      (hit ? ' · −' + num(lost[i], 0) + '% in ' + kind : '') + (down ? ' · PUNCTURE' : '')));
+      (hit ? ' · −' + num(lost[i], 0) + '% in ' + kind : '') + (off ? ' · WHEEL LOST' : down ? ' · PUNCTURE' : '')));
     const bar = el('div', 'bar'), fill = el('i');
     fill.style.width = Math.max(0, Math.min(100, v)) + '%';
     fill.style.background = v < t.threshold_pct + 10 ? 'var(--crit)' : v < 50 ? 'var(--warn)' : 'var(--text2)';
@@ -775,6 +789,7 @@ function drawTyres(s) {
     return d;
   }));
   $('t-line1').textContent = s.player.finished ? `As the car ${s.player.stopped_early ? 'stopped' : 'finished'} · set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
+    : lostText(s.damage) && !s.player.in_pit ? `${lostText(s.damage)}. Box this lap: the stop repairs it.`
     : (t.punctured || []).length ? `Puncture: ${t.punctured.join(' and ')} ${t.punctured.length === 1 ? 'is' : 'are'} down. Box this lap.`
     : (t.failed || []).length ? `${t.failed.join(' and ')} ${t.failed.length === 1 ? 'has' : 'have'} no tread left: punctured or destroyed. Pit for tyres.`
     : t.laps_left == null ? `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
@@ -1073,7 +1088,8 @@ function drawStopBox(s) {
   if (on) {
     $('sb-head').textContent = c.head;
     $('sb-fuel').textContent = c.fuel || '';
-    $('sb-tyres').textContent = c.tyres || '';
+    // ... and the repair, when the stop makes one (a wheel or the bodywork off: lostparts.py).
+    $('sb-tyres').textContent = [c.tyres || '', c.repair ? 'Repair' : ''].filter(Boolean).join(' · ');
   }
   const changed = on !== boxWas;
   boxWas = on;

@@ -204,6 +204,17 @@ class LmuSourceTests(unittest.TestCase):
         self.assertEqual((s.extra["tyre_flat"], s.extra["tyre_pressure_kpa"]),
                          ([False] * 4, [182.5, None, 171.25, 170.0]))
 
+    def test_the_wheel_and_bodywork_off_flags_are_given(self):
+        # For the lost-part watch (lostparts.py): each wheel's mDetached, FL FR RL RR, and the car's own.
+        self.game.publish(500.0)
+        s = self.src.poll()
+        self.assertEqual((s.extra["wheel_detached"], s.extra["part_detached"]), ([False] * 4, False))
+        self.tele.mWheel[1].mDetached = True
+        self.tele.mDetached = True
+        self.game.publish(501.0)
+        s = self.src.poll()
+        self.assertEqual((s.extra["wheel_detached"], s.extra["part_detached"]), ([False, True, False, False], True))
+
     def test_snapshot_fields(self):
         self.me.mLastLapTime, self.me.mLastSector1, self.me.mLastSector2 = 100.0, 30.0, 70.0
         self.me.mBestLapTime, self.me.mNumPitstops, self.me.mInPits = 99.5, 2, False

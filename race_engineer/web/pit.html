@@ -207,6 +207,16 @@ const WHEEL = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear 
 const failedText = list => list.map(w => WHEEL[w] || w).join(' and ') + (list.length === 1 ? ' tyre has failed' : ' tyres have failed');
 // A puncture (punctures.py), as the voice says it: 'Puncture, front left'.
 const punctText = list => 'Puncture, ' + list.map(w => WHEEL[w] || w).join(' and ');
+// A wheel or the bodywork off (state.damage, lostparts.py), as the voice says it: 'Front left wheel
+// lost.', 'Bodywork off: heavy damage.'; '' with nothing off.
+function lostText(dmg) {
+  if (!dmg || !dmg.major) return '';
+  const off = dmg.lost_wheels || [], bits = [];
+  if (off.length) bits.push(off.map(x => WHEEL[x] || x).join(' and ') + (off.length === 1 ? ' wheel lost.' : ' wheels lost.'));
+  if (dmg.lost_bodywork) bits.push('Bodywork off: heavy damage.');
+  const out = bits.join(' ');
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
 function clock(s) {
   s = Math.max(0, Math.round(s));
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
@@ -312,6 +322,7 @@ function drawCall(s) {
   const n = s.next_stop || {}, box = $('call'), p = s.player;
   const failed = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.failed || [] : [];
   const punct = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.punctured || [] : [];
+  const gone = !p.finished && !s.session.finished && !p.in_pit ? lostText(s.damage) : '';
   // The plan only works on less fuel a lap: still so once the driver is on the target.
   const saving = !!(n.save && n.save.fuel_target != null);
   const xo = !p.finished && !s.session.finished ? s.crossover : null;   // the lap-time crossover (wets / slicks)
@@ -324,6 +335,11 @@ function drawCall(s) {
     if (p.stopped_early) { head = 'Stopped'; sub = 'Fuel, energy and tyres are shown as the car stopped.'; }
   }
   else if (s.session.finished) { head = 'Chequered flag'; sub = 'Finish this lap.'; take = ''; }
+  else if (gone) {                               // a wheel or the bodywork off: the stop is this lap, and repairs it
+    // A puncture on a wheel that is off is not named as well, as the voice has it.
+    const more = punct.filter(w => !((s.damage || {}).lost_wheels || []).includes(w));
+    cls = 'now'; head = 'BOX THIS LAP'; sub = gone + (more.length ? ' ' + punctText(more) + '.' : '');
+  }
   else if (punct.length) {                       // a puncture: the stop is this lap, with at least that tyre new
     cls = 'now'; head = 'BOX THIS LAP'; sub = punctText(punct) + '.';
   }
@@ -388,7 +404,7 @@ function drawCall(s) {
     sub = 'End of lap ' + n.lap + (n.take ? ' · stop about ' + n.take.est_stop_s + ' s' : '');
   }
   // Not with "BOX NOW" (no stop lap, laps_until null): nothing comes "then" when the car cannot do another lap.
-  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length && !punct.length && !takeLines) {
+  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length && !punct.length && !gone && !takeLines) {
     const then = (n.then || []).length ? 'then lap ' + n.then.join(', ') : 'then to the finish';
     // The window, only when the stop counted down to is in it (not a plan with fewer stops, saving fuel).
     const win = n.lap >= (s.pit_window || {}).from && n.lap <= (s.pit_window || {}).to ? winText(s.pit_window, p.lap) : '';

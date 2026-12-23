@@ -161,6 +161,7 @@ In words:
 | `fuel.py` | Per-lap usage and the fuel-to-finish sums | `UsageTracker`, `plan()` |
 | `tyres.py` | Tyre wear (per condition), laps left on the set, sets used, the wear re-measured after a hit | `TyreTracker` |
 | `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
+| `lostparts.py` | A wheel or the bodywork off the car, from Le Mans Ultimate's `mDetached` flags (the idea from CrewChief V4), found only out on the track with the car driven live, until the repair; the words of its call | `LostPartWatch`, `lost_head()`, `lost_words()` |
 | `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
@@ -363,6 +364,10 @@ agree. On top of the raw data it:
   (`punctures.py`): `extra["tyre_flat"]` (`mWheel[].mFlat`) and
   `extra["tyre_pressure_kpa"]` (`mWheel[].mPressure`, kPa; None for a figure
   that is not a number), FL FR RL RR; not yet seen live on a puncture;
+- passes on the flags for a part off the car for the lost-part watch
+  (`lostparts.py`): `extra["wheel_detached"]` (`mWheel[].mDetached`, FL FR RL RR)
+  and `extra["part_detached"]` (the car's own `mDetached`); not yet seen live
+  with a part off;
 - passes on the pit limiter for `limiter.py`: `extra["limiter"]` with
   `available` (`mSpeedLimiterAvailable`), `on` (`mSpeedLimiter`) and `live`
   (`mInRealtime`, and the player's `mControl` 0: not at the monitor, not the
@@ -659,7 +664,17 @@ Its parts:
   state with `waiting` set.
 - **The headline** (`call.headline`): after the plans, in the pit screen's
   order, so the main page and the pit screen say the same thing (finished, the
-  flag, in the pits, a puncture, a failed tyre, then "BOX NOW", then "BOX FOR WETS").
+  flag, in the pits, a wheel or the bodywork off, a puncture, a failed tyre, then "BOX NOW", then "BOX FOR WETS").
+- **A wheel or the bodywork off** (`lostparts.LostPartWatch`, fed every update
+  before the damage state with the flags, the pit lane and `model.not_driven`; it
+  finds nothing in the pit lane, at the monitor or with the AI driving):
+  `_damage_state` makes it major damage (`damage.major`, `lost_wheels`,
+  `lost_bodywork`, `lost_n`; at least `LOST_REPAIR_DENTS` dent points of repair
+  with no figure from the game). On track `_lost_stop` makes the next stop this
+  lap with `repair` true (a stop this lap already, a puncture's, is kept with the
+  repair), `next_stop["lost"]` says what is off, the locked plan's countdown is
+  made the same stop (`_puncture_guide`), and in the pits `_lost_pit` makes the
+  stop being made repair it.
 - **A puncture** (`punctures.PunctureWatch`, fed every update before the plans with
   the flat flags, the pressures and the tread; its state is `tyres.punctured`):
   while a tyre is down and the car is on track, `_puncture_stop` makes the next
@@ -2418,7 +2433,10 @@ nothing is saved until Start or the window closes.
   not), the pit limiter's reminders ("Limiter." at the pit entry with it off,
   "Limiter off." 2 s after the pit exit with it on: `limiter.LimiterWatch`, ahead
   of every other call of the update, dropped rather than said late),
-  plus a puncture call ("Puncture, front left. Box this lap.", first of all,
+  plus a lost-part call ("You've lost the front left wheel. Box.", "Bodywork
+  off: heavy damage. Box this lap.", before even a puncture, at once and once for
+  each part lost, `damage.lost_n`; the box call too when the stop is this lap,
+  with "Repair the damage."), a puncture call ("Puncture, front left. Box this lap.", first of all,
   at once and once; the box call itself when the stop is this lap), a failed-tyre
   call and a tyre-wear warning. Where the car comes out is a call of its own
   ("Rejoin P14.", or "Rejoin P5 in class." with more than one class) at one lap
@@ -2480,7 +2498,7 @@ nothing is saved until Start or the window closes.
   that came during the stop is not said after it).
 - `Call`: a `str` with an `urgent` flag, so every existing string comparison
   still works. Urgent: every pit call (the box countdown, "Box, box", box now,
-  the fuel ratio warning, the tyre warning, a failed tyre, a puncture, the crossover's tyre
+  the fuel ratio warning, the tyre warning, a failed tyre, a puncture, a lost wheel or bodywork, the crossover's tyre
   calls, with any driver change, and the pit limiter's reminders). Not urgent ("info"): the gap, fastest-sector
   and weather calls, and the re-check call. `Speaker` is
   still importable from here (it lives in `voice.py`).

@@ -36,6 +36,7 @@ from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unse
                      own_cost_se, pit_lane_car, player_in_pit)
 from .limits import TrackLimits
 from .limiter import limiter_state
+from .lostparts import LOST_REPAIR_DENTS, LostPartWatch, lost_text
 from .penalties import PenaltyTracker
 from .pitlog import STILL_KPH, PitStopTracker
 from .sectors import SectorBests
@@ -144,6 +145,8 @@ class Engineer:
         self.tyres = TyreTracker(allocation_sets=tyre_sets)
         # Punctures (punctures.py): the game's flat flags and the tyre pressures, corner by corner.
         self.punctures = PunctureWatch()
+        # Lost parts (lostparts.py): a wheel or the bodywork off the car, as the game flags them.
+        self.lost = LostPartWatch()
         # Team races: who is driving and for how long, and the race's driver rules (team.py).
         self.team = teammod.Tracker(team)
         self._swap_hold: tuple[int, str | None] | None = None   # the swap shown for the stop about to be made
@@ -691,7 +694,11 @@ class Engineer:
                 self.ratio_laps.append(self.fuel.last_lap_used / self.energy.last_lap_used)
             self.tyres.new_tyres_left = snap.extra.get("new_tyres_left")
             # The player's own hits, before the tyres: a lap with a hit in it never sets the wear rate.
-            self._damage = self._damage_state(snap, self._per_dent(snap, player))
+            # A wheel or the bodywork off (lostparts.py) is major damage: only found out on the track
+            # with the car driven live, and let go with the repair.
+            lost = self.lost.update(snap.elapsed_s, player.in_pit, away, snap.extra.get("wheel_detached"),
+                                    snap.extra.get("part_detached"))
+            self._damage = self._damage_state(snap, self._per_dent(snap, player, lost), lost)
             closed = self.hits.update(snap, player, laps=player.laps, lap_frac=player.lap_frac,
                                       in_pit=player.in_pit, racing=racing, rates=self.tyres.per_lap,
                                       lap_s=self.lap_times[-1] if self.lap_times else None,
@@ -1051,15 +1058,24 @@ class Engineer:
         state["next_stop"] = next_stop(state)
         down = [] if over else (state["tyres"] or {}).get("punctured") or []
         punct = [] if player.in_pit else down
+        # A wheel or the bodywork off (lostparts.py, in state["damage"]): major damage, a stop to repair it.
+        lost_dmg = None if over or not (self._damage or {}).get("major") else self._damage
+        lost_now = None if player.in_pit else lost_dmg
         if punct:
             # A puncture: the stop is this lap, whatever the plan said, with at least that tyre new.
             self._puncture_stop(state["next_stop"], race, punct, player)
-            if state["guide"]:
-                # A locked plan's countdown on Main is the same stop: never "Box in 24 laps" beside it.
-                state["guide"] = self._puncture_guide(state["guide"], state["next_stop"])
-        elif down:
+        if lost_now:
+            # A part off: the stop is this lap too, and it repairs the car (with a puncture, the same stop).
+            self._lost_stop(state["next_stop"], race, lost_now, player)
+        if (punct or lost_now) and state["guide"]:
+            # A locked plan's countdown on Main is the same stop: never "Box in 24 laps" beside it.
+            state["guide"] = self._puncture_guide(state["guide"], state["next_stop"])
+        if down and not punct:
             # In the pits with the tyre still down: "This stop" fits it (never "Keep These Tyres").
             state["guide"] = self._puncture_pit(state["next_stop"], state["guide"], down)
+        if lost_dmg and not lost_now:
+            # In the pits with the part still off: "This stop" repairs it.
+            state["guide"] = self._lost_pit(state["next_stop"], state["guide"], lost_dmg)
         if not over:
             self._game_take(state["next_stop"], player, pit["assume"])
             self._plan_fill(state["next_stop"], snap, player, pit["assume"])
@@ -1088,6 +1104,9 @@ class Engineer:
             dmg = self._damage or {}
             self.pitstops.update(snap, player, player.laps + 1, self._stop_expect, served, live={
                 "game_stop": self._game_stop, "repair_s": dmg.get("repair_s"), "repair_from": dmg.get("repair_from"),
+                # A wheel or the bodywork off (lostparts.py): the stop's record says so, and no repair
+                # rate a dent is learnt from it (_learn_repair, stoptime.log_repair_rates).
+                "lost_part": bool(dmg.get("major")),
                 "game_repair_s": stoptime.game_repair_s(snap.extra)[0], "class_place": me["class_place"],
                 "rejoin": self.pit_rejoin,
                 # The game's figure without the repair as latched in the pit lane (tyres added or a
@@ -1110,6 +1129,9 @@ class Engineer:
             state["call"]["headline"] = "Chequered flag. Finish this lap."
         elif player.in_pit and not plans:        # no fuel in yet, so nothing to plan from: not "need one clean lap"
             state["call"]["headline"] = "In the pits."
+        elif lost_now:
+            # A wheel or the bodywork off: the stop is this lap and repairs it (_lost_stop), as the voice says.
+            state["call"]["headline"] = f"Box this lap: {lost_text(lost_now['lost_wheels'], lost_now['lost_bodywork'])}."
         elif punct:
             # A puncture: the stop is this lap (_puncture_stop), and the voice says the same.
             state["call"]["headline"] = f"Box this lap: puncture, {' and '.join(WHEEL_WORDS[w] for w in punct)}."
@@ -3067,9 +3089,10 @@ class Engineer:
 
     def _learn_repair(self, snap: Snapshot, player: CarSnap, stop: dict) -> None:
         """A stop that repaired the car (Le Mans Ultimate): the seconds a dent point it took, for this
-        class (stoptime.RepairRates)."""
+        class (stoptime.RepairRates). Not a stop made with a wheel or the bodywork off (its
+        "lost_part": lostparts.py): that repair is not so many seconds a dent."""
         if snap.extra.get("game") != "lmu" or not stop.get("repaired") or stop.get("driver_change") \
-                or stop.get("penalty_served") or stop.get("entry_seen") is False:
+                or stop.get("penalty_served") or stop.get("entry_seen") is False or stop.get("lost_part"):
             return                               # (first seen part-way through: the time it stood is not whole)
         self.repair_rates.learn(player.cls, stoptime.repair_rate(stop.get("still_s"), stop.get("menu_base_s"),
                                                                  stop.get("damage_before")))
@@ -3136,8 +3159,9 @@ class Engineer:
 
     @staticmethod
     def _puncture_guide(guide: dict, ns: dict) -> dict:
-        """A locked plan's countdown (state["guide"]) made the puncture's stop (`ns`, from
-        _puncture_stop): this lap, with what that stop takes. A copy; the plan itself is not changed."""
+        """A locked plan's countdown (state["guide"]) made the puncture's or the lost part's stop (`ns`,
+        from _puncture_stop, _lost_stop): this lap, with what that stop takes. A copy; the plan itself
+        is not changed."""
         if guide.get("phase") not in ("run", "box"):
             return guide                                 # "BOX NOW" (no fuel for a lap) or "No more stops"
         return dict(guide, phase="box", headline="BOX THIS LAP", sub=f"Pit at the end of lap {ns['lap']}.",
@@ -3196,6 +3220,64 @@ class Engineer:
         take = self._puncture_fit(take, want, corners)
         ns.update(source=ns.get("source") or "puncture", phase="box", lap=lap, laps_until=0, take=take, then=then,
                   to_entry_laps=to_entry(lap, race["current_lap"], player.lap_frac, ns.get("entry_frac")))
+
+    @staticmethod
+    def _repair_fit(take: dict, dmg: dict) -> dict:
+        """`take` as it is when it repairs the car (its "repair" True, with the repair's seconds in it),
+        else a copy that does: "repair" True, and the repair (state["damage"]) added to its time stood
+        when the stop had none in it. Its fill and tyres are kept."""
+        if take.get("repair") is True and (take.get("repair_s") or not dmg.get("repair_s")):
+            return take
+        out = dict(take, repair=True)
+        repair = round(dmg.get("repair_s") or 0.0)
+        if not out.get("repair_s") and repair > 0:
+            out["repair_s"] = repair
+            if out.get("est_stop_s") is not None:
+                out["est_stop_s"] = round(out["est_stop_s"] + repair)
+        return out
+
+    @staticmethod
+    def _lost_of(dmg: dict) -> dict:
+        return {"wheels": list(dmg.get("lost_wheels") or []), "bodywork": bool(dmg.get("lost_bodywork"))}
+
+    def _lost_stop(self, ns: dict, race: dict, dmg: dict, player: CarSnap) -> None:
+        """A wheel or the bodywork off (lostparts.py; `dmg` is state["damage"], "major"): the next
+        stop is made this lap and repairs the car. A stop this lap already (a puncture's, the plan's)
+        is kept, with the repair. Otherwise the rest of the race is planned from a stop this lap as the
+        plans are (follow_plan: the repair, race["repair_s"], is in its time stood); with no burn
+        figure yet the stop is the repair alone. `ns` (state["next_stop"]) is changed in place; its
+        "lost" is what is off: {"wheels", "bodywork"}."""
+        lap = race["current_lap"]
+        ns["lost"] = self._lost_of(dmg)
+        if ns.get("laps_until") == 0 and ns.get("lap") == lap and ns.get("take"):
+            ns["take"] = self._repair_fit(ns["take"], dmg)
+            ns["phase"] = "box"
+            return
+        first = None
+        try:
+            first = follow_plan(stop_lap=lap, **race)
+        except Exception:                                # noqa: BLE001 - the call is never lost to the sums
+            traceback.print_exc()
+        if first and first["stops"] and first["stops"][0]["lap"] == lap:
+            take, then = first["stops"][0], [st["lap"] for st in first["stops"][1:]]
+        else:
+            take, then = {"lap": lap, "fuel_unknown": True}, []
+        ns.update(source=ns.get("source") or "damage", phase="box", lap=lap, laps_until=0,
+                  take=self._repair_fit(take, dmg), then=then,
+                  to_entry_laps=to_entry(lap, race["current_lap"], player.lap_frac, ns.get("entry_frac")))
+
+    def _lost_pit(self, ns: dict, guide: dict | None, dmg: dict) -> dict | None:
+        """In the pits with a wheel or the bodywork still off: the stop being made ("This stop", the
+        stop box) repairs the car, as the stop called for it did. `ns` is changed in place; returns
+        the locked plan's guide to show (a copy when its take changes)."""
+        ns["lost"] = self._lost_of(dmg)
+        if ns.get("take"):
+            ns["take"] = self._repair_fit(ns["take"], dmg)
+        if guide and guide.get("take"):
+            fit = self._repair_fit(guide["take"], dmg)
+            if fit is not guide["take"]:
+                guide = dict(guide, take=fit)
+        return guide
 
     def _game_take(self, ns: dict, player: CarSnap, a: Assumptions) -> None:
         """The stop counted down to, from a lap out (and on the in-lap): its time stood still is the
@@ -5864,7 +5946,8 @@ class Engineer:
                     self._trigger = f"{who} pitted (stop {c.pit_stops})"
 
     @staticmethod
-    def _damage_state(snap: Snapshot, per_dent: tuple[float, str] | None = None) -> dict | None:
+    def _damage_state(snap: Snapshot, per_dent: tuple[float, str] | None = None,
+                      lost: dict | None = None) -> dict | None:
         """The car's damage and what repairing it adds to the next stop, or None when there is no
         damage: no damage level (or level 0), no repair time above 0 and no optional repair above 0
         (a clean car, whatever the game sends).
@@ -5880,12 +5963,20 @@ class Engineer:
         the menu read as "Do Not Repair", the 0 is not trusted (it read 0 with 3 dents on the car and
         the stop stood 33 s longer): the dent level times `per_dent` ((seconds a dent, "learnt" or
         "assumed"): stoptime.RepairRates, else REPAIR_S_PER_DENT), "estimate". It then also says
-        "per_dent_s", "per_dent_from" and "game_repair_s" (the game's figure above 0, else None)."""
+        "per_dent_s", "per_dent_from" and "game_repair_s" (the game's figure above 0, else None).
+
+        A wheel or the bodywork off the car (`lost`: lostparts.LostPartWatch.state(), Le Mans
+        Ultimate's mDetached flags) is major damage whatever the dent total says: the state is made
+        with no dents at all, says "major": True, "lost_wheels" (FL FR RL RR order) and
+        "lost_bodywork", and "lost_n" (the episode, for the call said once), and with no repair
+        figure above 0 from the game the repair is at least LOST_REPAIR_DENTS dent points
+        ("estimate"; the game's own figure wins). Those keys are there only with a part lost."""
         x = snap.extra
         level = _num(x.get("damage"))
         given = _num(x.get("pit_repair_s"))
         optional = _num(x.get("pit_opt_repair_s"))
-        if (level or 0) <= 0 and (given or 0) <= 0 and (optional or 0) <= 0:
+        major = bool(lost and (lost.get("wheels") or lost.get("bodywork")))
+        if not major and (level or 0) <= 0 and (given or 0) <= 0 and (optional or 0) <= 0:
             return None
         repair_set = x.get("repair_set")
         repair_set = repair_set if isinstance(repair_set, bool) else None
@@ -5898,29 +5989,39 @@ class Engineer:
                 repair, source = game_s, "game"
             else:
                 repair, source = 0.0, None
-            return {"level": None if level is None else int(level), "repair_s": round(repair, 1),
-                    "repair_from": source, "repair_set": repair_set, "optional_s": optional,
-                    "per_dent_s": round(per, 2), "per_dent_from": per_from,
-                    "game_repair_s": None if game_s is None else round(game_s, 1)}
-        if repair_set is False:
-            repair, source = 0.0, None
-        elif given is not None:
-            repair, source = max(0.0, float(given)), "game"
-        elif level is not None and level > 0:
-            repair, source = REPAIR_S_PER_DENT * level, "estimate"
+            if major and game_s is None and repair < per * LOST_REPAIR_DENTS:
+                repair, source = per * LOST_REPAIR_DENTS, "estimate"     # a part off: never a small repair
+            out = {"level": None if level is None else int(level), "repair_s": round(repair, 1),
+                   "repair_from": source, "repair_set": repair_set, "optional_s": optional,
+                   "per_dent_s": round(per, 2), "per_dent_from": per_from,
+                   "game_repair_s": None if game_s is None else round(game_s, 1)}
         else:
-            repair, source = 0.0, None
-        return {"level": None if level is None else int(level), "repair_s": round(repair, 1),
-                "repair_from": source, "repair_set": repair_set, "optional_s": optional}
+            if repair_set is False:
+                repair, source = 0.0, None
+            elif given is not None:
+                repair, source = max(0.0, float(given)), "game"
+            elif level is not None and level > 0:
+                repair, source = REPAIR_S_PER_DENT * level, "estimate"
+            else:
+                repair, source = 0.0, None
+            if major and source != "game" and repair < REPAIR_S_PER_DENT * LOST_REPAIR_DENTS:
+                repair, source = REPAIR_S_PER_DENT * LOST_REPAIR_DENTS, "estimate"
+            out = {"level": None if level is None else int(level), "repair_s": round(repair, 1),
+                   "repair_from": source, "repair_set": repair_set, "optional_s": optional}
+        if major:
+            out.update(major=True, lost_wheels=list(lost.get("wheels") or []),
+                       lost_bodywork=bool(lost.get("bodywork")), lost_n=lost.get("n"))
+        return out
 
-    def _per_dent(self, snap: Snapshot, player: CarSnap) -> tuple[float, str] | None:
+    def _per_dent(self, snap: Snapshot, player: CarSnap, lost: dict | None = None) -> tuple[float, str] | None:
         """The repair a dent point for the player's class (stoptime.RepairRates), when Le Mans
-        Ultimate shows dents on the car. The saved logs are read once, in the background, as soon as
-        the class is known (never in the update straight after a hit)."""
+        Ultimate shows dents on the car, or a part off it (`lost`: lostparts.py). The saved logs are
+        read once, in the background, as soon as the class is known (never in the update straight
+        after a hit)."""
         if snap.extra.get("game") != "lmu":
             return None
         self.repair_rates.preload(player.cls, "lmu")
-        if (_num(snap.extra.get("damage")) or 0) <= 0:
+        if (_num(snap.extra.get("damage")) or 0) <= 0 and not lost:
             return None
         return self.repair_rates.rate(player.cls)
 

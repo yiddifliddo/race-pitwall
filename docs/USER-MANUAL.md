@@ -527,7 +527,7 @@ no menus, no swipes and nothing to hover over.
 - **The pit call on the Pit tab.** On Main, Stops, Review and Setup, the Pit tab shows
   the pit call, so tapping away from the pit screen never loses it:
   - "Pit · BOX" with an amber outline: box this lap or next lap;
-  - "Pit · BOX NOW" in red: box now (a puncture, a failed tyre, a penalty to serve, the
+  - "Pit · BOX NOW" in red: box now (a lost wheel or bodywork, a puncture, a failed tyre, a penalty to serve, the
     car cannot do another lap, or the other tyres are quicker by more than the
     stop costs);
   - plain "Pit" otherwise. On a narrow screen it shows just "BOX" or "BOX NOW".
@@ -894,6 +894,11 @@ shown in a race (the banner and the stop box take over) or on a test day.
   Ultimate says, else "Sets left: 3 of 4" counted against `--tyre-sets`.
 - Le Mans Ultimate: a puncture (see [Punctures](#punctures)) marks that wheel and
   says "Puncture: FL is down. Box this lap."
+- Le Mans Ultimate: a wheel that has come off (see
+  [Lost wheel and bodywork](#lost-wheel-and-bodywork)) is marked "WHEEL LOST",
+  and the line says "Front left wheel lost. Box this lap: the stop repairs it."
+  ("Bodywork off: heavy damage. ..." for the bodywork); the damage line under
+  the heading starts with it too.
 - A tyre with no tread left shows as failed: "FL has no tread left: punctured or
   destroyed. Pit for tyres."
 - **After a spin, contact or tyre hit** (see
@@ -1077,6 +1082,7 @@ plan: ELMS Super 60 Spa" (see [Race plan](#race-plan)), and during a practice da
 | "BOX THIS LAP" | Pit at the end of this lap | Amber |
 | "BOX NOW" | The car cannot do another lap on its fuel or energy | Red |
 | "BOX FOR WETS" (or "BOX FOR INTERS"; back to the dry kind by your car's dry compound, "BOX FOR MEDIUMS" in a GT3, and "BOX FOR SLICKS" only when the car's dry compound is not known) with the evidence under it, for example "Wets 4.2 s a lap quicker (cars #7, #12, 2 laps)" | The lap times say the other tyres are quicker by more than the extra stop costs, and no locked plan stops later (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) | Red |
+| "BOX THIS LAP" with "Front left wheel lost." or "Bodywork off: heavy damage." and what the stop takes, with "Repair" | Le Mans Ultimate: a wheel or the bodywork is off (see [Lost wheel and bodywork](#lost-wheel-and-bodywork)). Not in the pit lane. | Red |
 | "BOX THIS LAP" with "Puncture, front left." and what the stop takes ("Front Mediums. Keep Rears.") | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). The tyre gauge says "Puncture, front left: box this lap". | Red |
 | "BOX THIS LAP" with "The front left tyre has failed." | A tyre has failed | Red |
 | "In the pits" | You are in the pit lane | White border |
@@ -2272,6 +2278,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). Said first, at once, once for the tyres down on a set, and never in the pit lane. It is the box call for the lap, with what the car takes; when the box call was said already, just "Puncture, front left. Box this lap." If you stay out, the next lap's box call is said as for any stop ("Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."), without the puncture again. |
+| "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." | Le Mans Ultimate: a wheel or the bodywork has come off (see [Lost wheel and bodywork](#lost-wheel-and-bodywork)). Said first of all, at once, once for each part lost, only while you are driving out on the track. With the box call for the lap still to say, it is that call too: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Limiter." | You came into the pit lane with the pit limiter off. Said at once, ahead of any other call. At most once every 30 seconds (see [The pit limiter](#the-pit-limiter)). |
 | "Limiter off." | The pit limiter is still on 2 seconds after the pit exit. At most once every 30 seconds. |
@@ -2769,6 +2776,35 @@ puncture, front left.", the tyre panel marks the wheel, and the Pit screen says
 BOX THIS LAP. If you stay out, the next lap's box call is said as for any stop.
 The puncture clears once the tyre is changed. iRacing gives no live tyre pressure or flat flag, so there
 is no puncture call there.
+
+### Lost wheel and bodywork
+
+Le Mans Ultimate only. The game flags a wheel that has come off the car, and a
+part of the car (the bodywork) that has come off it; the app reads both flags
+(the idea comes from CrewChief). Either one is major damage, however few dents
+the car shows.
+
+Bernie says it once, at once, before any other call: "You've lost the front
+left wheel. Box." or "Bodywork off: heavy damage. Box this lap." When the box
+call for the lap is still to say, it is the same call, with what the car takes
+and "Repair the damage." A puncture found at the same moment is named in it;
+a puncture on the wheel that is off is not called as well. The next stop moves
+to this lap with the repair in it, and the rest of the race is planned from
+there. When the game gives no repair time, a lost part counts as at least 4
+damage points of repair (about 44 seconds, or what your repaired stops in that
+class took). Set the pit menu's DAMAGE item to repair: the app only reads the
+game, it never sets the menu.
+
+Main's headline says "Box this lap: front left wheel lost." (or "Box this lap:
+bodywork off, heavy damage."), the tyre panel marks the wheel "WHEEL LOST", and
+the stop box adds "Repair"; the Pit screen says BOX THIS LAP with what is off.
+A plan you locked counts down to that stop too.
+
+It is looked for only out on the track with you driving: never in the pit lane
+or the garage, at the monitor, with the AI driving your car, or in a replay. A
+part still off when you are back in the car is called then. It clears with the
+repair in the pits. If you stay out, the next lap's box call is said as for any
+stop. iRacing gives no such flag, so there is no call there.
 
 ### The pit limiter
 

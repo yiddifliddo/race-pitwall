@@ -124,6 +124,28 @@ While the version starts with 0, anything can still change between versions.
   or pace figure and are not drawn on the map. Nothing is said about it.
   The lap log marks such a lap `not_driven: "ai"`. Not yet seen live: the
   values the game gives in a replay and at the monitor.
+- Le Mans Ultimate: a lost wheel or lost bodywork is now called and planned
+  for. Before, the damage came only from the dent total, so a car with a
+  wheel gone could be told no more than a few dents. The app now reads the
+  game's flag for each wheel that has come off and the car's flag for a part
+  that has come off (`mDetached`; the idea from CrewChief). Either one is
+  major damage. Bernie says it once, at once: "You've lost the front left
+  wheel. Box." or "Bodywork off: heavy damage. Box this lap." With the box
+  call for the lap still to say, it is that call too, with what the car takes
+  and "Repair the damage." The stop is planned for this lap with the repair
+  in it, and the rest of the race from there; a locked plan counts down to
+  that stop too. With no repair figure from the game, a lost part counts as
+  at least 4 dent points of repair (about 44 seconds at 11 seconds a point,
+  or what your repaired stops in that class took). Main shows the wheel as
+  "WHEEL LOST", the damage line and "Repair" in the stop box; the Pit screen
+  shows "BOX THIS LAP" with what is lost. It is found only out on the track
+  with you driving (never in the pit lane, at the monitor, with the AI
+  driving or in a replay), and it clears with the repair in the pits. A
+  puncture on a wheel that is off is not called as well. A stop made with a
+  part off is marked so in the pit log and teaches nothing about the repair
+  time a dent point takes, in that race or later. iRacing gives no
+  such flag, so there is no call there. Not yet seen live: how the flags
+  move in Le Mans Ultimate.
 
 ### Changed
 
