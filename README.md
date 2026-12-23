@@ -1030,6 +1030,19 @@ is too low, and the voice says "Fuel ratio too low. Set 0.95." once a stint
 from three laps out. You set the menu; the app never changes it. See
 [the user manual](docs/USER-MANUAL.md#the-fuel-ratio-le-mans-ultimate).
 
+### Pit menu fuel (Le Mans Ultimate, cars without virtual energy)
+
+Cars without virtual energy (LMP2, LMP3) set their fuel with the pit menu's
+FUEL item ("45L/4 laps": the tank is filled to 45 L). The app reads the setting
+from the game's web API (GET only; "+" settings, which add litres, and gallons
+too) and checks it against the next stop: the fuel the car arrives with plus
+what the stop puts in. The main screen shows "Pit menu fuel: set 45L/4 laps ·
+needs 51L/5 laps" with a warning when it puts in too little, the pit screen
+warns too, and the voice says "Pit menu fuel too low. Set 51 litres, 5 laps."
+once a stint from three laps out. You set the menu; the app never changes it.
+The idea comes from CrewChief V4. See
+[the user manual](docs/USER-MANUAL.md#pit-menu-fuel-le-mans-ultimate).
+
 ### Undercut
 
 Once there are 8 clean laps on your tyres, the app measures how much they fade,
@@ -1168,6 +1181,7 @@ are in the pits, and never after the flag.
 | The tyres for this stop change after "Box this lap." was said | "Box for Mediums." ("Box for wets.", once) |
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
+| Le Mans Ultimate car without virtual energy: the pit menu's FUEL setting puts in too little for the next stop, three laps or less before it (once a stint) | "Pit menu fuel too low. Set 51 litres, 5 laps." ("Set plus 30 litres, 3 laps." with "+" settings) |
 | A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |
 | Le Mans Ultimate: a puncture (the game marks the tyre flat, it reads under 30 kPa, or it has lost 30 kPa more than any other tyre since the pit exit and is the lowest of the four, for 2 seconds). Said first, at once and once, never in the pit lane | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." It is the box call itself: the stop is planned for this lap with at least that tyre's axle new. |
 | Le Mans Ultimate: a wheel or the bodywork comes off (the game's own flags), out on the track with you driving. Said first of all, at once and once for each part lost, never in the pit lane, at the monitor or in a replay | "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." With the box call for the lap still to say it is that call too, with what the car takes: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." The stop is planned for this lap with the repair. |

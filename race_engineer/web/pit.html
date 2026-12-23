@@ -428,6 +428,8 @@ function drawCall(s) {
   $('c-sub').textContent = sub;
   // The pit menu's fuel ratio is too low for the coming stop: say so here too, while there is a stop to come.
   const ratioLow = p.ratio_status === 'low' && p.ratio_recommended != null && n.take && !p.finished && !s.session.finished;
+  // A car without virtual energy: the pit menu's FUEL setting puts in too little for the coming stop.
+  const menuFuelLow = p.menu_fuel_status === 'low' && p.menu_fuel_rec != null && n.take && !p.finished && !s.session.finished;
   // Team races: the pit menu's DRIVER setting does not match the plan for this stop.
   const menu = s.team && s.team.menu_advice && !p.finished && !s.session.finished ? s.team.menu_advice : '';
   // Every warning that applies, not just the first.
@@ -437,7 +439,8 @@ function drawCall(s) {
   // "Plan changed. <why>" (the same words without the lap).
   const change = p.finished || s.session.finished ? '' : planChange(s.baseline, p.lap);
   const engineSaysIt = !!change && typeof n.warning === 'string' && n.warning.startsWith('Plan changed.');
-  const said = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '', menu, tyreMenu]
+  const said = [n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '',
+                menuFuelLow ? 'Pit menu fuel too low: set ' + p.menu_fuel_rec : '', menu, tyreMenu]
     .filter(Boolean).join(' · ');
   const warn = !change ? said : engineSaysIt ? change + said.slice(n.warning.length)   // n.warning is the first of them
     : [change, said].filter(Boolean).join(' · ');

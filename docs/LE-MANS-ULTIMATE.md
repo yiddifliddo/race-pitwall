@@ -470,14 +470,14 @@ for them:
 | Endpoint | How often | Kept for | Used for |
 |---|---|---|---|
 | `/rest/strategy/pitstop-estimate` | Every round (about every 5 s) | 20 s | How long the stop set in the game's pit menu would take, in seconds, its driver swap time (see [Team races](#team-races)), and what the damage repair adds to it (its `damage` part; see [Damage and the repair](#damage-and-the-repair)). |
-| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), the DRIVER item (see [Team races](#team-races)), the tyres for the next stop (the `TIRES:` item, else the four per-wheel items: "No Change", "New Medium", "New Wet", or mixed), and whether the `DAMAGE:` item is set to repair. Read only; the app never changes the menu. |
+| `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), what a car without virtual energy has its `FUEL:` item set to (see [The fuel item](#the-fuel-item)), the DRIVER item (see [Team races](#team-races)), the tyres for the next stop (the `TIRES:` item, else the four per-wheel items: "No Change", "New Medium", "New Wet", or mixed), and whether the `DAMAGE:` item is set to repair. Read only; the app never changes the menu. |
 | `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
 | `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation (the app divides by four to get sets left), the car's compounds (`optimalCompoundConditions`: `Medium` and `Wet` for the GT3) and which are offered as new sets (`tireInvGarageOptions`). The game counts new tyres only in all, not per compound. |
 | `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
 | `/rest/sessions/?` | Every round until it answers, then not again in that session | The session | The session's rules: the fuel use and tyre wear multipliers, the formation laps, the race length and the tyre rules (see [The session's rules](#the-sessions-rules)). |
 
 Each endpoint is asked once a round, even when the app takes several things from
-its answer (the pit menu gives the fuel ratio, the DRIVER item, the tyres and the
+its answer (the pit menu gives the fuel ratio, the FUEL item, the DRIVER item, the tyres and the
 DAMAGE item; the estimate gives the stop time, the swap time and the repair
 time; tyre management gives the new tyres and the compounds), so they all come
 from the same answer.
@@ -583,7 +583,8 @@ reads the chosen setting's text (`0.96`, `100% 33 laps`) and never works the val
 out from the index. The top of the ratio menu is the text of its last setting
 (`1.20` in the GT3); until it is read, 1.20 is assumed. A car without virtual
 energy has a `FUEL:` item instead (not yet seen live); it is planned in litres
-as before. A car whose menu has a `FUEL:` item beside `VIRTUAL ENERGY:` is
+as before, and its setting is read and checked (see [The fuel item](#the-fuel-item)).
+A car whose menu has a `FUEL:` item beside `VIRTUAL ENERGY:` is
 given an energy target and litres, never a ratio (as is a car whose menu has
 not been read). For a race plan's stop to its next planned stop, and for the
 data run's loads, those litres last 0.15 of a lap longer than the energy, as
@@ -598,6 +599,40 @@ own sum has it.
 What the app does with it is in [STRATEGY.md](STRATEGY.md#the-fuel-ratio). Without
 the web API (or `--no-web-api`) the app does not know the menu, and plans such a
 car in litres.
+
+### The fuel item
+
+A car without virtual energy (LMP2, LMP3 and the like: no `VIRTUAL ENERGY:`
+item, and no energy figure in the telemetry) sets its fuel with the pit menu's
+`FUEL:` item. Its settings read `5L/0 laps` to `63L/6 laps` (CrewChief's capture
+of such a car): the litres the tank is filled to at the stop, and the laps the
+game says they last. With the game's relative fuel strategy a setting starts with
+"+" (`+30L/3 laps`: the litres to add). The game may show gallons, in tenths
+(`12.0gal/4 laps`). The app reads the chosen setting's text, never the index
+(`lmu_source.parse_pit_fuel`, `parse_menu_fuel`), and sends it as
+`extra["pit_menu_fuel"]`: `set_l` (litres, gallons turned into litres), `text`
+(the setting as the menu shows it), `shown`, `unit` (`L` or `gal`), `laps`, `add`
+(a "+" setting), `top_l` (the most the menu offers) and `steps` (every setting
+of the same kind, as `[litres, shown, laps]`). A text that is not a fuel amount
+gives `set_l` null. With no unit, a figure in tenths is gallons and a whole
+figure litres, as rFactor 2 writes them. The forms, and that
+a setting without "+" is the level the tank is filled to, come from
+[CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence; thanks
+to its authors: its LMU pit-menu controller reads `VIRTUAL ENERGY:` first and
+otherwise the `FUEL:` item, its rFactor 2 parser reads `62L/6 laps`,
+`62.0gal/6 laps` and `+99`, and a "+" setting marks the relative fuel strategy,
+where it takes the fuel in the tank off the level it wants). The code is the
+app's own. CrewChief sets the menu; this app never does: GET only.
+
+The app checks the setting against the next stop (`menufuel.py`, the player's
+`menu_fuel_*` fields): the main screen shows "Pit menu fuel: set 45L/4 laps ·
+needs 51L/5 laps", the pit screen warns "Pit menu fuel too low: set 51L/5 laps",
+and the voice says "Pit menu fuel too low. Set 51 litres, 5 laps." once a stint
+from three laps out. The sums are in
+[STRATEGY.md](STRATEGY.md#the-pit-menus-fuel-item). A car with virtual energy is
+left to the fuel ratio, even with a `FUEL:` item beside it. **Not yet seen
+live:** the `FUEL:` item in a car of ours, the "+" and gallon forms in this game,
+and whether the game fills to the setting at the stop.
 
 #### What the game shows of the fuel
 
@@ -915,8 +950,10 @@ These are still assumptions:
   32 s assumed; see [Damage and the repair](#damage-and-the-repair));
 - the new-tyre count changing when a set is fitted, and whether the game adds
   the tyre-change time on top of refuelling as the app assumes;
-- a car without virtual energy (it should show no energy figure), and a car
-  with a `FUEL:` item beside its virtual energy;
+- a car without virtual energy (it should show no energy figure), its `FUEL:`
+  setting read and checked against the next stop (`45L/4 laps`, "+" and gallon
+  settings: see [The fuel item](#the-fuel-item)), and a car with a `FUEL:` item
+  beside its virtual energy;
 - a practice data run and a race plan followed through a race (both checked
   only in the simulator), and the game filling to energy x ratio at a stop;
 - the Race Day Brief before a real race: a calendar race at a real track, the

@@ -400,6 +400,7 @@ html.stack #map{height:60vw}
       <div class="practice-done" id="f-practice-done"></div>
       <div class="practice-ses" id="f-practice-ses"></div>
       <div class="advice" id="f-ratio" style="display:none"><span id="f-ratio-v"></span> <span class="ratio-warn" id="f-ratio-w"></span></div>
+      <div class="advice" id="f-mfuel" style="display:none"><span id="f-mfuel-v"></span> <span class="ratio-warn" id="f-mfuel-w"></span></div>
       <div class="tiles">
         <div class="tile"><div class="k">Burn rate</div><div class="v" id="f-burn">–</div><div class="s" id="f-burn-s">L per lap</div></div>
         <div class="tile"><div class="k">Fuel in tank</div><div class="v" id="f-fuel">–</div><div class="bar"><i id="f-fuel-bar"></i></div></div>
@@ -668,6 +669,17 @@ function drawFuel(p, pr, ses) {
     const w = $('f-ratio-w');
     w.className = 'ratio-warn' + (p.ratio_status === 'low' ? ' low' : '');
     w.textContent = p.ratio_advice || '';
+  }
+  // Cars without virtual energy (a FUEL item in the pit menu): the setting as the menu shows it, the
+  // setting the next stop needs, and in words when it puts in too little (menufuel.py).
+  $('f-mfuel').style.display = p.menu_fuel_mode && !p.finished ? '' : 'none';
+  if (p.menu_fuel_mode) {
+    const bits = ['set ' + p.menu_fuel_set];
+    if (p.menu_fuel_rec != null) bits.push('needs ' + p.menu_fuel_rec);
+    $('f-mfuel-v').textContent = 'Pit menu fuel: ' + bits.join(' · ');
+    const w = $('f-mfuel-w');
+    w.className = 'ratio-warn' + (p.menu_fuel_status === 'low' ? ' low' : '');
+    w.textContent = p.menu_fuel_advice || '';
   }
 }
 

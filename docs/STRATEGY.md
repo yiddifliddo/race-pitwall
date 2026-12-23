@@ -25,6 +25,7 @@ The rules live in these files, all under `race_engineer/`:
 | `history.py` | earlier sessions in matching conditions (the reference lap, and fuel, energy and wear until this session has its own) |
 | `lapprofile.py` | how lap time is spread round the lap |
 | `racelength.py` | how many laps your race will run |
+| `menufuel.py` | a Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting against what the next stop needs (see [The pit menu's fuel item](#the-pit-menus-fuel-item)) |
 | `plans.py` | the Plan A/B/C arithmetic and the pit stop time estimate; `fixed_plan()`, a plan with its stops on given laps |
 | `raceplan.py` | the race plan: its figures and where each came from, the race length, the pit spreads, the plan kept |
 | `raceday.py` | the Race Day Brief's Plans A, B and C before the race, each corner's wear and tyres at every stop, and the change checker (see [The Race Day Brief's plans](#the-race-day-briefs-plans)) |
@@ -811,6 +812,56 @@ fuel is carried. With no stop ahead, "needs" is what a full stint would need and
 nothing is checked. The pit screen shows the stop as "Energy to 85% · ratio 0.95"
 instead of litres, and "Fuel ratio too low: set 0.95" in its warning row (with
 any other warning, all are shown, joined by " · ").
+
+## The pit menu's fuel item
+
+A Le Mans Ultimate car without virtual energy (LMP2, LMP3 and the like) sets its
+fuel with the pit menu's `FUEL:` item instead, in litres: a setting such as
+`45L/4 laps` fills the tank to 45 L, and the game says how many laps that lasts.
+With the game's relative fuel strategy the settings start with "+" (`+30L/3
+laps`: 30 L to add), and the game may show gallons (`12.0gal/4 laps`). The app
+reads the setting from the game's web API (see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#the-fuel-item)) and checks it against
+the next stop, the way the fuel ratio is checked for a car with virtual energy.
+It never changes the menu. A car with virtual energy, a car whose menu has not
+been read, iRacing and the simulator are left as before.
+
+**What the stop needs.** The fuel in the tank when the car reaches the stop (the
+fuel now, less the burn a lap times the laps to the line at the end of the stop
+lap), plus what the stop puts in (the litres the box call says; for a stop that
+fills the tank, the tank). With "+" settings it is what the stop puts in. The
+setting to make is the first one the menu offers that is at least that (a
+quarter of a litre under is near enough); when none is, the top of the menu.
+
+```text
+arrive    = fuel now - F x laps to the stop's line       (never below 0, never above the tank C)
+put in    = the stop's litres (add), or C - arrive for a full tank; never above C - arrive
+needs     = arrive + put in       (a "+" menu: put in)
+set to    = the first setting of at least needs - 0.25 L, else the menu's top (capped)
+menu puts = setting - arrive (a "+" menu: setting), never below 0 or above C - arrive
+low       = setting below "set to"; short = put in - menu puts
+high      = menu puts at least 2 L more than put in (a stop with no fuel: not when the
+            setting is already the lowest the menu offers)
+```
+
+Example: 20 L in the tank at 3 L a lap, 3 laps to the stop, and a stop that
+puts in 40 L. The car arrives with 11 L, so the menu should read 51 L: with
+`45L/4 laps` set the stop puts in 6 L too few.
+
+**On screen and on the radio.** The fuel panel on the main screen shows "Pit
+menu fuel: set 45L/4 laps · needs 51L/5 laps", and in red "The pit menu puts in
+6 L too little. Set 51L/5 laps." When the setting is 2 L or more above what the
+stop needs it says how much extra fuel is carried ("About 9 L more fuel than
+needed. 51L/5 laps is enough."); a stop with no fuel and a setting that puts
+some in says so too, unless the setting is already the lowest the menu offers.
+A menu in part litres is written as it shows them ("51.5L/5 laps"). When even
+the top of the menu is short it says that ("Even the top of the pit menu,
+63L/6 laps, is 6 L short."). The pit screen shows "Pit menu fuel too low: set
+51L/5 laps" in its warning row. From three laps before
+the stop the voice says it once a stint, straight after the countdown: "Pit menu
+fuel too low. Set 51 litres, 5 laps." (the litres, then the laps, as the menu
+shows them; "Set plus 30 litres, 3 laps." with "+" settings, "Set 13.5 gallons,
+4 laps." in gallons). Nothing is checked in the pits or after the flag.
 
 ## The plans
 
@@ -2985,6 +3036,7 @@ the pit calls (the weather calls have no switch).
 | "Box for Mediums." ("Box for wets.") | "Box this lap." has been said and the tyres for this stop have changed since (the plan now fits another kind, or the crossover now says box) | once |
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
+| "Pit menu fuel too low. Set 51 litres, 5 laps." ("Set plus 30 litres, 3 laps." with "+" settings; gallons when the menu shows gallons) | a Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting puts in less than the next stop needs (`player.menu_fuel_status` "low", `menufuel.py`), and the stop is three laps away or less; straight after the countdown | once per stint |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (`pitcalls.tyre_warning_words`: the tread as % left, never "worn"; "... is nearly at the limit, 25 percent left." with no tread figure) | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
 | "Puncture, front left. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears.") | a tyre is punctured (`tyres.punctured`). First of all the calls, at once (no settling), never in the pit lane; a failed tyre that is the puncture, and the tyre warning, are not said beside it. A lap the driver stays out on gets its own box call as any stop does | once per corners down, per set |
 | "You've lost the front left wheel. Box." / "Bodywork off: heavy damage. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage.") | a wheel or the bodywork is off (`damage.major`, `lostparts.py`). First of all the calls, before a puncture, at once (no settling), never in the pit lane or at the monitor; a puncture found at the same moment is named in it ("... Puncture, rear right. Box."), and a puncture, failed tyre or tyre warning on a wheel that is off is not said. A lap the driver stays out on gets its own box call as any stop does | once per part lost (`damage.lost_n`) |

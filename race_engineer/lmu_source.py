@@ -98,6 +98,7 @@ from pathlib import Path
 
 from . import brakes
 from .lapcount import CountedLaps
+from .menufuel import GALLON_L
 from .model import CarSnap, Snapshot, SourceNotReady
 from .stopwatch import driver_key
 from .weather import Weather, finite, unit
@@ -898,6 +899,61 @@ def parse_pit_menu(data) -> dict | None:
     return out if named else None
 
 
+# One setting of the pit menu's FUEL item: "45L/4 laps", "62.0gal/6 laps", "+30L/3 laps", "+ 1.6/2",
+# "+0.0L", "62/6 laps". The forms are the ones CrewChief V4's pit-menu parser reads (MIT licence; see
+# docs/LE-MANS-ULTIMATE.md); this is the app's own reading of them.
+_MENU_FUEL = re.compile(r"\s*(\+)?\s*(\d+(?:\.\d+)?)\s*(gal|l)?\s*(?:/\s*(\d+)\s*(?:laps?)?)?\s*$", re.IGNORECASE)
+
+
+def parse_menu_fuel(text) -> dict | None:
+    """One setting of the pit menu's FUEL item -> {"l": the litres it says, "shown": the figure as
+    the menu shows it (litres, or gallons in tenths), "unit": "L" or "gal", "laps": the laps the
+    menu puts beside it (None when it gives none), "add": True for a "+" setting (litres to ADD, the
+    game's relative fuel strategy), False for a fill-to level (the tank after the stop)}. None for a
+    text that is not a fuel amount. With no unit, a figure in tenths is gallons and a whole figure
+    litres, as CrewChief V4 reads rFactor 2's menu; Le Mans Ultimate writes "L" (CrewChief's own
+    capture of a car without virtual energy: "5L/0 laps" to "63L/6 laps")."""
+    m = _MENU_FUEL.match(text) if isinstance(text, str) else None
+    if not m:
+        return None
+    shown = float(m.group(2))
+    unit = (m.group(3) or "").lower()
+    gal = unit == "gal" or (not unit and "." in m.group(2))
+    litres = shown * GALLON_L if gal else shown
+    if not 0.0 <= litres <= 500.0:
+        return None
+    return {"l": round(litres, 1), "shown": shown, "unit": "gal" if gal else "L",
+            "laps": int(m.group(4)) if m.group(4) is not None else None, "add": m.group(1) is not None}
+
+
+def parse_pit_fuel(data) -> dict | None:
+    """/rest/garage/PitMenu/receivePitMenu -> the FUEL item of a car without virtual energy, as set
+    now: {"set_l": the litres of the setting chosen (None when its text is not a fuel amount),
+    "text": that setting's text as the menu shows it, "shown", "unit", "laps", "add" (parse_menu_fuel),
+    "top_l": the most litres the menu offers, "steps": every setting the menu offers, in its order,
+    as [litres, shown, laps]}. None with no FUEL item. The value is read from the chosen setting's
+    text, never worked out from the index. Read only: the app never sets the menu. NOT YET SEEN
+    LIVE: the item in a car of ours without virtual energy (the forms are CrewChief's)."""
+    for item in _menu_items(data) or []:
+        if not (isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip().upper() == "FUEL:"):
+            continue
+        text = _setting_text(item)
+        now = parse_menu_fuel(text)
+        settings = item.get("settings")
+        steps = []
+        for s in settings if isinstance(settings, list) else []:
+            got = parse_menu_fuel(s.get("text")) if isinstance(s, dict) else None
+            if got is not None and (now is None or (got["add"], got["unit"]) == (now["add"], now["unit"])):
+                steps.append([got["l"], got["shown"], got["laps"]])
+        out = {"set_l": None, "text": text.strip() if isinstance(text, str) else None, "shown": None,
+               "unit": None, "laps": None, "add": None,
+               "top_l": max(s[0] for s in steps) if steps else None, "steps": steps}
+        if now is not None:
+            out.update(set_l=now["l"], shown=now["shown"], unit=now["unit"], laps=now["laps"], add=now["add"])
+        return out
+    return None
+
+
 def parse_pit_drivers(data) -> dict | None:
     """/rest/garage/PitMenu/receivePitMenu -> the team, from the 'DRIVER:' item: its settings are
     the team's drivers (one for a solo car), and the one set is who drives after the stop. None
@@ -1200,6 +1256,8 @@ class _WebApi(threading.Thread):
         ("pit_drivers", "/rest/garage/PitMenu/receivePitMenu", parse_pit_drivers, 1, 60.0),   # the team
         ("pit_tyres", "/rest/garage/PitMenu/receivePitMenu", parse_pit_tyres, 1, 60.0),       # tyres for the stop
         ("pit_repair", "/rest/garage/PitMenu/receivePitMenu", parse_pit_repair, 1, 60.0),     # repair or not
+        # The FUEL item of a car without virtual energy: the litres set (parse_pit_fuel).
+        ("pit_fuel", "/rest/garage/PitMenu/receivePitMenu", parse_pit_fuel, 1, 60.0),
         # The seconds the menu's DAMAGE setting says ("Repair Body (30s)"), and the estimate's parts
         # (the stop time stood still: stoptime.game_stop). Read every cycle; in the pit lane the
         # pit menu and the estimate (only those: FAST_PATHS) are read once a second too.
@@ -1688,6 +1746,9 @@ class LmuSource:
                    "fuel_ratio_set": menu.get("fuel_ratio"), "fuel_ratio_max": menu.get("fuel_ratio_max"),
                    "energy_target_set_pct": menu.get("energy_target_pct"),
                    "pit_menu_fuel_item": menu.get("fuel_item"),
+                   # A car without virtual energy: what its FUEL item is set to, in litres, and the
+                   # settings it offers (parse_pit_fuel; None until read, or with no FUEL item).
+                   "pit_menu_fuel": api.get("pit_fuel"),
                    # The player's car MODEL (never the entry name: that holds the team's) and its
                    # tank, for the car book (datarun.py). None until the model has been read.
                    "car": tele.get("car"), "capacity_l": tele["capacity_l"],
@@ -1939,6 +2000,9 @@ def _report() -> None:
               f"the game's words {rules.get('said')}")
         print(f"  pit menu: fuel item {snap.extra['pit_menu_fuel_item']}  fuel ratio {snap.extra['fuel_ratio_set']} "
               f"(menu up to {snap.extra['fuel_ratio_max']})  energy target {snap.extra['energy_target_set_pct']}%")
+        fuel_menu = snap.extra.get("pit_menu_fuel") or {}
+        print(f"  pit menu FUEL: {fuel_menu.get('text')!r} = {fuel_menu.get('set_l')} L "
+              f"({'to add' if fuel_menu.get('add') else 'fill to'}; menu up to {fuel_menu.get('top_l')} L)")
         print(f"  team: drivers {snap.extra['team_drivers']}  driving {snap.extra['driver_name']}  menu DRIVER "
               f"{snap.extra['pit_menu_driver']}  swap {snap.extra['driver_swap_s']} s "
               f"(alongside fuel: {snap.extra['swap_alongside']})")

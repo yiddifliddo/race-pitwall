@@ -310,6 +310,25 @@ While the version starts with 0, anything can still change between versions.
   switch covers it (start window, Setup page, `--traffic-calls`). The pit
   screen shows the nearest slower car being caught ("LMGT3 #91 2.4 s
   ahead"). Both games.
+- Le Mans Ultimate cars without virtual energy (LMP2, LMP3 and the like):
+  the pit menu's FUEL setting is now read and checked against the next stop,
+  as the fuel ratio is for a car with virtual energy (the idea, and the forms
+  of the setting, from CrewChief's pit menu reader). Until now the app only
+  noted that the item was there. A setting reads "45L/4 laps": the tank is
+  filled to 45 L. "+30L/3 laps" settings (the game's relative fuel strategy:
+  30 L to add) and gallons ("12.0gal/4 laps") are read too. What the stop
+  needs is the fuel the car arrives with plus what the stop puts in, and the
+  setting to make is the first in the menu that is enough. The main screen's
+  fuel panel shows "Pit menu fuel: set 45L/4 laps · needs 51L/5 laps", in
+  red when it puts in too little ("The pit menu puts in 6 L too little. Set
+  51L/5 laps."), with how much extra is carried when it is 2 L or more too
+  high; the pit screen warns "Pit menu fuel too low: set 51L/5 laps"; and
+  Bernie says "Pit menu fuel too low. Set 51 litres, 5 laps." once a stint
+  from three laps out, straight after the countdown. Nothing is checked in
+  the pits or after the flag. Read with the rest of the pit menu by GET:
+  the app never changes it. New player fields `menu_fuel_*` and
+  `extra["pit_menu_fuel"]`. Not yet seen live in a car without virtual
+  energy.
 
 ## [0.7.5] - 2026-12-22
 

@@ -169,6 +169,7 @@ In words:
 | `lostparts.py` | A wheel or the bodywork off the car, from Le Mans Ultimate's `mDetached` flags (the idea from CrewChief V4), found only out on the track with the car driven live, until the repair; the words of its call | `LostPartWatch`, `lost_head()`, `lost_words()` |
 | `yellows.py` | Local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow; at most once a lap for each sector, never in the pit lane, only where every yellow is local (the idea from CrewChief V4); news only | `YellowWatch`, `yellow_state()`, `words()` |
 | `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
+| `menufuel.py` | A Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting ("45L/4 laps", "+" and gallon settings, read by `lmu_source.parse_pit_fuel`; the forms from CrewChief V4) against what the next stop needs; the player's `menu_fuel_*` fields and the words "Pit menu fuel too low. Set 51 litres, 5 laps." | `menu_fuel_state()`, `laps_to_stop()`, `words()` |
 | `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
@@ -383,6 +384,10 @@ agree. On top of the raw data it:
   `available` (`mSpeedLimiterAvailable`), `on` (`mSpeedLimiter`) and `live`
   (`mInRealtime`, and the player's `mControl` 0: not at the monitor, not the
   AI); not yet seen live;
+- passes on the pit menu's `FUEL:` item for `menufuel.py`: `extra["pit_menu_fuel"]`
+  (`parse_pit_fuel()`, from `/rest/garage/PitMenu/receivePitMenu` with the rest of
+  the pit menu: the setting in litres, its text, "+" or not, the menu's settings);
+  None until read, or with no such item; not yet seen live;
 - passes on the sector the player's car is in for the local yellow call
   (`yellows.py`): `extra["player_sector"]` (`mSector` through `CAR_SECTOR`:
   1, 2, 0 are sectors 1, 2, 3; None for any other value);

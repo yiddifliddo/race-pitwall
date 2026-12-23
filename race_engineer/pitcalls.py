@@ -78,6 +78,7 @@ from .limiter import LimiterWatch
 from .yellows import YellowWatch
 from .lostparts import lost_head
 from . import tyreleft
+from . import menufuel
 
 # The race plan's shapes by their own names (raceplan.NAMES), said in lower case in "Race plan: long first."
 SHAPE_NAMES = ("Long first", "Short first", "Even split", "Tyre life", "One more stop", "No stop")
@@ -1481,6 +1482,11 @@ class PitCalls:
             # three laps out, while there is still time to change it.
             if until <= 3 and player.get("ratio_status") == "low" and player.get("ratio_recommended") is not None:
                 wanted[("ratio",)] = f"Fuel ratio too low. Set {ratio_words(player['ratio_recommended'])}."
+            # A car without virtual energy: the pit menu's FUEL setting puts in too little for the stop
+            # (menufuel.py), said the same way: once a stint, from three laps out.
+            menu_said = menufuel.words(player)
+            if until <= 3 and menu_said:
+                wanted[("menu_fuel",)] = menu_said
         # The crossover, on its own when the stop is not this lap (then it is said with the box call).
         # (A call taken back and then due again in the same episode is a new call: keyed by the
         # take-backs so far.)

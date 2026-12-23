@@ -1274,7 +1274,22 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
     "ratio_laps_short": null,
     "ratio_extra_l": null,
     "ratio_capped": null,
-    "ratio_advice": null
+    "ratio_advice": null,
+    "menu_fuel_mode": false,
+    "menu_fuel_set": null,
+    "menu_fuel_set_l": null,
+    "menu_fuel_add": null,
+    "menu_fuel_unit": null,
+    "menu_fuel_need_l": null,
+    "menu_fuel_rec": null,
+    "menu_fuel_rec_l": null,
+    "menu_fuel_rec_shown": null,
+    "menu_fuel_rec_laps": null,
+    "menu_fuel_status": null,
+    "menu_fuel_short_l": null,
+    "menu_fuel_extra_l": null,
+    "menu_fuel_capped": null,
+    "menu_fuel_advice": null
   },
   "tyres": {
     "wheels": ["FL", "FR", "RL", "RR"],
@@ -1640,6 +1655,30 @@ false and the rest are null:
 | `ratio_extra_l` | number | L | At the set ratio, litres in the tank beyond what the recommended ratio gives (negative when low) | As `ratio_status` |
 | `ratio_capped` | bool | | The ratio needed is above the menu's top or a full tank: fuel runs out before energy | No rates yet |
 | `ratio_advice` | string | | The warning in words, e.g. "Fuel runs out 1.6 laps before energy. Set the fuel ratio to 0.95." | Null when all is well. Main page, in red when low |
+
+The pit menu's fuel item (only for a Le Mans Ultimate car without virtual energy
+whose pit menu has a `FUEL:` item, as the game's web API reports it,
+`extra["pit_menu_fuel"]`; see [STRATEGY.md](STRATEGY.md#the-pit-menus-fuel-item)).
+For any other car `menu_fuel_mode` is false and the rest are null. Only the
+setting is given in the pits, after the flag and with no stop to come:
+
+| Key | Type | Unit | Meaning | Null when / pages show |
+|---|---|---|---|---|
+| `menu_fuel_mode` | bool | | The car's fuel is set by the pit menu's `FUEL:` item | Main page: the "Pit menu fuel" line only when true |
+| `menu_fuel_set` | string | | The setting as the menu shows it, e.g. "45L/4 laps", "+30L/3 laps", "12.0gal/4 laps" | "set 45L/4 laps" |
+| `menu_fuel_set_l` | number | L | That setting in litres (gallons turned into litres) | |
+| `menu_fuel_add` | bool | | A "+" setting: the litres to add (the game's relative fuel strategy); false: the level the tank is filled to | |
+| `menu_fuel_unit` | string | | `"L"` or `"gal"`, as the menu shows it | |
+| `menu_fuel_need_l` | number | L | What the menu should show for the next stop: the fuel on arrival plus what the stop puts in (a "+" setting: what it puts in) | No stop with fuel ahead, no burn yet |
+| `menu_fuel_rec` | string | | The setting to make: the first the menu offers that is at least that, else its top | As `menu_fuel_need_l`. "needs 51L/5 laps" |
+| `menu_fuel_rec_l` | number | L | That setting in litres | As `menu_fuel_need_l` |
+| `menu_fuel_rec_shown` | number | L or gal | That setting's figure as the menu shows it (the voice says it) | As `menu_fuel_need_l` |
+| `menu_fuel_rec_laps` | int | laps | The laps the menu puts beside that setting | As `menu_fuel_need_l`, or the menu gives none |
+| `menu_fuel_status` | string | | `"ok"`, `"low"` (the setting is below `menu_fuel_rec`) or `"high"` (the stop puts in 2 L or more beyond need; for a stop with no fuel, not when the setting is already the menu's lowest) | Null with no stop ahead, in the pits, no burn yet |
+| `menu_fuel_short_l` | number | L | The litres the stop as set puts in too few | Not low (or capped) |
+| `menu_fuel_extra_l` | number | L | The litres the stop as set puts in beyond need | Not high |
+| `menu_fuel_capped` | bool | | Even the top of the menu is short of what the stop needs | As `menu_fuel_need_l` |
+| `menu_fuel_advice` | string | | The warning in words, e.g. "The pit menu puts in 6 L too little. Set 51L/5 laps." | Null when all is well. Main page, in red when low; the pit screen's warning row says "Pit menu fuel too low: set 51L/5 laps" |
 
 ### tyres
 

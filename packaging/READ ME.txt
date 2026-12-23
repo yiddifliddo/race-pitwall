@@ -433,6 +433,13 @@ THE VOICE
   cars of your class on the same lap are the game's own timing gaps where
   valid; other classes, cars a lap or more apart and iRacing keep the app's
   own figure.
+  Le Mans Ultimate cars without virtual energy (LMP2, LMP3): the pit menu's
+  FUEL setting ("45L/4 laps") is read and checked against the next stop (the
+  idea from CrewChief). Main shows "Pit menu fuel: set 45L/4 laps, needs
+  51L/5 laps", and when it puts in too little the Pit screen warns and Bernie
+  says once, from three laps before the stop: "Pit menu fuel too low. Set 51
+  litres, 5 laps." You set the menu; the app never changes it. Not seen live
+  yet.
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 

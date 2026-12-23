@@ -1128,7 +1128,8 @@ Below the call is a warning row, used only when needed:
 
 - red: every warning that applies, joined by " · ", for example "Cannot reach
   lap 13 on the fuel you have. Box by the end of lap 12.", "Fuel ratio too low:
-  set 0.95", "Set DRIVER to Test Driver 2 in the pit menu.", "Pit menu: set New
+  set 0.95", "Pit menu fuel too low: set 51L/5 laps" (a car without virtual
+  energy: see [Pit menu fuel](#pit-menu-fuel-le-mans-ultimate)), "Set DRIVER to Test Driver 2 in the pit menu.", "Pit menu: set New
   Wet" (the game's pit menu is not set to the tyres the app calls for);
 - amber: an undercut on offer ("Undercut #44: box lap 16, 2 laps before they're
   due (lap 18, from their stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2
@@ -2296,6 +2297,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Box for Mediums." ("Box for wets.") | The tyres for this stop changed after "Box this lap." was said. Once. |
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
+| "Pit menu fuel too low. Set 51 litres, 5 laps." | Le Mans Ultimate cars without virtual energy: the pit menu's FUEL setting puts in too little for the next stop, and the stop is three laps away or less (see [Pit menu fuel](#pit-menu-fuel-le-mans-ultimate)). Straight after the countdown. Once a stint. |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). Said first, at once, once for the tyres down on a set, and never in the pit lane. It is the box call for the lap, with what the car takes; when the box call was said already, just "Puncture, front left. Box this lap." If you stay out, the next lap's box call is said as for any stop ("Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."), without the puncture again. |
 | "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." | Le Mans Ultimate: a wheel or the bodywork has come off (see [Lost wheel and bodywork](#lost-wheel-and-bodywork)). Said first of all, at once, once for each part lost, only while you are driving out on the track. With the box call for the lap still to say, it is that call too: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." |
@@ -3543,6 +3545,37 @@ low for a stint, the plan raises the energy target instead, and says so.
 The app reads the pit menu through the game's web page, so this needs the web
 API: with `--no-web-api`, or before the menu has been read, such a car is
 planned in litres. Other cars, and iRacing, are planned in litres as usual.
+
+### Pit menu fuel (Le Mans Ultimate)
+
+Cars without virtual energy (LMP2, LMP3 and the like) have a FUEL item in the
+game's pit menu instead of the energy target and the fuel ratio. Its settings
+read "45L/4 laps": the tank is filled to 45 L at the stop, and the game says
+that lasts 4 laps. With the game's relative fuel strategy they read "+30L/3
+laps" (30 L to add), and the game may show gallons ("12.0gal/4 laps"). The app
+reads the setting through the game's web page (GET only) and checks it against
+the next stop: the fuel the car will have when it gets there, plus what the
+stop puts in (the litres the box call says).
+
+- The main screen's fuel panel shows "Pit menu fuel: set 45L/4 laps · needs
+  51L/5 laps": the setting now, and the first setting in the menu that is
+  enough.
+- When the setting puts in too little it says so in red: "The pit menu puts in
+  6 L too little. Set 51L/5 laps." The pit screen's warning row shows "Pit menu
+  fuel too low: set 51L/5 laps", and from three laps before the stop the voice
+  says "Pit menu fuel too low. Set 51 litres, 5 laps." once, straight after the
+  countdown ("Set plus 30 litres, 3 laps." with "+" settings; gallons when the
+  menu shows gallons).
+- When it puts in 2 L or more than the stop needs it says "About 9 L more fuel
+  than needed. 51L/5 laps is enough." (shown, not said). When even the top of
+  the menu is short it says so.
+
+Nothing is checked in the pits or after the flag. You set the menu; the app
+never changes it. Cars with virtual energy are left to the fuel ratio above.
+Without the web API (`--no-web-api`) the setting is not known and nothing is
+shown. The idea comes from CrewChief V4 (see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#the-fuel-item)). Not yet seen live in
+a car without virtual energy.
 
 ### Where you come out (rejoin)
 

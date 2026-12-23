@@ -49,6 +49,7 @@ from . import __version__
 from . import bernie
 from . import claudecheck
 from . import datarun
+from . import menufuel
 from . import pitbook
 from . import raceday
 from . import raceplan
@@ -1100,6 +1101,16 @@ class Engineer:
         ns["setup"] = stop_setup(ns.get("take"), tyre_name(state))
         ns["countdown"] = self._stop_box.update(state)
         state["player"].update(self._fuel_ratio(snap, ratio_mode, state["next_stop"]["take"], over))
+        # A car without virtual energy: the pit menu's FUEL item as set against what the next stop needs
+        # (menufuel.py: the Main page, the Pit screen's warning and "Pit menu fuel too low. Set 52 litres,
+        # 5 laps."). Checked out on the track with a stop to come; in the pits only the setting is given.
+        ns = state["next_stop"]
+        state["player"].update(menufuel.menu_fuel_state(
+            snap.extra.get("pit_menu_fuel"), ns.get("take"), fuel_l=fuel_l, fuel_per_lap=fuel_rate,
+            capacity_l=snap.fuel_capacity_l,
+            to_stop_laps=menufuel.laps_to_stop(ns.get("lap"), player.laps + 1, player.lap_frac),
+            has_energy=energy_pct is not None or snap.extra.get("energy_target_set_pct") is not None,
+            checked=not over and not player.in_pit and ns.get("laps_until") is not None))
         # The pit-stop log (pitlog.py): what the stop was expected to be is the next stop as shown
         # before the car reached the pit lane.
         if not player.in_pit:
