@@ -846,7 +846,8 @@ class App:
     def _brief_state(self, snap, state: dict) -> dict | None:
         """state["race_brief"]: the race plan in use as Main's RACE BRIEF card and Bernie's brief
         show and say it, in practice, qualifying and warm-up only (never a test day or a race).
-        {"status": "ok", the brief (raceday.brief), "session": the game's session number, "asked":
+        {"status": "ok", the brief (raceday.brief, with the game's race forecast when it gives one:
+        raceday.brief_forecast's "forecast" and each stint's "rain"), "session": the game's session number, "asked":
         Execute Race Plan's presses this session, "car_words": the same class in another car, or
         None}; {"status": "wrong_track" or "wrong_class", "title", "words": the one line}; None with
         no plan, another game's, or in another kind of session."""
@@ -875,6 +876,11 @@ class App:
         if card.get("car") and car and schedule._fold(card["car"]) != schedule._fold(car):
             car_words = f"Plan made in the {card['car']}; you're in the {car}: fuel figures may differ."
         eng, asked = self._brief_asked
+        # The game's forecast for the race (Le Mans Ultimate's, read in this practice or qualifying):
+        # the stints it marks and its one line for Bernie's brief (raceday.brief_forecast); none with no
+        # forecast. Placed from the race's own start, never from this session's clock.
+        given = snap.extra.get("forecast")
+        card = raceday.brief_forecast(card, given.get("race") if isinstance(given, dict) else None)
         return dict(card, status="ok", session=n, asked=asked if eng is self.engineer else 0, car_words=car_words)
 
     def _offer_plan(self, snap) -> None:

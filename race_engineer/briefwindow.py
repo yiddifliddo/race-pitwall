@@ -31,7 +31,11 @@ Four steps, each one page of a big grey window (open_dialog):
               the tyres placed it ("Lap 13: both front sets do 13 to 14 laps"), under them the stop's "if wet" fill in teal (marked "(estimate)" unless the
               car book has wet figures), and the plan's letter and name on the right with the
               tyres at the flag, saying which are new since the last stop ("Flag: new fronts FL
-              92% FR 91%" over "rears RL 61% RR 55%"). The plans
+              92% FR 91%" over "rears RL 61% RR 55%"). With Le Mans Ultimate in the race's own
+              session, the game's race forecast marks the stints that may need wets ("Forecast
+              rain 40% from lap 18" over that stop's "if wet" fill, and under the start for the
+              first stint), and the notes say it is the game's forecast; with no forecast nothing
+              is marked (game_forecast, raceday.mark_forecast). The plans
               are worked with the box time for two tyres the pit-time learning has for the class
               (the stand book in the logs folder, read only: pitbook.tyre_times), when it has one. "Ask Bernie to check these plans" (optional: the Claude link,
               claudecheck.check_plans) shows which plan Bernie would run and why, and what to
@@ -61,6 +65,7 @@ import threading
 from pathlib import Path
 
 from . import claudecheck, datarun, pitbook, raceday, raceplan, savedplans, schedule, tyreleft
+from . import weather as wx
 
 TITLE = "Race Day Brief"
 STEPS = ("Practice", "Race", "Plans", "Save")
@@ -322,6 +327,17 @@ def game_rules(row, live) -> dict | None:
     return rules
 
 
+def game_forecast(row, live) -> list | None:
+    """The game's forecast for a practice row's race: the race session's points of `live`
+    (lmu_source.live_session_rules' "forecast") when the game's session is that race's own, as
+    game_rules decides it; None otherwise, and with no forecast. Only ever marks stints as the game's
+    forecast (raceday.mark_forecast): it never changes a plan."""
+    if game_rules(row, live) is None:
+        return None
+    got = (live.get("forecast") or {}).get("race") if isinstance(live.get("forecast"), dict) else None
+    return list(got) if isinstance(got, list) and got else None
+
+
 def offline_row(rows, race: dict | None) -> dict | None:
     """The practice row an offline / private race is planned on (its track, car and conditions)."""
     if not isinstance(race, dict):
@@ -398,9 +414,10 @@ class Draft:
     swapped. `letter` and `shape` stay the plan's it began as."""
 
     def __init__(self, *, row: dict, rules: dict, sources: dict, race: dict | None, card: dict,
-                 wet: dict | None = None, name: str = "", plan_id: str | None = None):
+                 wet: dict | None = None, name: str = "", plan_id: str | None = None, forecast=None):
         self.row, self.entry, self.tyre_times = row, row.get("entry"), row.get("tyre_times")
         self.rules, self.sources, self.race, self.wet = rules, sources, race, wet
+        self.forecast = forecast                        # the game's race forecast (game_forecast), or None
         self.letter = card.get("letter") if card.get("letter") in raceday.LETTERS else None
         self.shape = card.get("shape")
         self.stop_laps = [int(x) for x in card.get("stop_laps") or []]
@@ -422,7 +439,7 @@ class Draft:
         tyres = [list(t) for t in self.tyres] if len(self.tyres) == len(self.stop_laps) else None
         self.result = raceday.check(self.entry, self.rules, stop_laps=list(self.stop_laps), tyres=tyres,
                                     start_energy_pct=e, start_fuel_l=f, wet_entry=self.wet,
-                                    tyre_times=self.tyre_times)
+                                    tyre_times=self.tyre_times, forecast=self.forecast)
         if tyres is None and self.result.get("tyres") is not None:
             self.tyres = [list(t) for t in self.result["tyres"]]
         if self.start is None and isinstance(self.result.get("start"), dict):
@@ -632,17 +649,20 @@ def flag_lines(wear: dict | None, text: str | None = None) -> list[str]:
     return ["Flag, tyres left:", "  ".join(lines)] if lines else []
 
 
-def wet_lines(wet: dict | None) -> list[str]:
+def wet_lines(wet: dict | None, rain: dict | None = None) -> list[str]:
     """A stop's "if wet" fill in short lines, in the game's order, marked unless it was worked on wet
     figures: ["If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L (estimate)"]; a car on litres
-    only: ["If wet: 50 L · 14 laps (estimate)"]; [] with none (raceday.wet_text says it in one line)."""
+    only: ["If wet: 50 L · 14 laps (estimate)"]; [] with none (raceday.wet_text says it in one line).
+    A stint the game's forecast marks (`rain`, the stop's "rain") has its line first: "Forecast rain
+    40% from lap 18"."""
+    mark = [wx.rain_text(rain)] if wx.rain_text(rain) else []
     lines = fuel_lines(wet)
     if not lines:
-        return []
+        return mark
     lines[0] = f"{raceday.WET_HEAD} {lines[0]}"
     if wet.get("estimate") is not False:
         lines[-1] += f" {raceday.ESTIMATE_WORDS}"
-    return lines
+    return mark + lines
 
 
 def tyre_lines(words: str) -> list[str]:
@@ -671,9 +691,11 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
     measure = measure or _measure
     plans = [p for p in plans if isinstance(p, dict)] if isinstance(plans, list) else []
     # The start's load in the game's order (energy, laps, ratio, litres), then its tyres.
+    # A first stint the game's forecast marks: its line under the tyres, in teal.
     starts = {id(p): ([(t, "fuel", LIGHT) for t in fuel_lines(p.get("start"))]
-                      + [((p.get("start") or {}).get("tyres") or "", "tyre", WHITE)]) if isinstance(p.get("start"), dict)
-              else [] for p in plans}
+                      + [((p.get("start") or {}).get("tyres") or "", "tyre", WHITE)]
+                      + [(t, "fuel", WET) for t in [wx.rain_text((p.get("start") or {}).get("rain"))] if t])
+              if isinstance(p.get("start"), dict) else [] for p in plans}
     widest = max([measure(t, f) for lines in starts.values() for t, f, _ in lines if t] + [90])
     x0 = int(min(max(LEFT + widest + 28, 170), width * 0.32))
     x1 = max(x0 + 200, width - RIGHT)
@@ -744,7 +766,7 @@ def layout(plans, *, total_laps, width: int, title: str = "", sub: str = "", mea
             below += [(t, "fuel", WHY) for t in raceday.why_lines(s.get("why"))]
             # Why the stop is on this lap, when the tyres placed it ("Lap 13: both front sets do 13 to 14 laps").
             below += [(t, "fuel", WHY) for t in raceday.why_lines(on_lap[i] if i < len(on_lap) else "")]
-            below += [(t, "fuel", WET) for t in wet_lines(s.get("wet"))]
+            below += [(t, "fuel", WET) for t in wet_lines(s.get("wet"), s.get("rain"))]
             cx = x(s.get("lap", 0))
             for side, blk, placed in (("below", below, placed_below), ("above", above, placed_above)):
                 w = max([measure(t, f) for t, f, _ in blk if t] + [2 * RADIUS])
@@ -951,6 +973,7 @@ class BriefDialog:
             game = lmu_source.live_session_rules
         self.read_game = game                           # the game's session and its rules (game_rules)
         self.game = None                                # ... for the row picked: None with no game there
+        self.forecast = None                            # ... and its race forecast (game_forecast), or None
         self._typed = False                             # a rules box changed since the rules were filled
         self.claude = claude                            # the Claude link, made when first needed (check_link)
         self._link = None
@@ -1476,12 +1499,24 @@ class BriefDialog:
     def load_game(self) -> None:
         """The game's session rules for the row picked (game_rules), asked on a worker thread for a
         Le Mans Ultimate row: with no game nothing comes back and the rules are filled as ever."""
-        self.game = None
+        self.game = self.forecast = None
         row = self.row
         if (row or {}).get("game") != "lmu":
             return
         read = self.read_game
-        self.jobs.run("game", lambda: game_rules(row, read()), lambda got, err: self.got_game(row, got, err))
+
+        def ask():
+            live = read()
+            return game_rules(row, live), game_forecast(row, live)
+        self.jobs.run("game", ask, lambda got, err: self.got_live(row, got, err))
+
+    def got_live(self, row, got, err) -> None:
+        """The game's session came back (load_game): its race forecast kept for the row it was asked
+        for, then its rules as got_game takes them."""
+        rules, forecast = got if isinstance(got, tuple) and len(got) == 2 else (None, None)
+        if err is None and row is self.row:
+            self.forecast = forecast
+        self.got_game(row, rules, err)
 
     def got_game(self, row, got, err) -> None:
         """The game's rules came back: kept for the row they were asked for, and the rules boxes
@@ -1721,7 +1756,8 @@ class BriefDialog:
         self.next_btn.state(["disabled"])
         entry, rules, wet = (self.row or {}).get("entry"), dict(self.rules), wet_entry(self.rows, self.row)
         times = (self.row or {}).get("tyre_times")
-        self.jobs.run("plans", lambda: raceday.plan_race(entry, rules, wet, times), self.got_plans)
+        forecast = self.forecast
+        self.jobs.run("plans", lambda: raceday.plan_race(entry, rules, wet, times, forecast), self.got_plans)
 
     def got_plans(self, got, err) -> None:
         self.next_btn.state(["!disabled"])
@@ -1740,6 +1776,9 @@ class BriefDialog:
         if (self.row or {}).get("kind") == "wet":
             notes.append("These figures are from wet practice.")
         notes.append(got.get("rain_words") or raceday.RAIN_WORDS)
+        seen = got.get("forecast") if isinstance(got.get("forecast"), dict) else None
+        if seen:                                        # the game's forecast, said to be the game's
+            notes.append(f"{seen['text']}." + (f" {wx.FORECAST_NOTE}" if seen.get("peak") else ""))
         notes.append(CALCULATED_WORDS + ".")
         self.l_notes.config(text="  ".join(notes))
         made = {p["letter"]: p for p in got["plans"]}
@@ -1815,7 +1854,7 @@ class BriefDialog:
             return
         name = savedplans.default_name((self.race or {}).get("name"), (self.row or {}).get("track"), letter)
         d = Draft(row=self.row, rules=self.rules, sources=self.sources, race=self.race, card=p,
-                  wet=wet_entry(self.rows, self.row), name=name)
+                  wet=wet_entry(self.rows, self.row), name=name, forecast=self.forecast)
         self.start_draft(d)
 
     # -- step 4: change it, name it, save it -------------------------------------------------------
@@ -1945,7 +1984,7 @@ class BriefDialog:
             placed = (r.get("placed") or [])[i] if i < len(r.get("placed") or []) else ""
             if placed:                                         # why this lap, when the tyres placed it
                 ttk.Label(self.s_rows, text=placed, style="BriefMuted.TLabel").pack(anchor="w", padx=(96, 0))
-            wet = raceday.wet_text(s.get("wet"))
+            wet = raceday.wet_text(s.get("wet"), s.get("rain"))
             if wet:
                 ttk.Label(self.s_rows, text=wet, style="BriefWet.TLabel").pack(anchor="w", padx=(96, 0))
         self.s_scroll.yview_moveto(0)

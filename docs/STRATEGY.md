@@ -3012,6 +3012,22 @@ passes every check is the recommended one.
   stop is about 55 percent."): the brief is long already, every number is on
   the card, and in the race the wets stop's own call gives the real fill. It
   never changes the plan: the plan's stops stay on the dry tyre.
+- **The game's forecast marks the stints that may need wets**
+  (`raceday.mark_forecast`; see
+  [The game's forecast](#the-games-forecast)). With Le Mans Ultimate's race
+  forecast (the Race Day Brief in the race's own session, Main's RACE BRIEF
+  card in practice and qualifying), the start and each stop get `rain`: the
+  highest chance of rain forecast in the stint that follows, 20% or more, and
+  the lap it begins. A marked stop reads "Forecast rain 40% from lap 18. If
+  wet: Energy 55% ..." in place of the same "if wet" for every stop; a marked
+  first stint shows under the start. The notes say "Game's forecast: rain 40%
+  at half distance." and that it is a chance, not the weather on the day.
+  Bernie's brief says it in one line ("Rain 40 percent forecast at half
+  distance.") and its wet line is the first stop the forecast marks, named by
+  its lap when it is not the first stop ("If it rains, the wet stop on box lap
+  18 is about 55 percent."). Every fill, stop and tyre is the same as with no
+  forecast. Claude is not given the forecast: the marks are taken out of what
+  it reads, and it is still told there is no forecast.
 - **The checker** (`check`) works a changed plan again: the box laps, the tyres
   at each stop (refused, never swapped, when they do not work), the start
   energy (or litres) held. One line for each thing that does not work: a stop
@@ -3365,11 +3381,49 @@ comparing with. The app reads the weather (`weather.py`), knows which kind of
 tyre every car is on (`compounds.py`), and compares the lap times on each kind
 (`crossover.py`) to say when to change.
 
-**There is no forecast.** Le Mans Ultimate's web API has one, but its points
-have no times and give only a chance of rain; iRacing publishes none. The app
-reacts to what is happening and never predicts. **Simulated only**: none of this
-has been seen in rain in either game, and every threshold below is a reasoned
-guess, to be tuned from the per-lap condition logs.
+**The calls go by the weather as it is.** Le Mans Ultimate's forecast only
+marks the plans (see [The game's forecast](#the-games-forecast)); iRacing
+publishes none. No call, crossover or plan sum predicts rain. **Simulated
+only**: none of this has been seen in rain in either game, and every threshold
+below is a reasoned guess, to be tuned from the per-lap condition logs.
+
+### The game's forecast
+
+Le Mans Ultimate's web API gives a forecast for each session (`GET
+/rest/sessions/weather`, about once a minute: `lmu_source.parse_forecast`):
+five points named for where they fall in the session, its start, 25, 50 and 75
+percent and the finish, each with a chance of rain. How the app reads it
+(`weather.py`):
+
+- **The race's forecast, by laps of the race.** A point at half distance is
+  half the race's laps in, so a race to laps has it as well as a race to time,
+  and in practice and qualifying the points are placed from the race's own
+  start, never from the clock of the session under way.
+- **A point's chance holds to the next point** (`rain_over`): the one before a
+  moment is the one in force then, so from now to the next point is never left
+  without one. The finish point counts only for a stint run to the flag.
+- **A stint is marked** (`stint_rain`) when its highest chance is 20% or more
+  (`FORECAST_MARK_PCT`, a guess): `{"pct", "from_lap"}`. On the Race Day
+  Brief's plans and Main's RACE BRIEF card (`raceday.mark_forecast`), and in a
+  race on each live plan (`mark_plans`: its stops' `rain`, `rain_now` for the
+  stint from now and one line, "Forecast rain 60% from lap 26, after the lap 20
+  stop", on Main's plan card as the game's forecast).
+- **A chance, never a wetness or a tyre call.** The chance is not turned into
+  how wet the track will be, the sky number is kept but not used, and no plan,
+  call or crossover sum changes for it: wets are called from the rain, the
+  track's wetness and the lap times, and those always win over the forecast.
+  Bernie says it in one line in the race brief, "Rain 40 percent forecast at half
+  distance." (`forecast_view`: the first point with the highest chance).
+- **Quiet with none.** No forecast (no game, no answer, iRacing, an answer that
+  does not read): nothing is marked and nothing is said. A forecast with no
+  rain in it marks nothing.
+
+Claude is not given the forecast: its prompts still tell it not to predict
+rain. **Not yet seen live**: the answer's key names, the chance's scale, what
+the sky numbers mean, whether the points run on the session's clock or the
+game's time of day when the time scale is not 1x, and whether the race's clock
+counts the formation lap (see
+[LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#the-weather-forecast)).
 
 ### What the games give
 
@@ -4000,8 +4054,9 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
   how the pit menu reads with wets set. Every threshold in
   [Weather, tyres and the crossover](#weather-tyres-and-the-crossover) is a
   reasoned guess. The simulator's crossover is built in, so the app finding it
-  there proves the sums, not the real tyres. With no forecast, a shower about to
-  stop can still bring a box call.
+  there proves the sums, not the real tyres. The calls use no forecast, so a
+  shower about to stop can still bring a box call. Le Mans Ultimate's forecast
+  (it only marks the plans) has not been read from a live game.
 - Your own spin, contact or tyre hit: checked only with the simulator's spin
   and made-up readings. Le Mans Ultimate's repair time and pit menu DAMAGE item
   read 0 with 3 dents on the car in the one race seen (the menu's "Repair Body

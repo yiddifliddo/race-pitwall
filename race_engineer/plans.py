@@ -212,9 +212,10 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     "sets_left": n or None, "tyre_rate": wear per lap on the new kind or None, "box": the call is to
     change now}. The first stop takes new tyres of that kind, whatever the fuel or the tread say
     (with the tyre change time), and so does every later tyre stop (the conditions are taken to
-    hold: there is no forecast). Every lap still run on the old kind before the first stop, up to
-    the horizon, costs `gain_s_per_lap` (`compound_cost_s`, part of `est_time_cost_s`), so running
-    long pays for each lap on the wrong tyres. With no new set of that kind left (`sets_left` 0)
+    hold: the game's forecast only marks the plans afterwards, weather.mark_plans). Every lap still
+    run on the old kind before the first stop, up to the horizon, costs `gain_s_per_lap`
+    (`compound_cost_s`, part of `est_time_cost_s`), so running long pays for each lap on the wrong
+    tyres. With no new set of that kind left (`sets_left` 0)
     nothing is changed and the plan says `change_blocked`. With "box", a plan that stops this lap
     is always offered ("now"), even when the fuel would reach the finish. Without `change` every
     stop's `compound` and `compound_name` are None and `compound_change` False, every plan's

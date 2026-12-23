@@ -74,6 +74,10 @@ matched the game's results file), except where marked:
   compound is read from its telemetry slot (only the two compound names). The pit menu's TIRES
   item (the compound set for the next stop) and the TireManagement screen's compound list come
   from the web API. NOT YET SEEN LIVE: rain itself, and whether other cars' slots are filled.
+- The weather forecast (extra["forecast"]: parse_forecast) comes from a GET of the web API's
+  /rest/sessions/weather about once a minute: each session's five points (its start, 25, 50 and 75
+  percent, the finish), a chance of rain at each. Only ever said as a chance, marked as the game's
+  forecast (weather.py). NOT YET SEEN LIVE: the field names are other tools' reading of the game.
 
 The track outline is not exposed either. It is recorded from the cars' positions over
 whole clean laps (from the line to the line, never near the pits: the pit exit and entry
@@ -102,7 +106,7 @@ from .lapcount import CountedLaps
 from .menufuel import GALLON_L
 from .model import CarSnap, Snapshot, SourceNotReady
 from .stopwatch import driver_key
-from .weather import Weather, finite, unit
+from .weather import FORECAST_NODES, FORECAST_SESSIONS, Weather, finite, unit
 
 MAP_NAME = "LMU_Data"
 WEB_API_PORT = 6397          # "WebUI port" in the game's UserData\player\Settings.JSON
@@ -1263,10 +1267,11 @@ def parse_session_rules(data) -> dict | None:
 def live_session_rules(*, port: int = WEB_API_PORT, map_name: str = MAP_NAME, timeout: float = 2.5) -> dict | None:
     """For the Race Day Brief in the start window (no engine running): the session the game has
     loaded and its rules, {"track": the game's track name, "cls": the player's class, "race": the
-    session is a race, "rules": parse_session_rules()}, or None. Shared memory is looked at first
-    (read only): with no game, nothing else is done, so the brief works as it does without one. Then
-    one GET of /rest/sessions on the game's web API (the timeout the background reads have). Never
-    raises."""
+    session is a race, "rules": parse_session_rules(), "forecast": parse_forecast() or None}, or None.
+    Shared memory is looked at first (read only): with no game, nothing else is done, so the brief
+    works as it does without one. Then one GET of /rest/sessions on the game's web API (the timeout
+    the background reads have), and one of the forecast (read_forecast: none when it does not answer,
+    the rules kept). Never raises."""
     try:
         _generic, scoring, _telem, _size, _slots = read_raw(map_name)
         info = scoring.scoringInfo
@@ -1281,7 +1286,85 @@ def live_session_rules(*, port: int = WEB_API_PORT, map_name: str = MAP_NAME, ti
             rules = parse_session_rules(json.loads(resp.read().decode("utf-8-sig", "replace")))
     except Exception:                            # noqa: BLE001 - no game, no answer, a changed API: no rules
         return None
-    return None if rules is None else {"track": track, "cls": cls, "race": info.mSession >= 10, "rules": rules}
+    if rules is None:
+        return None
+    return {"track": track, "cls": cls, "race": info.mSession >= 10, "rules": rules,
+            "forecast": read_forecast(port=port, timeout=timeout)}
+
+
+# The weather forecast (/rest/sessions/weather): for each session ("PRACTICE", "QUALIFY", "RACE"), five
+# points named for where they fall in it (weather.FORECAST_NODES: START, NODE_25, NODE_50, NODE_75,
+# FINISH), each with WNV_RAIN_CHANCE (percent), WNV_SKY (a number for the kind of sky) and
+# WNV_TEMPERATURE, each an item with a "currentValue" as the SESSSET_ items have. NOT YET SEEN LIVE:
+# the answer itself (the layout is from other tools' reading of the game, not checked on a running
+# game), the sky's numbers and the temperature's unit (taken as Celsius). Anything that does not read
+# plainly is left out; an answer with no chance of rain anywhere is no forecast.
+FORECAST_PATH = "/rest/sessions/weather"
+FORECAST_TEMP_RANGE = (-40.0, 70.0)          # a temperature outside this is not one in Celsius
+_PCT = re.compile(r"^\s*(\d{1,3}(?:[.,]\d+)?)\s*%?\s*$")
+
+
+def _wnv(node: dict, name: str) -> float | None:
+    """One WNV_ item of a forecast point: its currentValue as a number (a bare number too), else the
+    number in its stringValue ("40%"); None when neither reads."""
+    item = node.get(name.lower())
+    if isinstance(item, dict):
+        lowered = {k.lower(): v for k, v in item.items() if isinstance(k, str)}
+        v = finite(lowered.get("currentvalue"))
+        if v is not None:
+            return v
+        text = lowered.get("stringvalue")
+        m = _PCT.match(text) if isinstance(text, str) else None
+        return float(m.group(1).replace(",", ".")) if m else None
+    return finite(item)
+
+
+def parse_forecast(data) -> dict | None:
+    """/rest/sessions/weather -> the forecast of each session the answer has, {"practice", "qualify",
+    "race": [{"at": 0 to 1 of the session, "node": the game's name for the point, "rain_pct": 0 to 100,
+    "sky": the game's number or None, "temp_c": or None}]}, only the points with a chance of rain that
+    reads, in order. The keys are matched whatever their case. None when no session has one. Never
+    raises."""
+    try:
+        if not isinstance(data, dict):
+            return None
+        top = {k.lower(): v for k, v in data.items() if isinstance(k, str) and isinstance(v, dict)}
+        out = {}
+        for key, name in FORECAST_SESSIONS:
+            ses = top.get(name.lower())
+            if not isinstance(ses, dict):
+                continue
+            ses = {k.lower(): v for k, v in ses.items() if isinstance(k, str) and isinstance(v, dict)}
+            points = []
+            for node, at in FORECAST_NODES:
+                got = ses.get(node.lower())
+                if not isinstance(got, dict):
+                    continue
+                got = {k.lower(): v for k, v in got.items() if isinstance(k, str)}
+                pct = _wnv(got, "WNV_RAIN_CHANCE")
+                if pct is None or not 0.0 <= pct <= 100.0:
+                    continue
+                sky = _wnv(got, "WNV_SKY")
+                temp = _wnv(got, "WNV_TEMPERATURE")
+                points.append({"at": at, "node": node, "rain_pct": round(pct, 1),
+                               "sky": int(sky) if sky is not None and sky == int(sky) and 0 <= sky <= 50 else None,
+                               "temp_c": round(temp, 1) if temp is not None
+                               and FORECAST_TEMP_RANGE[0] <= temp <= FORECAST_TEMP_RANGE[1] else None})
+            if points:
+                out[key] = points
+        return out or None
+    except Exception:                            # noqa: BLE001 - a changed answer: no forecast, never a stop
+        return None
+
+
+def read_forecast(*, port: int = WEB_API_PORT, timeout: float = 2.5) -> dict | None:
+    """One GET of the forecast (parse_forecast), for the Race Day Brief with no engine running. None
+    with no game, no answer or nothing that reads. Never raises."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{FORECAST_PATH}", timeout=timeout) as resp:
+            return parse_forecast(json.loads(resp.read().decode("utf-8-sig", "replace")))
+    except Exception:                            # noqa: BLE001 - no game, no answer, a changed API: none
+        return None
 
 
 class _WebApi(threading.Thread):
@@ -1322,6 +1405,10 @@ class _WebApi(threading.Thread):
         # The session's rules (the fuel and tyre wear multipliers, the formation laps, the length):
         # once a session, until it answers (clear() at a new session asks again).
         ("session_rules", SESSION_PATH, parse_session_rules, 0, None),
+        # The weather forecast (parse_forecast): about once a minute (every 12th cycle of 5 s, and at
+        # once in a new session), kept three minutes, so one slow answer does not drop it and one the
+        # game stops giving is gone soon after.
+        ("forecast", FORECAST_PATH, parse_forecast, 12, 180.0),
     )
     CYCLE_S = 5.0
     PIT_CYCLE_S = 1.0      # while the player is in the pit lane: a repair chosen in the box shows at once
@@ -1800,6 +1887,10 @@ class LmuSource:
                    # formation laps, length and tyre rules), None until it has answered. The car
                    # book keeps practice figures at 1x and scales them by these (datarun.at_rules).
                    "session_rules": api.get("session_rules"),
+                   # The game's weather forecast (parse_forecast: each session's five points, a chance
+                   # of rain at each), None until it has answered or when it gives none. Only ever a
+                   # chance: it marks plan stints and the brief, never a call (weather.py).
+                   "forecast": api.get("forecast"),
                    # The pit menu as set now (None until it has been read): the fuel ratio and the
                    # energy target, and whether there is a fuel item at all (no: the tank is
                    # filled to energy x ratio).

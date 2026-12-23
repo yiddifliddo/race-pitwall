@@ -403,9 +403,12 @@ game gives them; otherwise the app works them out from when they pit and how
 wet the track is, and checks that against their lap times (see
 [STRATEGY.md](STRATEGY.md#which-kind-of-tyre-each-car-is-on)).
 
-**There is no forecast.** The web API has one, but its points have no times and
-give only a chance of rain, so the app does not use it: it reacts to what is
-happening.
+**The game's forecast: a chance, marked as the game's.** The web API's
+forecast (see [The weather forecast](#the-weather-forecast)) gives a chance of
+rain at five points through each session. The app uses it only to mark the
+stints of a plan that may need wets and to give Bernie's race brief one line
+("Rain 40 percent forecast at half distance."). Every call still reacts to
+what is happening: the rain, the track's wetness and the lap times.
 
 **Not seen in rain yet.** How `mRaining` and the path wetness move in a real
 shower, how fast the track dries, the wind's unit, and the pit menu with wets
@@ -482,6 +485,7 @@ for them:
 | `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation (the app divides by four to get sets left), the car's compounds (`optimalCompoundConditions`: `Medium` and `Wet` for the GT3) and which are offered as new sets (`tireInvGarageOptions`). The game counts new tyres only in all, not per compound. |
 | `/rest/garage/UIScreen/RepairAndRefuel` | Every round until the pit timing answers, then every other round (about every 10 s) | The session (pit timing), 30 s (condition) | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times (taken from the first answer); and the car's condition, its `wearables` (aero, and suspension and brakes per corner; the scale not known: see [Damage and the repair](#damage-and-the-repair)). The screen is large, so it is not asked every round. |
 | `/rest/sessions/?` | Every round until it answers, then not again in that session | The session | The session's rules: the fuel use and tyre wear multipliers, the formation laps, the race length and the tyre rules (see [The session's rules](#the-sessions-rules)). |
+| `/rest/sessions/weather` | Every 12th round (about once a minute), and at once in a new session | 3 minutes | The weather forecast: a chance of rain at five points through each session (see [The weather forecast](#the-weather-forecast)). |
 
 Each endpoint is asked once a round, even when the app takes several things from
 its answer (the pit menu gives the fuel ratio, the FUEL item, the DRIVER item, the tyres and the
@@ -819,15 +823,57 @@ answers above were learned by reading what the game sent. A game update could
 change them without warning. The app checks each answer and ignores one it does
 not understand.
 
-Not used from the web API: the weather forecast (on purpose: its points have no
-times and give only a chance of rain).
+### The weather forecast
+
+The forecast comes from `GET /rest/sessions/weather`, about once a minute, with
+the same 2.5 s timeout and the same handling as every other web API read: an
+answer that does not come, is not JSON or has changed shape is ignored, and the
+app goes on without a forecast. The app reads it for practice, qualifying and
+the race (`PRACTICE`, `QUALIFY`, `RACE`). Each has five points named for where
+they fall in the session: `START`, `NODE_25`, `NODE_50`, `NODE_75` and `FINISH`,
+so the start, a quarter, half and three-quarter distance and the finish. Each
+point has `WNV_RAIN_CHANCE` (a percentage), `WNV_SKY` (a number for the kind of
+sky) and `WNV_TEMPERATURE`, each with a `currentValue` as the session settings
+have. A point whose chance of rain does not read is left out, and so is a
+session with no such point.
+
+How it is used:
+
+- **Only the race's forecast, by laps of the race.** A point at half distance
+  is half the race's laps in. So a race to laps has it as well as a race to
+  time. In practice and qualifying the points are placed from the race's own
+  start, never from the clock of the session under way.
+- **A chance holds to the next point.** From now until the next point the last
+  point's chance is the one in force, so there is never a gap with no forecast.
+- **A stint is marked** when its highest chance is 20% or more: "Forecast rain
+  40% from lap 18" over that stop's "if wet" fill (on the Race Day Brief's
+  lines, Main's RACE BRIEF card and in the race on Main's plan cards). Every
+  fill, stop and tyre is the same as with no forecast.
+- **Said as a chance, as the game's.** Bernie's race brief says it in one line,
+  "Rain 40 percent forecast at half distance.", and the cards say "Game's
+  forecast". A chance is never turned into how wet the track will be, and never
+  into a tyre call: wets are called from the rain, the wetness and the lap
+  times as ever, and those always win over the forecast.
+- **Quiet with no forecast.** No game, no answer, iRacing (it has none) or an
+  answer that does not read: nothing is marked and nothing is said. A forecast
+  with no rain in it marks nothing and adds nothing to the spoken brief.
+
+**These fields still need checking on a live game.** The layout above is other
+tools' reading of the game; nobody has checked it against a running Le Mans
+Ultimate. Still to check: the key names and that the chance is 0 to 100; what
+the sky numbers mean (the app keeps them but does not use them); the
+temperature's unit (taken as Celsius); whether the points run on the session's
+clock or on the game's time of day when the race's time scale is not 1x; whether
+the race's clock counts the formation lap; and whether a point's chance of rain
+really turns into rain.
 
 ## The Race Day Brief and the race calendar
 
 The start window's Race Day Brief plans a race before the race engineer
-starts. It **never reads the game**: the plans come from the car book (what
-the 60 and 90-minute practice sessions measured in the game, read only) and the
-race rules the driver checks. See the
+starts. Its plans come from the car book (what the 60 and 90-minute practice
+sessions measured in the game, read only) and the race rules the driver checks;
+with Le Mans Ultimate running in that race's own session it also reads the
+game's session rules and forecast (one GET each). See the
 [user manual](USER-MANUAL.md#race-day-brief) and
 [STRATEGY.md](STRATEGY.md#the-race-day-briefs-plans).
 
@@ -876,6 +922,11 @@ race rules the driver checks. See the
   it is worked on the dry burn with the lap 10% slower and marked
   "(estimate)". In the race the wets stop's own call gives the real fill from
   the game's pit menu and the laps.
+- **The game's forecast marks the stints that may need wets.** With Le Mans
+  Ultimate running in that race's own session, the stops whose stint has a
+  forecast chance of rain read "Forecast rain 40% from lap 18. If wet: ..."
+  in place of the same "if wet" for every stop, and the notes say it is the
+  game's forecast (see [The weather forecast](#the-weather-forecast)).
 
 ## What has been checked in the real game
 
@@ -1015,6 +1066,10 @@ These are still assumptions:
   unit of `mWind`, whether other cars' compound names are filled in (offline and
   online), the pit menu's tyres with wets set, and every weather and crossover
   call built on them;
+- the weather forecast (`/rest/sessions/weather`): its key names, the scale of
+  the chance of rain, the sky numbers and the temperature's unit, whether its
+  points run on the session's clock or the game's time of day, and whether a
+  forecast chance turns into rain (see [The weather forecast](#the-weather-forecast));
 - damage: the stop estimate's `damage` part and the pit menu's DAMAGE item as
   the app reads them with damage on the car. (How the damage level moves in a
   spin and in contact, and a stop that repaired it, were seen at Barcelona on

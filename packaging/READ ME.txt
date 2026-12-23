@@ -164,7 +164,12 @@ FROM 0.7.0
   - Weather: rain, track wetness, temperatures and wind (in mph), which tyres
     every car is on, and "Box for wets" or "Box for Mediums" (the car's
     dry tyres by their own name) when the lap times say so. Tyres that will
-    not last to the next stop or the flag get the plan changed so they do. There is no forecast: it reacts to what is happening.
+    not last to the next stop or the flag get the plan changed so they do. The calls react to what is happening.
+  - Le Mans Ultimate's own weather forecast marks the plan stints that may
+    need wets ("Forecast rain 40% from lap 18"), and Bernie's race brief says
+    it in one line ("Rain 40 percent forecast at half distance."). A chance
+    only, marked as the game's forecast: it never changes a plan or makes a
+    tyre call. Not yet checked against the live game.
   - After a spin, contact or damage: the app shows what each tyre lost,
     measures the wear again from the laps after it, adds the repair to the
     next stop, and has Claude re-check the plans at once (with the Claude

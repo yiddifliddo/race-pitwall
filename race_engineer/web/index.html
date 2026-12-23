@@ -140,6 +140,7 @@ main.paged[data-page="3"] > .col-b > .panel{flex:1 !important}
 #t-incident:empty,#s-incident:empty{display:none}
 #s-incident{color:var(--purple);margin-bottom:2px}
 .small{color:var(--text2);font-size:12px}
+.small.fc{color:#56d4dd}   /* a plan's mark from the game's forecast: teal, as the "if wet" fills */
 .headline{font-size:19px;font-weight:600;margin:2px 0 8px}
 .plan{background:var(--panel2);border:1px solid transparent;border-radius:8px;padding:7px 9px;margin-bottom:6px}
 .plan.rec{border-color:var(--text)}
@@ -914,6 +915,9 @@ function drawStrategy(s) {
       if (swaps.length > 4) words.push('then ' + plural(swaps.length - 4, 'more swap'));
       if (words.length) d.append(el('div', 'stops', words.join(' · ')));
     }
+    // The game's forecast for the race on this plan (engineer: weather.mark_plans), a chance only:
+    // 'Forecast rain 40% from lap 26, after the lap 20 stop'. Nothing with no forecast.
+    if (p.rain_text) d.append(el('div', 'small fc', p.rain_text + ' (game\'s forecast)'));
     if (p.drivers_note) d.append(el('div', 'ratio-warn low', p.drivers_note));
     d.append(el('div', 'reason', v.reason || p.idea));
     return d;
@@ -1437,15 +1441,21 @@ function brLeft(left, wear) {
   return ['FL', 'FR', 'RL', 'RR'].every(c => left[c] == null) ? [] : ['Tyres left', one('FL') + '  ' + one('FR'), one('RL') + '  ' + one('RR')];
 }
 // A stop's "if wet" fill (raceday's stop["wet"]): ["If wet: Energy 55% · 11 laps", "Ratio 0.92 · 50 L
-// (estimate)"]; a car on litres only: ["If wet: 50 L · 14 laps (estimate)"]; [] with none.
-function brWet(wet) {
-  if (!wet) return [];
+// (estimate)"]; a car on litres only: ["If wet: 50 L · 14 laps (estimate)"]; [] with none. A stint the
+// game's forecast marks (stop["rain"]: raceday.brief_forecast) has its line first: "Forecast rain 40% from lap 18".
+function brRain(rain) {
+  if (!rain || rain.pct == null) return [];
+  return ['Forecast rain ' + Math.round(rain.pct) + '%' + (rain.from_lap != null ? ' from lap ' + rain.from_lap : '')];
+}
+function brWet(wet, rain) {
+  const mark = brRain(rain);
+  if (!wet) return mark;
   const lines = wet.energy_pct != null ? brFuel(wet)
     : wet.fuel_l != null ? [Math.round(wet.fuel_l) + ' L' + (wet.fuel_laps != null ? ' \u00b7 ' + Math.floor(wet.fuel_laps + 1e-9) + ' laps' : '')] : [];
-  if (!lines.length) return [];
+  if (!lines.length) return mark;
   lines[0] = 'If wet: ' + lines[0];
   if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';
-  return lines;
+  return mark.concat(lines);
 }
 // The tyres at the flag (raceday's flag): its line saying which are new since the last stop, on two lines
 // ("Flag: new fronts FL 92% FR 91%" over "rears RL 61% RR 55%"; "Flag: all four new" over the four);
@@ -1484,7 +1494,10 @@ function drawBriefLine(b) {
   const y = 82, colour = BR_COL[b.letter] || '#ffb000';
   // The start: its load and tyres on the left.
   brText(g, 10, 40, 'START', 24, '#ffb000', 'start', 800);
-  [...brFuel(b.start), ...brTyres((b.start || {}).tyres)].forEach((t, i) => brText(g, 10, 70 + i * BR_LH, t, 19, '#e9ecf0', 'start'));
+  const startLines = [...brFuel(b.start), ...brTyres((b.start || {}).tyres)];
+  startLines.forEach((t, i) => brText(g, 10, 70 + i * BR_LH, t, 19, '#e9ecf0', 'start'));
+  // A first stint the game's forecast marks: its line under the start's tyres, in teal.
+  brRain((b.start || {}).rain).forEach((t, i) => brText(g, 10, 70 + (startLines.length + i) * BR_LH, t, 17, BR_WET, 'start'));
   // The line from lap 1 to the flag, and the flag.
   g.append(svg('line', { x1: BR_X0, y1: y, x2: BR_X1, y2: y, stroke: colour, 'stroke-width': 6, 'stroke-linecap': 'round' }));
   for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++)
@@ -1514,7 +1527,7 @@ function drawBriefLine(b) {
       g.append(svg('rect', { x: x + (dx - 4) * k, y: y + (dy - 7) * k, width: 8 * k, height: 14 * k, rx: 1.5,
         fill: corners.includes(c) ? '#ffffff' : '#0d1117', stroke: '#ffffff', 'stroke-width': 1 }));
     }
-    const dry = [...brFuel(s), ...brLeft(s.left, s.wear)], tyres = brTyres(s.tyres), why = brWhy(s.why), wet = brWet(s.wet);
+    const dry = [...brFuel(s), ...brLeft(s.left, s.wear)], tyres = brTyres(s.tyres), why = brWhy(s.why), wet = brWet(s.wet, s.rain);
     const lines = [...dry, ...tyres, ...why, ...wet];
     const top = y + 54 + level * (lines.length * BR_LH + 6);
     lines.forEach((t, i) => {
@@ -1546,7 +1559,9 @@ function drawBrief(b) {
   const race = b.race || {};
   $('br-sub').textContent = [race.minutes != null ? Math.round(race.minutes) + ' minutes' + (b.race_laps ? ', about ' + b.race_laps + ' laps' : '')
     : race.laps != null ? Math.round(race.laps) + ' laps' : '', b.car, b.cls].filter(Boolean).join(' \u00b7 ');
-  $('br-note').textContent = [b.car_words, b.ok === false && b.reasons && b.reasons.length ? b.reasons[0] : '',
+  // The game's forecast for the race, said to be the game's ("Game's forecast: rain 40% at half distance").
+  const fc = b.forecast && b.forecast.text ? b.forecast.text + '.' : '';
+  $('br-note').textContent = [b.car_words, b.ok === false && b.reasons && b.reasons.length ? b.reasons[0] : '', fc,
     'Load your race set-up and race fuel before the race.'].filter(Boolean).join('  ');
   drawBriefLine(b);
   return true;

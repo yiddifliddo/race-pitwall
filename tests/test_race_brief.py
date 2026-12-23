@@ -586,7 +586,7 @@ class MainPageTests(unittest.TestCase):
     def test_the_brief_card_shows_each_stops_if_wet_fill_after_the_tyre_call(self):
         card = self.main[self.main.index("// The RACE BRIEF card"):self.main.index("// One landscape screen")]
         self.assertIn("const BR_WET = '#56d4dd', BR_WHY = '#b1bac4';", card)
-        for bit in ("function brWet(wet)", "'If wet: ' + lines[0]", "if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';",
+        for bit in ("function brWet(wet, rain)", "'If wet: ' + lines[0]", "if (wet.estimate !== false) lines[lines.length - 1] += ' (estimate)';",
                     "const lines = [...dry, ...tyres, ...why, ...wet];", "kind === 'wet' ? BR_WET"):
             self.assertIn(bit, card)
         # The teal is none of the plans' own colours, nor the tyre call's white.

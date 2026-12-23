@@ -817,7 +817,11 @@ the class. Under it the plan as one line from lap 1 to the flag:
   (estimate)"; "If wet: 50 L · 14 laps (estimate)" for a car on litres). It
   says "(estimate)" unless the plan was made with wet practice for that car
   at that track (see [The "if wet" fill](#the-if-wet-fill)). None for a car
-  without wets or a race without them.
+  without wets or a race without them. When Le Mans Ultimate's forecast for
+  the race gives that stop's stint a chance of rain, the line above it says so
+  in teal, "Forecast rain 40% from lap 18", and the card's note says "Game's
+  forecast: rain 40% at half distance." (see
+  [The game's forecast](#the-games-forecast)).
 - **At the flag,** the lap and the tread left there, saying which tyres are
   new since the last stop ("Flag: new fronts FL 92% FR 91%" over "rears RL 61%
   RR 55%": % left, a new tyre 100%).
@@ -1016,6 +1020,11 @@ Shown only when there are two or more drivers (see
   - who you come out between: "Comes out 68.0 s behind #42 · 18.4 s ahead of
     #40";
   - in a team race, the swaps: "Lap 44: swap to Test Driver 2" (the first four);
+  - in a Le Mans Ultimate race with a forecast chance of rain, in teal, the
+    stint of that plan it is most likely in: "Forecast rain 40% from lap 26,
+    after the lap 20 stop (game's forecast)" (see
+    [The game's forecast](#the-games-forecast)). A mark only: the plan does not
+    change for it;
   - the reason it is or is not recommended.
 - **Tap a card to lock that plan.** Tap again on another card to change.
 - Under the cards: the undercut risk from the car behind (amber), why there is
@@ -1418,6 +1427,14 @@ short so the brief does not get longer than it needs to: the laps, the ratio
 and the litres of every stop's wet fill are on the RACE BRIEF card, and in the
 race the wets stop's own call gives the real fill. It is left out for a car
 without wets, a race without them or a plan with no stop.
+
+With Le Mans Ultimate's forecast for the race (read in this practice or
+qualifying), Bernie adds one line before it, "Rain 40 percent forecast at half
+distance.", and the "if it rains" line is for the first stop the forecast
+marks, not always the first stop. A later stop is named by its lap, so its
+fill is never taken for the first stop's: "If it rains, the wet stop on box
+lap 18 is about 55 percent." A forecast with no rain in it, or none at all,
+adds nothing.
 
 A car on litres: "Race start: fuel 60 litres, 22 laps. All New Mediums. Stop 1,
 box lap 20: fuel, 20 litres. Tyres about 58 percent left. All New Mediums."
@@ -1822,6 +1839,33 @@ BRIEF card, and Bernie says the first stop's once at the end of the brief.
   race, if it rains, Bernie puts wets on at the plan's next stop and works
   out the real fill live (Le Mans Ultimate has no safety car and no working
   full-course yellow, so no stop is planned around one).
+
+### The game's forecast
+
+Le Mans Ultimate's own weather forecast gives a chance of rain at five points
+through the race: the start, a quarter, half and three-quarter distance, and
+the finish. The app reads it from the game about once a minute, and in the
+start window's Race Day Brief when the game is running in that race's own
+session. It uses it only to say which stints may need wets:
+
+- **On the plans.** A stop whose next stint has a 20% or higher chance of rain
+  reads "Forecast rain 40% from lap 18" in teal over its "if wet" fill, so not
+  every stop says the same "if wet". A first stint with a chance shows it under
+  the start. The notes say "Game's forecast: rain 40% at half distance." and
+  that it is a chance, not a promise. In the race, each plan on Main has one
+  teal line, "Forecast rain 40% from lap 26, after the lap 20 stop (game's
+  forecast)".
+- **In Bernie's race brief**, one line: "Rain 40 percent forecast at half
+  distance."
+- **Never a tyre call.** The plans' fills, stops and tyres are the same with or
+  without it. Bernie calls wets from the rain, the track and the lap times on
+  the day, as before; the forecast never brings a box call and never holds one
+  back.
+- **Quiet without one.** No game, iRacing (it has no forecast) or an answer the
+  app cannot read: nothing is marked and nothing is said.
+- **Not yet checked in the game.** The forecast's fields are other tools'
+  reading of Le Mans Ultimate and have not been checked against the game itself
+  yet, so take it as a guide.
 
 ## Practice data run
 
@@ -4190,10 +4234,10 @@ has been logged. Please send your logs from a wet race.
 **New in 0.6.0.** The 0.5.0 download and older have none of this section (no
 Weather panel, no Tyre column, no weather or tyre calls).
 
-**There is no forecast.** Neither game gives one the app can use (Le Mans
-Ultimate's has no times on it, and iRacing publishes none). So the app reacts to
-what is happening now: it never says rain is coming, and it does not hold back
-a call because the rain might stop.
+**The calls react to the weather now.** Le Mans Ultimate's forecast only marks
+the plans' stints that may need wets (see [The game's forecast](#the-games-forecast));
+iRacing publishes none. No call says rain is coming, and none is held back
+because the rain might stop.
 
 ### What it reads
 
@@ -5110,7 +5154,8 @@ says why.
   Not checked yet: whether Le Mans Ultimate still lets you change the fuel
   after qualifying ends (so the brief says "before qualifying ends");
   the calendar's track and class names for every race (checked against saved
-  copies of lmuportal's schedule). The plans count on no forecast. A stop
+  copies of lmuportal's schedule). The plans count on no forecast (the game's
+  forecast only marks them, and its fields are not yet checked live). A stop
   that changes only some tyres is followed in the race, tried in the
   simulator only so far.
   Bernie's re-check in the rain (with a Claude key) has not been run against

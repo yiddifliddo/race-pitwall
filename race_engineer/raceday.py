@@ -97,6 +97,17 @@ more. No wet fill for a car without wets. It is shown under each stop (wet_text:
 · 11 laps · Ratio 0.92 · 50 L (estimate)") on the dialog's strategy lines, in a saved plan's brief
 (Main's RACE BRIEF card) and, for the first stop, once at the end of Bernie's spoken brief.
 
+The game's forecast (Le Mans Ultimate's race forecast, when the game gives one: weather.py) marks the
+stints that may need wets, so not every stop reads the same "if wet": the start and each stop get
+"rain" ({"pct", "from_lap"}: the highest chance of rain forecast in the stint that follows, at or
+above weather.FORECAST_MARK_PCT; None else), and a marked stop's fill reads "Forecast rain 40% from
+lap 18. If wet: Energy 55% ..." (wet_text). The plans themselves never change for it: the fills, the
+stops and the tyres are the same with or without a forecast, and it is never a tyre call. A plan's
+place in the race is its laps (a point at half distance is half the race's laps in), so a lap race
+has it as well as a race to time, and before the race the points are placed from the race's own
+start. No forecast (no game, iRacing, an answer that does not read): nothing is marked and nothing
+is said.
+
 Multipliers: the car book keeps the practice burn and wear at 1x, each with the multiplier it was
 driven at (datarun.py and raceplan.at_rules: the idea is CrewChief's), so the race's tyre wear and
 fuel multipliers are the race's own: a race at 2x is set at 2x, whatever the practice ran at. A
@@ -119,6 +130,7 @@ from dataclasses import replace
 from functools import lru_cache
 
 from . import plans, raceplan, tyreleft
+from . import weather as wx
 
 LETTERS = ("A", "B", "C")
 PLAN_NAMES = {"A": "Fewest stops", "B": "Short first", "C": "Extra stop / tyre saver"}
@@ -1195,12 +1207,13 @@ def _needed(s: _Setup, env: dict, fewest: int) -> int:
     return fewest
 
 
-def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
+def plan_race(entry, race_rules, wet_entry=None, tyre_times=None, forecast=None) -> dict:
     """Plan A, B and C for a race. `entry`: the car book entry for the car at the track
     (datarun.read_book's, or CarBook.entry's); `race_rules`: see rules(); `wet_entry`: the car
     book's wet entry for the same car and track, if there is one (the wet fills are then not
     estimates); `tyre_times`: the pit-time learning's tyre times for the class ({"tyres2_s",
-    "tyres4_s", "n"}: pitbook.tyre_times), when there are some (see two_tyre_s).
+    "tyres4_s", "n"}: pitbook.tyre_times), when there are some (see two_tyre_s); `forecast`: the
+    game's forecast points for the race (weather.forecast_nodes' form), or None (mark_forecast).
 
     {"ok": a plan could be made, "why": why not in one line (NO_DATA_WORDS for a car with no 60 or
     90 minute session) or None, "race_laps", "timed", "fewest_stops", "recommended": "A", "B", "C"
@@ -1214,15 +1227,17 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
     "fuel_ratio", "fuel_l" (after the fill), "fuel_laps" (the laps those litres last), "add_l", "arrive_l", "wear": {"FL", "FR", "RL", "RR"}
     or {"worst"} (% worn when you box: for the sums, never shown), "left": the same as whole % left (what every card shows
     and Bernie says: tyreleft.py), "corners", "tyres", "why": why those tyres (_why), "wet": {"energy_pct", "energy_laps",
-    "fuel_ratio", "fuel_l", "fuel_laps", "laps", "tyres", "estimate"} or None}], "placed": [why each stop is
+    "fuel_ratio", "fuel_l", "fuel_laps", "laps", "tyres", "estimate"} or None, "rain": the forecast
+    mark of the stint after it (mark_forecast) or None}], "placed": [why each stop is
     on its lap when the tyres placed it, "" else (_place)], "flag": {"lap", "wear", "left", "new": the
     corners new since the last stop, "text": flag_text's line}, "stop_count", "new_tyres_used",
-    "tyre_sets_used", "pit_time_s", "track_time_s", "total_s"}]}.
+    "tyre_sets_used", "pit_time_s", "track_time_s", "total_s"}], "forecast": weather.forecast_view's
+    of the race's forecast, or None}. The start has "rain" too (the stint to the first stop).
     A race with no stop has Plan A only. Never raises."""
     race = rules(race_rules)
     out = {"ok": False, "why": None, "race_laps": None, "timed": None, "fewest_stops": None, "recommended": None,
            "notes": [], "tyre_names": tyre_names(entry, race), "wear": None, "rules": race, "fig": None,
-           "rain_words": RAIN_WORDS, "plans": []}
+           "rain_words": RAIN_WORDS, "plans": [], "forecast": wx.forecast_view(forecast)}
     try:
         s, why = _setup(entry, race, wet_entry, tyre_times)
         if s is None:
@@ -1289,7 +1304,7 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
         for letter in LETTERS:
             if chosen.get(letter) is None:
                 continue
-            plan = _finish(s, dict(chosen[letter]))
+            plan = mark_forecast(_finish(s, dict(chosen[letter])), forecast, s.total)
             same = next((p["letter"] for p in made if p["stop_laps"] == plan["stop_laps"]
                          and p["tyres"] == plan["tyres"]), None)
             made.append(dict(plan, letter=letter, name=PLAN_NAMES[letter], same_as=same,
@@ -1315,11 +1330,12 @@ def plan_race(entry, race_rules, wet_entry=None, tyre_times=None) -> dict:
 # -- the change checker ------------------------------------------------------------------------------
 
 def check(entry, race_rules, *, stop_laps, tyres=None, start_energy_pct=None, start_fuel_l=None,
-          wet_entry=None, tyre_times=None) -> dict:
+          wet_entry=None, tyre_times=None, forecast=None) -> dict:
     """A plan as the driver changed it, worked out again and checked: the stops at `stop_laps`, the
     tyres at each (`tyres`: one for each stop, a list of corners changed (["FL", "FR"]), True for
     all four, False or None for none; no list: chosen here), the start energy (or, a car on litres,
-    the litres) held when given, else sized for the first stint. `tyre_times`: as plan_race's.
+    the litres) held when given, else sized for the first stint. `tyre_times` and `forecast`: as
+    plan_race's (the stints marked: mark_forecast).
 
     plan_race's plan with "ok" and "reasons" (one line each, and "ok" False when there are any),
     "fewest_stops" and "why" (None, or why nothing could be worked: no practice data, no race
@@ -1348,7 +1364,7 @@ def check(entry, race_rules, *, stop_laps, tyres=None, start_energy_pct=None, st
                               f"{MORE_STOPS} more."] + got.get("reasons", [])
         got["ok"] = bool(got.get("ok")) and not got["reasons"]
         if got.get("stops") is not None:
-            _finish(s, got)
+            mark_forecast(_finish(s, got), forecast, s.total)
         return dict(got, fewest_stops=fewest, why=None)
     except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError, IndexError):
         return {"ok": False, "reasons": ["The plan could not be worked out on these figures."], "why": None}
@@ -1433,14 +1449,54 @@ WET_HEAD = "If wet:"
 ESTIMATE_WORDS = "(estimate)"
 
 
-def wet_text(wet: dict | None) -> str:
+def wet_text(wet: dict | None, rain: dict | None = None) -> str:
     """A stop's "if wet" fill as the cards show it, in the game's order, marked "(estimate)" unless
     it was worked on wet figures: "If wet: Energy 55% · 11 laps · Ratio 0.92 · 50 L (estimate)"; a
-    car on litres only: "If wet: 50 L · 14 laps (estimate)"; "" with none."""
+    car on litres only: "If wet: 50 L · 14 laps (estimate)"; "" with none. A stint the game's
+    forecast marks (`rain`: the stop's "rain") says so first: "Forecast rain 40% from lap 18. If wet:
+    Energy 55% ..." (the mark alone for a car with no wet fill)."""
+    mark = wx.rain_text(rain)
     text = fuel_text(wet)
     if not text:
-        return ""
-    return f"{WET_HEAD} {text}" + (f" {ESTIMATE_WORDS}" if wet.get("estimate") is not False else "")
+        return mark
+    fill = f"{WET_HEAD} {text}" + (f" {ESTIMATE_WORDS}" if wet.get("estimate") is not False else "")
+    return f"{mark}. {fill}" if mark else fill
+
+
+def mark_forecast(plan: dict | None, forecast, total_laps) -> dict | None:
+    """`plan` (a plan's card: "start", "stops" with their "lap") with the game's forecast marks put
+    in (weather.stint_rain): the start's "rain" for the stint to the first stop, each stop's "rain"
+    for the stint after it, to the next stop or the flag at `total_laps`; each None when the forecast
+    gives that stint no chance at or above weather.FORECAST_MARK_PCT, every one None with no race
+    length. With no forecast at all nothing is put in. Nothing else changes: not a fill, a stop or a
+    tyre. The same dict, changed in place. Never raises."""
+    if not isinstance(plan, dict) or not wx.forecast_nodes(forecast):
+        return plan
+    try:
+        stops = [s for s in plan.get("stops") or [] if isinstance(s, dict)]
+        laps = [s.get("lap") for s in stops]
+        marks = wx.stint_rain(forecast, laps, total_laps) \
+            if all(isinstance(x, int) and not isinstance(x, bool) for x in laps) else []
+        marks = (list(marks) + [None] * (len(stops) + 1))[:len(stops) + 1]
+        if isinstance(plan.get("start"), dict):
+            plan["start"]["rain"] = marks[0]
+        for s, mark in zip(stops, marks[1:]):
+            s["rain"] = mark
+    except (TypeError, ValueError, ArithmeticError):
+        pass
+    return plan
+
+
+def brief_forecast(card: dict | None, forecast) -> dict | None:
+    """A race brief (brief()'s) with the game's forecast for the race (`forecast`: its points, or
+    None): a copy, its stints marked (mark_forecast, on the brief's race laps) and "forecast":
+    weather.forecast_view's. The brief as given when it is not one, or with no forecast. Never raises."""
+    if not isinstance(card, dict) or not wx.forecast_nodes(forecast):
+        return card
+    out = dict(card, start=dict(card["start"]) if isinstance(card.get("start"), dict) else card.get("start"),
+               stops=[dict(s) if isinstance(s, dict) else s for s in card.get("stops") or []],
+               forecast=wx.forecast_view(forecast))
+    return mark_forecast(out, forecast, card.get("race_laps"))
 
 
 # -- the race brief (Main and Bernie, from a saved plan) ---------------------------------------------

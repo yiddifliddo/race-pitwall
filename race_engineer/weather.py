@@ -5,9 +5,13 @@ Every reader (Le Mans Ultimate, iRacing, the simulator) fills one `Weather` on i
 calls need: the rain switching on and off (with holds, because showers flicker), the trend
 (getting wetter, drying, steady) and the time-weighted conditions of each lap for the lap log.
 
-There is no forecast here, on purpose. Le Mans Ultimate's web API does carry a forecast, but
-with no time for any of its points and only a chance of rain; iRacing publishes none. The app
-reacts to what is happening and says so; it never predicts rain.
+The game's forecast (Le Mans Ultimate only: iRacing publishes none) is kept apart from all that, at
+the end of this module: a chance of rain at five points through a session (its start, a quarter,
+half and three-quarter distance and the finish), read from the web API by lmu_source.parse_forecast.
+It is only ever said as a chance and marked as the game's forecast: it marks the stints of a plan
+that may need wets ("Forecast rain 40% from lap 18") and gives Bernie's race brief one line ("Rain 40
+percent forecast at half distance."). It never makes a tyre call, never changes a plan and never
+counts against the weather as it is: the calls react to what is happening.
 
 Every threshold below is a reasoned guess, named so it can be tuned from the per-lap condition
 logs once real rain has been driven in. Not yet checked against rain in either game.
@@ -389,3 +393,172 @@ class WeatherTracker:
 
 def _r(v, nd):
     return None if v is None else round(v, nd)
+
+
+# -- the game's forecast ---------------------------------------------------------------------
+# Le Mans Ultimate's web API (GET /rest/sessions/weather: lmu_source.parse_forecast) gives each session
+# (practice, qualifying, the race) five forecast points, named for where they fall in the session:
+# START, NODE_25, NODE_50, NODE_75 and FINISH, so 0, 25, 50, 75 and 100 percent of it. Each has a chance
+# of rain (0 to 100 percent), a sky and a temperature. NOT YET SEEN LIVE: the answer itself, whether the
+# points run on the session's clock or the game's time of day when the race's time scale is not 1x, and
+# whether a race's clock counts its formation lap.
+#
+# How it is read here, for the race session and in laps of the race (so a lap race has it as well as a
+# race to time, and practice or qualifying place it from the race's own start, never from the clock of
+# the session under way):
+# - a point's chance holds from its point to the next one (the one before a moment is the one in force
+#   then: from now until the next point is never left without one);
+# - a stint has the highest chance in force at any time in it, and the lap where that chance begins;
+# - it is a chance, said as one ("Forecast rain 40%"), never turned into how wet the track will be and
+#   never into a tyre call: wets are still called from the weather as it is and the lap times.
+FORECAST_NODES = (("START", 0.0), ("NODE_25", 0.25), ("NODE_50", 0.5), ("NODE_75", 0.75), ("FINISH", 1.0))
+FORECAST_SESSIONS = (("practice", "PRACTICE"), ("qualify", "QUALIFY"), ("race", "RACE"))
+FORECAST_MARK_PCT = 20       # a stint with a forecast chance of rain at or above this is marked (a guess)
+# Where each point falls, as Bernie says it.
+FORECAST_AT_WORDS = {0.0: "at the start", 0.25: "at quarter distance", 0.5: "at half distance",
+                     0.75: "at three-quarter distance", 1.0: "at the finish"}
+FORECAST_FROM = "game"       # where it came from, on every view of it: the game's own forecast
+FORECAST_NOTE = "Forecast rain: the game's own forecast for the race, a chance and not a promise. " \
+                "Bernie calls wets from the weather on the day."
+
+
+def forecast_nodes(nodes) -> list[dict]:
+    """A session's forecast points as kept ({"at": 0 to 1, "rain_pct": 0 to 100, ...}), checked and in
+    order; [] for anything that is not one."""
+    out = []
+    for n in nodes if isinstance(nodes, (list, tuple)) else []:
+        if not isinstance(n, dict):
+            continue
+        at, pct = finite(n.get("at")), finite(n.get("rain_pct"))
+        if at is None or pct is None or not 0.0 <= at <= 1.0 or not 0.0 <= pct <= 100.0:
+            continue
+        out.append(dict(n, at=at, rain_pct=pct))
+    return sorted(out, key=lambda n: n["at"])
+
+
+def rain_over(nodes, start: float, end: float) -> dict | None:
+    """The forecast chance of rain over a stretch of the session, `start` to `end` (0 to 1): the highest
+    chance in force at any time in it (a point's chance holds to the next point; the point before
+    `start` is the one in force there), {"pct": whole percent, "at": where that chance begins, never
+    before `start`}. The finish point counts for a stretch that runs to the flag. None with no point at
+    or before the stretch's end."""
+    nodes = forecast_nodes(nodes)
+    lo, hi = max(0.0, min(1.0, float(start))), max(0.0, min(1.0, float(end)))
+    if hi < lo:
+        lo, hi = hi, lo
+    best = None
+    held = None
+    for n in nodes:
+        if n["at"] <= lo + 1e-9:
+            held = n                              # (the last point at or before the start: in force there)
+            continue
+        if n["at"] < hi - 1e-9 or (hi >= 1.0 - 1e-9 and n["at"] >= 1.0 - 1e-9):
+            if best is None or n["rain_pct"] > best[0]:
+                best = (n["rain_pct"], n["at"])
+    if held is not None and (best is None or held["rain_pct"] >= best[0]):
+        best = (held["rain_pct"], lo)
+    if best is None:
+        return None
+    return {"pct": int(round(best[0])), "at": round(best[1], 4)}
+
+
+def stint_rain(nodes, stop_laps, total_laps, from_lap: int = 0) -> list[dict | None]:
+    """The forecast marks of a plan's stints, by laps of the race (`total_laps` in all): the stint from
+    `from_lap` (0: the start; in the race, the laps done) to the first stop, then one after each stop,
+    to the next stop or the flag. Each is None (no chance at or above FORECAST_MARK_PCT, or no
+    forecast) or {"pct": the chance, "from_lap": the first lap it covers in that stint}. [] when the
+    race length is not known."""
+    total = finite(total_laps)
+    if total is None or total < 1 or not forecast_nodes(nodes):
+        return []
+    laps = [int(x) for x in stop_laps or [] if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    edges = [max(0, int(from_lap))] + laps + [int(math.ceil(total))]
+    out: list[dict | None] = []
+    for a, b in zip(edges, edges[1:]):
+        got = rain_over(nodes, a / total, min(1.0, b / total) if b < total else 1.0)
+        if got is None or got["pct"] < FORECAST_MARK_PCT:
+            out.append(None)
+            continue
+        # The lap the chance begins on: the first lap of the stint that is run from its point on.
+        first = min(max(a + 1, int(math.floor(got["at"] * total + 1e-9)) + 1), max(a + 1, b))
+        out.append({"pct": got["pct"], "from_lap": first})
+    return out
+
+
+def forecast_peak(nodes) -> dict | None:
+    """The most likely rain in a session's forecast: {"pct", "at", "words": FORECAST_AT_WORDS' or None}
+    for the first point with the highest chance, when that is FORECAST_MARK_PCT or more; None else."""
+    nodes = forecast_nodes(nodes)
+    if not nodes:
+        return None
+    top = max(n["rain_pct"] for n in nodes)
+    if top < FORECAST_MARK_PCT:
+        return None
+    first = next(n for n in nodes if n["rain_pct"] >= top)
+    words = next((w for at, w in FORECAST_AT_WORDS.items() if abs(at - first["at"]) < 1e-6), None)
+    return {"pct": int(round(top)), "at": first["at"], "words": words}
+
+
+def forecast_view(nodes) -> dict | None:
+    """A session's forecast for the screens and the brief: {"from": "game", "points": [{"at", "rain_pct"}],
+    "peak": forecast_peak(), "text": "Game's forecast: rain 40% at half distance" (or "Game's forecast:
+    no rain"), "line": what Bernie says, "Rain 40 percent forecast at half distance." ("" with no rain
+    in it)}. None with no forecast."""
+    nodes = forecast_nodes(nodes)
+    if not nodes:
+        return None
+    peak = forecast_peak(nodes)
+    where = f" {peak['words']}" if peak and peak["words"] else ""
+    return {"from": FORECAST_FROM,
+            "points": [{"at": n["at"], "rain_pct": int(round(n["rain_pct"]))} for n in nodes],
+            "peak": peak,
+            "text": f"Game's forecast: rain {peak['pct']}%{where}" if peak else "Game's forecast: no rain",
+            "line": f"Rain {peak['pct']} percent forecast{where}." if peak else ""}
+
+
+def rain_text(rain: dict | None) -> str:
+    """A stint's forecast mark as the cards show it: "Forecast rain 40% from lap 18"; "" with none."""
+    if not isinstance(rain, dict) or finite(rain.get("pct")) is None:
+        return ""
+    lap = rain.get("from_lap")
+    return f"Forecast rain {int(rain['pct'])}%" + (f" from lap {lap}" if isinstance(lap, int) else "")
+
+
+def plan_rain_text(marks, stop_laps) -> str:
+    """A live plan's forecast in one line for its card (`marks`: stint_rain's for the plan, from now;
+    `stop_laps`: its stops): the stint with the highest chance, the first of equals, "Forecast rain 40%
+    from lap 18, before the first stop" or "Forecast rain 40% from lap 26, after the lap 20 stop";
+    "" with no stint marked."""
+    marks = list(marks or [])
+    laps = list(stop_laps or [])
+    got = [(m["pct"], -i, i, m) for i, m in enumerate(marks) if isinstance(m, dict)]
+    if not got:
+        return ""
+    _pct, _neg, i, m = max(got, key=lambda g: (g[0], g[1]))
+    where = "before the first stop" if i == 0 and laps else "to the flag" if i == 0 else \
+        f"after the lap {laps[i - 1]} stop" if i - 1 < len(laps) else ""
+    return rain_text(m) + (f", {where}" if where else "")
+
+
+def mark_plans(plans, nodes, total_laps, laps_done: int) -> None:
+    """The game's forecast for the race on the live plans (plans.build_plans'), in place: each plan's
+    "rain_now" (the stint from now to its first stop, or the flag), each stop's "rain" (the stint
+    after it) and "rain_text" (plan_rain_text). Laps of the race from `laps_done` (the laps done) to
+    `total_laps`. Nothing is put in with no forecast or no race length. Never raises."""
+    if not forecast_nodes(nodes) or finite(total_laps) is None:
+        return
+    for p in plans if isinstance(plans, list) else []:
+        try:
+            stops = [s for s in p.get("stops") or [] if isinstance(s, dict)]
+            laps = [s.get("lap") for s in stops]
+            if not all(isinstance(x, int) and not isinstance(x, bool) for x in laps):
+                continue
+            marks = stint_rain(nodes, laps, total_laps, from_lap=laps_done)
+            if len(marks) != len(stops) + 1:
+                continue
+            p["rain_now"] = marks[0]
+            for s, mark in zip(stops, marks[1:]):
+                s["rain"] = mark
+            p["rain_text"] = plan_rain_text(marks, laps)
+        except (AttributeError, TypeError, ValueError, ArithmeticError):
+            continue

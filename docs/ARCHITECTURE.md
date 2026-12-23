@@ -174,7 +174,7 @@ In words:
 | `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `damagecost.py` | Le Mans Ultimate: what the damage costs a lap (the median of the 2 clean laps after the dent total rose, less the median of the last 5 clean undamaged laps on these tyres), and once a damage episode, in a race, whether repairing it at the next stop pays (cost x the laps after that stop against the repair's seconds); the words of its call | `DamageCost`, `cost_words()` |
-| `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
+| `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions; the game's forecast as a chance of rain by laps of the race, the stints it marks and its one spoken line | `Weather`, `WeatherTracker`, `compound_category()`, `band()`, `rain_over()`, `stint_rain()`, `forecast_view()`, `mark_plans()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
 | `lapcount.py` | Laps the game does not count: Le Mans Ultimate's `mCountLapFlag` for every car, a lap marked once the flag drops from 2 on it (out-laps and in-laps left aside), the verdict at the line, and the best lap with such laps left out (the idea from CrewChief V4; not yet seen live) | `CountedLaps`, `flag_value()` |
@@ -183,7 +183,7 @@ In words:
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()`, `stand_s()`, `stop_cost_s()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
-| `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear (% worn, `"wear"`, for the sums) and the same as whole % left (`"left"`: what every card shows and Bernie says, `tyreleft.py`), the tyres planned corner by corner (the fewest new tyres that keep every corner inside the limit with room at every stop and the flag, more only when the learnt two-tyre box time or the measured fade says they cost no time) and why (`stop["why"]`, `why_lines()`), each tyre stop placed so the sets do even stints unless a later lap is clearly quicker on the measured fade (`_place`, `plan["placed"]`: "Lap 13: both front sets do 13 to 14 laps"), the flag's line saying which tyres are new since the last stop (`flag["text"]`, `flag_text()`), the windows, the "if wet" fills (on the car book's wet figures, else estimates) and their line (`wet_text()`), and the change checker; and a saved plan's race brief (its wet fills on the wet figures it was saved with) and the race plan it becomes (Execute Race Plan), and the corners of a plan re-worked in the race (`race_corners()`). Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `plan_fig()`, `two_tyre_s()`, `why_lines()`, `flag_text()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()`, `wet_text()`, `brief()`, `executed()`, `from_executed()`, `race_corners()` |
+| `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear (% worn, `"wear"`, for the sums) and the same as whole % left (`"left"`: what every card shows and Bernie says, `tyreleft.py`), the tyres planned corner by corner (the fewest new tyres that keep every corner inside the limit with room at every stop and the flag, more only when the learnt two-tyre box time or the measured fade says they cost no time) and why (`stop["why"]`, `why_lines()`), each tyre stop placed so the sets do even stints unless a later lap is clearly quicker on the measured fade (`_place`, `plan["placed"]`: "Lap 13: both front sets do 13 to 14 laps"), the flag's line saying which tyres are new since the last stop (`flag["text"]`, `flag_text()`), the windows, the "if wet" fills (on the car book's wet figures, else estimates) and their line (`wet_text()`), the game's forecast marks on the stints that may need wets (`mark_forecast()`, `brief_forecast()`: nothing else changes), and the change checker; and a saved plan's race brief (its wet fills on the wet figures it was saved with) and the race plan it becomes (Execute Race Plan), and the corners of a plan re-worked in the race (`race_corners()`). Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `plan_fig()`, `two_tyre_s()`, `why_lines()`, `flag_text()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()`, `wet_text()`, `mark_forecast()`, `brief()`, `brief_forecast()`, `executed()`, `from_executed()`, `race_corners()` |
 | `schedule.py` | The Race Day Brief's race: lmuportal.com's calendar fetched on Refresh only (never while a game runs; HTTPS to lmuportal.com only, gzip, JSON, 5 MB, 10 s, ETag), the copy kept (`logs\schedule-cache.json`), the races at a practised track for the car's class with their next starts (UTC, shown in local time) and "expected" weeks, the Race info link to lmuschedule.com, the race rules prefilled with their sources, the offline / private race checked | `refresh()`, `fetch()`, `load()`, `parse()`, `upcoming()`, `same_track()`, `class_key()`, `when_text()`, `row_text()`, `age_text()`, `info_url()`, `open_info()`, `race_rules()`, `offline_choices()`, `offline_race()` |
 | `tyreleft.py` | Tyre figures as the driver reads them: % LEFT, a new tyre 100%, as the game shows tread. The plans keep % worn inside; every figure shown or said is turned here (past the limit never read as the limit: 75.4% worn is "24%"), and Claude's words that say "% worn" are said as left | `left()`, `left_pct()`, `left_view()`, `worn_to_left()`, `says_worn()` |
 | `briefwindow.py` | The Race Day Brief dialog (tkinter, opened from the start window): step 1 practice data from the car book (read only), step 2 the calendar list and the Offline / private race with the race rules boxes and their sources, step 3 Plans A, B and C drawn as strategy lines on a Canvas (under each stop's tyre call why those tyres and, when the tyres placed the stop, why that lap, then its "if wet" fill in teal; at the flag which tyres are new since the last stop; the plans worked with the class's learnt two-tyre time, `pitbook.tyre_times`), step 4 change, name and save (the car book's wet figures saved with the plan). The pure parts (the rows, the rules boxes read back, `Draft` (the plan being changed, checked by `raceday.check`), the lines' layout) are tested without a screen; tkinter is imported only when the window opens; slow work (the calendar, plan_race, saving) on worker threads | `open_dialog()`, `practice()`, `practice_lines()`, `calendar()`, `rule_boxes()`, `read_rules()`, `tyre_choices()`, `Draft`, `draft_from_saved()`, `wear_lines()` ("Tyres left" over "FL 59%  FR 57%"), `flag_lines()` ("Flag: new fronts FL 64% FR 58%" over "rears RL 61% RR 55%"), `wet_lines()`, `layout()`, `draw()` |
@@ -349,7 +349,10 @@ agree. On top of the raw data it:
   `tracks/` (a map drawn this way is marked `"outline_v": 2`; one without the
   mark is shown while a new one is drawn, then replaced);
 - reads a few extras from the game's local web API on port 6397 in a background
-  thread (GET only): new tyres left, the game's pit timing, the pit-menu stop time,
+  thread (GET only): the weather forecast about once a minute
+  (`parse_forecast()`, `/rest/sessions/weather`: each session's five points, a
+  chance of rain at each, as `extra["forecast"]`; never raises, an answer that
+  does not read is none), new tyres left, the game's pit timing, the pit-menu stop time,
   what the pit menu is set to (fuel ratio, energy target, whether there is a fuel
   item, the DRIVER item's team and chosen driver, the tyres: No Change, New
   Medium, New Wet or mixed), the car's compounds and which are offered as new
@@ -1015,6 +1018,14 @@ the player's own laps (thin), and decides `none`, `watch`, `next_stop`, `box` or
 reasoned guess to be tuned from logs. The rules are in
 [STRATEGY.md](STRATEGY.md#weather-tyres-and-the-crossover).
 
+The game's forecast (Le Mans Ultimate's, `extra["forecast"]`) is kept apart from
+all of that: `forecast_nodes()` checks a session's points, `rain_over()` gives
+the highest chance in force over a stretch of the race (a point's chance held to
+the next point), `stint_rain()` marks a plan's stints by laps of the race,
+`forecast_view()` gives the cards' text and Bernie's one line, and
+`mark_plans()` marks the live plans (the Engineer, in a race only). The
+crossover, the calls and the plan sums never read it.
+
 ### lapprofile.py
 
 `LapProfile` learns what share of the lap time has been used at each point round
@@ -1373,9 +1384,11 @@ the practice data, the Tyre sets setting and defaults, each with its source;
 with Le Mans Ultimate running at that race's track in its class
 (`briefwindow.game_rules`), the game's session settings
 (`lmu_source.live_session_rules`: the shared memory first, then one GET of
-`/rest/sessions/?`) fill the multipliers, formation laps, length and tyre
-rules where they read plainly (source "game"; a calendar race keeps the
-calendar's length). `BriefDialog.got_game` fills the boxes again only while
+`/rest/sessions/?` and one of `/rest/sessions/weather`) fill the multipliers,
+formation laps, length and tyre rules where they read plainly (source "game"; a
+calendar race keeps the calendar's length), and the race's forecast
+(`briefwindow.game_forecast`) marks the plans' stints (`raceday.plan_race`'s and
+`check`'s `forecast`). `BriefDialog.got_game` fills the boxes again only while
 they are still the prefilled ones (nothing typed, not ticked, not taken on
 with Next). The car book keeps the burn and
 wear at 1x with the multiplier each was driven at (`"x"`), and
@@ -1777,7 +1790,9 @@ Chooses which plan to recommend.
   full-course yellows (`model.has_full_course_yellow`: iRacing), or when it is
   the finish flag: in Le Mans Ultimate and the demo race a yellow is local and
   changes nothing in the plans, so asking "what now?" the moment one came out
-  only invited an answer about the yellow. Claude is told there is no forecast and that a
+  only invited an answer about the yellow. Claude is told there is no forecast (the game's
+  forecast marks are taken out of the plans it reads: `strategist.without_forecast`, and the
+  start's out of the Race Day Brief's check) and that a
   change of tyres is already in the plans. Claude may only choose between the
   calculated plans and explain why; it never changes the numbers. Its answer is
   shown only while the plans' stop laps are unchanged, else the calculated pick

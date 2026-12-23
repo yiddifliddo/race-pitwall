@@ -1540,6 +1540,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `damage` | object or null | The car's damage and what repairing it adds to the next stop ([incident and damage](#incident-and-damage)); null when there is none |
 | `condition` | object or null | Le Mans Ultimate's car condition from its RepairAndRefuel screen's `wearables`: `{"aero", "suspension": [FL, FR, RL, RR], "brakes": [FL, FR, RL, RR]}`, each null when the game does not give it. The game's own figures as they come: their scale (and which way is worse) is **not known**, so the Pit screen shows them as they are, never as a percentage or a verdict. Read every 10 s. Null when not read, or another game. Not yet captured from the game |
 | `plans` | list | Plan A/B/C; empty with no burn rate or race length yet, when the car cannot reach the pits again, or once the race is over |
+| `forecast` | object or null | The game's weather forecast for the race ([forecast](#forecast)), in any session; null when the game gives none (iRacing, the simulator, Le Mans Ultimate before its web API answers) |
 | `plan_pace` | object or null | What the plans are ranked on beyond their stops, measured figures only: `{"fade_s_per_lap", "fade_from", "tyre_age_laps", "fuel_s_per_l", "fuel_from", "cold_tyre_s", "cold_from"}` (each `_from` `"laps"`, this session, or `"book"`, the car book; a figure not measured is null). Null when none is measured or the race is over: the plans are then costed on their stops alone. See [STRATEGY.md](STRATEGY.md#time-on-track-fade-fuel-weight-and-the-cold-out-lap) |
 | `traffic` | object | Faster cars behind (traffic.py): `on` (the spoken calls), `active` (a faster class is in the session), `cls` (yours), `faster_classes`, `order_from` (`"game"`, `"laps"` or `"names"`), `cars` (up to 6 faster cars within 8 s behind: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing"}`, nearest first), `nearest` (the nearest closing one, or null), `blue_flag`, `blue_count`, `quiet` (why nothing is said now: `"pit"`, `"start"`, `"yellow"`, `"finished"`, or null) and `last_call`. The slower classes ahead: `slower_classes` (those your class is quicker than), `ahead` (up to 6 slower-class cars within 8 s ahead, never one stopped, in the pits or out: `{"id", "number", "cls", "gap_s", "closing_s_per_s", "closing", "called"}`, nearest first) and `ahead_wait` (why a due slower-cars call waits now: `"traffic"` (a faster car's call or the blue flag goes first), `"voice"` (the voice busy), `"radio"` (the radio's pause after its last info call), `"close"` (a car alongside or a pack), `"spacing"` (45 s, or 15 s, since the last of these calls), or null). `behind_wait`: why a faster car's call or the blue flag that is due waits now: `"urgent"` (an urgent line is being said or waits: it is made once that is over, if still true), or null. |
 | `radio` | object | The engineer's radio (radio.py): `busy` (the information calls must wait now: a car within about 0.6 s on the road, a pack, a pause after the last call, or not on a long straight), `close` (the cars within about 0.6 s: `{"number", "cls", "gap_m"}`, + ahead, nearest first), `held` (calls waiting), `pack` (two or more cars within 1.5 s), `straight` (on a long straight now), `straights` (how many long straights the track has, learnt from your laps; null until known), `tyres` (null without temperatures, else `temps_c` (the temperatures now), `peak_c` (each tyre's peak over the lap being driven, as cold or hot is judged: over the first half of a lap the lap before's peak counts too; in the pit lane the temperatures now), `states` ("cold", "ok", "hot" or "cooking" (very hot) each, judged on `peak_c`), `window_c` (`[cold under, hot from]` each, C: 55 and 95 for GT3, GTE, LMP2 and Hypercar), `cooking_c` (very hot from: 140), `limits_from` (`"class"`, `"compound"` for another class on wets or inters, or `"usual"`) and `from` (what the temperature was made from: `"inner_carcass"`, `"surface"` or `"mixed"` in Le Mans Ultimate, `"carcass"` in iRacing; null from the simulator)), `brakes` (brakes.py; null when the game gives no brake temperatures, as iRacing never does; else `temps_c` (the four brakes now, C, FL FR RL RR, whole), `lap` (the last lap judged whole, null before one), `peak_c` (that lap's peaks), `states` (`"cooking"`, `"cold"` or `"ok"` each over that lap: cooking at or over `cooking_c` for a second or more, cold with its peak under `cold_c` while the car was above 75 mph for 30 s of the lap; null before a lap is judged), `kind` (`"iron"` or `"ceramic"`, CrewChief's brake types) and `cold_c`, `cooking_c` (150 and 1000 for LMGT3 and an unknown class, 150 and 1200 for GTE, LMP2, LMP3 and Hypercar)), `temps` (null without weather, else `track_c`, `air_c`, `track_start_c`, `air_start_c`), `out` (cars out of the race this session: `{"number", "cls", "reason", "at_s", "class_place", "mine"}`, `reason` `"dnf"`, `"dq"`, the game's words, or `"left"`), `pace` (the last stint pace call: `{"lap", "words"}`), `last_lap` (the last lap call: `{"lap", "words"}`), `incident_pending` (the `incident.n` whose radio call is waiting to be said, else null; the "Plans re-checked" call waits while it is that incident) and `incident_said` (the last incident n said, or dropped unsaid, else null). |
@@ -1761,7 +1762,8 @@ One row per car, sorted by place.
 The weather now and over the last ten minutes (`weather.py`; see
 [STRATEGY.md](STRATEGY.md#weather-tyres-and-the-crossover)). Null when the
 source gives no weather (the simulator without `--weather`). **Simulated only:**
-not yet seen in rain in either game. There is no forecast.
+not yet seen in rain in either game. The weather now only: the game's forecast
+is apart, in [forecast](#forecast).
 
 | Key | Type | Unit | Meaning |
 |---|---|---|---|
@@ -2101,6 +2103,7 @@ now"), or the race is over.
 | `pace_parts_s` | object | s | With `pace_cost_s`: `{"fade", "fuel_weight", "cold"}`, each term in seconds, null for one not measured (the fade and the cold out-lap are null in a plan that changes the kind of tyre) |
 | `change_blocked` | bool | | Only with a change: no new set of that kind is left, so nothing is changed |
 | `crossover_box` | bool | | Only on the plan the crossover's box call follows: the stop this lap, renamed "Box for wets" (or "Box for Mediums", "Box for inters": `crossover.to_word`). It is the calculated pick |
+| `rain_now`, `rain_text` | object or null, string | | Only in a Le Mans Ultimate race with the game's forecast (`weather.mark_plans`; absent otherwise): the forecast mark of the stint from now to the first stop (or the flag), `{"pct", "from_lap"}` or null, and the plan's one line for its card, its most likely stint: "Forecast rain 60% from lap 21, after the lap 20 stop" ("before the first stop", "to the flag"; "" with none marked). Main shows it in teal with "(game's forecast)". A mark only: nothing in the plan changes for it |
 
 See [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind).
 
@@ -2123,6 +2126,7 @@ Each stop:
 | `compound`, `compound_name` | string or null | | With a change of tyre kind: the kind and the game's name fitted from this stop on; null before it, or with no change |
 | `compound_change` | bool | | This is the stop that changes the kind (new tyres of it). The plan card says "new tyres (Wets)", the pit screen and the voice "All New Wets" (`setup.tyres`): by `compound_name`, else as the plans name the kind with no name ("Mediums" for slicks, never "Slicks"). |
 | `repair_s` | int | s | Only on a plan's first stop, and only while there is damage to repair (`damage.repair_s` above 0): the seconds the repair adds, whole. Already in `est_stop_s` and the plan's `est_time_cost_s`. Absent otherwise. The plan card shows "repair +25 s" before "about N s". |
+| `rain` | object or null | | Only in a Le Mans Ultimate race with the game's forecast (absent otherwise): the forecast mark of the stint after this stop, `{"pct": the highest chance of rain in it, 20 or more, "from_lap": the first lap it covers}`, or null |
 
 `rejoin` (see [STRATEGY.md](STRATEGY.md#where-you-come-out-after-a-stop)): a car
 in the pit lane now is counted with its stop, a car due in before then (the
@@ -2227,6 +2231,30 @@ over the rest of the race ("Stopped for wets on lap 10."). Once the weather has
 changed, a plan as saved can be spread to fewer stops ("Fewer stops are needed
 now.").
 
+### forecast
+
+Le Mans Ultimate's own forecast for the race (`GET /rest/sessions/weather`,
+about once a minute: `lmu_source.parse_forecast`, `weather.forecast_view`).
+Only ever a chance of rain, marked as the game's: it marks plan stints
+(`plans[].rain_text`, `race_brief.stops[].rain`) and gives Bernie's race brief
+one line; it never changes a plan or makes a call. **Not yet seen live:** the
+field names are other tools' reading of the game.
+
+```json
+{"from": "game", "points": [{"at": 0.0, "rain_pct": 0}, {"at": 0.25, "rain_pct": 10},
+ {"at": 0.5, "rain_pct": 40}, {"at": 0.75, "rain_pct": 40}, {"at": 1.0, "rain_pct": 20}],
+ "peak": {"pct": 40, "at": 0.5, "words": "at half distance"},
+ "text": "Game's forecast: rain 40% at half distance", "line": "Rain 40 percent forecast at half distance."}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `from` | string | Always `"game"`: the game's own forecast |
+| `points` | list | The race's points that read, in order: `at` (0 to 1 of the race: the start, a quarter, half, three-quarter distance, the finish) and `rain_pct` (the chance of rain, 0 to 100). A point's chance holds to the next point |
+| `peak` | object or null | The first point with the highest chance, when that is 20% or more: `pct`, `at`, `words` ("at half distance"); null for a forecast with no rain in it |
+| `text` | string | For the cards: "Game's forecast: rain 40% at half distance", or "Game's forecast: no rain" |
+| `line` | string | What Bernie's race brief says: "Rain 40 percent forecast at half distance."; "" with no rain in it |
+
 ### race_brief
 
 The race plan as Main's RACE BRIEF card shows it and Bernie says it, in
@@ -2269,6 +2297,8 @@ or none at each stop and the worst tyre's wear.
 | `wear` | string or null | `"corners"` (each corner's wear), `"worst"` (the worst tyre's only) or null (no wear figure) |
 | `start` | object | The load to start on, in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (the litres the cockpit shows), `fuel_laps`; then `tyres` |
 | `stops` | list | Each stop: `n`, `lap`, `window` (`[earliest, latest]` or null), the fill in the game's order (`energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` after it, `fuel_laps`, `add_l` put in), `wear` when it boxes (`{"FL", "FR", "RL", "RR"}`, or `{"worst"}`: % WORN, for the sums only, never shown), `left` (the same as whole % LEFT, a new tyre 100, as the game shows tread: what Main's card shows, "Tyres left" over "FL 57%  FR 54%", and Bernie says, "Tyres about 54 percent left, front right the lowest."; past the limit never the limit: 75.4% worn is 24), `corners` (the tyres changed, FL FR RL RR), `tyres` (the exact words: "All New Mediums", "Front Mediums. Keep Rears.", "Just Front Left.", "Keep These Tyres"), `why` (why those tyres, clauses split by ", ": "Rears 70% left: kept, 55% left at the flag", "All four kept, front right 43% left at lap 18", "Rears 50% left: new, 19% left at the flag if kept", "Rears 70% left: new as well, 7 s quicker"; "" when not known) and `wet` |
+| `start.rain`, `stops[].rain` | object or null | Only with the game's forecast for the race (`raceday.brief_forecast`; absent with none): the forecast mark of the stint after the start or the stop, `{"pct", "from_lap"}` (the highest chance of rain forecast in it, 20 or more, and the first lap it covers), or null. Placed by laps of the race from its own start, never by this session's clock. Main draws it in teal over the stop's "if wet" fill, "Forecast rain 40% from lap 18" |
+| `forecast` | object | Only with the game's forecast for the race (absent with none): as [forecast](#forecast). Main's card note says its `text`; Bernie's brief says its `line` |
 | `stops[].wet` | object or null | The stop's "if wet" fill: All New Wets there and the fill for the stint to the next stop (or the flag), in the game's order: `energy_pct`, `energy_laps`, `fuel_ratio`, `fuel_l` (null where the car has no virtual energy), `fuel_laps`; `laps` the stint, `tyres` ("All New Wets", by the car's own wet tyre name) and `estimate`: false when worked on wet figures (the car book's, kept with the saved plan as `wet_fig`, or the plan's own when it was made from wet practice), true when on the dry burn with the lap 10% slower. Null for a car without wets, a race without them, or a plan that could not be worked out. Main draws it in teal under the stop's tyre call ("If wet: Energy 55% · 10 laps", "Ratio 0.92 · 51 L (estimate)") |
 | `flag` | object or null | The flag's lap, the wear there (`wear`, % worn), the same as whole % left (`left`), the corners new since the last stop (`new`, FL FR RL RR; [] with no stop or none changed at the last) and the line saying so (`text`: "Flag: new fronts FL 64% FR 58% · rears RL 61% RR 55%", "Flag: all four new FL ...", "Flag: tyres left FL ..."; "" with no wear figure). Main draws `text` on two lines ("Flag: new fronts FL 64% FR 58%" over "rears RL 61% RR 55%") under "FLAG L27"; a brief from before it was kept: "Tyres left" over "FL 33%  FR 29%" from `left` |
 
@@ -2282,7 +2312,10 @@ each press, wherever the car is; the reminder with 5 minutes (between 300 and
 warm-up; the one line for another track, class or car. The repeat key says
 the short brief: the start load and the box laps. The full brief ends with the
 first stop's wet fill, once and short: "If it rains, the first wet stop is
-about 55 percent." ("... about 23 litres in the tank." for a car on litres);
+about 55 percent." ("... about 23 litres in the tank." for a car on litres;
+with the game's forecast, the first stop it marks, after its one line "Rain 40
+percent forecast at half distance.", and a later stop by its lap: "If it rains,
+the wet stop on box lap 18 is about 55 percent.");
 not with no wet fill, and never in the short brief or the reminders.
 
 ### data_run

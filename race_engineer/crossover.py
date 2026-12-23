@@ -47,9 +47,10 @@ The calls name the dry kind by the car's own dry compound (`dry_name`: "Box for 
 4.9 s a lap quicker", as a GT3 in Le Mans Ultimate has Mediums and Wets only); "slicks" only when the
 car's dry compound is not known (weather.kind_word).
 
-There is no forecast: the horizon is the laps left in the race, cut to a few when the trend runs
-against the change. Every constant below is a reasoned guess, named so it can be tuned from the
-per-lap condition logs once real rain has been driven in. Not yet checked against rain in either game.
+No forecast is used here (the game's forecast only marks the plans: weather.py): the horizon is the
+laps left in the race, cut to a few when the trend runs against the change. Every constant below is a
+reasoned guess, named so it can be tuned from the per-lap condition logs once real rain has been
+driven in. Not yet checked against rain in either game.
 """
 from __future__ import annotations
 

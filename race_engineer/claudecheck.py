@@ -121,7 +121,11 @@ def check_payload(result: dict, race: dict | None, row: dict | None) -> dict:
         plans.append({"letter": p.get("letter"), "name": p.get("name"), "ok": p.get("ok"),
                       "reasons": p.get("reasons"), "recommended": p.get("recommended"),
                       "vs_best_s": p.get("vs_best_s"), "stop_count": p.get("stop_count"),
-                      "start": p.get("start"), "stops": [_stop_brief(s) for s in p.get("stops") or []],
+                      # (the start without the game's forecast mark, as the stops: Claude is told there is
+                      # no forecast, RAIN_SYSTEM's and SYSTEM's rule)
+                      "start": {k: v for k, v in p["start"].items() if k != "rain"}
+                      if isinstance(p.get("start"), dict) else p.get("start"),
+                      "stops": [_stop_brief(s) for s in p.get("stops") or []],
                       "flag": None if not isinstance(p.get("flag"), dict) else
                       {"lap": p["flag"].get("lap"), "tyres_left_pct": _left(p["flag"])}})
     return {

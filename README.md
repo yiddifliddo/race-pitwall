@@ -96,9 +96,11 @@ and troubleshooting, in plain words. This README is the project overview.
   more than the extra stop costs, and back to the dry tyres on a drying track,
   named by your car's dry compound ("Box for Mediums"; "slicks" only when the
   game gives no name). Tyres that will not last to the next stop or the flag at
-  the wear they have measured get the plan changed so they do. No
-  forecast: it reacts to what is happening. Simulated only so far. New in
-  0.6.0.
+  the wear they have measured get the plan changed so they do. The calls
+  react to what is happening; Le Mans Ultimate's own forecast only marks the
+  plans' stints that may need wets ("Forecast rain 40% from lap 18") and gives
+  Bernie's race brief one line ("Rain 40 percent forecast at half distance.").
+  Simulated only so far. New in 0.6.0.
 - **Spins, contact and damage:** after your own spin, contact or a lock-up
   that takes a lump of tread, the app measures what each tyre lost and
   re-measures the wear rate from the laps after it (the lump never counts as
@@ -1140,9 +1142,15 @@ swap time is an assumption unless Le Mans Ultimate's pit estimate gives one. See
 The app reads the weather from both games: rain, track wetness (and, from Le
 Mans Ultimate, its driest and wettest parts), track and air temperature, wind
 and cloud. It says when the rain starts and stops and when the track is drying,
-and shows whether it is getting wetter, drying or steady. **There is no
-forecast:** neither game gives one the app can use, so it reacts to what is
-happening and never predicts rain.
+and shows whether it is getting wetter, drying or steady. **The calls react to
+what is happening and never predict rain.** Le Mans Ultimate's own forecast (a
+chance of rain at the start, a quarter, half and three-quarter distance and the
+finish, read from the game about once a minute) only marks the stints of a plan
+that may need wets, "Forecast rain 40% from lap 18" over that stop's "if wet"
+fill, marked as the game's forecast; Bernie's race brief says it in one line,
+"Rain 40 percent forecast at half distance." It never changes a plan or makes
+a tyre call, and with no forecast (iRacing has none) nothing is marked. Its
+fields still need checking on a live game.
 
 It also knows which kind of tyre every car is on (slicks, inters or wets):
 from the game where it says, otherwise worked out from when a car pits and how
@@ -1597,8 +1605,10 @@ help. A port already in use exits with code 3.
   `Precipitation` runs 0 to 1 or 0 to 100. Every threshold (when it is
   raining, when a car is taken to have gone to wets, the crossover's margins
   and holds) is a reasoned guess, to be tuned from the per-lap condition logs.
-  There is no forecast: the calls react to the lap times and the track as they
-  are, so a shower that is about to stop can still bring a box call.
+  The calls use no forecast: they react to the lap times and the track as they
+  are, so a shower that is about to stop can still bring a box call. Le Mans
+  Ultimate's forecast, which only marks the plans, has not been read from a
+  live game: its field names come from other tools' reading of the game.
 - **The game quieter during calls has not been tried with a game running yet.**
   Reading the Windows volume mixer has been checked on the sim PC (every
   program's sound session listed, nothing changed); lowering and putting back
@@ -1691,9 +1701,9 @@ and not yet decided:
 - **Damage in a real race:** check Le Mans Ultimate's damage and repair figures,
   and iRacing's incident points and repair times, against a real spin or
   contact.
-- **More from the game's web API:** Le Mans Ultimate's
-  weather forecast is left out on purpose: its points have no times and give
-  only a chance of rain.
+- **The game's forecast on a live game:** one read of Le Mans Ultimate's
+  `/rest/sessions/weather` outside a race, to check its field names, the scale
+  of the chance of rain and whether its points run on the session's clock.
 - **Updates, after 0.7.0:** try a real update from 0.7.0 to the next version
   on a tester's PC (built and tested so far with a fake release on this PC
   only). Signed releases are left for later. See

@@ -770,7 +770,8 @@ class Strategist:
     def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic,
              incident: int | None = None) -> None:
         try:
-            payload = json.dumps({"trigger": trigger, "race": summary, "plans": plans}, sort_keys=True)
+            payload = json.dumps({"trigger": trigger, "race": summary, "plans": without_forecast(plans)},
+                                 sort_keys=True)
             try:
                 response = client.beta.messages.create(**request_params(payload, self.effort))
             except TypeError as exc:
@@ -838,6 +839,27 @@ class Strategist:
         finally:
             self._running_incident = None
             self._busy = False
+
+
+# The game's forecast marks on the live plans (weather.mark_plans): never sent to Claude, who is told
+# there is no forecast and judges the weather as it is (SYSTEM). The plans on the screens keep them.
+FORECAST_KEYS = ("rain_now", "rain_text")
+
+
+def without_forecast(plans):
+    """The plans as Claude reads them: copies with the game's forecast marks taken out (each plan's
+    FORECAST_KEYS and each stop's "rain"); the plans themselves are not changed."""
+    out = []
+    for p in plans if isinstance(plans, list) else []:
+        if not isinstance(p, dict):
+            out.append(p)
+            continue
+        q = {k: v for k, v in p.items() if k not in FORECAST_KEYS}
+        if isinstance(p.get("stops"), list):
+            q["stops"] = [{k: v for k, v in s.items() if k != "rain"} if isinstance(s, dict) else s
+                          for s in p["stops"]]
+        out.append(q)
+    return out
 
 
 def _signature(plans: list[dict]):

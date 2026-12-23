@@ -480,6 +480,33 @@ While the version starts with 0, anything can still change between versions.
   said. New fields `state["car_ahead"]`, `CarSnap.side` and
   `CarSnap.off_track`, and iRacing's `extra["lone_qualify"]`. The app only
   reads the game for it. Not yet seen live.
+- Le Mans Ultimate's weather forecast now marks the stints that may need
+  wets, in place of the same "if wet" for every stop. The app reads the
+  game's forecast (`GET /rest/sessions/weather`, about once a minute, the
+  same way as its other web API reads) and keeps only the chance of rain at
+  its five points: the start, a quarter, half and three-quarter distance and
+  the finish. It was left out before because its points seemed to have no
+  times, but their names place them through the session. The race's forecast
+  is used by laps of the race, so a race to laps has it too, and in practice
+  and qualifying it is placed from the race's own start. A point's chance
+  holds to the next one. A stint with a 20% or higher chance is marked
+  "Forecast rain 40% from lap 18" over that stop's "if wet" fill on the Race
+  Day Brief's plans and Main's RACE BRIEF card, and in the race on each of
+  Main's plan cards ("Forecast rain 40% from lap 26, after the lap 20 stop
+  (game's forecast)"). Bernie's race brief says it in one line, "Rain 40
+  percent forecast at half distance.", and its "if it rains" line is for the
+  first stop the forecast marks, named by its lap when it is not the first
+  ("If it rains, the wet stop on box lap 18 is about 55 percent."). Claude is
+  not given the forecast: the marks are left out of what it reads, as it is
+  told there is no forecast. It is always said as a chance and as the
+  game's forecast. It never changes a fill, a stop or a tyre, and never makes
+  or holds back a call: wets are still called from the rain, the track and
+  the lap times. With no forecast (no game, iRacing, an answer that does not
+  read) nothing is marked or said. New fields `state["forecast"]`,
+  `plans[].rain_now`, `plans[].rain_text`, `plans[].stops[].rain`,
+  `race_brief.forecast`, `race_brief.start.rain`, `race_brief.stops[].rain`
+  and `extra["forecast"]`. The fields are other tools' reading of the game
+  and still need checking on a live game.
 
 ## [0.7.5] - 2026-12-22
 

@@ -48,7 +48,7 @@ from .sectors import SectorBests
 from .strategist import Strategist
 from .strategist import pick as strategist_pick
 from .tyres import MIN_LAPS as TYRE_MIN_LAPS, TyreTracker
-from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category
+from .weather import CAT_WORDS, TRACK_WET_FROM, WeatherTracker, band, compound_category, forecast_view, mark_plans
 from . import __version__
 from . import bernie
 from . import claudecheck
@@ -953,6 +953,13 @@ class Engineer:
         self._car_cls = {c.id: c.cls for c in order}
         if not over:
             guide = self._add_rejoins(snap, order, player, ref_lap, pit["assume"], plans, guide)
+        # The game's forecast for the race (Le Mans Ultimate's: weather.py), in a race only: each live
+        # plan's stints it gives a chance of rain are marked ("Forecast rain 40% from lap 26, after the
+        # lap 20 stop"), by laps of the race. A mark only: the plans, the calls and the crossover go by
+        # the weather as it is. In practice and qualifying the race's forecast marks the race brief.
+        forecast = _race_forecast(snap.extra.get("forecast"))
+        if forecast and not over and snap.extra.get("session", 10) >= 10:
+            mark_plans(plans, forecast, self._race_laps_now, player.laps)
         self._shown_plans = plans
         # Read before "practice": a session the car book has just been seen to hold is practice data
         # stored (_sessions_state), so the two never disagree in one update.
@@ -1047,6 +1054,10 @@ class Engineer:
             # ("Stopped car ahead, on the left."). Never a car in the pit lane, never in Lone Qualify.
             "car_ahead": ahead,
             "plans": plans,
+            # The game's forecast for the race (weather.forecast_view: {"from": "game", "points",
+            # "peak", "text", "line"}), in any session; None when the game gives none (iRacing, the
+            # simulator, Le Mans Ultimate before it answers).
+            "forecast": forecast_view(forecast),
             # What the plans are ranked on beyond their stops: the measured fade, fuel effect and cold
             # out-lap (_plan_pace, plans.build_plans' `pace`); None when none is measured.
             "plan_pace": race.get("pace"),
@@ -6672,6 +6683,12 @@ def _car_model(v) -> str | None:
     """The car model a source gives (extra["car"]) as the lap log keeps it: its text, trimmed and no
     longer than a car name in the car book; None when it is not text."""
     return v.strip()[:datarun.CAR_MAX] or None if isinstance(v, str) else None
+
+
+def _race_forecast(given) -> list | None:
+    """extra["forecast"] (lmu_source.parse_forecast) -> the race session's points, or None."""
+    got = given.get("race") if isinstance(given, dict) else None
+    return got if isinstance(got, list) and got else None
 
 
 def _condition(c) -> dict | None:

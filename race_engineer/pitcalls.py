@@ -747,7 +747,12 @@ def brief_words(b: dict | None) -> str:
     Mediums. Stop 1, box lap 17: ... Keep These Tyres. That gets you to the flag. Load your race
     set-up and set race fuel before qualifying ends. I'll call each stop in the race. If it rains,
     the first wet stop is about 55 percent." (the last line only when the first stop has an "if
-    wet" fill: brief_wet_words). "" with no brief to give."""
+    wet" fill: brief_wet_words). With the game's forecast for the race (raceday.brief_forecast), one
+    line for it before that, "Rain 40 percent forecast at half distance." (nothing for a forecast with
+    no rain in it, or none), and the wet line is the first stop the forecast marks (a chance of rain
+    in the stint after it), else the first stop; a marked stop that is not the first is named by its
+    lap ("If it rains, the wet stop on box lap 18 is about 55 percent."), so its fill is never taken
+    for the first stop's. "" with no brief to give."""
     if not isinstance(b, dict) or b.get("status") != "ok":
         return ""
     race = b.get("race") or {}
@@ -772,22 +777,30 @@ def brief_words(b: dict | None) -> str:
     before = "before the race starts" if b.get("session") == 9 else "before qualifying ends"
     out.append(f"That gets you to the flag. Load your race set-up and set race fuel {before}. "
                "I'll call each stop in the race.")
-    out.append(brief_wet_words(stops[0].get("wet") if stops else None))
+    seen = b.get("forecast") if isinstance(b.get("forecast"), dict) else {}
+    out.append(str(seen.get("line") or ""))
+    wet_stop = next((s for s in stops if isinstance(s.get("rain"), dict)), stops[0] if stops else None)
+    later = wet_stop is not None and wet_stop is not stops[0]
+    out.append(brief_wet_words(wet_stop.get("wet") if wet_stop else None,
+                               lap=wet_stop.get("lap") if later else None))
     return " ".join(x for x in out if x)
 
 
-def brief_wet_words(wet: dict | None) -> str:
+def brief_wet_words(wet: dict | None, lap: int | None = None) -> str:
     """The first stop's "if wet" fill, once at the very end of the full brief and short: "If it
     rains, the first wet stop is about 55 percent." (a car on litres only, the litres it leaves in
-    the tank: "... about 50 litres in the tank."). The rest of it (the laps, the ratio, the litres,
-    whether it is an estimate) is on the RACE BRIEF card; in the race the wets stop's own call gives
-    the real fill. "" with none."""
+    the tank: "... about 50 litres in the tank."). With `lap` (a later stop the game's forecast
+    marks: brief_words) that stop by its box lap: "If it rains, the wet stop on box lap 18 is about
+    55 percent." The rest of it (the laps, the ratio, the litres, whether it is an estimate) is on
+    the RACE BRIEF card; in the race the wets stop's own call gives the real fill. "" with none."""
     if not isinstance(wet, dict):
         return ""
+    which = f"the wet stop on box lap {lap}" if isinstance(lap, int) and not isinstance(lap, bool) \
+        else "the first wet stop"
     if wet.get("energy_pct") is not None:
-        return f"If it rains, the first wet stop is about {_whole(wet['energy_pct'])} percent."
+        return f"If it rains, {which} is about {_whole(wet['energy_pct'])} percent."
     if wet.get("fuel_l") is not None:
-        return f"If it rains, the first wet stop is about {_whole(wet['fuel_l'])} litres in the tank."
+        return f"If it rains, {which} is about {_whole(wet['fuel_l'])} litres in the tank."
     return ""
 
 
