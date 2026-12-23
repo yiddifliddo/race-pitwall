@@ -13,6 +13,7 @@ The rules live in these files, all under `race_engineer/`:
 | `engineer.py` | which laps count, the reference lap time, gaps and rivals, the locked-plan guide, what happens after the flag |
 | `fuel.py` | fuel and energy per lap, laps left, the "Pit within N laps" advice |
 | `tyres.py` | tyre wear per lap (kept per condition), laps to the wear limit, failed tyres, sets left, the wear measured again after a hit |
+| `punctures.py` | a puncture, corner by corner (Le Mans Ultimate's flat flag and tyre pressures), and when the tyre has been changed |
 | `hits.py` | your own spin, contact or lump of tread off the tyres, and when it stops describing the car |
 | `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
 | `compounds.py` | which kind of tyre (slicks, inters, wets) every car is on, and the car's compound list and pit menu |
@@ -225,6 +226,30 @@ Tread is shown as percent remaining (100 = new). The game reports it per wheel.
   wheel's tread and rate go into the plans.
 - **Failed tyre:** a tyre with less than 2% tread is shown as failed at once (a
   puncture or a destroyed tyre, as the game reports it). This needs no rate.
+- **Puncture** (`punctures.py`, Le Mans Ultimate: `extra["tyre_flat"]` and
+  `extra["tyre_pressure_kpa"]`; the idea and the 30 kPa line from CrewChief V4):
+  a tyre the game marks flat, at once; one under 30 kPa while another reads 60 or
+  more; or one that has lost 30 kPa more from its own highest since the pit exit
+  than any other tyre has from theirs and reads the lowest of the four. The
+  pressure rules hold for 2 seconds of session time first. Heating raises all
+  four (nothing lost), cooling lowers all four together, a lock-up's few kPa
+  come back, and two tyres drifting together are not one losing air. Four
+  equal figures, or none at 60 kPa or more, are not read. Never in the pit lane
+  or the garage; the highest pressures start again at the pit exit. It clears
+  when the tyre is changed: in the pits its tread goes up, or it is not flat and
+  its pressure is 20 kPa or more over its lowest; anywhere, its tread back up 5
+  points. While a tyre is down and the car is on track, the next stop is this
+  lap (`Engineer._puncture_stop`): a stop this lap that already fits that
+  tyre's axle (or all four) is kept; otherwise `follow_plan` with a stop this
+  lap, and when its stop keeps the tyres, `fixed_plan` with the same stop laps
+  and that axle new (`"Front Mediums. Keep Rears."`; tyres down on both axles:
+  all four, `fresh_tyres`). A plan that cannot fit them (no new set left) keeps
+  its fill and fits them all the same; with no burn figure the stop is the
+  tyres alone (`fuel_unknown`: no fuel words). `next_stop["puncture"]` names
+  the corners down. A locked plan's countdown (`state["guide"]`) is made the
+  same stop (`_puncture_guide`), so Main never shows "Box in 24 laps" beside
+  it; in the pits with the tyre still down, `_puncture_pit` fits the same tyres
+  to the stop being made (never "Keep These Tyres").
 - **Sets left:** if the game's web API answers, the app uses the game's count of
   new tyres left, divided by four for whole sets. Otherwise it counts the new
   tyres itself (each wheel whose tread jumps up by more than 5 points is one
@@ -2886,6 +2911,7 @@ the pit calls (the weather calls have no switch).
 | "Box now." plus the reason, for example "Not enough fuel to complete another lap." | the car cannot do another lap: a locked plan says so, or with nothing locked no plan can reach the pits | once per lap |
 | "Fuel ratio too low. Set 0.95." | a car with a fuel ratio: the pit menu's ratio is below what the next stop needs, and the stop is three laps away or less | once per stint |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (`pitcalls.tyre_warning_words`: the tread as % left, never "worn"; "... is nearly at the limit, 25 percent left." with no tread figure) | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
+| "Puncture, front left. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears.") | a tyre is punctured (`tyres.punctured`). First of all the calls, at once (no settling), never in the pit lane; a failed tyre that is the puncture, and the tyre warning, are not said beside it. A lap the driver stays out on gets its own box call as any stop does | once per corners down, per set |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Rejoin P14." ("Rejoin P5 in class.") | a call of its own, one lap before the pit entry of the stop (straight after the box call when the pit entry is late in the lap) and half a lap before it. Urgent, but waits for the box call and for the voice to be free, then is worded with the place of that moment; dropped rather than said late | once per point, per stop |
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |
@@ -3034,7 +3060,9 @@ Rules:
 
 A failed tyre also overrides the headline on both screens: "Box this lap: the
 front left tyre has failed." (main screen) and "BOX THIS LAP" (pit screen),
-whatever the plan says.
+whatever the plan says. A puncture comes before it: "Box this lap: puncture,
+front left." (main screen) and "BOX THIS LAP" with "Puncture, front left." and
+what the stop takes (pit screen).
 
 In the Watkins Glen race no stop was needed and no tyre came near the limit, so
 the replay checks that no pit call was said (only the gaps, once a lap from lap

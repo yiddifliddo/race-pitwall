@@ -1272,6 +1272,9 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
     "tread_pct": [84.6, 87.1, 90.0, 90.3],
     "wear_per_lap": [1.92, 1.61, 1.24, 1.21],
     "failed": [],
+    "punctured": [],
+    "puncture_by": {},
+    "pressure_kpa": [181.4, 182.0, 171.6, 172.3],
     "worst_wheel": "FL",
     "laps_left": 31.0,
     "threshold_pct": 25.0,
@@ -1636,6 +1639,9 @@ false and the rest are null:
 | `wear_from` | string or null | | `"laps"` (this session in this condition), `"book"` (the practice data run for this car here on this kind of tyre), `"history"` (earlier sessions in it), `"other conditions"` (this session, the same tyres on the other track state) | Null with no rate. Tyres header: "wear from earlier sessions", "wear from other conditions" |
 | `wear_by_condition` | object | %/lap | This session's own rate per wheel for every condition seen: `{"dry-dry": [..4], "wet-wet": [..4]}` | Not drawn |
 | `failed` | list | | Wheels with less than 2% tread: punctured or destroyed | Empty when none. Pages and voice call "Box this lap". |
+| `punctured` | list | | Le Mans Ultimate: the wheels punctured now (`punctures.py`: the game's flat flag, under 30 kPa, or 30 kPa lost against the other tyres), FL FR RL RR order, until the tyre is changed | Empty when none (always with iRacing and the simulator). Main: the headline "Box this lap: puncture, front left.", the wheel marked "PUNCTURE", "Puncture: FL is down. Box this lap."; Pit: "BOX THIS LAP" with "Puncture, front left." (not in the pit lane); the voice "Puncture, front left. Box this lap." once. |
+| `puncture_by` | object | | How each wheel in `punctured` was found: `{"FL": "flat"}` (the game's flag) or `"pressure"` | Not drawn |
+| `pressure_kpa` | list of 4 or null | kPa | The tyre pressures last read, FL FR RL RR | Null when the game gives none (iRacing, the simulator) or the figures cannot be read (all the same, none at 60 kPa or more). Not drawn |
 | `worst_wheel` | string | | The wheel that reaches the limit first | Null until there is a wear rate |
 | `laps_left` | number | laps | Laps until `worst_wheel` reaches the limit | Null until there is a wear rate |
 | `threshold_pct` | number | % | The wear limit (25) | |
@@ -2313,6 +2319,7 @@ With no plans yet the headline is "No plans yet: need one clean lap." It is
 replaced in these cases: "Finished: 22 laps." or "Stopped: N laps." once the
 player is done; "Chequered flag. Finish this lap." once the flag
 is out; "In the pits." standing in the pits with nothing to plan on; "Box this
+lap: puncture, front left." with a puncture (`tyres.punctured`, on track); "Box this
 lap: the front left tyre has failed." with a failed tyre; "BOX NOW" whenever
 `next_stop` says the car cannot get round to the pits again (`phase` `"box"`,
 `laps_until` null), a plan locked or not; "BOX FOR WETS" (or "BOX FOR MEDIUMS", "BOX FOR INTERS": `crossover.to_word`)
@@ -2326,7 +2333,7 @@ the locked plan's if one is locked, else the recommended plan's.
 
 | Key | Type | Meaning |
 |---|---|---|
-| `source` | string or null | `"locked"`, `"recommended"`, or null when there are no plans. With no plans the pit screen shows "No plan yet" with `player.advice`, except when the car cannot get round to the pits again: then `phase` is `"box"` with a warning such as "Not enough fuel to complete another lap." and it shows "BOX NOW". |
+| `source` | string or null | `"locked"`, `"recommended"`, `"puncture"` (a puncture's stop with no plan to follow yet), or null when there are no plans. With no plans the pit screen shows "No plan yet" with `player.advice`, except when the car cannot get round to the pits again: then `phase` is `"box"` with a warning such as "Not enough fuel to complete another lap." and it shows "BOX NOW". |
 | `plan_id` | string or null | Recommended plan's id (null when locked) |
 | `plan_name` | string or null | Plan name |
 | `phase` | string | `"none"`, `"run"`, `"box"`, `"pit"`, `"done"` |
@@ -2340,6 +2347,7 @@ the locked plan's if one is locked, else the recommended plan's.
 | `in_pit` | bool | The player is in the pits |
 | `entry_frac` | number or null | Where the pit lane begins (as `pit_times.entry_frac`) |
 | `to_entry_laps` | number or null | Laps to go to that stop's pit entry; null in the pits or when not known. The rejoin is said one lap and half a lap before it. |
+| `puncture` | list | Only while a tyre is punctured (`tyres.punctured`) and the car is on track: the corners down. The stop is then this lap (`phase` `"box"`, `laps_until` 0) and `take` fits new tyres on each punctured tyre's axle at least (`corners` `["FL", "FR"]`: "Front Mediums. Keep Rears"; all four when tyres are down on both axles). A take with `fuel_unknown` true (no burn figure yet) says no fuel: only the tyres. In the pits with the tyre still down (`phase` `"pit"`), `puncture` is there too and `take` fits the same tyres. A locked plan's `guide` is made the same stop while the car is on track (`phase` `"box"`, `headline` `"BOX THIS LAP"`, `stop_lap` this lap, its `take`), and in the pits its `take` fits the tyres. |
 | `setup` | object or null | The stop's set-up as the voice says it and the screens show it, from `take`: `fuel` (the game's order, what the car lacks left out: `"Energy 100% · Ratio 0.82 · 82 L"`, `"Energy 85% · Fuel +45 L"`, `"Fuel +45 L"`, `"Fuel: full tank"`, `"No fuel"`), `tyres` (`"All New Mediums"`: the compound the game gives the car, plural, never one it does not have; `"All New Tyres"` with no name; `"All New Wets"` for a change of kind; `"Keep These Tyres"`; for Ask Bernie's plans and a saved race plan's part stops `"Front Mediums. Keep Rears"`, `"Just Front Left"`, `"Front Left, Front Right and Rear Left Mediums. Keep Rear Right"`; empty when not known) and `words` (the spoken set-up: `"Energy to 100 percent, 33 laps. Fuel ratio 0.82. 82 litres. All New Mediums."`). Null with no `take`. |
 | `countdown` | object or null | Main's stop box: from 5 laps before the stop (`phase` `"run"` or `"box"`, `laps_until` 0 to 5) until the car leaves the pit lane after it. `head` (`"BOX IN 5 LAPS"` to `"BOX IN 2 LAPS"`, `"BOX NEXT LAP"`, `"BOX THIS LAP"`, `"IN THE PITS"`), `laps_until` (null in the pits), `stop_lap`, `came_in_from` (in the pits: how many laps before the stop the car came in, 0 on its lap; null on track), `fuel` and `tyres` (as in `setup`) and `words` (the countdown call with the set-up: `"Box in 3 laps. ..."`, `"In the pits. ..."`; what the repeat key says). In the pits it keeps the stop it counted down to (a locked plan's take in the pits wins). Null otherwise, and once the car or the session has finished. |
 

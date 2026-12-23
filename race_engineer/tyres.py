@@ -77,6 +77,8 @@ class TyreTracker:
         self.after_hit: dict[str | None, list[deque]] = {}
         self._pre_hit: list[float | None] | None = None   # the rates in use when the hit was marked
         self._last_added: list[deque] = []     # the windows the last lap went into (forget_last_lap)
+        # Punctures (punctures.PunctureWatch, fed by the Engineer): its state, None when not watched.
+        self.puncture: dict | None = None
 
     def update(self, laps: int, lap_frac: float, tread: list[float] | None, in_pit: bool,
                counts: bool = True, condition: str | None = None) -> None:
@@ -289,6 +291,12 @@ class TyreTracker:
             "wear_per_lap": [None if r is None else round(r, 2) for r in self.per_lap],
             # No tread left at all: a puncture or a destroyed tyre, as the game reports it.
             "failed": [WHEELS[i] for i, t in enumerate(self.tread) if t < 2.0],
+            # Punctured (punctures.py: the game's flat flag, or a tyre losing its air): the corners down,
+            # how each was found ("flat" or "pressure"), and the four pressures in kPa last read (None:
+            # the game gives none, as iRacing).
+            "punctured": list((self.puncture or {}).get("wheels") or []),
+            "puncture_by": dict((self.puncture or {}).get("by") or {}),
+            "pressure_kpa": (self.puncture or {}).get("pressure_kpa"),
             "worst_wheel": None if w is None else WHEELS[w[0]],
             "laps_left": None if w is None else round(max(0.0, (w[1] - self.threshold) / w[2]), 1),
             "threshold_pct": self.threshold,

@@ -527,7 +527,7 @@ no menus, no swipes and nothing to hover over.
 - **The pit call on the Pit tab.** On Main, Stops, Review and Setup, the Pit tab shows
   the pit call, so tapping away from the pit screen never loses it:
   - "Pit · BOX" with an amber outline: box this lap or next lap;
-  - "Pit · BOX NOW" in red: box now (a failed tyre, a penalty to serve, the
+  - "Pit · BOX NOW" in red: box now (a puncture, a failed tyre, a penalty to serve, the
     car cannot do another lap, or the other tyres are quicker by more than the
     stop costs);
   - plain "Pit" otherwise. On a narrow screen it shows just "BOX" or "BOX NOW".
@@ -889,6 +889,8 @@ shown in a race (the banner and the stop box take over) or on a test day.
 - "Set 1 · 8 laps on this set · FL reaches the 25% left limit in 31 laps".
 - New sets left: "New tyres left: 8 (2 full sets) · from the game" when Le Mans
   Ultimate says, else "Sets left: 3 of 4" counted against `--tyre-sets`.
+- Le Mans Ultimate: a puncture (see [Punctures](#punctures)) marks that wheel and
+  says "Puncture: FL is down. Box this lap."
 - A tyre with no tread left shows as failed: "FL has no tread left: punctured or
   destroyed. Pit for tyres."
 - **After a spin, contact or tyre hit** (see
@@ -1072,6 +1074,7 @@ plan: ELMS Super 60 Spa" (see [Race plan](#race-plan)), and during a practice da
 | "BOX THIS LAP" | Pit at the end of this lap | Amber |
 | "BOX NOW" | The car cannot do another lap on its fuel or energy | Red |
 | "BOX FOR WETS" (or "BOX FOR INTERS"; back to the dry kind by your car's dry compound, "BOX FOR MEDIUMS" in a GT3, and "BOX FOR SLICKS" only when the car's dry compound is not known) with the evidence under it, for example "Wets 4.2 s a lap quicker (cars #7, #12, 2 laps)" | The lap times say the other tyres are quicker by more than the extra stop costs, and no locked plan stops later (see [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)) | Red |
+| "BOX THIS LAP" with "Puncture, front left." and what the stop takes ("Front Mediums. Keep Rears.") | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). The tyre gauge says "Puncture, front left: box this lap". | Red |
 | "BOX THIS LAP" with "The front left tyre has failed." | A tyre has failed | Red |
 | "In the pits" | You are in the pit lane | White border |
 | "No stop needed" | The plan has no more stops | Green border |
@@ -2245,6 +2248,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
+| "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). Said first, at once, once for the tyres down on a set, and never in the pit lane. It is the box call for the lap, with what the car takes; when the box call was said already, just "Puncture, front left. Box this lap." If you stay out, the next lap's box call is said as for any stop ("Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."), without the puncture again. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
@@ -2701,7 +2705,8 @@ The lower one limits you.
 Wear per lap needs two clean laps on a set. A lap with a spin, contact or tyre
 hit in it never counts (see
 [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). A tyre is taken as finished at 25%
-tread (fixed). A tyre under 2% has failed. The plans always change all four
+tread (fixed). A tyre under 2% has failed. A punctured tyre changes the next stop
+(see [Punctures](#punctures)). Otherwise the plans always change all four
 tyres together. A stop takes new tyres when the set would go past 25% before the
 next stop and a set is left; when, kept, any tyre would go below 45% before the
 next stop or the finish, with 5 laps or more to it (a splash near the end keeps
@@ -2711,6 +2716,34 @@ stop is added for 45% alone); or when the plan is about tyres ("Stop for tyres",
 [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)). Wear is
 measured separately for each condition (slicks or wets, dry or wet track), and
 the plans use the rate for the conditions now.
+
+### Punctures
+
+Le Mans Ultimate only. The app reads each wheel's flat flag and tyre pressure
+(the idea, and the 30 kPa line, come from CrewChief). A tyre is punctured when:
+
+- the game marks it flat (at once);
+- it reads under 30 kPa (about 4 psi), for 2 seconds; or
+- it has lost 30 kPa more from its own highest since you left the pits than any
+  other tyre has from theirs, and is the lowest of the four, for 2 seconds.
+
+Tyres warming up all rise; a slow lap or rain cools all four together; a
+lock-up heats one tyre a little and it falls back. None of these is a puncture.
+Nothing is looked for in the pit lane or the garage, nor before you have left
+the pits.
+
+Bernie says it once, at once, before any other call: "Puncture, front left. Box
+this lap.", with what the car takes when it is the box call ("Fuel, 25 litres.
+Front Mediums. Keep Rears."). The next stop moves to this lap, with new tyres on
+the punctured tyre's axle at least: "Front Mediums. Keep Rears." for the front
+left, all four when tyres are down on both axles, and a stop this lap that
+already changes them stays as it was. A plan you locked counts down to that
+stop too, and in the pits "This stop" still shows the new tyres. The rest of
+the race is planned from that stop. Main's headline says "Box this lap:
+puncture, front left.", the tyre panel marks the wheel, and the Pit screen says
+BOX THIS LAP. If you stay out, the next lap's box call is said as for any stop.
+The puncture clears once the tyre is changed. iRacing gives no live tyre pressure or flat flag, so there
+is no puncture call there.
 
 ### Race length
 

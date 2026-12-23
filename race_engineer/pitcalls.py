@@ -342,8 +342,9 @@ def fuel_words(take: dict | None) -> str:
     """The fuel a stop takes, as said, in the order the game's pit menu has it: "Energy to 100
     percent, 30 laps. Fuel ratio 0.82. 82 litres." (the laps when the energy's laps are known; the
     litres the cockpit will show after the stop). A car with no fuel ratio: "Energy to 85 percent.
-    Fuel, 45 litres."; a litres car: "Fuel, 45 litres.", "No fuel." or "Fuel, full tank."."""
-    if not take:
+    Fuel, 45 litres."; a litres car: "Fuel, 45 litres.", "No fuel." or "Fuel, full tank.". Nothing
+    for a stop whose fuel is not known ("fuel_unknown": a puncture's stop before there is a burn figure)."""
+    if not take or take.get("fuel_unknown"):
         return ""
     bits = []
     if take.get("energy_to_pct") is not None:
@@ -369,8 +370,8 @@ def fuel_words(take: dict | None) -> str:
 def fuel_text(take: dict | None) -> str:
     """The fuel a stop takes as Main's stop box shows it, in the game's order, with what the car does
     not have left out: "Energy 100% · Ratio 0.82 · 82 L", "Energy 85% · Fuel +45 L", "Fuel +45 L",
-    "No fuel", "Fuel: full tank"."""
-    if not take:
+    "No fuel", "Fuel: full tank"; "" when the fuel is not known ("fuel_unknown")."""
+    if not take or take.get("fuel_unknown"):
         return ""
     bits = []
     if take.get("energy_to_pct") is not None:
@@ -1002,7 +1003,7 @@ def plans_words(plans: list[dict], call: dict | None, lap: int, choose_keys: dic
 
 class Call(str):
     """One call to say: its words, and whether it is urgent. Urgent calls are the pit calls (the box
-    countdown, box now, the fuel ratio, the tyre warning, a failed tyre, with any driver change);
+    countdown, box now, the fuel ratio, the tyre warning, a failed tyre, a puncture, with any driver change);
     the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py).
     `stale_s`: how long it may wait in the voice's queue (None: the voice's usual rule); `cid`,
     `worded_at` and `figures`: for the radio log."""
@@ -1021,6 +1022,13 @@ class PitCalls:
 
     A call has to stay true for `settle_s` of session time before it is spoken, so
     a plan that flickers between two laps for a moment says nothing.
+
+    A puncture (state["tyres"]["punctured"], punctures.py) is said first of all, at once and once
+    for the tyres down on this set: "Puncture, front left. Box this lap." The engineer makes the
+    stop this lap with at least that tyre new, so it is the box call itself, with what the car
+    takes ("Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."):
+    never "Box this lap." twice. Never in the pit lane; a failed tyre that is the puncture is not
+    called as well, nor the tyre warning beside it.
 
     Two calls that are not about the stop come after the pit calls and never ahead of
     them: while a pit call is waiting to settle they wait too, so a box call is never
@@ -1095,7 +1103,7 @@ class PitCalls:
     # (The race brief's lines are made from the plan and the clock: nothing to settle either.)
     # (The race plan made dry on a wet start: made once from the plan and the start, nothing to settle.)
     # (The rain check's weather swing: made once from Claude's answer, nothing to settle.)
-    AT_ONCE = ("sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
+    AT_ONCE = ("puncture", "sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
                "plan_changed", "plan_off", "plan_wet", "datarun", "brief", "brief_note", "brief_remind", "rain_swing")
     STILL_ON_S = 60.0            # "You're still on Mediums." is looked for this long after the pit exit
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
@@ -1225,8 +1233,8 @@ class PitCalls:
         if in_pit:
             self._pit_lap = lap
         if self._was_in_pit and not in_pit:  # back out: the countdown to the next stop starts again
-            self._said = {k for k in self._said if k[0] in ("tyres", "failed", "penalty", "penalty_done",
-                                                           "plan_changed", "plan_off") + self.INFO}
+            self._said = {k for k in self._said if k[0] in ("tyres", "failed", "puncture", "penalty",
+                                                           "penalty_done", "plan_changed", "plan_off") + self.INFO}
             self._recheck_let_go(state)
             self._rejoin_said = None
             self._rejoin_pending.clear()
@@ -1444,13 +1452,31 @@ class PitCalls:
                 wanted[("still_on", still["key"])] = f"You're still on {kind_noun(state, on)}."
         tyres = state.get("tyres") or {}
         left = tyres.get("laps_left")
-        failed = tyres.get("failed") or []
+        punct = [w for w in ("FL", "FR", "RL", "RR") if w in (tyres.get("punctured") or [])]
+        failed = [w for w in tyres.get("failed") or [] if w not in punct]
         if failed:
             which = " and ".join(WHEEL_WORDS.get(w, w) for w in failed)
             gone = "tyre has failed" if len(failed) == 1 else "tyres have failed"
             wanted[("failed", tuple(failed), tyres.get("sets_used"))] = f"The {which} {gone}. Box this lap."
-        elif left is not None and left <= 2.0 and tyres_pass_limit(state, stop, left):
+        elif left is not None and left <= 2.0 and tyres_pass_limit(state, stop, left) and not punct:
             wanted[("tyres", tyres.get("sets_used"))] = tyre_warning_words(tyres)
+        pkey = ("puncture", tuple(punct), tyres.get("sets_used"))
+        if punct and pkey not in self._said:
+            # A puncture (punctures.py): first of all, at once and once, "Puncture, front left. Box this
+            # lap." With the stop this lap (the engineer plans it so: at least that tyre new) it is the
+            # box call itself, with what the car takes: never "Box this lap." twice. Once said, a lap
+            # the driver stays out on gets the box call for that lap as any stop does ("Box this lap.
+            # Fuel, 25 litres. Front Mediums. Keep Rears."): it is not taken into the puncture call.
+            head = f"Puncture, {' and '.join(WHEEL_WORDS.get(w, w) for w in punct)}."
+            bkey = ("box", lap)
+            if box_lap and bkey in wanted and bkey not in self._said:
+                words = f"{head} {wanted.pop(bkey)}"
+                together[pkey] = bkey
+                if bkey in kinds:
+                    kinds[pkey] = kinds.pop(bkey)
+            else:
+                words = f"{head} Box this lap."
+            wanted = {pkey: words, **wanted}
 
         # The calls not about the stop: after the pit calls in `wanted`, in this order.
         # A practice data run's own lines, each once ("This car needs fuel ratio 0.86. ...", "Data run complete.").
@@ -1510,7 +1536,7 @@ class PitCalls:
                 for k in wanted:                     # the plans read out now say the window: not twice
                     if k[0] == "plans":
                         together[k] = wkey
-        if self.gap_calls and self._gap_lap(state, stop, failed, lap, now):
+        if self.gap_calls and self._gap_lap(state, stop, failed or punct, lap, now):
             words = gap_words(state.get("rivals"))
             if words:                        # must stay worth saying while it settles
                 wanted[("gap", lap)] = words
@@ -1553,6 +1579,8 @@ class PitCalls:
                 self._said.add(key)
                 if key in together:          # said as one call: the other is not said again
                     self._said.add(together[key])
+                    if together[key] in together:   # (a puncture said as the box call that carried another)
+                        self._said.add(together[together[key]])
                 if key[0] == "cover_now":
                     self._cover_lap = lap
                 if key[0] == "cross_next":   # what a take-back would take back

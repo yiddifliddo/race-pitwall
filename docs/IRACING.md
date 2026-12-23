@@ -248,6 +248,10 @@ What that means on screen and in the calls:
   Tyres." / "All New Tyres.", or the compound's name);
 - a failed tyre shows only once a measurement in the pits gives under 2%, so a
   tyre destroyed on track is not seen until then;
+- no puncture call: iRacing's live telemetry has no tyre pressure and no flat
+  flag (only the cold pressures set in the garage, `LFcoldPressure` ...;
+  CrewChief does not call punctures in iRacing either), so the puncture watch
+  is given nothing there;
 - sets used are still counted from the jump in tread when new tyres are fitted;
 - a spin or crash that takes a lump of tread off a tyre is not seen as tyre
   loss (see [Your own spin or contact](#your-own-spin-or-contact)).

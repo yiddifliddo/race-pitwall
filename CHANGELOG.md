@@ -84,6 +84,23 @@ While the version starts with 0, anything can still change between versions.
   over the start's.
 - A session done shows at once on the main screen when the data run ends,
   not only once the car book is read again.
+- Le Mans Ultimate: a puncture is now called. Before, a tyre counted as
+  failed only when its tread was under 2%, so a puncture with tread on the
+  tyre got no call and no stop. The app now reads each wheel's flat flag and
+  tyre pressure (the idea, and the 30 kPa line, from CrewChief). A tyre is
+  punctured when the game marks it flat, when it reads under 30 kPa, or when
+  it has lost 30 kPa more than any other tyre since the pit exit and is the
+  lowest of the four, held for 2 seconds. Tyres warming up, cooling on a slow
+  lap or in the rain, or one tyre heated by a lock-up, give no call. Bernie
+  says it once, at once, as the box call: "Puncture, front left. Box this
+  lap.", with what the car takes. The stop is planned for this lap with at
+  least that tyre's axle new ("Front Mediums. Keep Rears."), and the rest of
+  the race from there; a locked plan counts down to that stop too, and in
+  the pits the stop still shows the new tyres. Main and the Pit screen show
+  which tyre is down. No call in the pit lane or before the car has left
+  the pits. The warning clears once the tyre is changed. If the driver
+  stays out, the next lap's box call is said as for any stop. iRacing gives
+  no live tyre pressure or flat flag, so there is no puncture call there.
 
 ### Changed
 

@@ -205,6 +205,8 @@ const num = (v, d = 1) => v == null ? '–' : Number(v).toFixed(d);
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const WHEEL = { FL: 'front left', FR: 'front right', RL: 'rear left', RR: 'rear right' };
 const failedText = list => list.map(w => WHEEL[w] || w).join(' and ') + (list.length === 1 ? ' tyre has failed' : ' tyres have failed');
+// A puncture (punctures.py), as the voice says it: 'Puncture, front left'.
+const punctText = list => 'Puncture, ' + list.map(w => WHEEL[w] || w).join(' and ');
 function clock(s) {
   s = Math.max(0, Math.round(s));
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
@@ -215,7 +217,8 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function takeText(t, tyres) {
   if (!t) return '';
   const bits = [];
-  if (t.fuel_ratio != null) {                    // no fuel item in this car's pit menu: energy and ratio set the fuel
+  if (t.fuel_unknown) {}                         // a puncture's stop before there is a burn figure: the tyres alone
+  else if (t.fuel_ratio != null) {               // no fuel item in this car's pit menu: energy and ratio set the fuel
     bits.push('Energy to ' + t.energy_to_pct + '% · ratio ' + num(t.fuel_ratio, 2));
   } else {
     if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
@@ -308,6 +311,7 @@ function winText(pw, lap) {
 function drawCall(s) {
   const n = s.next_stop || {}, box = $('call'), p = s.player;
   const failed = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.failed || [] : [];
+  const punct = !p.finished && !s.session.finished && !p.in_pit && s.tyres ? s.tyres.punctured || [] : [];
   // The plan only works on less fuel a lap: still so once the driver is on the target.
   const saving = !!(n.save && n.save.fuel_target != null);
   const xo = !p.finished && !s.session.finished ? s.crossover : null;   // the lap-time crossover (wets / slicks)
@@ -320,6 +324,9 @@ function drawCall(s) {
     if (p.stopped_early) { head = 'Stopped'; sub = 'Fuel, energy and tyres are shown as the car stopped.'; }
   }
   else if (s.session.finished) { head = 'Chequered flag'; sub = 'Finish this lap.'; take = ''; }
+  else if (punct.length) {                       // a puncture: the stop is this lap, with at least that tyre new
+    cls = 'now'; head = 'BOX THIS LAP'; sub = punctText(punct) + '.';
+  }
   else if (failed.length) {                      // before any plan, and before there is one: the voice says the same
     cls = 'now'; head = 'BOX THIS LAP'; sub = 'The ' + failedText(failed) + '.'; take = '';
   }
@@ -381,7 +388,7 @@ function drawCall(s) {
     sub = 'End of lap ' + n.lap + (n.take ? ' · stop about ' + n.take.est_stop_s + ' s' : '');
   }
   // Not with "BOX NOW" (no stop lap, laps_until null): nothing comes "then" when the car cannot do another lap.
-  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length && !takeLines) {
+  if (n.source && n.phase !== 'done' && n.phase !== 'pit' && n.laps_until != null && !s.session.finished && !p.finished && !failed.length && !punct.length && !takeLines) {
     const then = (n.then || []).length ? 'then lap ' + n.then.join(', ') : 'then to the finish';
     // The window, only when the stop counted down to is in it (not a plan with fewer stops, saving fuel).
     const win = n.lap >= (s.pit_window || {}).from && n.lap <= (s.pit_window || {}).to ? winText(s.pit_window, p.lap) : '';
@@ -550,6 +557,8 @@ function drawGauges(s) {
   const worst = Math.min(...t.tread_pct);
   // The tread is % LEFT, a new tyre 100%, as the game shows it: '% left', never a figure that could be read as worn.
   if (p.finished) return gauge('g-tyres', num(worst, 0), '% left, worst', (p.stopped_early ? 'When it stopped, after ' : 'At the finish, after ') + plural(t.set_laps, 'lap') + ' on this set', '');
+  if ((t.punctured || []).length && !p.in_pit)
+    return gauge('g-tyres', num(worst, 0), '% left, worst', punctText(t.punctured) + ': box this lap', 'crit');
   if ((t.failed || []).length)
     return gauge('g-tyres', num(worst, 0), '% left, worst', failedText(t.failed) + ': pit now', 'crit');
   const sets = t.new_tyres_left != null ? plural(t.new_tyres_left, 'new tyre') + ' left'

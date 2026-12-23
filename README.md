@@ -46,7 +46,9 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Fuel and virtual energy:** use per lap, laps left on each, and which one runs
   out first. (iRacing has no virtual energy: fuel only.)
 - **Tyres:** wear per lap for each tyre, laps left before the wear limit, new
-  sets left, and a warning for a tyre that has failed (no tread left). iRacing
+  sets left, and a warning for a tyre that has failed (no tread left). Le Mans
+  Ultimate: a puncture is called at once, corner by corner, from the game's flat
+  flag and the tyre pressures, and the stop is planned for it. iRacing
   measures wear only in the pits, so with iRacing the app shows the last
   measured tread but no wear rate and no tyre warnings.
 - **Weather and tyres:** rain, track wetness and its trend (getting wetter,
@@ -1120,6 +1122,7 @@ are in the pits, and never after the flag.
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |
+| Le Mans Ultimate: a puncture (the game marks the tyre flat, it reads under 30 kPa, or it has lost 30 kPa more than any other tyre since the pit exit and is the lowest of the four, for 2 seconds). Said first, at once and once, never in the pit lane | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." It is the box call itself: the stop is planned for this lap with at least that tyre's axle new. |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |

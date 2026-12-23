@@ -29,6 +29,7 @@ from .model import CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_fu
 from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
                        tyre_name)
 from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
+from .punctures import PunctureWatch
 from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
                      own_cost_se, pit_lane_car, player_in_pit)
@@ -139,6 +140,8 @@ class Engineer:
                  tyre_sets: int | None = None, team: teammod.Rules | None = None,
                  tracks_dir: str | Path | None = None, book: pitbook.Book | None = None):
         self.tyres = TyreTracker(allocation_sets=tyre_sets)
+        # Punctures (punctures.py): the game's flat flags and the tyre pressures, corner by corner.
+        self.punctures = PunctureWatch()
         # Team races: who is driving and for how long, and the race's driver rules (team.py).
         self.team = teammod.Tracker(team)
         self._swap_hold: tuple[int, str | None] | None = None   # the swap shown for the stop about to be made
@@ -692,6 +695,10 @@ class Engineer:
                               counts and not self.hits.lap_hit, condition=self._wear_key())
             if self.hits.opened_now and self.hits.spans_line:
                 self.tyres.forget_last_lap()     # part of the lump went into the lap before the line
+            # A puncture: never looked for in the pit lane, nor before the car has been on the track.
+            self.punctures.update(snap.elapsed_s, player.in_pit, snap.extra.get("tyre_flat"),
+                                  snap.extra.get("tyre_pressure_kpa"), snap.tyre_tread_pct)
+            self.tyres.puncture = self.punctures.state()
             if fcy or self.hits.lap_hit or self._messy_now(snap, player):
                 self._spoiled_laps.add(player.laps + 1)   # not a lap to measure the pit lane against
             if closed is not None:
@@ -1022,6 +1029,17 @@ class Engineer:
                 "data run is on" if run_on or base.get("key") == "datarun" else "race plan is followed")
         state["claude_status"] = self.strategist.status
         state["next_stop"] = next_stop(state)
+        down = [] if over else (state["tyres"] or {}).get("punctured") or []
+        punct = [] if player.in_pit else down
+        if punct:
+            # A puncture: the stop is this lap, whatever the plan said, with at least that tyre new.
+            self._puncture_stop(state["next_stop"], race, punct, player)
+            if state["guide"]:
+                # A locked plan's countdown on Main is the same stop: never "Box in 24 laps" beside it.
+                state["guide"] = self._puncture_guide(state["guide"], state["next_stop"])
+        elif down:
+            # In the pits with the tyre still down: "This stop" fits it (never "Keep These Tyres").
+            state["guide"] = self._puncture_pit(state["next_stop"], state["guide"], down)
         if not over:
             self._game_take(state["next_stop"], player, pit["assume"])
             self._plan_fill(state["next_stop"], snap, player, pit["assume"])
@@ -1072,6 +1090,9 @@ class Engineer:
             state["call"]["headline"] = "Chequered flag. Finish this lap."
         elif player.in_pit and not plans:        # no fuel in yet, so nothing to plan from: not "need one clean lap"
             state["call"]["headline"] = "In the pits."
+        elif punct:
+            # A puncture: the stop is this lap (_puncture_stop), and the voice says the same.
+            state["call"]["headline"] = f"Box this lap: puncture, {' and '.join(WHEEL_WORDS[w] for w in punct)}."
         elif state["tyres"] and state["tyres"]["failed"] and not player.in_pit:
             # Whatever the plan says: the driving screen and the voice say the same.
             gone = [WHEEL_WORDS[w] for w in state["tyres"]["failed"]]
@@ -3052,6 +3073,104 @@ class Engineer:
             self._stand_clock = stoptime.StandClock()
         stand = self._stand_clock.update(snap.elapsed_s, base, repair, player.speed_kph < STANDING_KPH, source)
         return stand, source
+
+    # The new tyres a puncture takes: the axle of each tyre down ("Front Mediums. Keep Rears." for the
+    # front left), so the two tyres on an axle stay alike; tyres down on both axles: all four.
+    PUNCTURE_AXLE = {"FL": ("FL", "FR"), "FR": ("FL", "FR"), "RL": ("RL", "RR"), "RR": ("RL", "RR")}
+
+    @staticmethod
+    def _stop_fits(take: dict | None, corners: set) -> bool:
+        """The stop's take fits new tyres on every one of `corners`."""
+        if not take:
+            return False
+        if take.get("compound_change"):
+            return True                                  # all four, of the other kind
+        got = take.get("corners")
+        if isinstance(got, list) and 0 < len(got) < 4:
+            return corners <= set(got)
+        return bool(take.get("new_tyres"))
+
+    @classmethod
+    def _puncture_want(cls, punct: list[str]) -> tuple[set, list[str]]:
+        """The corners a puncture's stop fits new (PUNCTURE_AXLE): as a set, and in FL FR RL RR order."""
+        want = set()
+        for w in punct:
+            want |= set(cls.PUNCTURE_AXLE[w])
+        return want, [c for c in ("FL", "FR", "RL", "RR") if c in want]
+
+    @classmethod
+    def _puncture_fit(cls, take: dict, want: set, corners: list[str]) -> dict:
+        """`take` as it is when it fits new tyres on `want`, else a copy that does (its fill kept)."""
+        if cls._stop_fits(take, want):
+            return take
+        take = dict(take, new_tyres=True, compound_change=False)
+        take.pop("corners", None)
+        if len(corners) < 4:
+            take["corners"] = corners
+        return take
+
+    @staticmethod
+    def _puncture_guide(guide: dict, ns: dict) -> dict:
+        """A locked plan's countdown (state["guide"]) made the puncture's stop (`ns`, from
+        _puncture_stop): this lap, with what that stop takes. A copy; the plan itself is not changed."""
+        if guide.get("phase") not in ("run", "box"):
+            return guide                                 # "BOX NOW" (no fuel for a lap) or "No more stops"
+        return dict(guide, phase="box", headline="BOX THIS LAP", sub=f"Pit at the end of lap {ns['lap']}.",
+                    stop_lap=ns["lap"], laps_until=0, take=ns["take"], then=list(ns.get("then") or []))
+
+    def _puncture_pit(self, ns: dict, guide: dict | None, down: list[str]) -> dict | None:
+        """In the pits with a tyre still punctured: the stop being made ("This stop", the stop box)
+        fits new tyres on its axle at least, as the stop called for it did (its fill kept). `ns` is
+        changed in place; returns the locked plan's guide to show (a copy when its take changes)."""
+        want, corners = self._puncture_want(down)
+        ns["puncture"] = list(down)
+        if ns.get("take"):
+            ns["take"] = self._puncture_fit(ns["take"], want, corners)
+        if guide and guide.get("take"):
+            fit = self._puncture_fit(guide["take"], want, corners)
+            if fit is not guide["take"]:
+                guide = dict(guide, take=fit)
+        return guide
+
+    def _puncture_stop(self, ns: dict, race: dict, punct: list[str], player: CarSnap) -> None:
+        """A puncture (punctures.py): the next stop is made this lap and fits new tyres on the axle of
+        each tyre down (PUNCTURE_AXLE), at least. A stop this lap that already does (all four new, or
+        those corners) is kept as it is. Otherwise the rest of the race is planned from a stop this lap
+        as the plans are (follow_plan; the corners through fixed_plan, else all four new); a plan that
+        cannot fit them (no new set left) keeps its fill and fits them all the same: the tyre is down.
+        With no burn figure yet (no plan can be made) the stop is the tyres alone. `ns`
+        (state["next_stop"]) is changed in place; its "puncture" is the corners down."""
+        lap = race["current_lap"]
+        want, corners = self._puncture_want(punct)
+        ns["puncture"] = list(punct)
+        if ns.get("laps_until") == 0 and ns.get("lap") == lap and self._stop_fits(ns.get("take"), want):
+            ns["phase"] = "box"
+            return
+
+        def this_lap(p):
+            return bool(p and p["stops"] and p["stops"][0]["lap"] == lap)
+
+        plan = first = None
+        try:
+            first = follow_plan(stop_lap=lap, **race)
+            if this_lap(first) and self._stop_fits(first["stops"][0], want):
+                plan = first
+            elif this_lap(first) and len(corners) < 4:
+                rates = self.tyres.per_lap
+                known = self.tyres.tread is not None and all(r is not None for r in rates)
+                plan = fixed_plan(stop_laps=[st["lap"] for st in first["stops"]], new_tyres=[corners],
+                                  key="puncture", name="Puncture", made_now=True,
+                                  corner_tread=self.tyres.tread if known else None,
+                                  corner_rates=rates if known else None, **race)
+            if not (this_lap(plan) and self._stop_fits(plan["stops"][0], want)):
+                plan = follow_plan(stop_lap=lap, fresh_tyres=True, **race)
+        except Exception:                                # noqa: BLE001 - a puncture call is never lost to the sums
+            traceback.print_exc()
+        best = next((p for p in (plan, first) if this_lap(p)), None)
+        take, then = ({"lap": lap, "fuel_unknown": True}, []) if best is None else (best["stops"][0], [st["lap"] for st in best["stops"][1:]])
+        take = self._puncture_fit(take, want, corners)
+        ns.update(source=ns.get("source") or "puncture", phase="box", lap=lap, laps_until=0, take=take, then=then,
+                  to_entry_laps=to_entry(lap, race["current_lap"], player.lap_frac, ns.get("entry_frac")))
 
     def _game_take(self, ns: dict, player: CarSnap, a: Assumptions) -> None:
         """The stop counted down to, from a lap out (and on the in-lap): its time stood still is the

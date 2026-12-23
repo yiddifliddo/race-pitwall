@@ -51,6 +51,7 @@
     if (!s || !s.session || !s.player || s.error) return '';    // s.error: the data stopped, the state is old
     const p = s.player, n = s.next_stop || {}, xo = s.crossover;
     if (p.finished || s.session.finished) return '';
+    if (!p.in_pit && s.tyres && (s.tyres.punctured || []).length) return 'now';
     if (!p.in_pit && s.tyres && (s.tyres.failed || []).length) return 'now';
     if (!p.in_pit && s.penalty && s.penalty.outstanding > 0) return 'now';
     if (p.in_pit) return '';

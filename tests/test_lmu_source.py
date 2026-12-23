@@ -187,6 +187,22 @@ class LmuSourceTests(unittest.TestCase):
         self.assertAlmostEqual(s.extra["capacity_l"], 100.0)
         self.assertNotIn("Custom Team", json.dumps(s.extra, default=str))
 
+    def test_the_flat_flags_and_the_tyre_pressures_are_given(self):
+        # For the puncture watch (punctures.py): mFlat and mPressure (kPa) per wheel, FL FR RL RR.
+        for w, kpa in zip(self.tele.mWheel, (182.5, 181.0, 171.25, 170.0)):
+            w.mPressure = kpa
+        self.tele.mWheel[2].mFlat = True
+        self.game.publish(500.0)
+        s = self.src.poll()
+        self.assertEqual(s.extra["tyre_flat"], [False, False, True, False])
+        self.assertEqual(s.extra["tyre_pressure_kpa"], [182.5, 181.0, 171.25, 170.0])
+        self.tele.mWheel[2].mFlat = False
+        self.tele.mWheel[1].mPressure = float("nan")
+        self.game.publish(501.0)
+        s = self.src.poll()
+        self.assertEqual((s.extra["tyre_flat"], s.extra["tyre_pressure_kpa"]),
+                         ([False] * 4, [182.5, None, 171.25, 170.0]))
+
     def test_snapshot_fields(self):
         self.me.mLastLapTime, self.me.mLastSector1, self.me.mLastSector2 = 100.0, 30.0, 70.0
         self.me.mBestLapTime, self.me.mNumPitstops, self.me.mInPits = 99.5, 2, False

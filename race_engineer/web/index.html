@@ -749,11 +749,13 @@ function drawTyres(s) {
   const inc = s.incident, lost = inc && inc.lost_pct ? inc.lost_pct : [], kind = hitWords(inc)[1];
   box.replaceChildren(...t.wheels.map((w, i) => {
     const v = t.tread_pct[i], hit = lost[i] != null && lost[i] >= 1, d = el('div', 'wheel' + (hit ? ' hit' : ''));
+    const down = (t.punctured || []).includes(w);      // a puncture (punctures.py) marks the wheel as a hit does
+    if (down && !hit) d.className += ' hit';
     const big = el('span', 'v', num(v, 0) + '%'), word = el('small', 'left', ' left');    // tread left, as the game shows it
     big.append(word);
     d.append(el('span', 'w', w), big);
     d.append(el('span', 's', (t.wear_per_lap[i] == null ? 'wear rate: measuring' : num(t.wear_per_lap[i], 2) + '% per lap') +
-      (hit ? ' · −' + num(lost[i], 0) + '% in ' + kind : '')));
+      (hit ? ' · −' + num(lost[i], 0) + '% in ' + kind : '') + (down ? ' · PUNCTURE' : '')));
     const bar = el('div', 'bar'), fill = el('i');
     fill.style.width = Math.max(0, Math.min(100, v)) + '%';
     fill.style.background = v < t.threshold_pct + 10 ? 'var(--crit)' : v < 50 ? 'var(--warn)' : 'var(--text2)';
@@ -761,6 +763,7 @@ function drawTyres(s) {
     return d;
   }));
   $('t-line1').textContent = s.player.finished ? `As the car ${s.player.stopped_early ? 'stopped' : 'finished'} · set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
+    : (t.punctured || []).length ? `Puncture: ${t.punctured.join(' and ')} ${t.punctured.length === 1 ? 'is' : 'are'} down. Box this lap.`
     : (t.failed || []).length ? `${t.failed.join(' and ')} ${t.failed.length === 1 ? 'has' : 'have'} no tread left: punctured or destroyed. Pit for tyres.`
     : t.laps_left == null ? `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
     : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% left limit in ${num(t.laps_left, 0)} laps`;
@@ -984,7 +987,8 @@ function takeText(t, multi, tyres) {
   const litres = num(t.add_l, 0);                // as the pit screen and the voice: "No fuel" when it rounds to nothing
   // A fuel-ratio car (no fuel item in its pit menu): the energy target and the ratio set the fuel.
   // A practice data run's stop on a car without virtual energy fills the tank (full_tank): said so.
-  const bits = t.fuel_ratio != null ? [] : [t.full_tank && Number(litres) > 0 ? 'Fuel: full tank'
+  // A puncture's stop before there is a burn figure (fuel_unknown): the tyres alone, never "No fuel".
+  const bits = t.fuel_ratio != null || t.fuel_unknown ? [] : [t.full_tank && Number(litres) > 0 ? 'Fuel: full tank'
     : Number(litres) <= 0 ? 'No fuel' : 'Fuel +' + litres + ' L'];
   if (t.swap_to) bits.unshift('Driver change: ' + t.swap_to);   // team races: first, it matters most
   if (t.energy_to_pct != null) bits.push('Energy to ' + t.energy_to_pct + '%');
@@ -996,7 +1000,7 @@ function takeText(t, multi, tyres) {
   else if (t.new_tyres != null) bits.push(t.new_tyres ? 'All New Tyres' : 'Keep These Tyres');
   // ... and whether to repair (Ask Bernie's plan from Claude).
   if (t.repair === true) bits.push('Repair'); else if (t.repair === false) bits.push('No repair');
-  bits.push('about ' + t.est_stop_s + ' s');     // with Claude's plan locked, the stop time Claude gave (as said)
+  if (t.est_stop_s != null) bits.push('about ' + t.est_stop_s + ' s');     // with Claude's plan locked, the stop time Claude gave (as said)
   if (t.rejoin) bits.push(outText(t.rejoin, multi));
   return bits.join('  ·  ');
 }

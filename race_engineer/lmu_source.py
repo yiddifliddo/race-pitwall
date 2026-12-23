@@ -1480,6 +1480,8 @@ class LmuSource:
                    "tyre_inner_c": tele.get("tyre_inner_c"), "tyre_carcass_c": tele.get("tyre_carcass_c"),
                    "tyre_surface_c": tele.get("tyre_surface_c"), "tyre_optimal_c": tele.get("tyre_optimal_c"),
                    "damage": tele.get("damage"),
+                   # Punctures (punctures.py): the flat flags and the pressures in kPa, FL FR RL RR.
+                   "tyre_flat": tele.get("tyre_flat"), "tyre_pressure_kpa": tele.get("tyre_pressure_kpa"),
                    "penalty_stop_s": pen_stop,
                    # For the race-length forecast: a lap limit if the race has one, the clock on
                    # its own (time_left_s folds the two together), and whether the player's own
@@ -1552,6 +1554,10 @@ class LmuSource:
                 "impact_s": float(t.mLastImpactET) if math.isfinite(t.mLastImpactET) and t.mLastImpactET > 0 else None,
                 "impact_force": float(t.mLastImpactMagnitude) if math.isfinite(t.mLastImpactMagnitude) else None,
                 "damage": sum(int(d) for d in t.mDentSeverity),
+                # Punctures (punctures.py), FL FR RL RR: the game's flat flag per wheel, and each tyre's
+                # pressure in kPa (None where the figure is not a number). NOT YET SEEN LIVE on a puncture.
+                "tyre_flat": [bool(w.mFlat) for w in t.mWheel],
+                "tyre_pressure_kpa": [float(w.mPressure) if math.isfinite(w.mPressure) else None for w in t.mWheel],
                 # Tyre temperatures (radio.py), FL FR RL RR in C: THE figure (each point's inner layer
                 # averaged with the carcass, else its surface; the three points averaged), the inner
                 # layer, the carcass, the surface, and the game's optimal temperature for the tyre.
@@ -1657,6 +1663,7 @@ def _report() -> None:
         print(f"  damage: dents {snap.extra['damage']} (raw {list(telem.mDentSeverity) if telem is not None else None})  "
               f"last impact at {snap.extra['impact_s']} s, size {snap.extra['impact_force']}  repair adds "
               f"{snap.extra.get('pit_repair_s', 'nothing')} s  menu DAMAGE set to repair {snap.extra['repair_set']}")
+        print(f"  punctures: flat {snap.extra['tyre_flat']}  pressure kPa {snap.extra['tyre_pressure_kpa']}")
         w = snap.weather
         print(f"  weather (raw): mRaining {info.mRaining:.3f}  wetness min/avg/max {info.mMinPathWetness:.3f} / "
               f"{info.mAvgPathWetness:.3f} / {info.mMaxPathWetness:.3f}  track {info.mTrackTemp:.1f} C  air "

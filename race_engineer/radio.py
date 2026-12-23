@@ -1861,12 +1861,13 @@ class Radio:
     @staticmethod
     def _stop_near(state: dict) -> bool:
         """The laps the old gap call kept quiet for the pit calls: a stop due this lap or next ("Box
-        next lap.", "Box this lap."), "Box now", or a failed tyre."""
+        next lap.", "Box this lap."), "Box now", a failed tyre or a puncture."""
         stop = state.get("next_stop") or {}
         until = stop.get("laps_until")
         if stop.get("phase") == "box" or (until is not None and until <= 1 and stop.get("phase") in ("run", "box")):
             return True
-        return bool((state.get("tyres") or {}).get("failed"))
+        tyres = state.get("tyres") or {}
+        return bool(tyres.get("failed") or tyres.get("punctured"))
 
     @staticmethod
     def _car_ahead(state: dict) -> dict | None:

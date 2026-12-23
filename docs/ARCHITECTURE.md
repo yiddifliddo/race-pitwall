@@ -160,6 +160,7 @@ In words:
 | `engineer.py` | Turning snapshots into the state | `Engineer` |
 | `fuel.py` | Per-lap usage and the fuel-to-finish sums | `UsageTracker`, `plan()` |
 | `tyres.py` | Tyre wear (per condition), laps left on the set, sets used, the wear re-measured after a hit | `TyreTracker` |
+| `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
@@ -347,6 +348,10 @@ agree. On top of the raw data it:
   and `impact_s` and `impact_force` (`mLastImpactET`, `mLastImpactMagnitude`;
   read by `pitlog.py`, and by `hits.py` to tell damage with nothing hit from
   contact);
+- passes on each wheel's flat flag and tyre pressure for the puncture watch
+  (`punctures.py`): `extra["tyre_flat"]` (`mWheel[].mFlat`) and
+  `extra["tyre_pressure_kpa"]` (`mWheel[].mPressure`, kPa; None for a figure
+  that is not a number), FL FR RL RR; not yet seen live on a puncture;
 - never reports a full-course yellow: `extra["full_course_yellow"]` is always
   `None`, because the game has none. Its yellows are local, sector by sector.
   The game's phase 6 (rFactor 2's full-course yellow) is passed on as `flag`
@@ -618,7 +623,15 @@ Its parts:
   state with `waiting` set.
 - **The headline** (`call.headline`): after the plans, in the pit screen's
   order, so the main page and the pit screen say the same thing (finished, the
-  flag, in the pits, a failed tyre, then "BOX NOW", then "BOX FOR WETS").
+  flag, in the pits, a puncture, a failed tyre, then "BOX NOW", then "BOX FOR WETS").
+- **A puncture** (`punctures.PunctureWatch`, fed every update before the plans with
+  the flat flags, the pressures and the tread; its state is `tyres.punctured`):
+  while a tyre is down and the car is on track, `_puncture_stop` makes the next
+  stop this lap with new tyres on that tyre's axle at least (`follow_plan` with a
+  stop this lap, `fixed_plan` for the axle, `fresh_tyres` for all four), and
+  `next_stop["puncture"]` names the corners. A locked plan's countdown
+  (`state["guide"]`) is made the same stop (`_puncture_guide`), and in the pits
+  with the tyre still down the stop being made fits it (`_puncture_pit`).
 - **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
   `plans.follow_plan`; produces the countdown and the `orders`.
 - **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,
@@ -2351,7 +2364,8 @@ nothing is saved until Start or the window closes.
   what to take ("Driver change." straight after "Box this lap." when the stop is
   a driver swap), "Box, box. Box this lap." three-quarters of the way round the
   in-lap, "Box now." when the car cannot do another lap (with a plan locked or
-  not), plus a failed-tyre
+  not), plus a puncture call ("Puncture, front left. Box this lap.", first of all,
+  at once and once; the box call itself when the stop is this lap), a failed-tyre
   call and a tyre-wear warning. Where the car comes out is a call of its own
   ("Rejoin P14.", or "Rejoin P5 in class." with more than one class) at one lap
   and half a lap before the pit entry (`rejoin_point`): urgent, but held while
@@ -2412,7 +2426,7 @@ nothing is saved until Start or the window closes.
   that came during the stop is not said after it).
 - `Call`: a `str` with an `urgent` flag, so every existing string comparison
   still works. Urgent: every pit call (the box countdown, "Box, box", box now,
-  the fuel ratio warning, the tyre warning, a failed tyre, the crossover's tyre
+  the fuel ratio warning, the tyre warning, a failed tyre, a puncture, the crossover's tyre
   calls, with any driver change). Not urgent ("info"): the gap, fastest-sector
   and weather calls, and the re-check call. `Speaker` is
   still importable from here (it lives in `voice.py`).
