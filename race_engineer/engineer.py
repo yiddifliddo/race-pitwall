@@ -36,6 +36,7 @@ from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unse
                      own_cost_se, pit_lane_car, player_in_pit)
 from .limits import TrackLimits
 from .limiter import limiter_state
+from .yellows import yellow_state
 from .lostparts import LOST_REPAIR_DENTS, LostPartWatch, lost_text
 from .penalties import PenaltyTracker
 from .pitlog import STILL_KPH, PitStopTracker
@@ -989,6 +990,15 @@ class Engineer:
             # "show"}: Main shows it while "show" (in the pit lane, a car with one, driven live), and the
             # pit calls remind the driver at the pit entry and exit. None when the game gives none.
             "limiter": limiter_state(snap.extra.get("limiter"), player.in_pit, player.speed_kph),
+            # Local yellows ahead (yellows.py): {"sector", "lit", "ahead", "lap", "slow", "watch"}: the sector
+            # the car is in (the game's own sector number, extra["player_sector"], else the lap's sector
+            # times), the sectors lit, those the car is in or comes to next; the calls say a sector
+            # ahead once on its way up ("Yellow in sector two."), only where every yellow is local (Le Mans
+            # Ultimate, the simulator). News only: never a reason to pit. None when the game gives no flags.
+            "yellow_ahead": yellow_state(snap.yellow_sectors, player.cur_sectors, player.laps, player.in_pit,
+                                         player.speed_kph, local_only=not has_full_course_yellow(snap),
+                                         live=not away, racing=not snap.extra.get("no_racing"),
+                                         game_sector=snap.extra.get("player_sector")),
             "plans": plans,
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),

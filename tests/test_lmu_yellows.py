@@ -97,12 +97,13 @@ class EngineerTests(unittest.TestCase):
         s.flag, s.yellow = "yellow", list(ALL)                          # game phase 6, or three local yellows
         lit = s.part(0.7, start=0.3)
         now = now_plan(lit)
-        # The stop is not cheap, the call does not move to it, nothing is said.
+        # The stop is not cheap, the call does not move to it, nothing is said but the yellow itself
+        # (yellows.py: news only, never a box call).
         self.assertAlmostEqual(now["est_time_cost_s"], cost, delta=1.0)
         self.assertEqual(lit["call"]["recommended"], recommended)
         self.assertNotEqual(lit["call"]["recommended"], now["id"])
         self.assertNotIn("yellow", now["idea"])
-        self.assertEqual(s.said, [])
+        self.assertEqual(s.said, ["Yellow in all three sectors."])
         self.assertEqual(lit["session"]["yellow_sectors"], ALL)         # the lights are still shown
         self.assertIsNone(lit["session"]["full_course_yellow"])
         # Not one word of a full-course yellow, a safety car or a cheap stop anywhere in the state.

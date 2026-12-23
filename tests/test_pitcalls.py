@@ -603,8 +603,9 @@ class WholeRaceTests(unittest.TestCase):
                                     for l, w in said), (head, lap))
         # The pit calls do not chatter: per stop, "Box in 5 laps.", "Box in 3 laps.", "Box next lap.",
         # "Box this lap.", "Box, box." and the two "Rejoin P_" calls (one lap and half a lap before the
-        # pit entry). (The gap and sector calls are counted in GapAndSectorRaceTests.)
-        pit_calls = [w for _, w in said if not w.startswith(("Gap ", "Fastest sector"))]
+        # pit entry). (The gap and sector calls are counted in GapAndSectorRaceTests; a local yellow
+        # ahead, "Yellow in sector two.", is news and no pit call: test_yellows.py.)
+        pit_calls = [w for _, w in said if not w.startswith(("Gap ", "Fastest sector", "Yellow in "))]
         self.assertLessEqual(len(pit_calls), 7 * len(pitted_on))
 
 

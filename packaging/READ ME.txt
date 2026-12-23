@@ -402,6 +402,12 @@ THE VOICE
   still on; at most once every 30 seconds each, only while you are driving.
   Main shows "Limiter on" or "LIMITER OFF" in the pit lane. The app only
   reads the limiter; with iRacing, not on ovals.
+  Le Mans Ultimate: local yellows ahead (the idea from CrewChief). When the
+  sector you are in or the next one goes yellow, Bernie says it once:
+  "Yellow in sector two." At most once a lap for each sector, never in the
+  pit lane, nothing when it clears. News only: Le Mans Ultimate has no
+  safety car and no working full-course yellow, so a yellow never makes a
+  stop cheap. Not with iRacing.
   Le Mans Ultimate: brake temperatures (the idea from CrewChief). Main's tyre
   panel shows the four brakes. Bernie warns at the line when a brake was
   cooking over the lap (from 1000 C for LMGT3, 1200 C for GTE, LMP2, LMP3 and
@@ -618,7 +624,7 @@ KNOWN LIMITS
   lost wheel or bodywork. A puncture in Le
   Mans Ultimate has not been seen live yet, nor a lost wheel or bodywork, nor
   the pit limiter in either game, nor a Le Mans Ultimate replay or the monitor,
-  nor its brake temperatures. The track
+  nor its brake temperatures, nor the yellow ahead call. The track
   map appears after your first clean lap. If it looks mirrored, please say so.
   In both games the track map is drawn from whole clean laps only, never the
   lap you leave the pits on or come in on, so the pit exit and entry roads

@@ -146,6 +146,10 @@ While the version starts with 0, anything can still change between versions.
   time a dent point takes, in that race or later. iRacing gives no
   such flag, so there is no call there. Not yet seen live: how the flags
   move in Le Mans Ultimate.
+- The download's self-test (`--self-test`) now imports every module again:
+  the brake, pit limiter, lost part and puncture modules added since 0.7.5
+  were missing from its list, so a download without one of them would
+  still have passed. The new local yellow module is on it too.
 
 ### Changed
 
@@ -223,6 +227,20 @@ While the version starts with 0, anything can still change between versions.
   window. The tyre calls setting covers it. iRacing gives no brake
   temperatures: nothing is shown or said there. The demo race shows
   made-up ones, always in the window. Not yet seen live.
+- Le Mans Ultimate: local yellows ahead are now said (the idea from
+  CrewChief). Up to now the game's sector flags only lit the sector on the
+  map and kept the lap out of the pit lane figures. Now, when the sector
+  you are in or the next one goes yellow, Bernie says it once: "Yellow in
+  sector two." ("Yellow in sectors two and three." for two at once, "Yellow
+  in all three sectors." when the game lights every sector). At most once a
+  lap for each sector, again on a later lap only if it is still lit as you
+  come up to it, and nothing when it clears. Never in the pit lane, never
+  at the monitor or with the AI driving, not in the first seconds of a race,
+  not for a yellow your own spin lit, and nothing after the flag. It is news
+  only: Le Mans Ultimate has no safety car and no working full-course
+  yellow, so a yellow never makes a stop cheap and never moves a stop, a
+  plan or a box call. The demo race says it too. iRacing, with its pace car
+  and cautions, gets no such call. Not yet seen live.
 
 ## [0.7.5] - 2026-12-22
 

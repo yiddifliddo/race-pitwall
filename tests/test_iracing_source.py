@@ -1450,6 +1450,9 @@ class SimulatedRaceTests(unittest.TestCase):
         # Also intended: with no tyre wear rate the app does not know whether a stop changes tyres, so no
         # undercut or cover is worked out with iRacing ("#45 has boxed. Cover: box this lap." in the sim).
         info = ("Gap ", "Fastest sector")
+        # And: a local yellow ahead ("Yellow in sector two.", yellows.py) is said only where every yellow
+        # is local (the sim, Le Mans Ultimate), never with iRacing's cautions and pace car.
+        yellow = ("Yellow in ",)
         uc_call = re.compile(r"^#\d+ has boxed\. Cover: |^(Undercut|Cover) on #\d+ off: ")
         # And so the stop is not as long: the sim's plan changes tyres (18 s more standing), iRacing's
         # says nothing of them. Where the car comes out ("Rejoin P5 in class", "Rejoin P4 in class") rests
@@ -1457,7 +1460,9 @@ class SimulatedRaceTests(unittest.TestCase):
         # word but for the places, and each place with iRacing is no worse than the sim's and within two.
         def no_place(words):
             return re.sub(r"P\d+", "P_", words) if words.startswith("Rejoin") else words
-        pit_a = [(lap, no_place(w)) for lap, w in a["said"] if not w.startswith(info) and not uc_call.match(w)]
+        pit_a = [(lap, no_place(w)) for lap, w in a["said"]
+                 if not w.startswith(info + yellow) and not uc_call.match(w)]
+        self.assertFalse([w for _lap, w in b["said"] if w.startswith(yellow)])
         pit_b = [(lap, no_place(w)) for lap, w in b["said"] if not w.startswith(info)]
         self.assertEqual(pit_b, [(lap, no_tyres(w)) for lap, w in pit_a])
         places_a = [[int(x) for x in re.findall(r"P(\d+)", w)] for _lap, w in a["said"] if w.startswith("Rejoin")]

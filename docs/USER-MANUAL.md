@@ -2288,6 +2288,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Limiter." | You came into the pit lane with the pit limiter off. Said at once, ahead of any other call. At most once every 30 seconds (see [The pit limiter](#the-pit-limiter)). |
 | "Limiter off." | The pit limiter is still on 2 seconds after the pit exit. At most once every 30 seconds. |
+| "Yellow in sector two." | Le Mans Ultimate and the demo race: the sector you are in, or the next one, has gone yellow. Said once, at once; "Yellow in sectors two and three." for two at once, "Yellow in all three sectors." when every sector is lit. At most once a lap for each sector (see [Yellow flags](#yellow-flags)). Nothing when it clears. Never a reason to pit. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
 | "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
@@ -2911,7 +2912,19 @@ The two games are not alike here, and the app treats them differently.
   do not count as bests, and the faster-cars calls and the engineer's radio
   are quiet.
 - **The demo race** has local yellows only, like Le Mans Ultimate.
-- **In every game** a local yellow matters in small ways only: its sector is
+- **Bernie says a yellow ahead** in Le Mans Ultimate and the demo race (the
+  idea comes from CrewChief). When the sector you are in, or the next one,
+  goes yellow, she says it once: "Yellow in sector two." Two sectors at once
+  are one call, "Yellow in sectors two and three."; every sector lit at once
+  is "Yellow in all three sectors." (never "full course yellow": there is
+  none). A sector behind you is not said until you come up to it. A yellow
+  still out when you come round again is said once more on that lap, so at
+  most once a lap for each sector. Nothing is said when it clears. Nothing in
+  the pit lane, at the monitor or with the AI driving, in the first seconds
+  of a race, or after the flag; a yellow your own spin lit is not said to
+  you. It is news only: it never brings a box call and never moves a stop.
+  iRacing gets no such call (it has the pace car and the caution calls).
+- **In every game**, beyond that call, a local yellow matters in small ways only: its sector is
   lit amber on the map, a lap through it is not used to measure the pit lane,
   and its sector times are left out when the wet and dry tyres are compared.
 
@@ -4941,6 +4954,10 @@ says why.
   figure or only past it, and whether the figures ever drop out for a moment
   (the radio keeps the count from before a gap; see [Track
   limits](#track-limits)).
+- **The yellow ahead call is not yet seen live** in Le Mans Ultimate. The
+  sector flags themselves were checked live; the first session with a yellow
+  will show whether the call comes at the right moment (see [Yellow
+  flags](#yellow-flags)).
 - **The pit limiter is not yet seen live** in either game. The first session
   with it will show whether the game's limiter figures move as the app reads
   them (see [The pit limiter](#the-pit-limiter)).

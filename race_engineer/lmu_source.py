@@ -135,6 +135,10 @@ MAP_PIT_MARGIN_S = 20.0
 # simply sector 1, 2, 3 (unlike VehicleScoringInfoV01.mSector). 11 = clear, 1 = yellow.
 SECTOR_FLAG_INDEX = (0, 1, 2)
 SECTOR_FLAG_YELLOW = 1
+# VehicleScoringInfoV01.mSector -> the sector the car is in, 1-3: 1 in sector 1, 2 in sector 2, 0 in
+# sector 3 (the order the sector ends are learnt by, _learn_sectors). Sent for the player's car as
+# extra["player_sector"], the sector the local yellow call (yellows.py) looks ahead from.
+CAR_SECTOR = {1: 1, 2: 2, 0: 3}
 
 # Class names as the game reports them -> the names the screen has colours for.
 CLASS_NAMES = {"hyper": "Hypercar", "hypercar": "Hypercar", "lmh": "Hypercar", "lmdh": "Hypercar",
@@ -1656,6 +1660,9 @@ class LmuSource:
                    "driver_name": _text(me.mDriverName) or None,
                    "driver_swap_s": swap.get("driver_swap_s"), "swap_alongside": swap.get("swap_alongside"),
                    "no_racing": settling, "sector_ends": outline.sector_ends,
+                   # The sector the player's car is in, 1-3, by the game's own sector number (mSector:
+                   # CAR_SECTOR), for the local yellow call (yellows.py). None: a value it never gives.
+                   "player_sector": CAR_SECTOR.get(int(me.mSector)),
                    # None, never True or False: this game has no full-course yellow (the module notes).
                    "full_course_yellow": None,
                    # The game says the player's lap in progress will not count (track limits and the

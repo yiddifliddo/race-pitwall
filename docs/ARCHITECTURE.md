@@ -162,6 +162,7 @@ In words:
 | `tyres.py` | Tyre wear (per condition), laps left on the set, sets used, the wear re-measured after a hit | `TyreTracker` |
 | `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
 | `lostparts.py` | A wheel or the bodywork off the car, from Le Mans Ultimate's `mDetached` flags (the idea from CrewChief V4), found only out on the track with the car driven live, until the repair; the words of its call | `LostPartWatch`, `lost_head()`, `lost_words()` |
+| `yellows.py` | Local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow; at most once a lap for each sector, never in the pit lane, only where every yellow is local (the idea from CrewChief V4); news only | `YellowWatch`, `yellow_state()`, `words()` |
 | `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
 | `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
@@ -376,6 +377,9 @@ agree. On top of the raw data it:
   `available` (`mSpeedLimiterAvailable`), `on` (`mSpeedLimiter`) and `live`
   (`mInRealtime`, and the player's `mControl` 0: not at the monitor, not the
   AI); not yet seen live;
+- passes on the sector the player's car is in for the local yellow call
+  (`yellows.py`): `extra["player_sector"]` (`mSector` through `CAR_SECTOR`:
+  1, 2, 0 are sectors 1, 2, 3; None for any other value);
 - waits while a replay plays (`live_player()`, the rule CrewChief uses): the
   player's car (`mIsPlayer`) with no live `mControl` (0 player, 1 AI, 2
   remote; 3 is replay, -1 nobody), or no player's car with every car's
@@ -506,7 +510,9 @@ refuelling as `plans.py` assumes. All are off by default, so existing seeds run
 the same race.
 The snapshot gives the pit limiter as Le Mans Ultimate does (`extra["limiter"]`):
 the simulated driver has it on from the pit entry to the pit exit, so Main shows
-"Limiter on" in the pit lane and no reminder is ever said. It gives brake
+"Limiter on" in the pit lane and no reminder is ever said. Its stopped cars
+light their sectors as local yellows, so Bernie says "Yellow in sector two."
+in the demo race too (`yellows.py`). It gives brake
 temperatures too (`extra["brake_temps_c"]`, `_brake_temps`), made up, rising and
 falling on track and cooler in the pits, always inside the window: Main shows
 them and no brake warning is ever said.
@@ -694,6 +700,12 @@ Its parts:
   source's `extra["limiter"]`, the pit lane and the speed, with `show` (in the
   pit lane, a car with one, driven live) for Main's chip; None when the source
   gives none. The reminders are `PitCalls`' (`limiter.LimiterWatch`).
+- **Local yellows ahead** (`yellows.yellow_state`): `state["yellow_ahead"]`
+  from the snapshot's `yellow_sectors` and the sector the car is in (the
+  source's `extra["player_sector"]`, Le Mans Ultimate's `mSector`; else the
+  player's `cur_sectors`), with `watch` (a game with local yellows only, driven
+  live, not `no_racing`, not in the pit lane); None when the source gives no
+  sector flags. The call is `PitCalls`' (`yellows.YellowWatch`).
 - **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
   `plans.follow_plan`; produces the countdown and the `orders`.
 - **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,
@@ -2460,6 +2472,9 @@ nothing is saved until Start or the window closes.
   not), the pit limiter's reminders ("Limiter." at the pit entry with it off,
   "Limiter off." 2 s after the pit exit with it on: `limiter.LimiterWatch`, ahead
   of every other call of the update, dropped rather than said late),
+  a local yellow ahead ("Yellow in sector two.": `yellows.YellowWatch`, after
+  the limiter and ahead of the rest, at most once a lap for each sector,
+  dropped rather than said late; news only),
   plus a lost-part call ("You've lost the front left wheel. Box.", "Bodywork
   off: heavy damage. Box this lap.", before even a puncture, at once and once for
   each part lost, `damage.lost_n`; the box call too when the stop is this lap,
@@ -2526,7 +2541,7 @@ nothing is saved until Start or the window closes.
 - `Call`: a `str` with an `urgent` flag, so every existing string comparison
   still works. Urgent: every pit call (the box countdown, "Box, box", box now,
   the fuel ratio warning, the tyre warning, a failed tyre, a puncture, a lost wheel or bodywork, the crossover's tyre
-  calls, with any driver change, and the pit limiter's reminders). Not urgent ("info"): the gap, fastest-sector
+  calls, with any driver change, the pit limiter's reminders and a local yellow ahead). Not urgent ("info"): the gap, fastest-sector
   and weather calls, and the re-check call. `Speaker` is
   still importable from here (it lives in `voice.py`).
 

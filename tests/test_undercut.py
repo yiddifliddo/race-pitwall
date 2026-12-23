@@ -780,11 +780,13 @@ class UndercutTests(unittest.TestCase):
 
     def test_locked_its_countdown_is_the_normal_box_countdown(self):
         lap = self.locked["locked"]
-        # The once-a-lap gaps and the new best sectors are said too; they are not about the stop.
+        # The once-a-lap gaps, the new best sectors and a local yellow ahead (yellows.py) are said too;
+        # they are not about the stop.
         allowed = re.compile(r"^(Box in [35] laps\. .*|Box next lap\. .*|Box, box\. Box this lap\.|"
                              r"Box this lap\. .*|Rejoin " + PLACE + r" in class( if the cars ahead stay out)?(, (about P\d+|P\d+ to P\d+) "
                              r"after the stops)?\.|Tyre warning\. .*|"
-                             r"Gap (ahead|behind) .*|Fastest sector \d, .*)$")
+                             r"Gap (ahead|behind) .*|Fastest sector \d, .*|"
+                             r"Yellow in sectors? (one|two|three)( and (one|two|three))?\.|Yellow in all three sectors\.)$")
         for line in self.locked["said"]:
             self.assertRegex(line, allowed)
             self.assertNotIn("ndercut", line)

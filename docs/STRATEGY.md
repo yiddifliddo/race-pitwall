@@ -17,6 +17,7 @@ The rules live in these files, all under `race_engineer/`:
 | `lostparts.py` | a wheel or the bodywork off the car (Le Mans Ultimate's `mDetached` flags), major damage until the repair |
 | `hits.py` | your own spin, contact or lump of tread off the tyres, and when it stops describing the car |
 | `limiter.py` | the pit limiter reminders: "Limiter." at the pit entry with it off, "Limiter off." after the pit exit with it still on |
+| `yellows.py` | local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow (news only, never a reason to pit) |
 | `brakes.py` | the brake temperatures (Le Mans Ultimate): each lap judged whole against the class's lines, the warning for a brake cooking or stone cold. It changes no plan |
 | `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
 | `compounds.py` | which kind of tyre (slicks, inters, wets) every car is on, and the car's compound list and pit menu |
@@ -145,6 +146,14 @@ speed. Three lit sectors are now three local yellows, shown as "Yellow: sectors
 1, 2, 3".
 
 A local yellow does not spoil a lap, however many sectors are lit.
+
+Bernie says a local yellow ahead (`yellows.py`, the idea from CrewChief V4):
+"Yellow in sector two." as the sector the car is in, or the next one, goes
+yellow, at most once a lap for each sector. It is news and nothing more: it
+never makes a stop cheap, never brings a stop forward and never adds a box
+call, and the plans, the call and the stop are worked out exactly as they
+would be without it. Only where every yellow is local (Le Mans Ultimate, the
+simulator); not with iRacing.
 
 On top of that, the fuel, energy and tyre trackers only take a lap if they saw
 the whole of it: first seen within 5% of the start of the lap, last seen at
@@ -2939,6 +2948,7 @@ the pit calls (the weather calls have no switch).
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Limiter." | the car comes into the pit lane with the pit limiter off, moving (`limiter.py`, `state["limiter"]`: the car has a limiter and is driven live). Urgent, first of the update, dropped rather than said late | at most once per 30 s |
 | "Limiter off." | the limiter is still on 2 s after the pit exit, the car out of the pit lane all that time (iRacing: past the approach to the pits). Urgent, dropped rather than said late | at most once per 30 s (its own clock; held until then if still on) |
+| "Yellow in sector two." ("Yellow in sectors two and three."; "Yellow in all three sectors." with every sector lit) | the sector the car is in, or the next one, is lit (`yellows.py`, `state["yellow_ahead"]`: `ahead`, with `watch` true: a game with local yellows only, driven live, the race under way, not in the pit lane; not for the sector the car's own stop lit). Urgent, after the limiter, ahead of the other calls, dropped rather than said late. News only: no stop, plan or box call changes | at most once a lap for each sector (the lap the car passes it on), never twice within 20 s; nothing when it clears |
 | "Rejoin P14." ("Rejoin P5 in class.") | a call of its own, one lap before the pit entry of the stop (straight after the box call when the pit entry is late in the lap) and half a lap before it. Urgent, but waits for the box call and for the voice to be free, then is worded with the place of that moment; dropped rather than said late | once per point, per stop |
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |
 | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." | the gaps key (Shift+G): at once, from the figures of that moment, to a tenth even under a second. "Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a lap ahead." a lap or more apart; "in class" with more than one class. In the pit lane: "In the pits. Out P6." With no update with the car in the last second: "No data yet.". Its own level (voice.TRAFFIC): ahead of the info calls, never ahead of a pit call; 3 s in the queue at most | each press |

@@ -1527,6 +1527,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`), `entry_seen` (false when the app did not see the car drive in: first seen in the pit lane or standing in its box, or watched on the track for under 2 s before it was in the lane. The drive in is then not charged again: what is still to come is the time left to stand plus the lane after the box, half the lane until a stop here has measured the drive to the box), `own_se_s` (how many seconds either way this stop's cost could be out: 6 for a lane only assumed, 2 for one seen in other cars' stops or measured once, 10 for a guessed time to stand, a quarter of the lane when where the box is in it is not known; combined as the root of the sum of squares; it widens the range, never the place), and, when a place is known, the range `lo`, `hi`, `class_lo`, `class_hi` and `unknown` (as a stop's `rejoin`). `place`, `class_place` and `rejoin` are null while the car was first seen moving in the lane and has not yet been seen standing: before its box or past it cannot be told. Null out of the pit lane. The pit screen shows "Out P14" from it ("Out P9 to P20" for a range). |
 | `track_limits` | object | Le Mans Ultimate's track limits points ([track_limits](#track_limits)); `known` false when the game does not say. Always there. |
 | `limiter` | object or null | The pit limiter ([limiter](#limiter)): whether it is on, and `show` while Main shows it (in the pit lane); null when the game gives none |
+| `yellow_ahead` | object or null | Local yellows ahead ([yellow_ahead](#yellow_ahead)): the sector the car is in, the sectors lit, and those ahead; null when the game gives no sector flags |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked. Also the countdown of a race plan that is followed (`key` `"raceplan"`) and of a practice data run (`key` `"datarun"`), with nothing locked. |
@@ -1949,6 +1950,36 @@ late) say "Limiter." on the update the car comes into the pit lane with it off
 and moving, and "Limiter off." 2 s after the pit exit with it still on (iRacing:
 once past the approach to the pits); each at most once every 30 s, never while
 `available` or `live` is false, and nothing after the flag.
+
+### yellow_ahead
+
+Local yellows ahead (yellows.py), from the game's sector flags (`session.yellow_sectors`)
+and the sector the player's car is in. Null when the game gives
+no sector flags. **The call is not yet seen live.**
+
+```json
+"yellow_ahead": {"sector": 2, "lit": [3], "ahead": [3], "lap": 7, "slow": false, "watch": true}
+```
+
+| Field | Meaning |
+|---|---|
+| `sector` | The sector the car is in, 1 to 3: the game's own sector number for the car where the source gives one (Le Mans Ultimate's `mSector`), else from the sector times of the lap in progress (the demo race) |
+| `lit` | The sectors lit, 1-based |
+| `ahead` | Those of them the car is in or comes to next, in that order (sector 3's next is sector 1) |
+| `lap` | The laps the car has done |
+| `slow` | The car is nearly stopped out on the track (under 30 km/h, about 19 mph: a spin, an off) |
+| `watch` | Calls may be made: a game whose yellows are all local (`session.full_course_yellow` null: Le Mans Ultimate, the simulator), the car driven live, the race under way (not the formation or the first seconds), not in the pit lane |
+
+The pit calls (pitcalls.py, tag `yellow`, urgent, after the limiter, dropped
+rather than said late) say "Yellow in sector two." when a sector in `ahead`
+is lit: "Yellow in sectors two and three." for two at once, "Yellow in all
+three sectors." with every sector lit. At most once a lap for each sector
+(the lap the car passes it on), never twice within 20 s, nothing when it
+clears, nothing while `watch` is false, nothing while the car is `slow`, nothing
+on that lap for the sector it was `slow` in when that is lit then or within
+10 s of the car getting going again (its own stop lit it), and nothing after
+the flag. News
+only: no plan, stop or box call changes for it.
 
 ### plans
 
