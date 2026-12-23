@@ -272,10 +272,13 @@ class Crossover:
                     w.dirty[j] = True
             elif fcy or c.speed_kph < stop_kph or (idx < len(ys) and ys[idx]) or (player_away and c.id == player.id):
                 w.dirty[idx] = True
+            if getattr(c, "lap_counts", None) is False:       # the game will not count the lap (lapcount.py):
+                for j in range(idx, 3):                       # the sector of the cut and the rest are not taken
+                    w.dirty[j] = True
 
     def _sector_done(self, now, c, w: _Watch, k: int, secs, cat, src, wetness) -> None:
         ok = (not w.first and not w.dirty[k] and c.laps >= 1 and cat == w.sec_cat and cat != "unknown"
-              and secs is not None and secs > 0)
+              and secs is not None and secs > 0 and getattr(c, "lap_counts", None) is not False)
         if ok:
             self._add(Sample(now, c.id, c.number, SECTORS[k], float(secs), cat, src, wetness))
         w.sec_cat = cat
@@ -285,12 +288,13 @@ class Crossover:
         sectors = c.last_sectors
         whole = c.laps == w.laps + 1
         sums = bool(sectors and secs and abs(sum(sectors) - secs) <= SUM_TOLERANCE_S)
+        counted = getattr(c, "last_lap_counts", None) is not False    # (not a lap the game did not count)
         # The sectors of the lap not yet taken (sector 3 always: it comes with the lap).
         for k in range(w.n_cur, 3):
-            if whole and sums:
+            if whole and sums and counted:
                 self._sector_done(now, c, w, k, sectors[k], cat, src, wetness)
         clean = (whole and not w.first and not any(w.dirty) and not w.pit and c.laps >= 2 and secs and secs > 0
-                 and cat == w.lap_cat and cat != "unknown" and (sums or not sectors))
+                 and cat == w.lap_cat and cat != "unknown" and (sums or not sectors) and counted)
         if not clean:
             return
         others = [s.secs for s in self.samples if s.kind == "lap" and s.cat == cat and s.car != c.id

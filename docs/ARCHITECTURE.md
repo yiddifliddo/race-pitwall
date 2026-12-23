@@ -174,6 +174,7 @@ In words:
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
+| `lapcount.py` | Laps the game does not count: Le Mans Ultimate's `mCountLapFlag` for every car, a lap marked once the flag drops from 2 on it (out-laps and in-laps left aside), the verdict at the line, and the best lap with such laps left out (the idea from CrewChief V4; not yet seen live) | `CountedLaps`, `flag_value()` |
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
@@ -408,6 +409,10 @@ agree. On top of the raw data it:
   (`last_sectors`) and sectors 1 and 2 of the lap in progress (`cur_sectors`,
   left out while they still equal the last lap's; only the player's are used),
   plus the player's lap-invalid flag from telemetry (`extra["lap_invalid"]`);
+- passes on whether the game counts every car's laps (`mCountLapFlag` through
+  `lapcount.CountedLaps`: `CarSnap.lap_counts` for the lap in progress,
+  `last_lap_counts` for the lap before), and the best lap with a lap the game
+  did not count left out;
 - sets `session_id`, which changes when the track, the session number, the track
   length or the player's car changes, or when the session clock goes back by more
   than 5 s (a restart).
@@ -567,7 +572,15 @@ Its parts:
   (`model.not_driven`: Le Mans Ultimate at the monitor, or the AI driving; its
   lap log row says `not_driven`, and it feeds no sector best, crossover or pit
   lane figure either). This is the fix for the first real race, where the
-  formation lap and a crash on lap 1 skewed every rate.
+  formation lap and a crash on lap 1 skewed every rate. Nor does a lap the
+  game says is invalid or does not count set a lap time or lap shape
+  (`_note_invalid`, `_lap_invalid_from`: Le Mans Ultimate's `mLapInvalidated`
+  and `CarSnap.lap_counts` / `last_lap_counts`; the row says `invalid` and
+  `invalid_from`); its fuel, energy and wear, counted as it is driven, still
+  count. Every car's pace (`_note_car_laps`), the timing table's sector bests,
+  the compound book, the stints, the crossover, the radio's laps against the
+  car ahead and the traffic's lap time leave out a lap with `last_lap_counts`
+  false too.
 - **Fuel and energy** (`fuel.UsageTracker` twice) and **tyres** (`TyreTracker`,
   fed the condition of each lap: the kind of tyre and whether the track is wet).
   Until the session has its own, burn and wear come from earlier sessions in
@@ -663,7 +676,8 @@ Its parts:
   game's gap beside the estimate (`game_gaps`). Both ideas are CrewChief's.
 - **Best sectors** (`sectors.SectorBests`): fed the player's `cur_sectors` and
   `last_sectors` on every update, with whether the sector was spoiled (pit
-  lane, full-course yellow, no racing yet, the game's lap-invalid flag). Keeps
+  lane, full-course yellow, no racing yet, the game's lap-invalid flag or its
+  count-lap flag dropped on the lap: `_invalid_now`). Keeps
   the best valid time per sector (`player.best_sectors`) and the latest best
   beaten (`fastest_sector`), which PitCalls speaks. A new Engineer per session,
   so the bests start again with each session.
@@ -750,7 +764,8 @@ Its parts:
   counts down as the crew works is not counted twice, and its base (without the
   repair) goes to the stop record as `menu_base_s`, what `_learn_repair` learns
   against. `_messy_now` marks a lap spoiled for `_measure_lane` (the car nearly
-  stopped on track, a yellow in its sector, the lap-invalid flag set mid-lap).
+  stopped on track, a yellow in its sector, the lap-invalid flag set mid-lap,
+  the count-lap flag dropped on the lap).
   The rejoin at one lap and half a lap before the pit entry
   (`pitcalls.rejoin_point`) is kept (`_note_predictions`) for the stop record,
   and the stop's own moments go to `pit_events`, which the server writes to the

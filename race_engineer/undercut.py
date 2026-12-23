@@ -362,7 +362,8 @@ class Stints:
             # the car nearly stopped on track (a spin) is not a pace lap; nor is the opening lap.
             spoiled = c.in_pit or fcy or c.speed_kph < slow_kph
             if c.laps != s.laps:
-                if c.laps > s.laps and c.laps >= 2 and c.last_lap_s and not s.spoiled and not spoiled:
+                if c.laps > s.laps and c.laps >= 2 and c.last_lap_s and not s.spoiled and not spoiled \
+                        and getattr(c, "last_lap_counts", None) is not False:      # (nor a lap not counted)
                     s.clean.append((c.laps - s.start, c.last_lap_s))
                     del s.clean[:-TOP_LAPS]
                 s.laps, s.spoiled = c.laps, spoiled

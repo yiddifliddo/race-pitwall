@@ -1962,6 +1962,10 @@ class Radio:
             if first or not c.last_lap_s or c.in_pit:
                 continue
             laps = self._car_laps.setdefault(c.id, [])
+            if getattr(c, "last_lap_counts", None) is False:     # the game did not count it (lapcount.py)
+                if laps and laps[-1]["lap"] == c.laps:
+                    laps.pop()
+                continue
             # One entry a lap: the lap time can change after the line (iRacing: the reader's own
             # timing first, the game's figure a moment later), and the newer figure replaces it.
             if laps and laps[-1]["lap"] == c.laps:

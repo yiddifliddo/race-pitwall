@@ -75,6 +75,12 @@ and troubleshooting, in plain words. This README is the project overview.
   made, while the garage's calls, the pit menu, the plan and the brief go on.
   Laps the AI drives in your car do not count either (the idea from
   CrewChief). iRacing's replays are paused the same way.
+- **Laps the game does not count (Le Mans Ultimate):** a lap the game takes
+  away (track limits, a cut) sets no lap time, pace, best lap, sector best,
+  practice data or car book figure, for your car or any other car (the game's
+  count-lap flag, beside your lap-invalid flag; the idea from CrewChief). Its
+  time stays on the timing table, and the live fuel and tyre wear figures
+  still count it. Not yet seen live.
 - **Weather and tyres:** rain, track wetness and its trend (getting wetter,
   drying), track and air temperature and wind in mph, from both games; which
   kind of tyre every car is on (slicks, inters, wets); and the lap-time
@@ -1179,7 +1185,7 @@ Every other pit call (the tyre calls included) is urgent: it cuts off a gap, sec
 weather or re-check line being said and drops the ones waiting, but never cuts off another
 pit call. A gap, sector, weather or re-check line more than 8 s old when its turn comes is
 dropped. Sectors driven partly in the pit lane, under a full-course yellow (iRacing), before the
-racing starts, or on a lap Le Mans Ultimate marks invalid do not count. Le Mans
+racing starts, or on a lap Le Mans Ultimate marks invalid or takes away do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
 itself, and "sector 2" is the app's own middle sector (see
 [docs/IRACING.md](docs/IRACING.md#sector-times)). The full rules are in
@@ -1633,7 +1639,7 @@ and not yet decided:
   qualifying, find out whether Le Mans Ultimate lets the fuel be changed after
   qualifying, and see how close the "if wet" fill's estimate comes to a real
   wet stop.
-- **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, a tyre change at a real stop, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
+- **Things not yet seen live with Le Mans Ultimate:** whether the game fills other cars' fuel, tyre wear, dents and pit states, and the message lines the stops are judged from; the track limits points, the count-lap flag on a cut lap, a tyre change at a real stop, a lap-limited race, a standing start, other classes (Hypercar, LMP2, LMP3,
   GTE) and multi-class gaps, a car without virtual energy, and a second real race
   with the fixes from 0.2.0. See [Status](#status).
 - **Settle the freeze question** (see [Known issues](#known-issues)).

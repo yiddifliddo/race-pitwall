@@ -97,7 +97,8 @@ the app searches the other slots.
 | Every car | Position, completed laps, lap distance, speed, pit state, number of stops, last and best lap, last sector times, lap start time, driver, class | Speed is worked out from the car's velocity and shown in mph. Lap times of -1 (none) are ignored. |
 | Sector times | Last lap, last sector 1 and last sector 2 (`mLastLapTime`, `mLastSector1`, `mLastSector2`) | The game gives running totals; the app splits them into three sector times. Your sector 3 for the "Fastest sector" call comes from here at the line. |
 | Sectors of the lap in progress (`cur_sectors`) | Current sector 1 and current sector 2 (`mCurSector1`, `mCurSector2`, running totals) | Sent as each sector is done, for the "Fastest sector" call. A value equal to the last lap's (`mLastSector1`/`mLastSector2`) is taken as the lap before's still showing, not this lap's; and a sector 2 is taken only with the sector 1 already taken on that lap. **Not seen live yet:** when the game clears these for a new lap. |
-| Lap invalid (`extra["lap_invalid"]`) | Telemetry `mLapInvalidated` (your car) | A sector on a lap the game marks invalid is not counted as a best. A flag still up in the first second after the line is taken as the lap before's. **Not seen live yet:** how it behaves at the line. |
+| Lap invalid (`extra["lap_invalid"]`) | Telemetry `mLapInvalidated` (your car) | A sector on a lap the game marks invalid is not counted as a best, and the lap is no clean lap (see the next row). A flag still up in the first second after the line is taken as the lap before's. **Not seen live yet:** how it behaves at the line. |
+| Laps the game does not count (`CarSnap.lap_counts`, `last_lap_counts`) | Scoring `mCountLapFlag`, every car: 2 "count lap and time", 1 "count lap but not time", 0 "do not count lap" | The second word on lap validity, and the only one for the other cars (`lapcount.py`). The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence; thanks to its authors: its LMU mapper marks an opponent's lap invalid when the flag is not 2, and the player's lap invalid when the flag is not 2 on a lap that is not an out-lap or an in-lap, keeping it so for the rest of the lap); the rules are the app's own code. A lap is marked not counted when the flag, having been seen at 2 on that lap, drops below 2, and stays marked to the line; a flag below 2 before it has been seen at 2 on the lap is taken as the lap before's carried over the line (an out-lap is below 2 all the way). Out-laps and in-laps (any time in the pit lane or the garage on the lap) are left aside, as CrewChief does. At the line the lap gets its verdict, `last_lap_counts`: false (not counted), true (at 2 all the lap, seen from its start) or None (not known). A lap not counted is not used for pace (your lap times, every car's pace, the gaps worked out from it, your stint against the car ahead, the tyre book, the stints, the crossover), best laps, sector bests (the timing table colours none of its sectors), the practice data run or the car book; your own lap is also marked `invalid` in the lap log, with `invalid_from` saying which flag said so (`count_lap_flag`, `lap_invalidated`), and `counted` beside it. When the game's best lap (`mBestLapTime`) is a lap it did not count, the best lap used is the quicker of the game's best before it and the laps seen counted. The lap time stays on the timing screens, and the live fuel, energy and tyre wear figures still count the lap (counted as it is driven; the saved session's averages, from clean laps only, do not). The app only reads. **Not seen live yet:** the flag on a lap with track limits or a cut, and which lap it describes in the update the car crosses the line (the app reads it only during the lap). |
 | Cars on the grid | Lap distance before a car's first line crossing | A car with no laps that sits just before the line is treated as at the start of lap 1, not at 98% of a lap. |
 | The game's own gaps (`CarSnap.behind_leader`, `behind_next`) | `mLapsBehindLeader` / `mTimeBehindLeader` and `mLapsBehindNext` / `mTimeBehindNext`, every car, in a race only | Passed on as (whole laps, seconds) by `lmu_source.game_gap`: the leader is (0, 0.0) behind itself with nobody ahead; a car that is not leading and reads 0 laps and 0.0 s behind has a figure the game has not filled, and a figure that is not a number, below 0 or absurd is none. **Not seen live yet:** how often the game refreshes them. |
 
@@ -930,6 +931,9 @@ These are still assumptions:
   game clears them for a new lap (the diagnostic printout shows "this lap");
 - the lap-invalid flag (`mLapInvalidated`): when it goes up, and when it clears
   at the line;
+- the count-lap flag (`mCountLapFlag`): whether it drops below 2 on a lap with
+  track limits or a cut, for your car and the other cars, and which lap it
+  describes at the line (see [Session and timing](#session-and-timing));
 - rain: how `mRaining` and the path wetness move, how fast the track dries, the
   unit of `mWind`, whether other cars' compound names are filled in (offline and
   online), the pit menu's tyres with wets set, and every weather and crossover
@@ -964,8 +968,9 @@ It shows:
 - the game phase, raw sector flags, and the flag and yellow sectors the app
   makes of them, plus the learned sector boundaries;
 - your car: number, driver, class, position, lap, speed in mph, pit state, last
-  and best lap, sector times, the sectors of the lap in progress ("this lap")
-  and the lap-invalid flag;
+  and best lap, sector times, the sectors of the lap in progress ("this lap"),
+  the lap-invalid flag, and whether the game counts the lap in progress and
+  counted the last lap ("counts", "last lap counts": from `mCountLapFlag`);
 - the track limits figures as the game gives them: your steps, the steps a
   point and the steps a penalty ("track limits (raw)");
 - raw fuel, capacity, virtual energy, tyre wear and compound, then the same as

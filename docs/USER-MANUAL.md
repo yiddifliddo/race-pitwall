@@ -486,8 +486,9 @@ Before a race, plan it in the start window's **Race Day Brief** (see
 Until there is data the screens show what the app is waiting for. Once you are
 in the car, fuel and energy show at once, with an early estimate of what you use
 a lap. **The plans need one clean lap**: the opening lap of a session and the
-first lap the app sees do not count, nor do laps through the pits or, in
-iRacing, under a full-course yellow. Until then the strategy panel says "No
+first lap the app sees do not count, nor do laps through the pits, laps Le
+Mans Ultimate does not count (track limits, a cut) or, in iRacing, laps
+under a full-course yellow. Until then the strategy panel says "No
 plans yet: need one clean lap."
 
 ### The demo race (no game needed)
@@ -1034,7 +1035,9 @@ Shown only when there are two or more drivers (see
   the line.
 - The table: place, class, car number, driver, gap to the leader ("Leader",
   "+1 lap", or a dash while it is not known), last lap ("In pit" while in the
-  pits), the three sector times (purple: class best, green: the car's own best),
+  pits), the three sector times (purple: class best, green: the car's own best;
+  in Le Mans Ultimate never from a lap the game did not count, which shows its
+  times without colours),
   pit stops and **Tyre**: S (slicks), I (inters), W (wets) or ? (not known). A
   letter in grey italics was worked out by the app, not reported by the game;
   hover over it to see how it is known and since which lap. It shows the leader
@@ -2384,7 +2387,7 @@ Which sector times count, for your best and for the call:
   sector, the out-lap's first, a whole lap through the pits), under a
   full-course yellow (iRacing), before the racing starts (the grid, the formation lap and
   the first seconds after the green), or on a lap Le Mans Ultimate marks
-  invalid. Nor a reading that cannot be right (0 or less, or under 30% of your
+  invalid or does not count. Nor a reading that cannot be right (0 or less, or under 30% of your
   usual time for that sector).
 - iRacing gives no "lap invalid" signal, so there a sector driven off track can
   still be called (see [iRacing notes](#iracing-notes)).
@@ -3405,7 +3408,8 @@ any of them.
   in the radio log with the figures they were worked out from. They count clean
   laps only: not an in-lap or out-lap, not a lap under a full-course yellow
   (iRacing), not
-  the opening lap, and not a lap Le Mans Ultimate called invalid (track limits).
+  the opening lap, and not a lap Le Mans Ultimate called invalid or did not
+  count (track limits, a cut).
   In iRacing no lap is known to be invalid (the game does not say), so a lap
   with a cut counts there, and the lap times are the app's own timing to the
   line, which can be a few hundredths off iRacing's own figures. The sector
@@ -5019,8 +5023,8 @@ says why.
   without virtual energy, and a team race.
 - **The gap and fastest sector calls are tried in the demo race and against
   stand-ins only**, not yet in either game. In Le Mans Ultimate it is not yet
-  known when the game clears this lap's sector times, or how its "lap invalid"
-  flag behaves at the line. In iRacing the sectors are the app's own (see
+  known when the game clears this lap's sector times, how its "lap invalid"
+  flag behaves at the line, or how its count-lap flag moves on a cut lap. In iRacing the sectors are the app's own (see
   [iRacing notes](#iracing-notes)).
 - **The Piper voice takes a moment to make each call**: about 0.1 to 0.3
   seconds for a short call, up to about 0.6 seconds for the longest "Box this

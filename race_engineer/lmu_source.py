@@ -28,7 +28,10 @@ matched the game's results file), except where marked:
   (telemetry mLapInvalidated), sent as extra["lap_invalid"]. Nor the track limits figures
   (telemetry mTrackLimitsSteps, scoring mTrackLimitsStepsPerPoint and mTrackLimitsStepsPerPenalty:
   extra["track_limits_steps"], ["track_limits_steps_per_point"], ["track_limits_steps_per_penalty"],
-  limits.py); the radio log has a "limits" line each time one changes.
+  limits.py); the radio log has a "limits" line each time one changes. Nor every car's mCountLapFlag
+  (2: the lap counts with its time), the second word on lap validity (lapcount.py, the idea
+  CrewChief's): CarSnap.lap_counts and last_lap_counts, and the best lap with a lap the game did not
+  count left out.
   Lap distance is negative in the pit lane before the line; lap times are -1 when
   there is none.
 - Player fuel, virtual energy, tyre wear and compound: telemetry for the player's car.
@@ -94,6 +97,7 @@ from ctypes import (Structure, c_bool, c_byte, c_char, c_double, c_float, c_long
 from pathlib import Path
 
 from . import brakes
+from .lapcount import CountedLaps
 from .model import CarSnap, Snapshot, SourceNotReady
 from .stopwatch import driver_key
 from .weather import Weather, finite, unit
@@ -1451,6 +1455,7 @@ class LmuSource:
         self._restarts = 0
         self._outline: _Outline | None = None
         self._trails: _LapTrails | None = None   # each car's lap in progress for the map, per session
+        self._counted = CountedLaps()           # each car's laps the game counts (mCountLapFlag), per session
         self._reset()
 
     def _reset(self) -> None:
@@ -1462,6 +1467,7 @@ class LmuSource:
         self._telemetry: dict | None = None      # last good values for the player's car
         self._penalty: tuple | None = None       # (kind, reason, stop-and-go seconds) of the player's last one
         self._green_at: float | None = None
+        self._counted.reset()
         if self._api:
             self._api.clear()
 
@@ -1579,12 +1585,17 @@ class LmuSource:
             # flag, wherever on the grid the car is (so it was for all 30 cars in the race of
             # 11 December 2026, by the game's results file: tests/data/watkins_glen_race.json).
             lap_start = v.mLapStartET if math.isfinite(v.mLapStartET) and 0.0 <= v.mLapStartET <= et else None
+            # Whether the game counts the lap in progress and the lap before (mCountLapFlag: lapcount.py,
+            # the idea CrewChief's), and the best lap with any the game did not count left out.
+            # NOT YET SEEN LIVE: the flag on a cut lap.
+            counts, last_counts, best = self._counted.feed(v.mID, laps, v.mCountLapFlag, in_pit, last,
+                                                           _positive(v.mBestLapTime))
             cars.append(CarSnap(
                 id=v.mID, number=car_number(_text(v.mVehicleName), numbers.get(v.mID) or v.mID),
                 driver=_text(v.mDriverName),
                 cls=cls, place=v.mPlace, laps=laps, lap_frac=frac, x=x, y=y, speed_kph=speed,
                 out={2: "dnf", 3: "dq"}.get(int(v.mFinishStatus)),
-                in_pit=in_pit, last_lap_s=last, best_lap_s=_positive(v.mBestLapTime),
+                in_pit=in_pit, last_lap_s=last, best_lap_s=best, lap_counts=counts, last_lap_counts=last_counts,
                 last_sectors=sectors, cur_sectors=cur, pit_stops=max(0, v.mNumPitstops), lap_start_s=lap_start,
                 # The car's compound from its telemetry slot, when the game fills it (None: inferred).
                 compound=(slots.get(v.mID) or {}).get("compound"),
@@ -1907,7 +1918,8 @@ def _report() -> None:
         print(f"  you: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
               f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} "
               f"last {me.last_lap_s} best {me.best_lap_s} sectors {me.last_sectors} "
-              f"this lap {me.cur_sectors} lap invalid {snap.extra['lap_invalid']}")
+              f"this lap {me.cur_sectors} lap invalid {snap.extra['lap_invalid']} counts {me.lap_counts} "
+              f"last lap counts {me.last_lap_counts}")
         print(f"  track limits (raw): steps {snap.extra['track_limits_steps']}  steps a point "
               f"{info.mTrackLimitsStepsPerPoint}  steps a penalty {info.mTrackLimitsStepsPerPenalty}")
         if telem is not None:

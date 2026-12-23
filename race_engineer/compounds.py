@@ -190,7 +190,9 @@ class CompoundBook:
         if seen is None:
             self._laps[c.id] = [c.laps, True, cat]           # the first lap seen is not a whole one
         elif c.laps != seen[0]:
-            if c.laps >= 2 and c.last_lap_s and not seen[1] and not spoiled and seen[2] == cat:
+            # (Nor a lap the game did not count: track limits, a cut, CarSnap.last_lap_counts.)
+            if c.laps >= 2 and c.last_lap_s and not seen[1] and not spoiled and seen[2] == cat \
+                    and getattr(c, "last_lap_counts", None) is not False:
                 self._recent.setdefault(c.id, deque(maxlen=5)).append((now, c.last_lap_s, cat))
             seen[:] = [c.laps, spoiled, cat]
         elif spoiled:

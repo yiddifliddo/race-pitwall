@@ -221,10 +221,12 @@ class Engineer:
         # figure counting down as the crew works is not taken as a shorter stop). None on track.
         self._stand_clock: stoptime.StandClock | None = None
         self._lap_flags: dict = {}               # the lap in progress: was its lap-invalid flag seen clear
-        # The game's lap-invalid flag (Le Mans Ultimate) for the lap log: the lap in progress, whether
-        # the flag was seen clear on it, and the laps it was then seen set on ("invalid" in their rows).
+        # The game's word that a lap is invalid (Le Mans Ultimate) for the lap log and the clean-lap rule:
+        # the lap in progress, whether the lap-invalid flag was seen clear on it, and the laps then seen
+        # invalid, each with what said so ("lap_invalidated": the telemetry's mLapInvalidated set after
+        # being clear; "count_lap_flag": the scoring's mCountLapFlag, lapcount.py).
         self._invalid_watch: dict = {}
-        self._invalid_laps: set[int] = set()
+        self._invalid_laps: dict[int, set[str]] = {}
         # When an update last had the player's car (time.monotonic()): the gaps key says nothing older.
         self.car_seen_at: float | None = None
         self._dropped_recheck = False            # the session is over: a waiting re-check was dropped
@@ -726,7 +728,7 @@ class Engineer:
             self.sectors.update(
                 now=snap.elapsed_s, laps=player.laps, frac=player.lap_frac, in_pit=player.in_pit,
                 spoiled=fcy or bool(away) or bool(snap.extra.get("no_racing")),
-                lap_invalid=bool(snap.extra.get("lap_invalid")),
+                lap_invalid=self._invalid_now(snap, player),
                 cur=player.cur_sectors, last=player.last_sectors, last_lap=player.last_lap_s,
                 ends=snap.extra.get("sector_ends"), lap_start=player.lap_start_s)
         else:
@@ -3071,11 +3073,12 @@ class Engineer:
         (the in-lap and the out-lap of a stop, and the ordinary laps either side): the car nearly
         stopped on track (a spin or an off; hits.py only sees one that took tread or did damage), a
         yellow in the sector the car is in, or the game's lap-invalid flag (track limits, an off)
-        set during the lap, having been clear in it (a flag carried over the line is not counted)."""
+        set during the lap, having been clear in it (a flag carried over the line is not counted), or
+        the game's word that the lap will not count (mCountLapFlag: _invalid_now)."""
         lap = player.laps
         if self._lap_flags.get("lap") != lap:
             self._lap_flags = {"lap": lap, "clear": False}
-        invalid = bool(snap.extra.get("lap_invalid"))
+        invalid = self._invalid_now(snap, player)
         if not invalid:
             self._lap_flags["clear"] = True
         if player.in_pit or lap < 1:
@@ -3085,19 +3088,41 @@ class Engineer:
         yellow = sector < len(ys) and bool(ys[sector])
         return (invalid and self._lap_flags["clear"]) or player.speed_kph < self.detector.stop_kph or yellow
 
+    @staticmethod
+    def _invalid_now(snap: Snapshot, player: CarSnap) -> bool:
+        """Whether the game says now that the player's lap in progress will not count: its lap-invalid
+        flag (extra["lap_invalid"], the telemetry's mLapInvalidated), or its count-lap flag gone below
+        "count" on the lap (CarSnap.lap_counts False: mCountLapFlag, lapcount.py), the second word on
+        it. Both Le Mans Ultimate only."""
+        return bool(snap.extra.get("lap_invalid")) or getattr(player, "lap_counts", None) is False
+
     def _note_invalid(self, snap: Snapshot, player: CarSnap) -> None:
-        """The game's lap-invalid flag (track limits, an off) set on the lap in progress, having been
-        clear on it (a flag carried over the line is the lap before's): the lap goes in the lap log
-        with "invalid" (the pace, sector and consistency keys leave it out, as the game does)."""
+        """The game's word that the lap in progress is invalid: its lap-invalid flag (track limits, an
+        off) set on it, having been clear on it (a flag carried over the line is the lap before's), or
+        its count-lap flag gone below "count" on it (lapcount.py keeps the same rule). The lap goes in
+        the lap log with "invalid" and what said so (_lap_invalid_from), and is no clean lap
+        (_mark_lap): not for pace, best laps, comparisons, the practice data run or the car book, and
+        the pace, sector and consistency keys leave it out, as the game does."""
         lap = player.laps + 1                    # the lap in progress, as its row will be numbered
         if self._invalid_watch.get("lap") != lap:
             self._invalid_watch = {"lap": lap, "clear": False}
         if not snap.extra.get("lap_invalid"):
             self._invalid_watch["clear"] = True
         elif self._invalid_watch["clear"]:
-            self._invalid_laps.add(lap)
+            self._invalid_laps.setdefault(lap, set()).add("lap_invalidated")
+        if getattr(player, "lap_counts", None) is False:
+            self._invalid_laps.setdefault(lap, set()).add("count_lap_flag")
         if len(self._invalid_laps) > 8:
-            self._invalid_laps = {k for k in self._invalid_laps if k >= lap - 4}
+            self._invalid_laps = {k: v for k, v in self._invalid_laps.items() if k >= lap - 4}
+
+    def _lap_invalid_from(self, player: CarSnap) -> list[str]:
+        """What said the lap just completed (player.laps) is invalid: "count_lap_flag" (the game does not
+        count it: mCountLapFlag, on the lap or in its verdict at the line, CarSnap.last_lap_counts) and
+        "lap_invalidated" (mLapInvalidated); empty for a lap the game counts or does not say about."""
+        found = set(self._invalid_laps.get(player.laps, ()))
+        if getattr(player, "last_lap_counts", None) is False:
+            found.add("count_lap_flag")
+        return sorted(found)
 
     def _learn_repair(self, snap: Snapshot, player: CarSnap, stop: dict) -> None:
         """A stop that repaired the car (Le Mans Ultimate): the seconds a dent point it took, for this
@@ -5622,11 +5647,19 @@ class Engineer:
         takes twice as long on less than half the fuel, and three of those once read as fuel for 59 laps with 24
         in the car. Nor a lap with any of it not driven live by the player (`away`, model.not_driven: the
         driver at the monitor, the AI driving the car): it is not the driver's pace, fuel or wear.
+        Nor a lap the game says is invalid or does not count (Le Mans Ultimate's mLapInvalidated and
+        mCountLapFlag: _note_invalid, _lap_invalid_from): it is no lap time, lap profile, practice data
+        run or car book lap (the live fuel, energy and wear figures, counted as the lap is driven, still
+        take it). An out-lap or an in-lap is no clean lap already; its count-lap flag is left aside, as
+        CrewChief does.
         """
         done = None
         if self._lap is not None and player.laps != self._lap:
-            done = {"clean": not self._lap_dirty and not player.in_pit and player.last_lap_s is not None,
-                    "pitted": self._lap_pitted or player.in_pit, "not_driven": self._lap_not_driven}
+            invalid = self._lap_invalid_from(player)
+            done = {"clean": not self._lap_dirty and not player.in_pit and player.last_lap_s is not None
+                    and not invalid,
+                    "pitted": self._lap_pitted or player.in_pit, "not_driven": self._lap_not_driven,
+                    "invalid": invalid}
             if done["clean"]:
                 self.lap_times.append(player.last_lap_s)
                 self._lap_time_cats.append(self._lap_cat)      # (the kind as that lap began)
@@ -5670,7 +5703,9 @@ class Engineer:
             if seen is None:
                 self._car_laps[c.id] = [c.laps, spoiled, deque(maxlen=5)]
             elif c.laps != seen[0]:
-                if c.laps >= 2 and c.last_lap_s and not seen[1] and not spoiled:      # nor is the opening lap
+                # Nor is the opening lap, nor a lap the game did not count (track limits, a cut: lapcount.py).
+                if c.laps >= 2 and c.last_lap_s and not seen[1] and not spoiled \
+                        and getattr(c, "last_lap_counts", None) is not False:
                     seen[2].append(c.last_lap_s)
                 seen[0], seen[1] = c.laps, spoiled
             elif spoiled:
@@ -5939,7 +5974,8 @@ class Engineer:
         for c in order:
             if c.best_lap_s:
                 fastest[c.cls] = min(c.best_lap_s, fastest.get(c.cls, c.best_lap_s))
-            if c.last_sectors:
+            # (No bests from a lap the game did not count: lapcount.py.)
+            if c.last_sectors and getattr(c, "last_lap_counts", None) is not False:
                 pb = self._best_sectors.setdefault(c.id, list(c.last_sectors))
                 for i, s in enumerate(c.last_sectors):
                     pb[i] = min(pb[i], s)
@@ -5972,7 +6008,8 @@ class Engineer:
                     gap = (0, max(gap[1], floor))
                     floor = gap[1]
             flags = None
-            if c.last_sectors:
+            if c.last_sectors and getattr(c, "last_lap_counts", None) is not False \
+                    and c.id in self._best_sectors and c.cls in class_best:
                 pb, cb = self._best_sectors[c.id], class_best[c.cls]
                 flags = ["best" if s <= cb[i] + 1e-9 else "pb" if s <= pb[i] + 1e-9 else ""
                          for i, s in enumerate(c.last_sectors)]
@@ -5987,6 +6024,8 @@ class Engineer:
                 "frac": round(c.lap_frac, 4), "x": round(c.x, 1), "y": round(c.y, 1),
                 "speed_kph": round(c.speed_kph), "in_pit": c.in_pit, "pit_stops": c.pit_stops,
                 "last_lap_s": _r(c.last_lap_s, 3), "best_lap_s": _r(c.best_lap_s, 3),
+                # The game counted the last lap (False: track limits, a cut; None: not known): lapcount.py.
+                "last_lap_counts": getattr(c, "last_lap_counts", None),
                 "sectors": None if not c.last_sectors else [round(s, 1) for s in c.last_sectors],
                 "sector_flags": flags,
                 # Behind the leader, and behind the car one place ahead. The seconds are None
@@ -6202,8 +6241,13 @@ class Engineer:
             # Some of the lap not driven live by the player: "monitor" (the driver at the monitor or in
             # the garage screen) or "ai" (the AI drove the car). Never a clean lap (_mark_lap).
             entry["not_driven"] = lap_done["not_driven"]
-        if player.laps in self._invalid_laps:
-            entry["invalid"] = True               # the game's lap-invalid flag was set on it (_note_invalid)
+        if lap_done.get("invalid"):
+            # The game said it is invalid (_note_invalid): what said so, "count_lap_flag" (mCountLapFlag:
+            # the game does not count it) and "lap_invalidated" (mLapInvalidated), side by side.
+            entry["invalid"] = True
+            entry["invalid_from"] = list(lap_done["invalid"])
+        if getattr(player, "last_lap_counts", None) is not None:
+            entry["counted"] = player.last_lap_counts   # the game's count-lap flag over the lap (lapcount.py)
         # The conditions of the lap (time-weighted means; None without weather) and the kind of tyre
         # it was driven on, so later sessions can be matched by conditions (history.py).
         entry.update(self.weather.lap_conditions())

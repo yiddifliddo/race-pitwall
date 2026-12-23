@@ -339,6 +339,8 @@ class Traffic:
         """The car's own lap time for turning distance into time: its last ordinary lap, else its
         best, else its class's pace, else the game's estimate for its class (None: none known)."""
         best, last = c.best_lap_s, c.last_lap_s
+        if getattr(c, "last_lap_counts", None) is False:        # a lap the game did not count: a cut
+            last = None
         if _ok(last) and (not _ok(best) or last <= best * ORDINARY_LAP):
             return last
         if _ok(best):

@@ -420,6 +420,12 @@ THE VOICE
   At the monitor or in the garage screen no lap counts and no driving call is
   made; the garage's calls, the pit menu, the plan and the brief go on. Laps
   the AI drives in your car do not count either (the idea from CrewChief).
+  Laps the game does not count (Le Mans Ultimate): a lap the game takes away
+  (track limits, a cut) sets no lap time, pace, best lap, sector best,
+  practice data or car book figure, for your car or any other car (the
+  game's count-lap flag; the idea from CrewChief). Its time stays on the
+  timing table, and the live fuel and tyre wear figures still count it. Not
+  seen live yet.
   Gaps (the ideas from CrewChief): in practice, qualifying and warm-up the
   places go by best lap, and so do the gaps on Main ("Best gap", "+0.312")
   and on the gaps key ("Gap ahead 0.4 seconds on best lap, car 7."), never

@@ -160,6 +160,29 @@ While the version starts with 0, anything can still change between versions.
   Bernie and the gaps key ("Gap ahead 0.4 seconds on best lap, car 7.", in
   the pits too) all go by best lap, 0 laps apart and with no closing rate.
   A car with no lap time yet has no gap. Both games.
+- Le Mans Ultimate: a lap the game does not count is no longer used for pace
+  (the idea from CrewChief). The app now reads the game's count-lap flag for
+  every car (`mCountLapFlag`: 2 while a lap counts with its time), a second
+  word on lap validity beside your car's lap-invalid flag
+  (`mLapInvalidated`), which says nothing about the other cars. A lap the
+  game takes away (track limits, a cut: the flag dropping from 2 on the lap)
+  is not used for your lap times and pace average, the lap shape, the
+  practice data run or the car book, nor for any car's pace, best lap or
+  sector bests, the gaps worked out from pace, your stint against the car
+  ahead, the tyre and stint figures or the wet-or-dry crossover. A lap your
+  own lap-invalid flag marks is now left out of these the same way (before,
+  only its sector bests, the pace, sector and consistency keys, the practice
+  data run and the pit lane figures left it out; its lap time, the lap shape,
+  the car book and the saved session's averages took it). Out-laps and
+  in-laps are left aside, as CrewChief does. When the game's best lap is a
+  lap it did not count, the best used is the quicker of the best before it
+  and the laps seen counted. The lap time stays on the timing table, and the
+  live fuel, energy and tyre wear figures still count the lap. The lap log
+  says which flag marked a lap (`invalid_from`: `count_lap_flag`,
+  `lap_invalidated`) and whether the game counted it (`counted`); each timing
+  table row has
+  `last_lap_counts`. The app only reads. iRacing gives no such flag. Not yet
+  seen live: the flag on a cut lap.
 
 ### Changed
 

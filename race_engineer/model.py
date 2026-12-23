@@ -62,6 +62,13 @@ class CarSnap:
     # cars of the player's class on the same lap (engineer._game_gap); elsewhere its own estimate.
     behind_leader: tuple[int, float] | None = None
     behind_next: tuple[int, float] | None = None
+    # Whether the game counts the car's laps (Le Mans Ultimate's mCountLapFlag, lapcount.py): the lap
+    # in progress (False once the game has marked it not to count: track limits, a cut; True while it
+    # counts) and the lap completed before it (False: not used for pace, best laps, comparisons,
+    # sector bests, the practice data run or the car book). None: not known (an out-lap or an in-lap,
+    # the flag not yet seen at "count", iRacing, the simulator).
+    lap_counts: bool | None = None
+    last_lap_counts: bool | None = None
 
 
 @dataclass

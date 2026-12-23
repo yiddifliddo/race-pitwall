@@ -584,7 +584,9 @@ first). These are the same entries written to the log file. One entry:
 | `pitted` | Any time in the pits on this lap |
 | `game_gaps` | Only on a lap where the game's own gap to the class car ahead or behind was used (a Le Mans Ultimate race): `{"ahead": {"number", "gap_s", "est_gap_s"}, "behind": {...}}`, the game's figure and the app's own as the lap ended (car numbers only), to see how far they agree |
 | `not_driven` | Only on a lap some of which was not driven live by the player (Le Mans Ultimate): `"monitor"` (the driver at the monitor or in the garage screen) or `"ai"` (the AI drove the car). Such a lap is never clean |
-| `invalid` | Only on a lap the game called invalid (Le Mans Ultimate's lap-invalid flag set during the lap, track limits or an off): `true`. The pace, sector and consistency keys leave it out |
+| `invalid` | Only on a lap the game called invalid (Le Mans Ultimate: the lap-invalid flag set during the lap, or the count-lap flag dropping from 2 on it: track limits, a cut, an off): `true`. Such a lap is never `clean`: no lap time, pace, lap shape, practice data run or car book figure comes from it. The pace, sector and consistency keys leave it out |
+| `invalid_from` | With `invalid`: what said so, side by side: `"count_lap_flag"` (the game does not count the lap: `mCountLapFlag`, `lapcount.py`) and `"lap_invalidated"` (`mLapInvalidated`) |
+| `counted` | Only where the game said (Le Mans Ultimate's count-lap flag over the lap, `CarSnap.last_lap_counts`): `true` when the lap counted, `false` when it did not. Absent when not known: an out-lap or an in-lap, the first lap seen, iRacing, the demo race |
 | `tyre_temps_c` | Each tyre's temperature (C) FL, FR, RL, RR as the lap ended (radio.py), or null when the game does not give them: in Le Mans Ultimate, as CrewChief reads it, each of the three points' inner layer averaged with the carcass (else that point's surface), the three averaged; in iRacing the carcass |
 | `tyre_temps_from` | What `tyre_temps_c` was made from: `"inner_carcass"`, `"surface"` or `"mixed"` (Le Mans Ultimate), `"carcass"` (iRacing); null without temperatures |
 | `tyre_optimal_c` | The game's optimal temperature (C) for each tyre FL, FR, RL, RR (Le Mans Ultimate), or null. Kept as data only: cold and hot are judged on the class's lines (radio.py) |
@@ -1604,7 +1606,7 @@ Pages: the flag chip reads "Finished", "Full course yellow" (only when
 | `avg_lap_s` | number | s | The reference lap the race is planned on | Null with no lap time at all |
 | `avg_lap_from` | string | | `"laps"` (own recent laps on the kind of tyre fitted), `"expected"` (just after a change of tyre kind, before a clean lap on the new kind: the lap time the plans expected on it; see [STRATEGY.md](STRATEGY.md#a-change-of-tyre-kind)), `"book"` (the practice data run for this car here), `"history"` (saved logs at this track and class in the same conditions: wetness band and kind of tyre), `"class"` (the class's best so far), `"own"` (your only lap) | Null with no lap time |
 | `last_lap_s`, `best_lap_s` | number | s | Player's last and best lap | Null before one |
-| `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow (iRacing), before the racing started, or on a lap Le Mans Ultimate marks invalid), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
+| `best_sectors` | list of 3 | s | The player's best valid time in each sector this session (none in the pit lane, under a full-course yellow (iRacing), before the racing started, or on a lap Le Mans Ultimate marks invalid or does not count), 3 decimals | Entries null until set. Main page: "Your best sectors a / b / c" after the rivals line in the Timing panel |
 | `laps_left` | number | laps | Laps left on the limiting resource | Null with no rate |
 | `laps_left_fuel`, `laps_left_energy` | number | laps | Laps left on each | Null with no rate (energy: or no energy) |
 | `limiting` | string | | `"fuel"` or `"energy"` | Null with no rate |
@@ -1699,9 +1701,10 @@ One row per car, sorted by place.
 | `speed_kph` | int | km/h | Speed (the map tooltip shows mph) |
 | `in_pit` | bool | | In the pit lane or garage |
 | `pit_stops` | int | | Stops so far |
-| `last_lap_s`, `best_lap_s` | number or null | s | Lap times; null before one |
+| `last_lap_s`, `best_lap_s` | number or null | s | Lap times; null before one. In Le Mans Ultimate `best_lap_s` is never a lap the game did not count (`lapcount.py`) |
+| `last_lap_counts` | bool or null | | The game counted the car's last lap (Le Mans Ultimate's `mCountLapFlag`): `false` for a lap it took away (track limits, a cut), which is no pace, best lap or sector best for the car; null when not known (an out-lap or an in-lap, iRacing, the demo race) |
 | `sectors` | list of 3 or null | s | Last lap's sector times |
-| `sector_flags` | list of 3 or null | | Per sector: `"best"` (class best), `"pb"` (the car's own best) or `""` |
+| `sector_flags` | list of 3 or null | | Per sector: `"best"` (class best), `"pb"` (the car's own best) or `""`; null for a lap the game did not count (`last_lap_counts` false), which sets no best |
 | `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. In a race `gap_s` is never smaller than that of the car one place ahead, so the column runs in the order of the places (each gap is at that car's own pace, and a car on new tyres just behind a slower one read nearer the leader: P6 +42.0, P7 +40.9 at Barcelona, now +42.0 both). Not in practice, qualifying or warm-up, where the places go by best lap: there `gap_s` is the difference between the car's best lap and the fastest car's, to a thousandth (never below 0, null without a lap time), and `gap_laps` is 0. |
 | `int_laps`, `int_s` | int, number or null | laps, s | The same, to the car one place ahead. Not drawn by the pages. |
 | `gap_from`, `int_from` | string | | Where `gap_s` and `int_s` came from: `"estimate"`, `"game"` (a race in Le Mans Ultimate, for a car of the player's class on the same lap as the leader, or as the car one place ahead, when that car is of the player's class too) or `"best_lap"` (outside a race). The Main page heads the column "Best gap" and shows thousandths for `"best_lap"`. |

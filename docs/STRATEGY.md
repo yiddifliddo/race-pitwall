@@ -107,6 +107,7 @@ decides which laps those are. A lap does **not** count if it is:
 | The opening lap of a session (lap 1) | A rolling start includes formation running, a standing start includes the launch, and in practice it is the lap out of the garage. None of it is racing pace. |
 | Any lap with time in the pits | The in-lap and the out-lap both include pit lane running, and fuel may have gone in. |
 | Any lap with time under a full-course yellow | Under a full-course yellow (in iRacing, behind the pace car) a lap takes much longer on much less fuel. Three such laps once read as fuel for 59 laps with fuel for 24 in the car. |
+| A lap the game says is invalid or does not count (Le Mans Ultimate) | Your car's lap-invalid flag (`mLapInvalidated`) set on the lap, or the game's count-lap flag (`mCountLapFlag`, every car) dropping from 2 on it: track limits, a cut (`lapcount.py`, the idea from CrewChief). The lap is no lap time, lap shape, practice data run or car book lap, and not used for pace, best laps or comparisons for any car: every car's pace, the gaps worked out from it, the stint against the car ahead, the tyre book, the stints, the crossover, the timing table's sector bests, and a best lap the game gave from such a lap (the best before it, or of the laps seen counted, is used). The live fuel, energy and tyre wear still count it: they are counted as the lap is driven. Out-laps and in-laps are left aside for the count-lap flag, as CrewChief does (they never count anyway). The lap log marks it `invalid`, with `invalid_from`. iRacing gives no such flag. Not yet seen live. |
 | Any lap with time not driven live by you (Le Mans Ultimate) | At the monitor or in the garage screen (`mInRealtime` 0), or with the AI driving your car (`mControl` 1), the lap is not your pace, fuel or wear (`model.not_driven`). It feeds no sector best, crossover, cold-tyre or practice data run figure either, the lap log marks it `not_driven`, and at the monitor no driving call is made. A replay is never read at all: the app waits until it ends. |
 
 **What a full-course yellow is.** The game has the whole field slowed. Only the
@@ -677,7 +678,7 @@ not with a stop timed by hand.
   three clean laps before the stop; the one after is the mean of up to two clean
   laps after the out-lap (a full tank laps slower). Laps with a full-course
   yellow, a hit, a spin or an off (the car below about 16 mph on track, or the game's
-  lap-invalid flag set during the lap) or a yellow in the sector the car was in
+  lap-invalid flag set during the lap, or its count-lap flag dropping on it) or a yellow in the sector the car was in
   are not used, nor a stop with a penalty or contact in the pit lane. An in-lap
   with no lap time from the game is timed from the clock. It is kept in the
   track file (`tracks\<track>.json`, under `"pit_lane"`, beside the map;
@@ -2665,8 +2666,9 @@ kind of tyre, what the plans above would otherwise assume.
   1.48 x the middle miss, and over 1 s: a small spin the 4% rule let through),
   and the fit made again. A fit that cannot tell age from fuel is refused, and
   so is a figure outside 0.005 to 0.08 s a litre. A lap with a spin, an off, a
-  hit, a yellow where the car was or the game's lap-invalid flag is never a
-  clean lap for the run.
+  hit, a yellow where the car was, the game's lap-invalid flag or its
+  count-lap flag dropping on it (Le Mans Ultimate) is never a clean lap for
+  the run.
 - **How sure the fit must be.** The lap time per litre is kept as measured
   only when its give or take (one standard error) is no more than a quarter of
   it (a quarter of 0.03 s a litre at most) or 0.004 s, whichever is larger; the
@@ -3083,7 +3085,8 @@ Rules:
   end and it fits in the time since the lap began. The sector in progress when
   the app first sees the car is never counted (its start was not seen). A Le
   Mans Ultimate lap-invalid flag still up in the first second after the line is
-  taken as the lap before's. A bad first reading is dropped from the best once
+  taken as the lap before's. A sector on a lap Le Mans Ultimate does not count
+  (its count-lap flag dropped on the lap: `lapcount.py`) is not a best either. A bad first reading is dropped from the best once
   later times show it up. Bests start again with each session.
 - **Urgent calls first, when spoken too.** Every pit call (the box calls, box
   now, a failed tyre, the tyre warning, the fuel ratio warning, the crossover's
@@ -3765,7 +3768,7 @@ tank after the flag; it now freezes at the line and shows "Finished: 24 laps".
 - The gap and fastest sector calls: checked in the simulator, the Watkins Glen
   replay and stand-ins for both games. Not yet known: when Le Mans Ultimate
   clears the lap in progress's sector times, how its lap-invalid flag behaves
-  at the line, and how many split points real iRacing tracks have (the app's
+  at the line, how its count-lap flag moves on a cut lap, and how many split points real iRacing tracks have (the app's
   sectors are its own three; see [IRACING.md](IRACING.md#sector-times)).
 - The fixes from the first real race (opening lap, race length, gaps, rivals,
   after the flag, own spin) are covered by the replay test, but have not yet
