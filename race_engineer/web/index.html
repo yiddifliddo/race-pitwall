@@ -461,7 +461,7 @@ html.stack #map{height:60vw}
       <h2>Timing <span class="small"><span class="best">purple</span> class best sector · <span class="pb">green</span> personal best</span></h2>
       <div class="small" id="rivals" style="margin-bottom:4px"></div>
       <div class="small" id="radio-line" style="margin-bottom:4px"></div>
-      <table><thead><tr><th>P</th><th class="l">Class</th><th>#</th><th class="l">Driver</th><th id="gap-head">Gap</th><th>Last lap</th><th>S1</th><th>S2</th><th>S3</th><th>Pit</th><th title="Tyres: S slicks, I intermediates, W wets; grey italics = worked out, not reported">Tyre</th></tr></thead>
+      <table><thead><tr><th>P</th><th class="l">Class</th><th>#</th><th class="l">Driver</th><th id="gap-head">Gap</th><th>Last lap</th><th title="Race pace: the middle of the car's last five laps that count (from three)">Pace</th><th>S1</th><th>S2</th><th>S3</th><th>Pit</th><th title="Tyres: S slicks, I intermediates, W wets; grey italics = worked out, not reported">Tyre</th></tr></thead>
       <tbody id="timing"></tbody></table>
     </section>
   </div>
@@ -1191,12 +1191,21 @@ function drawTiming(s) {
   // A lap with a stop in it has none (stop_in_lap): a stop is not pace. That car's stop says "boxed".
   // Outside a race (practice, qualifying, warm-up) the places are by best lap and every gap is the
   // difference in best laps (gap_from 'best_lap'), to the thousandth as the game's standings show it.
+  // Each side's recent race pace (pace_s: the middle of its last five laps that count, racepace.py), and
+  // the gap trend from the radio's sliding window once it is steady (radio.trend).
+  // The class pace (class_pace, a race): how far the player's race pace is off the fastest in the class.
   const best = s.session && s.session.race === false;
+  const trend = (s.radio || {}).trend || {}, steady = k => trend[k] && trend[k].steady && r[k] && trend[k].number === r[k].number
+    ? (trend[k].closing_s_per_lap >= 0 ? `, trend closing ${num(trend[k].closing_s_per_lap, 1)} s/lap` : `, trend opening ${num(-trend[k].closing_s_per_lap, 1)} s/lap`) : '';
   const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : r[k].gap_from === 'best_lap' ? num(r[k].gap_s, 3) + ' s on best lap' : num(r[k].gap_s) + ' s'}` +
-    (r[k].stop_in_lap === 'rival' ? ', boxed' : r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) : `${label}: none`;
+    (r[k].stop_in_lap === 'rival' ? ', boxed' : r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) +
+    steady(k) + (r[k].pace_s == null ? '' : `, pace ${lapTime(r[k].pace_s)}`) : `${label}: none`;
+  const cp = s.class_pace;
+  const classPace = !cp ? '' : '   ·   Class pace ' + (cp.off_s >= 0.05 ? `${num(cp.off_s, 1)} s off #${cp.fastest_number}`
+    : cp.off_s <= -0.05 ? `yours, ${num(-cp.off_s, 1)} s up` : `level with #${cp.fastest_number}`);
   // The player's best valid sector times this session (the ones the voice calls "Fastest sector").
   const bs = s.player.best_sectors || [];
-  $('rivals').textContent = side('ahead', 'Class ahead') + '   ·   ' + side('behind', 'Class behind') +
+  $('rivals').textContent = side('ahead', 'Class ahead') + '   ·   ' + side('behind', 'Class behind') + classPace +
     (bs.some(b => b != null) ? '   ·   Your best sectors ' + bs.map(b => b == null ? '–' : num(b, 2)).join(' / ') : '');
   const avail = $('timing-panel').clientHeight - 110, n = Math.max(6, Math.min(s.cars.length, Math.floor(avail / 25)));
   const idx = s.cars.findIndex(c => c.id === s.player.id);
@@ -1212,7 +1221,7 @@ function drawTiming(s) {
     const gap = c.place === 1 ? (best ? 'Fastest' : 'Leader') : c.gap_laps ? '+' + plural(c.gap_laps, 'lap')
       : c.gap_s == null ? '–' : '+' + num(c.gap_s, c.gap_from === 'best_lap' ? 3 : 1);   // a dash when not known yet
     tr.append(el('td', '', c.place), cls, el('td', '', c.number), el('td', 'l drv', c.driver), el('td', '', gap),
-      el('td', '', c.in_pit ? 'In pit' : lapTime(c.last_lap_s)));
+      el('td', '', c.in_pit ? 'In pit' : lapTime(c.last_lap_s)), el('td', '', lapTime(c.pace_s)));
     for (let i = 0; i < 3; i++) tr.append(el('td', c.sector_flags ? c.sector_flags[i] : '', c.sectors ? num(c.sectors[i]) : '–'));
     tr.append(el('td', '', c.pit_stops));
     // The tyres: S/I/W, grey italics when worked out (from the pit stop or lap times) or assumed, not reported.

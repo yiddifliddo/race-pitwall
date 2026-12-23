@@ -66,9 +66,16 @@ class CarSnap:
     # in progress (False once the game has marked it not to count: track limits, a cut; True while it
     # counts) and the lap completed before it (False: not used for pace, best laps, comparisons,
     # sector bests, the practice data run or the car book). None: not known (an out-lap or an in-lap,
-    # the flag not yet seen at "count", iRacing, the simulator).
+    # the flag not yet seen at "count", the simulator). iRacing gives no such flag: its reader sets
+    # False for a lap on which the car left the track (PlayerTrackSurface for the player,
+    # CarIdxTrackSurface for the others: OffTrack), the app's own inference, and None otherwise.
     lap_counts: bool | None = None
     last_lap_counts: bool | None = None
+    # The share of a lap's time the car has used to reach where it is, by the game's own estimate
+    # (iRacing: CarIdxEstTime over its class's CarClassEstLapTime), 0..1; None when the source gives
+    # none or none that fits the car's place on the lap (Le Mans Ultimate, the simulator). The gaps in
+    # seconds use it until the app's own lap profile has a lap (engineer._laps_behind).
+    est_frac: float | None = None
     # Where the car is across the road, for the stopped or slow car call (hazards.py): the side, "left",
     # "right" or "middle" (Le Mans Ultimate's mPathLateral against mTrackEdge: hazards.track_place), and
     # whether it is off the track (Le Mans Ultimate: beyond mTrackEdge; iRacing: CarIdxTrackSurface

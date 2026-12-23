@@ -110,7 +110,8 @@ decides which laps those are. A lap does **not** count if it is:
 | The opening lap of a session (lap 1) | A rolling start includes formation running, a standing start includes the launch, and in practice it is the lap out of the garage. None of it is racing pace. |
 | Any lap with time in the pits | The in-lap and the out-lap both include pit lane running, and fuel may have gone in. |
 | Any lap with time under a full-course yellow | Under a full-course yellow (in iRacing, behind the pace car) a lap takes much longer on much less fuel. Three such laps once read as fuel for 59 laps with fuel for 24 in the car. |
-| A lap the game says is invalid or does not count (Le Mans Ultimate) | Your car's lap-invalid flag (`mLapInvalidated`) set on the lap, or the game's count-lap flag (`mCountLapFlag`, every car) dropping from 2 on it: track limits, a cut (`lapcount.py`, the idea from CrewChief). The lap is no lap time, lap shape, practice data run or car book lap, and not used for pace, best laps or comparisons for any car: every car's pace, the gaps worked out from it, the stint against the car ahead, the tyre book, the stints, the crossover, the timing table's sector bests, and a best lap the game gave from such a lap (the best before it, or of the laps seen counted, is used). The live fuel, energy and tyre wear still count it: they are counted as the lap is driven. Out-laps and in-laps are left aside for the count-lap flag, as CrewChief does (they never count anyway). The lap log marks it `invalid`, with `invalid_from`. iRacing gives no such flag. Not yet seen live. |
+| A lap the game says is invalid or does not count (Le Mans Ultimate) | Your car's lap-invalid flag (`mLapInvalidated`) set on the lap, or the game's count-lap flag (`mCountLapFlag`, every car) dropping from 2 on it: track limits, a cut (`lapcount.py`, the idea from CrewChief). The lap is no lap time, lap shape, practice data run or car book lap, and not used for pace, best laps or comparisons for any car: every car's pace, the gaps worked out from it, the stint against the car ahead, the tyre book, the stints, the crossover, the timing table's sector bests, and a best lap the game gave from such a lap (the best before it, or of the laps seen counted, is used). The live fuel, energy and tyre wear still count it: they are counted as the lap is driven. Out-laps and in-laps are left aside for the count-lap flag, as CrewChief does (they never count anyway). The lap log marks it `invalid`, with `invalid_from`. Not yet seen live. |
+| A lap with the car off the track (iRacing) | iRacing gives no flag for a lap that does not count, so its reader infers one: a lap on which your car was seen off the track (`PlayerTrackSurface` OffTrack) is sent as not counting, and the same for another car seen off the track in two readings in a row (`CarIdxTrackSurface`: its position comes over the network). From the off to the line, and at the line, it is left out exactly as a lap Le Mans Ultimate does not count; the lap log says `invalid_from`: `off_track` (and has no `counted`, the game's own flag). A lap in the pit lane or out of the world is not judged. iRacing itself counts such a lap in a race: this is only the app's reading for pace, and a cut that stays on the track still counts. Not yet seen live. |
 | Any lap with time not driven live by you (Le Mans Ultimate) | At the monitor or in the garage screen (`mInRealtime` 0), or with the AI driving your car (`mControl` 1), the lap is not your pace, fuel or wear (`model.not_driven`). It feeds no sector best, crossover, cold-tyre or practice data run figure either, the lap log marks it `not_driven`, and at the monitor no driving call is made. A replay is never read at all: the app waits until it ends. |
 
 **Other cars' laps.** One rule in `rivallaps.py` decides which of another car's
@@ -125,7 +126,8 @@ only when:
   caution), and the car never nearly stopped on it (under about 15 mph on
   the track);
 - it was driven live (your car at the monitor or with the AI: not), and the
-  game did not say it does not count (Le Mans Ultimate's `mCountLapFlag`);
+  game did not say it does not count (Le Mans Ultimate's `mCountLapFlag`; in
+  iRacing, the car seen off the track on it);
 - it is within 7% of the car's own pace, slower or quicker: the middle of its
   last five laps that pass the rules above, once it has three; before that, no
   more than 7% over its best lap. A lift for a local yellow, a moment off or a
@@ -608,6 +610,22 @@ iRacing's telemetry has no figure that fits: `CarIdxF2Time` is the time behind
 the leader in a race, but CrewChief never uses a game gap for iRacing, and it
 has not been checked live here. iRacing keeps the app's own gaps in races.
 
+**iRacing's own time estimate, until the lap profile has a lap.** iRacing gives
+each car `CarIdxEstTime`, the time it estimates the car takes from the line to
+where it is, at its class's reference lap (`CarClassEstLapTime`). Over that lap
+it is the share of the lap's time the car has used (`CarSnap.est_frac`): the
+same thing the lap profile reads off for a place on the lap. Until the profile
+has a lap of the player's own (the first lap of a race, after a reset), the
+app's lap profile can only use the sector split or the distance, so in that
+time the part of a lap between two cars is read from the two est fractions
+instead, when both cars have one. It is sent only for a car in the world whose
+figure is between 0 and its class lap (a little over is taken as the line) and
+within a quarter of a lap of its lap distance (across the line the two can
+disagree for an update). The seconds are still that share times the chasing
+car's own lap time, so the gap is the same kind of figure as before
+(`gap_from` stays `estimate`). Once the profile has a lap, it is used as
+before. Not yet seen live.
+
 **Practice, qualifying and warm-up: gaps by best lap.** There the places go by
 best lap and say nothing about the road, so every gap is the difference in best
 laps, as the game's own standings show it (and as CrewChief does it): the
@@ -644,6 +662,37 @@ they boxed." for that car's stop and the gap alone for yours, Main shows
 ahead that stopped and came out still ahead was "gained 28 seconds" on the
 radio, "closing 28 s/lap" on Main and a rival 28 s a lap slower to Claude. The
 same in both games.
+
+**Race pace** (`racepace.py`). A car's recent race pace is the middle of its
+last five laps that count for pace (from three), by the rule for other cars'
+laps above, for the player too. Every timing row carries it (`pace_s`), and so
+do the class cars ahead and behind. In a race `state["class_pace"]` compares
+the player's with the fastest among the other cars of the class (`off_s`,
+positive: slower; `setting`: the player is the quickest), and names the class
+leader's. One last lap may hide traffic or a lift for a local yellow, and a
+best lap may come from new tyres, low fuel or a tow, so neither is used as a
+car's race pace. Claude's summary (`class_rivals`, `class_pace`) and the Ask
+Bernie payload (`cars_around`, `class_leader`, `class_pace`,
+`pace.race_pace_s`) carry it, and both prompts say to judge pace on it. The
+radio may say it in the lap call's turn every 5 laps at most ("Class pace:
+you're 0.3 off the fastest.", see [The spoken calls](#the-spoken-calls)).
+
+**The gap trend** (`racepace.GapTrend`). The radio keeps the gap to each
+rival over the last five minutes, one sample every half second, and at any
+point of the lap works out what it closed over the last lap: the gap one lap
+of driving ago (the player's own pace, else the average, best or last lap) less the gap
+now, each the mean of the samples over the 4 s up to it (the same stretch of road
+behind each point). A straight line fitted to part of
+a lap would take the way a gap breathes round a lap for closing: two cars a
+steady 3 s apart, one quicker through the slow corners and the other on the
+straights, read 0.3 s a lap or more closing then opening, every lap. Comparing
+the same place a lap apart leaves that out. It is steady when every such
+change ended over the last 20 s (every 2 s) goes the same way at 0.15 s a lap
+or more and their middle, and the one now, at 0.3 or more. The samples start
+again with another car on that side, the gap's source changing (`game` or
+`estimate`), a jump of 1 s or more between two samples (a stop), a pause of 5 s
+(the pit lane, a lap apart) and the clock going back. `state["radio"]["trend"]`
+shows each side's figure and whether it is steady.
 
 In the first real race the old method (distance times your own lap time) was up
 to 10 s out, and the rivals only changed once a lap. The replay tests now check
@@ -3150,6 +3199,7 @@ the pit calls (the weather calls have no switch).
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |
 | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." | the gaps key (Shift+G): at once, from the figures of that moment, to a tenth even under a second. "Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a lap ahead." a lap or more apart; "in class" with more than one class. In the pit lane: "In the pits. Out P6." With no update with the car in the last second: "No data yet.". Its own level (voice.TRAFFIC): ahead of the info calls, never ahead of a pit call; 3 s in the queue at most | each press |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | races only: 2.5 s after you cross the line, the gaps to the cars one place ahead and behind in your class (the Timing panel's), each side only if more than 1.0 s after rounding to a tenth (1.04 is not said, 1.05 is said as 1.1), not a lap or more, and that car not in the pit lane; nothing if neither side qualifies. Not on lap 1, not on the in-lap or out-lap, not on a lap with a stop due (box next lap, box this lap, box now, a failed tyre). `--gap-calls off` stops it | once per lap |
+| "Closing 0.4 a lap on the car ahead, gap 2.1." ("The car ahead is pulling away, 0.4 a lap, gap 2.1."; "The car behind is closing, 0.4 a lap, gap 1.8."; "Pulling away from the car behind, 0.4 a lap, gap 1.8.") | races only, anywhere on the lap: the gap trend to the class car ahead (gap within 10 s) or behind (within 5 s), over 1.0 s, is steady at 0.3 s a lap or more (`racepace.GapTrend`, see [Gaps and rivals](#gaps-and-rivals); tag `trend`, an info call held for a quiet moment). Not on the first two laps, not on the laps the pit calls need, with either car in the pit lane, a lap or more apart, under a full-course yellow (iRacing), nor while a gaps lap call or another trend call waits. Worded again when said: dropped if another car is on that side, the trend no longer steady or the other way, or the gap 1 s or less. `--gap-calls off` stops it | the same car the same way not again within 180 s (the other way 60 s), and not within 30 s of the lap call's gaps |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 | "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |
 | "Plans re-checked after the spin. Plan B recommended." ("Locked plan still recommended." or "Claude now suggests plan B." with a locked plan) | Claude has answered the re-check asked for after your own spin, contact or tyre hit (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)) | once per hit, after the radio's own call about it; dropped at the pit exit, with new tyres or after 5 minutes |

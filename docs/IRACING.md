@@ -165,7 +165,8 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `lap_start_s` | Timed by the reader at each crossing | The first lap of a race starts at the green flag. |
 | `compound`, `compound_from` | `CarIdxTireCompound`, an index named through your car's `DriverTires` list in the session text | Cars of your model (`CarPath`): `game`. Other models in your class: `mapped`, a guess (the lists usually run dry first, Wet last), shown in grey italics. Other classes: not named (their lists differ); the app works their tyres out from when they pit. |
 | `pit_detail` | `CarIdxTrackSurface` (in the pit stall, or not in the world: the garage), `UserName`, `CarIsAI` | For judging each stop (see [STRATEGY.md](STRATEGY.md#every-cars-stops)): `in_stall`, `garage`, `driver_key` (a short salted code made from the name and held in memory only, never the name; in a team car its change starts that car's pace laps again, `rivallaps.py`), `control` (player, AI or online). iRacing gives no other car's fuel, tyre wear, dents or service, and its crew fills and changes tyres at the same time, so every verdict on another car's stop is a guess, worked out from the time stood and the laps since its last fill, and a long fill hides a tyre change (tyres not known). |
-| `lap_counts`, `last_lap_counts` | Not sent | Whether the game counts a lap (Le Mans Ultimate's `mCountLapFlag`). iRacing gives no such flag for any car, so a cut lap counts for pace and best laps. |
+| `lap_counts`, `last_lap_counts` | Inferred from `PlayerTrackSurface` (your car) and `CarIdxTrackSurface` (every car) | Whether a lap counts for pace (Le Mans Ultimate's `mCountLapFlag`). iRacing gives no such flag for any car, so the reader infers one: a lap on which the car is seen off the track (surface 0, OffTrack: all four wheels off) is a lap that does not count for pace. Your car: one reading of `PlayerTrackSurface` (else its `CarIdxTrackSurface`); another car: two readings in a row, as its position comes over the network and one stray reading is not an off. Not judged in the pit lane or out of the world. `lap_counts` is False from the off to the line and `last_lap_counts` False for that lap at the line; otherwise both are None (never True: iRacing itself says nothing). Such a lap is left out of pace, best laps, sector bests, the practice data run and the car book exactly as a lap Le Mans Ultimate does not count, and the lap log says `invalid_from` `off_track`. iRacing itself still counts it in a race (it gives incident points instead), and a cut that keeps two wheels on the track still counts. **Not yet seen live.** |
+| `est_frac` | `CarIdxEstTime` over the car's class `CarClassEstLapTime` | Where the car is in the lap's time (0 to 1), from iRacing's own estimate. Sent only for a car in the world whose estimate is from 0 to 1.05 times its class lap (just over is taken as the line) and within a quarter of a lap of its `CarIdxLapDistPct` (across the line the two can disagree for an update); None otherwise, or when the build does not publish `CarIdxEstTime`. Used for the gaps in seconds until the app's lap profile has a lap of its own (the first lap of a race, after a reset): see [STRATEGY.md](STRATEGY.md#gaps-and-rivals). **Not yet seen live.** |
 | `behind_leader`, `behind_next` | Not sent | The game's own timing gaps, used in a Le Mans Ultimate race. iRacing's `CarIdxF2Time` (the time behind the leader in a race, the best lap otherwise) is not read: [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) never uses a game gap for iRacing either, and it has not been checked live here. So iRacing's gaps in a race stay the app's own, from each car's pace and the lap shape. In practice, qualifying and warm-up they are the differences in best laps (`best_lap_s`), as in Le Mans Ultimate (see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)). |
 | `off_track`, `side` | `CarIdxTrackSurface` 0 (OffTrack); no side | For the stopped or slow car call (`hazards.py`): "Stopped car ahead, off track." iRacing gives no side for another car, so `side` is None and the call never says left or right. `pit_detail["approaching_pits"]` (surface 2) keeps a car slowing for the pits from being called slow. **Not yet seen live.** |
 
@@ -364,8 +365,10 @@ have no sector times.
   and two thirds of the lap, so its "sector 2" is not iRacing's sector 2 as the
   sim shows it. With fewer than two split points inside the lap (and none saved
   with the track map) there are no sector times and no sector calls.
-- iRacing has no lap-invalid flag the reader can use, so a sector cut or driven
-  off track can count as a best. Sectors partly in the pit lane, under a
+- iRacing has no lap-invalid flag the reader can use. A lap on which you leave
+  the track (`PlayerTrackSurface` OffTrack) is taken as one that does not count,
+  so no sector of it from the off is a best; a cut that stays on the track can
+  still count as a best. Sectors partly in the pit lane, under a
   full-course caution, or in the first seconds after the green never count.
 
 ### Places
@@ -594,6 +597,12 @@ python -m race_engineer.iracing_source
 - [ ] The pit limiter: `EngineWarnings` with the limiter on and off (the
       printout's "pit limiter" line), "Limiter." at the pit entry with it off,
       "Limiter off." after the exit with it on, and `TrackType` on an oval.
+- [ ] A lap off the track: `PlayerTrackSurface` 0 when all four wheels are off
+      (and not for two), the lap left out of the pace and the best lap, the lap
+      log's `invalid_from` `off_track`; another car's off read twice in a row.
+- [ ] `CarIdxEstTime`: published by the build, from 0 at the line to about the
+      class's `CarClassEstLapTime`, and the first lap's gaps in seconds close
+      to the sim's own.
 - [ ] A car stopped or crawling ahead: `CarIdxTrackSurface` 0 for a car off
       the track, "Stopped car ahead, off track." about 8 seconds before it,
       no call for a car on the pit approach (surface 2), and nothing in a Lone

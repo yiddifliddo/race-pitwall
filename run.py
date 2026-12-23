@@ -70,7 +70,7 @@ MODULES = ("auto_source", "bernie", "brakes", "briefwindow", "claude_key", "clau
            "compounds", "crossover", "damagecost", "datarun", "debuglog", "ducking", "engineer", "fuel", "hazards", "history",
            "hits", "incidents", "iracing_source", "keys", "lapcount", "lapprofile", "launcher", "limiter", "limits",
            "lmu_source", "lostparts", "menufuel", "model", "netinfo", "penalties", "pitbook", "pitcalls",
-           "pitlog", "plans", "punctures", "raceday", "racelength", "raceplan", "radio", "radiolog", "rejoin",
+           "pitlog", "plans", "punctures", "raceday", "racelength", "racepace", "raceplan", "radio", "radiolog", "rejoin",
            "results_xml", "rivallaps", "savedplans", "schedule", "sectors", "server", "simulator", "stoptime", "stopwatch",
            "strategist", "streamdeck", "team", "track", "traffic", "tyreleft", "tyres", "undercut", "updater",
            "voice", "voice_helper", "weather", "yellows")
@@ -216,7 +216,8 @@ def main() -> None:
                          f"{ducking.DEFAULT_PERCENT})")
     ap.add_argument("--gap-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say once a lap in a race the gaps to the cars one place ahead and "
-                         "behind in your class, when more than 1 second (default: on; in the simulator above "
+                         "behind in your class, when more than 1 second, and a steady gap trend to them "
+                         "('Closing 0.4 a lap on the car ahead, gap 2.1.') (default: on; in the simulator above "
                          "--speed 1 a lap lasts seconds, so with the voice on these calls fall behind the screen)")
     ap.add_argument("--sector-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say your new best sector times in the session (default: on; "
@@ -237,7 +238,8 @@ def main() -> None:
                                        "every 12 laps, and the tyre and brake temperature warnings"),
                       ("--temp-calls", "the track temperature up or down more than 5 C, with the air"),
                       ("--out-calls", "a car of your class out of the race"),
-                      ("--pace-calls", "every 5 laps of a stint, the pace to the car ahead and inconsistent sectors"),
+                      ("--pace-calls", "every 5 laps of a stint, the pace to the car ahead and inconsistent sectors, "
+                                       "and in a race the class pace with the lap call"),
                       ("--close-calls", "hold the information calls while a car is close; 'Clear.' after a pass, "
                                         "and 'Nice move, that's P5.' after an overtake"),
                       ("--limits-calls", "in Le Mans Ultimate, 'Track limits, 3 of 4.' when your track limits points "

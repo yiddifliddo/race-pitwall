@@ -120,6 +120,16 @@ race it sets the gaps ahead and behind in class as the difference in best laps,
 "not on track delta but diff on fastest time"); the rules are the app's own
 code. The app only reads these figures.
 
+**Race pace and the gap trend.** Each car's race pace (`pace_s`, the middle of
+its last five laps that count: none the game took away by `mCountLapFlag`) is
+on Main's timing table, and in a race your pace against the fastest of your
+class ("Class pace: you're 0.3 off the fastest.", in the lap call every 5
+laps at most). The gap trend to the class cars ahead and behind ("Closing 0.4
+a lap on the car ahead, gap 2.1.") follows the gap the app uses, the game's
+own or its estimate, and starts again when that changes from one to the other:
+the two are different sums. Nothing here uses a yellow: a local yellow never
+stops the trend or the pace (see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)).
+
 Le Mans Ultimate has no safety car and no working full-course yellow: it has
 local yellow flags only, and they do not slow the field (see [Flags](#flags)).
 As a precaution, any car whose class name contains "pace" or

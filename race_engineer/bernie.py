@@ -107,6 +107,12 @@ stops after it are correct arithmetic. Change them only where your judgement dif
 to save a later stop, only the most worn corners, or not repairing light damage). `current_plan` is the plan
 in force now, to compare against: when its name starts "your race plan" it is the race plan the driver made
 before the race and picked for it (`race.race_plan` gives its stops), and vs_current_s is against that plan.
+Pace: `cars_around` and `class_leader` give each car's recent race pace, `pace_s` (the middle of its last five
+laps that count: no pit, opening or off-pace lap), beside its last and best lap; `pace.race_pace_s` is the
+driver's own by the same rule, and `class_pace` the fastest race pace among the other class cars (by car number)
+and how far off it the driver is (`off_s`, negative: quicker). Judge who is quicker on `pace_s`, not on one lap
+or a best lap (a best lap may come from new tyres, low fuel or a tow). Any of them is null until there are
+three such laps.
 
 Tyres: `calculated.ask.tyre_kinds` (or null when not known) lists the kinds of tyre this car has ("dry",
 "inter", "wet") and `calculated.ask.tyre_list` the game's own names for them. Never fit or name any other: a GT3

@@ -89,6 +89,13 @@ and troubleshooting, in plain words. This README is the project overview.
   count-lap flag, beside your lap-invalid flag; the idea from CrewChief). Its
   time stays on the timing table, and the live fuel and tyre wear figures
   still count it. Not yet seen live.
+- **Laps off the track (iRacing):** iRacing gives no flag for a lap that does
+  not count, so a lap on which a car leaves the track (iRacing's own track
+  surface reading: your car's `PlayerTrackSurface`, the others'
+  `CarIdxTrackSurface`) is left out of pace the same way: no lap time, best
+  lap, average, sector best, practice data or car book figure. iRacing itself
+  still counts it in a race; a cut that stays on the track counts. Not yet
+  seen live.
 - **Weather and tyres:** rain, track wetness and its trend (getting wetter,
   drying), track and air temperature and wind in mph, from both games; which
   kind of tyre every car is on (slicks, inters, wets); and the lap-time
@@ -327,7 +334,8 @@ and troubleshooting, in plain words. This README is the project overview.
   group ("GT3s ahead, two cars, 3 seconds, they're fighting."), and the blue
   flag, shown on the pit screen too.
 - **The engineer's radio:** over the line, the lap time with one of three in
-  turn: against your lap before (and "best lap"), the gaps ahead and behind with
+  turn: against your lap before (and "best lap", or in a race "fastest lap in
+  class" when no other car of your class has gone quicker), the gaps ahead and behind with
   what you gained or lost (never over a lap with a stop in it: "Gap ahead 32.4
   seconds, they boxed."), or the last five laps' average; cold tyres after a
   stop (once out of the pit lane, only under 55 C), then "in the window" with
@@ -339,7 +347,14 @@ and troubleshooting, in plain words. This README is the project overview.
   than 5 C, with the air; a car of your class out of the race; every 5
   laps of a stint, the pace to the car ahead (its laps by the same rule as the
   gaps: no opening lap, pit lap, caution lap or lap far off its pace, and a
-  driver change starts them again) and an inconsistent sector. The
+  driver change starts them again) and an inconsistent sector; in a race,
+  every 5 laps at most in the lap call's turn, your race pace against the
+  fastest in your class ("Class pace: you're 0.3 off the fastest."); and
+  mid-lap, when the gap to the class car ahead (within 10 s) or behind (within
+  5 s) has closed or opened steadily by 0.3 s a lap or more, the gap now
+  against the gap a lap ago at the same place ("Closing 0.4 a lap on the car
+  ahead, gap 2.1.", "The car behind is closing, 0.4 a lap, gap 1.8."), never
+  the same again within 3 minutes. The
   tyre temperatures are read and judged as CrewChief does it: in Le Mans
   Ultimate the inner layer averaged with the carcass, and each tyre's peak
   over the lap against its class (GT3, GTE, LMP2, Hypercar: cold under 55 C,
@@ -373,7 +388,12 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Race length:** how many laps the race will run, from the clock or lap limit,
   the leader and your class's pace.
 - **Timing:** position, class position, live gaps to the cars just ahead and
-  behind in your class, and your best sector times this session. In a Le Mans
+  behind in your class, each car's race pace (the Pace column: the middle of
+  its last five laps that count), in a race how far your pace is off the
+  fastest in your class ("Class pace 0.3 s off #12"), and your best sector
+  times this session. On iRacing's first lap the gaps come from iRacing's own
+  estimate of each car's place in the lap's time (`CarIdxEstTime`) until the
+  app has a lap of its own. In a Le Mans
   Ultimate race the gaps between cars of your class on the same lap are the
   game's own timing gaps where valid. In practice, qualifying and warm-up every
   gap is the difference in best laps (to a thousandth, as the game's standings
@@ -1343,7 +1363,7 @@ where the `'`, `\` and backtick keys are.
 | <img src="streamdeck/png/tyres.png" width="72" alt="Tyre report"> | Tyre report | Says the tyre report. | `Alt+8` |
 | <img src="streamdeck/png/temps.png" width="72" alt="Track and air temperatures"> | Track and air temperatures | Says the track and air temperatures. | `Ctrl+'` |
 | <img src="streamdeck/png/gaps.png" width="72" alt="Gaps now"> | Gaps now | Says the gaps to the cars ahead and behind, as they are now. | `Shift+G` |
-| <img src="streamdeck/png/pace.png" width="72" alt="Pace"> | Pace | Says your last lap, the last five average, your best lap and the pace against the car ahead. | `Shift+D` |
+| <img src="streamdeck/png/pace.png" width="72" alt="Pace"> | Pace | Says your last lap, the last five average, your best lap, the pace against the car ahead and, in a race, against the fastest in your class. | `Shift+D` |
 | <img src="streamdeck/png/sectors.png" width="72" alt="Sector times"> | Sector times | Says the last lap's sectors against your best ones, and the ideal lap. | `Shift+X` |
 | <img src="streamdeck/png/consistency.png" width="72" alt="Consistency"> | Consistency | Says how far apart your last five clean laps were, and the sector that varies most. | `Shift+U` |
 | <img src="streamdeck/png/limits.png" width="72" alt="Track limits now"> | Track limits now | Says your track limits points and where the penalty comes (Le Mans Ultimate). | `Shift+8` |
@@ -1391,7 +1411,7 @@ takes the same options. With none it opens the start window; with any (or
 | `--voice-engine {auto,piper,windows}` | the last choice in the start window or on the Setup page, else `auto` | `piper`: the Piper British voice (VCTK); the app stops with an error if it is not installed. `windows`: Windows' own voice. `auto`: Piper when it is installed, else Windows. |
 | `--voice-speaker pNNN` | the last choice in the start window or on the Setup page, else `p254` | The Piper voice's VCTK speaker, for example `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). It must be one the voice has. |
 | `--voice-speed SPEED` | the last choice in the start window or on the Setup page, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
-| `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second. In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
+| `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second, and a steady gap trend to them ("Closing 0.4 a lap on the car ahead, gap 2.1."). In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. |

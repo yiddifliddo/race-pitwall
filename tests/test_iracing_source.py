@@ -52,10 +52,10 @@ VARS = [
     *[(f"{w}wear{s}", 4, 1) for w in ("LF", "RF", "LR", "RR") for s in "LMR"],
     ("CarIdxLapCompleted", 2, 64), ("CarIdxLapDistPct", 4, 64), ("CarIdxTrackSurface", 2, 64),
     ("CarIdxOnPitRoad", 1, 64), ("CarIdxPosition", 2, 64), ("CarIdxLastLapTime", 4, 64),
-    ("CarIdxBestLapTime", 4, 64), ("WeekendName", 0, 32),
+    ("CarIdxBestLapTime", 4, 64), ("CarIdxEstTime", 4, 64), ("WeekendName", 0, 32),
 ]
 ARRAY_DEFAULTS = {"CarIdxLapCompleted": -1, "CarIdxLapDistPct": -1.0, "CarIdxTrackSurface": -1,
-                  "CarIdxLastLapTime": -1.0, "CarIdxBestLapTime": -1.0}
+                  "CarIdxLastLapTime": -1.0, "CarIdxBestLapTime": -1.0, "CarIdxEstTime": -1.0}
 VAR_UNITS = {"Precipitation": b"%"}             # the unit in a variable's header (iRacing labels it '%')
 
 
@@ -816,6 +816,67 @@ class IracingSourceTests(unittest.TestCase):
         me = self.car(s, 7)
         self.assertAlmostEqual(me.last_lap_s, 85.9, places=5)     # the game's own (a 4-byte float)
         self.assertAlmostEqual(sum(me.last_sectors), me.last_lap_s, places=6)
+
+    def test_a_lap_off_the_track_does_not_count_for_pace(self):
+        # iRacing gives no flag for it: the reader infers it from PlayerTrackSurface (OffTrack, 0).
+        t, _ = self.drive(1000.0, LENGTH - 140.0, 200.0, 3)      # over the line: lap 5 begins
+        t, s = self.drive(t, LENGTH + 70.0, 2000.0, 3)
+        self.assertEqual((self.car(s, 7).laps, self.car(s, 7).lap_counts, self.car(s, 7).last_lap_counts),
+                         (4, None, None))
+        self.game.values["PlayerTrackSurface"] = ir.SURF_OFF_TRACK
+        t, s = self.drive(t, LENGTH + 2070.0, 28.0, 3)          # two updates with all four wheels off
+        self.assertIs(self.car(s, 7).lap_counts, False)
+        self.game.values["PlayerTrackSurface"] = ir.SURF_ON_TRACK
+        t, s = self.drive(t, LENGTH + 2100.0, 500.0, 3)
+        self.assertIs(self.car(s, 7).lap_counts, False)         # back on: the lap is still off
+        t, s = self.drive(t, LENGTH + 2600.0, LENGTH - 2550.0, 3)   # over the line
+        me = self.car(s, 7)
+        self.assertEqual((me.laps, me.lap_counts, me.last_lap_counts), (5, None, False))
+        t, s = self.drive(t, 2 * LENGTH + 50.0, LENGTH, 3)        # a whole lap on the track
+        me = self.car(s, 7)
+        self.assertEqual((me.laps, me.last_lap_counts), (6, None))
+        # In the pit lane an off reading is not judged (a pit lap is no pace lap anyway).
+        self.game.values["PlayerTrackSurface"] = ir.SURF_OFF_TRACK
+        self.place(7, 3 * LENGTH + 100.0, 6, pit=True)
+        s = self.poll(t + 1.0)
+        self.assertIsNone(self.car(s, 7).lap_counts)
+
+    def test_another_cars_lap_off_the_track_needs_two_readings(self):
+        # Its position comes over the network: one odd reading is not an off, two in a row are.
+        t = 1000.0
+        self.place(3, 900.0, 3)
+        self.poll(t)
+        self.place(3, 1000.0, 3, surface=ir.SURF_OFF_TRACK)
+        s = self.poll(t + 0.2)
+        self.place(3, 1100.0, 3)
+        s = self.poll(t + 0.4)
+        self.assertIsNone(self.car(s, 3).lap_counts)
+        for k, dist in enumerate((1200.0, 1300.0)):
+            self.place(3, dist, 3, surface=ir.SURF_OFF_TRACK)
+            s = self.poll(t + 0.6 + 0.2 * k)
+        self.assertIs(self.car(s, 3).lap_counts, False)
+        self.place(3, 50.0, 4)                                    # over the line
+        s = self.poll(t + 2.0)
+        self.assertEqual((self.car(s, 3).lap_counts, self.car(s, 3).last_lap_counts), (None, False))
+
+    def test_est_time_gives_each_cars_share_of_the_lap(self):
+        self.place(7, 0.32 * LENGTH, 3)
+        self.place(3, 0.15 * LENGTH, 3)
+        s = self.poll(1000.0)
+        self.assertIsNone(self.car(s, 7).est_frac)                # not published (-1): none
+        est = self.game.values["CarIdxEstTime"]
+        est[7], est[3] = 33.0, 16.5                               # of a 110 s class lap (CarClassEstLapTime)
+        s = self.poll(1000.2)
+        self.assertAlmostEqual(self.car(s, 7).est_frac, 0.3, places=4)
+        self.assertAlmostEqual(self.car(s, 3).est_frac, 0.15, places=4)
+        est[3] = 100.0                                            # 91% of the lap's time at 15% of its distance
+        s = self.poll(1000.4)
+        self.assertIsNone(self.car(s, 3).est_frac)
+        est[3] = 200.0                                            # more than a lap
+        self.assertIsNone(self.car(self.poll(1000.6), 3).est_frac)
+        self.assertIsNone(ir.est_fraction(33.0, None, 0.3))       # no class lap
+        self.assertIsNone(ir.est_fraction(33.0, 110.0, 0.3, in_world=False))
+        self.assertAlmostEqual(ir.est_fraction(111.0, 110.0, 0.99), 0.9999)   # a little over: at the line
 
     def roll(self, t, dist, until, step=14.0, dt=0.2):
         """The player alone at 70 m/s from `dist` (metres since the start of lap 4) to `until`.

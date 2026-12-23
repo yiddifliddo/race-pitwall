@@ -180,6 +180,7 @@ In words:
 | `lapcount.py` | Laps the game does not count: Le Mans Ultimate's `mCountLapFlag` for every car, a lap marked once the flag drops from 2 on it (out-laps and in-laps left aside), the verdict at the line, and the best lap with such laps left out (the idea from CrewChief V4; not yet seen live) | `CountedLaps`, `flag_value()` |
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `rivallaps.py` | Which of another car's laps are its pace: the one rule for the engineer (gaps, race end, rejoin) and the radio's stint pace (no opening lap, pit lap, full-course yellow lap or nearly stopped lap, none the game did not count, none missed, within 7% of the car's pace), and a driver change starting a car's laps again | `RivalLaps`, `car_driver()` |
+| `racepace.py` | Each car's recent race pace (the middle of its last five laps that count, from three), the player's against the fastest in the class, and the gap trend to the class cars ahead and behind over a window that slides with the player (the gap now against the gap a lap ago at the same place, steady over 20 s) | `race_pace()`, `class_pace()`, `class_pace_words()`, `GapTrend`, `trend_words()` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
 | `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()`, `stand_s()`, `stop_cost_s()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
@@ -481,6 +482,18 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   (`CarIdxTrackSurface` 0, OffTrack; no side), `pit_detail["approaching_pits"]`
   (surface 2), and `extra["lone_qualify"]` (`SessionType` "Lone Qualify");
   not seen live;
+- infers the laps that do not count for pace (`_watch_off()`): the player's car
+  seen off the track once (`PlayerTrackSurface` 0, else its
+  `CarIdxTrackSurface`), another car twice in a row (`OFF_TRACK_SEEN_OTHERS`),
+  not in the pit lane or out of the world, marks the lap; `CarSnap.lap_counts`
+  is False from then to the line and `last_lap_counts` False for that lap at
+  the line (None otherwise, never True: iRacing itself says nothing). The
+  engineer and `rivallaps` then leave it out as a lap Le Mans Ultimate does not
+  count, the lap log saying `invalid_from` `"off_track"` (`_counts_word()`);
+  not seen live;
+- `CarSnap.est_frac` from `CarIdxEstTime` over the car's class
+  `CarClassEstLapTime` (`est_fraction()`: only from 0 to 1.05 of the class lap,
+  within a quarter of a lap of `CarIdxLapDistPct`, in the world); not seen live;
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 
@@ -688,8 +701,14 @@ Its parts:
   the gap from the same place both times (`gap_from`), and none over a lap
   with a stop in it (`stop_in_lap`: that car or the player in the pit lane at
   any update of the lap, at either crossing too, or its stop count up). Each
-  car's pace laps come from `rivallaps.RivalLaps` (`engineer.rival_laps`). The
-  spoken gap call uses these same figures. In a race `_rows()` never shows a
+  car's pace laps come from `rivallaps.RivalLaps` (`engineer.rival_laps`), and
+  each timing row and rival side carries the car's race pace from them
+  (`pace_s`, `racepace.race_pace()`); in a race `state["class_pace"]` is the
+  player's against the fastest of the class (`racepace.class_pace()`). The
+  spoken gap call uses these same figures. Until the lap profile has a lap of
+  its own (`profile.source` not `"laps"`), `_laps_behind()` reads the part of
+  a lap between two cars from the source's `CarSnap.est_frac` when both have
+  one (iRacing's `CarIdxEstTime` over the class lap), else from the profile. In a race `_rows()` never shows a
   car's gap to the leader smaller than that of the car one place ahead (each
   is at its own pace, so a car on new tyres just behind a slower one read
   nearer the leader: P6 +42.0, P7 +40.9 at Barcelona). In a race, for two
@@ -1916,8 +1935,10 @@ When `claude_usable()` (the strategist on, a client, a credential and state
 the same model (`strategist.MODEL`), effort, server-side refusal fallback and
 structured output as the plan picker's calls (`request_params()` with this
 prompt and answer shape), with a per-request timeout. The payload is the plan
-picker's race summary with the pace (the last lap and the average of the last
-five), the class cars within four places, the tyre fade, the rival stops, the
+picker's race summary with the pace (the last lap, the average of the last
+five and the race pace, `race_pace_s`), the class cars within four places (each
+with its `pace_s`), the class leader (`class_leader`) and the class pace
+(`class_pace`, with the leader's), the tyre fade, the rival stops, the
 pit timing and window, the damage, penalties, track limits, the team and its
 rules, the weather and the time and laps left, the app's own plan for the stop
 and the plan in force (with its race time). `validate()` checks the answer
@@ -2310,6 +2331,25 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   a newer incident is open. `forget(why)` drops every held call (a new
   session). Every call's events go to `self.log` (radiolog.py): made, held
   (`_Held.why`, once a change), reworded, dropped.
+- Race pace and the gap trend (`racepace.py`). In a race the lap detail may be
+  the class pace (`_class_pace_due()`: from lap 4, every `CLASS_PACE_EVERY` (5)
+  laps at most, the same words only after `CLASS_PACE_SAME_LAPS` (10), never on
+  a stint pace lap; it takes that lap's turn, variant `"class"`, without moving
+  the rotation on), from `state["class_pace"]`. The lap time says ", fastest
+  lap in class" (`_fastest_in_class()`: a clean lap that counts, quicker than
+  every other car of the class's best and the player's own best before it). The
+  gap trend: every update `_gap_trend()` feeds `GapTrend` (`self._trend`) the gap
+  to each rival (same lap, nobody in the pits, gap from the game or the
+  estimate; nothing with quiet, the pit lane or a full-course yellow) and holds a
+  `"trend"` call (in `LIVE_TAGS`, `HELD_ORDER` 4.5) when a side is steady: the car
+  ahead within `TREND_AHEAD_S` (10 s), behind within `TREND_BEHIND_S` (5 s), over
+  `GAP_MIN_S`, with the gap calls on, not early in the race and no stop near; not
+  within `TREND_REPEAT_S` (180 s) of the same side the same way, `TREND_REVERSE_S`
+  (60 s) the other way, nor `TREND_AFTER_GAPS_S` (30 s) of the lap call's gaps,
+  nor while a gaps detail or a trend call is held. `_trend_builder` words it
+  again when said and drops it if the car, the steadiness or the direction has
+  changed. `_trend_said` and `_gaps_said_at` are in `RELEASE_STATE`.
+  `state["radio"]["trend"]` shows both sides.
 - When to talk: the information calls wait in `_held` and go one at a time in `HELD_ORDER`, each `SPACING_S` (6 s)
   after the last one ended (`speech_s`: 2.6 words a second; `spoke()` is also
   called by `App` for `PitCalls`' info lines). `Straights` learns the long

@@ -33,6 +33,7 @@ from .plans import (RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fix
                     stint_ratio, stop_cost_s)
 from .punctures import PunctureWatch
 from .rivallaps import RivalLaps
+from . import racepace
 from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
                      own_cost_se, pit_lane_car, player_in_pit)
@@ -636,11 +637,16 @@ class Engineer:
         uc_ = st.get("undercut") or {}
         recent = [t for t in list(self.lap_times)[-5:] if t]     # a deque: no slicing
         me = st.get("player") or {}
-        near = [{k: r.get(k) for k in ("number", "cls", "place", "class_place", "gap_laps", "gap_s", "int_s",
-                                       "gap_from", "int_from", "last_lap_s", "best_lap_s", "pit_stops", "in_pit",
-                                       "compound")}
-                for r in st.get("cars") or [] if r.get("cls") == me.get("cls")
-                and abs((r.get("class_place") or 0) - (me.get("class_place") or 0)) <= 4]
+        # Each car's recent race pace ("pace_s": the middle of its last five laps that count, racepace.py)
+        # beside its last and best lap: a single lap or a best lap is no race pace.
+        keys = ("number", "cls", "place", "class_place", "gap_laps", "gap_s", "int_s", "gap_from", "int_from",
+                "last_lap_s", "best_lap_s", "pace_s", "pit_stops", "in_pit", "compound")
+        mine = [r for r in st.get("cars") or [] if r.get("cls") == me.get("cls")]
+        near = [{k: r.get(k) for k in keys} for r in mine
+                if abs((r.get("class_place") or 0) - (me.get("class_place") or 0)) <= 4]
+        lead = min(mine, key=lambda r: r.get("class_place") or 999) if mine else None
+        own = next((r for r in mine if r.get("id") == me.get("id")), {})
+        cp = st.get("class_pace")
         ask = plan["ask"]
         stops = [{k: s.get(k) for k in ("lap", "add_l", "energy_to_pct", "fuel_ratio", "new_tyres", "compound",
                                        "est_stop_s", "repair_s", "swap_to")} for s in plan.get("stops") or []]
@@ -654,8 +660,17 @@ class Engineer:
             "plans": [{k: p.get(k) for k in ("id", "name", "stop_count", "est_time_cost_s", "tyre_risk")}
                       | {"stop_laps": [s["lap"] for s in p.get("stops") or []]} for p in st.get("plans") or []],
             "pace": {"last_lap_s": me.get("last_lap_s"), "avg5_s": round(sum(recent) / len(recent), 3) if recent else None,
-                     "best_lap_s": me.get("best_lap_s"), "avg_lap_s": me.get("avg_lap_s")},
+                     "best_lap_s": me.get("best_lap_s"), "avg_lap_s": me.get("avg_lap_s"),
+                     "race_pace_s": own.get("pace_s")},
             "cars_around": near,
+            # The class leader (in cars_around too when it is near) and the class's race pace: the fastest
+            # recent race pace among the other class cars, by car number, and how far off it the player is
+            # (racepace.class_pace; None outside a race or before the cars have three laps that count).
+            "class_leader": None if lead is None else {k: lead.get(k) for k in keys},
+            "class_pace": None if not cp else {k: cp.get(k) for k in ("mine_s", "fastest_s", "fastest_number",
+                                                                      "off_s", "setting", "cars")}
+            | {"leader_number": (cp.get("leader") or {}).get("number"),
+               "leader_pace_s": (cp.get("leader") or {}).get("pace_s")},
             "tyre_fade": uc_.get("fade"), "rival_stops": uc_.get("rivals"),
             "pit_times": st.get("pit_times"), "pit_window": st.get("pit_window"),
             "damage": st.get("damage"), "penalty": st.get("penalty"), "track_limits": st.get("track_limits"),
@@ -1025,6 +1040,11 @@ class Engineer:
             "tyre_compound": snap.tyre_compound,
             "rivals": self._rivals,
             "cars": rows,
+            # The race pace of the player's class (racepace.class_pace): the fastest recent race pace
+            # among the other class cars, the player's, how far off it the player is, the class leader's;
+            # in a race only, None until the player and another class car have one. The radio's lap call
+            # may say it ("Class pace: you're 0.3 off the fastest.").
+            "class_pace": racepace.class_pace(rows, player.id) if is_race else None,
             "incidents": self.detector.incidents[-12:],
             "incident_count": len(self.detector.incidents),
             "hot_spots": self.detector.hot_spots()[:3],
@@ -3188,17 +3208,19 @@ class Engineer:
         elif self._invalid_watch["clear"]:
             self._invalid_laps.setdefault(lap, set()).add("lap_invalidated")
         if getattr(player, "lap_counts", None) is False:
-            self._invalid_laps.setdefault(lap, set()).add("count_lap_flag")
+            self._invalid_laps.setdefault(lap, set()).add(_counts_word(snap))
         if len(self._invalid_laps) > 8:
             self._invalid_laps = {k: v for k, v in self._invalid_laps.items() if k >= lap - 4}
 
-    def _lap_invalid_from(self, player: CarSnap) -> list[str]:
+    def _lap_invalid_from(self, player: CarSnap, snap: Snapshot | None = None) -> list[str]:
         """What said the lap just completed (player.laps) is invalid: "count_lap_flag" (the game does not
-        count it: mCountLapFlag, on the lap or in its verdict at the line, CarSnap.last_lap_counts) and
-        "lap_invalidated" (mLapInvalidated); empty for a lap the game counts or does not say about."""
+        count it: mCountLapFlag, on the lap or in its verdict at the line, CarSnap.last_lap_counts),
+        "lap_invalidated" (mLapInvalidated), or in iRacing "off_track" (the car left the track on it,
+        PlayerTrackSurface: the reader's own inference, iracing_source.py); empty for a lap the game
+        counts or does not say about."""
         found = set(self._invalid_laps.get(player.laps, ()))
         if getattr(player, "last_lap_counts", None) is False:
-            found.add("count_lap_flag")
+            found.add(_counts_word(snap))
         return sorted(found)
 
     def _learn_repair(self, snap: Snapshot, player: CarSnap, stop: dict) -> None:
@@ -5774,7 +5796,7 @@ class Engineer:
         """
         done = None
         if self._lap is not None and player.laps != self._lap:
-            invalid = self._lap_invalid_from(player)
+            invalid = self._lap_invalid_from(player, snap)
             done = {"clean": not self._lap_dirty and not player.in_pit and player.last_lap_s is not None
                     and not invalid,
                     "pitted": self._lap_pitted or player.in_pit, "not_driven": self._lap_not_driven,
@@ -5843,9 +5865,14 @@ class Engineer:
     def _laps_behind(self, ahead: CarSnap, behind: CarSnap) -> float | None:
         """How far one car is behind another, in laps of TIME: whole laps count as whole laps,
         and the part of a lap between them is read off the lap profile (which falls back
-        to the sector split, then to distance, until it has a lap to go on)."""
+        to the sector split, then to distance, until it has a lap to go on). Until the profile has a
+        lap of its own, the game's own share of the lap's time where it gives one for both cars
+        (CarSnap.est_frac: iRacing's CarIdxEstTime, from the first lap of a race and after a reset)."""
         tf = self.profile.time_fraction
-        laps = (ahead.laps + tf(ahead.lap_frac)) - (behind.laps + tf(behind.lap_frac))
+        fa, fb = getattr(ahead, "est_frac", None), getattr(behind, "est_frac", None)
+        if self.profile.source == "laps" or fa is None or fb is None:
+            fa, fb = tf(ahead.lap_frac), tf(behind.lap_frac)
+        laps = (ahead.laps + fa) - (behind.laps + fb)
         if laps >= 0.0:
             return laps
         # The places say one thing and the road another. A whisker is two cars swapping
@@ -6126,6 +6153,9 @@ class Engineer:
                 "frac": round(c.lap_frac, 4), "x": round(c.x, 1), "y": round(c.y, 1),
                 "speed_kph": round(c.speed_kph), "in_pit": c.in_pit, "pit_stops": c.pit_stops,
                 "last_lap_s": _r(c.last_lap_s, 3), "best_lap_s": _r(c.best_lap_s, 3),
+                # Its recent race pace: the middle of its last five laps that count for pace (from three:
+                # racepace.race_pace, by the one rule for another car's laps, rivallaps.py); None before.
+                "pace_s": racepace.race_pace(self.rival_laps.times(c.id, racepace.PACE_LAPS)),
                 # The game counted the last lap (False: track limits, a cut; None: not known): lapcount.py.
                 "last_lap_counts": getattr(c, "last_lap_counts", None),
                 "sectors": None if not c.last_sectors else [round(s, 1) for s in c.last_sectors],
@@ -6405,7 +6435,7 @@ class Engineer:
             # the game does not count it) and "lap_invalidated" (mLapInvalidated), side by side.
             entry["invalid"] = True
             entry["invalid_from"] = list(lap_done["invalid"])
-        if getattr(player, "last_lap_counts", None) is not None:
+        if getattr(player, "last_lap_counts", None) is not None and snap.extra.get("game") != "iracing":
             entry["counted"] = player.last_lap_counts   # the game's count-lap flag over the lap (lapcount.py)
         # The conditions of the lap (time-weighted means; None without weather) and the kind of tyre
         # it was driven on, so later sessions can be matched by conditions (history.py).
@@ -6534,7 +6564,8 @@ class Engineer:
                 gap = self._best_gap(front, back)
                 shown[side] = {"number": car.number, "driver": car.driver, "gap_s": gap,
                                "laps_apart": 0, "closing_s_per_lap": None, "gap_from": "best_lap",
-                               "stop_in_lap": None, "pit_stops": car.pit_stops, "in_pit": car.in_pit}
+                               "stop_in_lap": None, "pit_stops": car.pit_stops, "in_pit": car.in_pit,
+                               "pace_s": racepace.race_pace(self.rival_laps.times(car.id, racepace.PACE_LAPS))}
                 continue
             laps, pace = self._laps_behind(front, back), self._pace(back, ref_lap)
             gap = laps * pace if laps is not None and pace else None
@@ -6560,7 +6591,9 @@ class Engineer:
                            "laps_apart": None if laps is None else int(laps),
                            "closing_s_per_lap": at_line[2] if mine else None,
                            "stop_in_lap": at_line[4] if mine else None,
-                           "gap_from": gap_from, "pit_stops": car.pit_stops, "in_pit": car.in_pit}
+                           "gap_from": gap_from, "pit_stops": car.pit_stops, "in_pit": car.in_pit,
+                           # Its recent race pace (racepace.race_pace), for Claude and Main.
+                           "pace_s": racepace.race_pace(self.rival_laps.times(car.id, racepace.PACE_LAPS))}
             if gap_from == "game":
                 shown[side]["est_gap_s"] = _r(est, 1)
         if crossed:
@@ -6593,6 +6626,9 @@ class Engineer:
                 k: state["guide"][k] for k in ("name", "phase", "stop_lap", "laps_until", "warning")},
             "race_plan": self._race_plan_summary(state),
             "class_rivals": state["rivals"],
+            # The class's race pace (racepace.class_pace), by car number: see strategist.SYSTEM.
+            "class_pace": None if not state.get("class_pace") else {
+                k: state["class_pace"].get(k) for k in ("mine_s", "fastest_s", "fastest_number", "off_s", "setting")},
             "open_incidents": [{"sector": i["sector"], "car": i["number"], "seconds": i["duration_s"]}
                                for i in state["incidents"] if i["open"]],
             "recent_laps": self.lap_log[-6:],
@@ -6673,6 +6709,14 @@ class Engineer:
 
 def _slug(name: str) -> str:
     return "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-") or "unknown-track"
+
+
+
+def _counts_word(snap) -> str:
+    """What a lap's CarSnap.lap_counts / last_lap_counts False stands for in the lap log's "invalid_from":
+    iRacing's reader infers it from the car leaving the track ("off_track"); elsewhere it is the game's
+    count-lap flag ("count_lap_flag", Le Mans Ultimate's mCountLapFlag)."""
+    return "off_track" if snap is not None and (snap.extra or {}).get("game") == "iracing" else "count_lap_flag"
 
 
 def _r(v: float | None, nd: int) -> float | None:

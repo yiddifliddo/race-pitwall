@@ -488,7 +488,7 @@ in the car, fuel and energy show at once, with an early estimate of what you use
 a lap. **The plans need one clean lap**: the opening lap of a session and the
 first lap the app sees do not count, nor do laps through the pits, laps Le
 Mans Ultimate does not count (track limits, a cut) or, in iRacing, laps
-under a full-course yellow. Until then the strategy panel says "No
+under a full-course yellow or with the car off the track. Until then the strategy panel says "No
 plans yet: need one clean lap."
 
 ### The demo race (no game needed)
@@ -1046,14 +1046,20 @@ Shown only when there are two or more drivers (see
 
 ### Timing (right)
 
-- "Class ahead #5 Test Driver 4 0.9 s, closing 0.48 s/lap · Class behind #28 ..."
+- "Class ahead #5 Test Driver 4 0.9 s, closing 0.48 s/lap, pace 1:49.812 · Class behind #28 ...
+  · Class pace 0.3 s off #12"
   The closing rate shows once the same car has been there for two crossings of
   the line. A stop is not pace: over a lap with a stop in it (that car's or
   yours) there is no closing rate, and "boxed" shows when that car stopped
-  ("Class ahead #5 Test Driver 4 32.4 s, boxed").
+  ("Class ahead #5 Test Driver 4 32.4 s, boxed"). "trend closing 0.4 s/lap"
+  shows while the gap trend the radio says (above) is steady. "pace" is the
+  car's race pace: the middle of its last five laps that count (from three).
+  "Class pace" (a race) is how far your race pace is off the fastest among the
+  other cars of your class ("yours, 0.2 s up" when you set it).
 - The table: place, class, car number, driver, gap to the leader ("Leader",
   "+1 lap", or a dash while it is not known), last lap ("In pit" while in the
-  pits), the three sector times (purple: class best, green: the car's own best;
+  pits), **Pace** (the car's race pace, as above; a dash before it has three
+  laps that count), the three sector times (purple: class best, green: the car's own best;
   in Le Mans Ultimate never from a lap the game did not count, which shows its
   times without colours),
   pit stops and **Tyre**: S (slicks), I (inters), W (wets) or ? (not known). A
@@ -1069,6 +1075,10 @@ Shown only when there are two or more drivers (see
   lap are the game's own timing gaps where the game gives a valid one (as on
   its own timing screen), and the app's own figure otherwise: for cars of other
   classes, cars a lap or more apart, and in iRacing.
+- In an iRacing race, until the app has a lap of its own to tell how the lap's
+  time is spread round the track (the first lap, after a reset), the gaps in
+  seconds use iRacing's own estimate of where each car is in the lap's time
+  (`CarIdxEstTime`), where it fits the car's place on the lap.
 - In practice, qualifying and warm-up the places go by best lap, and so do the
   gaps: the column is headed **Best gap**, the fastest car shows "Fastest",
   and every other car the difference between its best lap and the fastest
@@ -2459,8 +2469,10 @@ Which sector times count, for your best and for the call:
   the first seconds after the green), or on a lap Le Mans Ultimate marks
   invalid or does not count. Nor a reading that cannot be right (0 or less, or under 30% of your
   usual time for that sector).
-- iRacing gives no "lap invalid" signal, so there a sector driven off track can
-  still be called (see [iRacing notes](#iracing-notes)).
+- iRacing gives no "lap invalid" signal. The app takes a lap on which you leave
+  the track (iRacing's own track surface reading) as one that does not count,
+  so from the off to the line no sector of it is a best; a cut that stays on
+  the track can still be called (see [iRacing notes](#iracing-notes)).
 - Your bests start again with each new session.
 
 ### Faster cars behind, and blue flags
@@ -2543,9 +2555,11 @@ track and the cars around you:
 | Call | When |
 |---|---|
 | "Lap 1:49.3." ("Lap 1:49.3, best lap.") | Each time you cross the line (said "Lap one forty-nine point three"), at once, whatever the traffic and wherever the line is: the lap time is never held back. Then one of three details in turn, below. |
+| "Lap 1:49.3, fastest lap in class." | In a race, in place of ", best lap": your lap (a clean one that counts, from lap 2) is quicker than every other car of your class has gone this session (their best laps) and than your own laps before it. Nothing extra is said. |
 | "4 tenths quicker than last lap." | A few seconds later, when you are on a long straight or no car is within 3 seconds of you: the lap against your lap before, "4 tenths quicker", "2 tenths slower" or "The same as last lap." (both laps clean). Dropped if no such moment comes within 45 seconds. |
 | "Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | The next lap's detail, at the same kind of moment: in a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). Never over a lap with a stop in it, that car's or yours: "Gap ahead 32.4 seconds, they boxed." when that car stopped, the gap alone when you did. A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. |
 | "Last five average 1:49.8." | The lap after's detail: the average of your last five clean laps ("Last three average" from three laps). |
+| "Class pace: you're 0.3 off the fastest." ("Class pace: you're the fastest, by 0.2.", "Class pace: level with the fastest.") | Races only, in place of that lap's detail, every 5 laps at most from lap 4: your race pace against the fastest race pace among the other cars of your class. Each pace is the middle of the car's last five laps that count (from three), by the same rule as the stint pace below, so one slow lap in traffic or a best lap on new tyres does not decide it. The same words again only after 10 laps, and never on a lap the stint pace call is made. Not said with `--pace-calls off`. |
 | "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre really is cold: under 55 degrees. Said only once you are out of the pit lane, never in it, and once a stint at most. The coldest tyre is named. Said ahead of the other information calls. Never said on tyres at race temperature. |
 | "Tyres are in the window. Tread: fronts 98 and 97, rears 96 and 96 percent. Temperatures: fronts 84 and 86, rears 80 and 81." | All four have reached their window, after "Tyres are cold". If they are still not all in it after two laps, the tyre report instead (it names the cold ones). |
 | "Rear left tread down to 69 percent. Front left 82, front right 85, rear right 78." | At the line, each time any tyre goes below 80, 70, 60 percent and so on: every corner has its own steps, so a second tyre going under 70 is said even when another is already under 60. Two at the same line make one call ("Rear left tread down to 69 percent. Rear right down to 79. Front left 83, front right 86."). A tyre just under a step is never rounded up to it: 69.8 is "69". If it could not be said in time (a long fight, a yellow), it comes again at the next line. New tyres start again from 80 (only the ones changed), and calls about the old set are dropped at the pit exit. On a 12-lap report line the report says the tread instead, and no second call is made. |
@@ -2559,6 +2573,7 @@ track and the cars around you:
 | "Car #7 is out, from P3 in class." ("Car #7 disqualified.") | Races only: a car of your class has retired (the game says so, or it has left the session). Cars of other classes are listed on the main page, not said, and so are cars already out when the app starts. |
 | "Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2, 3 tenths." | Races only, every 5 laps of a stint, from 4 clean laps: the car one place ahead in your class over the same laps. Its laps are taken by the same rule as its gaps: no opening lap, no lap through the pits, under a full-course yellow (iRacing) or nearly stopped on, none the game did not count, none far off its pace, and a driver change in that car starts them again. "You are 3 tenths a lap quicker than car #7 ahead this stint." when you are quicker. Only a difference of 2 tenths or more. |
 | "Sector 2 is inconsistent, 6 tenths between laps. Best 31.2, average 31.6." | With the pace call: the sector whose times spread the most over your last 6 clean laps, when the spread is worth saying. That is the sector to work on. |
+| "Closing 0.4 a lap on the car ahead, gap 2.1." ("The car ahead is pulling away, 0.4 a lap, gap 2.1.", "The car behind is closing, 0.4 a lap, gap 1.8.", "Pulling away from the car behind, 0.4 a lap, gap 1.8.") | Races only, anywhere on the lap: the gap to the car one place ahead (within 10 seconds) or behind (within 5 seconds) in your class, over 1 second, has closed or opened by 0.3 seconds a lap or more, steadily. The app compares the gap now with the gap a lap of driving ago at the same place on the track, so a gap that only breathes round the lap (one car quicker in the slow corners, the other on the straights) is not called. It must have gone the same way over the last 20 seconds of driving, so the first call about a car comes a lap and 24 seconds after it is there. Not every lap: the same car the same way not again within 3 minutes (the other way, 1 minute), nor within 30 seconds of the lap call's gaps. Never on a race's first two laps, the laps the pit calls need, or with either car in the pit lane. It waits for a quiet moment like the other calls here, and is dropped if another car takes that place meanwhile. Not said with `--gap-calls off`. |
 | "Clear." | A car you were alongside is now clear: after a pass with a car of your class, either way, or a faster class getting by. Not when you pass a slower class (a Hypercar in the GT3s would hear it all the time). |
 | "Clear. Nice move, that's P5." | Races only. You followed a car of your class (within 1.5 seconds) for a while and passed it, and the place is yours. Your class place in a race with more than one class ("P5 in class"). Lapping a car is only "Clear.". At most once every 30 seconds, and the same place not again within two minutes (a place lost and taken back is only "Clear."). |
 | "Track 24 degrees. Air 18. Since the start: track down 6, air unchanged." | On the **Track and air temperatures** key. |
@@ -2666,7 +2681,7 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 - On by default with a live game; off in the demo race.
 - `--voice on` or `--voice off` when you start the app (see [Options](#options)).
 - `--gap-calls off` stops the gap call (and the gaps in the over-the-line
-  call), `--sector-calls off` the fastest sector call, and `--traffic-calls off`
+  call, and the gap trend calls), `--sector-calls off` the fastest sector call, and `--traffic-calls off`
   the faster-cars-behind and blue flag calls; the pit calls stay. The engineer's
   radio has its own options (see [The engineer's radio](#the-engineers-radio)). Both are on by default, and say nothing while
   the voice is off.
@@ -3484,7 +3499,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **Alt+8** | Tyre report | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. ..." |
 | **Ctrl+'** | Track and air temperatures | "Track 24 degrees. Air 18. ..." |
 | **Shift+G** | Gaps now: the gaps to the cars one place ahead and behind in your class, as they are at that moment, to a tenth even under a second | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." In the lead: "Leading. Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car 7, a lap ahead." With more than one class, the cars of your class ("Leading in class."). In practice, qualifying and warm-up the gaps are the differences in best laps, in the pits too: "Gap ahead 0.4 seconds on best lap, car 7. Gap behind 1.2 seconds on best lap." |
-| **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
+| **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class and your race pace against the fastest in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint. Class pace: you're 0.3 off the fastest." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
 | **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
 | **Shift+U** | Consistency: how far apart your last five clean laps were, fastest to slowest, and the sector that varies most | "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." With fewer than three clean laps: "Not enough clean laps yet." A sector can vary more than the whole lap when you make the time up in another sector. |
 | **`` ` ``** (backtick, on its own) | Ask Bernie: one plan for boxing next lap; press again within 15 seconds of it being said to lock it (see [Ask Bernie](#ask-bernie)) | "We are checking." then "Box next lap. Fuel, 42 litres. All New Mediums. Stop about 58 seconds. Rejoin P7: #12 2 seconds ahead, #33 1 second behind. One more stop, lap 40. 8 seconds quicker than plan B. Press lock within 15 seconds to keep this plan." |
@@ -3575,9 +3590,10 @@ any of them.
   (iRacing), not
   the opening lap, and not a lap Le Mans Ultimate called invalid or did not
   count (track limits, a cut).
-  In iRacing no lap is known to be invalid (the game does not say), so a lap
-  with a cut counts there, and the lap times are the app's own timing to the
-  line, which can be a few hundredths off iRacing's own figures. The sector
+  In iRacing the game gives no flag for a lap that does not count: a lap on
+  which you leave the track (iRacing's own track surface reading) is taken as
+  invalid, but a cut that stays on the track counts, and the lap times are the
+  app's own timing to the line, which can be a few hundredths off iRacing's own figures. The sector
   bests and the ideal lap are those of your clean laps, so they can differ from
   the fastest-sector call, which also counts the clean sectors of a lap that
   does not count. In the pit lane the pace key leaves out the car ahead. Their
@@ -4723,7 +4739,7 @@ start window.
 | `--voice-engine {auto,piper,windows}` | the last choice in the start window or on the Setup page, else `auto` | Which voice says the calls. `piper`: the British Piper voice (the app stops with an error if it is not there). `windows`: Windows' own voice. `auto`: Piper when it is there, else Windows. | `--voice-engine windows` |
 | `--voice-speaker pNNN` | the last choice in the start window or on the Setup page, else `p254` | The Piper speaker: `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). The voice's other VCTK speakers work here too. | `--voice-speaker p228` |
 | `--voice-speed SPEED` | the last choice in the start window or on the Setup page, else `0.85` | How fast the voice speaks, from 0.6 to 1.3; 1 is the voice's own speed. | `--voice-speed 1` |
-| `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second. In the sped-up demo these fall behind the screen. | `--gap-calls off` |
+| `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second, and the gap trend calls ("Closing 0.4 a lap on the car ahead, gap 2.1."). In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
 | `--ask-bernie {on,off}` | as last switched in the start window, else `on` | Ask Bernie: the backtick key and the pit screen's ASK BERNIE button (see [Ask Bernie](#ask-bernie)). Off: they do nothing. | `--ask-bernie off` |
@@ -4802,8 +4818,16 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   them. They are the app's own three sectors, timed at the split points nearest a third and two
   thirds of the lap: on a track with more splits, "Fastest sector 2" may not be
   iRacing's sector 2. A track with fewer than two split points gives no sector
-  times and no sector calls. iRacing gives no "lap invalid" signal, so a sector
-  driven off track can still be called as your fastest.
+  times and no sector calls. iRacing gives no "lap invalid" signal: a lap on
+  which you leave the track (`PlayerTrackSurface` off track) is taken as one
+  that does not count, for the lap times, the pace, the best lap, the sector
+  bests, the practice data run and the car book. The other cars' laps off the
+  track (two readings in a row) are left out of their pace too. iRacing itself
+  still counts such a lap in a race. Not yet seen live.
+- The gaps in seconds on the first lap of a race, and after a reset, use
+  iRacing's own estimate of where each car is in the lap's time
+  (`CarIdxEstTime` over the class's `CarClassEstLapTime`) until the app has a
+  lap of its own. Not yet seen live.
 - Replays show "Replay playing. Waiting for live driving."
 
 More detail, and the list of what still has to be checked, is in

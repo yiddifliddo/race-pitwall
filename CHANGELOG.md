@@ -256,6 +256,30 @@ While the version starts with 0, anything can still change between versions.
   repair the stop could still show, and be planned with, a repair that was
   done. An estimate with a total and no damage part now reads as 0: nothing
   to repair.
+- iRacing: a lap on which you leave the track no longer counts for pace.
+  iRacing gives no flag for a lap that does not count, so up to now a lap
+  with an off was a clean lap for your lap times, the average, the best lap
+  call, the lap shape, the practice data run and the car book. The app now
+  watches iRacing's own track surface reading for your car
+  (`PlayerTrackSurface`, all four wheels off: "OffTrack"), and for the other
+  cars too (`CarIdxTrackSurface`, two readings in a row, as their position
+  comes over the network). A lap with an off on it is left out of pace as a
+  lap Le Mans Ultimate does not count is: the lap log marks it invalid
+  (`invalid_from`: `off_track`), and the pace, sector and consistency keys
+  leave it out. A lap in the pit lane is not judged. iRacing itself still
+  counts such a lap in a race: this is the app's own reading for pace. Not
+  yet seen live.
+- The cars' race pace is now passed on. Claude's summary and the Ask Bernie
+  payload had only each car's last lap and best lap, though the app already
+  kept every car's laps that count. One last lap may hide traffic or a lift
+  for a yellow, and a best lap may come from new tyres, low fuel or a tow.
+  Now every timing row has `pace_s`, the middle of the car's last five laps
+  that count (from three, by the one rule for another car's laps), and the
+  class cars ahead and behind (`state["rivals"]`) have it too. Ask Bernie's
+  payload carries it for the cars around and the class leader
+  (`class_leader`), with your own (`pace.race_pace_s`) and the class picture
+  (`class_pace`); Claude's summary has it for the cars either side and the
+  class picture. Both prompts tell Claude to judge pace on it.
 
 ### Changed
 
@@ -507,6 +531,47 @@ While the version starts with 0, anything can still change between versions.
   `race_brief.forecast`, `race_brief.start.rain`, `race_brief.stops[].rain`
   and `extra["forecast"]`. The fields are other tools' reading of the game
   and still need checking on a live game.
+- New race pace against the fastest in your class. In a race the app now
+  works out each car's recent race pace (the middle of its last five laps
+  that count) and how far yours is from the fastest among the other cars of
+  your class (`state["class_pace"]`). Main's timing table has a Pace column,
+  the "Class ahead ... Class behind" line gives each car's pace and "Class
+  pace 0.3 s off #12" (or "yours, 0.2 s up"). Bernie may say it with the
+  lap call, every 5 laps at most and from lap 4: "Class pace: you're 0.3 off
+  the fastest.", "Class pace: you're the fastest, by 0.2." or "Class pace:
+  level with the fastest." The same words again only after 10 laps, never on
+  a lap the stint pace call is made, and it takes that lap's turn in the lap
+  call, so it adds no extra call. The pace key says it too. The pace calls
+  setting covers it.
+- New "fastest lap in class" in a race: when your lap (a clean one that
+  counts) is quicker than every other car of your class has gone, the lap
+  time at the line says "Lap 1:49.3, fastest lap in class." in place of
+  ", best lap". No extra call.
+- New gap trend calls, mid-lap. The app keeps the gap to the class car ahead
+  and behind over a window that slides with you, and compares the gap now
+  with the gap a lap of driving ago at the same place on the track, so the
+  way a gap breathes round a lap (one car quicker through the slow corners,
+  the other on the straights) is not taken for closing. When that has gone
+  the same way by 0.3 s a lap or more over the last 20 s of driving, Bernie
+  says it at the next quiet moment: "Closing 0.4 a lap on the car ahead, gap
+  2.1.", "The car ahead is pulling away, 0.4 a lap, gap 2.1.", "The car
+  behind is closing, 0.4 a lap, gap 1.8." or "Pulling away from the car
+  behind, 0.4 a lap, gap 1.8." Only within 10 s of the car ahead or 5 s of
+  the car behind (over 1 s), in a race, never on the first two laps, the
+  laps the pit calls need or with either car in the pit lane, and not every
+  lap: the same car the same way not again within 3 minutes (the other way,
+  1 minute), nor within 30 s of the lap call's gaps. It follows the radio's
+  quiet rules (one call at a time, spaced, on a straight, never with a car
+  close or in a pack) and is dropped when another car takes that side. The
+  first one comes a lap and 24 s after a car is first followed. Main's line
+  shows a steady trend ("trend closing 0.4 s/lap"). The gap calls setting
+  covers it. New field `state["radio"]["trend"]`.
+- iRacing: the gaps in seconds on the first lap of a race (and after a
+  reset) now come from iRacing's own estimate of where each car is in the
+  lap's time (`CarIdxEstTime` over its class's `CarClassEstLapTime`), until
+  the app's own lap shape has a lap; before, they came from the sector
+  split or the distance. Used only where it fits the car's place on the lap
+  (`CarSnap.est_frac`). Not yet seen live.
 
 ## [0.7.5] - 2026-12-22
 

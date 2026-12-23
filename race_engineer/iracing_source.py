@@ -42,8 +42,19 @@ How fields are interpreted (see IracingSource._snapshot):
   between two samples by session time, and given as each is done (cur_sectors) as well
   as with the lap (last_sectors). iRacing publishes no flag for a lap that will not
   count (the LapDelta..._OK variables say whether a delta is there, not whether the lap
-  counts), so none is read: the app's sector bests leave out only the pit lane, cautions,
-  the start and bad readings with iRacing.
+  counts). The reader infers one: a lap on which the car was seen off the track
+  (PlayerTrackSurface for the player, in OFF_TRACK_SEEN updates in a row; CarIdxTrackSurface
+  for the others, in OFF_TRACK_SEEN_OTHERS) is sent as not counting (CarSnap.lap_counts False
+  from then on, last_lap_counts False at the line; None otherwise), so it is no pace lap, best
+  lap, sector best, practice data run or car book lap. A lap in the pit lane or out of the world
+  (the garage, a tow) is not judged: it is no pace lap anyway. iRacing itself counts such a lap
+  in a race; this is the app's own reading for pace. NOT YET SEEN LIVE.
+- Time gaps (CarSnap.est_frac): CarIdxEstTime, the time iRacing estimates each car takes to
+  reach where it is on the lap, over its class's CarClassEstLapTime: the share of the lap's time
+  used. Sent only when the car is in the world, the figure is between 0 and the class's lap (a
+  little over is taken as the line) and it is within EST_FRAC_SLACK of the car's lap distance
+  (across the line the two can disagree for an update). The engineer turns gaps into seconds with
+  it until its own lap profile has a lap. NOT YET SEEN LIVE.
 - Speed of other cars: iRacing gives only the player's; the others are worked out
   from how fast their lap distance changes.
 - Fuel capacity is DriverCarFuelMaxLtr x DriverCarMaxFuelPct (a series can limit the
@@ -127,6 +138,9 @@ PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre c
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
 SURF_APPROACHING_PITS = 2                    # irsdk_TrkLoc: the approach to the pit lane (limiter.py)
 SURF_OFF_TRACK = 0                           # irsdk_TrkLoc: off the track (the stopped or slow car call, hazards.py)
+OFF_TRACK_SEEN = 1           # the player off the track in this many updates in a row: the lap does not count for pace
+OFF_TRACK_SEEN_OTHERS = 2    # ... another car (its position comes over the network: one odd reading is not an off)
+EST_FRAC_SLACK = 0.25        # CarIdxEstTime's share of the lap this far from the lap distance: not used
 # irsdk_EngineWarnings: the pit speed limiter switched on (limiter.py)
 ENGINE_PIT_LIMITER = 0x10
 
@@ -215,6 +229,20 @@ def class_speeds(drivers: list[dict]) -> dict:
         if e and e > 0:
             est.setdefault(cls, e)
     return {"class_rel_speed": rel, "class_est_lap_s": est}
+
+
+def est_fraction(est_s, class_lap_s, lap_frac: float, in_world: bool = True) -> float | None:
+    """The share of the lap's time a car has used to reach where it is (CarSnap.est_frac): its
+    CarIdxEstTime over its class's CarClassEstLapTime, 0..1. None when it does not fit: no class lap,
+    not in the world, a figure below 0 or more than a twentieth over the class lap, or further than
+    EST_FRAC_SLACK from the car's lap distance (the two disagree for an update across the line)."""
+    est, lap = _num(est_s), _num(class_lap_s)
+    if not in_world or est is None or not lap or lap <= 0 or est < 0 or est > lap * 1.05:
+        return None
+    frac = min(0.9999, est / lap)
+    if abs(frac - lap_frac) > EST_FRAC_SLACK:
+        return None
+    return round(frac, 5)
 
 
 # Variables the reader cannot work without. Everything else is optional: a variable
@@ -876,6 +904,9 @@ class _Car:
         self.last_split: tuple[float, float] | None = None
         self.wrap_at: float | None = None    # when the car went over the line before its lap count went up
         self.early = False                   # the lap count went up, the lap distance has not wrapped yet
+        self.off_run = 0                     # updates in a row seen off the track
+        self.off_lap = False                 # off the track on the lap in progress (it does not count for pace)
+        self.last_off: bool | None = None    # the lap completed last: False = it was off (None: not known)
 
 
 class IracingSource:
@@ -1022,6 +1053,8 @@ class IracingSource:
         position = v.array("CarIdxPosition", n, 0)
         last_raw = v.array("CarIdxLastLapTime", n, -1.0)
         best_raw = v.array("CarIdxBestLapTime", n, -1.0)
+        est_raw = v.array("CarIdxEstTime", n, -1.0) if v.has("CarIdxEstTime") else None
+        player_surface = _int(v.get("PlayerTrackSurface")) if v.has("PlayerTrackSurface") else None
         pace_idx = _int(dinfo.get("PaceCarIdx"), -1)
         team = _flag(weekend.get("TeamRacing"))
         tyre_names = self._tyre_names(dinfo)
@@ -1039,11 +1072,15 @@ class IracingSource:
             in_world = surface[idx] != SURF_NOT_IN_WORLD and pct_raw[idx] >= 0.0
             on_pit_road = bool(pit_road[idx]) or (is_player and bool(v.get("OnPitRoad")))
             speed = v.get("Speed") if is_player else None
+            laps_before = c.laps
             self._follow(c, t, laps_raw[idx], pct_raw[idx], in_world, on_pit_road, last_raw[idx],
                          ends if is_player else None, length, speed)
             if not c.seen:
                 continue                         # never in the world this session: not in the race
             in_pit = not in_world or on_pit_road or surface[idx] == SURF_PIT_STALL
+            surf = player_surface if is_player and player_surface is not None else surface[idx]
+            self._watch_off(c, laps_before, surf, in_pit or not in_world,
+                            OFF_TRACK_SEEN if is_player else OFF_TRACK_SEEN_OTHERS)
             entries.append((idx, d, c, in_pit, position[idx], best_raw[idx]))
         mine = next((e for e in entries if e[0] == player_id), None)
         if mine is None:
@@ -1102,7 +1139,13 @@ class IracingSource:
                 compound=compound, compound_from=compound_from, out=outs.get(idx), pit_detail=detail,
                 # Off the track (CarIdxTrackSurface OffTrack), for the stopped or slow car call
                 # (hazards.py); iRacing gives no side. None: not in the world. NOT YET SEEN LIVE.
-                off_track=surface[idx] == SURF_OFF_TRACK if surface[idx] != SURF_NOT_IN_WORLD else None))
+                off_track=surface[idx] == SURF_OFF_TRACK if surface[idx] != SURF_NOT_IN_WORLD else None,
+                # A lap with the car off the track does not count for pace (see the notes at the top).
+                lap_counts=False if c.off_lap else None, last_lap_counts=c.last_off,
+                # Its share of the lap's time from CarIdxEstTime (the time gaps: see the notes at the top).
+                est_frac=None if est_raw is None else est_fraction(
+                    est_raw[idx], _num(d.get("CarClassEstLapTime")), c.frac,
+                    surface[idx] != SURF_NOT_IN_WORLD and pct_raw[idx] >= 0.0)))
 
         player = self._cars[player_id]
         self._map(v, player, mine[3], t)
@@ -1306,6 +1349,23 @@ class IracingSource:
         elif not c.started:
             c.speed = 0.0
         c.laps, c.frac, c.prev = laps, frac, (t, frac)
+
+    @staticmethod
+    def _watch_off(c: _Car, laps_before: int, surf, aside: bool, need: int) -> None:
+        """Whether the car leaves the track on the lap in progress (`surf` its irsdk_TrkLoc now, seen
+        OffTrack in `need` updates in a row), and at the line the verdict on the lap just done: False
+        when it was off (it does not count for pace), else None (not known: iRacing gives no flag).
+        `aside`: in the pit lane or out of the world now, not judged (and a run of offs starts again)."""
+        if c.laps != laps_before:
+            # Over the line (or a lap count that jumped or went back: nothing seen of those laps).
+            c.last_off = False if c.off_lap and c.laps == laps_before + 1 else None
+            c.off_lap, c.off_run = False, 0
+        if aside or _int(surf, SURF_ON_TRACK) != SURF_OFF_TRACK:
+            c.off_run = 0
+            return
+        c.off_run += 1
+        if c.off_run >= need:
+            c.off_lap = True
 
     @staticmethod
     def _last_lap(c: _Car, raw: float, t: float) -> float | None:

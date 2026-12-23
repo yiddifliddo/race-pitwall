@@ -120,6 +120,11 @@ marks a guess), `left` its stops still to make as [estimate, low, high], `pit` 1
 the undercut or cover target. This is extra context for judging a rival's next stop and what it costs: a figure
 carried by few stops is less sure, and the plans' own arithmetic stays as it is.
 
+`class_rivals` gives the class cars ahead and behind with their gaps and `pace_s`, each one's recent race pace (the
+middle of its last five laps that count; null until it has three): judge their pace on it, not on one lap.
+`class_pace` (or null) is the fastest such pace among the other class cars and the driver's own (`off_s`: how far off
+it, negative quicker).
+
 When the call is a stop, the headline says "Box", as in "Box for tyres now", never "Pit ...". Tyre figures are
 tread left (`tread_pct`, `min_tread_pct`: a new tyre is 100, as the game shows it): give any tyre figure as percent
 left ("front right 57% left"), never as percent worn.

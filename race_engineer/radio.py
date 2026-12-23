@@ -13,8 +13,14 @@ and Radio.calls, said at the voice's info level unless noted:
       a stop in it, that car's or the player's: "Gap ahead 32.4 seconds, they boxed." when that car
       stopped, the gap alone when the player did), "Lap 1:49.3. Last five average 1:49.8."
       (from three clean laps: "Last three average"). One with nothing to add gives way to the next.
+      In a race, every 5 laps at most (racepace.CLASS_PACE_EVERY; the same words again only after
+      10), from lap 4 and never on a stint pace call's line, the class pace takes the lap's turn:
+      "Class pace: you're 0.3 off the fastest." ("you're the fastest, by 0.2", "level with the
+      fastest"): the player's recent race pace against the fastest among the other class cars, each
+      the middle of its last five laps that count (racepace.py, the engineer's state["class_pace"]).
       ", best lap" goes with any of them when the lap beats every clean lap before it this session
-      (from the third). It replaces the once-a-lap gap call (PitCalls is made with gap_calls off
+      (from the third); in a race ", fastest lap in class" in its place when the lap (clean, from lap
+      2) is also quicker than every other class car's best lap. It replaces the once-a-lap gap call (PitCalls is made with gap_calls off
       when this is on), and like it is not said on the laps the pit calls need: a stop due this lap
       or next, "Box now", a failed tyre, nor at the end of a lap through the pits.
   Tyres ("tyres"): out of the pits (or the garage, or first seen on track) on cold tyres, "Tyres are
@@ -71,6 +77,17 @@ and Radio.calls, said at the voice's info level unless noted:
   Temperatures ("temps"): when the track has warmed or cooled by more than 5 C since it was last
       said (or the session began): "Track temperature down 6 degrees, now 24. Air 18, down 3." On the
       temperature key: "Track 24 degrees, air 18. Since the start: track down 6, air down 3."
+  Gap trend ("trend"): mid-lap, in a race, when the gap to the class car ahead (within 10 s) or
+      behind (within 5 s), over 1 s, has closed or opened steadily by 0.3 s a lap or more
+      (racepace.GapTrend: a window that slides with the car, the gap now against the gap a lap of
+      driving ago at the same place, the same way over every such lap ended in the last 20 s), at
+      any point of the lap once a lap and 24 s of the gap to that car are seen: "Closing 0.4 a lap on the car ahead, gap 2.1.", "The car ahead is
+      pulling away, 0.4 a lap, gap 2.1.", "The car behind is closing, 0.4 a lap, gap 1.8.",
+      "Pulling away from the car behind, 0.4 a lap, gap 1.8." Not every lap: the same car the same
+      way not again within 3 minutes (the other way, 1 minute), nor within 30 s of the lap call's
+      gaps or while they wait; never on a race's first two laps, the laps the pit calls need, with
+      either car in the pit lane or a lap apart. The gap calls setting covers it. Worded again as it
+      is said: dropped when another car is on that side or the trend is no longer steady.
   Retirements ("out"): in a race, a car of the player's class out of it (the game says so, or it
       has left the session): "Car #7 is out, from P3 in class." Other classes are listed, not said.
   Stint pace ("pace"): every 5 laps of a stint, from 4 clean laps on, when there is something worth
@@ -94,8 +111,10 @@ lap log as it is at the press, clean laps only, the game's invalid laps left out
 Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint.", "Last
 lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap
 1:48.7.", "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths.", and the track limits
-("Track limits, 2.5 of 4.", "Track limits not known."). In iRacing no lap is
-known to be invalid (it gives no such flag), so a cut lap counts there.
+("Track limits, 2.5 of 4.", "Track limits not known."), and in a race the class pace ("Class pace:
+you're 0.3 off the fastest."). iRacing gives no flag for a lap that does not count: a lap on which
+the player left the track (PlayerTrackSurface, iracing_source.py) is taken as invalid for pace, so it
+is no best lap, average or comparison there; a cut that stays on the track still counts.
 
 When the calls above are said: they wait (Radio._held) and go one at a time, each SPACING_S after
 the last one ended (the pit calls' info lines count: the server says so with Radio.spoke()), in the
@@ -152,6 +171,7 @@ import time
 
 from . import brakes as brakesmod
 from . import limits as limitsmod
+from . import racepace
 from .model import full_course_yellow, not_driven
 from .plans import TYRE_CHANGE_PCT
 from .radiolog import RadioLog
@@ -223,6 +243,12 @@ PACE_EVERY = 5
 PACE_MIN_LAPS = 4
 PACE_LAPS = 6               # the laps compared (the most recent clean ones of the stint)
 PACE_SAY_S = 0.2            # a difference to the car ahead worth saying (a lap)
+TREND_AHEAD_S = 10.0        # the gap trend: the car ahead followed within this many seconds ...
+TREND_BEHIND_S = 5.0        # ... the car behind within this many (over GAP_MIN_S: closer, it is right there)
+TREND_REPEAT_S = 180.0      # the same trend on the same car not said again within this long ...
+TREND_REVERSE_S = 60.0      # ... the other way, not within this long
+TREND_AFTER_GAPS_S = 30.0   # ... nor this soon after the lap call said the gaps
+TREND_KEEP_S = 20.0         # the trend call waits this long for its moment, then is dropped
 SPREAD_SAY_S = 0.2          # a sector's spread (standard deviation) worth saying, at least...
 SPREAD_SAY_FRAC = 0.008     # ... and this share of the sector
 CLOCK_BACK_S = 5.0          # the clock going back this far is a restart (as the sources take it)
@@ -233,13 +259,13 @@ LIMITS_KEEP_S = 120.0       # the track limits call waits this long for its mome
 INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wait this long in the voice's queue
 # The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
 # again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
-LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits")
+LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits", "trend")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
                  "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned",
-                 "_brake_warned")
+                 "_brake_warned", "_trend_said", "_gaps_said_at")
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "trend": 4.5, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
 # Incidents (hits.py).
 INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
@@ -376,14 +402,17 @@ LAP_VARIANTS = ("delta", "gaps", "average")
 
 def lap_words(entry: dict, recent: list[float], rivals: dict | None, race: bool, gaps: bool,
               prev_s: float | None = None, best_before_s: float | None = None,
-              variant: str | None = None) -> str:
+              variant: str | None = None, fastest_in_class: bool = False) -> str:
     """The call over the line (see the module notes). `variant`: "delta" (the lap against the one
     before: "Lap 1:49.3, 4 tenths quicker than last lap."), "gaps" ("Lap 1:49.3. Gap ahead 2.4
     seconds, gained 3 tenths. Gap behind ..."), "average" ("Lap 1:49.3. Last five average 1:49.8.");
-    None: all of them in one call. ", best lap" goes with every one. A variant with nothing to add
-    gives the lap time alone."""
+    None: all of them in one call. ", best lap" goes with every one (", fastest lap in class" in its
+    place with `fastest_in_class`: in a race, the lap beat every other class car's best lap). A
+    variant with nothing to add gives the lap time alone."""
     clean = entry.get("clean")
     best = ", best lap" if clean and best_before_s is not None and entry["lap_time_s"] < best_before_s else ""
+    if clean and fastest_in_class:
+        best = ", fastest lap in class"
     time_words = f"Lap {lap_time_words(entry['lap_time_s'])}"
     if variant == "delta":
         own = own_delta_words(entry["lap_time_s"], prev_s, None) if clean else ""
@@ -753,14 +782,17 @@ def _off_words(diff: float) -> str:
 
 
 def pace_report(lap_log: list[dict], *, stint_from: int = 0, ahead: dict | None = None,
-                ahead_laps: list[dict] | None = None, race: bool = False, in_pit: bool = False) -> tuple[str, dict]:
+                ahead_laps: list[dict] | None = None, race: bool = False, in_pit: bool = False,
+                class_pace: dict | None = None) -> tuple[str, dict]:
     """The pace key: "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3
     tenths a lap quicker this stint." The last lap (", best lap" when it beat every clean lap before
     it, from the second; ", through the pits", ", invalid" or ", not counted" when it is not a clean
     one), the average of the last five clean laps (from three), the best clean lap this session
     (left out when it is the last lap), and in a race, out of the pit lane, the stint against the
-    car one place ahead in the class (from 3 clean laps each: ahead_pace_words). "No lap time yet."
-    before the first lap. Returns (words, figures for the radio log)."""
+    car one place ahead in the class (from 3 clean laps each: ahead_pace_words), and the class pace
+    (`class_pace`, the engineer's state["class_pace"]: "Class pace: you're 0.3 off the fastest.",
+    racepace.class_pace_words). "No lap time yet." before the first lap. Returns (words, figures for
+    the radio log)."""
     if not lap_log:
         return "No lap time yet.", {"laps": 0}
     last = lap_log[-1]
@@ -799,6 +831,11 @@ def pace_report(lap_log: list[dict], *, stint_from: int = 0, ahead: dict | None 
         figs["ahead"] = {"number": ahead.get("number"), "diff_s": None if diff is None else round(diff, 3)}
         if words:
             parts.append(words)
+    if race and class_pace:
+        words = racepace.class_pace_words(class_pace)
+        if words:
+            parts.append(words)
+            figs["class_pace"] = {"off_s": class_pace.get("off_s"), "fastest": class_pace.get("fastest_number")}
     return " ".join(parts), figs
 
 
@@ -1046,6 +1083,15 @@ class Radio:
         # ahead, by the engineer's rule for another car's laps (rivallaps.py).
         self.rival_laps = RivalLaps()
         self._pace_said_lap = None
+        self._class_said: tuple | None = None  # (lap, words) the class pace was last said with the lap call
+        # The gap to the class cars either side over a sliding window (racepace.GapTrend), the trend
+        # last said each side ((car number, way, when)), when the lap call last said the gaps, the
+        # driver's lap for the rate a lap, and the trend as shown (state["radio"]["trend"]).
+        self._trend = racepace.GapTrend()
+        self._trend_said: dict = {}
+        self._gaps_said_at = -1e9
+        self._lap_s: float | None = None
+        self._trend_state: dict = {}
         self._straights = Straights()
         self._quiet_until = -1e9               # no info call before this (one at a time, spaced)
         self._lap_variant = 0                  # which lap call is next (LAP_VARIANTS, in turn)
@@ -1095,7 +1141,8 @@ class Radio:
         ahead = self._car_ahead(state)
         return pace_report(lap_log, stint_from=self._stint_start_lap, ahead=ahead,
                            ahead_laps=self.rival_laps.laps(ahead["id"]) if ahead else [],
-                           race=bool((state.get("session") or {}).get("race")), in_pit=bool(player.get("in_pit")))
+                           race=bool((state.get("session") or {}).get("race")), in_pit=bool(player.get("in_pit")),
+                           class_pace=state.get("class_pace"))
 
     # -- every update -----------------------------------------------------------------------------
     def update(self, snap, state: dict, lap_log: list[dict], voice_free: bool = True) -> dict:
@@ -1229,6 +1276,9 @@ class Radio:
         if race:
             self._retirements(snap, me, now, multi, over)
 
+        # The gap trend to the class cars either side, and a steady one held to be said.
+        self._gap_trend(state, me, now, race, quiet or in_pit or fcy)
+
         # The info calls: one at a time and spaced out, on a long straight (once they are known),
         # never with a car close, and not in a pack (a tyre call kept waiting long goes anyway).
         close_now = self.close_calls and close["busy"]
@@ -1304,6 +1354,10 @@ class Radio:
                 self._brake_warned = tuple(st) if st else None
             if tag == "temps" and track is not None:
                 self._temps_said = (track, air)
+            if tag == "lap" and (figs or {}).get("variant") == "gaps":
+                self._gaps_said_at = now
+            if tag == "trend" and figs:
+                self._trend_said[figs["side"]] = (figs["number"], figs["way"], now)
             if tag == "incident":
                 self._incident_said()
             break
@@ -1325,6 +1379,9 @@ class Radio:
                 "air_start_c": None if self._temps0[1] is None else round(self._temps0[1], 1)},
             "out": list(self._out),
             "pace": self._pace,
+            # The gap trend each side (racepace.GapTrend): {"number", "closing_s_per_lap", "steady",
+            # "span_s"}; a side is left out with no trend followed.
+            "trend": self._trend_state,
             "last_lap": self._last_lap,
             "incident_pending": self._incident_pending,   # PitCalls' re-check call waits for it
             "incident_said": self._incident_done or None,
@@ -1691,15 +1748,21 @@ class Radio:
                       and before.get("lap_time_s") and before.get("lap") == entry.get("lap", 0) - 1 else None)
             earlier = [e["lap_time_s"] for e in lap_log[:i] if e.get("clean") and not e.get("pitted") and e.get("lap_time_s")]
             best_before = min(earlier) if len(earlier) >= 2 else None
+            # In a race, a lap quicker than every other class car's best: "fastest lap in class".
+            fastest = race and self._fastest_in_class(entry, state, earlier)
             # The lap time at once, at the line ("Lap 1:49.3, best lap."): never held back.
-            bare = lap_words(entry, [], None, False, False, None, best_before, variant="average")
+            bare = lap_words(entry, [], None, False, False, None, best_before, variant="average",
+                             fastest_in_class=fastest)
             self._now_call(bare, INFO, LAP_TIME_STALE_S, "lap_time",
-                           {"lap": entry.get("lap"), "lap_time_s": entry.get("lap_time_s")})
+                           {"lap": entry.get("lap"), "lap_time_s": entry.get("lap_time_s"),
+                            **({"fastest_in_class": True} if fastest else {})})
             self.spoke(bare, now)
             # Then one of three details, in turn, when there is a moment; one with nothing to add (no
-            # gaps yet, say) gives way to the next.
-            detail = ""
-            for k in range(len(LAP_VARIANTS)):
+            # gaps yet, say) gives way to the next. In a race, every CLASS_PACE_EVERY laps at most, the
+            # class pace takes the lap's turn ("Class pace: you're 0.3 off the fastest.").
+            detail = self._class_pace_due(entry, state, race)
+            variant = "class" if detail else None
+            for k in range(len(LAP_VARIANTS) if not detail else 0):
                 variant = LAP_VARIANTS[(self._lap_variant + k) % len(LAP_VARIANTS)]
                 if variant == "gaps" and not self.gap_calls:
                     continue
@@ -1708,7 +1771,10 @@ class Radio:
                     self._lap_variant = (self._lap_variant + k + 1) % len(LAP_VARIANTS)
                     break
             else:
-                self._lap_variant = (self._lap_variant + 1) % len(LAP_VARIANTS)
+                if not detail:
+                    self._lap_variant = (self._lap_variant + 1) % len(LAP_VARIANTS)
+            if variant == "class":
+                self._class_said = (entry.get("lap") or 0, detail)
             self._last_lap = {"lap": entry["lap"], "words": f"{bare} {detail}".strip()}
             if detail:
                 self._hold(self._lap_builder(entry, detail, variant, state.get("rivals")), now, LAP_HOLD_S, "lap")
@@ -1937,6 +2003,107 @@ class Radio:
             theirs = self.rival_laps.laps(now["id"]) if same else []
             return pace_words(mine, theirs, now["number"] if same else None), \
                 {"ahead": now.get("number") if now else None, "same_car": same}
+        return build
+
+    def _class_pace_due(self, entry: dict, state: dict, race: bool) -> str:
+        """The class pace for the lap call ("Class pace: you're 0.3 off the fastest.", from the engineer's
+        state["class_pace"]: racepace.py), or "" when it is not due: only in a race, with the pace calls
+        on, from lap CLASS_PACE_FROM_LAP, every CLASS_PACE_EVERY laps at most (the same words again only
+        after CLASS_PACE_SAME_LAPS), and never on a stint pace call's line (it has its own pace call)."""
+        lap = entry.get("lap") or 0
+        if not (race and self.pace_calls) or lap < racepace.CLASS_PACE_FROM_LAP or entry.get("pitted"):
+            return ""
+        if (lap - self._stint_start_lap + 1) % PACE_EVERY == 0:
+            return ""
+        words = racepace.class_pace_words(state.get("class_pace"))
+        if not words:
+            return ""
+        if self._class_said is not None:
+            was, said = self._class_said
+            if lap - was < racepace.CLASS_PACE_EVERY or (said == words and lap - was < racepace.CLASS_PACE_SAME_LAPS):
+                return ""
+        return words
+
+    @staticmethod
+    def _fastest_in_class(entry: dict, state: dict, earlier: list[float]) -> bool:
+        """The lap just done (a clean lap that counts, from lap 2) is quicker than every other car of
+        the player's class has gone (their best laps on the timing rows) and than the player's own
+        clean laps before it: the fastest lap in the class. False with no other class car's best."""
+        t = entry.get("lap_time_s")
+        if not t or not entry.get("clean") or entry.get("pitted") or entry.get("invalid") or (entry.get("lap") or 0) < 2:
+            return False
+        p = state.get("player") or {}
+        cars = state.get("cars") or []
+        me = next((c for c in cars if c.get("id") == p.get("id")), None)
+        if me is None:
+            return False
+        others = [c["best_lap_s"] for c in cars if c.get("cls") == me.get("cls") and c.get("id") != me.get("id")
+                  and isinstance(c.get("best_lap_s"), (int, float)) and c["best_lap_s"] > 0]
+        return bool(others) and t < min(others) and t < min(earlier, default=math.inf)
+
+    def _gap_trend(self, state: dict, me, now: float, race: bool, quiet: bool) -> None:
+        """The gap to the class car ahead and behind, every update, into the sliding window
+        (racepace.GapTrend), and a steady trend held to be said ("Closing 0.4 a lap on the car ahead,
+        gap 2.1."). Followed only in a race, on the same lap, neither car in the pit lane, with a gap
+        from the game or the app's estimate (not quiet: the start, a yellow, the finish, the pit lane).
+        Said only with the gap calls on, out of a race's first laps and the laps the pit calls need,
+        within TREND_AHEAD_S of the car ahead or TREND_BEHIND_S of the car behind and over GAP_MIN_S,
+        one at a time, not again for the same car the same way within TREND_REPEAT_S (the other way
+        TREND_REVERSE_S), nor within TREND_AFTER_GAPS_S of the lap call's gaps or while they wait."""
+        rivals = state.get("rivals") or {}
+        pace = self.rival_laps.pace(me.id)
+        avg = (state.get("player") or {}).get("avg_lap_s")
+        self._lap_s = pace or (avg if isinstance(avg, (int, float)) and avg > 0 else None) or me.best_lap_s or me.last_lap_s
+        out = {}
+        for side in ("ahead", "behind"):
+            r = rivals.get(side) or {}
+            follow = bool(race and r and not quiet and not r.get("in_pit") and not me.in_pit
+                          and r.get("gap_s") is not None and (r.get("laps_apart") or 0) == 0
+                          and r.get("gap_from") in ("game", "estimate"))
+            self._trend.note(side, now, r.get("number") if follow else None, r.get("gap_s") if follow else None,
+                             r.get("gap_from"))
+            t = self._trend.trend(side, now, self._lap_s) if follow else None
+            if t is None or t["closing_s_per_lap"] is None:
+                continue
+            out[side] = {"number": r.get("number"), "closing_s_per_lap": round(t["closing_s_per_lap"], 2),
+                         "steady": t["steady"], "span_s": t["span_s"]}
+            if not t["steady"] or not self.gap_calls or self._early or self._stop_near(state):
+                continue
+            gap = t["gap_s"]
+            if gap is None or gap <= GAP_MIN_S or gap > (TREND_AHEAD_S if side == "ahead" else TREND_BEHIND_S):
+                continue
+            way = 1 if t["closing_s_per_lap"] > 0 else -1
+            last = self._trend_said.get(side)
+            if last is not None and last[0] == r.get("number") and \
+                    now - last[2] < (TREND_REPEAT_S if last[1] == way else TREND_REVERSE_S):
+                continue
+            if now - self._gaps_said_at < TREND_AFTER_GAPS_S or any(
+                    h.tag == "trend" or (h.tag == "lap" and (h.figures or {}).get("variant") == "gaps")
+                    for h in self._held):
+                continue
+            self._hold(self._trend_builder(side, r.get("number"), way), now, TREND_KEEP_S, "trend")
+        self._trend_state = out
+
+    def _trend_builder(self, side: str, number, way: int):
+        """The gap trend call, worded as it is said: the same car still on that side, its trend still
+        steady the same way, the rate and the gap of that moment; else dropped."""
+        base = {"side": side, "number": number, "way": way}
+
+        def build(ctx):
+            now = self._last_t if self._last_t is not None else 0.0
+            t = self._trend.trend(side, now, self._lap_s)
+            if ctx is not None:
+                live = ((ctx.get("state") or {}).get("rivals") or {}).get(side) or {}
+                if live.get("number") != number:
+                    return "", dict(base, now=live.get("number"))
+            if not t or not t["steady"] or t["car"] != number or t["closing_s_per_lap"] is None \
+                    or (1 if t["closing_s_per_lap"] > 0 else -1) != way:
+                return "", base
+            gap = t["gap_s"]
+            if gap is None or gap <= GAP_MIN_S:
+                return "", dict(base, gap_s=gap)
+            return racepace.trend_words(side, t["closing_s_per_lap"], gap), \
+                dict(base, closing_s_per_lap=round(t["closing_s_per_lap"], 2), gap_s=gap, span_s=t["span_s"])
         return build
 
     @staticmethod
