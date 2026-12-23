@@ -1283,6 +1283,13 @@ class PitCalls:
             if (now - self._recheck["at"] > TYRE_KEEP_S
                     or (sets is not None and self._recheck["sets"] is not None and sets != self._recheck["sets"])):
                 self._recheck = None         # too old, or new tyres: let go unsaid
+        if not in_pit and state["session"].get("in_car") is False:
+            # The driver at the monitor with the car out on the track (Le Mans Ultimate's mInRealtime 0;
+            # the AI may be driving it): no driving call, only a practice data run's line and the race
+            # brief, as in the garage (where the calls below go on). The repeat key works as ever.
+            self._pending.clear()
+            self._forget("not in the car")
+            return self._datarun_now(state, voice_free) or self._brief_now(state, voice_free)
         if in_pit:
             self._pending.clear()
             self._forget("in the pits")

@@ -108,6 +108,21 @@ local yellow flags only, and they do not slow the field (see [Flags](#flags)).
 As a precaution, any car whose class name contains "pace" or
 "safety" is left out of the car list.
 
+### Replays, the monitor and the AI
+
+The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4)
+(MIT licence; thanks to its authors: its LMU mapper reads nothing while no
+player's car has a live driver, which is a replay, and takes the driver as in
+the car only while `mInRealtime` is 1; its spotter is off at the monitor). The
+rules below are the app's own code. The app only reads: shared memory, and GET
+on the web API. It never drives the car or sets the pit menu.
+
+| What | From the game | What the app does |
+|---|---|---|
+| A replay playing | Your car (`mIsPlayer`) with no live `mControl` (0 you, 1 the AI, 2 a remote driver): 3 (replay) or -1 (nobody). Or no car marked as yours and every car's `mControl` 3. | A short wait, like iRacing's replay: Main and the Pit screen say "Replay playing. Paused until you are back in the live session." Nothing from the replay is read: no lap, fuel, energy, tyre wear, lap time, map point or practice figure is counted, logged, learnt or said. When the replay ends the same session goes on (the replay's clock is not taken as a restart), and a practice data run carries on with it. |
+| At the monitor or in the garage screen | `mInRealtime` 0 (`extra["in_realtime"]` False) | No lap is clean (no fuel, energy, wear, lap time, sector, crossover, pit lane or cold-tyre figure from it; a practice data run takes no figure from it either), no car's samples go to the map (a lap in progress then is dropped), and no driving call is made: no lap time, gap, traffic, "Clear.", box countdown or tyre call (held calls wait). What the garage needs before the car goes out goes on: the practice data run's lines and the race brief are said, the pit menu is read, the repeat key answers, and the race plan and the brief are worked out as ever. The lap log marks the lap `"not_driven": "monitor"`. The live state says `session.in_car` false. |
+| The AI driving your car | Your car's `mControl` 1 (`extra["player_control"]` `"ai"`) | Its laps are not clean ones and are not drawn on the map, quietly: nothing is said about it. The lap log marks the lap `"not_driven": "ai"`. The pit limiter reminders are off then too (see the Pit limiter row). |
+
 ### Classes
 
 The game's class names are mapped to the names the screens have colours for:
@@ -754,6 +769,10 @@ These are still assumptions:
   sectors 1, 2, 3");
 - the pit limiter: whether `mSpeedLimiter`, `mSpeedLimiterAvailable` and
   `mInRealtime` move as the app assumes (see the Pit limiter row above);
+- a replay, the monitor and the AI: what `mControl` and `mInRealtime` read
+  while one of the game's replays plays, at the monitor and in the garage
+  screen (see [Replays, the monitor and the AI](#replays-the-monitor-and-the-ai);
+  the diagnostic printout shows them);
 - a puncture: how the flat flag (`mFlat`) and the pressure (`mPressure`) move
   when a tyre goes down, slowly or at once, and what the tread (`mWear`) of the
   punctured tyre does (see the Punctures row above);
@@ -836,12 +855,15 @@ It shows:
 - the raw weather: `mRaining`, the driest, average and wettest path wetness,
   track and air temperature, dark cloud, cloud coverage, and the wind vector
   with its size ("m/s?": the unit is not confirmed);
+- the driving: whether the driver is in the car (`mInRealtime`) and who has
+  your car (`mControl`: you, the AI or a remote driver);
 - the compounds: how many cars name one (and the first few), the car's compound
   list, those offered as new sets, and the pit menu's tyres (with its options and
   whether they are mixed).
 
 While there is no data it prints the waiting message instead, once each time it
-changes.
+changes. For a replay it also prints what the replay rule was read from: the
+session's `mInRealtime`, your car's `mControl` and every `mControl` seen.
 
 ## Troubleshooting
 
@@ -859,6 +881,7 @@ waiting when it starts.
 | Le Mans Ultimate's shared memory is ... bytes but this reader expects .... | The game's layout is smaller than the app expects, probably after a game update. | See [After a game update](#after-a-game-update). The app will not read until it is fixed. |
 | Le Mans Ultimate is running. Waiting for a session to load. | The game is in its menus. | Load a session. |
 | Session found. Waiting for your car to join it. | A session is loaded but you have no car in it yet. | Join the session with a car. |
+| Replay playing. Paused until you are back in the live session. | You are watching a replay. Nothing from it is counted or said. | Nothing: the app goes on when you leave the replay. See [Replays, the monitor and the AI](#replays-the-monitor-and-the-ai). |
 | Session found. Waiting for telemetry from your car: it starts when you are in the car. | No telemetry for your car yet. | Get in the car (the garage is enough). |
 | The Le Mans Ultimate reader only works on Windows, on the PC running the game. | The app was started on another system. | Run it on the PC that runs the game. |
 | Waiting for your car's data | A reading came without your car in it. Once the app has shown your car, the last picture stays on screen with this message. | Usually nothing: it clears with the next good reading. If it stays, check you are still in the session. |

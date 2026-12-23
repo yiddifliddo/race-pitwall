@@ -1970,8 +1970,9 @@ menus, when the game is closed, when you stop the app with Ctrl+C, and when you
 close the app's console window: it is written to the car book on the way out
 (the game's volume is put back first). A short wait after which the same
 session comes back (watching a replay, iRacing's data stalling for a moment)
-leaves the run on. Stopping the app from the start window ends it at once:
-what was written up to the last lap is kept, but the run is not ended. And it
+leaves the run on, and nothing from the replay is counted in it. Stopping the
+app from the start window ends it at once: what was written up to the last lap
+is kept, but the run is not ended. And it
 never waits for its end to be kept: see
 [Where it shows next time](#where-it-shows-next-time).
 
@@ -2767,6 +2768,30 @@ driving; iRacing out of the car), for a car without a limiter (with iRacing:
 on an oval), or after the flag. While you are in the pit lane, the top bar on
 Main shows **Limiter on** or **LIMITER OFF**. The demo race shows it too: the
 simulated driver always uses the limiter, so nothing is said.
+
+### Replays and the monitor (Le Mans Ultimate)
+
+The app takes figures only from laps you drive yourself, live (the idea
+comes from CrewChief). It only reads the game: it never drives the car or
+sets the pit menu.
+
+- **Watching a replay** (the start, say): the app pauses. Main and the Pit
+  screen say "Replay playing. Paused until you are back in the live
+  session." Nothing from the replay is counted, logged, learnt or said: no
+  fuel, tyre wear, lap times, practice data run figures, car book figures or
+  map points. When you leave the replay, the same session goes on, and a
+  practice data run carries on with it.
+- **At the monitor or in the garage screen**: no lap counts for fuel, energy,
+  tyre wear, lap times, sectors, the practice data run or the map, and Bernie
+  makes no driving calls (no lap times, gaps, traffic, "Clear.", box
+  countdown or tyre calls). What you need in the garage before you go out
+  goes on as before: the practice data run's lines and the race brief are
+  said, the pit menu is read, the repeat key answers, and the race plan and
+  the brief are worked out.
+- **The AI driving your car**: its laps are not counted as yours (no fuel,
+  wear or pace figure, nothing on the map). Nothing is said about it.
+
+Not yet seen live: what the game gives in a replay and at the monitor.
 
 ### Race length
 
@@ -4449,6 +4474,7 @@ The screens and the black window say what the app is waiting for.
 | Waiting for iRacing. Start it, then join a session. | Start iRacing. |
 | ... is running. Waiting for a session to load. | Load a session. |
 | Session found. Waiting for your car to join it. | Join the session with a car. |
+| Replay playing. Paused until you are back in the live session. | Nothing: Le Mans Ultimate is playing a replay. The app goes on when you leave it (see [Replays and the monitor](#replays-and-the-monitor-le-mans-ultimate)). |
 | Session found. Waiting for telemetry from your car: it starts when you are in the car. | Get in the car (the garage is enough). |
 | Waiting for your car's data | Usually nothing: it clears by itself. If it stays, check you are still in the session. |
 | iRacing has stopped sending data. Waiting for it to start again. | Check iRacing is still running. |
@@ -4829,6 +4855,9 @@ says why.
 - **The pit limiter is not yet seen live** in either game. The first session
   with it will show whether the game's limiter figures move as the app reads
   them (see [The pit limiter](#the-pit-limiter)).
+- **Replays and the monitor are not yet seen live** in Le Mans Ultimate. The
+  first replay watched will show whether the game marks it as the app reads
+  it (see [Replays and the monitor](#replays-and-the-monitor-le-mans-ultimate)).
 - Not yet seen in Le Mans Ultimate: a lap-limited race, a
   standing start, classes other than GT3 (Hypercar, LMP2, LMP3, GTE), a car
   without virtual energy, and a team race.

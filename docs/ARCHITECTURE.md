@@ -151,7 +151,7 @@ In words:
 | Module | Owns | Main names |
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
-| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()` |
+| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `not_driven()` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
@@ -309,6 +309,16 @@ The engineer, the radio and the traffic calls all ask this one function. Up to
 lit", and at Barcelona on 18 December 2026 that called stops cheap and
 switched the undercut off in Le Mans Ultimate with every car at racing speed.
 
+And the one rule for a car not driven live by the player: `not_driven(snap)`
+is `"monitor"` when the source says the driver is at the monitor or in the
+garage screen (`extra["in_realtime"]` False: Le Mans Ultimate's `mInRealtime`
+0), `"ai"` when the AI drives the player's car (`extra["player_control"]`
+`"ai"`), else None (a source that does not say is driven live). The engineer
+takes no figure from such a lap; the state carries `session.in_car` and
+`session.not_driven`, and the radio, the traffic calls and the pit calls are
+quiet while `in_car` is false (the pit calls still say a data run's lines and
+the race brief). A replay is never a snapshot: the sources wait instead.
+
 ### lmu_source.py
 
 `LmuSource` reads the game's shared memory (`LMU_Data`) read-only, using
@@ -357,6 +367,16 @@ agree. On top of the raw data it:
   `available` (`mSpeedLimiterAvailable`), `on` (`mSpeedLimiter`) and `live`
   (`mInRealtime`, and the player's `mControl` 0: not at the monitor, not the
   AI); not yet seen live;
+- waits while a replay plays (`live_player()`, the rule CrewChief uses): the
+  player's car (`mIsPlayer`) with no live `mControl` (0 player, 1 AI, 2
+  remote; 3 is replay, -1 nobody), or no player's car with every car's
+  `mControl` 3, raises `SourceNotReady(REPLAY)` before anything is read or
+  kept, so the session (and its clock) goes on as it was when the replay ends;
+  passes on `extra["in_realtime"]` (`mInRealtime`) and
+  `extra["player_control"]` (`"player"`, `"ai"`, `"online"`) for
+  `model.not_driven`; and draws nothing on the map at the monitor (every lap in
+  progress dropped) nor from the AI's laps in the player's car; not yet seen
+  live;
 - never reports a full-course yellow: `extra["full_course_yellow"]` is always
   `None`, because the game has none. Its yellows are local, sector by sector.
   The game's phase 6 (rFactor 2's full-course yellow) is passed on as `flag`
@@ -520,7 +540,10 @@ Its parts:
   lap of a session, a lap with any time in the pits, or a lap with any of it
   under a full-course yellow (`model.full_course_yellow`: iRacing only; the
   state carries it as `session.full_course_yellow`, null where the game has
-  none). This is the fix for the first real race, where the
+  none), or a lap with any of it not driven live by the player
+  (`model.not_driven`: Le Mans Ultimate at the monitor, or the AI driving; its
+  lap log row says `not_driven`, and it feeds no sector best, crossover or pit
+  lane figure either). This is the fix for the first real race, where the
   formation lap and a crash on lap 1 skewed every rate.
 - **Fuel and energy** (`fuel.UsageTracker` twice) and **tyres** (`TyreTracker`,
   fed the condition of each lap: the kind of tyre and whether the track is wet).

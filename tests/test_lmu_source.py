@@ -45,6 +45,7 @@ class FakeGame:
         info.mEndET = 3600.0
         info.mGamePhase = 5
         info.mMaxLaps = 2147483647
+        info.mInRealtime = True                 # the driver in the car (not at the monitor)
         self.cars = 0
 
     def add_car(self, slot_id, driver, vehicle, cls, place, player=False):

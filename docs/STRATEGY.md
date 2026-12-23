@@ -104,6 +104,7 @@ decides which laps those are. A lap does **not** count if it is:
 | The opening lap of a session (lap 1) | A rolling start includes formation running, a standing start includes the launch, and in practice it is the lap out of the garage. None of it is racing pace. |
 | Any lap with time in the pits | The in-lap and the out-lap both include pit lane running, and fuel may have gone in. |
 | Any lap with time under a full-course yellow | Under a full-course yellow (in iRacing, behind the pace car) a lap takes much longer on much less fuel. Three such laps once read as fuel for 59 laps with fuel for 24 in the car. |
+| Any lap with time not driven live by you (Le Mans Ultimate) | At the monitor or in the garage screen (`mInRealtime` 0), or with the AI driving your car (`mControl` 1), the lap is not your pace, fuel or wear (`model.not_driven`). It feeds no sector best, crossover, cold-tyre or practice data run figure either, the lap log marks it `not_driven`, and at the monitor no driving call is made. A replay is never read at all: the app waits until it ends. |
 
 **What a full-course yellow is.** The game has the whole field slowed. Only the
 game's reader can say so (`extra["full_course_yellow"]` is `True`,

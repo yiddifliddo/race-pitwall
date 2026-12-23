@@ -56,6 +56,13 @@ and troubleshooting, in plain words. This README is the project overview.
   idea from CrewChief), at most once every 30 seconds each, only while you are
   driving. Main shows "Limiter on" or "LIMITER OFF" while you are in the pit
   lane. Le Mans Ultimate and iRacing (not on ovals); the app only reads it.
+- **Replays and the monitor:** only laps you drive live count. While Le Mans
+  Ultimate plays a replay the app pauses ("Replay playing" on Main), so a
+  replay never feeds the fuel, tyres, lap times, practice data or the map. At
+  the monitor or in the garage screen no lap counts and no driving call is
+  made, while the garage's calls, the pit menu, the plan and the brief go on.
+  Laps the AI drives in your car do not count either (the idea from
+  CrewChief). iRacing's replays are paused the same way.
 - **Weather and tyres:** rain, track wetness and its trend (getting wetter,
   drying), track and air temperature and wind in mph, from both games; which
   kind of tyre every car is on (slicks, inters, wets); and the lap-time

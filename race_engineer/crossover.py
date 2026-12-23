@@ -227,8 +227,11 @@ class Crossover:
 
     # -- the samples ---------------------------------------------------------------------------
     def note(self, now: float, order: list, player, *, fcy: bool = False, yellow_sectors=None,
-             stop_kph: float = 0.0, book=None, sector_ends=None, wetness: float | None = None) -> None:
-        """Every update, after the CompoundBook: each class car's sectors and laps as they are done."""
+             stop_kph: float = 0.0, book=None, sector_ends=None, wetness: float | None = None,
+             player_away: bool = False) -> None:
+        """Every update, after the CompoundBook: each class car's sectors and laps as they are done.
+        `player_away`: the player's car is not driven live by the player now (model.not_driven: the
+        driver at the monitor, the AI driving it): the sector it is in is not an ordinary one."""
         if self._t is not None and now < self._t - 1.0:          # the clock went back: a restart
             self.__init__()
         self._t = now
@@ -267,7 +270,7 @@ class Crossover:
                 w.pit = True
                 for j in range(idx, 3):                       # the rest of this lap is not ordinary either
                     w.dirty[j] = True
-            elif fcy or c.speed_kph < stop_kph or (idx < len(ys) and ys[idx]):
+            elif fcy or c.speed_kph < stop_kph or (idx < len(ys) and ys[idx]) or (player_away and c.id == player.id):
                 w.dirty[idx] = True
 
     def _sector_done(self, now, c, w: _Watch, k: int, secs, cat, src, wetness) -> None:

@@ -393,6 +393,12 @@ THE VOICE
   still on; at most once every 30 seconds each, only while you are driving.
   Main shows "Limiter on" or "LIMITER OFF" in the pit lane. The app only
   reads the limiter; with iRacing, not on ovals.
+  Replays and the monitor: only laps you drive live count. While Le Mans
+  Ultimate plays a replay the app pauses ("Replay playing" on Main), so a
+  replay never feeds the fuel, tyres, lap times, practice data or the map.
+  At the monitor or in the garage screen no lap counts and no driving call is
+  made; the garage's calls, the pit menu, the plan and the brief go on. Laps
+  the AI drives in your car do not count either (the idea from CrewChief).
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 
@@ -595,7 +601,7 @@ KNOWN LIMITS
   the pits only, so there is no tyre wear rate and no tyre warning, and it
   gives no live tyre pressure, so there is no puncture call. A puncture in Le
   Mans Ultimate has not been seen live yet, nor the pit limiter in either
-  game. The track
+  game, nor a Le Mans Ultimate replay or the monitor. The track
   map appears after your first clean lap. If it looks mirrored, please say so.
   In both games the track map is drawn from whole clean laps only, never the
   lap you leave the pits on or come in on, so the pit exit and entry roads

@@ -152,7 +152,7 @@ The live state. It has one of these shapes:
 | Shape | When | Pages |
 |---|---|---|
 | `{}` | Right after start-up, before the first update | Draw nothing yet |
-| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null, "race_brief": null, "data_run_sessions": null, "rain_check": null}` | The source has nothing to show yet (game not running, no session, no telemetry from your car), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
+| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null, "race_brief": null, "data_run_sessions": null, "rain_check": null}` | The source has nothing to show yet (game not running, no session, no telemetry from your car, a replay playing: "Replay playing. Paused until you are back in the live session." in Le Mans Ultimate, "Replay playing. Waiting for live driving." in iRacing), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
 | The full state, below | Normally | Draw everything |
 | The full state with `"waiting": "Waiting for your car's data"` | A snapshot came without your car in it: this is the last good state again | Draw it and show the message |
 | `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
@@ -582,6 +582,7 @@ first). These are the same entries written to the log file. One entry:
 | `compound` | The game's name for the tyres the lap began on, or null |
 | `compound_cat` | The kind of tyre the lap began on: `dry`, `inter` or `wet` (null if not known) |
 | `pitted` | Any time in the pits on this lap |
+| `not_driven` | Only on a lap some of which was not driven live by the player (Le Mans Ultimate): `"monitor"` (the driver at the monitor or in the garage screen) or `"ai"` (the AI drove the car). Such a lap is never clean |
 | `invalid` | Only on a lap the game called invalid (Le Mans Ultimate's lap-invalid flag set during the lap, track limits or an off): `true`. The pace, sector and consistency keys leave it out |
 | `tyre_temps_c` | Each tyre's temperature (C) FL, FR, RL, RR as the lap ended (radio.py), or null when the game does not give them: in Le Mans Ultimate, as CrewChief reads it, each of the three points' inner layer averaged with the carcass (else that point's surface), the three averaged; in iRacing the carcass |
 | `tyre_temps_from` | What `tyre_temps_c` was made from: `"inner_carcass"`, `"surface"` or `"mixed"` (Le Mans Ultimate), `"carcass"` (iRacing); null without temperatures |
@@ -1564,6 +1565,8 @@ by calling `Engineer.update()` directly (as the tests do) does not have them.
 | `track_rev` | int | | Compare with `/api/track` `rev`; reload the map when it differs |
 | `race` | bool | | A race session (not practice, qualifying or warm-up). The simulator's session is a race. The gap call is made in races only. |
 | `kind` | string | | The session in a word: `"Practice"`, `"Qualifying"`, `"Warm-up"`, `"Race"` or `"Test day"` (`model.session_kind`, from the game's session number). The simulator's session is `"Race"`. The lap log's and the radio log's headers carry the same word as `session_kind`, and `/api/history` gives each saved session's as `kind` (`"Race"` or `"Not a race"` for a log from before the word). |
+| `in_car` | bool or null | | Le Mans Ultimate: true with the driver in the car, false at the monitor or in the garage screen (`mInRealtime` 0). While false no lap counts and no driving call is made (the radio, traffic and pit calls are quiet; a practice data run's lines and the race brief are still said, the pit menu is read, the repeat key answers). Null when the game does not say (iRacing, the simulator) |
+| `not_driven` | string or null | | Why the car is not driven live by the player now (`model.not_driven`): `"monitor"` (`in_car` false) or `"ai"` (the AI is driving your car, Le Mans Ultimate's `mControl` 1: its laps are not clean ones, and nothing is said about it); null otherwise |
 
 Pages: the flag chip reads "Finished", "Full course yellow" (only when
 `full_course_yellow` is true), "Yellow: sector 2", "Yellow: sectors 1, 2, 3"

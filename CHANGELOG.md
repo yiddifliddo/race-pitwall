@@ -101,6 +101,29 @@ While the version starts with 0, anything can still change between versions.
   the pits. The warning clears once the tyre is changed. If the driver
   stays out, the next lap's box call is said as for any stop. iRacing gives
   no live tyre pressure or flat flag, so there is no puncture call there.
+- Le Mans Ultimate: a replay is no longer read as if it were the race (the
+  idea from CrewChief). Before, watching a replay (the start, say) fed its
+  laps into the fuel, tyre wear, lap times, the practice data run, the car
+  book and the track map, and a replay's fuel could show on Main. Now the
+  app pauses while a replay plays: Main and the Pit screen say "Replay
+  playing. Paused until you are back in the live session.", and nothing from
+  the replay is counted, logged, learnt or said. When the replay ends the
+  same session goes on, and a practice data run carries on with it. A replay
+  is when your car has no live driver in the game's data (`mControl` 3,
+  replay).
+- Le Mans Ultimate at the monitor or in the garage screen (`mInRealtime` 0):
+  no lap, fuel, energy, tyre wear, lap time, sector, cold-tyre, map point or
+  practice figure is counted, and no driving call is made (no lap times, gaps,
+  traffic, "Clear.", box countdown or tyre calls). What the garage needs
+  before the car goes out goes on as before: the practice data run's lines
+  and the race brief are said, the pit menu is read, the repeat key answers,
+  and the race plan and the brief are worked out. The lap log marks such a
+  lap `not_driven: "monitor"`.
+- Le Mans Ultimate: laps the AI drives in your car (`mControl` 1) are no
+  longer taken as yours. They are not clean laps, so they set no fuel, wear
+  or pace figure and are not drawn on the map. Nothing is said about it.
+  The lap log marks such a lap `not_driven: "ai"`. Not yet seen live: the
+  values the game gives in a replay and at the monitor.
 
 ### Changed
 

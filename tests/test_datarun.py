@@ -3328,9 +3328,9 @@ class EngineerDataRunKeptTests(unittest.TestCase):
         self.assertEqual((closed, len(got["book"].puts)), ([1], n))
 
     def test_a_short_wait_leaves_the_run_on_and_the_same_session_goes_on_counting_laps(self):
-        # A replay, iRacing's data stalling, the car not in the session yet: the same session comes
-        # back. The run was ended for good on any wait, so a 60 or 90 minute session was lost.
-        from race_engineer import iracing_source
+        # A replay (either game's), iRacing's data stalling, the car not in the session yet: the same
+        # session comes back. The run was ended for good on any wait, so a 60 or 90 minute session was lost.
+        from race_engineer import iracing_source, lmu_source
         got = self.kept(8)
         app, server = self.app(got)
         eng, sim = got["eng"], got["sim"]
@@ -3339,7 +3339,7 @@ class EngineerDataRunKeptTests(unittest.TestCase):
         eng.close = lambda: (closed.append(1), close())
         laps = eng._run.state()["laps"]["clean"]
         app._live = True
-        for message in (iracing_source.REPLAY, iracing_source.STALLED, iracing_source.NO_CAR,
+        for message in (iracing_source.REPLAY, lmu_source.REPLAY, iracing_source.STALLED, iracing_source.NO_CAR,
                         iracing_source.NO_SESSION, "Session found. Waiting for your car to join it."):
             app._wait(message)
             self.assertFalse(server.game_gone(message), message)
@@ -3366,8 +3366,8 @@ class EngineerDataRunKeptTests(unittest.TestCase):
                         "Waiting for Le Mans Ultimate. The game has been closed.",
                         'Waiting for Le Mans Ultimate. Start the game (with "Enable external plugins" on in its settings).'):
             self.assertTrue(server.game_gone(message), message)
-        for message in (iracing_source.REPLAY, iracing_source.STALLED, iracing_source.NO_CAR, iracing_source.NO_SESSION,
-                        "Session found. Waiting for your car to join it.", None, ""):
+        for message in (iracing_source.REPLAY, lmu_source.REPLAY, iracing_source.STALLED, iracing_source.NO_CAR,
+                        iracing_source.NO_SESSION, "Session found. Waiting for your car to join it.", None, ""):
             self.assertFalse(server.game_gone(message), message)
 
     def test_the_game_going_away_after_a_short_wait_still_ends_the_run(self):

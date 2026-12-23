@@ -25,7 +25,8 @@ from .crossover import Crossover
 from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
-from .model import CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, session_kind
+from .model import (CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, not_driven,
+                    session_kind)
 from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
                        tyre_name)
 from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
@@ -232,6 +233,9 @@ class Engineer:
         self._lap: int | None = None
         self._lap_dirty = False                  # the lap in progress is not a representative one
         self._lap_pitted = False
+        # Why the lap in progress was not driven live by the player for some of it (model.not_driven:
+        # "monitor", "ai"; the at-the-monitor one wins), or None. The lap log says it (_log_lap).
+        self._lap_not_driven: str | None = None
         self._lap_seen_at: float | None = None   # session time the lap in progress was first seen
         self._car_laps: dict[int, list] = {}     # car id -> [laps done, pitted this lap, recent lap times]
         self._flag_laps: int | None = None       # laps the player had done when the chequered flag came out
@@ -662,9 +666,14 @@ class Engineer:
         # (iRacing's caution). Never from the flag or the sector lights: in Le Mans Ultimate a yellow
         # in all three sectors is three local yellows and the field is still racing (model.py).
         fcy = full_course_yellow(snap)
+        # The driver at the monitor or in the garage screen, or the AI driving the car (model.not_driven):
+        # the car's laps are not clean ones, so no lap time, fuel, energy, wear, sector or practice figure
+        # is taken from them (as in the pit lane or under a full-course yellow), and none feeds the
+        # crossover or the pit lane. At the monitor the driving calls stop too (state["session"]["in_car"]).
+        away = not_driven(snap)
         lap_done = None
         if self._final is None:                  # still racing, or flagged and on the way to the line
-            lap_done = self._mark_lap(snap, player, fcy)
+            lap_done = self._mark_lap(snap, player, fcy, away)
             self._note_invalid(snap, player)
             self.weather.update(snap.elapsed_s, snap.weather, lap_done)
             if lap_done or self._lap_cat is None:
@@ -674,7 +683,7 @@ class Engineer:
             counts = not self._lap_dirty
             # Formation running and running under a full-course yellow (iRacing: behind the pace car) are
             # not racing pace: no provisional figure from them.
-            racing = not (fcy or snap.extra.get("no_racing"))
+            racing = not (fcy or snap.extra.get("no_racing") or away)
             self.fuel.update(player.laps, player.lap_frac, snap.fuel_l, player.in_pit, counts, racing)
             self.energy.update(player.laps, player.lap_frac, snap.energy_pct, player.in_pit, counts, racing)
             self._note_burn_cats()
@@ -700,14 +709,15 @@ class Engineer:
             self.punctures.update(snap.elapsed_s, player.in_pit, snap.extra.get("tyre_flat"),
                                   snap.extra.get("tyre_pressure_kpa"), snap.tyre_tread_pct)
             self.tyres.puncture = self.punctures.state()
-            if fcy or self.hits.lap_hit or self._messy_now(snap, player):
+            if fcy or away or self.hits.lap_hit or self._messy_now(snap, player):
                 self._spoiled_laps.add(player.laps + 1)   # not a lap to measure the pit lane against
             if closed is not None:
                 self._hit_closed(snap, closed)
             self._time_lap(snap, player, lap_done)
             self.sectors.update(
                 now=snap.elapsed_s, laps=player.laps, frac=player.lap_frac, in_pit=player.in_pit,
-                spoiled=fcy or bool(snap.extra.get("no_racing")), lap_invalid=bool(snap.extra.get("lap_invalid")),
+                spoiled=fcy or bool(away) or bool(snap.extra.get("no_racing")),
+                lap_invalid=bool(snap.extra.get("lap_invalid")),
                 cur=player.cur_sectors, last=player.last_sectors, last_lap=player.last_lap_s,
                 ends=snap.extra.get("sector_ends"), lap_start=player.lap_start_s)
         else:
@@ -717,7 +727,7 @@ class Engineer:
         # The car book's figures for this car here on the tyres fitted (read once a session).
         self._book_fig = self._book_figures(snap, player)
         pit = self._pit_times(snap, player)
-        self._note_car_laps(order, fcy)
+        self._note_car_laps(order, fcy, own_away=player.id if away else None)
         self._stops_start(snap, player, order)
         self._stop_models = {}
         self._stop_ctx = (snap, player, pit)
@@ -752,7 +762,7 @@ class Engineer:
         if self._final is None:
             # Every class car's sectors and laps with the kind of tyre it ran them on (the crossover).
             self.crossover.note(snap.elapsed_s, order, player, fcy=fcy, yellow_sectors=snap.yellow_sectors,
-                                stop_kph=self.detector.stop_kph, book=self.compounds,
+                                stop_kph=self.detector.stop_kph, book=self.compounds, player_away=bool(away),
                                 sector_ends=snap.extra.get("sector_ends"),
                                 wetness=snap.weather.wetness if snap.weather is not None else None)
             self._note_player_lap(snap, player, lap_done)
@@ -916,6 +926,11 @@ class Engineer:
                 # ... and which it is, in a word for the header: "Practice", "Qualifying", "Warm-up",
                 # "Race" or "Test day" (model.session_kind).
                 "kind": session_kind(snap.extra),
+                # The driver in the car (True), at the monitor or in the garage screen (False: the
+                # driving calls stop, the garage's go on), or None when the game does not say; and
+                # why the car is not driven live by the player now ("monitor", "ai"; model.not_driven).
+                "in_car": snap.extra.get("in_realtime") if isinstance(snap.extra.get("in_realtime"), bool) else None,
+                "not_driven": away,
             },
             "player": {
                 # Once finished, "lap" is the number of laps completed (there is no lap in
@@ -4398,7 +4413,8 @@ class Engineer:
         out-lap after the pit exit."""
         if age <= 1:                                               # the out-lap
             ends = snap.extra.get("sector_ends") or [1 / 3, 2 / 3]
-            if cold["exit"] is not None and cold["exit"] < ends[0] and sectors:
+            # (Not one driven at the monitor or by the AI, model.not_driven: not the driver's cold tyres.)
+            if cold["exit"] is not None and cold["exit"] < ends[0] and sectors and not lap_done.get("not_driven"):
                 cold["out"] = sectors[1] + sectors[2]
             else:
                 self._cold = None                                  # not to be seen on this set
@@ -5490,7 +5506,7 @@ class Engineer:
             self._lap_seen_at is not None and snap.elapsed_s - self._lap_seen_at <= 0.5))
         return first and just_crossed and player.place == 1
 
-    def _mark_lap(self, snap: Snapshot, player: CarSnap, fcy: bool = False) -> dict | None:
+    def _mark_lap(self, snap: Snapshot, player: CarSnap, fcy: bool = False, away: str | None = None) -> dict | None:
         """Lap bookkeeping, done before anything is measured. Returns what is known about the
         lap just completed (None if the car is still on the same lap).
 
@@ -5501,12 +5517,13 @@ class Engineer:
         garage), a lap with any time in the pits, or a lap with any of it under a
         full-course yellow (`fcy`; in iRacing, behind the pace car too): under one a lap
         takes twice as long on less than half the fuel, and three of those once read as fuel for 59 laps with 24
-        in the car.
+        in the car. Nor a lap with any of it not driven live by the player (`away`, model.not_driven: the
+        driver at the monitor, the AI driving the car): it is not the driver's pace, fuel or wear.
         """
         done = None
         if self._lap is not None and player.laps != self._lap:
             done = {"clean": not self._lap_dirty and not player.in_pit and player.last_lap_s is not None,
-                    "pitted": self._lap_pitted or player.in_pit}
+                    "pitted": self._lap_pitted or player.in_pit, "not_driven": self._lap_not_driven}
             if done["clean"]:
                 self.lap_times.append(player.last_lap_s)
                 self._lap_time_cats.append(self._lap_cat)      # (the kind as that lap began)
@@ -5514,12 +5531,18 @@ class Engineer:
             first_seen = self._lap is None
             self._lap = player.laps
             self._lap_seen_at = None if first_seen else snap.elapsed_s
-            self._lap_dirty = first_seen or player.laps == 0 or player.in_pit or fcy
+            self._lap_dirty = first_seen or player.laps == 0 or player.in_pit or fcy or bool(away)
             self._lap_pitted = player.in_pit
-        elif player.in_pit:
-            self._lap_dirty = self._lap_pitted = True
-        elif fcy:
-            self._lap_dirty = True
+            self._lap_not_driven = away
+        else:
+            if player.in_pit:
+                self._lap_dirty = self._lap_pitted = True
+            elif fcy:
+                self._lap_dirty = True
+            if away:
+                self._lap_dirty = True
+                if self._lap_not_driven != "monitor":
+                    self._lap_not_driven = away
         return done
 
     def _time_lap(self, snap: Snapshot, player: CarSnap, lap_done: dict | None) -> None:
@@ -5532,13 +5555,14 @@ class Engineer:
         started = player.lap_start_s if player.lap_start_s is not None else self._lap_seen_at
         self.profile.note(player.lap_frac, None if started is None else snap.elapsed_s - started)
 
-    def _note_car_laps(self, order: list[CarSnap], fcy: bool = False) -> None:
+    def _note_car_laps(self, order: list[CarSnap], fcy: bool = False, own_away: int | None = None) -> None:
         """Keep every car's last few ordinary lap times: the leader's decide when the race ends,
-        and each car's own turn its distance behind into seconds."""
+        and each car's own turn its distance behind into seconds. `own_away`: the player's car id while
+        it is not driven live by the player (model.not_driven): its laps then are not its pace."""
         for c in order:
-            # Not its usual pace: a lap through the pits, a lap under a full-course yellow, or a
-            # lap on which it came nearly to a stop on track (a spin, a crash).
-            spoiled = c.in_pit or fcy or c.speed_kph < self.detector.stop_kph
+            # Not its usual pace: a lap through the pits, a lap under a full-course yellow, a lap on
+            # which it came nearly to a stop on track (a spin, a crash), or the player's not driven live.
+            spoiled = c.in_pit or fcy or c.speed_kph < self.detector.stop_kph or c.id == own_away
             seen = self._car_laps.get(c.id)
             if seen is None:
                 self._car_laps[c.id] = [c.laps, spoiled, deque(maxlen=5)]
@@ -5991,6 +6015,10 @@ class Engineer:
             "compound": self._done_name if self._done_cat is not None else snap.tyre_compound,
             "pitted": lap_done["pitted"],
         }
+        if lap_done.get("not_driven"):
+            # Some of the lap not driven live by the player: "monitor" (the driver at the monitor or in
+            # the garage screen) or "ai" (the AI drove the car). Never a clean lap (_mark_lap).
+            entry["not_driven"] = lap_done["not_driven"]
         if player.laps in self._invalid_laps:
             entry["invalid"] = True               # the game's lap-invalid flag was set on it (_note_invalid)
         # The conditions of the lap (time-weighted means; None without weather) and the kind of tyre

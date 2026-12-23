@@ -1102,7 +1102,10 @@ class Radio:
         race = bool(state["session"].get("race"))
         over = bool(snap.finished or player.get("finished"))
         fcy = full_course_yellow(snap)         # never from the flag: Le Mans Ultimate has none (model.py)
-        quiet = over or bool(extra.get("no_racing")) or fcy
+        # The driver at the monitor or in the garage screen (Le Mans Ultimate's mInRealtime 0): no
+        # driving call is made, and the held ones wait (the car is not being driven by anyone here).
+        away = state["session"].get("in_car") is False
+        quiet = over or bool(extra.get("no_racing")) or fcy or away
         multi = len({c.cls for c in snap.cars}) > 1
         place = player.get("class_place") if multi else player.get("place")
 
@@ -1141,7 +1144,7 @@ class Radio:
                 self._temp_warned = None
         self._was_in_pit = in_pit
         states = tyre_state(peak, cls, cat)
-        if self.tyre_calls and self._cold_watch and states and not in_pit and not over:
+        if self.tyre_calls and self._cold_watch and states and not in_pit and not over and not away:
             if "cold" in states and not self._said_window and not self._said_cold:
                 self._said_cold = True
                 # A live temperature: said at once or not at all (LIVE_STALE_S).
@@ -1217,7 +1220,7 @@ class Radio:
             self._held.remove(h)
             self._dropped(h, "too old")
         # Why every held call waits now, if it must (logged once each time the reason changes).
-        wait = ("in the pits" if in_pit else "quiet: start, yellow or finish" if quiet else
+        wait = ("in the pits" if in_pit else "not in the car" if away else "quiet: start, yellow or finish" if quiet else
                 "car close" if close_now else "voice busy" if not voice_free else
                 "spacing after the last call" if now < self._quiet_until else None)
         for h in sorted(self._held, key=lambda h: HELD_ORDER.get(h.tag, len(HELD_ORDER))):

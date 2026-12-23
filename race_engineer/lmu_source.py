@@ -51,6 +51,14 @@ matched the game's results file), except where marked:
   shown and nothing more: flag "yellow" with all three sectors lit, which the screens word as
   "Yellow: sectors 1, 2, 3". (Up to 0.7.1 it was reported as a full-course yellow, and stops
   were called cheap with the field at racing speed.)
+- Replays, the monitor and the AI (the idea is CrewChief's: its LMUGameStateMapper and LMUSpotter).
+  A replay playing (the player's car with no live mControl: 3 is replay) is a short wait with
+  REPLAY's words, so nothing is read from it (live_player). At the monitor or in the garage screen
+  (mInRealtime 0) the snapshot is sent with extra["in_realtime"] False: the engineer counts no lap,
+  fuel, wear or practice figure from it and the driving calls stop, while the garage's own calls,
+  the pit menu, the plan and the brief go on; no car's samples go to the map then. The AI driving
+  the player's car (mControl 1, extra["player_control"] "ai"): its laps are not clean ones and are
+  not drawn. NOT YET SEEN LIVE: the values the game gives in a replay and at the monitor.
 - The number of new tyres left comes from the game's web API (it matched the game in
   the race). Without the web API the app counts tyre changes itself against --tyre-sets.
 - Weather (Snapshot.weather): mRaining, mMin/Avg/MaxPathWetness, mTrackTemp, mAmbientTemp,
@@ -93,6 +101,18 @@ MAX_PATH = 260
 # "Waiting for Le Mans Ultimate" means the game is not there.
 GONE_HEAD = "Waiting for Le Mans Ultimate"
 NO_SESSION = "Le Mans Ultimate is running. Waiting for a session to load."
+NO_CAR = "Session found. Waiting for your car to join it."
+# A replay playing (_live_player): a short wait, like iRacing's (iracing_source.REPLAY). Nothing is read
+# from it: no lap, fuel, wear, map sample or practice figure is counted, logged, learnt or said, and Main
+# shows these words. The same session comes back when the replay ends (a practice data run goes on).
+REPLAY = "Replay playing. Paused until you are back in the live session."
+
+# Who drives a car (VehicleScoringInfoV01.mControl; the SDK header: "-1=nobody (shouldn't get this),
+# 0=local player, 1=local AI, 2=remote, 3=replay (shouldn't get this)"). A car being driven live has 0,
+# 1 or 2; the player's car with none of those is a replay playing (as CrewChief reads it).
+CONTROL_PLAYER, CONTROL_AI, CONTROL_REMOTE, CONTROL_REPLAY = 0, 1, 2, 3
+CONTROL_LIVE = (CONTROL_PLAYER, CONTROL_AI, CONTROL_REMOTE)
+CONTROL_NAMES = {CONTROL_PLAYER: "player", CONTROL_AI: "ai", CONTROL_REMOTE: "online"}
 
 # The track map (_Outline, _LapTrails). Only whole clean laps are drawn: a car's lap from the line to
 # the line, out of the pits and the garage the whole way and for MAP_PIT_MARGIN_S either side of it (the
@@ -630,6 +650,24 @@ def _positive(v: float) -> float | None:
 
 def _slug(name: str) -> str:
     return "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-") or "unknown-track"
+
+
+def live_player(vehicles: list) -> _VehScoring:
+    """The player's car as it is driven live (mIsPlayer, with mControl 0, 1 or 2: the player, the AI
+    or a remote driver). SourceNotReady(REPLAY) when a replay is playing: the player's car is there with
+    no live control value (3 = replay, or -1), or no car is the player's and every car is driven by the
+    replay. SourceNotReady(NO_CAR) when no car is the player's yet.
+
+    The rule is CrewChief's (LMUGameStateMapper.cs: a player or leader with no live control is a
+    replay, and nothing is read from it), written afresh here. NOT YET SEEN LIVE: the values Le Mans
+    Ultimate gives while one of its replays plays."""
+    players = [v for v in vehicles if v.mIsPlayer]
+    me = next((v for v in players if int(v.mControl) in CONTROL_LIVE), None)
+    if me is not None:
+        return me
+    if players or (vehicles and all(int(v.mControl) == CONTROL_REPLAY for v in vehicles)):
+        raise SourceNotReady(REPLAY)
+    raise SourceNotReady(NO_CAR)
 
 
 def class_name(raw: str) -> str:
@@ -1184,6 +1222,11 @@ class _LapTrails:
         self.length = length_m
         self._cars: dict[int, _LapTrail] = {}
 
+    def forget(self) -> None:
+        """Every lap in progress and every finished lap still waiting is dropped (the driver at the
+        monitor: nothing seen then is drawn, and a lap begun before it is not seen whole)."""
+        self._cars.clear()
+
     def feed(self, car: int, et: float, frac: float | None, x: float, y: float, speed_kph: float,
              in_pit: bool, is_player: bool) -> list[tuple[list, bool]]:
         """One sample of one car (frac None: its lap distance is not known). Returns the laps to draw now,
@@ -1277,9 +1320,7 @@ class LmuSource:
         if not (0 < count <= MAX_VEHICLES) or not track or not math.isfinite(length) or length <= 0:
             raise SourceNotReady(NO_SESSION)
         vehicles = [scoring.vehScoringInfo[i] for i in range(count)]
-        me = next((v for v in vehicles if v.mIsPlayer), None)
-        if me is None:
-            raise SourceNotReady("Session found. Waiting for your car to join it.")
+        me = live_player(vehicles)               # SourceNotReady(REPLAY) while a replay plays
 
         et = info.mCurrentET
         key = (track, info.mSession, round(length), _text(me.mVehicleName))
@@ -1309,6 +1350,14 @@ class LmuSource:
         swap = api.get("menu_swap") or {}
         tyres_menu = api.get("pit_tyres")
         kinds = api.get("compounds") or {}
+        # The driver in the car (mInRealtime), not at the monitor or in the garage screen, and the car
+        # in the player's own hands (mControl), not the AI's: extra["in_realtime"], ["player_control"].
+        # At the monitor no car's samples go to the map (each lap in progress is dropped: it is not
+        # seen whole); the AI driving the player's car: none of the player's. NOT YET SEEN LIVE.
+        realtime = bool(info.mInRealtime)
+        control = CONTROL_NAMES.get(int(me.mControl))
+        if not realtime:
+            self._trails.forget()
 
         cars: list[CarSnap] = []
         for v in vehicles:
@@ -1368,8 +1417,10 @@ class LmuSource:
             # The map: the car's whole clean laps only (_LapTrails), from the lap distance as the game
             # gives it (a car on the grid is then just before the line, and its start is a crossing).
             # Nothing more to draw once the map is done (and not being drawn again).
-            if not outline.complete or outline.redrawing:
-                for lap, mine in self._trails.feed(v.mID, et, map_frac, x, y, speed, in_pit, bool(v.mIsPlayer)):
+            if realtime and (not outline.complete or outline.redrawing):
+                ai_mine = v.mID == me.mID and control == "ai"   # the AI's lap in the player's car: not drawn
+                for lap, mine in self._trails.feed(v.mID, et, None if ai_mine else map_frac, x, y, speed, in_pit,
+                                                   bool(v.mIsPlayer)):
                     outline.add_lap(lap, mine)
             on_track = v.mID in self._started and not in_pit
             if on_track and speed > MAP_MIN_KPH:
@@ -1487,7 +1538,12 @@ class LmuSource:
                    # car, not at the monitor (mInRealtime), with the car in the player's own hands
                    # (mControl 0, not the AI's). NOT YET SEEN LIVE.
                    "limiter": {"available": tele.get("limiter_available"), "on": tele.get("limiter_on"),
-                               "live": bool(info.mInRealtime) and int(me.mControl) == 0},
+                               "live": realtime and control == "player"},
+                   # The driver in the car, not at the monitor or in the garage screen (mInRealtime: False
+                   # stops the counting and the driving calls, model.not_driven), and who has the
+                   # player's car: "player", "ai" (its laps are not clean ones) or "online".
+                   # NOT YET SEEN LIVE.
+                   "in_realtime": realtime, "player_control": control,
                    "penalty_stop_s": pen_stop,
                    # For the race-length forecast: a lap limit if the race has one, the clock on
                    # its own (time_left_s folds the two together), and whether the player's own
@@ -1514,7 +1570,7 @@ class LmuSource:
         fuel = int(v.mFuelFraction)
         return {"fuel": round(fuel / 255.0, 4), "pit_state": int(v.mPitState), "garage": bool(v.mInGarageStall),
                 "penalties": max(0, int(v.mNumPenalties)), "driver_key": driver_key(_text(v.mDriverName)),
-                "control": {0: "player", 1: "ai", 2: "online"}.get(int(v.mControl)), "slot": bool(slot),
+                "control": CONTROL_NAMES.get(int(v.mControl)), "slot": bool(slot),
                 "wear": slot.get("wear"), "dents": slot.get("dents"), "model": slot.get("model")}
 
     @staticmethod
@@ -1632,6 +1688,12 @@ def _report() -> None:
             if str(exc) != said:
                 said = str(exc)
                 print(said)
+                if said == REPLAY:               # what the replay rule was read from, to check it live
+                    n = min(max(0, scoring.scoringInfo.mNumVehicles), MAX_VEHICLES)
+                    cars = [scoring.vehScoringInfo[i] for i in range(n)]
+                    print(f"  replay: realtime {scoring.scoringInfo.mInRealtime}  player cars' mControl "
+                          f"{[int(v.mControl) for v in cars if v.mIsPlayer]}  every mControl seen "
+                          f"{sorted({int(v.mControl) for v in cars})}")
             time.sleep(1.0)
             continue
         said = None
@@ -1675,6 +1737,8 @@ def _report() -> None:
         print(f"  pit limiter: {snap.extra['limiter']} (raw mSpeedLimiter {telem.mSpeedLimiter if telem is not None else None}"
               f"  available {telem.mSpeedLimiterAvailable if telem is not None else None}  active (not read) "
               f"{telem.mSpeedLimiterActive if telem is not None else None}  realtime {info.mInRealtime})")
+        print(f"  driving: in realtime {snap.extra['in_realtime']} (raw mInRealtime {info.mInRealtime})  "
+              f"player's car driven by {snap.extra['player_control']}")
         w = snap.weather
         print(f"  weather (raw): mRaining {info.mRaining:.3f}  wetness min/avg/max {info.mMinPathWetness:.3f} / "
               f"{info.mAvgPathWetness:.3f} / {info.mMaxPathWetness:.3f}  track {info.mTrackTemp:.1f} C  air "

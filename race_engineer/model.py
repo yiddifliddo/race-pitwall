@@ -139,3 +139,19 @@ def has_full_course_yellow(snap) -> bool:
     True or False (iRacing). None or absent: it has none (Le Mans Ultimate, the simulator), and
     the screens and the prompts never name one."""
     return isinstance((getattr(snap, "extra", None) or {}).get("full_course_yellow"), bool)
+
+
+def not_driven(snap) -> str | None:
+    """Why the player's car is not being driven live by the player now, or None (it is, or the source
+    does not say). "monitor": the driver is at the monitor or in the garage screen (Le Mans Ultimate's
+    mInRealtime 0, extra["in_realtime"] False): nothing is counted from the car (no lap, fuel, wear or
+    practice figure) and no driving call is made, while the garage's calls, the pit menu, the plan and
+    the brief go on. "ai": the AI is driving the player's car (extra["player_control"] "ai"): its laps
+    are not clean ones, quietly (nothing is said about it). A replay is never a snapshot at all (its
+    source waits instead: lmu_source.REPLAY, iracing_source.REPLAY)."""
+    extra = getattr(snap, "extra", None) or {}
+    if extra.get("in_realtime") is False:
+        return "monitor"
+    if extra.get("player_control") == "ai":
+        return "ai"
+    return None

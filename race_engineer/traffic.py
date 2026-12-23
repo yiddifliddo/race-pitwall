@@ -297,6 +297,8 @@ class Traffic:
             return "finished"
         if me.in_pit:
             return "pit"
+        if ((state or {}).get("session") or {}).get("in_car") is False:
+            return "monitor"                     # the driver at the monitor (Le Mans Ultimate's mInRealtime 0)
         if extra.get("no_racing"):
             return "start"
         if full_course_yellow(snap):             # never from the flag: Le Mans Ultimate has none (model.py)
