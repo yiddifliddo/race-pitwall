@@ -446,6 +446,18 @@ THE VOICE
   says once, from three laps before the stop: "Pit menu fuel too low. Set 51
   litres, 5 laps." You set the menu; the app never changes it. Not seen live
   yet.
+  Le Mans Ultimate damage: repair or carry on. After damage the app measures
+  what it costs: your next 2 clean laps against your pace before it. In a
+  race Bernie then says once whether the repair pays over the laps after the
+  next stop: "Damage costs 0.8 a lap. 20 laps after the stop: repair at the
+  stop." or "... not worth repairing." The plans follow it, and the box
+  calls end "Repair the damage." or "No repair." Set the pit menu's DAMAGE
+  item to match; the app never changes it. A wheel or the bodywork off is
+  always repaired. The Pit screen shows the cost, and the car's condition
+  from the game's Repair and Refuel screen (aero, suspension and brakes per
+  corner) as the game's own figures: their scale is not known yet, so they
+  are never shown as a percentage. The repair time now clears as soon as the
+  game's pit estimate stops giving one. Not seen live yet.
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 

@@ -172,6 +172,7 @@ In words:
 | `menufuel.py` | A Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting ("45L/4 laps", "+" and gallon settings, read by `lmu_source.parse_pit_fuel`; the forms from CrewChief V4) against what the next stop needs; the player's `menu_fuel_*` fields and the words "Pit menu fuel too low. Set 51 litres, 5 laps." | `menu_fuel_state()`, `laps_to_stop()`, `words()` |
 | `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
+| `damagecost.py` | Le Mans Ultimate: what the damage costs a lap (the median of the 2 clean laps after the dent total rose, less the median of the last 5 clean undamaged laps on these tyres), and once a damage episode, in a race, whether repairing it at the next stop pays (cost x the laps after that stop against the repair's seconds); the words of its call | `DamageCost`, `cost_words()` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
@@ -353,8 +354,13 @@ agree. On top of the raw data it:
   Medium, New Wet or mixed), the car's compounds and which are offered as new
   sets (tyre management), the pit estimate's driver swap time, the damage
   repair's seconds from the same estimate (`parse_menu_repair()`, its `damage`
-  part, as `extra["pit_repair_s"]`, 0 included, left out when the estimate has
-  no such part) and whether the pit menu's DAMAGE item is set to repair
+  part, as `extra["pit_repair_s"]`, 0 included; an estimate with a total and no
+  damage part is 0 too, so a repair figure that drops out of the estimate
+  clears at once rather than staying for the value's 20 s; left out only for an
+  answer with no total either), the car's condition from the RepairAndRefuel
+  screen every other round (`parse_wearables()`: `wearables.body.aero` and the
+  suspension and brakes per corner, as `extra["condition"]`, the game's
+  figures with their scale not known; kept 30 s) and whether the pit menu's DAMAGE item is set to repair
   (`parse_pit_repair()`, as `extra["repair_set"]`: True, False for "Do Not
   Repair", None until read), and car numbers. Neither repair value has been
   seen live with damage on the car yet. In the one race seen with damage
@@ -725,6 +731,26 @@ Its parts:
   repair), `next_stop["lost"]` says what is off, the locked plan's countdown is
   made the same stop (`_puncture_guide`), and in the pits `_lost_pit` makes the
   stop being made repair it.
+- **What the damage costs** (`damagecost.DamageCost`, Le Mans Ultimate only, fed
+  every update after the hits with the dent total, the pit lane and, at the
+  line, the lap just done when it is clean and not in `_spoiled_laps`):
+  `_damage_advice` (after the race's laps are known) asks it once an episode,
+  in a race, with `state["damage"]["repair_s"]`, the laps after the last
+  update's next stop and the laps left, and puts its state in
+  `state["damage"]["cost"]`. `_plan_repair_s` gives the plans no repair when
+  the advice is not to repair (never for `major` damage), and `_advice_take`
+  sets the next stop's `take["repair"]` to the advice when nothing else did
+  (Ask Bernie's plan, a part off), so the box calls say "Repair the damage." or
+  "No repair.". `_stand_repair_s` (for `_stand_now`, the game's stand and
+  `pit_times.game_stand_s`) is 0 only with that advice and the pit menu read
+  as "Do Not Repair". The call ("Damage costs 0.8 a lap. 20 laps after the stop:
+  repair at the stop.") is `PitCalls`' (key `damage_cost`, an info call, once
+  an episode), dropped once the advice says `stop_made` (the car has been in
+  the pits since). `_fresh_rate` plans a new set at the raised wear since a hit
+  when `_carry_on` (no repair at that stop), as with the menu set not to repair.
+- **The car's condition**: `state["condition"]` is the source's
+  `extra["condition"]` copied (`_condition`: numbers only), for the Pit
+  screen's line; None when not read.
 - **A puncture** (`punctures.PunctureWatch`, fed every update before the plans with
   the flat flags, the pressures and the tread; its state is `tyres.punctured`):
   while a tyre is down and the car is on track, `_puncture_stop` makes the next
@@ -3234,7 +3260,14 @@ never shows the cue in its own tab.
   while open, under `INC_MINOR_S`, 60 s, old or being re-checked, not for its
   repair), and the tyre gauge
   shows all four corners (FL FR / RL RR, the hit ones in red) only after a hit
-  that took 1% or more off a wheel.
+  that took 1% or more off a wheel. Under the gauges and above `#offer`,
+  `#cond` (`drawCondition`, written only when its words change, with
+  `textContent`) is one small line with what the damage costs
+  (`state.damage.cost`: "Damage: measuring what it costs, 1 of 2 clean laps",
+  "Damage costs 0.8 s a lap · 8 laps after the stop: not worth repairing
+  (repair 33 s)") and the car's condition (`state.condition`: "Car condition
+  (the game's figures, scale not known): aero 0 · suspension FL 0 FR 0 ..."),
+  hidden when neither is there; never a percentage.
 - Pit: ASK BERNIE (`#bernie`; `/bernie.png`, a copy of
   `streamdeck/png/bernie.png` made by `tools/make_streamdeck_icons.py`). It is
   not on Main, where the Practice Session button has its place. On Pit

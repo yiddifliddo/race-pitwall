@@ -479,13 +479,14 @@ for them:
 | `/rest/garage/PitMenu/receivePitMenu` | Every round (about every 5 s) | 1 minute | What the pit menu is set to now: the fuel ratio, the energy target, whether there is a fuel item at all (see [The fuel ratio](#the-fuel-ratio)), what a car without virtual energy has its `FUEL:` item set to (see [The fuel item](#the-fuel-item)), the DRIVER item (see [Team races](#team-races)), the tyres for the next stop (the `TIRES:` item, else the four per-wheel items: "No Change", "New Medium", "New Wet", or mixed), and whether the `DAMAGE:` item is set to repair. Read only; the app never changes the menu. |
 | `/rest/watch/standings` | Every 6th round (about every 30 s) | The session | Car numbers, only for entries whose name has no number. |
 | `/rest/garage/UIScreen/TireManagement` | Every 6th round (about every 30 s) | 2 minutes | New tyres left in the allocation (the app divides by four to get sets left), the car's compounds (`optimalCompoundConditions`: `Medium` and `Wet` for the GT3) and which are offered as new sets (`tireInvGarageOptions`). The game counts new tyres only in all, not per compound. |
-| `/rest/garage/UIScreen/RepairAndRefuel` | Every round until it answers, then not again in that session | The session | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times. |
+| `/rest/garage/UIScreen/RepairAndRefuel` | Every round until the pit timing answers, then every other round (about every 10 s) | The session (pit timing), 30 s (condition) | The game's pit timing: refuelling rate, virtual energy rate, four-tyre change time, and the game's fixed fuel insert and remove times (taken from the first answer); and the car's condition, its `wearables` (aero, and suspension and brakes per corner; the scale not known: see [Damage and the repair](#damage-and-the-repair)). The screen is large, so it is not asked every round. |
 | `/rest/sessions/?` | Every round until it answers, then not again in that session | The session | The session's rules: the fuel use and tyre wear multipliers, the formation laps, the race length and the tyre rules (see [The session's rules](#the-sessions-rules)). |
 
 Each endpoint is asked once a round, even when the app takes several things from
 its answer (the pit menu gives the fuel ratio, the FUEL item, the DRIVER item, the tyres and the
 DAMAGE item; the estimate gives the stop time, the swap time and the repair
-time; tyre management gives the new tyres and the compounds), so they all come
+time; tyre management gives the new tyres and the compounds; Repair and Refuel
+gives the pit timing and the car's condition), so they all come
 from the same answer.
 
 The tyres are used for the crossover calls: a change to wets is called only if
@@ -698,9 +699,13 @@ extra requests):
 - **The repair time**: the `damage` part of the stop estimate, in seconds, as
   the pit menu is set now. It is passed on whenever the estimate gives it, 0
   included: 0 means nothing to repair (or the menu says not to), so once a stop
-  has fixed the damage the old figure clears. If the estimate has no `damage`
-  part, the repair time counts as unknown. A figure below 0, of 3600 s or
-  more, or one that is not a number, is ignored.
+  has fixed the damage the old figure clears. An estimate with a total and no
+  `damage` part (or a null one) reads as 0 too: the estimate captured with no
+  damage on the car leaves the part out (`fuel`, `tires`, `total`, `ve`), so a
+  repair figure that drops out after the stop clears at once instead of staying
+  for the 20 s the app keeps a value. An answer with no total either counts as
+  unknown. A figure below 0, of 3600 s or more, or one that is not a number, is
+  ignored.
 - **Whether the menu repairs**: the pit menu's `DAMAGE:` item. In the GT3 pit
   menu captured on 11 December 2026 its settings are "Do Not Repair" and
   "Repair Body". A setting with the word "not" in it reads as not repairing;
@@ -731,6 +736,28 @@ lost the front left wheel. Box.", "Bodywork off: heavy damage. Box this lap."),
 the stop is planned for this lap and says "Repair the damage.", and with no
 repair figure above 0 from the game the repair is reckoned at 4 dent points at
 least. Set the pit menu's DAMAGE item to repair: the app only reads it.
+
+**Repair or carry on.** After the damage level goes up out on the track, the
+app measures what the damage costs a lap: the next 2 clean laps against the
+median of your last clean laps with no damage on these tyres. In a race it then
+weighs the repair against the laps after the next stop, and Bernie says once
+"Damage costs 0.8 a lap. 20 laps after the stop: repair at the stop." or "...
+not worth repairing." The plans follow it: not worth it, and the next stop has
+no repair in its time and its box calls end "No repair."; worth it, and they end
+"Repair the damage." Set the DAMAGE item to match: the app only reads it. A
+wheel or the bodywork off is always repaired. See
+[STRATEGY.md](STRATEGY.md#repair-or-carry-on). Not yet seen live.
+
+**The car's condition.** The `RepairAndRefuel` screen also gives `wearables`:
+`body.aero` (one figure) and `suspension` and `brakes` (one figure a corner,
+FL FR RL RR, as a list of four or an object with those keys). The app reads them
+every 10 seconds (every other round, with the pit timing from the same answer)
+and the Pit screen shows them as they come. Their scale, and which way is worse,
+**is not known**: other tools that read the same screen say so too, and no
+capture with a damaged car has been made yet. So they are never turned into a
+percentage, a verdict or a call. A part the game does not give, or gives as
+something that is not a number (or below 0), is left out. Not yet captured from
+the game.
 
 **Seen live once, at Barcelona on 16 December 2026** (LMGT3, from the app's lap
 log): the damage level went 0 to 1 in a spin on lap 1 (1.6% of tread off the
@@ -1027,6 +1054,8 @@ It shows:
 - the damage: the damage level and the raw `mDentSeverity` values, the last
   impact's time and size, what the repair adds to the stop (from the estimate),
   and whether the DAMAGE item is set to repair;
+- the car's condition from the RepairAndRefuel screen's `wearables` (aero,
+  suspension and brakes per corner, as the game gives them), or "not read";
 - the raw weather: `mRaining`, the driest, average and wettest path wetness,
   track and air temperature, dark cloud, cloud coverage, and the wind vector
   with its size ("m/s?": the unit is not confirmed);

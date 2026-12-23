@@ -50,7 +50,10 @@ class LmuParserTests(unittest.TestCase):
         self.assertEqual(lmu.parse_menu_repair(est), 24.0)
         self.assertEqual(lmu.parse_menu_repair({"damage": 0, "total": 6.15}), 0.0)    # nothing to repair: kept as 0
         self.assertEqual(lmu.parse_menu_repair({"damage": 12}), 12.0)
-        for nonsense in (None, [], "x", {"total": 6.15}, {"damage": True}, {"damage": "soon"}, {"damage": -1.0},
+        # A total with no damage part: the game leaves it out with nothing to repair, so 0 (a repair
+        # that drops out of the estimate clears the old figure).
+        self.assertEqual(lmu.parse_menu_repair({"total": 6.15}), 0.0)
+        for nonsense in (None, [], "x", {}, {"damage": True}, {"damage": "soon"}, {"damage": -1.0},
                          {"damage": float("nan")}, {"damage": 99999.0}):
             self.assertIsNone(lmu.parse_menu_repair(nonsense), nonsense)
 
@@ -124,7 +127,7 @@ class LmuSnapshotTests(unittest.TestCase):
         src.poll()
         self.wait(src, ("pit_repair", "menu_stop_s"))
         s = src.poll()
-        self.assertNotIn("pit_repair_s", s.extra)
+        self.assertEqual(s.extra["pit_repair_s"], 0.0)                      # no damage part: nothing to repair
         self.assertIs(s.extra["repair_set"], False)
         src2, _api2 = self.source({"/rest/strategy/pitstop-estimate": {"damage": 0.0, "total": 6.15}})
         src2.poll()

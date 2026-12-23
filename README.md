@@ -108,7 +108,15 @@ and troubleshooting, in plain words. This README is the project overview.
   bodywork (Le Mans Ultimate's flags for a part off the car; the idea from
   CrewChief) is major damage: Bernie says "You've lost the front left wheel.
   Box." or "Bodywork off: heavy damage. Box this lap." once, at once, and the
-  stop is planned for this lap with the repair. iRacing
+  stop is planned for this lap with the repair. In a Le Mans Ultimate race
+  the app then measures what the damage costs: the next 2 clean laps against
+  your pace before it, and Bernie says once whether the repair pays over the
+  laps after the next stop ("Damage costs 0.8 a lap. 20 laps after the stop:
+  repair at the stop." or "... not worth repairing."); the plans follow it,
+  with "Repair the damage." or "No repair." in the box calls. The Pit screen
+  shows the cost, and the car's condition from the game's Repair and Refuel
+  screen (aero, suspension and brakes per corner) as the game's own figures,
+  scale not known. Not yet seen live. iRacing
   measures tread only in the pit stall, so there a hit is seen only from your
   incident points (your speed tells a spin), its repair time goes on the stop,
   and no tyre loss is claimed. Seen live once in Le Mans Ultimate (Barcelona,

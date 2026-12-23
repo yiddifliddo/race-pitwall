@@ -451,8 +451,9 @@ def fuel_text(take: dict | None) -> str:
 
 def take_words(take: dict | None, name: str | None = None) -> str:
     """What the car takes at a stop, as sentences to say: the fuel (fuel_words), then the tyres
-    (tyre_words; `name`: tyre_name), then the repair when Ask Bernie's plan says it, or a wheel or the
-    bodywork is off (lostparts.py: "Repair the damage."): "Energy to 100 percent, 30 laps. Fuel ratio
+    (tyre_words; `name`: tyre_name), then the repair when Ask Bernie's plan says it, a wheel or the
+    bodywork is off (lostparts.py: "Repair the damage."), or the damage's measured cost says whether
+    the repair pays (damagecost.py: "Repair the damage." / "No repair."): "Energy to 100 percent, 30 laps. Fuel ratio
     0.82. 82 litres. All New Mediums."."""
     if not take:
         return ""
@@ -460,7 +461,7 @@ def take_words(take: dict | None, name: str | None = None) -> str:
     tyres = tyre_words(take, name)
     if tyres:
         bits.append(tyres + ".")
-    if take.get("repair") is not None:           # Ask Bernie's plan from Claude, or a part off the car
+    if take.get("repair") is not None:           # Ask Bernie's plan, a part off the car, the damage's cost
         bits.append("Repair the damage." if take["repair"] else "No repair.")
     return " ".join(b for b in bits if b)
 
@@ -1139,7 +1140,12 @@ class PitCalls:
 
     The weather (state["weather"], weather.py): "Rain starting.", "Rain stopping." and "Track
     drying.", once each time it happens (the episode counts), not urgent, said at once (the weather
-    tracker already holds each one before it says so) but after any pit call. The lap-time
+    tracker already holds each one before it says so) but after any pit call. What the damage costs
+    (state["damage"]["cost"], damagecost.py, Le Mans Ultimate in a race): once the two clean laps
+    after a hit are measured against the pace before it, "Damage costs 0.8 a lap. 20 laps after
+    the stop: repair at the stop." or "... not worth repairing.", once a damage episode, not urgent, and
+    never once the stop it was about is made (a call held until then is dropped); the next
+    stop's take says the same ("Repair the damage." / "No repair."). The lap-time
     crossover (state["crossover"], crossover.py) makes pit calls, urgent: "Box for wets. Wets 4
     seconds a lap quicker." while it says box (said with "Box this lap", as one call, when the stop
     is this lap: never "Box this lap" and "Box for wets" one after the other), "Wets at the next
@@ -1191,7 +1197,7 @@ class PitCalls:
     # Keys of the calls that are not about the stop: they wait behind a settling pit call and are kept
     # over the pit-exit reset.
     INFO = ("gap", "sector", "rain", "rain_stop", "drying", "plans", "window", "recheck", "plan_start", "plan_wet",
-            "datarun", "brief", "brief_note", "brief_remind", "rain_swing")
+            "datarun", "brief", "brief_note", "brief_remind", "rain_swing", "damage_cost")
     # No settling: they do not flicker (or are held already), or belong to their moment (the rejoin).
     # (A lock called off is held by the engineer already, and the lock has gone back to the plan by
     # the next update: said at once. So is a cover call -- the engineer offers it only once the car has
@@ -1688,6 +1694,13 @@ class PitCalls:
             wanted[("rain_stop", eps["rain_stop"])] = "Rain stopping."
         if wx.get("drying") and eps.get("drying"):
             wanted[("drying", eps["drying"])] = "Track drying."
+        # What the damage costs a lap, measured on the clean laps after the hit, and whether repairing it
+        # at the next stop pays (damagecost.py): once a damage episode, "Damage costs 0.8 a lap. 20 laps
+        # after the stop: repair at the stop." (or "... not worth repairing."). The plans follow it already.
+        # Not once the stop it was about is made ("stop_made": the car has been in the pits since).
+        adv = (((state.get("damage") or {}).get("cost") or {}).get("advice")) if isinstance(state.get("damage"), dict) else None
+        if adv and adv.get("words") and not adv.get("stop_made"):
+            wanted[("damage_cost", state["damage"]["cost"]["n"])] = adv["words"]
         # Claude's rain check saw the weather swing to wetter or drier (claudecheck.RainCheck), by the
         # compound's own name: "The track is drying: Mediums may be needed soon." Once a swing.
         rc = state.get("rain_check") or {}
@@ -1955,6 +1968,11 @@ class PitCalls:
                     **({k: d.get(k) for k in ("rival", "box_lap", "gain_s", "gap_s", "due_from", "cover_gap_s",
                                               "cover_gap_se_s", "cover_gain_s", "cover_gain_se_s", "withdrawn")}
                        if key[0] in ("cover_now", "cover_off") else {})}
+        if key[0] == "damage_cost":
+            cost = (state.get("damage") or {}).get("cost") or {}
+            adv = cost.get("advice") or {}
+            return {"lap": lap, "before_s": cost.get("before_s"), "cost_s": cost.get("cost_s"),
+                    **{k: adv.get(k) for k in ("repair", "repair_s", "laps_after", "laps_left", "gain_s")}}
         if key[0] == "gap":
             out = {}
             for side in ("ahead", "behind"):

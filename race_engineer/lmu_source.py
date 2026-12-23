@@ -797,13 +797,58 @@ def parse_menu_stop(data) -> float | None:
 def parse_menu_repair(data) -> float | None:
     """/rest/strategy/pitstop-estimate -> seconds the damage repair adds to the stop as the pit menu is
     set now (its `damage` part). 0 when there is nothing to repair (or the menu says not to), so a
-    finished repair replaces the old figure; None when the estimate has no such part. NOT YET SEEN
-    LIVE with damage on the car: the snapshot gives it (extra "pit_repair_s") whenever it is not
-    None, 0 included."""
-    value = data.get("damage") if isinstance(data, dict) else None
+    finished repair replaces the old figure. An estimate that gives a total and no damage part at
+    all (or a null one) is 0 too: the game leaves the part out with nothing to repair (captured with
+    no damage on the car: {"fuel", "tires", "total", "ve"}), and the web API keeps a value until a
+    new one comes, so a part that drops out after the repair would otherwise leave the old seconds
+    in place for FETCHES' 20 s. None for an answer with neither (or a part that is not a number of
+    seconds). NOT
+    YET SEEN LIVE with damage on the car: the snapshot gives it (extra "pit_repair_s") whenever it is
+    not None, 0 included."""
+    if not isinstance(data, dict):
+        return None
+    value = data.get("damage")
+    if value is None and parse_menu_stop(data) is not None:
+        return 0.0                               # a total with no damage part: nothing to repair
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return float(value) if 0 <= value < 3600 else None
+
+
+WEAR_PARTS = ("aero", "suspension", "brakes")
+
+
+def _wear_value(v) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v < 1e6:
+        return None
+    return float(v)
+
+
+def _wear_four(v) -> list[float] | None:
+    """Four corners in FL FR RL RR order, from a list of four or a {"FL", "FR", "RL", "RR"} object;
+    None unless all four are numbers the app can show."""
+    if isinstance(v, dict):
+        v = [v.get(k) for k in ("FL", "FR", "RL", "RR")]
+    if not isinstance(v, (list, tuple)) or len(v) != 4:
+        return None
+    out = [_wear_value(x) for x in v]
+    return None if None in out else out
+
+
+def parse_wearables(data) -> dict | None:
+    """/rest/garage/UIScreen/RepairAndRefuel -> the car's condition as the screen's `wearables` give
+    it: {"aero": one figure (wearables.body.aero), "suspension": [FL, FR, RL, RR], "brakes": [FL, FR,
+    RL, RR]}, each None when the game does not give it (or gives something that is not a number);
+    None when it gives none of them. The figures are the game's own, as they come: their scale (and
+    which way is worse) is NOT KNOWN, so they are never turned into a percentage or a verdict. Not
+    yet captured from the game: the field names come from other tools' notes on the same screen."""
+    w = data.get("wearables") if isinstance(data, dict) else None
+    if not isinstance(w, dict):
+        return None
+    body = w.get("body")
+    out = {"aero": _wear_value(body.get("aero")) if isinstance(body, dict) else None,
+           "suspension": _wear_four(w.get("suspension")), "brakes": _wear_four(w.get("brakes"))}
+    return out if any(out[k] is not None for k in WEAR_PARTS) else None
 
 
 def parse_pit_estimate(data) -> dict | None:
@@ -1270,6 +1315,9 @@ class _WebApi(threading.Thread):
         ("new_tyres", "/rest/garage/UIScreen/TireManagement", parse_new_tyres, 6, 120.0),
         ("compounds", "/rest/garage/UIScreen/TireManagement", parse_tyre_compounds, 6, 120.0),
         ("pit_times", "/rest/garage/UIScreen/RepairAndRefuel", parse_pit_times, 0, None),   # 0 = until it answers
+        # The car's condition from the same screen (parse_wearables): every other cycle (10 s; the
+        # screen is large), kept 30 s. Gone from the answer: gone from the snapshot within 30 s.
+        ("condition", "/rest/garage/UIScreen/RepairAndRefuel", parse_wearables, 2, 30.0),
         # The session's rules (the fuel and tyre wear multipliers, the formation laps, the length):
         # once a session, until it answers (clear() at a new session asks again).
         ("session_rules", SESSION_PATH, parse_session_rules, 0, None),
@@ -1712,8 +1760,9 @@ class LmuSource:
                               pit_menu_tyres_mixed=tyres_menu["mixed"])
         # The damage repair (hits.py, the Engineer's state["damage"]): the seconds the game's pit estimate
         # says it adds to the next stop whenever the estimate gave a figure, 0 included (0 = nothing to
-        # repair, so a finished repair clears the old figure; absent = not known), and whether the pit
-        # menu's DAMAGE item is set to repair (None until read, or with no such item).
+        # repair, so a finished repair clears the old figure; an estimate with a total and no damage
+        # part is 0 too: parse_menu_repair; absent = not known), and whether the pit menu's DAMAGE
+        # item is set to repair (None until read, or with no such item).
         # NOT YET SEEN LIVE with damage on the car.
         repair_s = api.get("menu_repair_s")
         if repair_s is not None:
@@ -1726,6 +1775,12 @@ class LmuSource:
             tyre_extra["pit_menu_repair_s"] = text_s
         if api.get("menu_estimate"):
             tyre_extra["pit_menu_estimate"] = dict(api["menu_estimate"])
+        # The car's condition from the RepairAndRefuel screen (parse_wearables: the game's own figures,
+        # scale not known), left out until it has been read or when the game gives none.
+        cond = api.get("condition")
+        if cond:
+            tyre_extra["condition"] = {"aero": cond.get("aero"),
+                                       **{k: None if cond.get(k) is None else list(cond[k]) for k in ("suspension", "brakes")}}
         if self._api is not None:
             self._api.set_fast(bool(me.mInPits))
         return Snapshot(
@@ -2009,6 +2064,8 @@ def _report() -> None:
         print(f"  damage: dents {snap.extra['damage']} (raw {list(telem.mDentSeverity) if telem is not None else None})  "
               f"last impact at {snap.extra['impact_s']} s, size {snap.extra['impact_force']}  repair adds "
               f"{snap.extra.get('pit_repair_s', 'nothing')} s  menu DAMAGE set to repair {snap.extra['repair_set']}")
+        print(f"  car condition (RepairAndRefuel wearables, the game's figures, scale not known): "
+              f"{snap.extra.get('condition') or 'not read'}")
         print(f"  punctures: flat {snap.extra['tyre_flat']}  pressure kPa {snap.extra['tyre_pressure_kpa']}")
         print(f"  brakes: {snap.extra['brake_temps_c']} C (raw mBrakeTemp K "
               f"{[round(w.mBrakeTemp, 1) for w in telem.mWheel] if telem is not None else None})")

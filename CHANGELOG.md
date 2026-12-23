@@ -249,6 +249,13 @@ While the version starts with 0, anything can still change between versions.
   tyres go on top, as the game's own estimate has them). New field
   `pit_times.tyres_with_fuel`. The Race Day Brief's own sums still add the
   tyres on top.
+- Le Mans Ultimate: the repair time now clears as soon as the game's pit
+  estimate stops giving a damage part. The game leaves the part out when
+  there is nothing to repair (rather than sending 0), and the app kept the
+  last repair figure it had read for up to 20 seconds, so right after a
+  repair the stop could still show, and be planned with, a repair that was
+  done. An estimate with a total and no damage part now reads as 0: nothing
+  to repair.
 
 ### Changed
 
@@ -411,6 +418,38 @@ While the version starts with 0, anything can still change between versions.
   each plan's estimated time cost, the gap to the quickest and what waiting a
   lap costs. New plan fields `pace_cost_s` and `pace_parts_s`, and
   `state["plan_pace"]` with the figures used.
+- Le Mans Ultimate: after damage, the app now measures what it costs on the
+  track and says whether to repair it. The pace before the hit is the median
+  of your last clean laps with no damage on these tyres (at least two, up to
+  five); the cost is the median of the next two clean laps after the hit
+  against it. Bernie then says once, in a race: "Damage costs 0.8 a lap. 20
+  laps after the stop: repair at the stop." or "... not worth repairing."
+  The repair pays when the cost times the laps after the next stop is more
+  than the repair's seconds (the game's figure, or the seconds a dent point
+  learnt from your stops). The plans follow it: not worth it, and the next
+  stop carries no repair, its time is shorter and the box calls say "No
+  repair."; worth it, and they say "Repair the damage." Once the pit menu
+  reads "Do Not Repair" as advised, the time to stand and where you come out
+  leave the repair out too, and after a hit that took tread a new set at that
+  stop is planned at the raised wear, as the car stays damaged. A call still
+  waiting for the voice when the car reaches the pits is dropped, never said
+  after the stop it was about. A new dent starts
+  the measuring again; the repair ends it; a stop before the two laps are
+  measured, or no clean laps before the hit, leaves the cost unmeasured and
+  the plans repair as before. A wheel or the bodywork off is always repaired
+  at once, as before. Outside a race the cost is measured and shown, not
+  advised on. The Pit screen shows it on one line ("Damage costs 0.8 s a lap
+  · 20 laps after the stop: not worth repairing (repair 33 s)"). iRacing is
+  not changed: its required repair is made at any stop. New field
+  `state["damage"]["cost"]`. Not yet seen live.
+- Le Mans Ultimate: the car's condition from the game's Repair and Refuel
+  screen (aero, and suspension and brakes for each corner) is now read every
+  10 seconds and shown on the Pit screen as the game's own figures. Their
+  scale is not known yet, so the app shows them as they come and never as a
+  percentage or a verdict. Read by GET only, with the rest of that screen;
+  left out when the game does not give them. New fields
+  `state["condition"]` and `extra["condition"]`. Not yet captured from the
+  game.
 
 ## [0.7.5] - 2026-12-22
 

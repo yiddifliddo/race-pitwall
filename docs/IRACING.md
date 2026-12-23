@@ -294,6 +294,12 @@ the repair time goes on the plans and decides when the hit is over (see
   reads 0, or once the car has been in the pit since and no repair time is
   left. A hit with no repair to make shows until new tyres are fitted (the pit
   screen's alert goes 90 seconds after the hit began).
+- **No repair-or-carry advice.** Le Mans Ultimate's measured damage cost and
+  "Damage costs 0.8 a lap. ... not worth repairing." (`damagecost.py`) are not
+  made in iRacing: the required repair (`PitRepairLeft`) is made at any stop,
+  so there is nothing to choose, and the optional repair is left as it was.
+  iRacing gives no car condition figures like Le Mans Ultimate's `wearables`
+  either (`state["condition"]` stays null).
 
 No tyre loss is claimed: the main screen says "Incident on lap 12: tyre wear is
 measured at the stop", and the radio "Incident. Tyre wear is measured at the

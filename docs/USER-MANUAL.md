@@ -1183,6 +1183,11 @@ outside it: on a short screen it is smaller, not cut off.
   beside the other three; with iRacing, the demo race, or track limits off in
   the game it is not there at all.
 
+Under the gauges, Le Mans Ultimate only, one small line when there is something
+to say: what the damage costs and whether to repair it, and the car's
+condition as the game gives it (see [Damage: repair or carry on](#damage-repair-or-carry-on)).
+It sits above the buttons, so they never move for it.
+
 ### The buttons
 
 - **"Lock A · Run long"** and so on, one per plan, with its pit lap, number of
@@ -2308,6 +2313,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). Said first, at once, once for the tyres down on a set, and never in the pit lane. It is the box call for the lap, with what the car takes; when the box call was said already, just "Puncture, front left. Box this lap." If you stay out, the next lap's box call is said as for any stop ("Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."), without the puncture again. |
 | "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." | Le Mans Ultimate: a wheel or the bodywork has come off (see [Lost wheel and bodywork](#lost-wheel-and-bodywork)). Said first of all, at once, once for each part lost, only while you are driving out on the track. With the box call for the lap still to say, it is that call too: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." |
+| "Damage costs 0.8 a lap. 20 laps after the stop: repair at the stop." ("... not worth repairing.") | Le Mans Ultimate, in a race: the car took damage and the two clean laps after it have been measured against your pace before it (see [Damage: repair or carry on](#damage-repair-or-carry-on)). Once for each time the damage changes; not urgent, after any pit call. The box calls then end "Repair the damage." or "No repair." |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Limiter." | You came into the pit lane with the pit limiter off. Said at once, ahead of any other call. At most once every 30 seconds (see [The pit limiter](#the-pit-limiter)). |
 | "Limiter off." | The pit limiter is still on 2 seconds after the pit exit. At most once every 30 seconds. |
@@ -2884,6 +2890,54 @@ part still off when you are back in the car is called then. It clears with the
 repair in the pits. If you stay out, the next lap's box call is said as for any
 stop. iRacing gives no such flag, so there is no call there.
 
+### Damage: repair or carry on
+
+Le Mans Ultimate only. The pit menu's DAMAGE item can be set to "Do Not
+Repair", and repairing is not always worth it: one dent that costs a tenth of a
+second a lap with 20 laps to go loses 2 seconds, against 30 seconds or more
+stood still for the repair. So after damage the app measures what it costs.
+
+- **The pace before the hit** is the middle one of your last clean laps with no
+  damage on the car, on the tyres you are on (at least 2 laps, up to 5). A stop
+  starts them again: new tyres and a full tank are another pace.
+- **The cost** is the middle of the next 2 clean laps after the damage, less
+  that pace (never below 0). The lap the damage came in never counts, nor a
+  lap more than a quarter slower than your pace.
+- **The advice**, in a race: the repair pays when the cost times the laps after
+  the next stop is more than the repair's seconds (the game's figure, or about
+  11 s a damage point, or what your repaired stops took). The laps before the
+  stop are lost either way. Bernie says it once: "Damage costs 0.8 a lap. 20
+  laps after the stop: repair at the stop." or "Damage costs 0.8 a lap. 8 laps
+  after the stop: not worth repairing."
+- **The plans follow it.** Not worth it: the next stop carries no repair, so
+  its time and where you rejoin are without it, and its box calls end "No
+  repair." Worth it: the repair stays on the stop and the calls end "Repair the
+  damage." Set the pit menu's DAMAGE item to match: the app only reads the
+  game, it never sets the menu. Once the menu reads "Do Not Repair" as advised,
+  the time to stand in the box and where you come out leave the repair out
+  too; if you set it to repair anyway, they count it.
+- More damage starts the measuring again, and Bernie says the new advice once
+  it is measured. The repair ends it.
+- The Pit screen shows it on one line above the buttons: "Damage: measuring
+  what it costs, 1 of 2 clean laps", then "Damage costs 0.8 s a lap · 8 laps
+  after the stop: not worth repairing (repair 33 s)".
+
+It is not measured when there were no clean laps before the damage on these
+tyres, or when you stop before the 2 laps are done: then the plans repair the
+car at the next stop, as before. A wheel or the bodywork off is always repaired
+at once (see [Lost wheel and bodywork](#lost-wheel-and-bodywork)). Outside a
+race the cost is measured and shown, with no advice. iRacing is not changed:
+its required repair is made at any stop. Not yet seen live.
+
+**The car's condition.** Le Mans Ultimate's Repair and Refuel screen gives
+figures for the aero, and for the suspension and the brakes at each corner. The
+app reads them every 10 seconds and the Pit screen shows them on the same line,
+as the game gives them: "Car condition (the game's figures, scale not known):
+aero 0 · suspension FL 0 FR 0 RL 0.3 RR 0 · brakes FL 0.91 ...". What the
+numbers mean (which way is worse, and how far) has not been measured yet, so
+they are never shown as a percentage or a verdict. Nothing is shown when the
+game does not give them.
+
 ### The pit limiter
 
 Le Mans Ultimate and iRacing. The app reads whether the pit limiter is on (the
@@ -3144,6 +3198,10 @@ said (see [The engineer's radio](#the-engineers-radio)).
   dents on the car every plan, the stop time, where you rejoin and the undercut
   and cover sums include the repair (about 11 s a dent, or what your repaired
   stops took), and the Tyres panel says "repair adds about 33 s".
+- **Repair or carry on** (Le Mans Ultimate, in a race): once the 2 clean laps
+  after the damage are measured, the plans keep the repair only when it pays
+  back over the laps after the next stop, and Bernie says which (see
+  [Damage: repair or carry on](#damage-repair-or-carry-on)).
 - **How long it shows.** The hit stays on screen while you are on the same
   tyres and, if it did damage, until the repair is made.
 - **The lap log** keeps the hit on its lap (see [The review page](#the-review-page)).

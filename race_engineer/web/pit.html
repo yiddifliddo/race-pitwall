@@ -132,6 +132,10 @@ button.side.on{border-color:var(--good)}
 #bn-lock{flex:1 1 auto;display:none;background:var(--warn);border-color:var(--warn);color:#2b1d00;font-weight:750;
   font-size:1.25em;text-align:center}
 #said{flex:none;color:var(--text2);font-size:.85em;min-height:1.3em}
+/* The car's condition (Le Mans Ultimate's RepairAndRefuel figures, scale not known) and what the damage
+   costs a lap: one small line, there only when there is something to say. */
+#cond{flex:none;display:none;color:var(--text2);font-size:.85em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cond b{color:var(--text);font-weight:650}
 #msg{display:none;background:var(--warn);color:#3a2800;padding:.1em .8em;border-radius:8px;font-weight:650}
 #msg.bad{background:var(--crit);color:#fff}
 /* The chequered flag: full screen over everything (the tabs and Ask Bernie too) when the player finishes a race */
@@ -187,6 +191,8 @@ button.side.on{border-color:var(--good)}
     <span class="s" id="g-limits-s"></span></div>
 </div>
 
+<!-- The car's condition and the damage's cost (drawCondition): above the buttons, so they never move for it. -->
+<div id="cond"></div>
 <div id="offer">
   <div id="bn-plan" style="display:none"><div id="bn-head"></div><div id="bn-take"></div><div id="bn-out"></div></div>
   <button id="bn-lock" type="button">Lock this plan</button>
@@ -595,6 +601,45 @@ function drawGauges(s) {
   gauge('g-tyres', num(worst, 0), '% left, worst', sub, lvl);
 }
 
+// The car's condition and what the damage costs (state.condition, state.damage.cost): one line.
+// The condition is Le Mans Ultimate's own RepairAndRefuel figures as they come, with their scale not
+// known: never a percentage, never "worn" or "good". The cost is measured on the two clean laps after
+// a hit against the pace before it (damagecost.py), and Bernie says the advice once.
+const CORNERS = ['FL', 'FR', 'RL', 'RR'];
+const figure = v => v == null ? '–' : String(Number(Number(v).toPrecision(3)));
+function costText(c) {
+  if (!c) return '';
+  const per = c.cost_s == null ? '' : (c.cost_s < 0.05 ? 'under 0.1' : num(c.cost_s, 1)) + ' s a lap';
+  if (c.status === 'measuring') return 'Damage: measuring what it costs, ' + c.laps + ' of ' + c.of + ' clean laps';
+  if (c.status === 'no_pace') return 'Damage: no clean laps before it to measure the cost against';
+  if (c.status === 'pitted') return 'Damage: cost not measured (a stop came first)';
+  const a = c.advice;
+  if (!a) return 'Damage costs ' + per;
+  return 'Damage costs ' + per + ' · ' + plural(a.laps_after, 'lap') + ' after the stop: ' +
+    (a.repair ? 'repair at the stop' : 'not worth repairing') + ' (repair ' + num(a.repair_s, 0) + ' s)';
+}
+let condKey = '';
+function drawCondition(s) {
+  const c = s.condition, bits = [], cost = costText((s.damage || {}).cost);
+  if (c) {
+    const four = v => CORNERS.map((w, i) => w + ' ' + figure(v[i])).join(' ');
+    const parts = [];
+    if (c.aero != null) parts.push('aero ' + figure(c.aero));
+    if (c.suspension) parts.push('suspension ' + four(c.suspension));
+    if (c.brakes) parts.push('brakes ' + four(c.brakes));
+    if (parts.length) bits.push("Car condition (the game's figures, scale not known): " + parts.join(' · '));
+  }
+  const box = $('cond'), key = JSON.stringify([cost, bits]);
+  if (key !== condKey) {                         // written only when it changes
+    condKey = key;
+    const out = [];
+    if (cost) out.push(el('b', '', cost));
+    if (bits.length) out.push(document.createTextNode((cost ? ' · ' : '') + bits.join(' · ')));
+    box.replaceChildren(...out);
+  }
+  box.style.display = cost || bits.length ? 'block' : 'none';
+}
+
 // A press on a button that has only just moved is not taken. The row of buttons keeps its place
 // when an offer comes and goes (#offer), but other things still shift it: the "Last call" line
 // under it grows from one line to four on an upright phone as Bernie says the plan, which moves the
@@ -826,7 +871,7 @@ async function tick() {
   try {
     const s = await (await fetch('/api/state')).json();
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
-    if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawButtons(s); fitCall(); }
+    if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawCondition(s); drawButtons(s); fitCall(); }
     drawBernie(s.bernie, s);
     noteButtons();                               // after everything that can move them is drawn
     // An error in the app: what is on screen is the last good state, and it is not moving.

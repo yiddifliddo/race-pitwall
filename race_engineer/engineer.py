@@ -40,6 +40,7 @@ from .limits import TrackLimits
 from .limiter import limiter_state
 from .yellows import yellow_state
 from .lostparts import LOST_REPAIR_DENTS, LostPartWatch, lost_text
+from .damagecost import DamageCost
 from .penalties import PenaltyTracker
 from .pitlog import STILL_KPH, PitStopTracker
 from .sectors import SectorBests
@@ -166,6 +167,9 @@ class Engineer:
         # The player's own hits: a spin or a crash that took tread or did damage (hits.py).
         self.hits = HitTracker()
         self._damage: dict | None = None         # the damage and its repair time, as last read
+        # What the damage costs a lap, and whether repairing it at the next stop pays (damagecost.py;
+        # Le Mans Ultimate, whose pit menu can be set not to repair).
+        self.damage_cost = DamageCost()
         self._hit_log: dict[int, dict] = {}      # lap -> the "incident" field for its lap-log row
         # What a stop costs (stoptime.py): the repair a dent point, per class (this session's stops,
         # then the saved logs); the pit lane per track and class (the track file in `tracks_dir`, for
@@ -732,6 +736,14 @@ class Engineer:
             self.tyres.puncture = self.punctures.state()
             if fcy or away or self.hits.lap_hit or self._messy_now(snap, player):
                 self._spoiled_laps.add(player.laps + 1)   # not a lap to measure the pit lane against
+            if snap.extra.get("game") == "lmu":
+                # What the damage costs a lap (damagecost.py): the dent total every update, and at the
+                # line the lap just done when it is a clean lap with no hit or mess in it.
+                self.damage_cost.update(
+                    _num(snap.extra.get("damage")), in_pit=player.in_pit, lap_done=bool(lap_done),
+                    lap_s=player.last_lap_s,
+                    clean=bool(lap_done and lap_done["clean"]) and player.laps not in self._spoiled_laps)
+                self._attach_cost()
             if closed is not None:
                 self._hit_closed(snap, closed)
             self._time_lap(snap, player, lap_done)
@@ -825,6 +837,8 @@ class Engineer:
             done = bool(ended and race_laps is not None and race_laps <= player.laps
                         and snap.extra.get("session", 10) >= 10)
         self._race_laps_now = race_laps
+        # The damage measured: whether repairing it at the next stop pays (damagecost.py), asked once.
+        self._damage_advice(snap, player, race_laps)
         if done and self._final is None:
             # The car has finished: from here the race numbers stay as they were at the line,
             # whatever the car does next (a slowing-down lap, a reset to the garage).
@@ -901,9 +915,10 @@ class Engineer:
             fuel_ratio_max=(snap.extra.get("fuel_ratio_max") or self._book_v("fuel_ratio_max", measured=False))
             if ratio_mode else None,
             crew=crew,                           # team races: driver swaps on the stops (None: one driver)
-            # Damage: the repair the next stop has to make (0: none), and after a hit the wear of the
+            # Damage: the repair the next stop has to make (0: none, or the damage is measured to cost
+            # too little a lap to be worth it: _plan_repair_s), and after a hit the wear of the
             # fastest-wearing wheel for a new set (None: as usual).
-            repair_s=(self._damage or {}).get("repair_s") or 0.0,
+            repair_s=self._plan_repair_s(),
             tyre_fresh_rate=fresh_rate,
             # What the plans lose on track as well as in the pits: the measured fade, fuel effect and
             # cold out-lap only (_plan_pace; None: nothing measured, the plans as before).
@@ -991,6 +1006,10 @@ class Engineer:
             # its repair time (None when the game says nothing about damage).
             "incident": incident,
             "damage": self._damage,
+            # The car's condition as Le Mans Ultimate's RepairAndRefuel screen gives it ({"aero",
+            # "suspension": FL FR RL RR, "brakes": FL FR RL RR}, each None when not given): the game's
+            # own figures, scale not known, shown on the Pit screen as they come. None when not read.
+            "condition": _condition(snap.extra.get("condition")),
             "tyre_compound": snap.tyre_compound,
             "rivals": self._rivals,
             "cars": rows,
@@ -1107,6 +1126,10 @@ class Engineer:
         if lost_dmg and not lost_now:
             # In the pits with the part still off: "This stop" repairs it.
             state["guide"] = self._lost_pit(state["next_stop"], state["guide"], lost_dmg)
+        if not over and not lost_dmg:
+            # The damage measured on the track: the next stop repairs it or not, as Bernie said
+            # (damagecost.py). Said in the box calls ("Repair the damage." / "No repair.").
+            self._advice_take(state["next_stop"])
         if not over:
             self._game_take(state["next_stop"], player, pit["assume"])
             self._plan_fill(state["next_stop"], snap, player, pit["assume"])
@@ -2862,7 +2885,7 @@ class Engineer:
         if along is not None:
             a = replace(a, swap_with_fuel=bool(along))
         gs = self._game_stop
-        repair = (self._damage or {}).get("repair_s") or 0.0
+        repair = self._stand_repair_s()
         if game_a is not None and source == "book":   # the swap as for the plans; the rest the game's as given
             game_a = replace(game_a, driver_swap_s=a.driver_swap_s, swap_with_fuel=a.swap_with_fuel)
         else:
@@ -3173,8 +3196,9 @@ class Engineer:
         with the repair (state["damage"]: the game's figure above 0, else the app's estimate),
         "game"; else the stop as planned before the pit entry, without its planned repair, with the
         live one, "plan"; else an assumed service, "assumed". In the pit lane it is latched
-        (_stand_in_pit): a figure that counts down as the crew works is not a shorter stop."""
-        repair = (self._damage or {}).get("repair_s") or 0.0
+        (_stand_in_pit): a figure that counts down as the crew works is not a shorter stop. The
+        repair is _stand_repair_s: none when it was advised against and the menu is set so."""
+        repair = self._stand_repair_s()
         gs = self._game_stop
         if gs is not None:
             return gs["base_s"], repair, "game"
@@ -6182,6 +6206,61 @@ class Engineer:
                        lost_bodywork=bool(lost.get("bodywork")), lost_n=lost.get("n"))
         return out
 
+    def _damage_advice(self, snap: Snapshot, player: CarSnap, race_laps: int | None) -> None:
+        """Once the damage's cost a lap is measured (damagecost.py): whether repairing it at the next
+        stop pays, asked once an episode, in a race only, with the repair's seconds (state["damage"]),
+        the laps after the next stop as last shown (the race's laps less the stop's lap) and the laps
+        left. No advice with no stop to come, with a wheel or the bodywork off (repaired at once), or
+        with nothing to repair. The cost and the advice go into state["damage"]["cost"]."""
+        dc, dmg = self.damage_cost, self._damage
+        if dmg is not None and snap.extra.get("game") == "lmu":
+            ns = (self._last_state or {}).get("next_stop") or {}
+            stop_lap = ns.get("lap") if ns.get("phase") in ("run", "box") else None
+            if (dc.advice is None and snap.extra.get("session", 10) >= 10 and not dmg.get("major")
+                    and race_laps is not None and isinstance(stop_lap, int) and stop_lap >= player.laps + 1
+                    and race_laps >= stop_lap):
+                dc.advise(dmg.get("repair_s") or 0.0, race_laps - stop_lap, race_laps - player.laps)
+            self._attach_cost()
+
+    def _attach_cost(self) -> None:
+        """state["damage"]["cost"]: the damage's measured cost and the advice (damagecost.py), while
+        there is damage and an episode."""
+        cost = self.damage_cost.state()
+        if self._damage is not None and cost is not None:
+            self._damage = dict(self._damage, cost=cost)
+
+    def _carry_on(self) -> bool:
+        """The damage was measured not to be worth repairing at the next stop (damagecost.py), and it
+        is not a wheel or the bodywork off (always repaired)."""
+        dmg = self._damage or {}
+        adv = (dmg.get("cost") or {}).get("advice")
+        return adv is not None and adv["repair"] is False and not dmg.get("major")
+
+    def _stand_repair_s(self) -> float:
+        """The repair the stop being made (or counted down to) stands still for: state["damage"]'s,
+        or 0 when it was measured not to be worth repairing and the pit menu's DAMAGE item is read as
+        set not to repair, as advised (with the menu set to repair, or not read, it is counted)."""
+        if self._carry_on() and (self._damage or {}).get("repair_set") is False:
+            return 0.0
+        return (self._damage or {}).get("repair_s") or 0.0
+
+    def _plan_repair_s(self) -> float:
+        """The repair the plans put in the next stop: state["damage"]'s, or 0 when the damage was
+        measured to cost too little a lap to be worth repairing (damagecost.py; never for a wheel or
+        the bodywork off)."""
+        return 0.0 if self._carry_on() else (self._damage or {}).get("repair_s") or 0.0
+
+    def _advice_take(self, ns: dict) -> None:
+        """The next stop's take says whether it repairs the car ("repair" True or False) as the damage's
+        measured cost advised, when nothing else said so already (Ask Bernie's plan, a part off).
+        `ns` (state["next_stop"]) is changed in place."""
+        adv = (((self._damage or {}).get("cost") or {}).get("advice"))
+        take = ns.get("take")
+        if adv is None or not isinstance(take, dict) or take.get("repair") is not None \
+                or ns.get("phase") not in ("run", "box", "pit"):
+            return
+        ns["take"] = dict(take, repair=bool(adv["repair"]))
+
     def _per_dent(self, snap: Snapshot, player: CarSnap, lost: dict | None = None) -> tuple[float, str] | None:
         """The repair a dent point for the player's class (stoptime.RepairRates), when Le Mans
         Ultimate shows dents on the car, or a part off it (`lost`: lostparts.py). The saved logs are
@@ -6198,12 +6277,14 @@ class Engineer:
         """After a hit that took tread (tyres.hit_marked): the wear per lap a new set is planned at,
         the fastest-wearing wheel's. A new set wears as the car did before the hit (the rates when
         it was marked), unless the car stays damaged on it (a damage level above 0 and the pit menu
-        set not to repair, so the stop that fits it does not repair the car): then as the car wears
-        now, the raised rate after the hit. None (the plans as usual) with no such hit on this set, or no rate."""
+        set not to repair, or the damage measured not to be worth repairing, _carry_on: the plans put
+        no repair in that stop), so the stop that fits it does not repair the car): then as the car
+        wears now, the raised rate after the hit. None (the plans as usual) with no such hit on this
+        set, or no rate."""
         if not self.tyres.hit_marked:
             return None
         dmg = self._damage or {}
-        damaged = (dmg.get("level") or 0) > 0 and dmg.get("repair_set") is False
+        damaged = (dmg.get("level") or 0) > 0 and (dmg.get("repair_set") is False or self._carry_on())
         rates = self.tyres.per_lap if damaged else self.tyres.pre_hit_rates()
         known = [r for r in rates or [] if r]
         return max(known) if known else None
@@ -6581,6 +6662,17 @@ def _car_model(v) -> str | None:
     """The car model a source gives (extra["car"]) as the lap log keeps it: its text, trimmed and no
     longer than a car name in the car book; None when it is not text."""
     return v.strip()[:datarun.CAR_MAX] or None if isinstance(v, str) else None
+
+
+def _condition(c) -> dict | None:
+    """extra["condition"] (lmu_source.parse_wearables) as state["condition"]: a copy, or None."""
+    if not isinstance(c, dict):
+        return None
+    def four(v):
+        got = [_num(x) for x in v] if isinstance(v, (list, tuple)) and len(v) == 4 else None
+        return None if got is None or None in got else got
+    out = {"aero": _num(c.get("aero")), "suspension": four(c.get("suspension")), "brakes": four(c.get("brakes"))}
+    return out if any(v is not None for v in out.values()) else None
 
 
 def _num(v) -> float | None:

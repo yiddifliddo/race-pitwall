@@ -16,6 +16,7 @@ The rules live in these files, all under `race_engineer/`:
 | `punctures.py` | a puncture, corner by corner (Le Mans Ultimate's flat flag and tyre pressures), and when the tyre has been changed |
 | `lostparts.py` | a wheel or the bodywork off the car (Le Mans Ultimate's `mDetached` flags), major damage until the repair |
 | `hits.py` | your own spin, contact or lump of tread off the tyres, and when it stops describing the car |
+| `damagecost.py` | what the damage costs a lap (Le Mans Ultimate), and whether repairing it at the next stop pays: the plans repair or not as it says (see [Repair or carry on](#repair-or-carry-on)) |
 | `limiter.py` | the pit limiter reminders: "Limiter." at the pit entry with it off, "Limiter off." after the pit exit with it still on |
 | `yellows.py` | local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow (news only, never a reason to pit) |
 | `brakes.py` | the brake temperatures (Le Mans Ultimate): each lap judged whole against the class's lines, the warning for a brake cooking or stone cold. It changes no plan |
@@ -660,7 +661,7 @@ other. It is made of:
 | Refuelling | litres added at 2.2 L a second | Only if fuel goes in. |
 | Virtual energy fill | percentage points added at 2.5% a second | If the car has virtual energy. |
 | Four new tyres | 18 s | Only if the stop takes tyres. |
-| Damage repair | the game's figure, else about 11 s a damage point (learnt from your repaired stops) | Only on the next stop, while the car has damage to repair (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)). |
+| Damage repair | the game's figure, else about 11 s a damage point (learnt from your repaired stops) | Only on the next stop, while the car has damage to repair (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)), and not when the damage was measured to cost too little a lap to be worth it (Le Mans Ultimate: [Repair or carry on](#repair-or-carry-on)). |
 
 Fuel and energy go in side by side, so the time stopped for them is the longer
 of the two: (hose time plus refuelling time) or energy fill time. A tyre change
@@ -3117,6 +3118,7 @@ the pit calls (the weather calls have no switch).
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (`pitcalls.tyre_warning_words`: the tread as % left, never "worn"; "... is nearly at the limit, 25 percent left." with no tread figure) | the worst tyre is 2 laps or less from the 25% limit and really will pass it first (`pitcalls.tyres_pass_limit`): not when the stop to drive to puts a new tyre on that wheel (all four, a change of kind, or a part change with that corner) and the car reaches its pit entry first, or this lap is that stop; not when the race most likely ends first (`player.laps_to_finish_likely`: the race length with no doubt in it, where the count the fuel goes by is held a lap long while the extra lap could be) | once per set of tyres |
 | "Puncture, front left. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears.") | a tyre is punctured (`tyres.punctured`). First of all the calls, at once (no settling), never in the pit lane; a failed tyre that is the puncture, and the tyre warning, are not said beside it. A lap the driver stays out on gets its own box call as any stop does | once per corners down, per set |
 | "You've lost the front left wheel. Box." / "Bodywork off: heavy damage. Box this lap." with what the car takes (the box call for the lap, when it was not said yet: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage.") | a wheel or the bodywork is off (`damage.major`, `lostparts.py`). First of all the calls, before a puncture, at once (no settling), never in the pit lane or at the monitor; a puncture found at the same moment is named in it ("... Puncture, rear right. Box."), and a puncture, failed tyre or tyre warning on a wheel that is off is not said. A lap the driver stays out on gets its own box call as any stop does | once per part lost (`damage.lost_n`) |
+| "Damage costs 0.8 a lap. 20 laps after the stop: repair at the stop." / "... not worth repairing." | Le Mans Ultimate, in a race: the 2 clean laps after the damage are measured against the pace before it, and the repair is weighed against the laps after the next stop (`damage.cost.advice`, `damagecost.py`; see [Repair or carry on](#repair-or-carry-on)). An info call, after any pit call; never in the pit lane. The plans and the box calls ("Repair the damage." / "No repair.") follow it | once per damage episode (`damage.cost.n`) |
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Limiter." | the car comes into the pit lane with the pit limiter off, moving (`limiter.py`, `state["limiter"]`: the car has a limiter and is driven live). Urgent, first of the update, dropped rather than said late | at most once per 30 s |
 | "Limiter off." | the limiter is still on 2 s after the pit exit, the car out of the pit lane all that time (iRacing: past the approach to the pits). Urgent, dropped rather than said late | at most once per 30 s (its own clock; held until then if still on) |
@@ -3674,7 +3676,66 @@ new set    = fastest tyre's wear per lap before the hit
 
 Assumptions: the 11 seconds a damage point is the app's figure until repaired
 stops teach it better, used only when the game gives no repair time above 0;
-the repair is made at the next stop, whatever else that stop does.
+the repair is made at the next stop, whatever else that stop does, unless the
+damage was measured not to be worth repairing (below).
+
+### Repair or carry on
+
+Le Mans Ultimate's pit menu can be set to "Do Not Repair", and a repair does
+not always pay: one dent that costs 0.1 s a lap with 20 laps to go is 2 s lost,
+against 11 to 30 s or more stood still; bodywork that costs 1.2 s a lap pays
+back easily. So after damage `damagecost.py` measures what it costs on track:
+
+- **The pace before the hit**: the median of the last 5 clean laps (at least 2)
+  with no damage on the car and no damage change in them, on these tyres. A
+  stop starts them again: new tyres and a full tank are another pace.
+- **The samples**: the dent total going up opens an episode; the next 2 clean
+  laps (`clean` and not in `_spoiled_laps`, so never the lap of the hit or a
+  messy one) with no damage change in them. A lap more than 25% slower than the
+  pace before is not a lap at pace and is not a sample. A new dent, or any other
+  change while there is damage, starts the samples again against the same pace;
+  the damage going to 0 ends it; a stop before the 2 laps are in ends the
+  measurement (`"pitted"`), and a change after a stop cannot be measured
+  (`"no_pace"`).
+- **The cost** is the median of the samples less the pace before, never below 0.
+- **The advice**, once an episode, in a race only, never for a wheel or the
+  bodywork off (always repaired at once):
+
+```text
+laps after = the race's laps - the next stop's lap   (that stop as last shown, with the repair in it)
+gain       = cost a lap x laps after
+repair     = gain > the repair's seconds              (state["damage"]["repair_s"])
+```
+
+  The laps before the stop are lost either way, so only the laps after it
+  count. The answer is kept for the episode. Not worth it: every plan's next
+  stop has no repair (`build_plans(repair_s=0)`: its time stood, the rejoin and
+  the plan's time cost are without it), and the next stop's take says
+  `repair` false ("No repair." in the box calls). Worth it: the repair stays
+  on the first stop as above, and the take says `repair` true ("Repair the
+  damage."). The time to stand from the game's live estimate (a lap out and in
+  the pits: `Engineer._stand_repair_s`) leaves the repair out only when it was
+  advised against and the pit menu's DAMAGE item is read as "Do Not Repair";
+  with the menu set to repair, or not read, it is counted (the crew does what
+  the menu says; without the advice a "Do Not Repair" with dents is still not
+  trusted, as above). Bernie says it once: "Damage costs 0.8 a lap. 20 laps after the
+  stop: repair at the stop." or "... not worth repairing." A call still held
+  (the voice busy) when the car reaches the pits is dropped: the stop it was
+  about is made (`advice.stop_made`). The plans still follow the advice after
+  that stop: with fewer laps to go a repair only pays less. After a hit that
+  took tread, a new set at a stop that does not repair is planned at the raised
+  wear since the hit (`_fresh_rate`), as with the menu set not to repair.
+- No advice with no stop to come, nothing to repair (under 1 s), no laps after
+  the stop, or before the cost is measured: then the plans repair at the next
+  stop, as before. iRacing is not asked: its required repair is made at any
+  stop.
+
+Assumptions: two laps are enough to tell a real cost from noise (the median of
+two is their mean); the fuel burnt and the tyre wear over those laps are small
+against a damage cost worth acting on; the damage costs the same a lap to the
+flag. A cost under a few tenths sits inside a driver's lap-to-lap spread, so the
+advice is "not worth repairing" for small damage unless the race is long after
+the stop. Not yet seen live.
 
 ### A wheel or the bodywork off
 
@@ -3805,6 +3866,10 @@ about either game.
 - The 11 seconds a damage point is the app's figure (about 32.8 s for 3 dents
   in the Barcelona race), learnt per class from repaired stops, used only when
   the game gives no repair time above 0.
+- What a dent costs a lap has **not been measured in the game** yet: the repair
+  advice is checked only against made-up laps. The car's condition figures from
+  the RepairAndRefuel screen (`wearables`) are shown on the Pit screen as the
+  game gives them and used for nothing else: their scale is not known.
 - iRacing cannot see tyre loss on track. Its incident points, `PitRepairLeft`
   and `PitOptRepairLeft` have not been seen live, and the incident-point rules
   are tested only on made-up readings.
