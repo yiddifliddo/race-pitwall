@@ -258,6 +258,9 @@ class CalculatedPlanTests(unittest.TestCase):
         for part in ("race", "calculated", "current_plan", "pace", "cars_around", "damage", "weather",
                      "penalty", "track_limits", "team", "pit_times", "time_left_s", "laps_to_finish"):
             self.assertIn(part, payload)
+        # Each car's gaps say where they came from (a simulated race: the app's own estimate).
+        self.assertTrue(payload["cars_around"])
+        self.assertEqual({(c["gap_from"], c["int_from"]) for c in payload["cars_around"]}, {("estimate", "estimate")})
         json.dumps(payload, default=str)                                  # it can be sent
 
     def test_against_a_locked_plan_that_is_not_a_b_or_c(self):

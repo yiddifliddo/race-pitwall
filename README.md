@@ -222,7 +222,9 @@ and troubleshooting, in plain words. This README is the project overview.
   Never in front of a pit call. `--gap-calls off` and `--sector-calls off` stop
   them. **Shift+G** ("Gaps now") says the gaps at once, from the figures of that
   moment, to a tenth: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds."
-  (in the pit lane, where you come out: "In the pits. Out P6.").
+  (in the pit lane, where you come out: "In the pits. Out P6."; in practice,
+  qualifying and warm-up, by best lap: "Gap ahead 0.4 seconds on best lap, car
+  7.").
 - **Pace, sector times and consistency on a key** (worked out at the press from
   your clean laps, never old figures): **Shift+D** "Last lap 1:49.3. Last five
   average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this
@@ -342,7 +344,11 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Race length:** how many laps the race will run, from the clock or lap limit,
   the leader and your class's pace.
 - **Timing:** position, class position, live gaps to the cars just ahead and
-  behind in your class, and your best sector times this session.
+  behind in your class, and your best sector times this session. In a Le Mans
+  Ultimate race the gaps between cars of your class on the same lap are the
+  game's own timing gaps where valid. In practice, qualifying and warm-up every
+  gap is the difference in best laps (to a thousandth, as the game's standings
+  show it), not distance on the road.
 - **Track map:** recorded as you drive from whole clean laps only (never an
   out-lap or an in-lap, so never the pit roads), saved and reused (Le Mans
   Ultimate: from every car's clean laps, yours first; iRacing: from one clean lap
@@ -1580,9 +1586,12 @@ and not yet decided:
   screens change.
 - **Gaps can differ from the game's by a few seconds.** The app works a gap out
   with the pace of the car behind; the game's timing uses the car ahead. In the
-  replayed race the two differed by a median of about 3 s.
+  replayed race the two differed by a median of about 3 s. In a Le Mans
+  Ultimate race the cars of your class on the same lap now use the game's own
+  gaps; other classes, cars a lap or more apart and iRacing keep the app's.
 - **Gaps on lap 2 swing more than the game's.** On the second lap of a race the
-  gaps shown move about more than the game's own timing does.
+  gaps shown move about more than the game's own timing does (where the app's
+  own figure is used).
 
 [docs/STRATEGY.md](docs/STRATEGY.md#known-limits) has more on each.
 

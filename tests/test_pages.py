@@ -54,10 +54,14 @@ class PageTests(unittest.TestCase):
 
     def test_main_page_shows_a_dash_for_a_gap_that_is_not_known(self):
         # In the timing table and in the line about the cars ahead and behind: never "+0.0" or "– s".
-        self.assertIn("c.gap_s == null ? '–' : '+' + num(c.gap_s)", self.main)
-        self.assertIn("r[k].gap_s == null ? '–' : num(r[k].gap_s) + ' s'", self.main)
-        self.assertEqual(self.main.count("num(c.gap_s)"), 1)
-        self.assertEqual(self.main.count("num(r[k].gap_s)"), 1)
+        # Outside a race (gap_from 'best_lap') the gaps are best-lap differences, to the thousandth.
+        self.assertIn("c.gap_s == null ? '–' : '+' + num(c.gap_s, c.gap_from === 'best_lap' ? 3 : 1)", self.main)
+        self.assertIn("r[k].gap_s == null ? '–' : r[k].gap_from === 'best_lap' ? num(r[k].gap_s, 3) + ' s on best lap'"
+                      " : num(r[k].gap_s) + ' s'", self.main)
+        self.assertEqual(self.main.count("num(c.gap_s"), 1)
+        self.assertEqual(self.main.count("num(r[k].gap_s"), 2)
+        self.assertIn("head.textContent = best ? 'Best gap' : 'Gap';", self.main)
+        self.assertIn("c.place === 1 ? (best ? 'Fastest' : 'Leader')", self.main)
 
     def test_main_page_only_shows_a_closing_rate_that_was_sent(self):
         self.assertIn("r[k].closing_s_per_lap == null ? ''", self.main)

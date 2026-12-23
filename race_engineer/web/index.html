@@ -459,7 +459,7 @@ html.stack #map{height:60vw}
       <h2>Timing <span class="small"><span class="best">purple</span> class best sector · <span class="pb">green</span> personal best</span></h2>
       <div class="small" id="rivals" style="margin-bottom:4px"></div>
       <div class="small" id="radio-line" style="margin-bottom:4px"></div>
-      <table><thead><tr><th>P</th><th class="l">Class</th><th>#</th><th class="l">Driver</th><th>Gap</th><th>Last lap</th><th>S1</th><th>S2</th><th>S3</th><th>Pit</th><th title="Tyres: S slicks, I intermediates, W wets; grey italics = worked out, not reported">Tyre</th></tr></thead>
+      <table><thead><tr><th>P</th><th class="l">Class</th><th>#</th><th class="l">Driver</th><th id="gap-head">Gap</th><th>Last lap</th><th>S1</th><th>S2</th><th>S3</th><th>Pit</th><th title="Tyres: S slicks, I intermediates, W wets; grey italics = worked out, not reported">Tyre</th></tr></thead>
       <tbody id="timing"></tbody></table>
     </section>
   </div>
@@ -1172,7 +1172,10 @@ function drawTiming(s) {
   drawRadio(s);
   // Who is ahead and behind is sent afresh every update. The closing rate is only sent once the
   // same car has been there for two crossings of the line, so it never belongs to an earlier car.
-  const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : num(r[k].gap_s) + ' s'}` +
+  // Outside a race (practice, qualifying, warm-up) the places are by best lap and every gap is the
+  // difference in best laps (gap_from 'best_lap'), to the thousandth as the game's standings show it.
+  const best = s.session && s.session.race === false;
+  const r = s.rivals || {}, side = (k, label) => r[k] ? `${label} #${r[k].number} ${r[k].driver} ${r[k].gap_s == null ? '–' : r[k].gap_from === 'best_lap' ? num(r[k].gap_s, 3) + ' s on best lap' : num(r[k].gap_s) + ' s'}` +
     (r[k].closing_s_per_lap == null ? '' : r[k].closing_s_per_lap >= 0 ? `, closing ${num(r[k].closing_s_per_lap, 2)} s/lap` : `, opening ${num(-r[k].closing_s_per_lap, 2)} s/lap`) : `${label}: none`;
   // The player's best valid sector times this session (the ones the voice calls "Fastest sector").
   const bs = s.player.best_sectors || [];
@@ -1183,10 +1186,14 @@ function drawTiming(s) {
   const start = Math.max(0, Math.min(s.cars.length - n, idx - Math.floor(n / 2)));
   const rows = s.cars.slice(start, start + n);
   if (start > 0) rows[0] = s.cars[0];
+  const head = $('gap-head');
+  head.textContent = best ? 'Best gap' : 'Gap';
+  head.title = best ? 'Difference in best laps to the fastest car: the places are by best lap' : '';
   $('timing').replaceChildren(...rows.map(c => {
     const tr = el('tr', c.id === s.player.id ? 'me' : '');
     const cls = el('td', 'l'); cls.append(el('i', 'dot ' + c.cls), document.createTextNode(ABBR[c.cls] || c.cls));
-    const gap = c.place === 1 ? 'Leader' : c.gap_laps ? '+' + plural(c.gap_laps, 'lap') : c.gap_s == null ? '–' : '+' + num(c.gap_s);   // a dash when not known yet
+    const gap = c.place === 1 ? (best ? 'Fastest' : 'Leader') : c.gap_laps ? '+' + plural(c.gap_laps, 'lap')
+      : c.gap_s == null ? '–' : '+' + num(c.gap_s, c.gap_from === 'best_lap' ? 3 : 1);   // a dash when not known yet
     tr.append(el('td', '', c.place), cls, el('td', '', c.number), el('td', 'l drv', c.driver), el('td', '', gap),
       el('td', '', c.in_pit ? 'In pit' : lapTime(c.last_lap_s)));
     for (let i = 0; i < 3; i++) tr.append(el('td', c.sector_flags ? c.sector_flags[i] : '', c.sectors ? num(c.sectors[i]) : '–'));

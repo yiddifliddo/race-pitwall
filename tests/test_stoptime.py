@@ -792,6 +792,23 @@ class GapsKeyTests(unittest.TestCase):
         st["pit_rejoin"] = None
         self.assertEqual(app.key_action("gaps")[1], "In the pits. Gaps not known until the pit exit.")
 
+    def test_outside_a_race_the_gaps_are_best_laps(self):
+        # Practice, qualifying, warm-up: the places are by best lap, and so are the gaps (engineer._best_gap),
+        # whether that car or the player's is in the pits.
+        best = lambda num, gap: {"number": num, "gap_s": gap, "laps_apart": 0, "in_pit": True, "gap_from": "best_lap"}
+        self.assertEqual(gaps_now_words({"ahead": best("3", 0.438), "behind": best("4", None)}),
+                         "Gap ahead 0.4 seconds on best lap, car 3. Gap behind on best lap not known.")
+        self.assertEqual(gaps_now_words({"ahead": None, "behind": best("4", 0.512)}), "Leading. Gap behind 0.5 on best lap.")
+        self.assertEqual(gaps_now_words({"ahead": best("3", 1.25), "behind": None}, True),
+                         "Gap ahead 1.3 seconds on best lap, car 3. Nobody behind in class.")
+        app = self.app()
+        self.addCleanup(app.close)
+        st = app.engineer.update(app.source.poll())
+        st["player"]["in_pit"] = True
+        st["session"]["race"] = False
+        app.engineer._rivals = {"ahead": best("3", 0.438), "behind": None}
+        self.assertEqual(app.key_action("gaps")[1], "Gap ahead 0.4 seconds on best lap, car 3. Nobody behind in class.")
+
 
 def damaged_race(seed, exact=True):
     """A simulated race whose stops take what the app's sums say (exact_pits), the player spinning on

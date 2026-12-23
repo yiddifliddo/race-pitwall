@@ -150,6 +150,16 @@ While the version starts with 0, anything can still change between versions.
   the brake, pit limiter, lost part and puncture modules added since 0.7.5
   were missing from its list, so a download without one of them would
   still have passed. The new local yellow module is on it too.
+- Practice, qualifying and warm-up: the gaps are now the differences in best
+  laps, as the game's own standings show them (the idea from CrewChief).
+  The places there go by best lap, but the gaps were still worked out from
+  where the cars were on the road, so a car 0.3 s off on best lap could read
+  "+23.4" or "+2 laps". Now the timing table (headed "Best gap", the fastest
+  car "Fastest", the rest to a thousandth: "+0.312"), the "Class ahead ...
+  Class behind" line ("0.438 s on best lap"), the class rivals sent to
+  Bernie and the gaps key ("Gap ahead 0.4 seconds on best lap, car 7.", in
+  the pits too) all go by best lap, 0 laps apart and with no closing rate.
+  A car with no lap time yet has no gap. Both games.
 
 ### Changed
 
@@ -241,6 +251,24 @@ While the version starts with 0, anything can still change between versions.
   yellow, so a yellow never makes a stop cheap and never moves a stop, a
   plan or a box call. The demo race says it too. iRacing, with its pace car
   and cautions, gets no such call. Not yet seen live.
+- Le Mans Ultimate: in a race, the gaps between cars of your class on the
+  same lap are now the game's own timing gaps where the game gives a valid
+  one (the idea from CrewChief, which uses the game's gap ahead in a
+  single-class race on the same lap). The app read `mTimeBehindNext` and
+  `mTimeBehindLeader` but never used them. Two cars next to each other in
+  the overall places take the car behind's `mTimeBehindNext`; with a car of
+  another class between them, the difference of their `mTimeBehindLeader`
+  at the same laps behind the leader. Never a figure below 0, nor one of a
+  lap time or more, nor one the game has not filled. This covers the class
+  cars ahead and behind (the Timing line, the gap calls, the gaps key and
+  what Bernie is sent), and the timing table's gaps between cars of your
+  class. Other classes, cars a lap or more apart and iRacing (whose
+  `CarIdxF2Time` CrewChief does not use either) keep the app's own figure.
+  Each gap says where it came from (`gap_from`: `game`, `estimate` or
+  `best_lap`), and the lap log keeps the game's gap beside the app's own
+  (`game_gaps`). The closing rate only compares two gaps from the same
+  place, never the game's figure with the app's own. Not yet seen live: how
+  often the game refreshes them.
 
 ## [0.7.5] - 2026-12-22
 

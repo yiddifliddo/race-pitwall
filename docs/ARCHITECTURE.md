@@ -642,11 +642,20 @@ Its parts:
   where the car ahead is now, at its own pace and through the lap profile. An
   unknown gap is `None`, never 0.0. The class cars ahead and behind are worked
   out on every update, with the whole laps between them (`laps_apart`); the
-  closing rate needs two crossings of the line against the same car. The
+  closing rate needs two crossings of the line against the same car, with
+  the gap from the same place both times (`gap_from`). The
   spoken gap call uses these same figures. In a race `_rows()` never shows a
   car's gap to the leader smaller than that of the car one place ahead (each
   is at its own pace, so a car on new tyres just behind a slower one read
-  nearer the leader: P6 +42.0, P7 +40.9 at Barcelona).
+  nearer the leader: P6 +42.0, P7 +40.9 at Barcelona). In a race, for two
+  cars of the player's class on the same lap, `_game_gap()` takes the game's
+  own gap where the source gives a valid one (`CarSnap.behind_leader` and
+  `behind_next`: Le Mans Ultimate's `mTimeBehindLeader` and `mTimeBehindNext`,
+  read by `lmu_source.game_gap()`); else, and for other classes, the estimate.
+  Outside a race (practice, qualifying, warm-up) `_best_gap()` makes every gap
+  the difference in best laps. Each gap carries where it came from
+  (`gap_from`: `estimate`, `game` or `best_lap`), and the lap log keeps the
+  game's gap beside the estimate (`game_gaps`). Both ideas are CrewChief's.
 - **Best sectors** (`sectors.SectorBests`): fed the player's `cur_sectors` and
   `last_sectors` on every update, with whether the sector was spoiled (pit
   lane, full-course yellow, no racing yet, the game's lap-invalid flag). Keeps

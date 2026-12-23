@@ -256,8 +256,8 @@ class Engineer:
         self.limits = TrackLimits()              # track limits points (Le Mans Ultimate; limits.py)
         self.pitstops = PitStopTracker()         # every stop the player makes (pitlog.py)
         self._stop_expect: dict | None = None
-        # Per side: (car id, gap, closing rate) as the player last crossed the line.
-        self._rival_line: dict[str, tuple[int, float | None, float | None]] = {}
+        # Per side: (car id, gap, closing rate, where the gap came from) as the player last crossed the line.
+        self._rival_line: dict[str, tuple[int, float | None, float | None, str]] = {}
         self._rivals: dict[str, dict | None] = {"ahead": None, "behind": None}
         self._trigger: str | None = None
         self._last_flag = "green"
@@ -618,7 +618,8 @@ class Engineer:
         recent = [t for t in list(self.lap_times)[-5:] if t]     # a deque: no slicing
         me = st.get("player") or {}
         near = [{k: r.get(k) for k in ("number", "cls", "place", "class_place", "gap_laps", "gap_s", "int_s",
-                                       "last_lap_s", "best_lap_s", "pit_stops", "in_pit", "compound")}
+                                       "gap_from", "int_from", "last_lap_s", "best_lap_s", "pit_stops", "in_pit",
+                                       "compound")}
                 for r in st.get("cars") or [] if r.get("cls") == me.get("cls")
                 and abs((r.get("class_place") or 0) - (me.get("class_place") or 0)) <= 4]
         ask = plan["ask"]
@@ -783,10 +784,11 @@ class Engineer:
         # After the lap bookkeeping, so the first update of a new lap already uses the lap just done.
         ref_lap, ref_from = self._ref_lap(snap, player, order)
         self._base_lap_s = ref_lap
-        rows = self._rows(order, player, ref_lap, race=snap.extra.get("session", 10) >= 10)
+        is_race = snap.extra.get("session", 10) >= 10
+        rows = self._rows(order, player, ref_lap, race=is_race)
         me = next(r for r in rows if r["id"] == player.id)
         if self._final is None:                  # after the finish they stay as they were at the line
-            self._update_rivals(player, order, ref_lap, crossed=bool(lap_done))
+            self._update_rivals(player, order, ref_lap, crossed=bool(lap_done), race=is_race)
         self._note_events(snap, player, order)
         if lap_done:
             self._log_lap(snap, player, me, lap_done)
@@ -5721,6 +5723,47 @@ class Engineer:
             return int(laps), None
         return 0, round(laps * pace, 1) if laps is not None and pace else None
 
+    def _game_gap(self, ahead: CarSnap, behind: CarSnap, lap_s: float | None = None) -> float | None:
+        """The game's own time gap from one car to another behind it, in a race, or None when there is
+        no valid one and the app's own estimate (_gap) stands.
+
+        Only for two cars on the same lap (less than a lap apart on the road, and the game saying so):
+        the car behind's mTimeBehindNext when the two are next to each other in the overall places,
+        else the difference of their mTimeBehindLeader when both are the same number of laps behind
+        the leader (the difference is the gap whether the game counts the whole time or only the part
+        after the whole laps). Never below 0, never a lap time or more (`lap_s`: the car behind's
+        lap): either is a figure that does not fit the road. The caller keeps it to cars of the
+        player's class: the estimate stays for other classes and for cars a lap or more apart.
+
+        From CrewChief (GameStateMapper.cs, Le Mans Ultimate): the gap ahead as the game gives it, in
+        a single-class race on the same lap. The game's figures match its own timing screen and need
+        no assumed pace, so they do not jump with an odd last lap (an out-lap, traffic)."""
+        laps = self._laps_behind(ahead, behind)
+        if laps is None or laps >= 1.0 or behind.place <= ahead.place:
+            return None
+        nxt, lead_a, lead_b = behind.behind_next, ahead.behind_leader, behind.behind_leader
+        if behind.place == ahead.place + 1 and nxt is not None and nxt[0] == 0:
+            gap = nxt[1]
+        elif lead_a is not None and lead_b is not None and lead_a[0] == lead_b[0]:
+            gap = lead_b[1] - lead_a[1]
+        else:
+            return None
+        if not math.isfinite(gap) or gap < 0.0 or (lap_s and gap >= lap_s):
+            return None
+        return gap
+
+    @staticmethod
+    def _best_gap(ahead: CarSnap, behind: CarSnap) -> float | None:
+        """Outside a race (practice, qualifying, warm-up): how much slower the car behind's best lap is
+        than the car ahead's, never below 0 (a car placed behind on a quicker lap is the places a moment
+        behind: level). None when either has no lap time yet. The places there are by best lap and say
+        nothing about the road, so neither does the gap. From CrewChief (GameStateData.cs
+        setPracOrQualiDeltas: "not on track delta but diff on fastest time")."""
+        a, b = ahead.best_lap_s, behind.best_lap_s
+        if not a or not b:
+            return None
+        return round(max(0.0, b - a), 3)
+
     def _ref_lap(self, snap: Snapshot, player: CarSnap, order: list[CarSnap]) -> tuple[float | None, str | None]:
         """The lap time to plan the rest of the race on, and where it came from.
 
@@ -5881,8 +5924,14 @@ class Engineer:
         and the game's places can be a moment behind the road when two cars swap. At Barcelona, 40 s
         behind the leader, the table read P5 +41.1, P6 +42.0, P7 +40.9 (just out on new tyres),
         P8 +45.2. Such a car is shown level with the car ahead of it (here +42.0): the places are
-        the game's, and the column goes down the page in their order. (Not in practice or
-        qualifying, where the places are by lap time and say nothing about the road.)"""
+        the game's, and the column goes down the page in their order.
+
+        In a race, a car of the player's class on the same lap as the leader (when the leader is of
+        that class too), or as the car one place ahead (of that class too), has the game's own time
+        gap where it gives a valid one (_game_gap: Le Mans Ultimate); "gap_from" and "int_from" say
+        "game" or "estimate". Not in practice, qualifying or warm-up, where the places are by lap
+        time and say nothing about the road: there each gap is the difference in best laps, to the
+        thousandth (_best_gap), and the "from" is "best_lap", as the game's own standings show it."""
         leader = order[0]
         class_count: dict[str, int] = {}
         class_best = {}
@@ -5905,11 +5954,23 @@ class Engineer:
             # Until the car has an ordinary lap of its own: the reference lap, which is for the
             # player's class, or the quickest lap in the car's own class.
             pace = self._pace(c, ref_lap if c.cls == player.cls else fastest.get(c.cls) or ref_lap)
-            gap = (0, 0.0) if c is leader else self._gap(leader, c, pace)
-            if race and gap[0] == 0 and gap[1] is not None:
-                gap = (0, max(gap[1], floor))
-                floor = gap[1]
-            interval = (0, 0.0) if prev is None else self._gap(prev, c, pace)
+            if not race:                         # places by best lap: best-lap differences
+                gap = (0, 0.0) if c is leader else (0, self._best_gap(leader, c))
+                interval = (0, 0.0) if prev is None else (0, self._best_gap(prev, c))
+                gap_from = int_from = "best_lap"
+            else:
+                gap, gap_from = (0, 0.0) if c is leader else self._gap(leader, c, pace), "estimate"
+                interval, int_from = (0, 0.0) if prev is None else self._gap(prev, c, pace), "estimate"
+                if c.cls == player.cls:          # the game's own gaps, in the player's class only
+                    g = None if c is leader or leader.cls != c.cls else self._game_gap(leader, c, pace)
+                    if g is not None:
+                        gap, gap_from = (0, round(g, 1)), "game"
+                    g = None if prev is None or prev.cls != c.cls else self._game_gap(prev, c, pace)
+                    if g is not None:
+                        interval, int_from = (0, round(g, 1)), "game"
+                if gap[0] == 0 and gap[1] is not None:
+                    gap = (0, max(gap[1], floor))
+                    floor = gap[1]
             flags = None
             if c.last_sectors:
                 pb, cb = self._best_sectors[c.id], class_best[c.cls]
@@ -5929,8 +5990,10 @@ class Engineer:
                 "sectors": None if not c.last_sectors else [round(s, 1) for s in c.last_sectors],
                 "sector_flags": flags,
                 # Behind the leader, and behind the car one place ahead. The seconds are None
-                # (a dash on the screen) when the car is laps down or the gap is not known.
+                # (a dash on the screen) when the car is laps down or the gap is not known. Where each
+                # came from: "estimate" (the app's own), "game" (the game's timing) or "best_lap".
                 "gap_laps": gap[0], "gap_s": gap[1], "int_laps": interval[0], "int_s": interval[1],
+                "gap_from": gap_from, "int_from": int_from,
             })
             prev = c
         return rows
@@ -6170,6 +6233,12 @@ class Engineer:
             entry["incident"] = hit
         cat = self._done_cat or compound_category(snap.tyre_compound)
         entry["compound_cat"] = None if cat == "unknown" else cat
+        # The game's own gap to the class car ahead or behind as the lap ended, beside the app's own
+        # estimate (_update_rivals), when the game gave one: to see how far the two agree. Car numbers only.
+        gaps = {side: {k: r.get(k) for k in ("number", "gap_s", "est_gap_s")}
+                for side, r in (self._rivals or {}).items() if r and r.get("gap_from") == "game"}
+        if gaps:
+            entry["game_gaps"] = gaps
         self.lap_log.append(entry)
         self._write_log(snap, player, entry)
         self._trigger = f"player completed lap {player.laps}"
@@ -6214,7 +6283,7 @@ class Engineer:
             f.write(json.dumps(entry) + "\n")
 
     def _update_rivals(self, player: CarSnap, order: list[CarSnap], ref_lap: float | None,
-                       crossed: bool) -> None:
+                       crossed: bool, race: bool = True) -> None:
         """The cars one place ahead and behind in the player's class, as they are right now.
 
         Who they are and the gaps are worked out afresh on every update: in a charge through
@@ -6223,6 +6292,14 @@ class Engineer:
         change in the gap from one crossing of the line (`crossed`) to the next against
         the SAME car, so it is None until there have been two, and None again as soon as
         the car on that side is a different one.
+
+        In a race each gap is the game's own where it gives a valid one (_game_gap; "gap_from" "game",
+        with the app's own figure beside it as "est_gap_s" for the lap log), else the app's estimate
+        ("estimate"); the closing rate needs the gap from the same one at both crossings (the game's
+        figure against the estimate would be the difference of two sums, not the car closing in).
+        Outside a race (practice, qualifying, warm-up) it is the difference in best laps
+        ("best_lap", _best_gap): the places there are by best lap, so the cars are 0 laps apart and
+        there is no closing rate.
         """
         same = [c for c in order if c.cls == player.cls]
         i = same.index(player)
@@ -6236,19 +6313,33 @@ class Engineer:
                     self._rival_line.pop(side, None)
                 continue
             front, back = (car, player) if side == "ahead" else (player, car)
+            if not race:
+                gap = self._best_gap(front, back)
+                shown[side] = {"number": car.number, "driver": car.driver, "gap_s": gap,
+                               "laps_apart": 0, "closing_s_per_lap": None, "gap_from": "best_lap",
+                               "pit_stops": car.pit_stops, "in_pit": car.in_pit}
+                continue
             laps, pace = self._laps_behind(front, back), self._pace(back, ref_lap)
             gap = laps * pace if laps is not None and pace else None
+            est, gap_from = gap, "estimate"
+            game = self._game_gap(front, back, pace)
+            if game is not None:
+                gap, gap_from = game, "game"
             at_line = self._rival_line.get(side)
             if crossed:
-                same_car = at_line is not None and at_line[0] == car.id
+                # The same car, and a gap from the same place (the game's against the game's, the
+                # estimate against the estimate): two figures from different sums are no closing rate.
+                same_car = at_line is not None and at_line[0] == car.id and at_line[3] == gap_from
                 # Positive = the gap shrank over the lap just done.
                 closing = round(at_line[1] - gap, 2) if same_car and None not in (at_line[1], gap) else None
-                at_line = self._rival_line[side] = (car.id, gap, closing)
+                at_line = self._rival_line[side] = (car.id, gap, closing, gap_from)
             shown[side] = {"number": car.number, "driver": car.driver, "gap_s": _r(gap, 1),
                            # Whole laps between the two (0 = on the same lap; None = not known).
                            "laps_apart": None if laps is None else int(laps),
                            "closing_s_per_lap": at_line[2] if at_line and at_line[0] == car.id else None,
-                           "pit_stops": car.pit_stops, "in_pit": car.in_pit}
+                           "gap_from": gap_from, "pit_stops": car.pit_stops, "in_pit": car.in_pit}
+            if gap_from == "game":
+                shown[side]["est_gap_s"] = _r(est, 1)
         self._rivals = shown                     # a new dict each time: the last state sent keeps its own
 
     def summary(self, state: dict) -> dict:

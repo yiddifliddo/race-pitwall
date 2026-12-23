@@ -868,9 +868,18 @@ def gap_words(rivals: dict | None) -> str:
 
 
 def _gap_side(r: dict, side: str, short: bool) -> str:
-    """One side of the gaps key's call (gaps_now_words)."""
+    """One side of the gaps key's call (gaps_now_words). Outside a race (r["gap_from"] "best_lap") the
+    gap is the difference in best laps: "Gap ahead 0.3 seconds on best lap, car 7.", whether or not
+    that car is in the pits."""
     num = r.get("number")
     car = f"car {num}" if num else "the car"
+    if r.get("gap_from") == "best_lap":
+        if r.get("gap_s") is None:
+            return f"Gap {side} on best lap not known" + (f", {car}." if side == "ahead" else ".")
+        gap = _half_up(r["gap_s"], "0.1")
+        if short:
+            return f"Gap {side} {gap} on best lap."
+        return f"Gap {side} {gap} seconds on best lap" + (f", {car}." if side == "ahead" else ".")
     if r.get("in_pit"):
         return f"{car.capitalize()} {side} is in the pits."
     laps = r.get("laps_apart") or 0
@@ -890,7 +899,9 @@ def gaps_now_words(rivals: dict | None, multi_class: bool = False) -> str:
     even under a second: "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." Leading: "Leading.
     Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car
     7, a lap ahead." A car in the pit lane: "Car 7 ahead is in the pits." With more than one class
-    the cars are the class's, and "Leading in class." / "Nobody behind in class."."""
+    the cars are the class's, and "Leading in class." / "Nobody behind in class.". In practice,
+    qualifying and warm-up the places are by best lap and so are the gaps: "Gap ahead 0.3 seconds
+    on best lap, car 7." (_gap_side)."""
     rivals = rivals or {}
     ahead, behind = rivals.get("ahead"), rivals.get("behind")
     parts = ["Leading in class." if multi_class else "Leading."] if ahead is None else [_gap_side(ahead, "ahead", False)]
@@ -904,7 +915,7 @@ def gaps_figures(rivals: dict | None) -> dict:
     out = {}
     for side in ("ahead", "behind"):
         r = (rivals or {}).get(side)
-        out[side] = None if not r else {k: r.get(k) for k in ("number", "gap_s", "laps_apart", "in_pit")}
+        out[side] = None if not r else {k: r.get(k) for k in ("number", "gap_s", "laps_apart", "in_pit", "gap_from")}
     return out
 
 

@@ -15,10 +15,11 @@ from race_engineer.engineer import Engineer
 from race_engineer.model import CarSnap, Snapshot
 
 
-def car(car_id, place, laps, frac, *, last=None, best=None, cls="LMGT3", in_pit=False, speed=200.0):
+def car(car_id, place, laps, frac, *, last=None, best=None, cls="LMGT3", in_pit=False, speed=200.0, **game):
+    """`game`: behind_leader and behind_next, the game's own gaps (Le Mans Ultimate)."""
     return CarSnap(id=car_id, number=str(car_id), driver=f"Driver {car_id}", cls=cls, place=place, laps=laps,
                    lap_frac=frac, x=0.0, y=0.0, speed_kph=speed, in_pit=in_pit, last_lap_s=last,
-                   best_lap_s=best if best is not None else last)
+                   best_lap_s=best if best is not None else last, **game)
 
 
 def update(eng, et, cars, **extra):
@@ -159,11 +160,12 @@ class GapOrderTests(unittest.TestCase):
         self.assertEqual((row(state, 6)["gap_laps"], row(state, 6)["gap_s"]), (1, None))
 
     def test_not_in_practice_where_the_places_are_by_lap_time(self):
-        # Second on lap times but well up the road from the third car: nothing to put in order.
+        # Second on lap times but well up the road from the third car: nothing to put in order. In
+        # practice the gaps are the differences in best laps (BestLapGapTests), not the road's.
         eng = Engineer(log_dir=None)
         cars = [car(2, 1, 5, 0.9, last=100.0), car(3, 2, 5, 0.3, last=101.0), car(1, 3, 5, 0.7, last=102.0)]
         state = update(eng, 600.0, cars, session=1)
-        self.assertEqual([row(state, i)["gap_s"] for i in (2, 3, 1)], [0.0, 60.6, 20.4])
+        self.assertEqual([row(state, i)["gap_s"] for i in (2, 3, 1)], [0.0, 1.0, 2.0])
         race = update(Engineer(log_dir=None), 600.0, cars)
         self.assertEqual([row(race, i)["gap_s"] for i in (2, 3, 1)], [0.0, 60.6, 60.6])
 
@@ -289,6 +291,192 @@ class RivalTests(unittest.TestCase):
         update(eng, 101.0, [car(1, 1, 6, 0.32, last=100.0), car(2, 2, 6, 0.31, last=100.0)])
         self.assertEqual(first["rivals"]["ahead"]["number"], "2")
         self.assertIsNone(first["rivals"]["behind"])
+
+
+class BestLapGapTests(unittest.TestCase):
+    """Practice, qualifying and warm-up: the places are by best lap, so the gaps are the differences in
+    best laps, as the game's standings show them (CrewChief does the same), not distance on the road.
+    A car 0.3 s off on best lap was shown '+23.4' or '+2 laps'."""
+
+    def cars(self):
+        return [car(2, 1, 5, 0.9, last=100.0, best=99.5),
+                car(3, 2, 3, 0.3, last=101.0, best=99.812, in_pit=True),     # in the pits, two laps fewer
+                car(1, 3, 7, 0.7, last=102.0, best=100.25),                   # the player, far up the road
+                car(4, 4, 0, 0.2)]                                            # no lap time yet
+
+    def test_the_table_and_the_rivals_are_best_lap_differences(self):
+        for session in (1, 5, 9):                                             # practice, qualifying, warm-up
+            state = update(Engineer(log_dir=None), 600.0, self.cars(), session=session)
+            self.assertEqual([(row(state, i)["gap_laps"], row(state, i)["gap_s"]) for i in (2, 3, 1, 4)],
+                             [(0, 0.0), (0, 0.312), (0, 0.75), (0, None)])
+            self.assertEqual([row(state, i)["int_s"] for i in (2, 3, 1, 4)], [0.0, 0.312, 0.438, None])
+            self.assertEqual({(row(state, i)["gap_from"], row(state, i)["int_from"]) for i in (2, 3, 1, 4)},
+                             {("best_lap", "best_lap")})
+            ahead, behind = state["rivals"]["ahead"], state["rivals"]["behind"]
+            self.assertEqual((ahead["number"], ahead["gap_s"], ahead["laps_apart"], ahead["gap_from"], ahead["in_pit"]),
+                             ("3", 0.438, 0, "best_lap", True))
+            self.assertEqual((behind["number"], behind["gap_s"], behind["gap_from"]), ("4", None, "best_lap"))
+
+    def test_the_player_with_no_lap_time_has_no_gap(self):
+        cars = [car(2, 1, 5, 0.9, last=100.0), car(1, 2, 1, 0.5), car(3, 3, 4, 0.2, last=101.0)]
+        state = update(Engineer(log_dir=None), 600.0, cars, session=5)
+        self.assertIsNone(state["rivals"]["ahead"]["gap_s"])
+        self.assertIsNone(state["rivals"]["behind"]["gap_s"])
+        self.assertIsNone(row(state, 1)["gap_s"])
+        self.assertIsNone(row(state, 3)["int_s"])                          # the car ahead of it has none
+        self.assertEqual(row(state, 3)["gap_s"], 1.0)                      # but the fastest car has one
+
+    def test_a_car_placed_behind_on_a_quicker_lap_is_level(self):
+        # The places a moment behind a new best lap: never a gap below 0.
+        cars = [car(2, 1, 5, 0.9, last=100.0), car(1, 2, 5, 0.5, last=99.9)]
+        state = update(Engineer(log_dir=None), 600.0, cars, session=1)
+        self.assertEqual((row(state, 1)["gap_s"], state["rivals"]["ahead"]["gap_s"]), (0.0, 0.0))
+
+    def test_no_closing_rate_outside_a_race(self):
+        eng = Engineer(log_dir=None)
+        for i, et in enumerate((100.0, 200.0, 300.0)):                    # three crossings of the line
+            state = update(eng, et, [car(2, 1, 5 + i, 0.5, last=100.0, best=99.0 - i),
+                                     car(1, 2, 5 + i, 0.0, last=100.0, best=100.0)], session=1)
+            self.assertIsNone(state["rivals"]["ahead"]["closing_s_per_lap"])
+        self.assertEqual(state["rivals"]["ahead"]["gap_s"], 3.0)
+
+    def test_classes_as_the_game_shows_them(self):
+        # Multi-class practice: the table goes by the overall order (the fastest car of any class), the
+        # rivals by the player's class only.
+        cars = [car(9, 1, 5, 0.1, last=90.0, cls="Hypercar"), car(1, 2, 5, 0.6, last=100.0),
+                car(3, 3, 5, 0.9, last=100.5)]
+        state = update(Engineer(log_dir=None), 600.0, cars, session=1)
+        self.assertEqual([row(state, i)["gap_s"] for i in (9, 1, 3)], [0.0, 10.0, 10.5])
+        self.assertIsNone(state["rivals"]["ahead"])
+        self.assertEqual(state["rivals"]["behind"]["gap_s"], 0.5)
+
+    def test_the_games_own_race_gaps_are_not_used_outside_a_race(self):
+        cars = [car(2, 1, 5, 0.50, last=100.0, behind_leader=(0, 0.0)),
+                car(1, 2, 5, 0.47, last=101.0, behind_leader=(0, 3.4), behind_next=(0, 3.4))]
+        state = update(Engineer(log_dir=None), 600.0, cars, session=5)
+        self.assertEqual((state["rivals"]["ahead"]["gap_s"], state["rivals"]["ahead"]["gap_from"]), (1.0, "best_lap"))
+
+
+class GameGapTests(unittest.TestCase):
+    """A race: for cars of the player's class on the same lap, the game's own time gaps (Le Mans
+    Ultimate's mTimeBehindNext and mTimeBehindLeader) where they are valid, as CrewChief uses the
+    game's gap ahead; else, and for other classes and cars a lap or more apart, the app's estimate."""
+
+    def test_the_games_gaps_in_a_single_class_race(self):
+        cars = [car(2, 1, 10, 0.50, last=100.0, behind_leader=(0, 0.0)),
+                car(1, 2, 10, 0.47, last=100.0, behind_leader=(0, 3.456), behind_next=(0, 3.456)),
+                car(3, 3, 10, 0.45, last=100.0, behind_leader=(0, 5.356), behind_next=(0, 1.9))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        ahead, behind = state["rivals"]["ahead"], state["rivals"]["behind"]
+        self.assertEqual((ahead["gap_s"], ahead["gap_from"], ahead["est_gap_s"], ahead["laps_apart"]), (3.5, "game", 3.0, 0))
+        self.assertEqual((behind["gap_s"], behind["gap_from"], behind["est_gap_s"]), (1.9, "game", 2.0))
+        me, last = row(state, 1), row(state, 3)
+        self.assertEqual((me["gap_s"], me["gap_from"], me["int_s"], me["int_from"]), (3.5, "game", 3.5, "game"))
+        # Two places behind the leader: the difference of the two mTimeBehindLeader.
+        self.assertEqual((last["gap_s"], last["gap_from"], last["int_s"], last["int_from"]), (5.4, "game", 1.9, "game"))
+        self.assertEqual((row(state, 2)["gap_s"], row(state, 2)["gap_from"]), (0.0, "estimate"))
+
+    def test_other_classes_keep_the_estimate(self):
+        cars = [car(2, 1, 10, 0.50, last=100.0, behind_leader=(0, 0.0)),
+                car(9, 2, 10, 0.45, last=90.0, cls="Hypercar", behind_leader=(0, 4.4), behind_next=(0, 4.4)),
+                car(1, 3, 10, 0.38, last=100.0, behind_leader=(0, 12.3), behind_next=(0, 6.5))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        # The class car ahead is two places up: its mTimeBehindLeader taken from the player's.
+        ahead = state["rivals"]["ahead"]
+        self.assertEqual((ahead["number"], ahead["gap_s"], ahead["gap_from"], ahead["est_gap_s"]), ("2", 12.3, "game", 12.0))
+        me = row(state, 1)
+        self.assertEqual((me["gap_s"], me["gap_from"]), (12.3, "game"))
+        self.assertEqual((me["int_s"], me["int_from"]), (7.0, "estimate"))          # behind a Hypercar
+        hyper = row(state, 9)
+        self.assertEqual((hyper["gap_s"], hyper["gap_from"], hyper["int_from"]), (4.5, "estimate", "estimate"))
+        # A leader of another class: the gap to it is the estimate too.
+        cars = [car(9, 1, 10, 0.50, last=90.0, cls="Hypercar", behind_leader=(0, 0.0)),
+                car(1, 2, 10, 0.40, last=100.0, behind_leader=(0, 8.8), behind_next=(0, 8.8))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        self.assertEqual((row(state, 1)["gap_s"], row(state, 1)["gap_from"]), (10.0, "estimate"))
+        self.assertIsNone(state["rivals"]["ahead"])
+
+    def test_cars_a_lap_or_more_apart_keep_the_estimate(self):
+        cars = [car(2, 1, 10, 0.70, last=100.0, behind_leader=(0, 0.0)),
+                car(1, 2, 9, 0.60, last=100.0, behind_leader=(1, 10.0), behind_next=(1, 10.0))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        ahead = state["rivals"]["ahead"]
+        self.assertEqual((ahead["laps_apart"], ahead["gap_from"]), (1, "estimate"))
+        self.assertAlmostEqual(ahead["gap_s"], 110.0, delta=0.05)
+        self.assertNotIn("est_gap_s", ahead)
+        self.assertEqual((row(state, 1)["gap_laps"], row(state, 1)["gap_s"], row(state, 1)["gap_from"]), (1, None, "estimate"))
+        # Not adjacent, and a different count of laps behind the leader: no difference to take.
+        cars = [car(2, 1, 10, 0.50, last=100.0, behind_leader=(0, 0.0)),
+                car(9, 2, 10, 0.45, last=90.0, cls="Hypercar", behind_leader=(0, 4.4)),
+                car(1, 3, 10, 0.38, last=100.0, behind_leader=(1, 2.0), behind_next=(0, 6.5))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        self.assertEqual((state["rivals"]["ahead"]["gap_s"], state["rivals"]["ahead"]["gap_from"]), (12.0, "estimate"))
+
+    def test_a_figure_that_does_not_fit_the_road_is_not_used(self):
+        # A lap time or more behind on the same lap, and a car further back read nearer the leader.
+        cars = [car(2, 1, 10, 0.50, last=100.0, behind_leader=(0, 0.0)),
+                car(1, 2, 10, 0.47, last=100.0, behind_leader=(0, 150.0), behind_next=(0, 150.0))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        self.assertEqual((state["rivals"]["ahead"]["gap_s"], state["rivals"]["ahead"]["gap_from"]), (3.0, "estimate"))
+        self.assertEqual(row(state, 1)["gap_from"], "estimate")
+        cars = [car(2, 1, 10, 0.50, last=100.0, behind_leader=(0, 20.0)),
+                car(9, 2, 10, 0.45, last=90.0, cls="Hypercar", behind_leader=(0, 18.0)),
+                car(1, 3, 10, 0.38, last=100.0, behind_leader=(0, 15.0))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        self.assertEqual(state["rivals"]["ahead"]["gap_from"], "estimate")
+
+    def test_two_cars_of_another_class_next_to_each_other_keep_the_estimate(self):
+        # Two Hypercars one after the other, with the game's figures: not the player's class.
+        cars = [car(8, 1, 10, 0.50, last=90.0, cls="Hypercar", behind_leader=(0, 0.0)),
+                car(9, 2, 10, 0.45, last=90.0, cls="Hypercar", behind_leader=(0, 4.9), behind_next=(0, 4.9)),
+                car(1, 3, 10, 0.38, last=100.0, behind_leader=(0, 12.3), behind_next=(0, 6.5))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        hyper = row(state, 9)
+        self.assertEqual((hyper["gap_s"], hyper["gap_from"], hyper["int_s"], hyper["int_from"]),
+                         (4.5, "estimate", 4.5, "estimate"))
+
+    def test_the_game_saying_a_lap_behind_the_car_ahead_keeps_the_estimate(self):
+        # Under a lap apart on the road, but the game counts a whole lap between them (mLapsBehindNext 1).
+        cars = [car(2, 1, 10, 0.02, last=100.0, behind_leader=(0, 0.0)),
+                car(1, 2, 9, 0.99, last=100.0, behind_leader=(1, 2.0), behind_next=(1, 2.0))]
+        state = update(Engineer(log_dir=None), 1000.0, cars)
+        ahead = state["rivals"]["ahead"]
+        self.assertEqual((ahead["laps_apart"], ahead["gap_s"], ahead["gap_from"]), (0, 3.0, "estimate"))
+        self.assertEqual((row(state, 1)["gap_s"], row(state, 1)["int_from"]), (3.0, "estimate"))
+
+    def test_the_closing_rate_compares_gaps_from_the_same_place(self):
+        # The game's 5.6 s at one crossing of the line and the app's own 4.0 s at the next are two
+        # different sums, not the car closing 1.6 s in a lap: no rate until two of the same kind.
+        eng = Engineer(log_dir=None)
+
+        def ahead(et, laps, frac, game=None):
+            lead, me = ({"behind_leader": (0, 0.0)}, {"behind_leader": (0, game), "behind_next": (0, game)}) \
+                if game else ({}, {})
+            a = update(eng, et, [car(2, 1, laps, frac, last=100.0, **lead),
+                                 car(1, 2, laps, 0.00, last=100.0, **me)])["rivals"]["ahead"]
+            return a["gap_s"], a["gap_from"], a["closing_s_per_lap"]
+
+        update(eng, 50.0, [car(2, 1, 5, 0.55, last=100.0), car(1, 2, 5, 0.50, last=100.0)])
+        self.assertEqual(ahead(100.0, 6, 0.05, game=5.6), (5.6, "game", None))           # first crossing
+        self.assertEqual(ahead(200.0, 7, 0.04), (4.0, "estimate", None))                 # not 5.6 -> 4.0
+        self.assertEqual(ahead(300.0, 8, 0.03), (3.0, "estimate", 1.0))                  # 4.0 -> 3.0
+        self.assertEqual(ahead(400.0, 9, 0.03, game=2.6), (2.6, "game", None))
+        self.assertEqual(ahead(500.0, 10, 0.02, game=2.1), (2.1, "game", 0.5))           # 2.6 -> 2.1
+
+    def test_without_the_games_figures_the_estimate_as_before(self):
+        # iRacing and the demo race give none (model.CarSnap behind_leader None).
+        state = update(Engineer(log_dir=None), 1000.0, [car(2, 1, 10, 0.50, last=100.0), car(1, 2, 10, 0.47, last=100.0)])
+        self.assertEqual((state["rivals"]["ahead"]["gap_s"], state["rivals"]["ahead"]["gap_from"]), (3.0, "estimate"))
+        self.assertEqual(row(state, 1)["gap_from"], "estimate")
+
+    def test_the_lap_log_keeps_the_games_gap_beside_the_estimate(self):
+        eng = Engineer(log_dir=None)
+        update(eng, 100.0, [car(2, 1, 5, 0.95, last=100.0), car(1, 2, 5, 0.92, last=100.0)])
+        update(eng, 110.0, [car(2, 1, 6, 0.04, last=100.0, behind_leader=(0, 0.0)),
+                            car(1, 2, 6, 0.01, last=100.0, behind_leader=(0, 2.9), behind_next=(0, 2.9))])
+        self.assertEqual(eng.lap_log[-1]["game_gaps"], {"ahead": {"number": "2", "gap_s": 2.9, "est_gap_s": 3.0}})
+        update(eng, 210.0, [car(2, 1, 7, 0.04, last=100.0), car(1, 2, 7, 0.01, last=100.0)])
+        self.assertNotIn("game_gaps", eng.lap_log[-1])
 
 
 class PitTimesTests(unittest.TestCase):

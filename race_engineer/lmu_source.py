@@ -670,6 +670,29 @@ def _positive(v: float) -> float | None:
     return v if math.isfinite(v) and v > 0 else None
 
 
+def game_gap(laps, secs, place: int, to_leader: bool) -> tuple[int, float] | None:
+    """The game's own timing gap for one car (mLapsBehindLeader and mTimeBehindLeader, or
+    mLapsBehindNext and mTimeBehindNext): (whole laps, seconds), or None when it is no figure to go on.
+
+    The overall leader is (0, 0.0) behind itself and has nobody ahead (None). Any other car 0 laps and
+    0.0 s (or less) behind is a figure the game has not filled (before the start, a moment after a
+    session change), not two cars level; a figure that is not a number, below 0 or absurd is none.
+    Read in a race only: outside one the gaps are best-lap differences (engineer._rows). The idea
+    comes from CrewChief, which uses the game's gap ahead in a single-class Le Mans Ultimate race on
+    the same lap; NOT YET SEEN LIVE how often the game refreshes these figures."""
+    try:
+        laps, secs = int(laps), float(secs)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if place <= 1:
+        return (0, 0.0) if to_leader else None
+    if not math.isfinite(secs) or secs < 0.0 or secs > 86400.0 or not 0 <= laps < 10000:
+        return None
+    if laps == 0 and secs <= 0.0:
+        return None
+    return laps, secs
+
+
 def _slug(name: str) -> str:
     return "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-") or "unknown-track"
 
@@ -1566,7 +1589,10 @@ class LmuSource:
                 # The car's compound from its telemetry slot, when the game fills it (None: inferred).
                 compound=(slots.get(v.mID) or {}).get("compound"),
                 compound_from="game" if (slots.get(v.mID) or {}).get("compound") else None,
-                pit_detail=self._pit_detail(v, slots.get(v.mID))))
+                pit_detail=self._pit_detail(v, slots.get(v.mID)),
+                # The game's own timing gaps (game_gap), in a race only.
+                behind_leader=game_gap(v.mLapsBehindLeader, v.mTimeBehindLeader, v.mPlace, True) if is_race else None,
+                behind_next=game_gap(v.mLapsBehindNext, v.mTimeBehindNext, v.mPlace, False) if is_race else None))
 
             # The map: the car's whole clean laps only (_LapTrails), from the lap distance as the game
             # gives it (a car on the grid is then just before the line, and its start is a crossing).

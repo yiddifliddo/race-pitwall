@@ -99,9 +99,25 @@ the app searches the other slots.
 | Sectors of the lap in progress (`cur_sectors`) | Current sector 1 and current sector 2 (`mCurSector1`, `mCurSector2`, running totals) | Sent as each sector is done, for the "Fastest sector" call. A value equal to the last lap's (`mLastSector1`/`mLastSector2`) is taken as the lap before's still showing, not this lap's; and a sector 2 is taken only with the sector 1 already taken on that lap. **Not seen live yet:** when the game clears these for a new lap. |
 | Lap invalid (`extra["lap_invalid"]`) | Telemetry `mLapInvalidated` (your car) | A sector on a lap the game marks invalid is not counted as a best. A flag still up in the first second after the line is taken as the lap before's. **Not seen live yet:** how it behaves at the line. |
 | Cars on the grid | Lap distance before a car's first line crossing | A car with no laps that sits just before the line is treated as at the start of lap 1, not at 98% of a lap. |
+| The game's own gaps (`CarSnap.behind_leader`, `behind_next`) | `mLapsBehindLeader` / `mTimeBehindLeader` and `mLapsBehindNext` / `mTimeBehindNext`, every car, in a race only | Passed on as (whole laps, seconds) by `lmu_source.game_gap`: the leader is (0, 0.0) behind itself with nobody ahead; a car that is not leading and reads 0 laps and 0.0 s behind has a figure the game has not filled, and a figure that is not a number, below 0 or absurd is none. **Not seen live yet:** how often the game refreshes them. |
 
-Gaps between cars are not taken from the game. The app works them out from
-each car's own pace and the lap shape.
+**Gaps between cars.** In a race, for two cars of your class on the same lap,
+the app uses the game's own time gap where it is valid (the car behind's
+`mTimeBehindNext` when the two are next to each other overall, else the
+difference of their `mTimeBehindLeader` when both are the same number of laps
+behind the leader; never below 0 or a lap time or more). Otherwise (other
+classes, cars a lap or more apart, no valid figure) it works the gap out from
+each car's own pace and the lap shape, as before. Each gap says which it is
+(`gap_from`: `game` or `estimate`), and each lap the game's gap to the class
+cars ahead and behind is logged beside the app's own (`game_gaps`). In
+practice, qualifying and warm-up the places go by best lap, and every gap is
+the difference in best laps (`best_lap`), not distance on the road. Both ideas
+come from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT
+licence; thanks to its authors: its game state mapper uses the game's gap
+ahead in a single-class Le Mans Ultimate race on the same lap, and outside a
+race it sets the gaps ahead and behind in class as the difference in best laps,
+"not on track delta but diff on fastest time"); the rules are the app's own
+code. The app only reads these figures.
 
 Le Mans Ultimate has no safety car and no working full-course yellow: it has
 local yellow flags only, and they do not slow the field (see [Flags](#flags)).
@@ -850,6 +866,9 @@ These are still assumptions:
   while one of the game's replays plays, at the monitor and in the garage
   screen (see [Replays, the monitor and the AI](#replays-the-monitor-and-the-ai);
   the diagnostic printout shows them);
+- the game's own gaps: how often `mTimeBehindNext` and `mTimeBehindLeader`
+  refresh in a race, and how far they agree with the app's own figure (the lap
+  log's `game_gaps`; see [Gaps between cars](#session-and-timing));
 - a puncture: how the flat flag (`mFlat`) and the pressure (`mPressure`) move
   when a tyre goes down, slowly or at once, and what the tread (`mWear`) of the
   punctured tyre does (see the Punctures row above);

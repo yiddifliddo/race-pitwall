@@ -227,6 +227,38 @@ class LmuSourceTests(unittest.TestCase):
         s = self.src.poll()
         self.assertEqual((s.extra["wheel_detached"], s.extra["part_detached"]), ([False, True, False, False], True))
 
+    def test_the_games_own_gaps_are_given_in_a_race(self):
+        # mTimeBehindNext / mLapsBehindNext and mTimeBehindLeader / mLapsBehindLeader (engineer._game_gap):
+        # the player is P2, the Hypercar P1.
+        self.me.mTimeBehindNext, self.me.mLapsBehindNext = 3.25, 0
+        self.me.mTimeBehindLeader, self.me.mLapsBehindLeader = 3.25, 0
+        self.game.publish(500.0)
+        cars = {c.id: c for c in self.src.poll().cars}
+        self.assertEqual((cars[7].behind_leader, cars[7].behind_next), ((0, 3.25), (0, 3.25)))
+        self.assertEqual((cars[3].behind_leader, cars[3].behind_next), ((0, 0.0), None))     # the leader
+        # Not filled (0 laps and 0.0 s behind from a car that is not leading), or no number: none.
+        self.me.mTimeBehindNext = self.me.mTimeBehindLeader = 0.0
+        self.game.publish(501.0)
+        cars = {c.id: c for c in self.src.poll().cars}
+        self.assertEqual((cars[7].behind_leader, cars[7].behind_next), (None, None))
+        self.me.mTimeBehindNext, self.me.mLapsBehindLeader, self.me.mTimeBehindLeader = float("nan"), 1, 4.0
+        self.game.publish(502.0)
+        cars = {c.id: c for c in self.src.poll().cars}
+        self.assertEqual((cars[7].behind_leader, cars[7].behind_next), ((1, 4.0), None))
+        # Outside a race the gaps are best-lap differences: the game's are not given.
+        self.game.data.scoring.scoringInfo.mSession = 1
+        self.game.publish(503.0)
+        cars = {c.id: c for c in self.src.poll().cars}
+        self.assertEqual((cars[7].behind_leader, cars[3].behind_leader), (None, None))
+
+    def test_game_gap(self):
+        self.assertEqual(lmu.game_gap(0, 2.5, 3, True), (0, 2.5))
+        self.assertEqual(lmu.game_gap(2, 0.0, 3, True), (2, 0.0))                 # whole laps behind
+        self.assertEqual(lmu.game_gap(0, 7.0, 1, True), (0, 0.0))                 # the leader itself
+        self.assertIsNone(lmu.game_gap(0, 7.0, 1, False))                        # nobody ahead of it
+        for laps, secs in ((0, 0.0), (0, -1.0), (-1, 3.0), (0, float("inf")), (0, float("nan")), (0, 1e9)):
+            self.assertIsNone(lmu.game_gap(laps, secs, 4, True), (laps, secs))
+
     def test_snapshot_fields(self):
         self.me.mLastLapTime, self.me.mLastSector1, self.me.mLastSector2 = 100.0, 30.0, 70.0
         self.me.mBestLapTime, self.me.mNumPitstops, self.me.mInPits = 99.5, 2, False

@@ -582,6 +582,7 @@ first). These are the same entries written to the log file. One entry:
 | `compound` | The game's name for the tyres the lap began on, or null |
 | `compound_cat` | The kind of tyre the lap began on: `dry`, `inter` or `wet` (null if not known) |
 | `pitted` | Any time in the pits on this lap |
+| `game_gaps` | Only on a lap where the game's own gap to the class car ahead or behind was used (a Le Mans Ultimate race): `{"ahead": {"number", "gap_s", "est_gap_s"}, "behind": {...}}`, the game's figure and the app's own as the lap ended (car numbers only), to see how far they agree |
 | `not_driven` | Only on a lap some of which was not driven live by the player (Le Mans Ultimate): `"monitor"` (the driver at the monitor or in the garage screen) or `"ai"` (the AI drove the car). Such a lap is never clean |
 | `invalid` | Only on a lap the game called invalid (Le Mans Ultimate's lap-invalid flag set during the lap, track limits or an off): `true`. The pace, sector and consistency keys leave it out |
 | `tyre_temps_c` | Each tyre's temperature (C) FL, FR, RL, RR as the lap ended (radio.py), or null when the game does not give them: in Le Mans Ultimate, as CrewChief reads it, each of the three points' inner layer averaged with the carcass (else that point's surface), the three averaged; in iRacing the carcass |
@@ -1293,28 +1294,28 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
   "tyre_compound": "Medium",
   "rivals": {
     "ahead": {"number": "5", "driver": "Devereux", "gap_s": 0.9, "closing_s_per_lap": 0.48,
-              "pit_stops": 0, "in_pit": false},
+              "gap_from": "estimate", "pit_stops": 0, "in_pit": false},
     "behind": {"number": "28", "driver": "Brandt", "gap_s": 5.4, "closing_s_per_lap": -1.57,
-               "pit_stops": 0, "in_pit": false}
+               "gap_from": "estimate", "pit_stops": 0, "in_pit": false}
   },
   "cars": [
     {
       "id": 1, "place": 1, "class_place": 1, "cls": "Hypercar", "number": "14", "driver": "Lindqvist",
       "laps": 8, "frac": 0.133, "x": 474.5, "y": 362.0, "speed_kph": 213, "in_pit": false, "pit_stops": 0,
       "last_lap_s": 103.684, "best_lap_s": 103.517, "sectors": [32.2, 34.9, 36.6], "sector_flags": ["", "", ""],
-      "gap_laps": 0, "gap_s": 0.0, "int_laps": 0, "int_s": 0.0
+      "gap_laps": 0, "gap_s": 0.0, "int_laps": 0, "int_s": 0.0, "gap_from": "estimate", "int_from": "estimate"
     },
     {
       "id": 4, "place": 2, "class_place": 2, "cls": "Hypercar", "number": "5", "driver": "Devereux",
       "laps": 8, "frac": 0.0162, "x": 1006.9, "y": 54.7, "speed_kph": 177, "in_pit": false, "pit_stops": 0,
       "last_lap_s": 104.556, "best_lap_s": 104.238, "sectors": [32.4, 35.2, 36.9], "sector_flags": ["", "", ""],
-      "gap_laps": 0, "gap_s": 11.7, "int_laps": 0, "int_s": 11.7
+      "gap_laps": 0, "gap_s": 11.7, "int_laps": 0, "int_s": 11.7, "gap_from": "estimate", "int_from": "estimate"
     },
     {
       "id": 2, "place": 3, "class_place": 3, "cls": "Hypercar", "number": "94", "driver": "You",
       "laps": 8, "frac": 0.0086, "x": 1039.7, "y": 30.8, "speed_kph": 162, "in_pit": false, "pit_stops": 0,
       "last_lap_s": 104.135, "best_lap_s": 104.135, "sectors": [32.3, 35.1, 36.8], "sector_flags": ["pb", "pb", "pb"],
-      "gap_laps": 0, "gap_s": 12.5, "int_laps": 0, "int_s": 0.9
+      "gap_laps": 0, "gap_s": 12.5, "int_laps": 0, "int_s": 0.9, "gap_from": "estimate", "int_from": "estimate"
     }
   ],
   "incidents": [
@@ -1675,9 +1676,11 @@ such car (leading the class, or last): the page shows "Class ahead: none".
 | Key | Type | Unit | Meaning |
 |---|---|---|---|
 | `number`, `driver` | string | | Car number and driver |
-| `gap_s` | number or null | s | Time gap to that car. Null when not known yet (shown as a dash). |
-| `laps_apart` | int or null | laps | Whole laps between the two cars (0 = on the same lap). Null when not known. The gap call leaves out a side 1 lap or more away. |
-| `closing_s_per_lap` | number or null | s/lap | Change in the gap over the last lap; positive = the gap is shrinking. Null until the same car has been there for two crossings of the line. |
+| `gap_s` | number or null | s | Time gap to that car. Null when not known yet (shown as a dash). Outside a race (practice, qualifying, warm-up) the difference in best laps, to a thousandth, never below 0; null while either car has no lap time. |
+| `gap_from` | string | | Where `gap_s` came from: `"estimate"` (the app's own, from each car's pace and the lap shape), `"game"` (a race in Le Mans Ultimate: the game's own `mTimeBehindNext` / `mTimeBehindLeader`, the two cars on the same lap; see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)) or `"best_lap"` (outside a race). |
+| `est_gap_s` | number | s | Only with `gap_from` `"game"`: the app's own figure, for comparison (the lap log keeps both as `game_gaps`). |
+| `laps_apart` | int or null | laps | Whole laps between the two cars (0 = on the same lap). Null when not known. The gap call leaves out a side 1 lap or more away. Always 0 outside a race. |
+| `closing_s_per_lap` | number or null | s/lap | Change in the gap over the last lap; positive = the gap is shrinking. Null until the same car has been there for two crossings of the line with its gap from the same place both times (`gap_from`: the game's figure is never compared with the app's own), and always null outside a race. |
 | `pit_stops` | int | | Its pit stops so far |
 | `in_pit` | bool | | It is in the pits now |
 
@@ -1699,8 +1702,9 @@ One row per car, sorted by place.
 | `last_lap_s`, `best_lap_s` | number or null | s | Lap times; null before one |
 | `sectors` | list of 3 or null | s | Last lap's sector times |
 | `sector_flags` | list of 3 or null | | Per sector: `"best"` (class best), `"pb"` (the car's own best) or `""` |
-| `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. In a race `gap_s` is never smaller than that of the car one place ahead, so the column runs in the order of the places (each gap is at that car's own pace, and a car on new tyres just behind a slower one read nearer the leader: P6 +42.0, P7 +40.9 at Barcelona, now +42.0 both). Not in practice or qualifying, where the places go by lap time. |
+| `gap_laps`, `gap_s` | int, number or null | laps, s | Behind the leader: whole laps, and seconds when less than a lap. `gap_s` is null when the car is a lap or more down, or when the gap is not known (a dash, never 0.0). The leader has `0, 0.0`. In a race `gap_s` is never smaller than that of the car one place ahead, so the column runs in the order of the places (each gap is at that car's own pace, and a car on new tyres just behind a slower one read nearer the leader: P6 +42.0, P7 +40.9 at Barcelona, now +42.0 both). Not in practice, qualifying or warm-up, where the places go by best lap: there `gap_s` is the difference between the car's best lap and the fastest car's, to a thousandth (never below 0, null without a lap time), and `gap_laps` is 0. |
 | `int_laps`, `int_s` | int, number or null | laps, s | The same, to the car one place ahead. Not drawn by the pages. |
+| `gap_from`, `int_from` | string | | Where `gap_s` and `int_s` came from: `"estimate"`, `"game"` (a race in Le Mans Ultimate, for a car of the player's class on the same lap as the leader, or as the car one place ahead, when that car is of the player's class too) or `"best_lap"` (outside a race). The Main page heads the column "Best gap" and shows thousandths for `"best_lap"`. |
 | `compound` | string or null | | The kind of tyre: `"dry"` (slicks), `"inter"`, `"wet"` or `"unknown"`. Timing panel's Tyre column: S, I, W or ? |
 | `compound_name` | string or null | | The game's name for it, when it gave one |
 | `compound_from` | string or null | | `"game"` (the game says), `"mapped"` (iRacing, a car of another model in the player's class, through the player's tyre list), `"inferred"` (worked out at its pit exit, checked against lap times) or `"assumed"` (first sight). Anything but `"game"` is drawn in grey italics |

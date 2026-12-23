@@ -420,6 +420,13 @@ THE VOICE
   At the monitor or in the garage screen no lap counts and no driving call is
   made; the garage's calls, the pit menu, the plan and the brief go on. Laps
   the AI drives in your car do not count either (the idea from CrewChief).
+  Gaps (the ideas from CrewChief): in practice, qualifying and warm-up the
+  places go by best lap, and so do the gaps on Main ("Best gap", "+0.312")
+  and on the gaps key ("Gap ahead 0.4 seconds on best lap, car 7."), never
+  where the cars are on the road. In a Le Mans Ultimate race the gaps between
+  cars of your class on the same lap are the game's own timing gaps where
+  valid; other classes, cars a lap or more apart and iRacing keep the app's
+  own figure.
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 
@@ -624,7 +631,8 @@ KNOWN LIMITS
   lost wheel or bodywork. A puncture in Le
   Mans Ultimate has not been seen live yet, nor a lost wheel or bodywork, nor
   the pit limiter in either game, nor a Le Mans Ultimate replay or the monitor,
-  nor its brake temperatures, nor the yellow ahead call. The track
+  nor its brake temperatures, nor the yellow ahead call, nor how often its
+  own race gaps refresh. The track
   map appears after your first clean lap. If it looks mirrored, please say so.
   In both games the track map is drawn from whole clean laps only, never the
   lap you leave the pits on or come in on, so the pit exit and entry roads

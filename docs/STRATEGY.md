@@ -543,9 +543,47 @@ new tyres, lapping 3 s quicker than the car a few tenths ahead of it on the
 road, reads nearer the leader than that car. At Barcelona the column went P5
 +41.1, P6 +42.0, P7 +40.9, P8 +45.2. In a race a car's gap to the leader is
 now never shown smaller than that of the car one place ahead (P7 shows +42.0).
-The gap to the car ahead (`int_s`) is still its own figure, a lapped car still
-shows laps, and practice and qualifying (where the places go by lap time) are
-left as they were.
+The gap to the car ahead (`int_s`) is still its own figure, and a lapped car
+still shows laps.
+
+**The game's own gaps, in a race (Le Mans Ultimate).** For two cars of your
+class on the same lap, the app uses the game's own time gap where it gives a
+valid one, as CrewChief does, and falls back to its own figure otherwise:
+
+- two cars next to each other in the overall places: the car behind's
+  `mTimeBehindNext`, when `mLapsBehindNext` is 0;
+- otherwise (a car of another class between them): the difference of the two
+  cars' `mTimeBehindLeader`, when both are the same number of laps behind the
+  leader;
+- never a figure below 0, nor one of a lap time or more (the cars are on the
+  same lap), nor a figure the game has not filled (a car that is not leading
+  read 0 laps and 0.0 s behind).
+
+This covers the class cars ahead and behind (the rivals), each player-class
+car's gap to the leader when the leader is of your class too, and its gap to
+the car one place ahead when that car is of your class too. Cars of other
+classes, and cars a lap or more apart, keep the app's own figure, and so does
+iRacing (see below). The game's figures match its own timing screen and need
+no assumed pace, so they do not jump when a car's last lap was odd (an out-lap,
+traffic). Each gap says where it came from (`gap_from`: `game` or `estimate`),
+and each lap the game's gap to the rivals is logged beside the app's own
+(`game_gaps`), to see how far they agree. How often the game refreshes these
+figures has not yet been seen live.
+
+iRacing's telemetry has no figure that fits: `CarIdxF2Time` is the time behind
+the leader in a race, but CrewChief never uses a game gap for iRacing, and it
+has not been checked live here. iRacing keeps the app's own gaps in races.
+
+**Practice, qualifying and warm-up: gaps by best lap.** There the places go by
+best lap and say nothing about the road, so every gap is the difference in best
+laps, as the game's own standings show it (and as CrewChief does it): the
+timing table's gap to the fastest car and to the car one place ahead, and the
+class cars ahead and behind, to a thousandth. The cars are 0 laps apart,
+whether either is in the pits, and there is no closing rate. A car with no lap
+time yet has no gap (a dash); a car placed behind on a quicker lap (the places
+a moment behind a new best) is level, never below 0. A car 0.3 s off on best
+lap used to read "+23.4" or "+2 laps" from where it was on the road. This is
+the same in both games.
 
 On the timing table:
 
@@ -558,7 +596,9 @@ They are worked out again on every update, so during a charge through the field
 the names are the cars there now. The **closing rate** is the change in the gap
 between two crossings of the line against the same car (positive means the gap
 shrank). It is blank until there have been two crossings, and blank again as
-soon as the car on that side changes.
+soon as the car on that side changes. In a Le Mans Ultimate race it also needs
+the gap from the same place at both crossings: the game's own figure at one and
+the app's own at the next are two different sums, not the car closing in.
 
 In the first real race the old method (distance times your own lap time) was up
 to 10 s out, and the rivals only changed once a lap. The replay tests now check
@@ -566,8 +606,9 @@ the leader gap and the gap to the car behind against the game's own figures at
 the line, to within 1.5 s.
 
 The game's own timing works a gap out with the pace of the car ahead, not the
-car behind, so the two can differ by a few seconds. Which one the app should
-use is still open (see [Known limits](#known-limits)).
+car behind, so the two can differ by a few seconds. In a Le Mans Ultimate race
+the app now takes the game's own figure for your class on the same lap (above);
+elsewhere the difference remains (see [Known limits](#known-limits)).
 
 ## The pit stop time estimate
 
@@ -3772,9 +3813,13 @@ behave is still to be decided, so the code has not been changed for them:
    chasing car's lap time (see [Gaps and rivals](#gaps-and-rivals)). The
    game's own timing uses the car ahead. So the two can differ by a few seconds:
    in the replayed race the median difference was about 3 s. The spoken gap
-   call says the app's figure, as the Timing panel shows it.
+   call says the app's figure, as the Timing panel shows it. In a Le Mans
+   Ultimate race the cars of your class on the same lap now take the game's own
+   figure where it is valid; other classes, cars a lap or more apart and iRacing
+   keep the app's own.
 4. **Gaps on lap 2 swing more than the game's.** On the second lap of a race
-   the gaps shown move about more than the game's own timing does.
+   the gaps shown move about more than the game's own timing does (where the
+   app's own figure is used).
 
 **Other limits:**
 

@@ -1044,6 +1044,16 @@ Shown only when there are two or more drivers (see
   Each gap is worked out at that car's own pace, so a car just out of the pits
   on new tyres could read closer to the leader than the car in front of it (at
   Barcelona: P6 +42.0, P7 +40.9). It now shows level with that car (+42.0).
+- In a Le Mans Ultimate race, the gaps between cars of your class on the same
+  lap are the game's own timing gaps where the game gives a valid one (as on
+  its own timing screen), and the app's own figure otherwise: for cars of other
+  classes, cars a lap or more apart, and in iRacing.
+- In practice, qualifying and warm-up the places go by best lap, and so do the
+  gaps: the column is headed **Best gap**, the fastest car shows "Fastest",
+  and every other car the difference between its best lap and the fastest
+  car's, to a thousandth ("+0.312"), never "+2 laps" from where it is on the
+  road. The line above reads "Class ahead #5 Test Driver 4 0.438 s on best
+  lap", with no closing rate. A car with no lap time yet shows a dash.
 - At the end of the "Class ahead ... Class behind" line: "Your best sectors
   31.42 / 34.66 / 36.80", your best valid time in each sector this session (a
   dash for one not set yet). These are the times the "Fastest sector" call
@@ -3269,7 +3279,7 @@ screen. These are the **suggested keys**, which a new install starts with:
 | **`Alt+\`** | Voice on or off | "Voice on." or "Voice off." |
 | **Alt+8** | Tyre report | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. ..." |
 | **Ctrl+'** | Track and air temperatures | "Track 24 degrees. Air 18. ..." |
-| **Shift+G** | Gaps now: the gaps to the cars one place ahead and behind in your class, as they are at that moment, to a tenth even under a second | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." In the lead: "Leading. Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car 7, a lap ahead." With more than one class, the cars of your class ("Leading in class."). |
+| **Shift+G** | Gaps now: the gaps to the cars one place ahead and behind in your class, as they are at that moment, to a tenth even under a second | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." In the lead: "Leading. Gap behind 2.3." Last: "Gap ahead 1.4 seconds, car 7. Nobody behind." A lap or more apart: "Car 7, a lap ahead." With more than one class, the cars of your class ("Leading in class."). In practice, qualifying and warm-up the gaps are the differences in best laps, in the pits too: "Gap ahead 0.4 seconds on best lap, car 7. Gap behind 1.2 seconds on best lap." |
 | **Shift+D** | Pace: your last lap, the average of your last five clean laps, your best lap this session, and in a race your pace this stint against the car one place ahead in your class | "Last lap 1:49.3. Last five average 1:49.8. Best 1:48.9. Car #12 ahead is 3 tenths a lap quicker this stint." A new best (from your second clean lap): "Last lap 1:48.5, best lap." With three clean laps: "Last three average". A lap that does not count: "Last lap 2:15.0, through the pits." or ", invalid". Before your first lap: "No lap time yet." |
 | **Shift+X** | Sector times: your last lap's three sectors against your best of each over your clean laps this session, and the ideal lap (those bests added up) | "Last lap sector 1 31.4, 2 tenths off best. Sector 2 38.1, best. Sector 3 39.8, 1 tenth off. Ideal lap 1:48.7." Under a tenth off: "4 hundredths off". When your last lap did not count (a pit lap), the lap before, by number: "Lap 37 sector 1 ...". Never an older lap: "No clean lap since lap 36." When the game gives no sector times: "Sector times not known." (for that lap only: "Sector times not known for the last lap."). |
 | **Shift+U** | Consistency: how far apart your last five clean laps were, fastest to slowest, and the sector that varies most | "Last five laps within 4 tenths. Sector 2 varies most, 3 tenths." With fewer than three clean laps: "Not enough clean laps yet." A sector can vary more than the whole lap when you make the time up in another sector. |
@@ -5003,8 +5013,11 @@ decided yet:
    nothing.
 3. **Gaps can differ from the game's by a few seconds.** The app works a gap out
    with the pace of the car behind; the game uses the car ahead. The spoken gap
-   call says the app's figure, as the Timing panel shows it.
-4. **Gaps on lap 2 move about more** than the game's own timing does.
+   call says the app's figure, as the Timing panel shows it. In a Le Mans
+   Ultimate race the cars of your class on the same lap now use the game's own
+   figure; other classes, cars a lap or more apart and iRacing keep the app's.
+4. **Gaps on lap 2 move about more** than the game's own timing does (where the
+   app's own figure is used).
 
 [STRATEGY.md](STRATEGY.md#known-limits) has more on each.
 

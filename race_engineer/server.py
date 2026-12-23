@@ -1552,8 +1552,9 @@ class App:
                 # No update with the car just now (between sessions, the car not in the data): the
                 # gaps are not known, and old ones are never said as if they were.
                 words = "No data yet."
-            elif (st.get("player") or {}).get("in_pit"):
-                # In the pit lane the race order means little: where the car comes out instead.
+            elif (st.get("player") or {}).get("in_pit") and (st.get("session") or {}).get("race", True):
+                # In the pit lane the race order means little: where the car comes out instead. (Not
+                # outside a race, where the gaps are best-lap differences, the same in the pits.)
                 multi = len({c.get("cls") for c in st.get("cars") or []}) > 1
                 pr = st.get("pit_rejoin") or {}
                 out = out_place_words(pr, multi) if pr.get("place") is not None else ""

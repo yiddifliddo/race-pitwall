@@ -55,6 +55,13 @@ class CarSnap:
     # serve), "driver_key" (a short salted hash of the driver now: compared, never saved), "control"
     # ("ai", "online" or "player"), "model" (the car's model). Never a name.
     pit_detail: dict | None = None
+    # The game's own timing gaps (Le Mans Ultimate's mLapsBehindLeader / mTimeBehindLeader and
+    # mLapsBehindNext / mTimeBehindNext): (whole laps, seconds) behind the overall leader and behind
+    # the car one place ahead overall. None when the source does not give a valid figure (iRacing,
+    # the simulator, a figure the game has not filled). The engineer uses them in a race only, for two
+    # cars of the player's class on the same lap (engineer._game_gap); elsewhere its own estimate.
+    behind_leader: tuple[int, float] | None = None
+    behind_next: tuple[int, float] | None = None
 
 
 @dataclass
