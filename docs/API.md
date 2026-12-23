@@ -715,7 +715,7 @@ with the car in the pits, the data run's set-up line: the latest of
 `datarun_start` and `datarun_garage`, with `data_run.start`'s load added when
 that is "That was the garage, not a pit stop." alone; in a data run's first
 stint, `data_run.phase` `"run1"` or `"box"`, until the countdown is shown, the
-latest of `datarun_seen` (the out-lap check, with `datarun_plan` after it when that was said later) and `datarun_ratio`), `voice` (on or off), `tyres` (the tyre report),
+latest of `datarun_seen` (the out-lap check, with `datarun_plan` after it when that was said later), `datarun_moved` (the stop brought forward: the newest box lap) and `datarun_ratio`), `voice` (on or off), `tyres` (the tyre report),
 `temps` (the track and air temperatures, and the change since the start),
 `pace`, `sectors`, `consistency` (below), `ask` (Ask Bernie, as the
 backtick key: see [POST /api/bernie](#post-apibernie); a second `ask` while a
