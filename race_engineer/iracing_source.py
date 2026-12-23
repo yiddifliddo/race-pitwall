@@ -126,6 +126,7 @@ PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre c
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
 SURF_APPROACHING_PITS = 2                    # irsdk_TrkLoc: the approach to the pit lane (limiter.py)
+SURF_OFF_TRACK = 0                           # irsdk_TrkLoc: off the track (the stopped or slow car call, hazards.py)
 # irsdk_EngineWarnings: the pit speed limiter switched on (limiter.py)
 ENGINE_PIT_LIMITER = 0x10
 
@@ -1058,6 +1059,8 @@ class IracingSource:
             # for the driver now (a salted hash of the user name: a driver change in a team car; never
             # the name), and who drives it. iRacing gives no other car's fuel, tyres or damage.
             detail = {"in_stall": surface[idx] == SURF_PIT_STALL, "garage": surface[idx] == SURF_NOT_IN_WORLD,
+                      # On the approach to the pit lane: slowing for it, never a slow car (hazards.py).
+                      "approaching_pits": surface[idx] == SURF_APPROACHING_PITS,
                       "driver_key": driver_key(name),
                       "control": "player" if idx == player_id else "ai" if _flag(d.get("CarIsAI")) else "online"}
             if team and str(d.get("TeamName") or "").strip():
@@ -1096,7 +1099,10 @@ class IracingSource:
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
                 last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start,
-                compound=compound, compound_from=compound_from, out=outs.get(idx), pit_detail=detail))
+                compound=compound, compound_from=compound_from, out=outs.get(idx), pit_detail=detail,
+                # Off the track (CarIdxTrackSurface OffTrack), for the stopped or slow car call
+                # (hazards.py); iRacing gives no side. None: not in the world. NOT YET SEEN LIVE.
+                off_track=surface[idx] == SURF_OFF_TRACK if surface[idx] != SURF_NOT_IN_WORLD else None))
 
         player = self._cars[player_id]
         self._map(v, player, mine[3], t)
@@ -1145,6 +1151,9 @@ class IracingSource:
                    "player_took_flag": player_id in self._finished if finished and is_race else None,
                    "session": 10 if is_race else 9 if "warm" in kind else 5 if "qual" in kind
                    else 1 if "practice" in kind else 0,
+                   # Lone Qualify (SessionType "Lone Qualify"): the car alone on the track, so no stopped
+                   # or slow car ahead is called (hazards.py). NOT YET SEEN LIVE.
+                   "lone_qualify": "lone" in kind,
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
                    # The pits open or closed (PitsOpen; None when not published): no undercut or cover
                    # is offered while they are closed (engineer._undercut). NOT YET SEEN LIVE.

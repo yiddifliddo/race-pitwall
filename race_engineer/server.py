@@ -16,8 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import (__version__, auto_source, bernie, datarun, debuglog, ducking, history, iracing_source, keys,
-               lmu_source, netinfo, pitbook, raceday, raceplan, results_xml, savedplans, schedule, streamdeck, voice)
+from . import (__version__, auto_source, bernie, datarun, debuglog, ducking, hazards, history, iracing_source,
+               keys, lmu_source, netinfo, pitbook, raceday, raceplan, results_xml, savedplans, schedule, streamdeck,
+               voice)
 from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
@@ -1115,7 +1116,8 @@ class App:
                                   tag=words.tag)
                         if words.priority == INFO:         # the slower cars ahead: the radio's next info call
                             self.radio.spoke(words)        # waits for it, as for a pit call's info line
-                    self.speaker.precache(self.traffic.phrases())
+                    # (and the stopped or slow car ahead: said at once or not at all, hazards.py)
+                    self.speaker.precache(tuple(self.traffic.phrases()) + hazards.phrases())
                     self._bernie_tick()                    # Ask Bernie: the plan worked out, said, lapsed
                     state["voice"] = self.speaker.status()
                     state["claude"] = self.claude_state()

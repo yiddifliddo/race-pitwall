@@ -67,8 +67,8 @@ SERVER_FLAG = "--server"
 # Every module of the race engineer: --self-test imports each (tests/test_update_wiring.py checks the
 # list against the folder). The download cannot list its own modules, so they are named here.
 MODULES = ("auto_source", "bernie", "brakes", "briefwindow", "claude_key", "claude_setup", "claudecheck",
-           "compounds", "crossover", "damagecost", "datarun", "debuglog", "ducking", "engineer", "fuel", "history", "hits",
-           "incidents", "iracing_source", "keys", "lapcount", "lapprofile", "launcher", "limiter", "limits",
+           "compounds", "crossover", "damagecost", "datarun", "debuglog", "ducking", "engineer", "fuel", "hazards", "history",
+           "hits", "incidents", "iracing_source", "keys", "lapcount", "lapprofile", "launcher", "limiter", "limits",
            "lmu_source", "lostparts", "menufuel", "model", "netinfo", "penalties", "pitbook", "pitcalls",
            "pitlog", "plans", "punctures", "raceday", "racelength", "raceplan", "radio", "radiolog", "rejoin",
            "results_xml", "rivallaps", "savedplans", "schedule", "sectors", "server", "simulator", "stoptime", "stopwatch",

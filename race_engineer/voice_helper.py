@@ -61,7 +61,8 @@ from race_engineer.voice import (DRYRUN_ENV, SPEAKER_ID, VOICE_NAME, Announcer, 
                                  clean_moment, clean_until)
 
 THREADS = 2                                       # kept light: the game needs the CPU
-CACHE_MAX = 96                                    # lines kept made (the traffic calls need about 20)
+CACHE_MAX = 160                                   # lines kept made (the traffic calls need about 20, the
+                                                  # stopped or slow car calls 28: hazards.phrases)
 CACHE_TEXT_MAX = 200
 
 

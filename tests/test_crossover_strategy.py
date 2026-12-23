@@ -560,8 +560,10 @@ class RaceTests(unittest.TestCase):
         words = self.words(r)
         for w in words:
             self.assertNotRegex(w, r"Rain|drying|wets|slicks|inters|pit menu")
-        # (A local yellow ahead, yellows.py, is said too: news, not about the stop, and new since 0.4.0.)
-        self.assertEqual([(t, w) for t, w, u in r["said"] if u and not w.startswith("Yellow in ")], [
+        # (A local yellow ahead, yellows.py, and a stopped or slow car ahead, hazards.py, are said too: news,
+        # not about the stop, and new since 0.4.0.)
+        news = ("Yellow in ", "Stopped car", "Slow car")
+        self.assertEqual([(t, w) for t, w, u in r["said"] if u and not w.startswith(news)], [
             # Each countdown call says the stop as it stands then (from 5 laps out; with nothing locked
             # the recommended plan's fill moves a point as the laps come in).
             (726.5, "Box in 5 laps. Energy to 93 percent. Fuel, 2 litres. Keep These Tyres."),

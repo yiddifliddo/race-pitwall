@@ -117,6 +117,7 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `time_left_s` | `SessionTimeRemain` | See [Time left](#time-left) below. |
 | `finished` | `SessionState` 5 (checkered) or later, or the checkered flag bit in `SessionFlags` | |
 | `extra["session"]` | `SessionType` (or `SessionName`) of the session `SessionNum` names | Le Mans Ultimate's numbering, which the app uses: a race or heat is 10, warmup 9, qualifying 5, practice 1, anything else (testing) 0. |
+| `extra["lone_qualify"]` | `SessionType` "Lone Qualify" | True in Lone Qualify (still session 5, qualifying): you are alone on the track, so no stopped or slow car ahead is said. **Not yet seen live.** |
 | `extra["no_racing"]` | `SessionState` | In a race, true until 15 s after `SessionState` first reaches 4 (racing), as with Le Mans Ultimate. Never set in practice or qualifying. |
 | `extra["sector_ends"]` | `SplitTimeInfo` sector starts | With three sectors, the starts of sectors 2 and 3. With more, the two split points nearest a third and two thirds of the lap. Saved with the map. |
 | `extra["session_state"]`, `extra["session_flags"]` | `SessionState`, `SessionFlags` | Sent for checking; nothing in the app reads them. |
@@ -166,6 +167,7 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `pit_detail` | `CarIdxTrackSurface` (in the pit stall, or not in the world: the garage), `UserName`, `CarIsAI` | For judging each stop (see [STRATEGY.md](STRATEGY.md#every-cars-stops)): `in_stall`, `garage`, `driver_key` (a short salted code made from the name and held in memory only, never the name; in a team car its change starts that car's pace laps again, `rivallaps.py`), `control` (player, AI or online). iRacing gives no other car's fuel, tyre wear, dents or service, and its crew fills and changes tyres at the same time, so every verdict on another car's stop is a guess, worked out from the time stood and the laps since its last fill, and a long fill hides a tyre change (tyres not known). |
 | `lap_counts`, `last_lap_counts` | Not sent | Whether the game counts a lap (Le Mans Ultimate's `mCountLapFlag`). iRacing gives no such flag for any car, so a cut lap counts for pace and best laps. |
 | `behind_leader`, `behind_next` | Not sent | The game's own timing gaps, used in a Le Mans Ultimate race. iRacing's `CarIdxF2Time` (the time behind the leader in a race, the best lap otherwise) is not read: [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) never uses a game gap for iRacing either, and it has not been checked live here. So iRacing's gaps in a race stay the app's own, from each car's pace and the lap shape. In practice, qualifying and warm-up they are the differences in best laps (`best_lap_s`), as in Le Mans Ultimate (see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)). |
+| `off_track`, `side` | `CarIdxTrackSurface` 0 (OffTrack); no side | For the stopped or slow car call (`hazards.py`): "Stopped car ahead, off track." iRacing gives no side for another car, so `side` is None and the call never says left or right. `pit_detail["approaching_pits"]` (surface 2) keeps a car slowing for the pits from being called slow. **Not yet seen live.** |
 
 #### Classes
 
@@ -194,6 +196,13 @@ slower comes from `CarClassRelSpeed` first. A car is stopped (never called)
 when its `speed_kph` above, from how fast its lap distance grows, is under 11
 mph; a car on pit road or out of the race (`ReasonOutStr`) is never called
 either.
+
+A stopped or slow car on the road ahead is said in iRacing too
+("Stopped car ahead, off track.", "Slow car ahead."; see the user manual's
+[Stopped or slow car ahead](USER-MANUAL.md#stopped-or-slow-car-ahead)), from
+every car's lap distance and its speed as above, and `CarIdxTrackSurface` for
+off the track. Never in Lone Qualify; under a caution only a stopped car is
+said, never a slow one. **Not yet seen live.**
 
 ### Flags
 
@@ -585,6 +594,10 @@ python -m race_engineer.iracing_source
 - [ ] The pit limiter: `EngineWarnings` with the limiter on and off (the
       printout's "pit limiter" line), "Limiter." at the pit entry with it off,
       "Limiter off." after the exit with it on, and `TrackType` on an oval.
+- [ ] A car stopped or crawling ahead: `CarIdxTrackSurface` 0 for a car off
+      the track, "Stopped car ahead, off track." about 8 seconds before it,
+      no call for a car on the pit approach (surface 2), and nothing in a Lone
+      Qualify session (`SessionType` "Lone Qualify").
 - [ ] A spin and some contact: `PlayerCarMyIncidentCount` going up by the
       points iRacing shows (and how quickly), `PitRepairLeft` and
       `PitOptRepairLeft` after damage, counting down in the stall and reading 0

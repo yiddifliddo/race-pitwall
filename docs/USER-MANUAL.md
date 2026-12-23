@@ -840,7 +840,9 @@ shown in a race (the banner and the stop box take over) or on a test day.
 - A sector under a local yellow is lit amber.
 - A car stopped on track is marked with a numbered amber circle (filled while it
   is still stopped). The **Incidents** panel lists the last four, and names a
-  "hot spot" where two or more have happened.
+  "hot spot" where two or more have happened. Bernie says a stopped or slow
+  car on the road just ahead of you (see
+  [Stopped or slow car ahead](#stopped-or-slow-car-ahead)).
 
 ### Fuel and energy (middle)
 
@@ -2317,6 +2319,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
 | "Limiter." | You came into the pit lane with the pit limiter off. Said at once, ahead of any other call. At most once every 30 seconds (see [The pit limiter](#the-pit-limiter)). |
 | "Limiter off." | The pit limiter is still on 2 seconds after the pit exit. At most once every 30 seconds. |
+| "Stopped car ahead, on the left." ("Slow car ahead, off track on the right.", "Stopped car ahead, in the middle.", "Stopped cars ahead.") | Le Mans Ultimate, iRacing and the demo race: a car on the road ahead, within 400 m, has stopped or is much slower than you normally go at that spot, and you will reach it within 8 seconds. Said once, at once, ahead of any other call (see [Stopped or slow car ahead](#stopped-or-slow-car-ahead)). iRacing gives no side: "Stopped car ahead, off track." |
 | "Yellow in sector two." | Le Mans Ultimate and the demo race: the sector you are in, or the next one, has gone yellow. Said once, at once; "Yellow in sectors two and three." for two at once, "Yellow in all three sectors." when every sector is lit. At most once a lap for each sector (see [Yellow flags](#yellow-flags)). Nothing when it clears. Never a reason to pit. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
@@ -3014,6 +3017,45 @@ out; you finish the next time you cross the line. So the app forecasts where the
 leader will be, not just you. Close to a lap boundary it holds the higher count:
 a lap of fuel too many costs a little; a lap too few ends your race. A lap limit
 works the same way.
+
+### Stopped or slow car ahead
+
+A car stopped just over a crest or round a blind corner is the biggest danger
+on the track, so Bernie warns you as you come up to one. She says it once,
+about 8 seconds before you reach the car (never more than 400 m ahead on the
+road, never once it is closer than 40 m and you can see it):
+
+- "Stopped car ahead, on the left." The car has stopped (under 6 mph).
+- "Slow car ahead, off track on the right." The car is crawling: under 55%
+  of the speed you normally do at that spot, and at least 31 mph under it.
+  That speed is your own car's at that point of the lap, learnt from your
+  laps (your lap profile until then), never your speed now. So a car braking
+  for a hairpin is not called while you are still flat out on the straight
+  behind it. Until you have driven a lap, no car is called slow; a stopped
+  car still is.
+- Where the car is: "on the left", "on the right", "in the middle", or
+  "off track on the left". Le Mans Ultimate gives the side and whether the
+  car is off the track. iRacing says only whether it is off the track, so
+  there it is "Stopped car ahead, off track." or "Stopped car ahead.".
+- Several cars at once are one call: "Stopped cars ahead, on the left."
+
+A car said slow that then stops is said again at once: "Stopped car ahead,
+...". Otherwise the same car is not said again within 30 seconds. A car
+stopped on the track is said again each time you come round to it; one
+parked off the track is said once only.
+
+Nothing is said for a car in the pit lane or its garage, or a car out of the
+race. A car on its way into the pits (it has asked for a stop, or is on the
+pit approach) or just out of the pit lane (getting up to speed) is never
+called slow, only stopped. Nothing with you in the pit lane, at the monitor or with the AI driving, or
+below 31 mph yourself; nothing on the grid, on the formation lap, in the
+first seconds of a race, or when most of the field is slow at once; nothing
+in iRacing's Lone Qualify (you are alone on the track); and nothing after the
+flag. Le Mans Ultimate has no safety car and no working full-course yellow.
+Under iRacing's caution only a stopped car is said, never a slow one. The call
+is said before any other and dropped rather than said late. The app only reads
+the game for it. **Not yet seen live:** the call, and the side in Le Mans
+Ultimate.
 
 ### Yellow flags
 

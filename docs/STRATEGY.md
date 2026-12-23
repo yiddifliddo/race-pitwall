@@ -19,6 +19,7 @@ The rules live in these files, all under `race_engineer/`:
 | `damagecost.py` | what the damage costs a lap (Le Mans Ultimate), and whether repairing it at the next stop pays: the plans repair or not as it says (see [Repair or carry on](#repair-or-carry-on)) |
 | `limiter.py` | the pit limiter reminders: "Limiter." at the pit entry with it off, "Limiter off." after the pit exit with it still on |
 | `yellows.py` | local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow (news only, never a reason to pit) |
+| `hazards.py` | a stopped or slow car on the road ahead: "Stopped car ahead, on the left." about 8 s before the player reaches it, slow judged against the speed normally done at that spot (news only, never a reason to pit) |
 | `brakes.py` | the brake temperatures (Le Mans Ultimate): each lap judged whole against the class's lines, the warning for a brake cooking or stone cold. It changes no plan |
 | `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
 | `compounds.py` | which kind of tyre (slicks, inters, wets) every car is on, and the car's compound list and pit menu |
@@ -182,6 +183,11 @@ never makes a stop cheap, never brings a stop forward and never adds a box
 call, and the plans, the call and the stop are worked out exactly as they
 would be without it. Only where every yellow is local (Le Mans Ultimate, the
 simulator); not with iRacing.
+
+A stopped or slow car on the road ahead (`hazards.py`) is news in the same
+way: "Stopped car ahead, on the left." changes no stop, plan or box call. A
+car slowed by the pit lane (on its way in, or just out) is never called slow,
+and in iRacing under a caution only a stopped car is said.
 
 On top of that, the fuel, energy and tyre trackers only take a lap if they saw
 the whole of it: first seen within 5% of the start of the lap, last seen at
@@ -3122,6 +3128,7 @@ the pit calls (the weather calls have no switch).
 | "The front left tyre has failed. Box this lap." | a tyre has less than 2% tread | once per failure, per set |
 | "Limiter." | the car comes into the pit lane with the pit limiter off, moving (`limiter.py`, `state["limiter"]`: the car has a limiter and is driven live). Urgent, first of the update, dropped rather than said late | at most once per 30 s |
 | "Limiter off." | the limiter is still on 2 s after the pit exit, the car out of the pit lane all that time (iRacing: past the approach to the pits). Urgent, dropped rather than said late | at most once per 30 s (its own clock; held until then if still on) |
+| "Stopped car ahead, on the left." ("Slow car ahead, off track on the right."; "Stopped car ahead, in the middle."; "Stopped cars ahead." for several; iRacing: "Stopped car ahead, off track.") | a car within 400 m on the road ahead is stopped (under 10 km/h, 6 mph, for 0.5 s) or slow (under 55% of the speed the player's car normally does at that spot and at least 50 km/h, 31 mph, under it: `hazards.SpotSpeeds`, else the lap profile, the lowest of the piece of the lap and the pieces either side, so a car braking at the end of a long straight is not called; never on the first lap of a session), and the player closing on it at 3 m/s or more reaches it within 8 s, not closer than 40 m (`hazards.py`, `state["car_ahead"]`: a car with `due`, with `watch` true: not in the pit lane, driven live, above 31 mph, the race under way, not Lone Qualify, not most of the field slow). Never a car in the pit lane or garage, on its way in, out of the pit lane under 10 s ago, or out of the race; under a full-course yellow (iRacing) only a stopped car. Urgent, first of the urgent calls, dropped unless said within 1.5 s. News only | once for each car, again only 30 s on (a car said slow that stops: at once, as stopped); a car stopped off the track where it was said is not said again; cars within 100 m beyond the nearest go in its call |
 | "Yellow in sector two." ("Yellow in sectors two and three."; "Yellow in all three sectors." with every sector lit) | the sector the car is in, or the next one, is lit (`yellows.py`, `state["yellow_ahead"]`: `ahead`, with `watch` true: a game with local yellows only, driven live, the race under way, not in the pit lane; not for the sector the car's own stop lit). Urgent, after the limiter, ahead of the other calls, dropped rather than said late. News only: no stop, plan or box call changes | at most once a lap for each sector (the lap the car passes it on), never twice within 20 s; nothing when it clears |
 | "Rejoin P14." ("Rejoin P5 in class.") | a call of its own, one lap before the pit entry of the stop (straight after the box call when the pit entry is late in the lap) and half a lap before it. Urgent, but waits for the box call and for the voice to be free, then is worded with the place of that moment; dropped rather than said late | once per point, per stop |
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |

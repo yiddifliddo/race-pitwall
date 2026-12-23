@@ -168,6 +168,7 @@ In words:
 | `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
 | `lostparts.py` | A wheel or the bodywork off the car, from Le Mans Ultimate's `mDetached` flags (the idea from CrewChief V4), found only out on the track with the car driven live, until the repair; the words of its call | `LostPartWatch`, `lost_head()`, `lost_words()` |
 | `yellows.py` | Local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow; at most once a lap for each sector, never in the pit lane, only where every yellow is local (the idea from CrewChief V4); news only | `YellowWatch`, `yellow_state()`, `words()` |
+| `hazards.py` | A stopped or slow car on the road ahead: "Stopped car ahead, on the left." about 8 s before the player reaches it (within 400 m); slow against the speed normally done at that spot (the player's own laps, else the lap profile), never the player's speed now; the side and off the track from the game; once a car, never for a car in the pits, never in Lone Qualify; news only | `CarsAhead`, `SpotSpeeds`, `HazardWatch`, `track_place()`, `words()` |
 | `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
 | `menufuel.py` | A Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting ("45L/4 laps", "+" and gallon settings, read by `lmu_source.parse_pit_fuel`; the forms from CrewChief V4) against what the next stop needs; the player's `menu_fuel_*` fields and the words "Pit menu fuel too low. Set 51 litres, 5 laps." | `menu_fuel_state()`, `laps_to_stop()`, `words()` |
 | `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
@@ -398,6 +399,10 @@ agree. On top of the raw data it:
 - passes on the sector the player's car is in for the local yellow call
   (`yellows.py`): `extra["player_sector"]` (`mSector` through `CAR_SECTOR`:
   1, 2, 0 are sectors 1, 2, 3; None for any other value);
+- passes on where every car is across the road for the stopped or slow car
+  call (`hazards.py`): `CarSnap.side` and `CarSnap.off_track` from
+  `mPathLateral` and `mTrackEdge` (`hazards.track_place`: beyond the edge is
+  off the track, positive is right); not yet seen live;
 - waits while a replay plays (`live_player()`, the rule CrewChief uses): the
   player's car (`mIsPlayer`) with no live `mControl` (0 player, 1 AI, 2
   remote; 3 is replay, -1 nobody), or no player's car with every car's
@@ -469,6 +474,10 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   speed limiter bit (0x10), `available` unless `WeekendInfo` `TrackType` is an
   oval (or "super speedway"), `live` from `IsOnTrack`, and `near_pits` on the approach to the pit
   lane (`PlayerTrackSurface` 2); not seen live;
+- for the stopped or slow car call (`hazards.py`): each car's `off_track`
+  (`CarIdxTrackSurface` 0, OffTrack; no side), `pit_detail["approaching_pits"]`
+  (surface 2), and `extra["lone_qualify"]` (`SessionType` "Lone Qualify");
+  not seen live;
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 
@@ -2596,6 +2605,9 @@ nothing is saved until Start or the window closes.
   not), the pit limiter's reminders ("Limiter." at the pit entry with it off,
   "Limiter off." 2 s after the pit exit with it on: `limiter.LimiterWatch`, ahead
   of every other call of the update, dropped rather than said late),
+  a stopped or slow car ahead ("Stopped car ahead, on the left.":
+  `hazards.HazardWatch` on `state["car_ahead"]`, first of these urgent calls,
+  dropped unless said within 1.5 s; once a car; news only),
   a local yellow ahead ("Yellow in sector two.": `yellows.YellowWatch`, after
   the limiter and ahead of the rest, at most once a lap for each sector,
   dropped rather than said late; news only),
@@ -2883,6 +2895,36 @@ source says there is no racing, or while more than half the cars on track (and
 at least three) are below 60 km/h at once (a start, a full-course yellow,
 iRacing's pace car).
 `hot_spots()` groups incidents into 5% stretches of the lap.
+
+### hazards.py
+
+`CarsAhead` (the Engineer's, `state["car_ahead"]`) watches every other car on
+the road ahead of the player, up to 400 m (500 m shown), by road distance round
+the lap. A car is stopped under 10 km/h (6 mph) for 0.5 s; slow, for 0.5 s,
+under 55% of the speed normally done at its spot and at least 50 km/h (31 mph)
+under it. That speed is `SpotSpeeds`: the lap in 100 pieces, each the median of
+the player's own last 5 passes in racing conditions (not in the pit lane, not
+driven live, the formation, a full-course yellow), else the lap profile at the
+player's best lap (`profile_speed`, once learnt from laps); with neither, no car
+is slow. Either way it is the lowest of the piece the car is in and the pieces
+either side: a piece is a mean over its length, and on a long lap (Le Mans, 136 m
+a piece) one can hold the end of a straight and the whole of a hard stop for a
+hairpin, so its mean is far above the speed at its slow end and a car braking
+there would be called slow. Never the player's car, a car in the pit lane or its garage, or out of
+the race; never slow on its way into the pits (`pit_state` 1 or 2, iRacing's
+`approaching_pits`), under 10 s out of the pit lane, or under a full-course
+yellow. A car is due 40 m to 400 m ahead with the player closing at 3 m/s or
+more and reaching it within 8 s. Quiet (`quiet`) with no car, after the flag,
+in the pit lane, not driven, in Lone Qualify, at the start (`no_racing`), with
+the player under 50 km/h, or most of the field slow. `HazardWatch` (PitCalls'):
+the call for the cars due, with any stopped or slow within 100 m beyond; once a
+car, again 30 s on, slow then stopped at once, a car stopped off the track where
+it was said not again. `track_place()` turns Le Mans Ultimate's `mPathLateral`
+and `mTrackEdge` into the side and off the track (`CarSnap.side`,
+`CarSnap.off_track`). `phrases()` is every call it can make: server.py has the
+voice make them beforehand with the traffic calls (`Speaker.precache`), so one
+starts at once (the voice helper keeps up to 160 lines made, `CACHE_MAX`: the
+traffic calls need about 20, these 28). Read-only.
 
 ### history.py
 

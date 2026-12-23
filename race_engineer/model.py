@@ -69,6 +69,12 @@ class CarSnap:
     # the flag not yet seen at "count", iRacing, the simulator).
     lap_counts: bool | None = None
     last_lap_counts: bool | None = None
+    # Where the car is across the road, for the stopped or slow car call (hazards.py): the side, "left",
+    # "right" or "middle" (Le Mans Ultimate's mPathLateral against mTrackEdge: hazards.track_place), and
+    # whether it is off the track (Le Mans Ultimate: beyond mTrackEdge; iRacing: CarIdxTrackSurface
+    # OffTrack, no side). None: not known (the simulator, iRacing's side).
+    side: str | None = None
+    off_track: bool | None = None
 
 
 @dataclass

@@ -80,6 +80,7 @@ from .radio import TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
 from .limiter import LimiterWatch
 from .yellows import YellowWatch
+from .hazards import STALE_S as HAZARD_STALE_S, HazardWatch
 from .lostparts import lost_head
 from . import tyreleft
 from . import menufuel
@@ -1117,6 +1118,13 @@ class PitCalls:
     failed tyre on a wheel that is off is not called at all, nor the tyre warning beside it. Never in
     the pit lane, nor with the driver at the monitor.
 
+    A stopped or slow car on the road ahead (state["car_ahead"], hazards.py): "Stopped car ahead, on
+    the left." ("Slow car ahead, off track on the right.", "Stopped cars ahead." for several) once
+    for each car as the player comes up to it, about 8 s before it; the same car again only 30 s on,
+    at once when a car said slow stops. Never with the player in the pit lane or not driven live,
+    never in Lone Qualify. Urgent, first of every call of the update, and dropped rather than said
+    late (hazards.STALE_S); news only: it changes no stop, plan or box call.
+
     The pit limiter (state["limiter"], limiter.py): "Limiter." at once as the car comes into the pit
     lane with it off, and "Limiter off." a couple of seconds after the pit exit with it still on;
     each at most once every 30 s, never when the car is not being driven live. Urgent, ahead of every
@@ -1255,6 +1263,7 @@ class PitCalls:
         self._still: dict | None = None
         self.limiter = LimiterWatch()         # the pit limiter's two reminders (limiter.py)
         self.yellows = YellowWatch()          # local yellows ahead (yellows.py)
+        self.hazards = HazardWatch()          # a stopped or slow car ahead (hazards.py)
 
     def _expect_kind(self, state: dict, stop_of: dict, lap: int) -> dict | None:
         """At the pit entry: the kind of tyre the stop was called to fit, when that is another kind
@@ -1323,10 +1332,28 @@ class PitCalls:
         free (None: `voice_free`): the rejoin and "Out P_" calls wait for it, and go ahead of an info
         call of the radio's (server.py holds that one back)."""
         speaker_free = voice_free if speaker_free is None else speaker_free
-        lim = self._limiter_call(state) + self._yellow_call(state)
+        lim = self._hazard_call(state) + self._limiter_call(state) + self._yellow_call(state)
         if lim:                              # these go first: the info calls wait for the next free moment
             voice_free = speaker_free = False
         return lim + self._update(state, voice_free, speaker_free)
+
+    def _hazard_call(self, state: dict) -> list[Call]:
+        """A stopped or slow car ahead due now ("Stopped car ahead, on the left.": hazards.py), urgent
+        and said within HAZARD_STALE_S or not at all, or nothing. Never once the flag is out or the car
+        has finished."""
+        session, player = state.get("session"), state.get("player") or {}
+        if not session or session.get("finished") or player.get("finished"):
+            return []
+        got = self.hazards.update(session["elapsed_s"], state.get("car_ahead"))
+        if not got:
+            return []
+        words, cars = got
+        figs = {"lap": player.get("lap"),
+                "cars": [{k: c.get(k) for k in ("number", "kind", "dist_m", "speed_kph", "usual_kph", "side",
+                                                "off_track", "reach_s")} for c in cars]}
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="pit", tag="hazard", priority=URGENT, words=words, figures=figs)
+        return [Call(words, urgent=True, stale_s=HAZARD_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
 
     def _yellow_call(self, state: dict) -> list[Call]:
         """A local yellow ahead due now ("Yellow in sector two.": yellows.py), urgent and live, or
@@ -1361,7 +1388,7 @@ class PitCalls:
         return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
 
     def _update(self, state: dict, voice_free: bool, speaker_free: bool) -> list[Call]:
-        """Every call but the limiter's and the yellow's (update)."""
+        """Every call but the stopped or slow car's, the limiter's and the yellow's (update)."""
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
             self._forget("race over")
             # Nothing to call once the flag is out or the car has finished, but a practice data run

@@ -450,6 +450,36 @@ While the version starts with 0, anything can still change between versions.
   left out when the game does not give them. New fields
   `state["condition"]` and `extra["condition"]`. Not yet captured from the
   game.
+- New stopped or slow car ahead call, in Le Mans Ultimate and iRacing (and
+  the demo race). Up to now a car stopped on the track was only listed on
+  Main. Now, as you come up to a car within 400 m on the road ahead that has
+  stopped (under 6 mph) or is much slower than the speed normally done at
+  that spot (under 55% of it and at least 31 mph under), Bernie says it once,
+  about 8 seconds before you reach it: "Stopped car ahead, on the left.",
+  "Slow car ahead, off track on the right.", "Stopped car ahead, in the
+  middle." "Slow" is judged against your own car's usual speed at that spot
+  of the lap, learnt from your laps, never against your speed now, so a car
+  braking for a hairpin is not called while you are still flat out (nor one
+  braking at the end of a long straight: the lowest of that spot and the
+  ones either side counts). No car
+  is called slow before a lap has been driven; a stopped one always is. A
+  car said slow that then stops is said again at once as stopped. The same
+  car is not said again within 30 seconds, and one parked off the track is
+  said once only. Le Mans Ultimate gives the side and whether it is off the
+  track (`mPathLateral` against `mTrackEdge`); iRacing gives only off the
+  track (`CarIdxTrackSurface`), so there it is "Stopped car ahead, off
+  track." Never for a car in the pit lane or its garage (never "slow" for
+  one on its way into the pits or just out of them), never for your own
+  car, never with you in the pits, at the monitor or with the AI driving, never in iRacing's Lone
+  Qualify, never on the grid, the formation lap or with most of the field
+  slowed, and nothing after the flag. Said ahead of every other call and
+  dropped rather than said late; its phrases are made in the voice
+  beforehand with the traffic calls (the voice now keeps up to 160 such
+  lines, was 96). Le Mans Ultimate has no safety car and no
+  working full-course yellow; under iRacing's caution only a stopped car is
+  said. New fields `state["car_ahead"]`, `CarSnap.side` and
+  `CarSnap.off_track`, and iRacing's `extra["lone_qualify"]`. The app only
+  reads the game for it. Not yet seen live.
 
 ## [0.7.5] - 2026-12-22
 

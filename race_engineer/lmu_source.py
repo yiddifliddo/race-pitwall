@@ -97,6 +97,7 @@ from ctypes import (Structure, c_bool, c_byte, c_char, c_double, c_float, c_long
 from pathlib import Path
 
 from . import brakes
+from .hazards import track_place
 from .lapcount import CountedLaps
 from .menufuel import GALLON_L
 from .model import CarSnap, Snapshot, SourceNotReady
@@ -1691,6 +1692,9 @@ class LmuSource:
             # flag, wherever on the grid the car is (so it was for all 30 cars in the race of
             # 11 December 2026, by the game's results file: tests/data/watkins_glen_race.json).
             lap_start = v.mLapStartET if math.isfinite(v.mLapStartET) and 0.0 <= v.mLapStartET <= et else None
+            # Where the car is across the road, for the stopped or slow car call (hazards.py): mPathLateral
+            # against mTrackEdge, positive to the right (hazards.track_place). NOT YET SEEN LIVE: the side.
+            side, off_track = track_place(v.mPathLateral, v.mTrackEdge)
             # Whether the game counts the lap in progress and the lap before (mCountLapFlag: lapcount.py,
             # the idea CrewChief's), and the best lap with any the game did not count left out.
             # NOT YET SEEN LIVE: the flag on a cut lap.
@@ -1709,7 +1713,8 @@ class LmuSource:
                 pit_detail=self._pit_detail(v, slots.get(v.mID)),
                 # The game's own timing gaps (game_gap), in a race only.
                 behind_leader=game_gap(v.mLapsBehindLeader, v.mTimeBehindLeader, v.mPlace, True) if is_race else None,
-                behind_next=game_gap(v.mLapsBehindNext, v.mTimeBehindNext, v.mPlace, False) if is_race else None))
+                behind_next=game_gap(v.mLapsBehindNext, v.mTimeBehindNext, v.mPlace, False) if is_race else None,
+                side=side, off_track=off_track))
 
             # The map: the car's whole clean laps only (_LapTrails), from the lap distance as the game
             # gives it (a car on the grid is then just before the line, and its start is a crossing).

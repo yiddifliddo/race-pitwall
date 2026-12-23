@@ -1548,6 +1548,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `track_limits` | object | Le Mans Ultimate's track limits points ([track_limits](#track_limits)); `known` false when the game does not say. Always there. |
 | `limiter` | object or null | The pit limiter ([limiter](#limiter)): whether it is on, and `show` while Main shows it (in the pit lane); null when the game gives none |
 | `yellow_ahead` | object or null | Local yellows ahead ([yellow_ahead](#yellow_ahead)): the sector the car is in, the sectors lit, and those ahead; null when the game gives no sector flags |
+| `car_ahead` | object | Stopped or slow cars on the road ahead ([car_ahead](#car_ahead)), nearest first, and whether the call may be made |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked. Also the countdown of a race plan that is followed (`key` `"raceplan"`) and of a practice data run (`key` `"datarun"`), with nothing locked. |
@@ -2031,6 +2032,42 @@ on that lap for the sector it was `slow` in when that is lit then or within
 10 s of the car getting going again (its own stop lit it), and nothing after
 the flag. News
 only: no plan, stop or box call changes for it.
+
+### car_ahead
+
+Stopped or slow cars on the road ahead of the player (hazards.py), worked out
+every update. **The call is not yet seen live.**
+
+```json
+"car_ahead": {"watch": true, "quiet": null, "length_m": 5000.0, "usual_from": "laps",
+              "cars": [{"id": 12, "number": "12", "cls": "LMGT3", "kind": "stopped", "dist_m": 380,
+                        "lap_frac": 0.512, "speed_kph": 0.0, "usual_kph": 241.3, "side": "left",
+                        "off_track": false, "reach_s": 5.5, "due": true}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `watch` | The call may be made now (`quiet` is null) |
+| `quiet` | Why not: `"no car"`, `"finished"`, `"pit"` (the player in the pit lane), `"not driven"` (at the monitor, the AI driving), `"lone qualify"` (iRacing's Lone Qualify: `extra["lone_qualify"]`), `"start"` (the grid, the formation lap, the first seconds: `no_racing`), `"slow"` (the player under 31 mph, 50 km/h), `"field slow"` (most of the cars on the track under 37 mph, 60 km/h, at once) |
+| `length_m` | The lap in metres |
+| `usual_from` | Where the speed normally done at a spot comes from: `"laps"` (the player's own laps, `hazards.SpotSpeeds`), `"profile"` (the lap profile), null (nothing yet: no car is called slow) |
+| `cars` | Up to four cars, nearest first, each stopped or slow for 0.5 s and up to 500 m ahead on the road. Never the player's car, a car in the pit lane or its garage, or one out of the race |
+| `cars[].kind` | `"stopped"` (under 10 km/h, 6 mph) or `"slow"` (under 55% of `usual_kph` and at least 50 km/h, 31 mph, under it; never on its way into the pits, under 10 s out of the pit lane, or under a full-course yellow) |
+| `cars[].dist_m`, `cars[].lap_frac` | How far ahead on the road (metres, round the lap), and where it is on the lap |
+| `cars[].speed_kph`, `cars[].usual_kph` | Its speed, and the speed normally done at its spot: the lowest of the piece of the lap it is in and the pieces either side (null: not known) |
+| `cars[].side`, `cars[].off_track` | `"left"`, `"right"`, `"middle"` or null (Le Mans Ultimate only), and off the track (both games; null when not known) |
+| `cars[].reach_s` | Seconds until the player reaches it at the rate it is closing (null: not closing at 3 m/s) |
+| `cars[].due` | It is said now: 40 m to 400 m ahead, reached within 8 s, with `watch` true |
+
+The pit calls (pitcalls.py, tag `hazard`, urgent, first of the urgent calls,
+dropped unless said within 1.5 s) say "Stopped car ahead, on the left." for a
+car `due` ("Slow car ahead, off track on the right.", "Stopped car ahead, in
+the middle.", "Stopped car ahead, off track." with iRacing, "Stopped car
+ahead." with no side known). Several at once (the cars due, and any within
+100 m beyond the nearest) are one call: "Stopped cars ahead, ...". Once for
+each car, again only 30 s on; a car said slow that stops is said at once as
+stopped; a car stopped off the track where it was said is not said again.
+News only: no plan, stop or box call changes for it.
 
 ### plans
 

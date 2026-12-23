@@ -408,6 +408,13 @@ THE VOICE
   pit lane, nothing when it clears. News only: Le Mans Ultimate has no
   safety car and no working full-course yellow, so a yellow never makes a
   stop cheap. Not with iRacing.
+  Stopped or slow car ahead (Le Mans Ultimate and iRacing): as you come up
+  to a car within 400 m on the road ahead that has stopped, or is much
+  slower than you normally go at that spot, Bernie says it once, about 8
+  seconds before you reach it: "Stopped car ahead, on the left.", "Slow car
+  ahead, off track on the right." iRacing gives no side: "Stopped car ahead,
+  off track." Never for a car in the pits, never with you in the pits, never
+  in iRacing's Lone Qualify. Not yet seen live.
   Le Mans Ultimate: brake temperatures (the idea from CrewChief). Main's tyre
   panel shows the four brakes. Bernie warns at the line when a brake was
   cooking over the lap (from 1000 C for LMGT3, 1200 C for GTE, LMP2, LMP3 and

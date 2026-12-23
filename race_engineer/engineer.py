@@ -39,6 +39,7 @@ from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unse
 from .limits import TrackLimits
 from .limiter import limiter_state
 from .yellows import yellow_state
+from .hazards import CarsAhead
 from .lostparts import LOST_REPAIR_DENTS, LostPartWatch, lost_text
 from .damagecost import DamageCost
 from .penalties import PenaltyTracker
@@ -164,6 +165,8 @@ class Engineer:
         # stint needs, for cars whose pit menu fills the tank to energy x ratio.
         self.ratio_laps: deque[float] = deque(maxlen=5)
         self.detector = IncidentDetector()
+        # Stopped or slow cars on the road ahead (hazards.py), with the speed normally done at each spot.
+        self.cars_ahead = CarsAhead()
         # The player's own hits: a spin or a crash that took tread or did damage (hits.py).
         self.hits = HitTracker()
         self._damage: dict | None = None         # the damage and its repair time, as last read
@@ -756,6 +759,8 @@ class Engineer:
         else:
             self.weather.update(snap.elapsed_s, snap.weather, None)
         self.detector.update(snap)
+        ahead = self.cars_ahead.update(snap, profile=self.profile, lap_s=min(self.lap_times, default=None),
+                                       live=not away, fcy=fcy)
         self._book_now(snap, player, order)
         # The car book's figures for this car here on the tyres fitted (read once a session).
         self._book_fig = self._book_figures(snap, player)
@@ -1036,6 +1041,11 @@ class Engineer:
                                          player.speed_kph, local_only=not has_full_course_yellow(snap),
                                          live=not away, racing=not snap.extra.get("no_racing"),
                                          game_sector=snap.extra.get("player_sector")),
+            # Stopped or slow cars on the road ahead (hazards.py): {"watch", "quiet", "cars", "usual_from"}:
+            # each car within 400 m ahead stopped or much slower than the speed normally done at its spot,
+            # nearest first, with its side and whether it is off the track; "due" when the pit calls say it
+            # ("Stopped car ahead, on the left."). Never a car in the pit lane, never in Lone Qualify.
+            "car_ahead": ahead,
             "plans": plans,
             # What the plans are ranked on beyond their stops: the measured fade, fuel effect and cold
             # out-lap (_plan_pace, plans.build_plans' `pace`); None when none is measured.

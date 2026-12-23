@@ -62,6 +62,14 @@ and troubleshooting, in plain words. This README is the project overview.
   CrewChief): at most once a lap for each sector, never in the pit lane, and
   nothing when it clears. News only: a yellow never makes a stop cheap and
   never brings a box call. Not with iRacing.
+- **Stopped or slow car ahead:** as you come up to a car on the road ahead
+  (within 400 m, about 8 seconds before you reach it) that has stopped or is
+  much slower than the speed you normally do at that spot, Bernie says it
+  once: "Stopped car ahead, on the left.", "Slow car ahead, off track on the
+  right." Le Mans Ultimate gives the side; iRacing only says off the track
+  ("Stopped car ahead, off track."). "Slow" is judged against your own laps
+  at that spot, never your speed now. Never for a car in the pits, never
+  with you in the pits, never in iRacing's Lone Qualify. Not yet seen live.
 - **Brake temperatures:** Le Mans Ultimate only (iRacing gives none). Main's
   tyre panel shows the four brakes, and Bernie warns at the line when a brake
   was cooking over the lap (from 1000 C for LMGT3, 1200 C for GTE, LMP2, LMP3
@@ -1205,6 +1213,7 @@ are in the pits, and never after the flag.
 | You come into the pit lane with the pit limiter off (Le Mans Ultimate and iRacing, while you are driving; at most once every 30 s) | "Limiter." (at once, ahead of any other call) |
 | The pit limiter is still on 2 seconds after the pit exit (at most once every 30 s) | "Limiter off." |
 | Le Mans Ultimate (and the demo race): the sector you are in or the next one goes yellow, while you are driving out on the track. At most once a lap for each sector; nothing when it clears; never a reason to pit | "Yellow in sector two." ("Yellow in sectors two and three.", or "Yellow in all three sectors." when the game lights every sector) |
+| Le Mans Ultimate, iRacing and the demo race: a car within 400 m on the road ahead has stopped (under 6 mph) or is much slower than the speed you normally do at that spot (under 55% of it and at least 31 mph under; only once a lap has been driven), and you will reach it within 8 seconds. Said first, once for each car (again only 30 s on; a car parked off the track once only; a slow car that stops is said again as stopped). Never for a car in the pits (nor slow for one on its way in or just out), never with you in the pits or not driving, never in iRacing's Lone Qualify, never on the grid or with most of the field slowed | "Stopped car ahead, on the left." ("Slow car ahead, off track on the right.", "Stopped car ahead, in the middle.", "Stopped cars ahead." for several; iRacing gives no side: "Stopped car ahead, off track.") |
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
 | The rain has started or stopped (after holding for 20 s or 45 s), or the track has been drying for a minute with no rain: once each time | "Rain starting.", "Rain stopping.", "Track drying." |
