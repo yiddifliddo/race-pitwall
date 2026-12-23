@@ -161,6 +161,7 @@ In words:
 | `fuel.py` | Per-lap usage and the fuel-to-finish sums | `UsageTracker`, `plan()` |
 | `tyres.py` | Tyre wear (per condition), laps left on the set, sets used, the wear re-measured after a hit | `TyreTracker` |
 | `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
+| `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
@@ -352,6 +353,10 @@ agree. On top of the raw data it:
   (`punctures.py`): `extra["tyre_flat"]` (`mWheel[].mFlat`) and
   `extra["tyre_pressure_kpa"]` (`mWheel[].mPressure`, kPa; None for a figure
   that is not a number), FL FR RL RR; not yet seen live on a puncture;
+- passes on the pit limiter for `limiter.py`: `extra["limiter"]` with
+  `available` (`mSpeedLimiterAvailable`), `on` (`mSpeedLimiter`) and `live`
+  (`mInRealtime`, and the player's `mControl` 0: not at the monitor, not the
+  AI); not yet seen live;
 - never reports a full-course yellow: `extra["full_course_yellow"]` is always
   `None`, because the game has none. Its yellows are local, sector by sector.
   The game's phase 6 (rFactor 2's full-course yellow) is passed on as `flag`
@@ -404,6 +409,11 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   `PitRepairLeft` and `pit_opt_repair_s` from `PitOptRepairLeft` (whenever the
   build publishes them, 0 included), and `incident_points` from
   `PlayerCarMyIncidentCount`. All optional (`REPAIR_VARS`), none seen live;
+- adds `limiter_values()` (for `limiter.py`), when the build publishes
+  `EngineWarnings` (`LIMITER_VARS`): `extra["limiter"]` with `on` from its pit
+  speed limiter bit (0x10), `available` unless `WeekendInfo` `TrackType` is an
+  oval (or "super speedway"), `live` from `IsOnTrack`, and `near_pits` on the approach to the pit
+  lane (`PlayerTrackSurface` 2); not seen live;
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 
@@ -465,6 +475,9 @@ screens' recommended plan says (`Simulator.advise()`, called by the server after
 `follow()`), as a team would. With `exact_pits` the swap takes `driver_swap_s`, alongside the
 refuelling as `plans.py` assumes. All are off by default, so existing seeds run
 the same race.
+The snapshot gives the pit limiter as Le Mans Ultimate does (`extra["limiter"]`):
+the simulated driver has it on from the pit entry to the pit exit, so Main shows
+"Limiter on" in the pit lane and no reminder is ever said.
 `weather=parse_weather("rain-at:20,dry-at:45")` (off by default; `--weather`)
 adds rain: the track wets and dries over minutes, unevenly by sector; slicks
 and wets each lose lap time with the wetness and cross near 29%; every car runs
@@ -632,6 +645,10 @@ Its parts:
   `next_stop["puncture"]` names the corners. A locked plan's countdown
   (`state["guide"]`) is made the same stop (`_puncture_guide`), and in the pits
   with the tyre still down the stop being made fits it (`_puncture_pit`).
+- **The pit limiter** (`limiter.limiter_state`): `state["limiter"]` from the
+  source's `extra["limiter"]`, the pit lane and the speed, with `show` (in the
+  pit lane, a car with one, driven live) for Main's chip; None when the source
+  gives none. The reminders are `PitCalls`' (`limiter.LimiterWatch`).
 - **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
   `plans.follow_plan`; produces the countdown and the `orders`.
 - **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,
@@ -2364,7 +2381,10 @@ nothing is saved until Start or the window closes.
   what to take ("Driver change." straight after "Box this lap." when the stop is
   a driver swap), "Box, box. Box this lap." three-quarters of the way round the
   in-lap, "Box now." when the car cannot do another lap (with a plan locked or
-  not), plus a puncture call ("Puncture, front left. Box this lap.", first of all,
+  not), the pit limiter's reminders ("Limiter." at the pit entry with it off,
+  "Limiter off." 2 s after the pit exit with it on: `limiter.LimiterWatch`, ahead
+  of every other call of the update, dropped rather than said late),
+  plus a puncture call ("Puncture, front left. Box this lap.", first of all,
   at once and once; the box call itself when the stop is this lap), a failed-tyre
   call and a tyre-wear warning. Where the car comes out is a call of its own
   ("Rejoin P14.", or "Rejoin P5 in class." with more than one class) at one lap
@@ -2427,7 +2447,7 @@ nothing is saved until Start or the window closes.
 - `Call`: a `str` with an `urgent` flag, so every existing string comparison
   still works. Urgent: every pit call (the box countdown, "Box, box", box now,
   the fuel ratio warning, the tyre warning, a failed tyre, a puncture, the crossover's tyre
-  calls, with any driver change). Not urgent ("info"): the gap, fastest-sector
+  calls, with any driver change, and the pit limiter's reminders). Not urgent ("info"): the gap, fastest-sector
   and weather calls, and the re-check call. `Speaker` is
   still importable from here (it lives in `voice.py`).
 

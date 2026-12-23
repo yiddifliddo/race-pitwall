@@ -34,6 +34,7 @@ from .racelength import RaceLength, Runner
 from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unseen, entry_seen, new_pace,
                      own_cost_se, pit_lane_car, player_in_pit)
 from .limits import TrackLimits
+from .limiter import limiter_state
 from .penalties import PenaltyTracker
 from .pitlog import STILL_KPH, PitStopTracker
 from .sectors import SectorBests
@@ -962,6 +963,10 @@ class Engineer:
             # "steps_per_penalty", "left", "level", "next_penalty", "over"}; known false when the game
             # does not say (iRacing, the simulator) or its figures make no sense (limits off).
             "track_limits": self.limits.state(),
+            # The pit limiter (limiter.py): {"available", "on", "live", "near_pits", "in_pit", "speed_kph",
+            # "show"}: Main shows it while "show" (in the pit lane, a car with one, driven live), and the
+            # pit calls remind the driver at the pit entry and exit. None when the game gives none.
+            "limiter": limiter_state(snap.extra.get("limiter"), player.in_pit, player.speed_kph),
             "plans": plans,
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),

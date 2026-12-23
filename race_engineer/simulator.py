@@ -857,7 +857,10 @@ class Simulator:
                  # The player's car model (made up) and its tank, for the car book (datarun.py).
                  "car": CAR_MODELS.get(p.cls, f"Sim {p.cls}"), "capacity_l": p.tank,
                  # The player's tyre temperatures (radio.py), as Le Mans Ultimate gives them.
-                 "tyre_temps_c": self._tyre_temps(p), "tyre_optimal_c": [TYRE_OPTIMAL_C] * 4}
+                 "tyre_temps_c": self._tyre_temps(p), "tyre_optimal_c": [TYRE_OPTIMAL_C] * 4,
+                 # The pit limiter (limiter.py), as Le Mans Ultimate gives it: the simulated driver has it
+                 # on from the pit entry to the pit exit, so Main shows it and nothing is said.
+                 "limiter": {"available": True, "on": bool(p.in_pit), "live": True}}
         if self.session is not None:             # which session this is (1 = practice), as Le Mans Ultimate says it
             extra["session"] = self.session
         weather = None

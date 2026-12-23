@@ -388,6 +388,11 @@ THE VOICE
   Box this lap.", once, never in the pit lane. The stop moves to this lap
   with that tyre's axle new ("Front Mediums. Keep Rears."), and Main and the
   Pit screen show which tyre is down until it is changed.
+  Pit limiter (the idea from CrewChief): "Limiter." as you come into the pit
+  lane with it off, "Limiter off." 2 seconds after the pit exit if it is
+  still on; at most once every 30 seconds each, only while you are driving.
+  Main shows "Limiter on" or "LIMITER OFF" in the pit lane. The app only
+  reads the limiter; with iRacing, not on ovals.
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 
@@ -589,7 +594,8 @@ KNOWN LIMITS
   iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
   the pits only, so there is no tyre wear rate and no tyre warning, and it
   gives no live tyre pressure, so there is no puncture call. A puncture in Le
-  Mans Ultimate has not been seen live yet. The track
+  Mans Ultimate has not been seen live yet, nor the pit limiter in either
+  game. The track
   map appears after your first clean lap. If it looks mirrored, please say so.
   In both games the track map is drawn from whole clean laps only, never the
   lap you leave the pits on or come in on, so the pit exit and entry roads

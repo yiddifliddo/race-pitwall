@@ -125,6 +125,9 @@ FLAG_BLACK = 0x00010000                      # black flag: a penalty to serve (C
 PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
+SURF_APPROACHING_PITS = 2                    # irsdk_TrkLoc: the approach to the pit lane (limiter.py)
+# irsdk_EngineWarnings: the pit speed limiter switched on (limiter.py)
+ENGINE_PIT_LIMITER = 0x10
 
 def black_flag(v, player_id: int) -> dict:
     """The player's penalty from the black flag in CarIdxSessionFlags, as penalties.py reads it."""
@@ -134,6 +137,23 @@ def black_flag(v, player_id: int) -> dict:
     black = bool(_int(flags[player_id], 0) & FLAG_BLACK)
     return {"penalties": 1 if black else 0, "penalty_kind": "black flag" if black else None,
             "penalty_reason": None, "penalty_stop_s": None}
+
+
+def limiter_values(v, weekend: dict) -> dict:
+    """The pit limiter (limiter.py): {"limiter": {"available", "on", "live", "near_pits"}}, or {} when
+    the build does not publish EngineWarnings. On: its pit speed limiter bit (0x10). Available: not on
+    an oval or a super speedway (WeekendInfo TrackType; iRacing does not say which cars have a
+    limiter, and CrewChief takes none on ovals). Live: the player in the car (IsOnTrack; a replay
+    is never read at all). Near the pits: on the approach to the pit lane (PlayerTrackSurface 2). NOT YET SEEN LIVE."""
+    if not v.has("EngineWarnings"):
+        return {}
+    # iRacing's oval track types: "short oval", "mile oval", "medium oval", "dirt oval", "oval", and
+    # "super speedway" (Daytona, Talladega), which has no "oval" in its name.
+    kind = str(weekend.get("TrackType") or "").lower()
+    oval = "oval" in kind or "speedway" in kind
+    return {"limiter": {"available": not oval, "on": bool(_int(v.get("EngineWarnings"), 0) & ENGINE_PIT_LIMITER),
+                        "live": bool(v.get("IsOnTrack")),
+                        "near_pits": _int(v.get("PlayerTrackSurface"), SURF_ON_TRACK) == SURF_APPROACHING_PITS}}
 
 
 def repair_values(v) -> dict:
@@ -1148,7 +1168,9 @@ class IracingSource:
                    "capacity_l": self._capacity(dinfo),
                    # Incidents and damage (hits.py): the incident points, the repair left to do in the pits,
                    # and that the tread is not measured on track (see the notes at the top).
-                   **repair_values(v), **tyre_extra},
+                   **repair_values(v),
+                   # The pit limiter (limiter.py): EngineWarnings' pit speed limiter bit, not on ovals.
+                   **limiter_values(v, weekend), **tyre_extra},
             weather=self._weather(v))
 
     @staticmethod
@@ -1442,6 +1464,8 @@ WEATHER_VARS = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", 
 TYRE_TEMP_VARS = tuple(f"{w}tempC{s}" for w in WHEELS for s in "LMR")
 # Incident points and the repair left (hits.py): optional, with a line of their own.
 REPAIR_VARS = ("PlayerCarMyIncidentCount", "PitRepairLeft", "PitOptRepairLeft")
+# The pit limiter (limiter.py): optional, with a line of its own.
+LIMITER_VARS = ("EngineWarnings",)
 
 
 def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
@@ -1472,6 +1496,7 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
             print(f"  weather and compound vars missing: {[n for n in WEATHER_VARS if not v.has(n)]}")
             print(f"  tyre temperature vars missing: {[n for n in TYRE_TEMP_VARS if not v.has(n)]}")
             print(f"  incident and repair vars missing: {[n for n in REPAIR_VARS if not v.has(n)]}")
+            print(f"  pit limiter vars missing: {[n for n in LIMITER_VARS if not v.has(n)]}")
         weekend = _dict(info.get("WeekendInfo"))
         me = next(c for c in snap.cars if c.id == snap.player_id)
         classes = sorted({str(d.get("CarClassShortName") or "") + "|" + str(d.get("CarClassID") or "")
@@ -1491,6 +1516,8 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
               f"{v.get('LapDistPct')}  LapDist {v.get('LapDist')}  Speed {v.get('Speed')}  YawNorth "
               f"{v.get('YawNorth')}  last {v.get('LapLastLapTime')}  pit road {v.get('OnPitRoad')}  surface "
               f"{v.get('PlayerTrackSurface')}  on track {v.get('IsOnTrack')}")
+        print(f"  pit limiter: EngineWarnings {v.get('EngineWarnings')}  track type {weekend.get('TrackType')!r} -> "
+              f"{snap.extra.get('limiter')}")
         print(f"  you app: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
               f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} last {me.last_lap_s} "
               f"best {me.best_lap_s} sectors {me.last_sectors} this lap {me.cur_sectors} stops {me.pit_stops}")

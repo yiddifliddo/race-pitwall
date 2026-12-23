@@ -643,6 +643,9 @@ the game in front (see
   caution is out. Le Mans Ultimate has no full-course yellow: a yellow in all
   three sectors there reads "Yellow: sectors 1, 2, 3" and changes nothing in
   the plans (see [Yellow flags](#yellow-flags)).
+- **Limiter on** (green) or **LIMITER OFF** (red) beside the flag, only while
+  the car is in the pit lane, in a car with a pit limiter that you are driving
+  (see [The pit limiter](#the-pit-limiter)). Hidden on the track.
 - The session: "Practice", "Qualifying", "Warm-up", "Race" or "Test day", as the
   game names it, beside the track. Hidden between sessions. The app works the
   same if you sit a practice or a qualifying out in the garage.
@@ -2250,6 +2253,8 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). Said first, at once, once for the tyres down on a set, and never in the pit lane. It is the box call for the lap, with what the car takes; when the box call was said already, just "Puncture, front left. Box this lap." If you stay out, the next lap's box call is said as for any stop ("Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."), without the puncture again. |
 | "The front left tyre has failed. Box this lap." | A tyre has failed. Once a set. |
+| "Limiter." | You came into the pit lane with the pit limiter off. Said at once, ahead of any other call. At most once every 30 seconds (see [The pit limiter](#the-pit-limiter)). |
+| "Limiter off." | The pit limiter is still on 2 seconds after the pit exit. At most once every 30 seconds. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
 | "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
@@ -2744,6 +2749,24 @@ puncture, front left.", the tyre panel marks the wheel, and the Pit screen says
 BOX THIS LAP. If you stay out, the next lap's box call is said as for any stop.
 The puncture clears once the tyre is changed. iRacing gives no live tyre pressure or flat flag, so there
 is no puncture call there.
+
+### The pit limiter
+
+Le Mans Ultimate and iRacing. The app reads whether the pit limiter is on (the
+idea comes from CrewChief). It never switches it for you: it only reminds you.
+
+- "Limiter." at once, as you come into the pit lane with the limiter off. Not
+  when you are put back in the garage or towed.
+- "Limiter off." 2 seconds after the pit exit, if it is still on. Nothing if you
+  switched it off in time. With iRacing it waits until you are past the
+  approach to the pits, as at some tracks the pit exit runs straight into it.
+
+Each is said at most once every 30 seconds. Nothing is said when you are not
+driving the car yourself (Le Mans Ultimate at the monitor or with the AI
+driving; iRacing out of the car), for a car without a limiter (with iRacing:
+on an oval), or after the flag. While you are in the pit lane, the top bar on
+Main shows **Limiter on** or **LIMITER OFF**. The demo race shows it too: the
+simulated driver always uses the limiter, so nothing is said.
 
 ### Race length
 
@@ -4803,6 +4826,9 @@ says why.
   figure or only past it, and whether the figures ever drop out for a moment
   (the radio keeps the count from before a gap; see [Track
   limits](#track-limits)).
+- **The pit limiter is not yet seen live** in either game. The first session
+  with it will show whether the game's limiter figures move as the app reads
+  them (see [The pit limiter](#the-pit-limiter)).
 - Not yet seen in Le Mans Ultimate: a lap-limited race, a
   standing start, classes other than GT3 (Hypercar, LMP2, LMP3, GTE), a car
   without virtual energy, and a team race.

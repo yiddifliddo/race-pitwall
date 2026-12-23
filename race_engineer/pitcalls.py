@@ -74,6 +74,7 @@ from .weather import CAT_WORDS, compound_category, first_up, tyre_plural as _plu
 from .keys import spoken
 from .radio import TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
+from .limiter import LimiterWatch
 from . import tyreleft
 
 # The race plan's shapes by their own names (raceplan.NAMES), said in lower case in "Race plan: long first."
@@ -1003,7 +1004,8 @@ def plans_words(plans: list[dict], call: dict | None, lap: int, choose_keys: dic
 
 class Call(str):
     """One call to say: its words, and whether it is urgent. Urgent calls are the pit calls (the box
-    countdown, box now, the fuel ratio, the tyre warning, a failed tyre, a puncture, with any driver change);
+    countdown, box now, the fuel ratio, the tyre warning, a failed tyre, a puncture, with any driver change,
+    and the pit limiter);
     the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py).
     `stale_s`: how long it may wait in the voice's queue (None: the voice's usual rule); `cid`,
     `worded_at` and `figures`: for the radio log."""
@@ -1029,6 +1031,12 @@ class PitCalls:
     takes ("Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."):
     never "Box this lap." twice. Never in the pit lane; a failed tyre that is the puncture is not
     called as well, nor the tyre warning beside it.
+
+    The pit limiter (state["limiter"], limiter.py): "Limiter." at once as the car comes into the pit
+    lane with it off, and "Limiter off." a couple of seconds after the pit exit with it still on;
+    each at most once every 30 s, never when the car is not being driven live. Urgent, ahead of every
+    other call of the update (the info calls wait for the next free moment), and dropped rather than
+    said late (LIVE_STALE_S).
 
     Two calls that are not about the stop come after the pit calls and never ahead of
     them: while a pit call is waiting to settle they wait too, so a box call is never
@@ -1149,6 +1157,7 @@ class PitCalls:
         # tyres on the car are seen ("You're still on Mediums." when they are the old ones).
         self._pit_expect: dict | None = None
         self._still: dict | None = None
+        self.limiter = LimiterWatch()         # the pit limiter's two reminders (limiter.py)
 
     def _expect_kind(self, state: dict, stop_of: dict, lap: int) -> dict | None:
         """At the pit entry: the kind of tyre the stop was called to fit, when that is another kind
@@ -1217,6 +1226,29 @@ class PitCalls:
         free (None: `voice_free`): the rejoin and "Out P_" calls wait for it, and go ahead of an info
         call of the radio's (server.py holds that one back)."""
         speaker_free = voice_free if speaker_free is None else speaker_free
+        lim = self._limiter_call(state)
+        if lim:                              # the limiter goes first: the info calls wait for the next free moment
+            voice_free = speaker_free = False
+        return lim + self._update(state, voice_free, speaker_free)
+
+    def _limiter_call(self, state: dict) -> list[Call]:
+        """The pit limiter's reminder due now ("Limiter.", "Limiter off.": limiter.py), urgent and live,
+        or nothing. Never once the flag is out or the car has finished."""
+        session, player = state.get("session"), state.get("player") or {}
+        if not session or session.get("finished") or player.get("finished"):
+            return []
+        lim = state.get("limiter")
+        words = self.limiter.update(session["elapsed_s"], bool(player.get("in_pit")), lim)
+        if not words:
+            return []
+        figs = {"lap": player.get("lap"), "in_pit": bool(player.get("in_pit")),
+                "limiter_on": (lim or {}).get("on"), "speed_kph": (lim or {}).get("speed_kph")}
+        cid = self.log.new_id()
+        self.log.event("made", cid, src="pit", tag="limiter", priority=URGENT, words=words, figures=figs)
+        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+
+    def _update(self, state: dict, voice_free: bool, speaker_free: bool) -> list[Call]:
+        """Every call but the limiter's (update)."""
         if not state.get("session") or state["session"].get("finished") or state["player"].get("finished"):
             self._forget("race over")
             # Nothing to call once the flag is out or the car has finished, but a practice data run

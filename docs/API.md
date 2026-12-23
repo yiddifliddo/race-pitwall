@@ -1520,6 +1520,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `pit_log` | object | The pit-stop log (pitlog.py): `in_progress` (`{"n", "lap", "still_s"}` while in the pit lane, else null) and `stops`, the last 12 stops this session: `{"n", "lap", "in_s", "out_s", "lane_s", "still_s", "fuel_added_l", "energy_added_pct", "tyres", "compound_before", "compound_after", "driver_change", "penalty_served", "contact", "repaired", "expected_s", "plan", "expected_take", "menu_still_s", "why"}`, `"entry_seen"` (false when the car was standing still, under 5 km/h (3 mph), in the update it was first seen in the pit lane, or had been watched on the track for under 2 s before it: the app started, or a saved race resumed, with the car in its box or on its way down the lane. Its `in_s`, `lane_s` and `still_s` then run only from when it was first seen, and neither the pit lane nor a repair rate is learnt from it), and what was predicted against what happened: `"menu_base_s"` (the game's estimate without its repair, as held through the stop: tyres or a bigger fill chosen in the box raise it, the work being done does not lower it; the repair a dent point is learnt against it), `"menu_repair_in_s"` (the repair the game's total held at the pit entry: 0 when it held none and the app added its own, as at Barcelona on 16 December 2026; null without a game estimate), `"menu_repair_set"` (the pit menu's DAMAGE item at the pit entry: true set to repair, false "Do Not Repair", null not read; it chooses the words in `why`), `"estimates"` (the game's estimate at the pit entry and at each change in the pit lane: `{"at_s" (after the pit entry), "total_s", "refuel_s", "tyres_s", "repair_s" (the game's), "app_repair_s", "app_repair_from"}`), `"damage_before"`, `"damage_after"`, `"repair_s"` and `"repair_from"` (the app's repair figure at the pit entry and where it came from), `"predicted"` (the rejoin at each point: `{"at": "one lap", "half a lap", "pit entry", "stopped" or "leaving", "place", "class_place", "t_s", "plan", "locked", "stand_from" ...}`), `"locked"`, `"box_at_s"` and `"box_left_s"` (first and last moment standing in the box), `"out_place"` and `"out_class_place"` (the place at the pit exit) and, once measured, `"lane_loss_s"`. |
 | `pit_rejoin` | object or null | In the pit lane, any stop (locked or not): where the car comes out, worked out afresh on every update. `place`, `class_place`, `t_s` (the stop time still to lose from now: seconds until the car is back where it went in, as it would have been without the stop; not the time to the pit exit, and below 0 once that moment has passed on the way out), `cost_s` (the whole stop: lane and standing), `phase` (`"to the box"`, `"standing"`, `"leaving"`), `stand_s` and `stand_from` (the time to stand, in all: `"game"`, the game's estimate with the repair; `"plan"`; `"assumed"`; held from the pit entry so a figure counting down as the crew works does not shorten it, raised at once by anything added in the box), `stood_s` (stood so far), `lane_loss_s`, `after_box_s` (the lane still to come after the box), `repair_s` (the repair counted: the most seen in the pit lane), `rejoin` (as a stop's `rejoin`), `entry_seen` (false when the app did not see the car drive in: first seen in the pit lane or standing in its box, or watched on the track for under 2 s before it was in the lane. The drive in is then not charged again: what is still to come is the time left to stand plus the lane after the box, half the lane until a stop here has measured the drive to the box), `own_se_s` (how many seconds either way this stop's cost could be out: 6 for a lane only assumed, 2 for one seen in other cars' stops or measured once, 10 for a guessed time to stand, a quarter of the lane when where the box is in it is not known; combined as the root of the sum of squares; it widens the range, never the place), and, when a place is known, the range `lo`, `hi`, `class_lo`, `class_hi` and `unknown` (as a stop's `rejoin`). `place`, `class_place` and `rejoin` are null while the car was first seen moving in the lane and has not yet been seen standing: before its box or past it cannot be told. Null out of the pit lane. The pit screen shows "Out P14" from it ("Out P9 to P20" for a range). |
 | `track_limits` | object | Le Mans Ultimate's track limits points ([track_limits](#track_limits)); `known` false when the game does not say. Always there. |
+| `limiter` | object or null | The pit limiter ([limiter](#limiter)): whether it is on, and `show` while Main shows it (in the pit lane); null when the game gives none |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
 | `guide` | object or null | The locked plan's countdown; null when nothing is locked. Also the countdown of a race plan that is followed (`key` `"raceplan"`) and of a practice data run (`key` `"datarun"`), with nothing locked. |
@@ -1904,6 +1905,36 @@ before it is said; an update with `known` false leaves the count as last known,
 so the next rise after a short gap is still said); the `limits` key says it at
 once. The main page's top bar shows only the flag and "2.5 / 4" (its tooltip
 says "Track limits: ..."), so the bar stays on one row at 1280 px.
+
+### limiter
+
+The pit limiter (limiter.py), from the game: Le Mans Ultimate's
+`mSpeedLimiter`, `mSpeedLimiterAvailable`, `mInRealtime` and the player's
+`mControl`; iRacing's `EngineWarnings` pit speed limiter bit (none on ovals),
+`IsOnTrack` and `PlayerTrackSurface`; the simulator's driver has it on in the
+pit lane. Null when the game gives none (an iRacing build without
+`EngineWarnings`). **Not yet seen live.**
+
+```json
+"limiter": {"available": true, "on": false, "live": true, "near_pits": false,
+            "in_pit": true, "speed_kph": 58, "show": true}
+```
+
+| Field | Meaning |
+|---|---|
+| `available` | The car has a limiter (iRacing: not on an oval) |
+| `on` | The limiter is switched on |
+| `live` | The car is being driven live: Le Mans Ultimate not at the monitor and not the AI driving; iRacing in the car |
+| `near_pits` | iRacing: on the approach to the pit lane. Always false with Le Mans Ultimate |
+| `in_pit` | The car is in the pit lane (as `player.in_pit`) |
+| `speed_kph` | The car's speed, whole km/h |
+| `show` | `in_pit`, `available` and `live`: the main page's top bar shows "Limiter on" (green) or "LIMITER OFF" (red) beside the flag |
+
+The pit calls (pitcalls.py, tag `limiter`, urgent, dropped rather than said
+late) say "Limiter." on the update the car comes into the pit lane with it off
+and moving, and "Limiter off." 2 s after the pit exit with it still on (iRacing:
+once past the approach to the pits); each at most once every 30 s, never while
+`available` or `live` is false, and nothing after the flag.
 
 ### plans
 

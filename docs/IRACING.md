@@ -209,6 +209,7 @@ GT3), then "Class" and iRacing's class number.
 | `extra["incident_points"]` | `PlayerCarMyIncidentCount` | Your incident points so far, 0 or more. Used to see your own spin or contact (see [Your own spin or contact](#your-own-spin-or-contact)). Left out when the build does not publish it. **Not seen live.** |
 | `extra["pit_repair_s"]` | `PitRepairLeft` (seconds) | The required repair still to do in the pits. Sent whenever it is published, 0 included (0 = nothing left to repair, so a finished repair clears the old figure). Added to the first stop of every plan. A value that is not a number, below 0 or 36,000 s or more is left out. **Not seen live.** |
 | `extra["pit_opt_repair_s"]` | `PitOptRepairLeft` (seconds) | The optional repair, read the same way. Passed on in the state (`damage.optional_s`) but not shown on the pages and not added to the plans. **Not seen live.** |
+| `extra["limiter"]` | `EngineWarnings` (its pit speed limiter bit, 0x10), `WeekendInfo` `TrackType`, `IsOnTrack`, `PlayerTrackSurface` | For the pit limiter reminders (`limiter.py`; the idea, the bit and the oval rule from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4), MIT licence): `on` from the bit, `available` unless the track type is an oval (any "oval" type, or "super speedway"; iRacing does not say which cars have a limiter, and CrewChief takes none on ovals), `live` from `IsOnTrack` (you in the car; a replay is never read at all), `near_pits` on the approach to the pit lane (`PlayerTrackSurface` 2). "Limiter." at the pit entry with it off; "Limiter off." 2 s after the pit exit with it still on, once the car is past the approach to the pits (at some tracks the pit exit runs straight into it). Left out when the build does not publish `EngineWarnings`: no reminders then. **Not seen live.** |
 
 ### Weather
 
@@ -559,6 +560,9 @@ python -m race_engineer.iracing_source
       cool-down (`player_took_flag` False).
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
+- [ ] The pit limiter: `EngineWarnings` with the limiter on and off (the
+      printout's "pit limiter" line), "Limiter." at the pit entry with it off,
+      "Limiter off." after the exit with it on, and `TrackType` on an oval.
 - [ ] A spin and some contact: `PlayerCarMyIncidentCount` going up by the
       points iRacing shows (and how quickly), `PitRepairLeft` and
       `PitOptRepairLeft` after damage, counting down in the stall and reading 0

@@ -51,6 +51,11 @@ and troubleshooting, in plain words. This README is the project overview.
   flag and the tyre pressures, and the stop is planned for it. iRacing
   measures wear only in the pits, so with iRacing the app shows the last
   measured tread but no wear rate and no tyre warnings.
+- **Pit limiter:** "Limiter." as you come into the pit lane with the limiter
+  off, and "Limiter off." 2 seconds after the pit exit if it is still on (the
+  idea from CrewChief), at most once every 30 seconds each, only while you are
+  driving. Main shows "Limiter on" or "LIMITER OFF" while you are in the pit
+  lane. Le Mans Ultimate and iRacing (not on ovals); the app only reads it.
 - **Weather and tyres:** rain, track wetness and its trend (getting wetter,
   drying), track and air temperature and wind in mph, from both games; which
   kind of tyre every car is on (slicks, inters, wets); and the lap-time
@@ -1124,6 +1129,8 @@ are in the pits, and never after the flag.
 | A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |
 | Le Mans Ultimate: a puncture (the game marks the tyre flat, it reads under 30 kPa, or it has lost 30 kPa more than any other tyre since the pit exit and is the lowest of the four, for 2 seconds). Said first, at once and once, never in the pit lane | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." It is the box call itself: the stop is planned for this lap with at least that tyre's axle new. |
 | A tyre has failed (no tread left) | "The front left tyre has failed. Box this lap." |
+| You come into the pit lane with the pit limiter off (Le Mans Ultimate and iRacing, while you are driving; at most once every 30 s) | "Limiter." (at once, ahead of any other call) |
+| The pit limiter is still on 2 seconds after the pit exit (at most once every 30 s) | "Limiter off." |
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |
 | The rain has started or stopped (after holding for 20 s or 45 s), or the track has been drying for a minute with no rain: once each time | "Rain starting.", "Rain stopping.", "Track drying." |

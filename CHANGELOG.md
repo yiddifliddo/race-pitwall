@@ -128,6 +128,18 @@ While the version starts with 0, anything can still change between versions.
   `inner_carcass`, `surface` or `mixed`; iRacing `carcass`). The live state
   keeps every layer, the game's optimal (as data only), and the lap's peak
   (`radio.tyres.peak_c`).
+- New pit limiter reminders (the idea from CrewChief): "Limiter." at once
+  as the car comes into the pit lane with the limiter off, and "Limiter
+  off." 2 seconds after the pit exit if it is still on. Each at most once
+  every 30 seconds, never when the car is not being driven live (Le Mans
+  Ultimate at the monitor, or the AI driving; iRacing not in the car), never
+  for a car without a limiter, and nothing after the flag. Main shows a
+  small "Limiter on" or "LIMITER OFF" chip beside the flag while the car is
+  in the pit lane. Le Mans Ultimate: `mSpeedLimiter`,
+  `mSpeedLimiterAvailable` and `mInRealtime`. iRacing: the pit speed
+  limiter bit of `EngineWarnings`, none on ovals, and "Limiter off." waits
+  until the car is past the approach to the pits. The app only reads the
+  limiter: it never sets it. Not yet seen live in either game.
 
 ## [0.7.5] - 2026-12-22
 
