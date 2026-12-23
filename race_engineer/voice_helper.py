@@ -9,13 +9,19 @@ device (winsound, from a temporary WAV file). It keeps its own queue with the sa
 Windows voice (voice.Announcer): urgent, traffic and info lines; an urgent line cuts off an info
 line, never another urgent one nor a traffic call; a traffic line cuts off an info line and goes
 ahead of the waiting ones; a line with a stale limit not started within it is dropped; an info
-line more than 8 s old when its turn comes is dropped.
+line more than 8 s old when its turn comes is dropped, an urgent one more than 30 s old; a line
+no longer true where the car is now ("until", voice.over()) is dropped.
 
 stdin, one JSON object a line:
     {"id": 7, "say": "Box this lap.", "speaker": "p254", "speed": 0.85, "urgent": true}
         optional: "priority": 0-2 (2 urgent, 1 traffic, 0 info; else from "urgent"),
         "stale_s": seconds (drop it if not started by then), "tag": "traffic" (a newer line with
-        the same tag drops this one while it waits)
+        the same tag drops this one while it waits), "until": {"lap": 12, "at": 12.93, "track":
+        true} (drop it once the car is past that lap, that place or in the pit lane)
+    {"moment": {"lap": 12, "frac": 0.81, "in_pit": false}}
+                                where the car is now: a waiting line no longer true is dropped
+    {"clear": "session over"}   a new session: every line still waiting is dropped (the one being
+                                said finishes)
     {"cache": ["Hypercar, 3 seconds.", ...], "speaker": "p254", "speed": 0.85}
                                 make these lines now and keep them (nothing is played), so they
                                 start at once when said; made one at a time, between lines
@@ -51,7 +57,8 @@ from pathlib import Path
 if __package__ in (None, ""):                     # run as a script: find the race_engineer package
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from race_engineer.voice import DRYRUN_ENV, SPEAKER_ID, VOICE_NAME, Announcer, Line  # noqa: E402
+from race_engineer.voice import (DRYRUN_ENV, SPEAKER_ID, VOICE_NAME, Announcer, Line,  # noqa: E402
+                                 clean_moment, clean_until)
 
 THREADS = 2                                       # kept light: the game needs the CPU
 CACHE_MAX = 96                                    # lines kept made (the traffic calls need about 20)
@@ -257,6 +264,13 @@ def serve(stdin, emit, player, *, clock=time.monotonic) -> int:
             if req.get("drop_info"):
                 announcer.cut_info("an urgent call went to the other voice")
                 continue
+            if "moment" in req:                   # where the car is: a line no longer true is dropped
+                announcer.set_moment(clean_moment(req["moment"]))
+                continue
+            if "clear" in req:                    # a new session: every line still waiting is dropped
+                why = req["clear"] if isinstance(req["clear"], str) and 0 < len(req["clear"]) <= 40 else "session over"
+                announcer.clear(why)
+                continue
             voice_ok = (isinstance(req.get("speaker"), str) and SPEAKER_ID.match(req["speaker"])
                         and isinstance(req.get("speed"), (int, float)) and not isinstance(req["speed"], bool)
                         and 0.3 <= req["speed"] <= 3.0)
@@ -281,7 +295,8 @@ def serve(stdin, emit, player, *, clock=time.monotonic) -> int:
                 priority=prio if prio in (0, 1, 2) and not isinstance(prio, bool) else None,
                 stale_s=float(stale) if isinstance(stale, (int, float)) and not isinstance(stale, bool)
                 and 0.1 <= stale <= 60.0 else None,
-                tag=tag if isinstance(tag, str) and 0 < len(tag) <= 32 else None))
+                tag=tag if isinstance(tag, str) and 0 < len(tag) <= 32 else None,
+                until=clean_until(req.get("until"))))
     finally:
         todo.put(None)
         # Let a line already being said finish (a box call said just before the app closed), briefly.

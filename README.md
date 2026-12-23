@@ -1201,7 +1201,11 @@ The gap, sector, weather and "Plans re-checked" calls always come after any pit 
 Every other pit call (the tyre calls included) is urgent: it cuts off a gap, sector,
 weather or re-check line being said and drops the ones waiting, but never cuts off another
 pit call. A gap, sector, weather or re-check line more than 8 s old when its turn comes is
-dropped. Sectors driven partly in the pit lane, under a full-course yellow (iRacing), before the
+dropped, and an urgent one more than 30 s old. A box call still waiting when the car reaches
+the pit entry it was for ("Box, box." behind a long line) is dropped, never said late, and so
+is a countdown call ("Box next lap.") once its lap is over. A faster car's call or the blue
+flag that comes while an urgent call is being said waits for it, and is said after it if
+still true. A new session drops every call still waiting. Sectors driven partly in the pit lane, under a full-course yellow (iRacing), before the
 racing starts, or on a lap Le Mans Ultimate marks invalid or takes away do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
 itself, and "sector 2" is the app's own middle sector (see

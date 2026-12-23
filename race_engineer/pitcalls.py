@@ -26,7 +26,11 @@ the weather calls carry voice.LIVE_STALE_S (3 s): dropped rather than said late.
 exception is a new best sector: a fact of the moment the sector ends, like the lap time at the
 line, it goes then (after any pit call, not with traffic close) without waiting for the voice,
 and may wait the voice's usual 8 s. What happens to each call goes to the radio log
-(radiolog.py).
+(radiolog.py). A pit call also carries the moment it stops being true while it waits in the
+voice's queue (Call.until, call_until; voice.over()): a box call for this lap, "Box, box." and
+"Box now." until the car reaches the pit entry they are for, a countdown call only on its lap,
+a call with news in it (a puncture, a lost wheel, a penalty) never in the pit lane. The app tells
+the voice where the car is every update (car_moment), so none of them is said late.
 
 Where the car comes out is said at its moments, a call of its own each time ("Rejoin P7."), never
 part of "Box this lap.": one lap before the pit entry (straight after the box call when the pit
@@ -97,6 +101,59 @@ def to_entry(stop_lap: int | None, lap: int | None, frac: float | None, entry: f
         return None
     e = entry if entry >= 0.5 else entry + 1.0
     return round((stop_lap - lap) + e - frac, 4)
+
+
+# How long a pit call stays true in the voice's queue (call_until, voice.over()). A box call for this
+# lap, "Box, box." and "Box now.": until the car reaches the pit entry they are for, never in the
+# pit lane. The countdown: only on the lap it was made on. A call with news in it (a puncture, a
+# failed tyre, a lost wheel, a penalty, the crossover's "Box for wets."): never in the pit lane.
+BOX_UNTIL = ("box", "remind", "box_for", "box_again", "now", "penalty_lap", "cover_now")
+TRACK_UNTIL = ("puncture", "lost", "failed", "penalty", "cross")
+# Said once only, so made after this lap's pit entry it is for the next one (the others are made
+# again on the next lap, as any missed stop).
+NEXT_ENTRY_UNTIL = ("cover_now",)
+
+
+def box_until(lap: int, frac: float, entry: float | None, next_if_past: bool = False) -> dict:
+    """A box call made at `frac` round lap `lap` is true until the car reaches the pit entry it is
+    for (at `entry`, a share of the lap: 0.5 or more on this lap, below 0.5 just after the line, as
+    to_entry), and never in the pit lane: {"at": laps, "track": True}. The pit entry not known: until
+    the end of the lap. `next_if_past`: made already past that pit entry, it is for the next one."""
+    if isinstance(entry, (int, float)) and not isinstance(entry, bool) and 0.0 < entry < 1.0:
+        at = lap + (entry if entry >= 0.5 else entry + 1.0)
+    else:
+        at = lap + 1.0
+    if next_if_past and isinstance(frac, (int, float)) and lap + frac >= at:
+        at += 1.0
+    return {"at": round(at, 4), "track": True}
+
+
+def call_until(kind: str, lap: int, frac: float, entry: float | None) -> dict | None:
+    """The moment a pit call of this kind (its key's first part; "box" for a call that stands in
+    for this lap's box call) stops being true in the voice's queue (voice.over()), or None (only
+    the voice's time limit)."""
+    if kind in BOX_UNTIL:
+        return box_until(lap, frac, entry, next_if_past=kind in NEXT_ENTRY_UNTIL)
+    if kind in COUNTDOWN.values():
+        return {"lap": lap, "track": True}
+    if kind in TRACK_UNTIL:
+        return {"track": True}
+    return None
+
+
+def car_moment(state: dict | None) -> dict | None:
+    """Where the player's car is for the voice (voice.Speaker.set_moment): {"lap": the lap in
+    progress, "frac": the share of it done, "in_pit": in the pit lane}, or None when not known."""
+    player = (state or {}).get("player") or {}
+    lap = player.get("lap")
+    if not isinstance(lap, int) or isinstance(lap, bool):
+        return None
+    me = next((c for c in (state or {}).get("cars") or [] if c.get("id") == player.get("id")), None)
+    out = {"lap": lap, "in_pit": bool(player.get("in_pit"))}
+    frac = (me or {}).get("frac")
+    if isinstance(frac, (int, float)) and not isinstance(frac, bool) and 0.0 <= frac <= 1.0:
+        out["frac"] = float(frac)
+    return out
 
 
 def rejoin_point(to_go: float | None, laps_until: int | None, entry: float | None) -> str | None:
@@ -1025,14 +1082,15 @@ class Call(str):
     countdown, box now, the fuel ratio, the tyre warning, a failed tyre, a puncture, a lost wheel or
     bodywork, with any driver change, and the pit limiter), and a local yellow ahead;
     the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py).
-    `stale_s`: how long it may wait in the voice's queue (None: the voice's usual rule); `cid`,
-    `worded_at` and `figures`: for the radio log."""
+    `stale_s`: how long it may wait in the voice's queue (None: the voice's usual rule); `until`:
+    the moment it stops being true there (call_until, voice.over(); None: only its time limit);
+    `cid`, `worded_at` and `figures`: for the radio log."""
     urgent: bool
 
     def __new__(cls, text: str, urgent: bool = True, stale_s: float | None = None, cid: int | None = None,
-                worded_at: float | None = None, figures: dict | None = None):
+                worded_at: float | None = None, figures: dict | None = None, until: dict | None = None):
         call = super().__new__(cls, text)
-        call.urgent, call.stale_s = urgent, stale_s
+        call.urgent, call.stale_s, call.until = urgent, stale_s, until
         call.cid, call.worded_at, call.figures = cid, worded_at, figures
         return call
 
@@ -1351,6 +1409,10 @@ class PitCalls:
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
         frac = me["frac"] if me else 0.0
+        # The pit entry, a share of the lap (engineer.py): how long a box call stays true in the queue.
+        entry = stop.get("entry_frac")
+        if entry is None:
+            entry = (state.get("pit_times") or {}).get("entry_frac")
         wanted: dict = {}                    # key -> words, for everything that is true right now
         together: dict = {}                  # key -> another key said with it (one call, not two)
         until, take = stop.get("laps_until"), stop.get("take")
@@ -1746,7 +1808,13 @@ class PitCalls:
                     self.log.event("reworded", rec["cid"], words=words.strip(), figures=figs)
                 out.append(Call(words.strip(), urgent=not info,
                                 stale_s=LIVE_STALE_S if key[0] in self.LIVE else None,
-                                cid=rec["cid"], worded_at=time.time(), figures=figs))
+                                cid=rec["cid"], worded_at=time.time(), figures=figs,
+                                until=None if info else call_until(
+                                    # "Plan changed. Box lap 16." with the fill, on lap 16: this lap's box call
+                                    # (a puncture or a lost part that is it too keeps its news: never in
+                                    # the pit lane only)
+                                    "box" if key[0] == "plan_changed" and together.get(key) == ("box", lap)
+                                    else key[0], lap, frac, entry)))
                 info_out = info_out or info
                 urgent_out = urgent_out or not info
                 continue

@@ -207,6 +207,37 @@ While the version starts with 0, anything can still change between versions.
   driver's pace is not the old one's. The change is seen from the driver in
   the car (a short salted code held in memory only, never the name). Le Mans
   Ultimate and iRacing.
+- A box call held in the voice's queue is no longer said late. Up to now an
+  urgent line had no time limit, so "Box, box. All New Mediums." waiting
+  behind Bernie's plan read out late in the lap (about 20 seconds) could be
+  said after the pit entry had gone by, and "Box next lap." after the line.
+  Now "Box this lap.", "Box, box.", "Box now." and the other box calls for a
+  lap are dropped unsaid once the car reaches the pit entry they were for
+  (or is in the pit lane), a countdown call ("Box in 3 laps.", "Box next
+  lap.") once its lap is over, and a puncture, failed tyre, lost wheel or
+  penalty call once the car is in the pit lane. The app tells the voice
+  where the car is every update, and both voices (Piper and Windows) check
+  it while the line waits, when its turn comes and once more just before it
+  starts. Every other urgent line now waits at most 30 seconds. A line being
+  said is still never cut off. A box call dropped at the pit entry is called
+  again on the next lap as before. "Plan changed. Box lap 16." with what the
+  car takes, said on lap 16, is that lap's box call and is dropped the same
+  way. A cover call, said once only, that comes after this lap's pit entry
+  is kept for the next pit entry rather than dropped at once.
+- A traffic warning is no longer lost while a long urgent line is said. A
+  faster car's 5, 3 or 1 second call or the blue flag made then could only
+  wait behind the urgent line (it is never cut off), was dropped after 1 to
+  3 seconds, and counted as said, so it never came. Now they are held while
+  an urgent line is being said or waits, and made once it is over at the
+  step the car is at then, if it is still closing ("Hypercar, 1 second."
+  after a readout that started at 5 seconds, never the stale "5 seconds"),
+  and the blue flag if it is still shown. A traffic call the voice drops
+  unsaid all the same is due again, and said at the next update if still
+  true. The state's `traffic` has `behind_wait` (`"urgent"` while one is
+  held).
+- A new session (practice to qualifying, a restart) now drops every line
+  still waiting in the voice's queue, so no call from the last session is
+  said in the new one. A line being said is let finish.
 
 ### Changed
 

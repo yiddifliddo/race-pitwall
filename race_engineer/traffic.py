@@ -35,6 +35,15 @@ from now, at the rate it is closing), and a call not started in time is dropped 
 late (5 s: 2 s; 3 s: 1.5 s; 1 s: 0.8 s; blue flag: 3 s). The same step for another car within
 2.5 s of the last call is not said again.
 
+An urgent line being said or waiting (a box call, Bernie's plan: server.py passes urgent_busy) is
+never cut off, so a faster car's call or the blue flag made then would only wait behind it and be
+dropped: they are held instead, nothing counted as said (state "behind_wait": "urgent"), and made
+once the urgent line is over, at the step the car is at then, if it is still closing (a car that
+went from 5 s to 1 s behind meanwhile gets "1 second", never the stale 5 or 3), and the blue flag
+if it is still shown. And a call the voice drops unsaid all the same (it went in just before an
+urgent line, or waited past its limit: voice_event) is not counted as said: its step, the blue
+flag or the slower cars it named are due again, and said at the next update if still true.
+
 Slower classes ahead (the idea from CrewChief V4's multi-class warnings, written again here): when
 the player is catching cars of a slower class, once per group, as its nearest car comes within
 3 s ahead on the road (the time the player needs to reach where it is now, from the player's lap
@@ -119,6 +128,7 @@ class TrafficCall(str):
     the slower classes ahead at the info level (voice.INFO)."""
     urgent = False
     priority = TRAFFIC
+    cid = None                                   # its number in the radio log (server.py sets it)
 
     def __new__(cls, text: str, stale_s: float, tag: str, figures: dict | None = None,
                 priority: int = TRAFFIC):
@@ -126,6 +136,7 @@ class TrafficCall(str):
         call.stale_s, call.tag = stale_s, tag
         call.figures = figures                   # what it was made from, for the radio log
         call.priority = priority
+        call.undo = None                         # what making it changed (Traffic._rearm)
         return call
 
 
@@ -265,14 +276,21 @@ class Traffic:
         self._ahead_last: float | None = None    # session time of the last slower-cars call
         self._ahead_wait: str | None = None      # why a due call waits now (for the screens)
         self._ahead_undo: tuple | None = None    # what making this update's call changed (hold_back)
+        self._behind_wait: str | None = None     # why a due faster-car or blue-flag call waits now
+        self._sent: deque = deque(maxlen=16)     # the calls handed to the voice lately (voice_event)
+        self._unsaid: deque = deque()            # ... those it dropped unsaid, for the next update
 
     def update(self, snap, state: dict | None = None, profile: LapProfile | None = None,
-               voice_free: bool = True, info_spaced: bool = False) -> dict:
+               voice_free: bool = True, info_spaced: bool = False, urgent_busy: bool = False) -> dict:
         """`voice_free`: nothing being said or waiting (server.py); `info_spaced`: the radio's pause after
         its last info call still runs (Radio.spacing). The slower-cars call is made only when the voice
-        is free and the pause is over."""
+        is free and the pause is over. `urgent_busy`: an urgent line is being said or waits (Speaker.
+        urgent_busy): the faster cars' calls and the blue flag are held until it is over."""
         self.calls = []
         self._ahead_undo = None
+        self._behind_wait = None
+        while self._unsaid:                      # calls the voice dropped unsaid: due again if still true
+            self._rearm(self._unsaid.popleft())
         now = snap.elapsed_s
         if self._last_t is not None and now < self._last_t - 1.0:
             self._cars.clear()                   # the session clock went back: a restart
@@ -323,10 +341,11 @@ class Traffic:
             del self._cars[gone]                 # past, in the pits, or out of the session
         tracked.sort(key=lambda t: t[0])
 
+        say = self.calls_on and quiet is None
         if quiet != "finished":
-            self._approach(tracked, now, say=self.calls_on and quiet is None)
+            self._approach(tracked, now, say=say, hold=say and urgent_busy)
         blue = bool(extra.get("blue_flag"))
-        self._blue(blue, now, say=self.calls_on and quiet is None)
+        self._blue(blue, now, say=say, hold=say and urgent_busy)
         ahead = self._follow_ahead(snap, me, slower, profile, paces, est, length, now)
         self._ahead_wait = None
         if quiet != "finished":
@@ -434,13 +453,15 @@ class Traffic:
             return
         words = ahead_words([t[2].cls for t in group], gap0, leader, fighting)
         self._ahead_undo = (set(self._ahead_said), self._ahead_last, self._last_text)
+        call = TrafficCall(words, AHEAD_STALE_S, "slower",
+                           {"gap_s": round(gap0, 2), "closing_s_per_s": round(closing0, 3),
+                            "cars": [t[2].number for t in group], "leader": leader,
+                            "fighting": fighting}, priority=INFO)
+        call.undo = ("slower", ids - self._ahead_said, self._ahead_last, now)
         self._ahead_said |= ids
         self._ahead_last = now
         self._last_text = words
-        self.calls.append(TrafficCall(words, AHEAD_STALE_S, "slower",
-                                      {"gap_s": round(gap0, 2), "closing_s_per_s": round(closing0, 3),
-                                       "cars": [t[2].number for t in group], "leader": leader,
-                                       "fighting": fighting}, priority=INFO))
+        self._add(call)
 
     def _crowded(self, snap, me, group_ids: set, profile, paces, est) -> bool:
         """Another car (not one of the group) within CLOSE_S of the player on the road, either side,
@@ -493,8 +514,50 @@ class Traffic:
         self._ahead_said, self._ahead_last, self._last_text = undo
         return True
 
-    def _approach(self, tracked: list, now: float, say: bool) -> None:
-        """The 5 / 3 / 1 s calls: at most one a update, for the nearest car at the most urgent step."""
+    def _add(self, call: TrafficCall) -> None:
+        """A call for the voice this update, kept a while so a drop can be heard (voice_event)."""
+        self.calls.append(call)
+        self._sent.append(call)
+
+    def voice_event(self, cid, status: str, why: str | None = None) -> None:
+        """The voice's report on a line (server.py): a traffic call of this session dropped unsaid --
+        waited past its limit (behind an urgent line it could not cut off), or dropped for a new
+        session -- is not counted as said: due again at the next update, if still true. One replaced
+        by a newer call with the same tag is not (the newer one says it). Called from the voice's
+        thread: only noted here, dealt with by update()."""
+        if cid is None or status != "dropped" or why == "a newer call came":
+            return
+        call = next((c for c in list(self._sent) if c.cid == cid), None)
+        if call is not None and call.undo is not None:
+            self._unsaid.append(call)
+
+    def _rearm(self, call: TrafficCall) -> None:
+        """A call dropped unsaid: what making it counted as said is undone, unless a later call has
+        moved on since (a smaller step called, the blue flag gone, a newer slower-cars call)."""
+        undo, call.undo = call.undo, None
+        if not undo:
+            return
+        if undo[0] == "approach":
+            _kind, step, recs, made, before = undo
+            for rec, prev in recs:
+                if rec.step == step:
+                    rec.step = prev
+            if self._last_call == made:
+                self._last_call = before
+        elif undo[0] == "blue":
+            if self._blue_on and self._blue_count == undo[1]:
+                self._blue_on = False            # still shown: said again at the next update
+                self._blue_count -= 1
+        elif undo[0] == "slower":
+            _kind, ids, before, made = undo
+            if self._ahead_last == made:
+                self._ahead_said -= ids
+                self._ahead_last = before
+
+    def _approach(self, tracked: list, now: float, say: bool, hold: bool = False) -> None:
+        """The 5 / 3 / 1 s calls: at most one a update, for the nearest car at the most urgent step.
+        `hold`: an urgent line is being said or waits: a call due now is not made, and nothing is
+        counted as said, so it is made once that line is over, at the step of that moment."""
         coming = [t for t in tracked if t[1] is not None and t[1] >= MIN_CLOSING]
         due = []
         for gap, closing, car, rec in coming:
@@ -504,9 +567,13 @@ class Traffic:
                 due.append((step, gap, car, rec))
         if not due:
             return
+        if hold:
+            self._behind_wait = "urgent"
+            return
         step = min(d[0] for d in due)
         lead = min((d for d in due if d[0] == step), key=lambda d: d[1])
         group = [t for t in coming if lead[1] - 1e-9 <= t[0] <= lead[1] + GROUP_S]
+        before = [(rec, rec.step) for _gap, _cl, _car, rec in group]
         for _gap, _cl, _car, rec in group:
             rec.step = step if rec.step is None else min(rec.step, step)
         for s, _gap, _car, rec in due:            # anyone else due waits for its next step, quietly
@@ -514,21 +581,27 @@ class Traffic:
         if self._last_call and self._last_call[1] == step and now - self._last_call[0] < SAME_STEP_QUIET_S:
             return                               # "3 seconds" for another car a moment ago
         words = approach_words([t[2].cls for t in group], step)
-        self._last_call = (now, step)
+        last, self._last_call = self._last_call, (now, step)
         if say:
             self._last_text = words
-            self.calls.append(TrafficCall(words, STALE_S[step], "traffic",
-                                          {"gap_s": round(lead[1], 2), "step_s": step,
-                                           "cars": [t[2].number for t in group]}))
+            call = TrafficCall(words, STALE_S[step], "traffic",
+                               {"gap_s": round(lead[1], 2), "step_s": step, "cars": [t[2].number for t in group]})
+            call.undo = ("approach", step, before, self._last_call, last)
+            self._add(call)
 
-    def _blue(self, blue: bool, now: float, say: bool) -> None:
+    def _blue(self, blue: bool, now: float, say: bool, hold: bool = False) -> None:
         if blue:
             if not self._blue_on:
+                if hold:                         # said once the urgent line is over, if still shown
+                    self._behind_wait = "urgent"
+                    return
                 self._blue_on = True
                 self._blue_count += 1
                 if say:
                     self._last_text = "Blue flag."
-                    self.calls.append(TrafficCall("Blue flag.", BLUE_STALE_S, "blue"))
+                    call = TrafficCall("Blue flag.", BLUE_STALE_S, "blue")
+                    call.undo = ("blue", self._blue_count)
+                    self._add(call)
             self._blue_seen = now
         elif self._blue_on and now - self._blue_seen > BLUE_CLEAR_S:
             self._blue_on = False
@@ -563,6 +636,7 @@ class Traffic:
             "slower_classes": sorted(self._slower, key=lambda k: (NAME_RANK.get(k, 9), k)) if me else [],
             "ahead": slower_cars,                # slower-class cars ahead within AHEAD_WATCH_S, nearest first
             "ahead_wait": self._ahead_wait,      # why a due slower-cars call waits now (None: none waits)
+            "behind_wait": self._behind_wait,    # why a due faster-car or blue-flag call waits ("urgent")
             "on": self.calls_on,                 # the spoken calls (the screens show it either way)
             "active": bool(faster),              # a faster class than the player's is in the session
             "cls": me.cls if me else None,

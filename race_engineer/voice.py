@@ -27,7 +27,18 @@ traffic.py) and info (0: gaps, sectors, the weather).
     app hands those calls over only when the voice is free (Speaker.free(): nothing being said,
     nothing waiting), so the limit is for an urgent or traffic call that comes in front of one.
     The limit is checked when a line's turn comes and again once its speech is made, just before
-    it starts (making it takes a moment).
+    it starts (making it takes a moment);
+  - an urgent line with no limit of its own may wait URGENT_STALE_S (30 s), then it is dropped:
+    nothing is said that late;
+  - a line may carry the moment it stops being true (`until`, over()): a box call is for the
+    car's way to the pit entry of its lap ({"at": lap + the pit entry's share of the lap, "track":
+    True}), a countdown line for the lap it was made on ({"lap": 12}). The app tells the voice
+    where the car is every update (Speaker.set_moment: the lap, the share of it and the pit lane)
+    and a line waiting past its moment is dropped then, and again checked when its turn comes and
+    just before it starts: "Box, box." is never said after the pit entry, nor "Box next lap."
+    after the line. A line already being said is never cut off for it;
+  - a new session drops every line still waiting (Speaker.clear): none of the last session's
+    calls is said in the new one. A line being said is let finish.
 
 Each line may carry the call's number in the session (`cid`), when its figures were read
 (`worded_at`, the PC's clock) and the radio log it belongs to (`owner`): Speaker.on_event(line,
@@ -72,6 +83,7 @@ ENGINES = ("piper", "windows")
 SPEAKER_ID = re.compile(r"^p\d{3}$")
 STALE_S = 8.0                          # an info line older than this when its turn comes is dropped
 LIVE_STALE_S = 3.0                     # ... or this, for a call with live figures (gaps, tread, temperatures)
+URGENT_STALE_S = 30.0                  # an urgent line with no limit of its own, waiting longer than this: dropped
 
 
 # -- how numbers are said -------------------------------------------------------------------------
@@ -193,12 +205,65 @@ class Line:
     cid: int | None = None             # the call's number in the session (the radio log)
     worded_at: float | None = None     # when the figures in its words were read (time.time())
     owner: object = None               # the radio log of the session that made it (its events go there)
+    until: dict | None = None          # the moment it stops being true (over()); None: only its time limit
 
     @property
     def rank(self) -> int:
         if self.priority in (URGENT, TRAFFIC, INFO):
             return self.priority
         return URGENT if self.urgent else INFO
+
+
+def _num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def clean_until(until) -> dict | None:
+    """A line's `until` with only what is valid in it (None: nothing valid). "lap": the lap the line
+    is for (a whole number), "at": the place round the race it is true until (laps, the lap number
+    plus the share of the lap), "track": true while the car is out of the pit lane."""
+    if not isinstance(until, dict):
+        return None
+    out: dict = {}
+    if isinstance(until.get("lap"), int) and not isinstance(until["lap"], bool):
+        out["lap"] = until["lap"]
+    if _num(until.get("at")):
+        out["at"] = float(until["at"])
+    if until.get("track") is True:
+        out["track"] = True
+    return out or None
+
+
+def clean_moment(moment) -> dict | None:
+    """Where the car is (Speaker.set_moment), only what is valid: "lap" (the lap in progress),
+    "frac" (the share of it done, 0 to 1), "in_pit" (in the pit lane). None: nothing known."""
+    if not isinstance(moment, dict):
+        return None
+    out: dict = {}
+    if isinstance(moment.get("lap"), int) and not isinstance(moment["lap"], bool):
+        out["lap"] = moment["lap"]
+    if _num(moment.get("frac")) and 0.0 <= moment["frac"] <= 1.0:
+        out["frac"] = float(moment["frac"])
+    if isinstance(moment.get("in_pit"), bool):
+        out["in_pit"] = moment["in_pit"]
+    return out or None
+
+
+def over(until: dict | None, moment: dict | None) -> str | None:
+    """Why a line is no longer true at this moment, or None (still true, or not known): the car
+    is in the pit lane ("track"), the lap it was for is over ("lap"), or the car has reached the
+    place it was true until ("at": the pit entry of the lap the box call was for)."""
+    if not until or not moment:
+        return None
+    if until.get("track") and moment.get("in_pit"):
+        return "the car is in the pit lane"
+    lap = moment.get("lap")
+    if "lap" in until and lap is not None and lap != until["lap"]:
+        return "the lap it was for is over"
+    if "at" in until and lap is not None and moment.get("frac") is not None \
+            and lap + moment["frac"] >= until["at"]:
+        return "past the pit entry"
+    return None
 
 
 class Announcer:
@@ -210,6 +275,7 @@ class Announcer:
     is called with the lock held and must not call back into the Announcer. `gate()`, if given,
     says whether the next line may start: False while another voice is talking (the line waits).
     thread=False leaves the stepping to the caller (pump()), for tests with a fake clock.
+    `moment`: where the car is (set_moment), for the lines that carry an `until` (over()).
     """
 
     def __init__(self, player, *, clock=time.monotonic, stale_s: float = STALE_S, on_event=None,
@@ -220,8 +286,9 @@ class Announcer:
         self.queue: deque = deque()
         self.current: Line | None = None
         self.lock = threading.Lock()
+        self.moment: dict | None = None
         self._preparing: Line | None = None
-        self._superseded = False
+        self._superseded: str | None = None      # why the line being made is not to be started
         self._wake = threading.Event()
         self._closed = False
         if thread:
@@ -282,7 +349,49 @@ class Announcer:
                     self._event(line, "dropped", why=why)
             self.queue = keep
         if self._preparing is not None and self._preparing.rank == INFO:
-            self._superseded = True
+            self._superseded = "a more urgent call came"
+
+    def set_moment(self, moment: dict | None) -> None:
+        """Where the car is now (clean_moment): the lines waiting that are no longer true then are
+        dropped (over()); the one being said is let finish. Kept for the lines still to come."""
+        with self.lock:
+            self.moment = clean_moment(moment)
+            keep = deque()
+            for line in self.queue:
+                why = over(line.until, self.moment)
+                if why is None:
+                    keep.append(line)
+                else:
+                    self._event(line, "dropped", why=why)
+            self.queue = keep
+            if self._preparing is not None and over(self._preparing.until, self.moment):
+                self._superseded = over(self._preparing.until, self.moment)
+        self._wake.set()
+
+    def clear(self, why: str = "session over") -> None:
+        """Drop every line still waiting (a new session): the one being said is let finish (an urgent
+        line is never cut off), the one being made is not started."""
+        with self.lock:
+            for line in self.queue:
+                self._event(line, "dropped", why=why)
+            self.queue.clear()
+            if self._preparing is not None:
+                self._superseded = why
+            self.moment = None
+
+    def urgent_busy(self) -> bool:
+        """An urgent line is being said, made or waiting (a traffic call would wait behind it)."""
+        with self.lock:
+            return any(line is not None and line.rank == URGENT
+                       for line in (self.current, self._preparing, *self.queue))
+
+    def _past(self, line: Line) -> str | None:
+        """Why the line is not to be started now (None: it may be): past its time limit, or no
+        longer true at the car's moment."""
+        limit = self._limit(line)
+        if limit is not None and self.clock() - line.at > limit:
+            return "stale"
+        return over(line.until, self.moment)
 
     def pump(self) -> float | None:
         """One step: end the current line if it is over, start the next. Returns how long to wait
@@ -304,15 +413,15 @@ class Announcer:
             line = None
             while self.queue:
                 cand = self.queue.popleft()
-                limit = self._limit(cand)
-                if limit is not None and self.clock() - cand.at > limit:
-                    self._event(cand, "dropped", why="stale")
+                why = self._past(cand)
+                if why is not None:
+                    self._event(cand, "dropped", why=why)
                     continue
                 line = cand
                 break
             if line is None:
                 return None
-            self._preparing, self._superseded = line, False
+            self._preparing, self._superseded = line, None
         try:
             handle = self.player.prepare(line)
         except Exception as exc:                 # noqa: BLE001 - reported, the next line goes on
@@ -323,12 +432,13 @@ class Announcer:
         with self.lock:
             self._preparing = None
             if self._superseded:
-                self._event(line, "dropped", why="a more urgent call came")
+                self._event(line, "dropped", why=self._superseded)
                 return 0.0
-            limit = self._limit(line)
-            if limit is not None and self.clock() - line.at > limit:
-                # Making the speech took it past its limit: dropped rather than said late.
-                self._event(line, "dropped", why="stale")
+            why = self._past(line)
+            if why is not None:
+                # Making the speech took it past its limit, or past its moment: dropped rather than
+                # said late.
+                self._event(line, "dropped", why=why)
                 return 0.0
             try:
                 self.player.start(handle)
@@ -340,8 +450,11 @@ class Announcer:
             return 0.05
 
     def _limit(self, line: Line) -> float | None:
-        """How long the line may wait before it starts (None: no limit, an urgent line)."""
-        return line.stale_s if line.stale_s is not None else None if line.rank == URGENT else self.stale_s
+        """How long the line may wait before it starts: its own limit, else URGENT_STALE_S for an
+        urgent line and the info limit (8 s) for the others."""
+        if line.stale_s is not None:
+            return line.stale_s
+        return URGENT_STALE_S if line.rank == URGENT else self.stale_s
 
     def _run(self) -> None:
         while not self._closed:
@@ -594,6 +707,8 @@ class PiperVoice:
         self._busy_until = 0.0                         # when the line it is saying should end
         self._lock = threading.RLock()
         self._stderr: deque = deque(maxlen=5)
+        self._moment: dict | None = None               # where the car is (set_moment) ...
+        self._moment_sent: dict | None = None          # ... and as this helper was last told
 
     # starting and stopping
     def start(self) -> bool:
@@ -614,6 +729,7 @@ class PiperVoice:
             self._proc, self.state = proc, "starting"
             self.generation += 1
             self.cached = 0
+            self._moment_sent = None                   # a new helper knows nothing of where the car is
             self.reason = "the voice helper is loading"
             threading.Thread(target=self._read, args=(proc,), daemon=True, name="piper-out").start()
             if getattr(proc, "stderr", None) is not None:
@@ -676,12 +792,14 @@ class PiperVoice:
                 return False
             req = {"id": line.id, "say": line.text, "speaker": line.speaker, "speed": line.speed,
                    "urgent": line.urgent}
-            # The traffic level, its stale limit and its tag (voice_helper.py; an older helper
-            # ignores them and says the line as an info line).
-            for key in ("priority", "stale_s", "tag"):
+            # The traffic level, its stale limit, its tag and the moment it stops being true
+            # (voice_helper.py; an older helper ignores them and says the line as an info line).
+            for key in ("priority", "stale_s", "tag", "until"):
                 if getattr(line, key) is not None:
                     req[key] = getattr(line, key)
             try:
+                if line.until is not None and self._moment != self._moment_sent:
+                    self._write_moment()             # where the car is, before the line that needs it
                 self._proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
                 self._proc.stdin.flush()
             except (OSError, ValueError):
@@ -710,6 +828,43 @@ class PiperVoice:
             except (OSError, ValueError):
                 return False
             return True
+
+    def _write_moment(self) -> None:
+        """Send where the car is (the lock held, the helper ready); OSError and ValueError are the caller's."""
+        self._proc.stdin.write((json.dumps({"moment": self._moment}) + "\n").encode("utf-8"))
+        self._proc.stdin.flush()
+        self._moment_sent = self._moment
+
+    def set_moment(self, moment: dict | None) -> None:
+        """Where the car is now (clean_moment): sent to the helper only while it has a line that
+        stops being true at some moment (`until`), and only when it has changed. A line sent with an
+        `until` gets the moment first (send)."""
+        with self._lock:
+            self._moment = clean_moment(moment)
+            if self.state != "ready" or self._proc is None or self._moment == self._moment_sent:
+                return
+            if not any(p["line"].until is not None for p in self._pending.values()):
+                return
+            try:
+                self._write_moment()
+            except (OSError, ValueError):
+                pass                                   # the next line, or the watch, finds it stopped
+
+    def clear(self, why: str = "session over") -> None:
+        """A new session: the helper drops every line still waiting (the one being said finishes)."""
+        with self._lock:
+            self._moment = self._moment_sent = None
+            if self.state == "ready" and self._proc is not None and self._pending:
+                try:
+                    self._proc.stdin.write((json.dumps({"clear": why}) + "\n").encode("utf-8"))
+                    self._proc.stdin.flush()
+                except (OSError, ValueError):
+                    pass
+
+    def urgent_pending(self) -> bool:
+        """The helper has an urgent line it is saying or still to say."""
+        with self._lock:
+            return any(p["line"].rank == URGENT for p in self._pending.values())
 
     def drop_info(self) -> None:
         """An urgent call is being said by the other voice: the helper stops its gap or sector line."""
@@ -819,6 +974,7 @@ class Speaker:
         self.clock = clock
         self.last: str | None = None
         self.last_worded_at: float | None = None    # when the last line's figures were read (the repeat key)
+        self.moment: dict | None = None             # where the car is (set_moment)
         self.speaker, self.speed = speaker, speed
         self._lock = threading.RLock()
         self._next_id = 0
@@ -906,11 +1062,12 @@ class Speaker:
 
     def say(self, text: str, urgent: bool = True, even_if_off: bool = False, *, priority: int | None = None,
             stale_s: float | None = None, tag: str | None = None, cid: int | None = None,
-            worded_at: float | None = None, owner: object = None) -> bool:
+            worded_at: float | None = None, owner: object = None, until: dict | None = None) -> bool:
         """Queue one line to be said. Returns False if it was not sent. `priority` (TRAFFIC),
-        `stale_s` and `tag`: see the Announcer's rules at the top of this module. `cid`,
-        `worded_at` and `owner`: the call's number, when its figures were read and the radio log it
-        belongs to. "queued" is reported with the voice that takes it."""
+        `stale_s`, `tag` and `until` (the moment it stops being true: over()): see the Announcer's
+        rules at the top of this module. `cid`, `worded_at` and `owner`: the call's number, when its
+        figures were read and the radio log it belongs to. "queued" is reported with the voice that
+        takes it."""
         text = plain(text)
         if not text:
             return False
@@ -920,7 +1077,8 @@ class Speaker:
         with self._lock:
             self._next_id += 1
             line = Line(spoken(text), urgent, self.clock(), self._next_id, self.speaker, self.speed,
-                        priority=priority, stale_s=stale_s, tag=tag, cid=cid, worded_at=worded_at, owner=owner)
+                        priority=priority, stale_s=stale_s, tag=tag, cid=cid, worded_at=worded_at, owner=owner,
+                        until=clean_until(until))
             if self.engine == "piper":
                 self.piper.check()
                 if self.piper.state != "ready":
@@ -944,6 +1102,27 @@ class Speaker:
                 self.fallback = self.piper.reason or "the voice helper is not ready"
             self._to_windows(line)
             return True
+
+    def set_moment(self, moment: dict | None) -> None:
+        """Where the car is now, every update (the app: {"lap", "frac", "in_pit"}; None: not known):
+        a line waiting that is no longer true then (its `until`: over()) is dropped, by either voice."""
+        self.moment = clean_moment(moment)
+        if self._windows is not None:
+            self._windows.set_moment(self.moment)
+        self.piper.set_moment(self.moment)
+
+    def clear(self, why: str = "session over") -> None:
+        """A new session: every line still waiting is dropped, by both voices (reported "dropped"
+        with `why`). A line being said is let finish: an urgent line is never cut off."""
+        self.moment = None
+        if self._windows is not None:
+            self._windows.clear(why)
+        self.piper.clear(why)
+
+    def urgent_busy(self) -> bool:
+        """An urgent line is being said or waits, by either voice: a traffic call made now would wait
+        behind it (traffic.py holds its warning until it is over)."""
+        return self.piper.urgent_pending() or (self._windows is not None and self._windows.urgent_busy())
 
     def _windows_talking(self) -> bool:
         """The Windows voice is saying a line, or has lines waiting."""
@@ -969,6 +1148,7 @@ class Speaker:
                                       gate=lambda: not self.piper.talking(),
                                       on_event=lambda line, status, info: self._report(
                                           line, status, dict(info, voice="windows")))
+            self._windows.moment = self.moment
         self._windows.add(line)
 
     def _lost(self, line: Line, why: str) -> None:

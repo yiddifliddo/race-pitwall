@@ -21,7 +21,7 @@ from . import (__version__, auto_source, bernie, datarun, debuglog, ducking, his
 from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
-from .pitcalls import Call, PitCalls, brief_short_words, gaps_figures, gaps_now_words, out_place_words
+from .pitcalls import Call, PitCalls, brief_short_words, car_moment, gaps_figures, gaps_now_words, out_place_words
 from .radio import Radio
 from .radiolog import RadioLog
 from .pitcalls import plans_words as pitcalls_plans_words
@@ -774,6 +774,9 @@ class App:
             forget = getattr(part, "forget", None)
             if forget is not None:               # the last session's calls still waiting: never said
                 forget("session over")
+        clear = getattr(getattr(self, "speaker", None), "clear", None)
+        if clear is not None:                    # ... nor those already in the voice's queue (a line
+            clear("session over")                # being said is let finish)
         old = getattr(self, "radio_log", None)
         if old is not None:
             old.close()
@@ -1067,13 +1070,23 @@ class App:
                         self.radio_log.event("pit", None, **ev)
                     self.engineer.pit_events.clear()
                     self._log_limits()
+                    # Where the car is, for the voice: a box call still waiting once the car has reached
+                    # the pit entry it was for, or a countdown line once its lap is over, is dropped
+                    # unsaid (voice.over(), pitcalls.call_until).
+                    set_moment = getattr(self.speaker, "set_moment", None)
+                    if set_moment is not None:
+                        set_moment(car_moment(state))
                     # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
                     # Made first, so an info call does not go in the same update and wait behind one.
+                    # While an urgent line is being said or waits, they are held (a call made then would
+                    # wait behind it and be dropped as stale): made after it, if still true.
                     # The slower classes ahead are at the info level, made only with the voice free and
                     # the radio's pause after its last info call over (Radio.spacing).
                     spaced = getattr(self.radio, "spacing", lambda now=None: False)(snap.elapsed_s)
+                    urgent_busy = getattr(self.speaker, "urgent_busy", lambda: False)()
                     state["traffic"] = self.traffic.update(snap, state, self.engineer.profile,
-                                                           voice_free=self.speaker.free(), info_spaced=spaced)
+                                                           voice_free=self.speaker.free(), info_spaced=spaced,
+                                                           urgent_busy=urgent_busy)
                     # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
                     # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
                     # to the voice only when it is free, so each is said at once with the figures it was
@@ -1090,7 +1103,8 @@ class App:
                         getattr(self.traffic, "hold_back", lambda why: False)("pit")   # ... the slower cars too
                     for words in pit:
                         urgent = getattr(words, "urgent", True)
-                        self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None))
+                        self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None),
+                                  until=getattr(words, "until", None))
                         if not urgent:                     # one info call at a time: the radio's wait for it
                             self.radio.spoke(words)
                     for words in self.radio.calls:
@@ -1241,9 +1255,10 @@ class App:
             log.event("limits", None, **ev)
 
     def _voice_event(self, line, status: str, info: dict) -> None:
-        """A voice's report on a line: to the radio log (_voice_event), and to the pit calls, which
-        count a rejoin as heard only once the voice starts it (PitCalls.voice_event). Called with the
-        voice's lock held: nothing here calls back into the voice. The ducker only queues it."""
+        """A voice's report on a line: to the radio log (_voice_event), to the pit calls, which
+        count a rejoin as heard only once the voice starts it (PitCalls.voice_event), and to the
+        traffic calls, for which a call dropped unsaid is due again (Traffic.voice_event). Called
+        with the voice's lock held: nothing here calls back into the voice. The ducker only queues it."""
         ducker = getattr(self, "ducker", None)
         if ducker is not None:
             ducker.voice_event(getattr(line, "id", None), status)
@@ -1256,6 +1271,15 @@ class App:
             try:
                 calls.voice_event(getattr(line, "cid", None), status)
             except Exception:                    # noqa: BLE001 - a report must never stop the voice
+                pass
+        traffic = getattr(self, "traffic", None)
+        # Only a line of this session's radio log: the Piper helper reports the last session's lines
+        # dropped for the new one a moment later, and their numbers could be this session's.
+        if traffic is not None and status == "dropped" \
+                and getattr(line, "owner", None) is getattr(self, "radio_log", None):
+            try:                                 # a traffic call dropped unsaid: its step is due again
+                traffic.voice_event(getattr(line, "cid", None), status, (info or {}).get("why"))
+            except Exception:                    # noqa: BLE001
                 pass
 
     def _log_where(self, snap, state: dict) -> None:
@@ -1276,19 +1300,24 @@ class App:
 
     def _say(self, words, *, src: str, urgent: bool, even_if_off: bool = False, priority: int | None = None,
              stale_s: float | None = None, tag: str | None = None, worded_at: float | None = None,
-             repeat: bool = False) -> bool:
+             repeat: bool = False, until: dict | None = None) -> bool:
         """Hand a call to the voice, with its number for the radio log (made here if the call did not
-        come with one: the traffic calls, the keys' reports). `worded_at`: when its figures were read
-        (the repeat key: those of the call it repeats, so its data age is honest)."""
+        come with one: the traffic calls, the keys' reports; a traffic call keeps it, so it hears when
+        the voice drops it: Traffic.voice_event). `worded_at`: when its figures were read (the repeat
+        key: those of the call it repeats, so its data age is honest). `until`: the moment the call
+        stops being true in the voice's queue (pitcalls.call_until)."""
         log = self.radio_log
         cid = getattr(words, "cid", None)
         if cid is None:
             cid = log.new_id()
             log.event("made", cid, src=src, tag=tag, priority=priority if priority is not None else 2 if urgent else 0,
                       words=str(words), figures=getattr(words, "figures", None), repeat=repeat or None)
+            if src == "traffic" and hasattr(words, "__dict__"):
+                words.cid = cid
         worded_at = getattr(words, "worded_at", None) or worded_at or time.time()
+        kw = {"until": until} if until is not None else {}
         ok = self.speaker.say(words, urgent=urgent, even_if_off=even_if_off, priority=priority, stale_s=stale_s,
-                              tag=tag, cid=cid, worded_at=worded_at, owner=log)
+                              tag=tag, cid=cid, worded_at=worded_at, owner=log, **kw)
         if not ok:
             log.event("dropped", cid, why="voice off")
         return ok

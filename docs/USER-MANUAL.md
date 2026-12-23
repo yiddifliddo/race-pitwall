@@ -2369,7 +2369,15 @@ Rules:
   cuts off a gap, sector or weather line that is being said, and those still
   waiting are dropped. An urgent call never cuts off another urgent call: it
   waits for it to finish. A gap, sector or weather line more than 8 seconds old
-  by the time it could be said is dropped.
+  by the time it could be said is dropped, and an urgent one more than 30
+  seconds old.
+- **Never a box call late.** A box call that has to wait (behind Bernie's plan
+  read out, say) is dropped, not said, once you reach the pit entry it was for
+  or are in the pit lane: you never hear "Box, box." after the pit entry has
+  gone by, nor "Box next lap." after the line. A stop you miss is called again
+  on the next lap. A call already being said is never cut off.
+- A new session (practice to qualifying, a restart) drops every call still
+  waiting: nothing from the last session is said in the new one.
 - The weather calls are said at once (no 2.5 second wait: the app has already
   held each one before it calls it). A weather change while you are in the pits
   is said once you are out.
@@ -2414,6 +2422,10 @@ is catching you from behind:
   out in time. A call that cannot start in time is dropped, never said late.
   A car first seen close gets only the steps it has yet to reach, and a car
   that is not gaining on you is not called.
+- While a pit call or Bernie's plan is being said, a traffic call waits for it
+  (it is never cut off) and is said straight after, at the step the car is at
+  then ("Hypercar, 1 second."), if it is still closing; the blue flag too, if
+  it is still out. One that is no longer true is not said.
 - Which classes are faster: the game's own class speed (iRacing), else this
   session's lap times, else the game's estimate of each class's lap, else the
   usual order (Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). Your own class

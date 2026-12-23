@@ -546,8 +546,9 @@ class UrgentFirstTests(unittest.TestCase):
         class FakeTraffic:
             calls = []
 
-            def update(self, snap, state, profile, voice_free=True, info_spaced=False):
+            def update(self, snap, state, profile, voice_free=True, info_spaced=False, urgent_busy=False):
                 seen["traffic_free"], seen["traffic_spaced"] = voice_free, info_spaced
+                seen["traffic_urgent_busy"] = urgent_busy
                 self.calls = [TrafficCall(w, 3.0, "traffic", priority=TRAFFIC if traffic_priority is None else traffic_priority)
                               for w in traffic_calls]
                 return {}

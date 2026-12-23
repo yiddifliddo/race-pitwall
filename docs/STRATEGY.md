@@ -3183,7 +3183,25 @@ Rules:
   being said and drops the ones waiting; it never cuts off another urgent call
   (it waits its turn). A sector, plan or re-check line more than 8 seconds old
   when its turn comes is dropped; a gap or weather line more than 3 seconds old
-  (see the next rule). So a call that cannot be
+  (see the next rule); an urgent line more than 30 seconds old.
+  A box call is true only until the pit entry it is for: "Box this lap.",
+  "Box, box.", "Box now." and the other box calls for a lap are dropped
+  unsaid once the car reaches that pit entry (the pit entry this lap, or just
+  after the line when the pit lane starts there) or is in the pit lane; a
+  countdown call ("Box in 3 laps.", "Box next lap.") once its lap is over; a
+  puncture, failed tyre, lost wheel or penalty call once the car is in the
+  pit lane. The app tells the voice where the car is every update, and the
+  voice checks it while the line waits, when its turn comes and just before
+  it starts. A line being said is never cut off for it. A box call dropped so
+  is called again on the next lap, as any missed stop. "Plan changed. Box lap
+  16." with what the car takes, said on lap 16, is that lap's box call and
+  goes by the same rule. A cover call ("#12 has boxed. Cover: box this lap."),
+  said once only, made after this lap's pit entry is for the next one.
+  A faster car's call or the blue flag due while an urgent line is being said
+  or waits is held (it could not cut in, and would be dropped as stale), and
+  made once the urgent line is over, at the step the car is at then, if it is
+  still closing; a traffic call the voice drops unsaid is due again. A new
+  session drops every line still waiting. So a call that cannot be
   foreseen (a failed tyre, "Box now" with no plan) no longer waits behind a gap
   or sector line. Both voices follow these rules.
 - **Worded when said, never said late.** Every call is worded on the update it

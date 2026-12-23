@@ -200,7 +200,7 @@ In words:
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
 | `sectors.py` | The player's best sector times this session, and when one is beaten | `SectorBests` |
-| `pitcalls.py` | The next stop, and which calls to say, urgent or not; the stop's set-up in words (fuel in the game's order, the tyres by the game's compound name) and Main's stop box | `next_stop()`, `PitCalls`, `Call`, `take_words()`, `fuel_words()`, `fuel_text()`, `tyre_words()`, `tyre_name()`, `tyres_pass_limit()`, `setup()`, `StopBox`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()` |
+| `pitcalls.py` | The next stop, and which calls to say, urgent or not; the stop's set-up in words (fuel in the game's order, the tyres by the game's compound name) and Main's stop box | `next_stop()`, `PitCalls`, `Call`, `take_words()`, `fuel_words()`, `fuel_text()`, `tyre_words()`, `tyre_name()`, `tyres_pass_limit()`, `setup()`, `StopBox`, `gap_words()`, `gaps_now_words()`, `rejoin_point()`, `sector_words()`, `plans_words()`, `plan_stage()`, `call_until()`, `car_moment()` |
 | `keys.py` | The keys while driving (the suggested set `SUGGESTED`: Shift+[, Shift+-, Shift+B for the plans and the rest, free in Le Mans Ultimate, and the backtick alone for Ask Bernie; Stream Deck): watched, never taken, only while the game is in front; punctuation keys are looked up on the keyboard layout in use (`VkKeyScanW`) | `KeyWatcher`, `parse_combo()`, `suggested()`, `load()`, `problems()` |
 | `voice.py` | Saying the calls: the wording, the order, both voices, the saved choice | `Speaker`, `Announcer`, `PiperVoice`, `WindowsPlayer`, `spoken()`, `find_piper()`, `saved_voice()`, `save_voice()` |
 | `voice_helper.py` | The Piper voice, run as its own process (never imported by the app) | `Synth`, `SoundPlayer`, `DryRunPlayer`, `serve()`, `main()` |
@@ -2153,7 +2153,7 @@ tests use fakes.
 
 ### traffic.py
 
-`Traffic.update(snap, state, profile, voice_free, info_spaced)` runs before the radio and
+`Traffic.update(snap, state, profile, voice_free, info_spaced, urgent_busy)` runs before the radio and
 the pit calls each update. It works out which classes are faster (`faster_classes`: iRacing's
 `CarClassRelSpeed`, this session's best laps, the games' estimated class laps,
 then class names), the road gap in seconds to each faster car behind (the
@@ -2162,7 +2162,18 @@ makes the 5 / 3 / 1 s calls and "Blue flag." (LMU `mFlag` 6, iRacing
 `SessionFlags` 0x0020). Its calls are `TrafficCall`s, said at the voice's
 traffic level (voice.py: between urgent and info), each with a stale limit and a
 tag so a newer step replaces a waiting one. `phrases()` lets Piper make the
-calls beforehand (`Speaker.precache`). It is quiet under a full-course yellow
+calls beforehand (`Speaker.precache`). With `urgent_busy` (`Speaker.urgent_busy()`:
+an urgent line being said or waiting, which a traffic call cannot cut off) a
+due step or a new blue flag is held, nothing counted as said
+(`state["traffic"]["behind_wait"]` `"urgent"`), and made once it is over at the
+step of then, if still true. Each call made keeps `undo`, what making it
+counted as said; `voice_event(cid, status, why)`, from `App._voice_event`
+(only for a line of this session's radio log, `Line.owner`),
+notes a call the voice dropped unsaid (not one replaced by a newer call with
+its tag), and the next update undoes it (`_rearm`: the step, the blue flag's
+showing, the slower cars called) unless a later call has moved on, so it is
+said then if still true. `App._say` gives a traffic call its radio-log number
+(`cid`) for this. It is quiet under a full-course yellow
 as `model.full_course_yellow()` gives it (iRacing's caution), never from the
 flag: a Le Mans Ultimate yellow does not quieten it.
 
@@ -2517,7 +2528,13 @@ nothing is saved until Start or the window closes.
   `state["race_brief"]` (see [The race brief](#raceplanpy-datarunpy-the-race-plan-and-the-practice-data-run)).
   Each call is worded on the update it is said (`update(state, voice_free)`);
   the info calls wait while `voice_free` is false, and the gap and weather
-  calls (`LIVE`) carry `voice.LIVE_STALE_S`. Once a pit call goes, the info
+  calls (`LIVE`) carry `voice.LIVE_STALE_S`. An urgent call carries `until`
+  (`call_until(kind, lap, frac, entry)`: `box_until` to the pit entry it is
+  for for `BOX_UNTIL`, "Plan changed" that is this lap's box call too, and,
+  made past this lap's pit entry, the next one for a cover call
+  (`NEXT_ENTRY_UNTIL`); its lap for the countdown; never in the pit lane for
+  `TRACK_UNTIL`), and `car_moment(state)` is where the car is for the voice
+  (`Speaker.set_moment`). Once a pit call goes, the info
   calls of that update wait for the next (a new best sector excepted: it goes
   after it, with the usual 8 s); sector calls do not wait for `voice_free`.
   Claude's re-check call is latched as the incident and Claude's plan
@@ -2620,8 +2637,18 @@ Standard library only. Everything about saying a call:
   line cuts off an info line being said and drops the info lines waiting; it
   never cuts off another urgent line (it queues); an info line more than 8 s old
   (`STALE_S`) when its turn comes is dropped, or more than its own `stale_s`
-  (`LIVE_STALE_S`, 3 s, for a call with live figures); the limit is checked
-  again after `prepare()`, just before `start()`. An optional `gate` holds the next
+  (`LIVE_STALE_S`, 3 s, for a call with live figures), an urgent line with no
+  limit of its own more than `URGENT_STALE_S` (30 s); the limit is checked
+  again after `prepare()`, just before `start()`. A `Line` may carry `until`,
+  the moment it stops being true (`over(until, moment)`: `{"lap": n}` only on
+  that lap, `{"at": laps}` until the car's lap plus share of it reaches that,
+  `{"track": true}` never in the pit lane; `clean_until()` keeps only valid
+  values). `set_moment(moment)` (`{"lap", "frac", "in_pit"}`, `clean_moment()`)
+  drops the waiting lines no longer true then, and the moment is checked again
+  when a line's turn comes and after `prepare()`; the line being said is never
+  cut off. `clear(why)` drops every waiting line (a new session) and lets the
+  one being said finish; `urgent_busy()`: an urgent line being said, made or
+  waiting. An optional `gate` holds the next
   line while the other voice is talking. Used by the helper and by the Windows
   voice, so both follow the same rules. `thread=False` and `pump()` let tests
   step it with a fake clock.
@@ -2643,7 +2670,13 @@ Standard library only. Everything about saying a call:
   still has lines, new lines join its queue, and the Windows voice waits while
   the helper still has lines (its `gate`), so only one voice talks at a time and
   the order is kept. An urgent line given to the Windows voice tells the helper
-  to drop its info line (`{"drop_info": true}`). `status()` is the state's
+  to drop its info line (`{"drop_info": true}`). `set_moment(moment)`, every
+  update from the app (`pitcalls.car_moment`), goes to the Windows voice's
+  `Announcer` and to the helper (`{"moment": ...}`, only while it has a line
+  with an `until`, only when it changed, and always before such a line);
+  `clear(why)` goes to both (`{"clear": why}`); `urgent_busy()` is either
+  voice's urgent line being said or waiting (the helper's from the lines it
+  has not reported over). `status()` is the state's
   `voice` ([API.md](API.md#voice)). It remembers the last line even when
   switched off. `free()`: nothing being said or waiting by either voice (the
   info calls are handed over only then). `on_event(line, status, info)` hears
@@ -2771,7 +2804,10 @@ The pipe, one JSON object a line, UTF-8:
 | Direction | Message |
 |---|---|
 | to the helper | `{"id": 7, "say": "Box this lap.", "speaker": "p254", "speed": 0.85, "urgent": true}` (words already worded by `spoken()`) |
+| to the helper | optional in a line: `"priority"` (0 to 2), `"stale_s"` (0.1 to 60), `"tag"`, `"until"` (`{"lap": 12, "at": 12.95, "track": true}`: dropped once the car is past that lap, that place or in the pit lane; values not valid are left out) |
 | to the helper | `{"drop_info": true}`: an urgent call is being said by the other voice; stop the info line |
+| to the helper | `{"moment": {"lap": 12, "frac": 0.81, "in_pit": false}}`: where the car is; a waiting line no longer true is dropped (`"dropped"`, why "past the pit entry", "the lap it was for is over" or "the car is in the pit lane") |
+| to the helper | `{"clear": "session over"}`: a new session; every line still waiting is dropped, the one being said finishes |
 | to the helper | `{"quit": true}`, or close stdin: it finishes what it still has to say (for up to 15 s) and exits, so it never outlives the app |
 | from the helper | `{"ready": true, "voice": "en_GB-vctk-medium", "engine": "sherpa-onnx 1.13.8", "load_s": ..., ...}` once the voice is loaded |
 | from the helper | `{"id": 7, "status": "queued"}`, then `"playing"` (with `audio_s`, the line's length), `"done"`, `"interrupted"`, `"dropped"` or `"error"` (with `error`) |
@@ -2856,7 +2892,8 @@ the `Watcher`; `App._queue_results()` puts the race on its list at the flag +
 `App._new_engineer()` calls `strategist.new_session()` (if the strategist has
 one) before it makes the new Engineer, so the Claude link forgets the last
 session's re-check, answer and incident numbers; it also drops the last
-session's held calls ("session over"), closes its radio log and starts a new
+session's held calls ("session over") and every line still waiting in the
+voice's queue (`Speaker.clear`: the one being said finishes), closes its radio log and starts a new
 `RadioLog`, given to the Radio and PitCalls. `App._wait()` closes a live radio
 log when the game goes away and starts one that goes on with its numbers (the
 same file, if the session comes back); `App.close()`, at the end of `serve()`,
