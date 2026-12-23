@@ -56,6 +56,12 @@ and troubleshooting, in plain words. This README is the project overview.
   idea from CrewChief), at most once every 30 seconds each, only while you are
   driving. Main shows "Limiter on" or "LIMITER OFF" while you are in the pit
   lane. Le Mans Ultimate and iRacing (not on ovals); the app only reads it.
+- **Brake temperatures:** Le Mans Ultimate only (iRacing gives none). Main's
+  tyre panel shows the four brakes, and Bernie warns at the line when a brake
+  was cooking over the lap (from 1000 C for LMGT3, 1200 C for GTE, LMP2, LMP3
+  and Hypercar: CrewChief's lines) or stone cold at speed all lap (under
+  150 C): "Front brakes very hot, peak 1050, 1080." From the third lap, once
+  a lap at most, never in the pit lane.
 - **Replays and the monitor:** only laps you drive live count. While Le Mans
   Ultimate plays a replay the app pauses ("Replay playing" on Main), so a
   replay never feeds the fuel, tyres, lap times, practice data or the map. At
@@ -300,7 +306,9 @@ and troubleshooting, in plain words. This README is the project overview.
   tyre temperatures are read and judged as CrewChief does it: in Le Mans
   Ultimate the inner layer averaged with the carcass, and each tyre's peak
   over the lap against its class (GT3, GTE, LMP2, Hypercar: cold under 55 C,
-  hot from 95, very hot from 140), never the game's optimal. One
+  hot from 95, very hot from 140), never the game's optimal. In Le Mans
+  Ultimate the brakes too: a warning at the line for a brake cooking or stone
+  cold over the lap. One
   call at a time: the lap time at the line every time, its detail on a straight
   or a clear road, the rest on the long straights, and quiet in a pack or with a car
   close; "Clear." after a pass, or "Clear. Nice move, that's P5." after an

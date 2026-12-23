@@ -543,6 +543,16 @@ class Simulator:
         self._tt = [t + (a - t) * k for t, a in zip(last, aim)]
         return [round(t, 1) for t in self._tt]
 
+    def _brake_temps(self, p) -> list[float]:
+        """The player's brake temperatures (brakes.py), made up for the demo: rising and falling with
+        the braking zones on track (the fronts hotter), always well inside the window (never cold at
+        speed, never cooking), cooler in the pits."""
+        if p.in_pit:
+            return [230.0, 235.0, 190.0, 195.0]
+        wave = 0.5 + 0.5 * math.sin(self.t / 7.0)
+        return [round(380.0 + 260.0 * wave + o, 1) for o in (0.0, 12.0)] + \
+               [round(300.0 + 200.0 * wave + o, 1) for o in (0.0, 8.0)]
+
     def poll(self) -> Snapshot:
         now = time.monotonic()
         self.step((now - self._wall) * self.speed)
@@ -858,6 +868,8 @@ class Simulator:
                  "car": CAR_MODELS.get(p.cls, f"Sim {p.cls}"), "capacity_l": p.tank,
                  # The player's tyre temperatures (radio.py), as Le Mans Ultimate gives them.
                  "tyre_temps_c": self._tyre_temps(p), "tyre_optimal_c": [TYRE_OPTIMAL_C] * 4,
+                 # The player's brake temperatures (brakes.py), in C as lmu_source gives them.
+                 "brake_temps_c": self._brake_temps(p),
                  # The pit limiter (limiter.py), as Le Mans Ultimate gives it: the simulated driver has it
                  # on from the pit entry to the pit exit, so Main shows it and nothing is said.
                  "limiter": {"available": True, "on": bool(p.in_pit), "live": True}}

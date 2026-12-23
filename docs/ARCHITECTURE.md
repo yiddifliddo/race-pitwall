@@ -163,6 +163,7 @@ In words:
 | `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
 | `lostparts.py` | A wheel or the bodywork off the car, from Le Mans Ultimate's `mDetached` flags (the idea from CrewChief V4), found only out on the track with the car driven live, until the repair; the words of its call | `LostPartWatch`, `lost_head()`, `lost_words()` |
 | `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
+| `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions | `Weather`, `WeatherTracker`, `compound_category()`, `band()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
@@ -368,6 +369,9 @@ agree. On top of the raw data it:
   (`lostparts.py`): `extra["wheel_detached"]` (`mWheel[].mDetached`, FL FR RL RR)
   and `extra["part_detached"]` (the car's own `mDetached`); not yet seen live
   with a part off;
+- passes on the brake temperatures for `brakes.py`: `extra["brake_temps_c"]`
+  (`brake_temps()`: `mWheel[].mBrakeTemp`, kelvin, less 273.15, FL FR RL RR;
+  None unless all four are given and make sense); not yet seen live;
 - passes on the pit limiter for `limiter.py`: `extra["limiter"]` with
   `available` (`mSpeedLimiterAvailable`), `on` (`mSpeedLimiter`) and `live`
   (`mInRealtime`, and the player's `mControl` 0: not at the monitor, not the
@@ -502,7 +506,10 @@ refuelling as `plans.py` assumes. All are off by default, so existing seeds run
 the same race.
 The snapshot gives the pit limiter as Le Mans Ultimate does (`extra["limiter"]`):
 the simulated driver has it on from the pit entry to the pit exit, so Main shows
-"Limiter on" in the pit lane and no reminder is ever said.
+"Limiter on" in the pit lane and no reminder is ever said. It gives brake
+temperatures too (`extra["brake_temps_c"]`, `_brake_temps`), made up, rising and
+falling on track and cooler in the pits, always inside the window: Main shows
+them and no brake warning is ever said.
 `weather=parse_weather("rain-at:20,dry-at:45")` (off by default; `--weather`)
 adds rain: the track wets and dries over minutes, unevenly by sector; slicks
 and wets each lose lap time with the wetness and cross near 29%; every car runs
@@ -2198,6 +2205,26 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   for the same states as the last warning or report said (`_temp_warned`, put
   back by `hold_back()`; all in the window clears it). As CrewChief, at most once a
   lap.
+- Brakes (`brakes.py`, the idea and the lines from CrewChief V4's `TyreMonitor`
+  and `CarData`): every update `Radio.update` gives `extra["brake_temps_c"]`
+  (`brakes.four`: four believable figures or none) to `BrakeLap.note()` with the
+  lap being driven, the pit lane, the speed, the class and whether the car is
+  driven live by the player (not at the monitor, not the AI's: `model.not_driven`).
+  A lap is judged only when seen whole (from the line, never the
+  first lap seen, out of the pit lane and driven live all the way): its peaks,
+  the time each brake was at or over the cooking line (counted between two
+  readings both over it), and the time above `COLD_SPEED_KPH` (75 mph).
+  `lap_states()`: "cooking" with `COOK_MIN_S` (1 s) over the line, "cold" with
+  the peak under the cold line and `COLD_AT_SPEED_S` (30 s) at speed, else "ok",
+  against `brake_lines(cls)` (iron 150/1000 for LMGT3 and unknown classes,
+  ceramic 150/1200 for GTE, LMP2, LMP3, Hypercar, GTP). The warning
+  (`_brake_warning`, tag `"brakes"`, after `"tyre_temps"` in `HELD_ORDER`, kept
+  60 s, not a live tag: its figures are the lap's peaks): at the line, on a lap
+  begun with `WARN_AFTER_LAPS` (2) laps done, with `tyre_calls` on and not quiet,
+  the car not in the pit lane, and not again for the states the last one said
+  (`_brake_warned`, in `RELEASE_STATE`; all "ok" clears it; so does the pit
+  exit, which drops a waiting one). `state["radio"]["brakes"]` (`_brake_state`)
+  is what Main's tyre panel shows.
   Cold out of the pits (only once out of the pit lane, under 55, once a stint), then "in the window" with the tread and temperatures (or the report after 2 laps still cold); a report
   every 12 laps and on the `tyres` key (`report()`). At the line (`_wear`): the
   tread of each tyre below each step of `WEAR_STEPS` (80, 70, 60, 50, 45, 40 ...;

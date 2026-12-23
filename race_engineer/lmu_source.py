@@ -93,6 +93,7 @@ from ctypes import (Structure, c_bool, c_byte, c_char, c_double, c_float, c_long
                     c_ubyte, c_uint32, c_ulong, c_ulonglong, c_ushort, c_void_p, sizeof)
 from pathlib import Path
 
+from . import brakes
 from .model import CarSnap, Snapshot, SourceNotReady
 from .stopwatch import driver_key
 from .weather import Weather, finite, unit
@@ -385,6 +386,18 @@ def tyre_temps(wheels) -> dict:
             "tyre_temps_c": temps,
             "tyre_temps_from": None if temps is None else made.pop() if len(made) == 1 else "mixed"}
 
+
+def brake_temps(wheels) -> list[float] | None:
+    """The brake temperatures (brakes.py), FL FR RL RR in C, from each wheel's mBrakeTemp, which the
+    game gives in kelvin (as CrewChief V4's LMU mapper reads it: 273.15 taken off). None unless all
+    four are given (finite, over 0 K) and make sense (brakes.SANE_C). NOT YET SEEN LIVE."""
+    out = []
+    for w in wheels:
+        k = _kelvin(w.mBrakeTemp)
+        if k is None:
+            return None
+        out.append(round(k - 273.15, 1))
+    return out if len(out) == 4 and brakes.four(out) is not None else None
 
 _PENALTY_TAG = re.compile(r"<Penalty\b([^>]*)>")
 _ATTR = re.compile(r'(\w+)="([^"]*)"')
@@ -1671,6 +1684,8 @@ class LmuSource:
                    "tyre_temps_c": tele.get("tyre_temps_c"), "tyre_temps_from": tele.get("tyre_temps_from"),
                    "tyre_inner_c": tele.get("tyre_inner_c"), "tyre_carcass_c": tele.get("tyre_carcass_c"),
                    "tyre_surface_c": tele.get("tyre_surface_c"), "tyre_optimal_c": tele.get("tyre_optimal_c"),
+                   # The brake temperatures (brakes.py): FL FR RL RR in C, from the game's kelvin.
+                   "brake_temps_c": tele.get("brake_temps_c"),
                    "damage": tele.get("damage"),
                    # Punctures (punctures.py): the flat flags and the pressures in kPa, FL FR RL RR.
                    "tyre_flat": tele.get("tyre_flat"), "tyre_pressure_kpa": tele.get("tyre_pressure_kpa"),
@@ -1769,6 +1784,8 @@ class LmuSource:
                 "wheel_detached": [bool(w.mDetached) for w in t.mWheel], "part_detached": bool(t.mDetached),
                 # The pit limiter (limiter.py): on, and whether the car has one. NOT YET SEEN LIVE.
                 "limiter_on": bool(t.mSpeedLimiter), "limiter_available": bool(t.mSpeedLimiterAvailable),
+                # Brake temperatures (brakes.py), FL FR RL RR in C (mBrakeTemp is in kelvin). NOT YET SEEN LIVE.
+                "brake_temps_c": brake_temps(t.mWheel),
                 # Tyre temperatures (radio.py), FL FR RL RR in C: THE figure (each point's inner layer
                 # averaged with the carcass, else its surface; the three points averaged), the inner
                 # layer, the carcass, the surface, and the game's optimal temperature for the tyre.
@@ -1884,6 +1901,8 @@ def _report() -> None:
               f"last impact at {snap.extra['impact_s']} s, size {snap.extra['impact_force']}  repair adds "
               f"{snap.extra.get('pit_repair_s', 'nothing')} s  menu DAMAGE set to repair {snap.extra['repair_set']}")
         print(f"  punctures: flat {snap.extra['tyre_flat']}  pressure kPa {snap.extra['tyre_pressure_kpa']}")
+        print(f"  brakes: {snap.extra['brake_temps_c']} C (raw mBrakeTemp K "
+              f"{[round(w.mBrakeTemp, 1) for w in telem.mWheel] if telem is not None else None})")
         print(f"  lost parts: wheels off {snap.extra['wheel_detached']}  bodywork off {snap.extra['part_detached']}")
         print(f"  pit limiter: {snap.extra['limiter']} (raw mSpeedLimiter {telem.mSpeedLimiter if telem is not None else None}"
               f"  available {telem.mSpeedLimiterAvailable if telem is not None else None}  active (not read) "

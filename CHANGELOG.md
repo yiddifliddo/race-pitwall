@@ -209,6 +209,20 @@ While the version starts with 0, anything can still change between versions.
   comes late never changes rules you have typed, ticked or taken on with
   Next. With no game the brief is as before. Not yet seen live: the answer itself, and whether an online
   server's settings show there.
+- Le Mans Ultimate: brake temperatures (the idea from CrewChief). The app
+  now reads each wheel's `mBrakeTemp`, which the game gives in kelvin, as
+  C. Main's tyre panel shows the four brakes under the tyre temperatures.
+  Bernie warns at the line when a brake was cooking over the lap just
+  driven, at or over its class's line for a second or more (1000 C for
+  LMGT3 and any class it does not know, 1200 C for GTE, LMP2, LMP3 and
+  Hypercar: CrewChief's iron and ceramic brake lines), or stone cold, its
+  peak under 150 C all lap with the car above 75 mph for 30 seconds of it:
+  "Front brakes very hot, peak 1050, 1080." From the third lap of the
+  session, once a lap at most, never in the pit lane or for a lap through
+  the pits, at the monitor or driven by the AI, and not again for the same brakes until all are back in the
+  window. The tyre calls setting covers it. iRacing gives no brake
+  temperatures: nothing is shown or said there. The demo race shows
+  made-up ones, always in the window. Not yet seen live.
 
 ## [0.7.5] - 2026-12-22
 

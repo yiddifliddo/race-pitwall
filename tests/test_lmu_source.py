@@ -204,6 +204,18 @@ class LmuSourceTests(unittest.TestCase):
         self.assertEqual((s.extra["tyre_flat"], s.extra["tyre_pressure_kpa"]),
                          ([False] * 4, [182.5, None, 171.25, 170.0]))
 
+    def test_the_brake_temperatures_are_given_in_celsius(self):
+        # For the brake warning (brakes.py): mBrakeTemp is in kelvin, given as C, FL FR RL RR.
+        self.game.publish(500.0)
+        self.assertIsNone(self.src.poll().extra["brake_temps_c"])     # not filled (0 K): none
+        for w, k in zip(self.tele.mWheel, (873.15, 893.65, 673.15, 683.15)):
+            w.mBrakeTemp = k
+        self.game.publish(501.0)
+        self.assertEqual(self.src.poll().extra["brake_temps_c"], [600.0, 620.5, 400.0, 410.0])
+        self.tele.mWheel[3].mBrakeTemp = float("nan")
+        self.game.publish(502.0)
+        self.assertIsNone(self.src.poll().extra["brake_temps_c"])
+
     def test_the_wheel_and_bodywork_off_flags_are_given(self):
         # For the lost-part watch (lostparts.py): each wheel's mDetached, FL FR RL RR, and the car's own.
         self.game.publish(500.0)

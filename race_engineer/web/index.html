@@ -416,6 +416,7 @@ html.stack #map{height:60vw}
       <div class="small" id="t-line1"></div>
       <div class="small" id="t-line2"></div>
       <div class="small" id="t-temps"></div>
+      <div class="small" id="t-brakes"></div>
     </section>
     <section class="panel fit" id="weather-panel" style="flex:none;display:none">
       <h2>Weather <span class="chip" id="w-chip">–</span><span class="small" id="w-src"></span></h2>
@@ -801,6 +802,12 @@ function drawTyres(s) {
       ` (window ${num(rt.window_c[0][0], 0)}–${num(rt.window_c[0][1], 0)}°C, lap peak)` : '',
     tp ? `Track ${num(tp.track_c, 0)}°C (start ${num(tp.track_start_c, 0)})` + (tp.air_c != null ? ` · air ${num(tp.air_c, 0)}°C (start ${num(tp.air_start_c, 0)})` : '') : '']
     .filter(Boolean).join(' · ');
+  // Brake temperatures now (brakes.py: Le Mans Ultimate; none from iRacing), the word from the last
+  // lap judged whole (cooking, or stone cold at speed) against the class's lines.
+  const rb = (s.radio || {}).brakes, BS = { cold: ' cold', cooking: ' very hot', ok: '' };
+  $('t-brakes').textContent = rb ? 'Brakes ' + t.wheels.map((w, i) => w + ' ' + num(rb.temps_c[i], 0) + '°' +
+      (rb.states ? BS[rb.states[i]] : '')).join(' · ') +
+      ` (cold under ${num(rb.cold_c, 0)}°C, very hot from ${num(rb.cooking_c, 0)}°C${rb.states ? ', lap ' + rb.lap : ''})` : '';
   $('t-line2').textContent = t.new_tyres_left != null
     ? `New tyres left: ${t.new_tyres_left} (${plural(t.sets_left, 'full set')}) · from the game`
     : t.sets_left == null ? `Sets used: ${t.sets_used}` : `Sets left: ${t.sets_left} of ${t.allocation}`;

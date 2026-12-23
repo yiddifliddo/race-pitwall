@@ -232,8 +232,8 @@ def main() -> None:
                          "blue flag (default: as last switched in the start window or on the Setup page, else on)")
     for opt, what in (("--lap-calls", "over the line, the lap time, the average of the last five laps and the gaps "
                                       "ahead and behind with what was gained or lost (it carries the gap call)"),
-                      ("--tyre-calls", "cold tyres after a stop, when they reach the window, and a tyre report "
-                                       "every 12 laps"),
+                      ("--tyre-calls", "cold tyres after a stop, when they reach the window, a tyre report "
+                                       "every 12 laps, and the tyre and brake temperature warnings"),
                       ("--temp-calls", "the track temperature up or down more than 5 C, with the air"),
                       ("--out-calls", "a car of your class out of the race"),
                       ("--pace-calls", "every 5 laps of a stint, the pace to the car ahead and inconsistent sectors"),

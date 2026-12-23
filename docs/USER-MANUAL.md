@@ -901,6 +901,12 @@ shown in a race (the banner and the stop box take over) or on a test day.
   the heading starts with it too.
 - A tyre with no tread left shows as failed: "FL has no tread left: punctured or
   destroyed. Pit for tyres."
+- Le Mans Ultimate: the brake temperatures, under the tyre temperatures:
+  "Brakes FL 520° · FR 540° · RL 410° · RR 420° (cold under 150°C, very hot from
+  1000°C)". After a lap judged whole, " very hot" or " cold" follows a brake
+  that lap found so, and the line ends with that lap's number (see
+  [Brake temperatures](#brake-temperatures)). Not shown with iRacing, which
+  gives none.
 - **After a spin, contact or tyre hit** (see
   [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)), an
   amber line under the wheels:
@@ -2423,6 +2429,7 @@ track and the cars around you:
 | "Rear left tread 78 percent, lost 10 that lap. Front left 89, front right 91, rear right 85." | At the line, after a lap that took much more tread from one tyre than from the others (3 percent or more, and at least twice what the others took and what that tyre usually loses): a lock-up or a slide. A car that always wears one tyre faster does not hear it. Only between two laps in a row, neither through the pits, and not for a lap with a spin, contact or tyre hit in it (the incident call below says what that took). |
 | "Spin. Front left lost 8 percent, now 61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds. Plans re-estimated, Claude is checking them." | Once after each spin, contact or tyre hit, when it has settled (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). It starts "Spin." (the car stopped on track), "Contact." (the damage went up), "Tyres took a hit." (a lump of tread alone) or, in Le Mans Ultimate, "Body damage, 1 point." (the damage went up with nothing hit: no impact recorded by the game and no tread lost; "2 points" and so on). Then each tyre that lost 1 percent or more, the biggest loss first, with its tread now, then the other tyres' tread. If a tyre has just gone below 45 percent, what the plan does about it ("New tyres at the stop on lap 31."). Then the repair, when it adds 1 second or more: "Repair adds 24 seconds." (the game's figure) or "Repair adds about 25 seconds." (the app's estimate); nothing when the pit menu is set not to repair (iRacing: in Le Mans Ultimate the dents are still counted). Last, when there are plans: "Plans re-estimated, Claude is checking them." while Claude re-checks them, "Plans re-estimated, Claude has re-checked them." once it has answered, or just "Plans re-estimated." On iRacing: "Incident. Tyre wear is measured at the stop." ("Spin." or "Contact." when it was one), with the repair: no tyre loss is claimed. It goes ahead of every other radio call that is waiting. Dropped unsaid at the pit exit, with new tyres, or after 5 minutes. Not said with `--tyre-calls off`, or after the finish. |
 | "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the window." | Every 12 laps, and on the **Tyre report** key. A tyre out of its window over the lap is named instead: "Front right hot, 97.", "Rear left cold, 50." or "Front left very hot, 142." (the word from the tyre's peak over the lap, the figure the temperature now). When the 12th lap is through the pits or under a yellow, or the report could not be said in time, it comes at the next line instead. |
+| "Front brakes very hot, peak 1050, 1080." ("All four brakes cold, peak 120 to 135.") | Le Mans Ultimate: at the line, when a brake was cooking or stone cold over the lap you just drove (see [Brake temperatures](#brake-temperatures)). The figures are the lap's peaks. From the third lap of the session, once a lap at most, never in the pit lane or for a lap through the pits, and not again while the same brakes stay the same. Not said with `--tyre-calls off`. |
 | "Tyre temperatures. Front right hot, 97." | At the line, when a tyre was cold, hot or very hot over the lap you just drove (its peak). From the third lap of the session (two laps done), never in the pit lane, once a lap at most, and not again while the same tyres stay the same (all back in the window, the next one out is said again). Not on the out-lap's cold tyres (the calls above say them), nor on a tyre report's lap (the report says them). |
 | "Track temperature down 6 degrees, now 24. Air 18, down 3." | The track has warmed or cooled by more than 5 degrees since it was last said (or the session began). |
 | "Car #7 is out, from P3 in class." ("Car #7 disqualified.") | Races only: a car of your class has retired (the game says so, or it has left the session). Cars of other classes are listed on the main page, not said, and so are cars already out when the app starts. |
@@ -2823,6 +2830,33 @@ driving; iRacing out of the car), for a car without a limiter (with iRacing:
 on an oval), or after the flag. While you are in the pit lane, the top bar on
 Main shows **Limiter on** or **LIMITER OFF**. The demo race shows it too: the
 simulated driver always uses the limiter, so nothing is said.
+
+### Brake temperatures
+
+Le Mans Ultimate only: iRacing gives no brake temperatures, so nothing is
+shown or said there. The app reads each brake's temperature (the game gives
+it in kelvin; the app shows it in C) and judges each lap whole, the way
+CrewChief does it, against your class's lines:
+
+| Class | Stone cold | Cooking |
+|---|---|---|
+| LMGT3, and any class the app does not know | under 150 C | from 1000 C |
+| GTE, LMP2, LMP3, Hypercar | under 150 C | from 1200 C |
+
+- **Cooking:** at or over the line for a second or more of the lap. One
+  reading over it is not enough. Hot but under the line is not called.
+- **Stone cold:** the brake never reached 150 C all lap, while you were above
+  75 mph for 30 seconds or more of it. A slow lap is not called cold.
+
+Only a lap seen from line to line, out of the pit lane all the way and driven
+by you is judged: not the lap the app started on, not a lap through the pits,
+not at the monitor, not one the AI drove for you. Bernie says it at the line: "Front brakes very hot, peak
+1050, 1080." or "All four brakes cold, peak 120 to 135." From the third lap of
+the session (two laps done), once a lap at most, and not again for the same
+brakes in the same state until all are back in the window. It waits for a
+quiet moment like the other information calls, and `--tyre-calls off` stops
+it. Main's tyre panel shows the four brakes now; the demo race shows made-up
+ones, always in the window, so nothing is said.
 
 ### Replays and the monitor (Le Mans Ultimate)
 
@@ -4910,6 +4944,10 @@ says why.
 - **The pit limiter is not yet seen live** in either game. The first session
   with it will show whether the game's limiter figures move as the app reads
   them (see [The pit limiter](#the-pit-limiter)).
+- **Brake temperatures are not yet seen live** in Le Mans Ultimate. The
+  kelvin reading is CrewChief's; the first session will show whether the
+  figures and the class lines suit the game's cars (see
+  [Brake temperatures](#brake-temperatures)).
 - **Replays and the monitor are not yet seen live** in Le Mans Ultimate. The
   first replay watched will show whether the game marks it as the app reads
   it (see [Replays and the monitor](#replays-and-the-monitor-le-mans-ultimate)).

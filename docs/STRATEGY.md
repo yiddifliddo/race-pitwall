@@ -17,6 +17,7 @@ The rules live in these files, all under `race_engineer/`:
 | `lostparts.py` | a wheel or the bodywork off the car (Le Mans Ultimate's `mDetached` flags), major damage until the repair |
 | `hits.py` | your own spin, contact or lump of tread off the tyres, and when it stops describing the car |
 | `limiter.py` | the pit limiter reminders: "Limiter." at the pit entry with it off, "Limiter off." after the pit exit with it still on |
+| `brakes.py` | the brake temperatures (Le Mans Ultimate): each lap judged whole against the class's lines, the warning for a brake cooking or stone cold. It changes no plan |
 | `weather.py` | rain starting and stopping, the wetness trend, a drying track and a dry line |
 | `compounds.py` | which kind of tyre (slicks, inters, wets) every car is on, and the car's compound list and pit menu |
 | `crossover.py` | when the lap times say box for wets, inters or slicks |

@@ -38,6 +38,13 @@ and Radio.calls, said at the voice's info level unless noted:
       begun with 2 laps done in the session (TEMP_WARN_AFTER_LAPS), out of the pit lane, once a lap
       at most, and not again for the same tyres in the same state (nor what the tyre report said);
       not while the out-lap's cold tyres are still watched, nor on a tyre report's lap.
+  Brake temperatures ("brakes", Le Mans Ultimate; brakes.py), at the line, as CrewChief's warning: a
+      brake cooking (at or over its class's cooking line, 1000 C for LMGT3, 1200 for GTE, LMP2, LMP3
+      and Hypercar, for a second or more of the lap) or stone cold (its peak over the lap under 150 C
+      with the car above 75 mph for 30 s of it), over the lap just ended, seen whole out of the pit
+      lane: "Front brakes very hot, peak 1050, 1080." Only on a lap begun with 2 laps done in the
+      session, once a lap at most, not again for the same brakes in the same state until all are back
+      in the window, never for a lap through the pits. The tyre calls setting covers it.
   Wear ("wear"), at the line: the worst tyre each time it goes below 80, 70, 60 ... percent ("Rear
       left tread down to 69 percent. Front left 82, front right 85, rear right 78."), and a lap that
       took much more from one tyre than from the others, a lock-up or a slide ("Rear left tread 78
@@ -139,8 +146,9 @@ import math
 import statistics
 import time
 
+from . import brakes as brakesmod
 from . import limits as limitsmod
-from .model import full_course_yellow
+from .model import full_course_yellow, not_driven
 from .plans import TYRE_CHANGE_PCT
 from .radiolog import RadioLog
 from .voice import INFO, LIVE_STALE_S, TRAFFIC
@@ -223,9 +231,10 @@ INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wai
 LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
-                 "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned")
+                 "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned",
+                 "_brake_warned")
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, None: 4, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
 # Incidents (hits.py).
 INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
@@ -1014,6 +1023,11 @@ class Radio:
         self._peak_lap: int | None = None
         self._done_peak: tuple | None = None
         self._temp_warned: tuple | None = None   # the tyre states the last temperature warning (or report) said
+        # The brakes over each lap (brakes.py), the last lap judged ({"lap", "peak_c", "states"}), and the
+        # brake states the last brake warning said.
+        self._brakes = brakesmod.BrakeLap()
+        self._brake_lap: dict | None = None
+        self._brake_warned: tuple | None = None
         self._race_t0: float | None = None    # race time first seen (retirements: a car leaving counts after a minute)
         self._pace: dict | None = None
         self._last_lap: dict | None = None
@@ -1117,6 +1131,11 @@ class Radio:
         # or from the pit exit, never in the pit lane (there, the temperatures as they are); over the
         # first half of a lap with the lap before's peak (_lap_peak).
         peak = self._lap_peak(_four(temps), me.laps + 1, bool(me.in_pit), me.lap_frac)
+        # The brakes over the lap being driven (brakes.py): judged whole at the line, never in the pit lane,
+        # and only a lap the player drove live all the way (not at the monitor, not the AI's: model.not_driven).
+        brake_temps = brakesmod.four(extra.get("brake_temps_c"))
+        self._brakes.note(brake_temps, me.laps + 1, bool(me.in_pit), me.speed_kph, now, cls,
+                          live=not away and not_driven(snap) is None)
         tread = (state.get("tyres") or {}).get("tread_pct") or snap.tyre_tread_pct
         w = snap.weather
         track = getattr(w, "track_temp_c", None) if w is not None else None
@@ -1138,10 +1157,11 @@ class Radio:
             self._stint_start_lap = me.laps + 1
             self._cold_watch, self._said_window = True, False
             if self._was_in_pit:                 # out of the pits: the calls about the old stint go
-                self._drop_tags(("wear", "tyre_report", "tyres", "tyre_temps", "incident"), "out of the pits")
+                self._drop_tags(("wear", "tyre_report", "tyres", "tyre_temps", "incident", "brakes"), "out of the pits")
                 self._report_steps = set()
                 self._report_due = False         # (the window call says the tyres; the next report in 12)
                 self._temp_warned = None
+                self._brake_warned, self._brake_lap = None, None
         self._was_in_pit = in_pit
         states = tyre_state(peak, cls, cat)
         if self.tyre_calls and self._cold_watch and states and not in_pit and not over and not away:
@@ -1268,6 +1288,10 @@ class Radio:
                 # What it said of the temperatures: the warning is not made again for the same.
                 st = (figs or {}).get("states")
                 self._temp_warned = tuple(st) if st and any(x != "ok" for x in st) else None
+            if tag == "brakes":
+                # What it said of the brakes: the warning is not made again for the same.
+                st = (figs or {}).get("states")
+                self._brake_warned = tuple(st) if st else None
             if tag == "temps" and track is not None:
                 self._temps_said = (track, air)
             if tag == "incident":
@@ -1284,6 +1308,7 @@ class Radio:
                                              "cooking_c": temp_limits(cls, cat)[2],
                                              "limits_from": limits_from(cls, cat),
                                              "from": extra.get("tyre_temps_from")},
+            "brakes": self._brake_state(brake_temps, cls),
             "temps": None if track is None else {
                 "track_c": round(track, 1), "air_c": None if air is None else round(air, 1),
                 "track_start_c": round(self._temps0[0], 1),
@@ -1689,6 +1714,7 @@ class Radio:
             if build(None)[0]:
                 self._hold(build, now, TYRE_KEEP_S, "tyre_report", again=True)     # fresh figures
         self._temp_warning(entry, temps, cls, cat, say, now)
+        self._brake_warning(entry, cls, say, now)
         self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say, state,
                    hit=entry.get("lap") in self._hit_laps or bool(entry.get("incident")))
         # Stint pace: every PACE_EVERY laps of the stint, from PACE_MIN_LAPS clean ones.
@@ -1723,6 +1749,42 @@ class Radio:
         if tuple(states) == self._temp_warned:
             return
         self._hold(self._warn_builder(temps, states), now, TEMP_WARN_KEEP_S, "tyre_temps")
+
+    def _brake_warning(self, entry: dict, cls, say: bool, now: float) -> None:
+        """At the line, the brake temperature warning (brakes.py): each brake judged over the lap just
+        ended, seen whole out of the pit lane, and when any is cooking or stone cold, "Front brakes
+        very hot, peak 1050, 1080." Only on a lap begun with brakes.WARN_AFTER_LAPS (2) laps done
+        in the session, once a lap at most, and not again for the same brakes in the same state until
+        all are back in the window."""
+        lap = entry.get("lap") or 0
+        judged = self._brakes.done(lap)
+        states = brakesmod.lap_states(judged, cls)
+        if states is None:
+            return
+        peak = [round(p) for p in judged["peak"]]
+        self._brake_lap = {"lap": lap, "peak_c": peak, "states": states}
+        if not say or self._was_in_pit:
+            return
+        if all(st == "ok" for st in states):
+            self._brake_warned = None            # all in the window: the next one out is news again
+            self._drop_tags(("brakes",), "all in the window again")
+            return
+        if lap <= brakesmod.WARN_AFTER_LAPS or tuple(states) == self._brake_warned:
+            return
+        self._hold(brakesmod.warning_words(peak, states), now, brakesmod.WARN_KEEP_S, "brakes",
+                   figures={"lap": lap, "peak_c": peak, "states": list(states),
+                            "cook_s": [round(c, 1) for c in judged["cook_s"]], "at_speed_s": round(judged["speed_s"], 1),
+                            "lines_c": list(brakesmod.brake_lines(cls))})
+
+    def _brake_state(self, temps, cls) -> dict | None:
+        """state["radio"]["brakes"]: the brakes now and the last lap judged (brakes.py), for Main; None
+        when the game gives no brake temperatures."""
+        if temps is None:
+            return None
+        cold, cooking = brakesmod.brake_lines(cls)
+        bl = self._brake_lap or {}
+        return {"temps_c": [round(t) for t in temps], "lap": bl.get("lap"), "peak_c": bl.get("peak_c"),
+                "states": bl.get("states"), "kind": brakesmod.brake_kind(cls), "cold_c": cold, "cooking_c": cooking}
 
     def _wear(self, tread: list | None, now: float, lap: int | None = None, pitted: bool = False,
               say: bool = True, state: dict | None = None, hit: bool = False) -> None:

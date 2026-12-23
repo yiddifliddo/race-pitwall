@@ -402,6 +402,12 @@ THE VOICE
   still on; at most once every 30 seconds each, only while you are driving.
   Main shows "Limiter on" or "LIMITER OFF" in the pit lane. The app only
   reads the limiter; with iRacing, not on ovals.
+  Le Mans Ultimate: brake temperatures (the idea from CrewChief). Main's tyre
+  panel shows the four brakes. Bernie warns at the line when a brake was
+  cooking over the lap (from 1000 C for LMGT3, 1200 C for GTE, LMP2, LMP3 and
+  Hypercar) or stone cold at speed all lap (under 150 C): "Front brakes very
+  hot, peak 1050, 1080." From the third lap, once a lap at most, never in
+  the pit lane. iRacing gives no brake temperatures.
   Replays and the monitor: only laps you drive live count. While Le Mans
   Ultimate plays a replay the app pauses ("Replay playing" on Main), so a
   replay never feeds the fuel, tyres, lap times, practice data or the map.
@@ -546,7 +552,7 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --gap-calls off   no spoken gaps to the cars ahead and behind
   --sector-calls off  no spoken fastest sectors
   --lap-calls off   no lap time calls at the line
-  --tyre-calls off  no tyre temperature or wear calls, no tyre reports
+  --tyre-calls off  no tyre temperature, brake or wear calls, no tyre reports
   --traffic-calls off  no traffic or blue flag calls
   --plan-calls off  the plans are not read out before a stop
   --limits-calls off  no "Track limits, 3 of 4." calls
@@ -611,7 +617,8 @@ KNOWN LIMITS
   gives no live tyre pressure, so there is no puncture call, and no flag for a
   lost wheel or bodywork. A puncture in Le
   Mans Ultimate has not been seen live yet, nor a lost wheel or bodywork, nor
-  the pit limiter in either game, nor a Le Mans Ultimate replay or the monitor. The track
+  the pit limiter in either game, nor a Le Mans Ultimate replay or the monitor,
+  nor its brake temperatures. The track
   map appears after your first clean lap. If it looks mirrored, please say so.
   In both games the track map is drawn from whole clean laps only, never the
   lap you leave the pits on or come in on, so the pit exit and entry roads
