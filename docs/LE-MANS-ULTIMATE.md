@@ -154,6 +154,28 @@ The game's class names are mapped to the names the screens have colours for:
 Any other name is shown as the game gives it ("Unknown" if it is empty). Only
 GT3 has been seen live.
 
+### Slower classes ahead
+
+Driving a faster class (a Hypercar, an LMP2), Bernie says when you are catching
+cars of a slower class, once per group: "GT3s ahead, two cars, 3 seconds." In a
+race she adds "they're fighting" or "one is their class leader" when it is
+true. The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4)
+(MIT licence; thanks to its authors: its multi-class warnings call the slower
+cars ahead, say when they include their class leader or two of them are
+fighting, within 30 m of each other on the same lap, skip cars stopped or in
+the pits, and do not warn twice about the same drivers); the rules are the
+app's own code, in seconds rather than metres (`traffic.py`). It reads only
+what the traffic calls already read from the shared memory: each car's class,
+place (`mPlace`, for the class places), laps, lap distance, speed, pit lane
+flag and finish status. Never for a car under 11 mph (18 km/h, CrewChief's 5 m/s),
+in the pit lane or out of the race. A group is said once, as its nearest car
+comes within 3 seconds and you are gaining on it; never under 1.5 seconds; at
+most one every 45 seconds (15 with a class leader or a fight in it); said only
+with the voice free and after the radio's pause after its last call, and never
+while another car is alongside or in a pack.
+Not on a race's first lap. The app only reads: nothing is written to the game.
+**Not yet seen live:** the call in a real multi-class race.
+
 ### Flags
 
 | What | How it is read |
@@ -857,6 +879,9 @@ These are still assumptions:
 - the yellow ahead call: whether "Yellow in sector two." comes as the
   sector goes yellow, looking ahead from the car's own sector number (see
   the Local yellows row above);
+- the slower classes ahead call ("GT3s ahead, two cars, 3 seconds."): how
+  often it comes in a real multi-class race from a Hypercar or an LMP2, and
+  whether 3 seconds is early enough (see [Slower classes ahead](#slower-classes-ahead));
 - the pit limiter: whether `mSpeedLimiter`, `mSpeedLimiterAvailable` and
   `mInRealtime` move as the app assumes (see the Pit limiter row above);
 - the brake temperatures: whether `mBrakeTemp` reads in kelvin as CrewChief

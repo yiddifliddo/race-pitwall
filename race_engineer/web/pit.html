@@ -450,10 +450,13 @@ function drawCall(s) {
     : d.risk || (lockedKey === 'cover' && d.text) ? d.text : (a.offered || lockedKey === 'undercut') && a.text ? a.text : '';
   $('c-uc').style.display = ucText ? 'block' : 'none';
   $('c-uc').textContent = ucText;
-  // A faster class closing from behind (traffic.py), and the blue flag: shown whether or not it is spoken.
+  // A faster class closing from behind (traffic.py), the nearest slower-class car being caught ahead
+  // (within 4 s), and the blue flag: shown whether or not it is spoken.
   const tf = s.traffic || {}, near = tf.nearest;
+  const ahead = (tf.ahead || []).find(c => c.closing && c.gap_s <= 4);
   const tfText = p.finished || s.session.finished || p.in_pit ? ''
-    : [tf.blue_flag ? 'BLUE FLAG' : '', near ? `${near.cls} #${near.number} ${num(near.gap_s, 1)} s behind` : ''].filter(Boolean).join(' · ');
+    : [tf.blue_flag ? 'BLUE FLAG' : '', near ? `${near.cls} #${near.number} ${num(near.gap_s, 1)} s behind` : '',
+       ahead ? `${ahead.cls} #${ahead.number} ${num(ahead.gap_s, 1)} s ahead` : ''].filter(Boolean).join(' · ');
   $('c-traffic').style.display = tfText ? 'inline-block' : 'none';
   $('c-traffic').className = tf.blue_flag ? 'blue' : '';
   $('c-traffic').textContent = tfText;

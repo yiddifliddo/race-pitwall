@@ -185,6 +185,15 @@ gives it, with grey cars on the map. The short name is often empty in AI and
 hosted sessions: then a class word in the car's name ("Porsche 911 GT3 R" is
 GT3), then "Class" and iRacing's class number.
 
+The traffic calls use these classes in iRacing too: a faster class closing
+from behind, and, driving a GTP or an LMP2, the slower classes ahead ("GT3s
+ahead, two cars, 3 seconds.", once per group; see the user manual's
+[Slower classes ahead](USER-MANUAL.md#slower-classes-ahead)). Which classes are
+slower comes from `CarClassRelSpeed` first. A car is stopped (never called)
+when its `speed_kph` above, from how fast its lap distance grows, is under 11
+mph; a car on pit road or out of the race (`ReasonOutStr`) is never called
+either.
+
 ### Flags
 
 | What | How it is read |

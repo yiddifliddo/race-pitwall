@@ -566,7 +566,8 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --sector-calls off  no spoken fastest sectors
   --lap-calls off   no lap time calls at the line
   --tyre-calls off  no tyre temperature, brake or wear calls, no tyre reports
-  --traffic-calls off  no traffic or blue flag calls
+  --traffic-calls off  no traffic calls (faster cars behind, slower classes
+                       ahead) or blue flag calls
   --plan-calls off  the plans are not read out before a stop
   --limits-calls off  no "Track limits, 3 of 4." calls
   --duck-game off   leave the game's volume alone during calls

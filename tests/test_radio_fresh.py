@@ -473,7 +473,20 @@ class UrgentFirstTests(unittest.TestCase):
         cid = next(x["id"] for x in ev.rows if x["event"] == "made")
         self.assertIn("a pit call goes first", [x.get("why") for x in ev.rows if x["id"] == cid])
 
-    def app(self, radio_calls, pit_calls, traffic_calls=()):
+    def test_spacing_runs_from_an_info_call_to_its_end_and_the_pause_after(self):
+        # Radio.spacing: what the server hands the slower classes ahead call (traffic.py).
+        from race_engineer.radio import SPACING_S, speech_s
+        r = Radio()
+        self.assertFalse(r.spacing())                                  # no update yet
+        r.update(rt.snap(100, [rt.car(1, 0.1)]), rt.state(100), [])
+        self.assertFalse(r.spacing())
+        r.spoke("GT3 ahead, 3 seconds.")
+        end = 100 + speech_s("GT3 ahead, 3 seconds.") + SPACING_S
+        self.assertTrue(r.spacing())
+        self.assertTrue(r.spacing(end - 0.1))
+        self.assertFalse(r.spacing(end + 0.1))
+
+    def app(self, radio_calls, pit_calls, traffic_calls=(), traffic_priority=None, radio_spacing=None):
         from race_engineer.server import App
         from race_engineer.simulator import Simulator
         from race_engineer.voice import TRAFFIC
@@ -514,10 +527,13 @@ class UrgentFirstTests(unittest.TestCase):
                 return had
 
             def spoke(self, words, now=None):
-                pass
+                seen.setdefault("spoken", []).append(str(words))
 
             def forget(self, why):
                 pass
+
+        if radio_spacing is not None:              # the radio's pause after its last info call
+            FakeRadio.spacing = lambda self, now=None: seen.setdefault("spacing_at", now) is not None and radio_spacing
 
         class FakeCalls:
             def update(self, state, voice_free=True, speaker_free=None):
@@ -530,9 +546,16 @@ class UrgentFirstTests(unittest.TestCase):
         class FakeTraffic:
             calls = []
 
-            def update(self, snap, state, profile):
-                self.calls = [TrafficCall(w, 3.0, "traffic") for w in traffic_calls]
+            def update(self, snap, state, profile, voice_free=True, info_spaced=False):
+                seen["traffic_free"], seen["traffic_spaced"] = voice_free, info_spaced
+                self.calls = [TrafficCall(w, 3.0, "traffic", priority=TRAFFIC if traffic_priority is None else traffic_priority)
+                              for w in traffic_calls]
                 return {}
+
+            def hold_back(self, why):
+                seen.setdefault("traffic_held_back", []).append(why)
+                had, self.calls = bool(self.calls), [c for c in self.calls if c.priority != INFO]
+                return had
 
             def phrases(self):
                 return []
@@ -549,6 +572,7 @@ class UrgentFirstTests(unittest.TestCase):
                 return True
 
         app = App(Source, log_dir=None, use_claude=False, hz=1000.0)
+        self.addCleanup(app.close)
         app.speaker, app.radio, app.calls, app.traffic = Ear(), FakeRadio(), FakeCalls(), FakeTraffic()
         with self.assertRaises(_End):
             app.run_forever()
@@ -567,6 +591,38 @@ class UrgentFirstTests(unittest.TestCase):
         heard, held_back, seen, _ = self.app(["Rear left tread down to 69 percent."], [], ["Hypercar, 2 seconds."])
         self.assertEqual(heard, [("Hypercar, 2 seconds.", False)])
         self.assertEqual((seen["radio_free"], seen["pit_free"]), (False, False))
+
+    def test_the_slower_cars_call_is_told_the_voice_and_spaces_the_radio(self):
+        # The traffic calls are told whether the voice is free (the slower classes ahead are made
+        # only then), and one at the info level counts for the radio's spacing (Radio.spoke); a
+        # faster car's call (the traffic level) does not.
+        heard, _held, seen, _ = self.app([], [], ["GT3 ahead, 3 seconds."], traffic_priority=INFO)
+        self.assertEqual(heard, [("GT3 ahead, 3 seconds.", False)])
+        self.assertIs(seen["traffic_free"], True)
+        self.assertEqual(seen.get("spoken"), ["GT3 ahead, 3 seconds."])
+        heard, _held, seen, _ = self.app([], [], ["Hypercar, 2 seconds."])
+        self.assertEqual(heard, [("Hypercar, 2 seconds.", False)])
+        self.assertIsNone(seen.get("spoken"))
+
+    def test_the_slower_cars_call_is_told_the_radio_spacing(self):
+        # The radio's pause after its last info call (Radio.spacing, at the session time) is handed
+        # to the traffic calls, so the slower classes ahead wait for it as the radio's own calls do.
+        for spacing in (True, False):
+            _heard, _held, seen, _ = self.app([], [], ["GT3 ahead, 3 seconds."], traffic_priority=INFO,
+                                              radio_spacing=spacing)
+            self.assertIs(seen["traffic_spaced"], spacing)
+            self.assertIsInstance(seen["spacing_at"], float)
+        _heard, _held, seen, _ = self.app([], [], [])               # a radio without it: no pause
+        self.assertIs(seen["traffic_spaced"], False)
+
+    def test_an_urgent_pit_call_holds_the_slower_cars_call_back(self):
+        # In the same update as an urgent pit call the slower-cars call would wait behind it and be
+        # dropped as stale: it is taken back (Traffic.hold_back), and the radio is not spaced for it.
+        from race_engineer.pitcalls import Call
+        heard, _held, seen, _ = self.app([], [Call("Box this lap.")], ["GT3 ahead, 3 seconds."], traffic_priority=INFO)
+        self.assertEqual(heard, [("Box this lap.", True)])
+        self.assertEqual(seen.get("traffic_held_back"), ["pit"])
+        self.assertIsNone(seen.get("spoken"))
 
 
 class FindingsTests(unittest.TestCase):

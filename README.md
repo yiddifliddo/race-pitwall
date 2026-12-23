@@ -299,7 +299,9 @@ and troubleshooting, in plain words. This README is the project overview.
   there in its place.) The start window and the Setup page's Claude panel show "✓ Key
   loaded" (never the key itself).
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
-  seconds ("Hypercar, 3 seconds."), and the blue flag, shown on the pit screen too.
+  seconds ("Hypercar, 3 seconds."), slower classes you are catching once per
+  group ("GT3s ahead, two cars, 3 seconds, they're fighting."), and the blue
+  flag, shown on the pit screen too.
 - **The engineer's radio:** over the line, the lap time with one of three in
   turn: against your lap before (and "best lap"), the gaps ahead and behind with
   what you gained or lost, or the last five laps' average; cold tyres after a

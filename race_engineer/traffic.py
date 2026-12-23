@@ -1,16 +1,18 @@
-"""Faster cars behind, and blue flags.
+"""Faster cars behind, slower classes ahead, and blue flags.
 
 In a race with more than one class, cars of a faster class catch the player from behind: a
-Hypercar or an LMP2 on a GT3. Traffic.update() is fed every update (the Snapshot, the Engineer's
-state and its lap profile) and gives the screens a "traffic" object and the voice a few short calls.
+Hypercar or an LMP2 on a GT3. And a player in a faster class catches the slower ones: the GT3s
+ahead of a Hypercar. Traffic.update() is fed every update (the Snapshot, the Engineer's state and
+its lap profile) and gives the screens a "traffic" object and the voice a few short calls.
 
 Which classes are faster (faster_classes), best source first, for each other class against the
 player's: the game's own class speed (iRacing's CarClassRelSpeed, when the classes differ); the
 lap times of this session (the median of each class's best laps, at least 1% quicker); the
 game's estimate of each class's lap (iRacing's CarClassEstLapTime, Le Mans Ultimate's
 mEstimatedLapTime); and only when there is none of those, the usual order of the class names
-(Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). A car of the player's own class, or of a
-slower one, is never called (same-class leaders lapping the player could be added later).
+(Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). A slower class is one the player's class is
+faster than, by the same rules. A car of the player's own class is never called (same-class
+leaders lapping the player could be added later).
 
 How far behind: the road distance from the car to the player (round the lap, over the line if
 need be, whatever lap either is on), turned into seconds as the rest of the app turns distance
@@ -33,11 +35,39 @@ from now, at the rate it is closing), and a call not started in time is dropped 
 late (5 s: 2 s; 3 s: 1.5 s; 1 s: 0.8 s; blue flag: 3 s). The same step for another car within
 2.5 s of the last call is not said again.
 
+Slower classes ahead (the idea from CrewChief V4's multi-class warnings, written again here): when
+the player is catching cars of a slower class, once per group, as its nearest car comes within
+3 s ahead on the road (the time the player needs to reach where it is now, from the player's lap
+profile at the player's own lap time) and the player is gaining on it (0.05 s a second or more):
+    "GT3 ahead, 3 seconds."               one car
+    "GT3s ahead, two cars, 3 seconds."    the slower cars within 2 s beyond the nearest one
+    "LMP2 and GT3 ahead, three cars, 3 seconds."   mixed classes, the nearest's first
+    "..., they're fighting."              (a race) two of them within 1 s of each other on the road,
+                                          on the same lap and next to each other in their class
+    "..., their class leader." / "..., one is their class leader."   (a race) P1 in its class
+Never for a car stopped (under 11 mph, 18 km/h: CrewChief's 5 m/s), in the pit lane or out of the
+race, and never once its nearest car is within 1.5 s (the driver can see it by then). A group is
+said once: a call needs a car not already called (each car stays called until it is passed, gone more
+than 8 s ahead, stopped or into the pits). Not too often: 45 s at least between two of these
+calls, 15 s when the new group has its class leader or a fight in it (a race). In a race not on
+the player's first lap (the field is still sorting itself out); in practice and qualifying too,
+with no class leader or fight said there. It is the quietest of the traffic calls: said at the
+voice's info level (it cuts nothing off, and the faster car behind, the blue flag and the pit
+calls go first), worded as it is made and made only when the voice is free (server.py passes
+voice_free), not in the radio's pause after its last info call (server.py passes info_spaced:
+Radio.spacing), and not while another car is within CLOSE_S on the road or there is a pack
+(PACK_CARS within PACK_S), as the radio's own info calls wait (radio.py). An urgent pit call in the
+same update takes it back (hold_back): it is made again at the next free moment. While it waits it is worded again
+with the gap of that moment; once the nearest car is within 1.5 s it is dropped unsaid. Not in the
+same update as a faster car's call or the blue flag. A call not started within 1.5 s is dropped.
+The app only reads the game for it, as for everything else.
+
 Nothing is said (the blue flag included) in the pit lane, before and just after a race start (the
 formation lap and its first seconds: the sources' "no_racing"), under a full-course yellow, or
-once the player's race is over; the steps carry on quietly, so there is no burst of calls after. In every session (practice
+once the player's race is over; the steps carry on quietly, so there is no burst of calls after
+(a group of slower cars seen then counts as called). In every session (practice
 and qualifying too: a faster car on a flying lap is exactly when to know). The screens show the
-cars behind whether the calls are on or off. Standard library only.
+cars behind and ahead whether the calls are on or off. Standard library only.
 """
 from __future__ import annotations
 
@@ -49,8 +79,9 @@ from collections import deque
 from pathlib import Path
 
 from .lapprofile import LapProfile
-from .model import full_course_yellow
-from .voice import TRAFFIC, load_settings, number_words
+from .model import full_course_yellow, session_kind
+from .radio import CLOSE_S, PACK_CARS, PACK_S
+from .voice import INFO, TRAFFIC, load_settings, number_words
 
 STEPS = (5.0, 3.0, 1.0)          # the calls, in seconds behind
 WATCH_S = 8.0                    # cars this close are shown
@@ -65,6 +96,18 @@ ORDINARY_LAP = 1.07              # a last lap within 7% of the car's best is an 
 STALE_S = {5.0: 2.0, 3.0: 1.5, 1.0: 0.8}
 BLUE_STALE_S = 3.0
 BLUE_CLEAR_S = 3.0               # the blue flag must be gone this long before a new one is said
+# Slower classes ahead.
+AHEAD_AT_S = 3.0                 # a group is called as its nearest car comes this close ahead...
+AHEAD_MIN_S = 1.5                # ... and never once it is this close (the driver can see it)
+AHEAD_GROUP_S = 2.0              # slower cars this far beyond the nearest one are in its group
+AHEAD_WATCH_S = 8.0              # slower cars this close ahead are followed (and shown)
+AHEAD_MIN_CLOSING = 0.05         # s of gap a second the player must be gaining on the nearest one
+FIGHT_S = 1.0                    # two of a group this close on the road, next in their class: fighting
+AHEAD_QUIET_S = 45.0             # a new group no sooner than this after the last of these calls...
+AHEAD_NEWS_QUIET_S = 15.0        # ... or this, with its class leader or a fight in it (a race)
+AHEAD_STALE_S = 1.5              # the call is dropped if not started within this
+AHEAD_FROM_LAPS = 1              # in a race, from the player's second lap (this many laps done)
+STOPPED_KPH = 18.0               # a car slower than this (5 m/s, as CrewChief) is stopped: never called
 # The usual order of the class names, quickest first: used only when the game and the laps say nothing.
 NAME_RANK = {"Hypercar": 0, "GTP": 0, "LMP2": 1, "LMP3": 2, "GTE": 3, "LMGT3": 4, "GT3": 4, "GT4": 5, "TCR": 6}
 SPOKEN = {"LMGT3": "GT3"}        # what a driver calls it
@@ -72,14 +115,17 @@ SPOKEN = {"LMGT3": "GT3"}        # what a driver calls it
 
 class TrafficCall(str):
     """One traffic call: its words, how long it may wait before it is dropped, and its tag (a newer
-    call with the same tag replaces it while it waits). Said at the traffic level (voice.TRAFFIC)."""
+    call with the same tag replaces it while it waits). Said at the traffic level (voice.TRAFFIC),
+    the slower classes ahead at the info level (voice.INFO)."""
     urgent = False
     priority = TRAFFIC
 
-    def __new__(cls, text: str, stale_s: float, tag: str, figures: dict | None = None):
+    def __new__(cls, text: str, stale_s: float, tag: str, figures: dict | None = None,
+                priority: int = TRAFFIC):
         call = super().__new__(cls, text)
         call.stale_s, call.tag = stale_s, tag
         call.figures = figures                   # what it was made from, for the radio log
+        call.priority = priority
         return call
 
 
@@ -101,6 +147,27 @@ def approach_words(classes: list[str], step: float) -> str:
     if step >= 3.0:
         return f"{who}, 3 seconds."
     return f"{who}, 1 second."
+
+
+def ahead_words(classes: list[str], gap_s: float, leader: bool = False, fighting: bool = False) -> str:
+    """The call for a group of slower cars ahead (their classes, nearest first): "GT3 ahead, 3
+    seconds.", "GT3s ahead, two cars, 3 seconds, they're fighting, one is their class leader."."""
+    names = [SPOKEN.get(n, n) for n in dict.fromkeys(classes)]
+    n = len(classes)
+    if n == 1:
+        who = f"{names[0]} ahead"
+    elif len(names) == 1:
+        who = f"{names[0]}s ahead, {number_words(n)} cars"
+    else:
+        who = f"{' and '.join(names[:2])} ahead, {number_words(n)} cars"
+    secs = max(1, int(gap_s + 0.5))
+    words = f"{who}, {secs} second{'' if secs == 1 else 's'}"
+    if fighting and n > 1:
+        words += ", they're fighting"
+    if leader:
+        words += (", their class leader" if n == 1 else ", one is their class leader" if len(names) == 1
+                  else ", one is a class leader")
+    return words + "."
 
 
 def _ok(x) -> bool:
@@ -146,6 +213,22 @@ def faster_classes(cars, mine: str, extra: dict | None) -> tuple[set[str], str |
     return out, next((s for s in order if s in used), None)
 
 
+def slower_classes(cars, mine: str, extra: dict | None) -> set[str]:
+    """The classes `mine` is quicker than: each other class for which faster_classes says `mine`
+    is a faster one (the same sources, in the same order)."""
+    others = {c.cls for c in cars} - {mine}
+    return {cls for cls in others if mine in faster_classes(cars, cls, extra)[0]}
+
+
+def class_places(cars) -> dict[int, int]:
+    """Each running car's place in its class (by its overall place; cars out of the race left out)."""
+    by_cls: dict[str, list] = {}
+    for c in cars:
+        if not c.out and isinstance(c.place, int) and c.place > 0:
+            by_cls.setdefault(c.cls, []).append(c)
+    return {c.id: i + 1 for group in by_cls.values() for i, c in enumerate(sorted(group, key=lambda c: c.place))}
+
+
 class _Chaser:
     """One faster car behind: its recent gaps, and the step last called on this approach."""
 
@@ -175,19 +258,36 @@ class Traffic:
         self._blue_seen = 0.0
         self._blue_count = 0
         self._faster: tuple[str, ...] = ()
+        # The slower classes ahead.
+        self._slower: tuple[str, ...] = ()
+        self._ahead: dict[int, _Chaser] = {}     # the slower cars followed ahead (their gaps)
+        self._ahead_said: set[int] = set()       # ... those already in a call (or seen while quiet)
+        self._ahead_last: float | None = None    # session time of the last slower-cars call
+        self._ahead_wait: str | None = None      # why a due call waits now (for the screens)
+        self._ahead_undo: tuple | None = None    # what making this update's call changed (hold_back)
 
-    def update(self, snap, state: dict | None = None, profile: LapProfile | None = None) -> dict:
+    def update(self, snap, state: dict | None = None, profile: LapProfile | None = None,
+               voice_free: bool = True, info_spaced: bool = False) -> dict:
+        """`voice_free`: nothing being said or waiting (server.py); `info_spaced`: the radio's pause after
+        its last info call still runs (Radio.spacing). The slower-cars call is made only when the voice
+        is free and the pause is over."""
         self.calls = []
+        self._ahead_undo = None
         now = snap.elapsed_s
         if self._last_t is not None and now < self._last_t - 1.0:
             self._cars.clear()                   # the session clock went back: a restart
             self._last_call = None
+            self._ahead.clear()
+            self._ahead_said.clear()
+            self._ahead_last = None
         self._last_t = now
         me = next((c for c in snap.cars if c.id == snap.player_id), None)
         if me is None:
             return self._state(None, set(), None, [], False, None)
         faster, order_from = faster_classes(snap.cars, me.cls, snap.extra)
         self._faster = tuple(sorted(faster))
+        slower = slower_classes(snap.cars, me.cls, snap.extra)
+        self._slower = tuple(sorted(slower))
         quiet = self._quiet(snap, state, me)
         extra = snap.extra or {}
         profile = profile or LapProfile()
@@ -227,26 +327,169 @@ class Traffic:
             self._approach(tracked, now, say=self.calls_on and quiet is None)
         blue = bool(extra.get("blue_flag"))
         self._blue(blue, now, say=self.calls_on and quiet is None)
-        return self._state(me, faster, order_from, tracked, blue, quiet)
+        ahead = self._follow_ahead(snap, me, slower, profile, paces, est, length, now)
+        self._ahead_wait = None
+        if quiet != "finished":
+            self._ahead_call(snap, me, ahead, profile, paces, est, length, now, quiet, voice_free, info_spaced)
+        return self._state(me, faster, order_from, tracked, blue, quiet, ahead)
 
     # -- the parts --------------------------------------------------------------------------------
-    def _gap(self, c, me, behind: float, profile, paces, est, length) -> float | None:
-        """Seconds the car needs to reach where the player is now (see the module notes)."""
-        lap_s = None
+    @staticmethod
+    def _lap_s(c, paces, est) -> float | None:
+        """The car's own lap time for turning distance into time: its last ordinary lap, else its
+        best, else its class's pace, else the game's estimate for its class (None: none known)."""
         best, last = c.best_lap_s, c.last_lap_s
         if _ok(last) and (not _ok(best) or last <= best * ORDINARY_LAP):
-            lap_s = last
-        elif _ok(best):
-            lap_s = best
-        elif _ok(paces.get(c.cls)):
-            lap_s = paces[c.cls]
-        elif _ok(est.get(c.cls)):
-            lap_s = est[c.cls]
+            return last
+        if _ok(best):
+            return best
+        if _ok(paces.get(c.cls)):
+            return paces[c.cls]
+        if _ok(est.get(c.cls)):
+            return est[c.cls]
+        return None
+
+    def _gap(self, c, me, behind: float, profile, paces, est, length) -> float | None:
+        """Seconds car `c` needs to reach where car `me` is now, `behind` of a lap ahead of it (see
+        the module notes). Called the other way round for the slower cars ahead: the player is `c`."""
+        lap_s = self._lap_s(c, paces, est)
         if lap_s is not None:
             return profile.seconds_between(c.lap_frac, me.lap_frac, lap_s)
         if length is None:
             return None
         return behind * length / max(c.speed_kph / 3.6, 15.0) if math.isfinite(c.speed_kph) else None
+
+    def _follow_ahead(self, snap, me, slower, profile, paces, est, length, now) -> list:
+        """The slower-class cars ahead within AHEAD_WATCH_S: [(gap, closing, car, record)], nearest
+        first. Never a car stopped, in the pit lane or out of the race (nor any while the player is
+        in the pit lane); a car no longer followed is no longer called either."""
+        out, seen = [], set()
+        if slower and not me.in_pit and math.isfinite(me.lap_frac):
+            for c in snap.cars:
+                if c.id == me.id or c.cls not in slower or c.in_pit or c.out:
+                    continue
+                if not (math.isfinite(c.lap_frac) and math.isfinite(c.speed_kph)) or c.speed_kph < STOPPED_KPH:
+                    continue
+                ahead = (c.lap_frac - me.lap_frac) % 1.0
+                if ahead > 0.5:
+                    continue                     # behind on the road: passed, or never ahead
+                gap = self._gap(me, c, ahead, profile, paces, est, length)
+                if gap is None or gap > AHEAD_WATCH_S:
+                    continue
+                rec = self._ahead.get(c.id) or _Chaser()
+                if rec.hist and abs(gap - rec.hist[-1][1]) > 3.0:
+                    rec = _Chaser()              # a jump: start again
+                self._ahead[c.id] = rec
+                seen.add(c.id)
+                rec.hist.append((now, gap))
+                while len(rec.hist) > 2 and now - rec.hist[1][0] >= CLOSING_SPAN_S:
+                    rec.hist.popleft()
+                out.append((gap, rec.closing(now), c, rec))
+        for gone in set(self._ahead) - seen:
+            del self._ahead[gone]                # passed, gone away, stopped, in the pits or out
+        self._ahead_said &= seen
+        out.sort(key=lambda t: t[0])
+        return out
+
+    def _ahead_call(self, snap, me, ahead: list, profile, paces, est, length, now, quiet, voice_free,
+                    info_spaced=False) -> None:
+        """The slower cars ahead: one call per group (see the module notes)."""
+        if not ahead:
+            return
+        gap0, closing0, _lead, _rec = ahead[0]
+        if closing0 is None or closing0 < AHEAD_MIN_CLOSING or gap0 < AHEAD_MIN_S:
+            return
+        if gap0 - closing0 * LEAD_S > AHEAD_AT_S:
+            return                               # not there yet
+        group = [t for t in ahead if t[0] <= gap0 + AHEAD_GROUP_S]
+        ids = {t[2].id for t in group}
+        if ids <= self._ahead_said:
+            return                               # this group has been called
+        race = session_kind(snap.extra) == "Race"
+        if not self.calls_on or quiet is not None or (race and (me.laps or 0) < AHEAD_FROM_LAPS):
+            self._ahead_said |= ids              # seen while quiet: no call for it after
+            return
+        if self.calls:
+            self._ahead_wait = "traffic"         # a faster car behind or the blue flag goes first
+            return
+        if not voice_free:
+            self._ahead_wait = "voice"
+            return
+        if info_spaced:
+            self._ahead_wait = "radio"           # the radio's pause after its last info call
+            return
+        if self._crowded(snap, me, ids, profile, paces, est):
+            self._ahead_wait = "close"
+            return
+        leader = fighting = False
+        if race:
+            places = class_places(snap.cars)
+            leader = any(places.get(t[2].id) == 1 for t in group)
+            fighting = self._fighting(group, places, profile, paces, est)
+        wait = AHEAD_NEWS_QUIET_S if (leader or fighting) else AHEAD_QUIET_S
+        if self._ahead_last is not None and now - self._ahead_last < wait:
+            self._ahead_wait = "spacing"
+            return
+        words = ahead_words([t[2].cls for t in group], gap0, leader, fighting)
+        self._ahead_undo = (set(self._ahead_said), self._ahead_last, self._last_text)
+        self._ahead_said |= ids
+        self._ahead_last = now
+        self._last_text = words
+        self.calls.append(TrafficCall(words, AHEAD_STALE_S, "slower",
+                                      {"gap_s": round(gap0, 2), "closing_s_per_s": round(closing0, 3),
+                                       "cars": [t[2].number for t in group], "leader": leader,
+                                       "fighting": fighting}, priority=INFO))
+
+    def _crowded(self, snap, me, group_ids: set, profile, paces, est) -> bool:
+        """Another car (not one of the group) within CLOSE_S of the player on the road, either side,
+        or PACK_CARS of them within PACK_S: the radio's info calls wait then, and so does this one."""
+        lap_s = self._lap_s(me, paces, est)
+        length = snap.track_length_m if _ok(snap.track_length_m) else None
+        near = 0
+        for c in snap.cars:
+            if c.id == me.id or c.id in group_ids or c.in_pit or c.out or not math.isfinite(c.lap_frac):
+                continue
+            ahead = (c.lap_frac - me.lap_frac) % 1.0
+            if lap_s is not None:
+                s = (profile.seconds_between(me.lap_frac, c.lap_frac, lap_s) if ahead <= 0.5
+                     else profile.seconds_between(c.lap_frac, me.lap_frac, lap_s))
+            elif length is not None and math.isfinite(me.speed_kph):
+                s = min(ahead, 1.0 - ahead) * length / max(me.speed_kph / 3.6, 15.0)
+            else:
+                continue
+            if s < CLOSE_S:
+                return True
+            near += s < PACK_S
+        return near >= PACK_CARS
+
+    def _fighting(self, group: list, places: dict, profile, paces, est) -> bool:
+        """Two of the group within FIGHT_S of each other on the road, of one class, on the same lap
+        and next to each other in it (CrewChief's "fighting", in seconds rather than metres)."""
+        for i, (g_a, _ca, a, _ra) in enumerate(group):
+            for g_b, _cb, b, _rb in group[i + 1:]:
+                if a.cls != b.cls or a.id not in places or b.id not in places:
+                    continue
+                if abs(places[a.id] - places[b.id]) != 1:
+                    continue
+                if abs((a.laps + a.lap_frac) - (b.laps + b.lap_frac)) >= 0.5:
+                    continue                     # a lap apart: one is lapping the other
+                lap_s = self._lap_s(a, paces, est)   # `a` is the nearer: behind `b` on the road
+                apart = profile.seconds_between(a.lap_frac, b.lap_frac, lap_s) if lap_s else g_b - g_a
+                if apart <= FIGHT_S:
+                    return True
+        return False
+
+    def hold_back(self, why: str = "") -> bool:
+        """The slower-cars call made this update must wait after all (an urgent pit call goes in the
+        same update: behind it, it would be dropped as stale): taken out of the calls, with what making
+        it changed undone, so it is made again, with the gap of that moment, at the next free one.
+        False if none was made."""
+        undo, self._ahead_undo = self._ahead_undo, None
+        if undo is None:
+            return False
+        self.calls = [c for c in self.calls if c.priority != INFO]
+        self._ahead_said, self._ahead_last, self._last_text = undo
+        return True
 
     def _approach(self, tracked: list, now: float, say: bool) -> None:
         """The 5 / 3 / 1 s calls: at most one a update, for the nearest car at the most urgent step."""
@@ -305,12 +548,19 @@ class Traffic:
             return "yellow"
         return None
 
-    def _state(self, me, faster, order_from, tracked, blue, quiet) -> dict:
+    def _state(self, me, faster, order_from, tracked, blue, quiet, ahead=()) -> dict:
         cars = [{"id": c.id, "number": c.number, "cls": c.cls, "gap_s": round(gap, 1),
                  "closing_s_per_s": None if cl is None else round(cl, 3),
                  "closing": cl is not None and cl >= MIN_CLOSING}
                 for gap, cl, c, _rec in tracked if gap <= WATCH_S][:6]
+        slower_cars = [{"id": c.id, "number": c.number, "cls": c.cls, "gap_s": round(gap, 1),
+                        "closing_s_per_s": None if cl is None else round(cl, 3),
+                        "closing": cl is not None and cl >= AHEAD_MIN_CLOSING, "called": c.id in self._ahead_said}
+                       for gap, cl, c, _rec in ahead][:6]
         return {
+            "slower_classes": sorted(self._slower, key=lambda k: (NAME_RANK.get(k, 9), k)) if me else [],
+            "ahead": slower_cars,                # slower-class cars ahead within AHEAD_WATCH_S, nearest first
+            "ahead_wait": self._ahead_wait,      # why a due slower-cars call waits now (None: none waits)
             "on": self.calls_on,                 # the spoken calls (the screens show it either way)
             "active": bool(faster),              # a faster class than the player's is in the session
             "cls": me.cls if me else None,
@@ -332,6 +582,8 @@ class Traffic:
         for cls in self._faster:
             for step in STEPS:
                 out += [approach_words([cls], step), approach_words([cls, cls], step)]
+        for cls in self._slower:                 # the usual slower-cars calls, at 3 seconds
+            out += [ahead_words([cls], AHEAD_AT_S), ahead_words([cls, cls], AHEAD_AT_S)]
         return tuple(out)
 
 

@@ -1355,6 +1355,12 @@ class Radio:
         if at is not None:
             self._quiet_until = max(self._quiet_until, at + speech_s(words) + SPACING_S)
 
+    def spacing(self, now: float | None = None) -> bool:
+        """The pause after the last info call (spoke) still runs: the slower classes ahead call
+        (traffic.py, told by the server) waits for it as the radio's own info calls do."""
+        at = self._last_t if now is None else now
+        return at is not None and at < self._quiet_until
+
     def _hold(self, build, now: float, keep: float, tag: str | None = None, again: bool = False,
               figures: dict | None = None) -> None:
         """Hold a call until it can be said. `build`: its words (a str, said as they are, with

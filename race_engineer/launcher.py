@@ -1004,7 +1004,7 @@ def main(first_lines=(), started=None) -> None:
     tick(vf, 1, "Gaps to the cars ahead and behind, once a lap", v["gap_calls"])
     tick(vf, 2, "New best sectors", v["sector_calls"])
     tick(vf, 3, "Read the plans out when ready, and ask which one", v["plan_calls"])
-    tick(vf, 4, "Faster cars behind (5, 3, 1 seconds) and blue flags", v["traffic_calls"])
+    tick(vf, 4, "Faster cars behind (5, 3, 1 seconds), slower classes ahead and blue flags", v["traffic_calls"])
     # One row, as the window is already about as tall as a 1080-pixel screen.
     duck = ttk.Frame(vf)
     duck.grid(row=8, column=0, columnspan=2, sticky="w", pady=1)

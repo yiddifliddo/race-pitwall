@@ -639,7 +639,7 @@ class App:
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
-        self.traffic_calls = traffic_calls       # faster cars behind and blue flags (traffic.py, --traffic-calls)
+        self.traffic_calls = traffic_calls       # faster cars behind, slower classes ahead, blue flags (traffic.py, --traffic-calls)
         # The radio's calls (radio.py): {"lap", "tyre", "temp", "out", "pace", "close", "limits"} on or off
         # (all on when not given). The lap call carries the gaps, so with it on PitCalls makes no gap call
         # of its own.
@@ -1069,7 +1069,11 @@ class App:
                     self._log_limits()
                     # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
                     # Made first, so an info call does not go in the same update and wait behind one.
-                    state["traffic"] = self.traffic.update(snap, state, self.engineer.profile)
+                    # The slower classes ahead are at the info level, made only with the voice free and
+                    # the radio's pause after its last info call over (Radio.spacing).
+                    spaced = getattr(self.radio, "spacing", lambda now=None: False)(snap.elapsed_s)
+                    state["traffic"] = self.traffic.update(snap, state, self.engineer.profile,
+                                                           voice_free=self.speaker.free(), info_spaced=spaced)
                     # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
                     # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
                     # to the voice only when it is free, so each is said at once with the figures it was
@@ -1083,6 +1087,7 @@ class App:
                         # An urgent call goes now: a held radio call handed over this update waits for the
                         # next free moment instead (behind the urgent call it would be dropped as stale).
                         getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
+                        getattr(self.traffic, "hold_back", lambda why: False)("pit")   # ... the slower cars too
                     for words in pit:
                         urgent = getattr(words, "urgent", True)
                         self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None))
@@ -1094,6 +1099,8 @@ class App:
                     for words in self.traffic.calls:
                         self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
                                   tag=words.tag)
+                        if words.priority == INFO:         # the slower cars ahead: the radio's next info call
+                            self.radio.spoke(words)        # waits for it, as for a pit call's info line
                     self.speaker.precache(self.traffic.phrases())
                     self._bernie_tick()                    # Ask Bernie: the plan worked out, said, lapsed
                     state["voice"] = self.speaker.status()

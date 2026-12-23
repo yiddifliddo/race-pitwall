@@ -2152,8 +2152,9 @@ game, so you can pick and test the voice before you drive:
 - **Voice**: Piper p254, p226, p232 or p228, or the Windows voice. **Speed**:
   0.75, 0.85 or 1.0. **Test voice** says "Race engineer voice check. Box this
   lap." in the voice chosen.
-- **Faster cars behind (5, 3, 1 seconds) and blue flags**: the traffic calls
-  on or off (see [Faster cars behind, and blue flags](#faster-cars-behind-and-blue-flags)).
+- **Faster cars behind (5, 3, 1 seconds), slower classes ahead and blue
+  flags**: the traffic calls on or off (see [Faster cars behind, and blue flags](#faster-cars-behind-and-blue-flags)
+  and [Slower classes ahead](#slower-classes-ahead)).
 - A note when something is not right, for example "Using the Windows voice for
   now: the voice helper is loading."
 
@@ -2408,8 +2409,9 @@ is catching you from behind:
   that is not gaining on you is not called.
 - Which classes are faster: the game's own class speed (iRacing), else this
   session's lap times, else the game's estimate of each class's lap, else the
-  usual order (Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). Your own class,
-  and slower ones, are never called.
+  usual order (Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). Your own class
+  is never called, and slower ones are never called from behind (see
+  [Slower classes ahead](#slower-classes-ahead) for those you catch).
 - Nothing is said in the pit lane, before the start, under a full-course yellow
   (iRacing; a yellow flag in Le Mans Ultimate does not quieten them) or after
   your finish.
@@ -2421,6 +2423,40 @@ is catching you from behind:
 - Switch them with the start window's "Faster cars behind" tick (used at once
   while the race engineer runs), the tick on the Setup page's Voice panel, or
   `--traffic-calls on/off`. The choice is kept.
+
+### Slower classes ahead
+
+Driving a faster class (a Hypercar, an LMP2), Bernie tells you when you are
+catching cars of a slower class, once for each group:
+
+| Call | When |
+|---|---|
+| "GT3 ahead, 3 seconds." | A car of a slower class is 3 seconds ahead of you on the road and you are catching it. |
+| "GT3s ahead, two cars, 3 seconds." | The slower cars within 2 seconds beyond the nearest one are one group. Mixed classes: "LMP2 and GT3 ahead, three cars, 3 seconds." |
+| "..., they're fighting." | In a race: two of them within 1 second of each other on the road, on the same lap and next to each other in their class. |
+| "..., their class leader." / "..., one is their class leader." | In a race: P1 in its class is in the group. |
+
+- Each group once. A call needs a car not already called; hovering behind a
+  group, or dropping back and catching it again, says nothing more (unless it
+  got more than 8 seconds away, or you passed it).
+- Never for a car that is stopped, in the pit lane or out of the race, and
+  never once the nearest car is within 1.5 seconds (you can see it by then).
+- Not too often: at least 45 seconds between two of these calls, or 15
+  seconds when the new group has its class leader or a fight in it.
+- It is the quietest of the traffic calls. It is said only when the voice is
+  free and cuts nothing off; a faster car behind, a blue flag or a pit call
+  goes first. It waits while another car is alongside you or you are in a
+  pack, and for the short pause after the radio's last call (as the radio's
+  own calls wait), worded again with the gap of the moment it goes, and is
+  dropped once the nearest car is within 1.5 seconds.
+- Not on a race's first lap, in the pit lane, before the start, under a
+  full-course yellow (iRacing) or after your finish. In practice and
+  qualifying too, without the class leader or fight.
+- A GT3 hears nothing of this (it has no slower class in Le Mans Ultimate).
+- The pit screen shows the nearest slower car you are catching within 4
+  seconds ("LMGT3 #91 2.4 s ahead").
+- The same switch as the faster cars behind: the start window's tick, the
+  Setup page's tick or `--traffic-calls on/off`.
 
 ### The engineer's radio
 

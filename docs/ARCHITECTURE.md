@@ -124,8 +124,13 @@ In words:
 7. Add `session.track_rev` and `server_time` to the state.
 8. The calls (`_log_where` first: the session is live, so the radio log may
    open, and each of its lines gets the session time, lap and lap fraction).
-   `Traffic.update` first; `free = Speaker.free()` (nothing being said,
-   nothing waiting) and no traffic call this update.
+   `Traffic.update(..., voice_free=Speaker.free(), info_spaced=Radio.spacing())`
+   first (the slower classes ahead are made only with the voice free and the
+   radio's pause after its last info call over); `free = Speaker.free()`
+   (nothing being said, nothing waiting) and no traffic call this update. A
+   traffic call at the info level (the slower classes ahead) is told to the
+   radio (`Radio.spoke`) when it goes; an urgent pit call in the same update
+   takes it back (`Traffic.hold_back`), as it does the radio's.
    `Radio.update(snap, state, lap_log, voice_free=free)`, then
    `PitCalls.update(state, voice_free=free and no radio info call this update,
    speaker_free=free)` (the rejoin and "Out P_" calls wait for `speaker_free`)
@@ -2124,8 +2129,8 @@ tests use fakes.
 
 ### traffic.py
 
-`Traffic.update(snap, state, profile)` runs after the pit calls each update. It
-works out which classes are faster (`faster_classes`: iRacing's
+`Traffic.update(snap, state, profile, voice_free, info_spaced)` runs before the radio and
+the pit calls each update. It works out which classes are faster (`faster_classes`: iRacing's
 `CarClassRelSpeed`, this session's best laps, the games' estimated class laps,
 then class names), the road gap in seconds to each faster car behind (the
 player's lap profile at that car's lap time) and how fast it is closing, and
@@ -2136,6 +2141,29 @@ tag so a newer step replaces a waiting one. `phrases()` lets Piper make the
 calls beforehand (`Speaker.precache`). It is quiet under a full-course yellow
 as `model.full_course_yellow()` gives it (iRacing's caution), never from the
 flag: a Le Mans Ultimate yellow does not quieten it.
+
+The slower classes ahead (the idea from CrewChief V4's `MulticlassWarnings`,
+in the app's own code): `slower_classes` (each class the player's is faster
+than, by `faster_classes` turned round), `_follow_ahead` (the slower cars
+within 8 s ahead, never stopped under 11 mph (18 km/h), in the pits or out, the gap at
+the player's own lap time) and `_ahead_call`: one call per group (the cars
+within 2 s beyond the nearest), as the nearest comes within 3 s and the player
+gains 0.05 s a second or more, never under 1.5 s. `_ahead_said` keeps the cars
+called until they are no longer followed, so a group is said once. In a race
+`class_places` gives the class leader and `_fighting` two of the group within
+1 s on the road, on the same lap, next in their class. 45 s between these
+calls (15 s with a leader or a fight). It is a `TrafficCall` at the info level
+(`priority=INFO`, tag `"slower"`, 1.5 s stale): `update(..., voice_free=)`
+makes it only with the voice free, not in the radio's pause after its last
+info call (`info_spaced=`, from `Radio.spacing`), not in an update with a
+faster car's call or the blue flag, and not while `_crowded` (a car within
+radio.CLOSE_S, or radio.PACK_CARS within radio.PACK_S, as the radio's info
+calls wait; never a car in the pits or out of the race). The server tells the
+radio (`Radio.spoke`) when it goes, so the radio's next info call keeps its
+spacing, and an urgent pit call in the same update takes it back
+(`hold_back`: the cars count as not called, so it is made again, with the gap
+of then, at the next free moment). `state["traffic"]["ahead"]` and
+`ahead_wait` show it.
 
 ### radio.py
 

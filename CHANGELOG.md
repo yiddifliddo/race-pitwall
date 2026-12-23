@@ -269,6 +269,24 @@ While the version starts with 0, anything can still change between versions.
   (`game_gaps`). The closing rate only compares two gaps from the same
   place, never the game's figure with the app's own. Not yet seen live: how
   often the game refreshes them.
+- New call for slower classes ahead (the idea from CrewChief's multi-class
+  warnings): driving a faster class (a Hypercar or an LMP2), when you are
+  catching slower-class cars, Bernie says it once per group as the nearest
+  comes within 3 seconds ahead: "GT3 ahead, 3 seconds." or "GT3s ahead, two
+  cars, 3 seconds." In a race she adds "they're fighting" (two of them within
+  1 second of each other on the road, on the same lap and next to each other
+  in their class) and "their class leader" or "one is their class leader".
+  Never for a car stopped, in the pit lane or out of the race, never once the
+  nearest is within 1.5 seconds, and no repeat for the same group. At most
+  one every 45 seconds (15 seconds for a group with a class leader or a
+  fight). It is the quietest traffic call: it waits for the voice to be free,
+  never cuts anything off, waits while a car is alongside or in a pack and
+  for the pause after the radio's last call (as the radio's own calls do),
+  goes after an urgent pit call made at the same moment, and not on a race's
+  first lap. The traffic calls
+  switch covers it (start window, Setup page, `--traffic-calls`). The pit
+  screen shows the nearest slower car being caught ("LMGT3 #91 2.4 s
+  ahead"). Both games.
 
 ## [0.7.5] - 2026-12-22
 

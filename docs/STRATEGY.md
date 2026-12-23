@@ -3122,7 +3122,11 @@ Rules:
   at the line is a fact of the line: it may wait 15 s. A new best sector is a
   fact of the moment the sector ends: it goes then (after any pit call, never
   with a car close), without waiting for the voice, and may wait the usual 8 s.
-  Pit calls and traffic calls keep their own rules. Every call, and what became
+  Pit calls and traffic calls keep their own rules; the quietest traffic
+  call, the slower classes ahead ("GT3s ahead, two cars, 3 seconds."), is
+  made only with the voice free, at the info level, never with a car
+  alongside or in a pack nor in the pause after the radio's last info call,
+  and the radio's next info call waits after it as after any other. Every call, and what became
   of it, goes in the radio log (see [The radio log](#the-radio-log)).
 - **Known limit: the time to make the words.** The Piper voice makes each line
   before saying it: about 0.1 to 0.3 s for a short call and up to about 0.6 s
