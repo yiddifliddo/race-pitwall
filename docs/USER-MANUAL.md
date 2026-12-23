@@ -2380,13 +2380,14 @@ track and the cars around you:
 | "4 tenths quicker than last lap." | A few seconds later, when you are on a long straight or no car is within 3 seconds of you: the lap against your lap before, "4 tenths quicker", "2 tenths slower" or "The same as last lap." (both laps clean). Dropped if no such moment comes within 45 seconds. |
 | "Gap ahead 2.4 seconds, gained 3 tenths. Gap behind 1.8 seconds, lost 2 tenths." | The next lap's detail, at the same kind of moment: in a race, the gaps to the cars one place ahead and behind in your class, with what you gained or lost to each over the lap ("no change" when it is under a twentieth). A side is left out as the gap call leaves it out: 1 second or less, a lap or more apart, or in the pits. |
 | "Last five average 1:49.8." | The lap after's detail: the average of your last five clean laps ("Last three average" from three laps). |
-| "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre really is cold: more than 30 degrees under the game's best temperature for it (under 62 when the game's best is 92). The coldest tyre is named. Said ahead of the other information calls. Never said on tyres at race temperature. |
+| "Tyres are cold. Rear left 38 degrees. Take care." | You leave the pits (or the garage) and a tyre really is cold: under 55 degrees. Said only once you are out of the pit lane, never in it, and once a stint at most. The coldest tyre is named. Said ahead of the other information calls. Never said on tyres at race temperature. |
 | "Tyres are in the window. Tread: fronts 98 and 97, rears 96 and 96 percent. Temperatures: fronts 84 and 86, rears 80 and 81." | All four have reached their window, after "Tyres are cold". If they are still not all in it after two laps, the tyre report instead (it names the cold ones). |
 | "Rear left tread down to 69 percent. Front left 82, front right 85, rear right 78." | At the line, each time any tyre goes below 80, 70, 60 percent and so on: every corner has its own steps, so a second tyre going under 70 is said even when another is already under 60. Two at the same line make one call ("Rear left tread down to 69 percent. Rear right down to 79. Front left 83, front right 86."). A tyre just under a step is never rounded up to it: 69.8 is "69". If it could not be said in time (a long fight, a yellow), it comes again at the next line. New tyres start again from 80 (only the ones changed), and calls about the old set are dropped at the pit exit. On a 12-lap report line the report says the tread instead, and no second call is made. |
 | "Front left tread down to 44 percent. Front right 58, rear left 58, rear right 58. New tyres at the stop on lap 20." | At the line, when a tyre goes below 45 percent, with what the plan does about it: "New tyres at the stop on lap 20." (the plans change tyres that would go below 45 before the next stop), "The stop on lap 20 keeps these tyres." (only a few laps after it, or the set is needed later), "No new set left for the stop on lap 20.", "Plan new tyres for the stop on lap 20." (no wear rate measured yet), "No stop planned: they should last to the finish, at about 31 percent left." (that tyre at its own wear, as tread left; no stop is added only for the tyres), "They will not last to the finish: plan a stop for tyres." (they go past the wear limit, 25 percent left: the plans offer a tyre stop), or "Change them at the next stop." (no plan yet). Once a set. |
 | "Rear left tread 78 percent, lost 10 that lap. Front left 89, front right 91, rear right 85." | At the line, after a lap that took much more tread from one tyre than from the others (3 percent or more, and at least twice what the others took and what that tyre usually loses): a lock-up or a slide. A car that always wears one tyre faster does not hear it. Only between two laps in a row, neither through the pits, and not for a lap with a spin, contact or tyre hit in it (the incident call below says what that took). |
 | "Spin. Front left lost 8 percent, now 61. Rear left lost 5, now 64. Front right 69, rear right 70. Repair adds about 25 seconds. Plans re-estimated, Claude is checking them." | Once after each spin, contact or tyre hit, when it has settled (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). It starts "Spin." (the car stopped on track), "Contact." (the damage went up), "Tyres took a hit." (a lump of tread alone) or, in Le Mans Ultimate, "Body damage, 1 point." (the damage went up with nothing hit: no impact recorded by the game and no tread lost; "2 points" and so on). Then each tyre that lost 1 percent or more, the biggest loss first, with its tread now, then the other tyres' tread. If a tyre has just gone below 45 percent, what the plan does about it ("New tyres at the stop on lap 31."). Then the repair, when it adds 1 second or more: "Repair adds 24 seconds." (the game's figure) or "Repair adds about 25 seconds." (the app's estimate); nothing when the pit menu is set not to repair (iRacing: in Le Mans Ultimate the dents are still counted). Last, when there are plans: "Plans re-estimated, Claude is checking them." while Claude re-checks them, "Plans re-estimated, Claude has re-checked them." once it has answered, or just "Plans re-estimated." On iRacing: "Incident. Tyre wear is measured at the stop." ("Spin." or "Contact." when it was one), with the repair: no tyre loss is claimed. It goes ahead of every other radio call that is waiting. Dropped unsaid at the pit exit, with new tyres, or after 5 minutes. Not said with `--tyre-calls off`, or after the finish. |
-| "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the window." | Every 12 laps, and on the **Tyre report** key. A tyre out of its window is named instead: "Front right hot, 114." or "Rear left cold, 55." When the 12th lap is through the pits or under a yellow, or the report could not be said in time, it comes at the next line instead. |
+| "Tyre report. Tread: fronts 72 and 70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the window." | Every 12 laps, and on the **Tyre report** key. A tyre out of its window over the lap is named instead: "Front right hot, 97.", "Rear left cold, 50." or "Front left very hot, 142." (the word from the tyre's peak over the lap, the figure the temperature now). When the 12th lap is through the pits or under a yellow, or the report could not be said in time, it comes at the next line instead. |
+| "Tyre temperatures. Front right hot, 97." | At the line, when a tyre was cold, hot or very hot over the lap you just drove (its peak). From the third lap of the session (two laps done), never in the pit lane, once a lap at most, and not again while the same tyres stay the same (all back in the window, the next one out is said again). Not on the out-lap's cold tyres (the calls above say them), nor on a tyre report's lap (the report says them). |
 | "Track temperature down 6 degrees, now 24. Air 18, down 3." | The track has warmed or cooled by more than 5 degrees since it was last said (or the session began). |
 | "Car #7 is out, from P3 in class." ("Car #7 disqualified.") | Races only: a car of your class has retired (the game says so, or it has left the session). Cars of other classes are listed on the main page, not said, and so are cars already out when the app starts. |
 | "Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2, 3 tenths." | Races only, every 5 laps of a stint, from 4 clean laps: the car one place ahead in your class over the same laps. "You are 3 tenths a lap quicker than car #7 ahead this stint." when you are quicker. Only a difference of 2 tenths or more. |
@@ -2439,22 +2440,27 @@ track and the cars around you:
 - **Overtakes.** Nothing about passes on the first two laps of a race, while
   the field is still bunched, and no "Clear." while another car is still near
   you.
-- **The tyre temperature** is the reading closest to the game's own Tyres
-  screen. In Le Mans Ultimate that is the tyre's inner layer (the carcass if the game
-  gives no inner layer, the surface only if it gives neither): the surface
-  reads 20 to 30 degrees lower at race pace, and on it hot tyres were called
-  cold. In iRacing it is the carcass, as the game gives it. The main page, the
-  Pit page and every call use the same figure.
-- **The tyre window** runs from 30 degrees under the game's best temperature
-  for the tyre (Le Mans Ultimate gives it) to 20 degrees over it: a tyre is
-  cold only below it and hot only above it. With the game's best at 92, cold
-  is under 62 and hot over 112, so tyres the game shows green (84, 89, 73 and
-  76, say) are "All in the window." Without the game's best (iRacing), the
-  same either side of a usual best: 58 to 108 for slicks, 35 to 85 for inters,
-  25 to 75 for wets.
-- Nothing is said in the pit lane (except the cold tyres, at its exit), under a
+- **The tyre temperature** is read the way CrewChief reads it. In Le Mans
+  Ultimate, at each of a tyre's three points the inner layer averaged with the
+  carcass (the surface where the game does not give both), and the three averaged.
+  The surface alone reads 20 to 30 degrees lower at race pace, and on it hot
+  tyres were called cold. In iRacing it is the carcass, as the game gives it.
+  The main page, the Pit page and every call use the same figure.
+- **Cold or hot** is judged as CrewChief judges it: on each tyre's highest
+  temperature over the lap (started again at each line and as you leave the
+  pit lane; over the first half of a lap the lap before's highest still
+  counts, so a report at the line judges a whole lap), never on the game's
+  best temperature. For GT3, GTE, LMP2 and
+  Hypercar (GTP in iRacing): cold under 55 degrees, in the window from 55,
+  hot from 95, very hot from 140. Another class uses the same on dry tyres;
+  on wets cold under 40 and hot from 80, on inters cold under 60 and hot
+  from 95. Tyres the game's own Tyres screen shows green at race pace (84,
+  89, 73 and 76, say) are "All in the window." with no warning. The figure
+  said is the temperature now; the word is from the lap's peak.
+- Nothing is said in the pit lane (the cold tyres only once out of it), under a
   full-course yellow (iRacing), or after the finish.
-- The main page shows each tyre's temperature (cold or hot), the track and air
+- The main page shows each tyre's temperature (cold, hot or very hot, from
+  the lap's peak, with the window), the track and air
   against the start, the last lap call, the stint pace, the cars out, and how
   many calls are waiting and why ("2 calls waiting (in a pack)", "car close",
   "for a straight"). The pit screen adds **COLD TYRES** (or

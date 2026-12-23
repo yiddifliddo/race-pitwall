@@ -294,39 +294,71 @@ def _mean_c(points) -> float | None:
     return round(sum(pts) / len(pts), 1) if pts else None
 
 
-def tyre_temps(wheels) -> dict:
-    """The tyre temperatures, lists FL FR RL RR in C (each None when the game does not give it):
-    "tyre_inner_c" the inner layer (the mean of mTireInnerLayerTemperature's three points),
-    "tyre_carcass_c" the carcass, "tyre_surface_c" the surface (the mean of mTemperature's three),
-    "tyre_optimal_c" the game's optimal temperature, and "tyre_temps_c" THE tyre temperature every
-    judgement, spoken figure and screen figure uses (radio.py), with "tyre_temps_from" saying which:
-    the inner layer, else the carcass, else the surface (a layer is passed over when any tyre's
-    figure is missing or 0).
+def _kelvin(k) -> float | None:
+    """A point the game filled (kelvin): finite and over 0, else None (not given)."""
+    try:
+        k = float(k)
+    except (TypeError, ValueError):
+        return None
+    return k if math.isfinite(k) and k > 0.0 else None
 
-    The inner layer, because it is the reading closest to the game's own Tyres screen: at Interlagos on 22
-    December 2026 (LMGT3, race pace) the screen showed 84, 89, 73 and 76 C, all green, the inner
-    layer read 73 to 77 and the carcass 75 to 77, while the surface read only 50 to 70 (the rears
-    50 to 55 all session) and every tyre was called cold on it."""
-    surface, carcass, inner, optimal = [], [], [], []
+
+def _point_c(inner, carcass, surface) -> tuple[float | None, str | None]:
+    """One of a tyre's three points (C) and what it was made from: the inner layer averaged with the
+    carcass when both are given ("inner_carcass"), else the surface ("surface"), else (None, None)."""
+    if inner is not None and carcass is not None:
+        c = _celsius((inner + carcass) / 2.0)
+        if c is not None:
+            return c, "inner_carcass"
+    if surface is not None:
+        c = _celsius(surface)
+        if c is not None:
+            return c, "surface"
+    return None, None
+
+
+def tyre_temps(wheels) -> dict:
+    """The tyre temperatures, lists FL FR RL RR in C (each None when the game does not give it).
+
+    "tyre_temps_c" is THE tyre temperature every judgement, spoken figure and screen figure uses
+    (radio.py), worked out as CrewChief works out Le Mans Ultimate's: at each of a tyre's three
+    points (mTireInnerLayerTemperature[i]) the inner layer averaged with the carcass
+    (mTireCarcassTemperature), else, where either is not given (0, NaN, infinite), that point's
+    surface (mTemperature[i]); the tyre's figure is the mean of its points. "tyre_temps_from" says
+    what it was made from: "inner_carcass" (every point), "surface" (every point) or "mixed". Each
+    layer is kept as data: "tyre_inner_c" (the mean of the inner layer's three points),
+    "tyre_carcass_c", "tyre_surface_c" (the mean of the surface's three), and "tyre_optimal_c" the
+    game's optimal temperature (kept for the log, never used to judge: radio.temp_limits).
+
+    Not the surface alone: at Interlagos on 22 December 2026 (LMGT3, race pace) the game's Tyres
+    screen showed 84, 89, 73 and 76 C, all green, the inner layer read 73 to 77 and the carcass 75 to
+    77, while the surface read only 50 to 70 (the rears 50 to 55 all session) and every tyre was
+    called cold on it."""
+    surface, carcass, inner, optimal, figure = [], [], [], [], []
+    made: set = set()
     for w in wheels:
-        surface.append(_mean_c(w.mTemperature))
-        carcass.append(_celsius(float(w.mTireCarcassTemperature)))
-        inner.append(_mean_c(getattr(w, "mTireInnerLayerTemperature", ())))
+        surf_pts = list(w.mTemperature)
+        inner_pts = list(getattr(w, "mTireInnerLayerTemperature", ()) or ())
+        carc = _kelvin(w.mTireCarcassTemperature)
+        surface.append(_mean_c(surf_pts))
+        carcass.append(_celsius(carc) if carc is not None else None)
+        inner.append(_mean_c(inner_pts))
         opt = _celsius(float(w.mOptimalTemp))
         optimal.append(opt if opt is not None and 30.0 <= opt <= 160.0 else None)
+        pts = []
+        for i in range(3):
+            c, src = _point_c(_kelvin(inner_pts[i]) if i < len(inner_pts) else None, carc,
+                              _kelvin(surf_pts[i]) if i < len(surf_pts) else None)
+            if c is not None:
+                pts.append(c)
+                made.add(src)
+        figure.append(round(sum(pts) / len(pts), 1) if pts else None)
     keep = lambda xs: xs if all(x is not None for x in xs) and any(x > 0 for x in xs) else None  # noqa: E731
-    given = lambda xs: all(x is not None and x > 0 for x in xs)  # noqa: E731
-    out = {"tyre_inner_c": keep(inner), "tyre_carcass_c": keep(carcass), "tyre_surface_c": keep(surface),
-           "tyre_optimal_c": optimal if all(x is not None for x in optimal) else None,
-           "tyre_temps_c": None, "tyre_temps_from": None}
-    for name, xs in (("inner", inner), ("carcass", carcass), ("surface", surface)):
-        if xs and given(xs):
-            out["tyre_temps_c"], out["tyre_temps_from"] = list(xs), name
-            break
-    else:
-        if out["tyre_surface_c"] is not None:      # a surface near 0 C on a frozen track: still the surface
-            out["tyre_temps_c"], out["tyre_temps_from"] = out["tyre_surface_c"], "surface"
-    return out
+    temps = keep(figure) if len(figure) == 4 else None
+    return {"tyre_inner_c": keep(inner), "tyre_carcass_c": keep(carcass), "tyre_surface_c": keep(surface),
+            "tyre_optimal_c": optimal if all(x is not None for x in optimal) else None,
+            "tyre_temps_c": temps,
+            "tyre_temps_from": None if temps is None else made.pop() if len(made) == 1 else "mixed"}
 
 
 _PENALTY_TAG = re.compile(r"<Penalty\b([^>]*)>")
@@ -1441,8 +1473,9 @@ class LmuSource:
                    # contact in the pit lane: NOT YET SEEN LIVE.
                    "blue_flag": me.mFlag == 6, "class_est_lap_s": class_est,
                    "impact_s": tele.get("impact_s"), "impact_force": tele.get("impact_force"),
-                   # The tyre temperatures (tyre_temps): THE figure (the inner layer, as the game's
-                   # Tyres screen), which layer it is, each layer, and the game's optimal.
+                   # The tyre temperatures (tyre_temps): THE figure (the inner layer averaged with
+                   # the carcass, as CrewChief reads it), what it was made from, each layer, and the
+                   # game's optimal (kept as data, not used to judge).
                    "tyre_temps_c": tele.get("tyre_temps_c"), "tyre_temps_from": tele.get("tyre_temps_from"),
                    "tyre_inner_c": tele.get("tyre_inner_c"), "tyre_carcass_c": tele.get("tyre_carcass_c"),
                    "tyre_surface_c": tele.get("tyre_surface_c"), "tyre_optimal_c": tele.get("tyre_optimal_c"),
@@ -1519,9 +1552,10 @@ class LmuSource:
                 "impact_s": float(t.mLastImpactET) if math.isfinite(t.mLastImpactET) and t.mLastImpactET > 0 else None,
                 "impact_force": float(t.mLastImpactMagnitude) if math.isfinite(t.mLastImpactMagnitude) else None,
                 "damage": sum(int(d) for d in t.mDentSeverity),
-                # Tyre temperatures (radio.py), FL FR RL RR in C: the inner layer (THE figure, as the
-                # game's Tyres screen), the carcass, the surface, and the game's optimal temperature for
-                # the tyre. Seen live at Interlagos on 22 December 2026 (LMGT3): see tyre_temps.
+                # Tyre temperatures (radio.py), FL FR RL RR in C: THE figure (each point's inner layer
+                # averaged with the carcass, else its surface; the three points averaged), the inner
+                # layer, the carcass, the surface, and the game's optimal temperature for the tyre.
+                # Seen live at Interlagos on 22 December 2026 (LMGT3): see tyre_temps.
                 **tyre_temps(t.mWheel)}
         if self._telemetry is None:
             raise SourceNotReady("Session found. Waiting for telemetry from your car: "

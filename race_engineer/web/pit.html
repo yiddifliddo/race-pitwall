@@ -506,10 +506,11 @@ function gaugeQuad(id, tread, lost, sub, level) {
   $(id + '-v').replaceChildren(q);
   $(id + '-s').textContent = sub;
 }
-// Cold or hot tyres (radio.py): 'COLD · ' at the front of the tyre gauge's line while any tyre is.
+// Cold or hot tyres (radio.py, judged on each tyre's peak over the lap): 'COLD TYRES · ' at the front
+// of the tyre gauge's line while any tyre is.
 function coldText(s) {
   const st = ((s.radio || {}).tyres || {}).states || [];
-  return st.includes('cold') ? 'COLD TYRES · ' : st.includes('hot') ? 'HOT TYRES · ' : '';
+  return st.includes('cold') ? 'COLD TYRES · ' : st.includes('hot') || st.includes('cooking') ? 'HOT TYRES · ' : '';
 }
 const level = laps => laps == null ? '' : laps < 2 ? 'crit' : laps < 4 ? 'warn' : 'good';
 

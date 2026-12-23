@@ -1134,7 +1134,7 @@ class IracingSource:
                    **black_flag(v, player_id),
                    # Tyre temperatures (radio.py), FL FR RL RR in C: the carcass (LFtempCL/CM/CR), the
                    # only tyre temperature iRacing gives on track, used as read (judged by the same
-                   # window as Le Mans Ultimate's: radio.window_for). NOT YET SEEN LIVE.
+                   # class lines as Le Mans Ultimate's, on the lap's peak: radio.temp_limits). NOT YET SEEN LIVE.
                    **_tyre_temp_fields(tyre_temps(v)), "tyre_optimal_c": None,
                    # For the traffic calls (traffic.py): the blue flag, and each class's speed as
                    # iRacing gives it (CarClassRelSpeed, CarClassEstLapTime), by the class names used here.

@@ -21,14 +21,23 @@ and Radio.calls, said at the voice's info level unless noted:
       temperature; or, still not all in it after two laps of the stint, the tyre report (which says
       which are cold). Every 12 laps, and on the tyre report key: "Tyre report. Tread: fronts 72 and
       70, rears 80 and 78 percent. Temperatures: fronts 88 and 91, rears 85 and 86. All in the
-      window." (or "Front right hot, 106."). The window: from COLD_UNDER_C (30) under the game's
-      optimal temperature for the tyre (Le Mans Ultimate's mOptimalTemp) to HOT_OVER_C (20) over it;
-      else the same either side of a usual optimal for the kind of tyre (DEFAULT_OPTIMAL). A tyre is
-      "cold" only below it and "hot" only above it: with the game's optimal 92, cold is under 62 and
-      hot over 112. The temperature is the reading closest to the game's Tyres screen: in Le Mans Ultimate the
-      inner layer (lmu_source.tyre_temps; its surface reads 20 to 30 C lower at race pace and called
-      hot tyres cold), in iRacing the carcass. The out-lap "Tyres are cold" is said only when a tyre
-      really is under that line.
+      window." (or "Front right hot, 97."). Judged as CrewChief judges them (temp_limits): each
+      tyre's PEAK over the lap being driven (started again at the line and at the pit exit; over
+      the first half of a lap the lap before's peak counts too, so a report at the line judges a
+      whole lap; in the pit lane, the temperature as it is) against the class's lines, never the game's optimal
+      temperature: for GT3, GTE, LMP2 and Hypercar (iRacing's GTP too) cold under 55 C, in the
+      window from 55, hot from 95, very hot from 140 (TEMP_LIMITS); another class the same, unless
+      on wets or inters (COMPOUND_LIMITS). The figure said and shown is the temperature now; the
+      word ("cold", "hot", "very hot") is from the peak. The temperature: in Le Mans Ultimate each
+      point's inner layer averaged with the carcass, else the surface (lmu_source.tyre_temps, as
+      CrewChief reads it; the surface alone reads 20 to 30 C lower at race pace and called hot
+      tyres cold), in iRacing the carcass. The out-lap "Tyres are cold" is said only out of the pit
+      lane, when a tyre really is under 55, once a stint at most.
+  Tyre temperatures ("tyre_temps"), at the line, as CrewChief's warning: a tyre cold, hot or very
+      hot over the lap just ended (its peak), "Tyre temperatures. Front right hot, 97." Only on a lap
+      begun with 2 laps done in the session (TEMP_WARN_AFTER_LAPS), out of the pit lane, once a lap
+      at most, and not again for the same tyres in the same state (nor what the tyre report said);
+      not while the out-lap's cold tyres are still watched, nor on a tyre report's lap.
   Wear ("wear"), at the line: the worst tyre each time it goes below 80, 70, 60 ... percent ("Rear
       left tread down to 69 percent. Front left 82, front right 85, rear right 78."), and a lap that
       took much more from one tyre than from the others, a lock-up or a slide ("Rear left tread 78
@@ -120,7 +129,7 @@ OVERTAKE_GAP_S, and never the same place twice within PLACE_REPEAT_S (a place lo
 or a place that flickers, is not news again). Nothing at all on a race's first two laps (the field
 is still bunched), nor while another car is near (within PACK_S).
 
-Nothing is said in the pit lane (except the cold tyres, at its exit), before the start, under a
+Nothing is said in the pit lane (the cold tyres only once out of it), before the start, under a
 full-course yellow, or after the finish. Standard library only.
 """
 from __future__ import annotations
@@ -184,9 +193,16 @@ LOSS_TIMES = 2.0            # ... and this many times the usual (the median of t
 LOSS_LAPS = 3               # laps back to back needed before a loss is judged
 LOSS_HISTORY = 6            # the recent laps of each tyre's loss kept
 TYRE_KEEP_S = 300.0         # the tyre calls wait this long for a moment to be said
-COLD_UNDER_C = 30.0         # a tyre is cold only when more than this under the game's optimal...
-HOT_OVER_C = 20.0           # ... and hot only when more than this over it
-DEFAULT_OPTIMAL = {"dry": 88.0, "inter": 65.0, "wet": 55.0}   # with no optimal from the game
+# Tyre temperatures, judged as CrewChief judges them: each tyre's peak over the lap against the
+# class's lines (C): cold under the first, hot from the second, very hot ("cooking") from the third.
+# Never the game's optimal temperature (Le Mans Ultimate's mOptimalTemp is kept as data only).
+TEMP_LIMITS = (55.0, 95.0, 140.0)           # GT3, GTE, LMP2 and Hypercar (CrewChief's for all four)
+TEMP_LIMIT_CLASSES = ("lmgt3", "gt3", "gte", "lmp2", "hypercar", "gtp")   # (iRacing's GTP: its Hypercar)
+COMPOUND_LIMITS = {"wet": (40.0, 80.0, 105.0), "inter": (60.0, 95.0, 110.0)}   # another class on these
+TEMP_WARN_AFTER_LAPS = 2    # the tyre temperature warning only on laps begun with this many done
+TEMP_WARN_KEEP_S = 60.0     # ... and it waits this long for its moment, then is dropped
+PEAK_CARRY_FRAC = 0.5       # over this much of a new lap, the lap before's peak still counts
+STATE_WORDS = {"cold": "cold", "hot": "hot", "cooking": "very hot"}
 # Temperatures.
 TEMP_STEP_C = 5.0           # the track must move more than this to be said
 # Stint pace.
@@ -204,12 +220,12 @@ LIMITS_KEEP_S = 120.0       # the track limits call waits this long for its mome
 INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wait this long in the voice's queue
 # The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
 # again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
-LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "incident", "temps", "pace", "limits")
+LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
-                 "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until")
+                 "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned")
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, None: 4, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, None: 4, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
 # Incidents (hits.py).
 INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
@@ -522,25 +538,28 @@ def _steps_under(tread: list) -> set:
     return {(i, s) for i, t in enumerate(tread) for s in WEAR_STEPS if t < s}
 
 
-def window_for(i: int, optimal: list | None, cat: str | None) -> tuple[float, float]:
-    """Tyre i's window (C): from COLD_UNDER_C under its optimal (the game's, else the usual one for
-    the kind of tyre) to HOT_OVER_C over it. Under it is cold, over it hot."""
-    if optimal and optimal[i] is not None:
-        opt = optimal[i]
-    else:
-        opt = DEFAULT_OPTIMAL.get(cat or "dry", DEFAULT_OPTIMAL["dry"])
-    return opt - COLD_UNDER_C, opt + HOT_OVER_C
+def limits_from(cls: str | None, cat: str | None) -> str:
+    """Where the temperature lines come from: "class" (GT3, GTE, LMP2, Hypercar), "compound" (another
+    class on wets or inters) or "usual" (another class on dry tyres: the same lines as the four)."""
+    if (cls or "").strip().lower() in TEMP_LIMIT_CLASSES:
+        return "class"
+    return "compound" if cat in COMPOUND_LIMITS else "usual"
 
 
-def tyre_state(temps: list | None, optimal: list | None, cat: str | None) -> list[str] | None:
-    """Each tyre "cold", "ok" or "hot" against its window (None with no temperatures)."""
+def temp_limits(cls: str | None, cat: str | None) -> tuple[float, float, float]:
+    """(cold under, hot from, very hot from), C, for the player's class and the kind of tyre: TEMP_LIMITS
+    for GT3, GTE, LMP2 and Hypercar whatever the tyre (as CrewChief), and for any other class too
+    unless it is on wets or inters (COMPOUND_LIMITS)."""
+    return COMPOUND_LIMITS[cat] if limits_from(cls, cat) == "compound" else TEMP_LIMITS
+
+
+def tyre_state(temps: list | None, cls: str | None, cat: str | None) -> list[str] | None:
+    """Each tyre "cold", "ok", "hot" or "cooking" (very hot) against the lines of temp_limits (None
+    with no temperatures). The figures given should be each tyre's peak over the lap (Radio)."""
     if not temps:
         return None
-    out = []
-    for i, t in enumerate(temps):
-        lo, hi = window_for(i, optimal, cat)
-        out.append("cold" if t < lo else "hot" if t > hi else "ok")
-    return out
+    cold, hot, cooking = temp_limits(cls, cat)
+    return ["cold" if t < cold else "cooking" if t >= cooking else "hot" if t >= hot else "ok" for t in temps]
 
 
 def _pair(a, b, unit: str = "") -> str:
@@ -559,14 +578,29 @@ def tyre_detail_words(tread: list | None, temps: list | None) -> str:
     return " ".join(parts)
 
 
-def tyre_report_words(tread: list | None, temps: list | None, optimal: list | None, cat: str | None) -> str:
-    """The tyre report (see the module notes); "" with nothing to report."""
+def _odd_words(temps: list, states: list) -> list[str]:
+    """ "Front right hot, 97." for each tyre not in the window: the word from its state (judged on
+    the lap's peak), the figure the tyre's temperature now."""
+    return [f"{WHEELS[i].capitalize()} {STATE_WORDS[s]}, {temps[i]:.0f}." for i, s in enumerate(states) if s != "ok"]
+
+
+def tyre_report_words(tread: list | None, temps: list | None, cls: str | None, cat: str | None,
+                      peak: list | None = None) -> str:
+    """The tyre report (see the module notes); "" with nothing to report. The figures said are the
+    temperatures now; cold or hot is judged on `peak` (each tyre's peak over the lap), else on them."""
     parts = [tyre_detail_words(tread, temps)]
     if temps:
-        states = tyre_state(temps, optimal, cat)
-        odd = [f"{WHEELS[i].capitalize()} {s}, {temps[i]:.0f}." for i, s in enumerate(states) if s != "ok"]
+        states = tyre_state(_four(peak) or temps, cls, cat)
+        odd = _odd_words(temps, states)
         parts.append(" ".join(odd) if odd else "All in the window.")
     return ("Tyre report. " + " ".join(parts)) if parts[0] else ""
+
+
+def temp_warning_words(temps: list, states: list) -> str:
+    """The tyre temperature warning: "Tyre temperatures. Front right hot, 97." ("" when all are in
+    the window)."""
+    odd = _odd_words(temps, states)
+    return ("Tyre temperatures. " + " ".join(odd)) if odd else ""
 
 
 def cold_words(temps: list, states: list) -> str:
@@ -974,6 +1008,12 @@ class Radio:
         self._temps0: tuple | None = None     # (track, air) when first seen
         self._temps_said: tuple | None = None   # (track, air) as last said (or first seen)
         self._said_cold = False
+        # Each tyre's peak temperature over the lap being driven (reset at the line and in the pit lane:
+        # None there), the lap it is of, and the last lap's as it ended ((lap, peak), for the warning).
+        self._peak: list | None = None
+        self._peak_lap: int | None = None
+        self._done_peak: tuple | None = None
+        self._temp_warned: tuple | None = None   # the tyre states the last temperature warning (or report) said
         self._race_t0: float | None = None    # race time first seen (retirements: a car leaving counts after a minute)
         self._pace: dict | None = None
         self._last_lap: dict | None = None
@@ -1010,7 +1050,7 @@ class Radio:
     def report(self, what: str) -> str:
         r = self.last_report
         if what == "tyres":
-            words = tyre_report_words(r.get("tread"), r.get("temps"), r.get("optimal"), r.get("cat"))
+            words = tyre_report_words(r.get("tread"), r.get("temps"), r.get("cls"), r.get("cat"), r.get("peak"))
             return words or "No tyre data yet."
         if what == "temps":
             t0 = self._temps0 or (None, None)
@@ -1068,14 +1108,19 @@ class Radio:
 
         # Tyres, temperatures: what the reports read.
         temps = extra.get("tyre_temps_c")
-        optimal = extra.get("tyre_optimal_c")
+        cls = me.cls
         cat = compound_category(snap.tyre_compound) if snap.tyre_compound else "dry"
+        # Cold or hot is judged on each tyre's peak over the lap (as CrewChief): kept from the line,
+        # or from the pit exit, never in the pit lane (there, the temperatures as they are); over the
+        # first half of a lap with the lap before's peak (_lap_peak).
+        peak = self._lap_peak(_four(temps), me.laps + 1, bool(me.in_pit), me.lap_frac)
         tread = (state.get("tyres") or {}).get("tread_pct") or snap.tyre_tread_pct
         w = snap.weather
         track = getattr(w, "track_temp_c", None) if w is not None else None
         air = getattr(w, "air_temp_c", None) if w is not None else None
-        self.last_report = {"tread": tread, "temps": temps, "optimal": optimal, "cat": cat, "track": track, "air": air}
-        self._ctx = {"state": state, "tread": tread, "temps": temps, "optimal": optimal, "cat": cat,
+        self.last_report = {"tread": tread, "temps": temps, "peak": peak, "cls": cls, "cat": cat,
+                            "track": track, "air": air}
+        self._ctx = {"state": state, "tread": tread, "temps": temps, "peak": peak, "cls": cls, "cat": cat,
                      "track": track, "air": air}
 
         if not me.in_pit:
@@ -1090,11 +1135,12 @@ class Radio:
             self._stint_start_lap = me.laps + 1
             self._cold_watch, self._said_window = True, False
             if self._was_in_pit:                 # out of the pits: the calls about the old stint go
-                self._drop_tags(("wear", "tyre_report", "tyres", "incident"), "out of the pits")
+                self._drop_tags(("wear", "tyre_report", "tyres", "tyre_temps", "incident"), "out of the pits")
                 self._report_steps = set()
                 self._report_due = False         # (the window call says the tyres; the next report in 12)
+                self._temp_warned = None
         self._was_in_pit = in_pit
-        states = tyre_state(temps, optimal, cat)
+        states = tyre_state(peak, cls, cat)
         if self.tyre_calls and self._cold_watch and states and not in_pit and not over:
             if "cold" in states and not self._said_window and not self._said_cold:
                 self._said_cold = True
@@ -1125,7 +1171,7 @@ class Radio:
         new = lap_log[self._log_len:]
         self._log_len = len(lap_log)
         for entry in new:
-            self._crossed(entry, lap_log, state, race, now, temps, tread, optimal, cat, quiet)
+            self._crossed(entry, lap_log, state, race, now, temps, tread, peak, cls, cat, quiet)
 
         # The incident, once it has settled.
         self._incident(inc, state, tread, now, over)
@@ -1215,6 +1261,10 @@ class Radio:
                 self._report_due = False
                 self._wear_said |= self._report_steps
                 self._report_steps = set()
+            if tag in ("tyre_report", "tyre_temps"):
+                # What it said of the temperatures: the warning is not made again for the same.
+                st = (figs or {}).get("states")
+                self._temp_warned = tuple(st) if st and any(x != "ok" for x in st) else None
             if tag == "temps" and track is not None:
                 self._temps_said = (track, air)
             if tag == "incident":
@@ -1226,9 +1276,10 @@ class Radio:
             "busy": busy, "close": close["cars"],
             "traffic": self.close_calls and self._nearest_s is not None and self._nearest_s < TRAFFIC_S, "held": len(self._held), "pack": pack,
             "straight": room is not None, "straights": len(self._straights.runs) if self._straights.known else None,
-            "tyres": None if not temps else {"temps_c": temps, "states": states,
-                                             "window_c": [list(window_for(i, optimal, cat)) for i in range(4)],
-                                             "optimal_from": "game" if optimal else "usual",
+            "tyres": None if not temps else {"temps_c": temps, "peak_c": _round_all(peak), "states": states,
+                                             "window_c": [list(temp_limits(cls, cat)[:2]) for _ in range(4)],
+                                             "cooking_c": temp_limits(cls, cat)[2],
+                                             "limits_from": limits_from(cls, cat),
                                              "from": extra.get("tyre_temps_from")},
             "temps": None if track is None else {
                 "track_c": round(track, 1), "air_c": None if air is None else round(air, 1),
@@ -1318,6 +1369,44 @@ class Radio:
         return call
 
     # -- the words of the held calls, made again as they are said ---------------------------------
+    def _lap_peak(self, temps: list | None, lap: int, in_pit: bool, frac: float | None = None) -> list | None:
+        """Each tyre's peak temperature over the lap being driven (`lap`), as cold or hot is judged
+        (CrewChief's way): started again at each new lap, and from the pit exit; in the pit lane none
+        is kept and the temperatures as they are stand for it. The lap's peak as it ended is kept
+        (self._done_peak) for the warning at the line. What is judged: that peak, and over the first
+        PEAK_CARRY_FRAC of a lap (`frac`, the part of the lap driven) the lap before's too, so a
+        report or a screen just after the line judges a whole lap, never a few readings on the
+        straight. None with no temperatures."""
+        if self._peak is not None and lap != self._peak_lap:
+            self._done_peak = (self._peak_lap, self._peak)
+        if temps is None:
+            self._peak = None
+            return None
+        if in_pit:                               # the lap before's tyres are not carried out of the pits
+            self._peak, self._peak_lap, self._done_peak = None, lap, None
+            return temps
+        if self._peak is None or lap != self._peak_lap:
+            self._peak, self._peak_lap = list(temps), lap
+        else:
+            self._peak = [max(p, t) for p, t in zip(self._peak, temps)]
+        done = self._done_peak
+        if (done is not None and done[0] == lap - 1 and frac is not None and math.isfinite(frac)
+                and 0.0 <= frac < PEAK_CARRY_FRAC):
+            return [max(p, d) for p, d in zip(self._peak, done[1])]
+        return list(self._peak)
+
+    def _warn_builder(self, temps, states):
+        """The tyre temperature warning (temp_warning_words): the states as the lap ended (judged on
+        its peak), the figures those of the moment it is said."""
+        temps0, states0 = _four(temps), list(states)
+
+        def build(ctx):
+            tp = temps0 if ctx is None else _four(ctx.get("temps")) or temps0
+            if tp is None:
+                return "", {}
+            return temp_warning_words(tp, states0), {"temps_c": _round_all(tp), "states": list(states0)}
+        return build
+
     def _window_builder(self, tread, temps):
         """ "Tyres are in the window." with each corner's tread and temperature: those of the
         moment it is said, and only while all four are still in the window."""
@@ -1327,7 +1416,7 @@ class Radio:
             tr, tp = tread0, temps0
             if ctx is not None:
                 tr, tp = _four(ctx.get("tread")) or tread0, _four(ctx.get("temps"))
-                states = tyre_state(tp, ctx.get("optimal"), ctx.get("cat"))
+                states = tyre_state(_four(ctx.get("peak")) or tp, ctx.get("cls"), ctx.get("cat"))
                 if not states or any(st != "ok" for st in states):
                     return "", {"temps_c": _round_all(tp)}
             return (f"Tyres are in the window. {tyre_detail_words(tr, tp)}".strip(),
@@ -1543,8 +1632,8 @@ class Radio:
             return
         self._clear(now, quiet)
 
-    def _crossed(self, entry: dict, lap_log: list, state: dict, race: bool, now: float, temps, tread, optimal,
-                 cat, quiet: bool) -> None:
+    def _crossed(self, entry: dict, lap_log: list, state: dict, race: bool, now: float, temps, tread, peak,
+                 cls, cat, quiet: bool) -> None:
         if entry.get("lap_time_s") is None:
             return
         stint = [e for e in lap_log if e.get("lap", 0) >= self._stint_start_lap]
@@ -1593,9 +1682,10 @@ class Radio:
         if say and self._report_due:
             # The lap's tread (as the wear steps read it), so a step that goes with the report is
             # the figure it says.
-            build = self._report_builder(entry.get("tread_pct") or tread, temps, optimal, cat)
+            build = self._report_builder(entry.get("tread_pct") or tread, temps, peak, cls, cat)
             if build(None)[0]:
                 self._hold(build, now, TYRE_KEEP_S, "tyre_report", again=True)     # fresh figures
+        self._temp_warning(entry, temps, cls, cat, say, now)
         self._wear(entry.get("tread_pct"), now, entry.get("lap"), pitted, say, state,
                    hit=entry.get("lap") in self._hit_laps or bool(entry.get("incident")))
         # Stint pace: every PACE_EVERY laps of the stint, from PACE_MIN_LAPS clean ones.
@@ -1607,6 +1697,29 @@ class Radio:
             self._pace = {"lap": laps_done, "words": words or None}
             if words:
                 self._hold(self._pace_builder(list(mine), ahead, words), now, 120.0, "pace")
+
+    def _temp_warning(self, entry: dict, temps, cls, cat, say: bool, now: float) -> None:
+        """At the line, the tyre temperature warning, as CrewChief's: each tyre judged on its peak over
+        the lap just ended (tyre_state), and when any is cold, hot or very hot, "Tyre temperatures.
+        Front right hot, 97." (the figure the temperature now). Only on a lap begun with
+        TEMP_WARN_AFTER_LAPS (2) laps done in the session, out of the pit lane, once a lap at most, and
+        not again for the same tyres in the same state (nor for what the tyre report says); not while
+        the out-lap's cold tyres are still watched (the window call, or the report after two laps,
+        says them), nor on a lap the tyre report goes (it says them)."""
+        lap = entry.get("lap") or 0
+        done = self._done_peak[1] if self._done_peak and self._done_peak[0] == lap else None
+        if not say or self._was_in_pit or done is None or _four(temps) is None:
+            return
+        states = tyre_state(done, cls, cat)
+        if all(st == "ok" for st in states):
+            self._temp_warned = None             # all in the window: the next one out is news again
+            self._drop_tags(("tyre_temps",), "all in the window again")
+            return
+        if lap <= TEMP_WARN_AFTER_LAPS or self._cold_watch or self._report_due:
+            return
+        if tuple(states) == self._temp_warned:
+            return
+        self._hold(self._warn_builder(temps, states), now, TEMP_WARN_KEEP_S, "tyre_temps")
 
     def _wear(self, tread: list | None, now: float, lap: int | None = None, pitted: bool = False,
               say: bool = True, state: dict | None = None, hit: bool = False) -> None:
@@ -1708,21 +1821,26 @@ class Radio:
             return wear_words(now_t, named, lost, advice), {"tread_pct": _round_all(now_t), "lost_pct": lost}
         return build
 
-    def _report_builder(self, tread, temps, optimal, cat):
-        """The tyre report, from the tread and the temperatures of the moment it is said."""
-        line_t, line_c = _four(tread), _four(temps)
+    def _report_builder(self, tread, temps, peak, cls, cat):
+        """The tyre report, from the tread and the temperatures of the moment it is said (cold or hot
+        judged on the lap's peak of that moment)."""
+        line_t, line_c, line_p = _four(tread), _four(temps), _four(peak)
 
         def build(ctx):
-            tr, tp, opt, c = line_t, line_c, optimal, cat
+            tr, tp, pk, k, c = line_t, line_c, line_p, cls, cat
             if ctx is not None:
                 live = _four(ctx.get("tread"))
                 if live is not None and line_t is not None and any(live[i] > line_t[i] + 5.0 for i in range(4)):
                     return "", {"tread_pct": _round_all(live)}
                 tr = [min(x, y) for x, y in zip(live, line_t)] if live is not None and line_t is not None \
                     else live or line_t
-                tp = _four(ctx.get("temps")) or line_c
-                opt, c = ctx.get("optimal") or optimal, ctx.get("cat") or cat
-            return tyre_report_words(tr, tp, opt, c), {"tread_pct": _round_all(tr), "temps_c": _round_all(tp)}
+                live_c = _four(ctx.get("temps"))
+                tp = live_c or line_c
+                pk = _four(ctx.get("peak")) if live_c else line_p
+                k, c = ctx.get("cls") or cls, ctx.get("cat") or cat
+            states = tyre_state(pk or tp, k, c) if tp else None
+            return tyre_report_words(tr, tp, k, c, pk), {"tread_pct": _round_all(tr), "temps_c": _round_all(tp),
+                                                         "states": states}
         return build
 
     def _pace_builder(self, mine: list, ahead: dict | None, words: str):

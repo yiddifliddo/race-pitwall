@@ -271,14 +271,18 @@ and troubleshooting, in plain words. This README is the project overview.
 - **The engineer's radio:** over the line, the lap time with one of three in
   turn: against your lap before (and "best lap"), the gaps ahead and behind with
   what you gained or lost, or the last five laps' average; cold tyres after a
-  stop (only really cold: more than 30 C under the game's best temperature,
-  in Le Mans Ultimate read from the inner layer, the closest to the game's
-  Tyres screen), then "in the window" with the tread and temperatures, a tyre report
-  every 12 laps (or on a key) and the tread as it wears (each tyre, each 10
+  stop (once out of the pit lane, only under 55 C), then "in the window" with
+  the tread and temperatures, a tyre report every 12 laps (or on a key), a
+  warning for a tyre cold, hot or very hot over the lap (from the third lap,
+  once a lap at most), and the tread as it wears (each tyre, each 10
   percent from 80, a lap that took much more from one tyre, and below 45
   percent what the plan does about it); the track temperature moving more
   than 5 C, with the air; a car of your class out of the race; every 5
-  laps of a stint, the pace to the car ahead and an inconsistent sector. One
+  laps of a stint, the pace to the car ahead and an inconsistent sector. The
+  tyre temperatures are read and judged as CrewChief does it: in Le Mans
+  Ultimate the inner layer averaged with the carcass, and each tyre's peak
+  over the lap against its class (GT3, GTE, LMP2, Hypercar: cold under 55 C,
+  hot from 95, very hot from 140), never the game's optimal. One
   call at a time: the lap time at the line every time, its detail on a straight
   or a clear road, the rest on the long straights, and quiet in a pack or with a car
   close; "Clear." after a pass, or "Clear. Nice move, that's P5." after an

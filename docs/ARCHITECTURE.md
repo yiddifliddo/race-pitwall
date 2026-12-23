@@ -2084,20 +2084,42 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   the info calls back, and `PitCalls` skips its information keys on it (its gap
   call may wait up to 45 s after the line, a new best sector 40 s) and says at
   most one information call an update.
-- Tyres: the game's tyre temperatures (`extra["tyre_temps_c"]`, the figure closest to
-  the game's Tyres screen: LMU the inner layer, the mean of
-  `mTireInnerLayerTemperature`'s three points, else `mTireCarcassTemperature`,
-  else the surface `mTemperature`, `lmu_source.tyre_temps`, with
-  `extra["tyre_temps_from"]` saying which and each layer kept as
-  `tyre_inner_c`, `tyre_carcass_c`, `tyre_surface_c`; iRacing the carcass
-  `LFtempCL/CM/CR`... as read; the simulator's warm-up) against a window
-  (`window_for`: from `COLD_UNDER_C` 30 C under `mOptimalTemp` to `HOT_OVER_C`
-  20 C over it, else the same around `DEFAULT_OPTIMAL` for the kind of tyre).
-  The LMU surface read 50 to 70 C at race pace at Interlagos on 22 December
+- Tyres: the game's tyre temperatures (`extra["tyre_temps_c"]`), read and judged
+  the way CrewChief V4 does it (MIT licence; its `LMUGameStateMapper.getTyreTempCelsius`,
+  `CarData` and `TyreMonitor`; the idea, not its code). LMU (`lmu_source.tyre_temps`):
+  at each of the three points `mTireInnerLayerTemperature[i]` averaged with
+  `mTireCarcassTemperature` (kelvin; a point is not given when 0, NaN or infinite),
+  else, with either not given, that point's surface `mTemperature[i]`; the tyre's
+  figure is the mean of its points. `extra["tyre_temps_from"]` says what it was made
+  from (`inner_carcass`, `surface`, `mixed`) and each layer is kept as
+  `tyre_inner_c`, `tyre_carcass_c`, `tyre_surface_c`, with `tyre_optimal_c`
+  (`mOptimalTemp`) as data only. iRacing: the carcass `LFtempCL/CM/CR`... as read;
+  the simulator: its warm-up. Judged (`tyre_state`) on each tyre's PEAK over the lap
+  being driven (`Radio._lap_peak`: started again at each new lap and at the pit
+  exit; over the first `PEAK_CARRY_FRAC` (half) of a lap the lap before's peak is
+  taken in too, so a report or a screen just after the line judges a whole lap,
+  not the readings after the main straight; in the pit lane none is kept, the
+  lap before's is forgotten, and the temperatures as they are stand for it) against the lines of `temp_limits(cls, cat)`: `TEMP_LIMITS` (cold under 55,
+  hot from 95, very hot, "cooking", from 140) for GT3, GTE, LMP2 and Hypercar
+  (`TEMP_LIMIT_CLASSES`, iRacing's GTP too) whatever the tyre, and for any other
+  class on dry tyres; `COMPOUND_LIMITS` for another class on wets (40, 80, 105) or
+  inters (60, 95, 110). Never against the game's optimal. The figure said and
+  shown is the temperature now; the word ("cold", "hot", "very hot") is from the
+  peak. The LMU surface read 50 to 70 C at race pace at Interlagos on 22 December
   2026 while the game's screen showed 73 to 89, all green: the old window
-  (optimal plus or minus 12) called them all cold. The main page and the Pit
-  page read `state["radio"]["tyres"]`, so they use the same figure and rule.
-  Cold out of the pits, then "in the window" with the tread and temperatures (or the report after 2 laps still cold); a report
+  (optimal plus or minus 12, on the surface) called them all cold. The main page
+  and the Pit page read `state["radio"]["tyres"]` (`temps_c`, `peak_c`, `states`,
+  `window_c`, `cooking_c`, `limits_from`), so they use the same figure and rule.
+  The tyre temperature warning (`_temp_warning`, tag `"tyre_temps"`, after
+  `"tyre_report"` in `HELD_ORDER`): at the line, the lap just ended judged on its
+  peak (`_done_peak`, kept as the lap changed), "Tyre temperatures. Front right
+  hot, 97." with the figures of the moment it is said (`_warn_builder`); only on a
+  lap begun with `TEMP_WARN_AFTER_LAPS` (2) laps done, out of the pit lane, not
+  while the out-lap's cold tyres are watched or on a report's lap, and not again
+  for the same states as the last warning or report said (`_temp_warned`, put
+  back by `hold_back()`; all in the window clears it). As CrewChief, at most once a
+  lap.
+  Cold out of the pits (only once out of the pit lane, under 55, once a stint), then "in the window" with the tread and temperatures (or the report after 2 laps still cold); a report
   every 12 laps and on the `tyres` key (`report()`). At the line (`_wear`): the
   tread of each tyre below each step of `WEAR_STEPS` (80, 70, 60, 50, 45, 40 ...;
   below 45 the call ends with `change_words()`, what the next stop does about

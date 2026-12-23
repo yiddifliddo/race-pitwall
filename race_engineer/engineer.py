@@ -5874,11 +5874,13 @@ class Engineer:
         entry.update(self.weather.lap_conditions())
         entry.update(self.penalties.lap_fields())
         # The tyre temperatures as the lap ended (FL FR RL RR, C), where the game gives them (radio.py):
-        # the figure the calls and screens use (in Le Mans Ultimate the inner layer, as the game's Tyres
-        # screen), and which layer it is ("inner", "carcass" or "surface"; iRacing's is the carcass).
+        # the figure the calls and screens use (in Le Mans Ultimate each point's inner layer averaged with
+        # the carcass, else its surface, as CrewChief reads it), and what it was made from
+        # ("inner_carcass", "surface" or "mixed"; iRacing's is "carcass").
         entry["tyre_temps_c"] = snap.extra.get("tyre_temps_c")
         entry["tyre_temps_from"] = snap.extra.get("tyre_temps_from")
-        # ... and the game's optimal temperature for each (Le Mans Ultimate), so a log shows the window.
+        # ... and the game's optimal temperature for each (Le Mans Ultimate), kept as data only (the
+        # calls judge on the class's lines, radio.temp_limits).
         entry["tyre_optimal_c"] = snap.extra.get("tyre_optimal_c")
         stops = self.pitstops.take_for_log()
         if stops:

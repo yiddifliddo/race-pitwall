@@ -764,10 +764,11 @@ function drawTyres(s) {
     : (t.failed || []).length ? `${t.failed.join(' and ')} ${t.failed.length === 1 ? 'has' : 'have'} no tread left: punctured or destroyed. Pit for tyres.`
     : t.laps_left == null ? `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set`
     : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% left limit in ${num(t.laps_left, 0)} laps`;
-  // Tyre temperatures against the window (radio.py), and the track and air.
-  const rt = (s.radio || {}).tyres, tp = (s.radio || {}).temps, ST = { cold: ' cold', hot: ' hot', ok: '' };
+  // Tyre temperatures now, the word from each tyre's peak over the lap against the class's window
+  // (radio.py), and the track and air.
+  const rt = (s.radio || {}).tyres, tp = (s.radio || {}).temps, ST = { cold: ' cold', hot: ' hot', cooking: ' very hot', ok: '' };
   $('t-temps').textContent = [rt ? 'Temps ' + t.wheels.map((w, i) => w + ' ' + num(rt.temps_c[i], 0) + '°' + ST[rt.states[i]]).join(' · ') +
-      ` (window ${num(rt.window_c[0][0], 0)}–${num(rt.window_c[0][1], 0)}°C${rt.optimal_from === 'game' ? ', from the game' : ''})` : '',
+      ` (window ${num(rt.window_c[0][0], 0)}–${num(rt.window_c[0][1], 0)}°C, lap peak)` : '',
     tp ? `Track ${num(tp.track_c, 0)}°C (start ${num(tp.track_start_c, 0)})` + (tp.air_c != null ? ` · air ${num(tp.air_c, 0)}°C (start ${num(tp.air_start_c, 0)})` : '') : '']
     .filter(Boolean).join(' · ');
   $('t-line2').textContent = t.new_tyres_left != null

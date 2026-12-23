@@ -11,14 +11,26 @@ While the version starts with 0, anything can still change between versions.
 ### Fixed
 
 - Le Mans Ultimate: Bernie no longer calls race-hot tyres cold. The tyre
-  temperature is now the tyre's inner layer, the reading closest to the
-  game's own Tyres screen (the carcass if the game gives no inner layer, the surface only
-  if it gives neither), for every call, the main page and the Pit page. The
-  surface it used before reads 20 to 30 C lower at race pace: at Interlagos
-  tyres the game showed green at 73 to 89 C were said as "Front left cold,
-  70 ... Rear left cold, 51", with "Tyres are cold" on the out-lap. A point
-  of a tyre's reading the game leaves at 0 is left out of its average, so it
-  cannot pull a hot tyre down to cold.
+  temperatures are now read and judged the way CrewChief does it, and
+  CrewChief gets Le Mans Ultimate's right. At each of a tyre's three points
+  the app takes the inner layer averaged with the carcass. Where the game
+  does not give both, it takes that point's surface. The three points are then
+  averaged. This one figure is used for every call, the main page and the
+  Pit page. The surface alone, used before, reads 20 to 30 C lower at race
+  pace. At Interlagos, tyres the game showed green at 73 to 89 C were said
+  as "Front left cold, 70 ... Rear left cold, 51", with "Tyres are cold" on
+  the out-lap. A point the game leaves at 0, or that is not a number, is
+  not used, so it cannot pull a hot tyre down to cold.
+- Cold or hot is now judged on each tyre's peak over the lap, not on one
+  reading, and never on the game's optimal temperature. Over the first half
+  of a lap the lap before's peak still counts, so a tyre report at the line
+  judges a whole lap, not the readings after the main straight (never the
+  old tyres' peak after a stop). GT3, GTE, LMP2 and
+  Hypercar (iRacing's GTP too) are cold under 55 C, in the window from 55,
+  hot from 95 and very hot from 140. With the game's own Tyres screen at
+  race pace (84, 89, 73 and 76 C, all green) the report says "All in the
+  window." and no warning is made. The figure said and shown is the
+  temperature now; the word is from the lap's peak.
 - The track map no longer draws the pit exit and entry roads. Le Mans Ultimate
   counts a car out of the pits on those roads, so the map took them in from
   the lap you left the pit box on, and on later laps your car looked to be
@@ -85,14 +97,20 @@ While the version starts with 0, anything can still change between versions.
 - The repeat key, in a data run's first stint, says the out-lap check (what
   the car reads, with the lap to box on when that was said after it) until
   the ratio line is said, then the ratio line.
-- A tyre is cold only when it is more than 30 C under the game's best
-  temperature for it (under 62 when the game's best is 92) and hot only when
-  more than 20 C over it (was 12 either side). Without the game's best (and
-  in iRacing, whose temperatures are used as read) the usual window is as
-  wide: 58 to 108 C on slicks. "Tyres are cold" out of the pits is said only
-  when a tyre really is under that line.
-- The lap log keeps which temperature was used (`tyre_temps_from`: inner,
-  carcass or surface), and the live state keeps all three layers.
+- "Tyres are cold" on the out-lap is said only once the car has left the
+  pit lane, only when a tyre really is under 55 C, and once a stint at most.
+- New tyre temperature warning, as CrewChief's: at the line, a tyre that was
+  cold, hot or very hot over the lap just driven: "Tyre temperatures. Front
+  right hot, 97." It starts from the third lap of the session (2 laps done),
+  never in the pit lane, once a lap at most, and is not said again for the
+  same tyres in the same state.
+- Another class uses the same lines on dry tyres, and its compound's on wets
+  (cold under 40, hot from 80) and inters (cold under 60, hot from 95).
+  iRacing keeps its own figures (the carcass) and uses the same class lines.
+- The lap log keeps what the temperature was made from (`tyre_temps_from`:
+  `inner_carcass`, `surface` or `mixed`; iRacing `carcass`). The live state
+  keeps every layer, the game's optimal (as data only), and the lap's peak
+  (`radio.tyres.peak_c`).
 
 ## [0.7.5] - 2026-12-22
 

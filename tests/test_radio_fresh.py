@@ -126,7 +126,8 @@ class FreshWordsTests(unittest.TestCase):
         r = Radio()
         r.update(rt.snap(100, [rt.car(1, 0.1)], temps=[80] * 4, optimal=[85] * 4), rt.state(100), [])
         r._hold(r._window_builder([90] * 4, [80] * 4), 100, 300, "tyres")
-        r.update(rt.snap(101, [rt.car(1, 0.11)], temps=[80, 80, 50, 80], optimal=[85] * 4), rt.state(101), [])
+        # (the lap's peak: a tyre that goes over 95 is out of the window for the rest of the lap)
+        r.update(rt.snap(101, [rt.car(1, 0.11)], temps=[80, 80, 100, 80], optimal=[85] * 4), rt.state(101), [])
         self.assertFalse([w for w in rt.said(r) if w.startswith("Tyres are in the window")])
         self.assertEqual(r._held, [])
 

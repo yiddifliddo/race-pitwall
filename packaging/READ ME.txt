@@ -377,6 +377,12 @@ THE VOICE
   call puts the game's volume back first; after a crash, the next start does.
   Figures are said in words, the British way: "Fuel ratio nought point nine
   five.", "Rejoin P fourteen." The screens keep the figures.
+  Tyre temperatures are read and judged the way CrewChief does it: each
+  tyre's highest temperature over the lap against its class (GT3, GTE, LMP2,
+  Hypercar: cold under 55 C, hot from 95, very hot from 140), never the
+  game's optimal. "Tyres are cold" only once out of the pit lane, and "Tyre
+  temperatures. Front right hot, 97." from the third lap, never in the pit
+  lane, once a lap at most.
   Credits and licences for the voice and everything else inside the program:
   THIRD-PARTY-NOTICES.txt and the licences folder.
 
@@ -515,7 +521,7 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --gap-calls off   no spoken gaps to the cars ahead and behind
   --sector-calls off  no spoken fastest sectors
   --lap-calls off   no lap time calls at the line
-  --tyre-calls off  no cold-tyre calls or tyre reports
+  --tyre-calls off  no tyre temperature or wear calls, no tyre reports
   --traffic-calls off  no traffic or blue flag calls
   --plan-calls off  the plans are not read out before a stop
   --limits-calls off  no "Track limits, 3 of 4." calls
