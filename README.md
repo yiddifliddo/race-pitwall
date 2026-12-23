@@ -12,7 +12,7 @@ says the pit calls out loud in a natural British voice that runs on the PC
 installed on the tablet or other PC; it only opens a web page. All the strategy
 is worked out on your PC. You do not need a Claude account or API key; the
 optional Claude link only adds a written opinion on which plan to pick,
-Claude's own plan for Ask Bernie, and Bernie's checks of your race plan
+Claude's call for Ask Bernie (the app still does the sums), and Bernie's checks of your race plan
 (before the race and in the rain).
 
 Le Mans Ultimate support has been checked in the real game. **iRacing support is
@@ -314,9 +314,16 @@ and troubleshooting, in plain words. This README is the project overview.
   always said in the stop's own words ("Front Mediums. Keep Rears.", "Just
   Front Left.") and never a tyre the car does not have: Claude's Inters on a
   GT3 are not used, the app's own plan is said instead. With a Claude key loaded, Claude
-  works it out from the whole race picture; without one (or if Claude does not
+  makes the call from the whole race picture and the app does the sums: Claude
+  chooses the fuel or energy, the tyres, the repair and the next stop's lap,
+  and the stop time, where you rejoin (with its range, "Rejoin P6 to P8"), the
+  cars and gaps either side and the comparison are the app's own sums for
+  those choices, never figures of Claude's. Where Claude chooses what the app
+  would, the app's figures are said as they are. Without a key (or if Claude does not
   answer within 20 seconds: "Claude didn't answer, here's my own sums.") the
-  app's own sums are said, never both. Then "Press lock within 15 seconds to
+  app's own plan is said, never both. Where you rejoin counts the cars due to
+  stop around your stop, by their own stints, their class's, earlier races or,
+  with nothing else, the stint lengths the pit book learnt at this track. Then "Press lock within 15 seconds to
   keep this plan.": press the key again, or **Lock this plan** with its
   countdown on the pages, and the pit calls follow it ("Box this lap" once you
   have crossed the line; a lock after the lap of the stop locks nothing: "That
@@ -737,8 +744,9 @@ Without it, the strategy panel is labelled "Calculated" and recommends a plan by
 arithmetic. With it, Claude reads a summary of the race, picks one of the
 calculated plans, and writes a short reason for each. It never changes the
 numbers in the plans, and everything else works the same either way. With a
-key loaded, Ask Bernie's one plan for boxing next lap is Claude's too (the
-app's own sums when Claude does not answer within 20 seconds). The start
+key loaded, Ask Bernie's one plan for boxing next lap is Claude's call too, with
+every figure in it the app's own sums for Claude's choices (the app's own plan
+when Claude does not answer within 20 seconds). The start
 window shows a green "✓ Key loaded" or a grey "No key" (red "Key loaded, link
 failing" when the key is there but the last call failed, grey "Claude not
 installed" without Claude's package), and never any part of the key. A failed
@@ -1350,7 +1358,7 @@ where the `'`, `\` and backtick keys are.
 |---|---|---|---|
 | <img src="packaging/icon/app-256.png" width="72" alt="Race engineer"> | The race engineer | The app's own icon: `RaceEngineer.exe`, the start window and the pages' tab. | None |
 | <img src="streamdeck/png/start.png" width="72" alt="START"> | Start | A Stream Deck **System > Open** key that starts the race engineer (see below). | None: the key opens a file |
-| <img src="streamdeck/png/bernie.png" width="72" alt="BERNIE"> | Ask Bernie | "We are checking.", then one plan for a box next lap (fuel or energy, tyres, repair, the stop time, where you rejoin, any more stops, against the plan in force), Claude's when a key is loaded. Press again within 15 seconds to lock it. | `` ` `` (backtick) pressed alone |
+| <img src="streamdeck/png/bernie.png" width="72" alt="BERNIE"> | Ask Bernie | "We are checking.", then one plan for a box next lap (fuel or energy, tyres, repair, the stop time, where you rejoin, any more stops, against the plan in force), Claude's call when a key is loaded, the figures always the app's sums. Press again within 15 seconds to lock it. | `` ` `` (backtick) pressed alone |
 | <img src="streamdeck/png/plan_a.png" width="72" alt="Plan A"> | Plan A | Locks Plan A. | `Shift+[` |
 | <img src="streamdeck/png/plan_b.png" width="72" alt="Plan B"> | Plan B | Locks Plan B. | `Shift+-` |
 | <img src="streamdeck/png/plan_c.png" width="72" alt="Plan C"> | Plan C | Locks Plan C. | `Shift+B` |

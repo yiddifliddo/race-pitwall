@@ -192,6 +192,9 @@ class Engineer:
         self._view_key: tuple | None = None
         self._seeded: set = set()                # (game, class) whose starting figures the book was given
         self._left: dict[int, dict] = {}         # car id -> its stops still to make (pitbook.stops_left)
+        # car id -> (earliest, latest) lap of its next stop by the pit book's learnt stint lengths, for a
+        # car with stops still to make whose own stints and its class's say nothing (_rejoin_field).
+        self._book_due: dict[int, tuple[int, int]] = {}
         self._learnt_cache: tuple | None = None  # (key, state["stops"]["learnt"])
         # The book could not be read (_book_read): in words, for state["stops"]["learnt"]["problem"].
         self._book_problem: str | None = None
@@ -621,6 +624,37 @@ class Engineer:
             have = self._car_tyres(me)
             plan["ask"]["tyre_kinds"], plan["ask"]["tyre_list"] = have["kinds"], have["names"]
         return plan
+
+    def ask_sums(self, plan: dict):
+        """The app's own sums for Claude's choices at Ask Bernie's stop (bernie.app_sums), on the very
+        numbers `plan` (ask_plan's) was worked out from: this update's race numbers for plans.fixed_plan
+        (each wheel's tread and wear for a stop that changes some), and this update's rejoin field and
+        the lap time the stop's rejoin was worked out at. Returns sums(choices) -> dict, to be called on
+        any thread (none of it changes after this update), or None with nothing to work from. Call on
+        the poll loop's thread, after ask_plan()."""
+        ctx = self._ask_ctx
+        if not ctx or not plan or not plan.get("stops"):
+            return None
+        race = ctx["race"]
+        rctx = self._rejoin_ctx
+        field = rctx[0] if rctx else None
+        pace = self._walk_pace.get(id(plan["stops"][0]), rctx[2]) if rctx else None
+        rates = list(self.tyres.per_lap)
+        tread = list(self.tyres.tread) if self.tyres.tread is not None else None
+        known = tread is not None and len(tread) == 4 and all(r is not None for r in rates)
+        wheels = {"corner_tread": tread, "corner_rates": rates} if known else {}
+
+        def fixed(stop_laps, new_tyres, first_fill, repair, free_after, keep_kind):
+            numbers = dict(race, repair_s=(race.get("repair_s") or 0.0) if repair else 0.0)
+            if keep_kind:
+                numbers["change"] = None          # this stop keeps the kind of tyre on the car
+            return fixed_plan(stop_laps=stop_laps, new_tyres=new_tyres, key=bernie.PLAN_KEY, name=bernie.PLAN_NAME,
+                              made_now=stop_laps[0] <= race["current_lap"], first_fill=first_fill,
+                              free_after=free_after, **wheels, **numbers)
+
+        def sums(choices: dict) -> dict:
+            return bernie.app_sums(plan, choices, fixed=fixed, field=field, pace=pace)
+        return sums
 
     def _car_tyres(self, me: dict | None = None) -> dict:
         """bernie.car_tyres for the player's car: the game's list of its compounds, else its class."""
@@ -4321,6 +4355,26 @@ class Engineer:
                 # The range of laps is a spread of the stops seen (its stints, the class's: the place
                 # counts its share of them, Field.rejoin) or a bound (earlier races here, a tank).
                 unknown, bound, tank_only = due is None, m.src == "history", False
+                book = self._book_due.get(c.id) if due is None else None
+                if book is not None:
+                    # Nothing of its own or its class's says when, but the pit book says it has a stop
+                    # still to make on stints of a length learnt here (the block Claude is sent: its stops
+                    # made, its last stop's lap, its stops still to make and the stint lengths). Taken to
+                    # stay out, it was counted ahead of a stop of ours however long its stint had run:
+                    # a car due in before ours, or around it, does not stay ahead. Its next stop is taken
+                    # at the latest lap of that range (a bound: the place counts it stopped only when it
+                    # is surely in and out by then), and the earliest widens the range of the place
+                    # ("P6 to P8") rather than guess. A tank (the player's class) can only bring the
+                    # latest lap forward; a range past the finish is no stop.
+                    lo_b, hi_b = max(book[0], c.laps + 1), book[1]
+                    tank = self._tank_due.get(c.id)
+                    if tank is not None:
+                        hi_b = min(hi_b, tank)
+                    end_b = self._race_laps_now
+                    if end_b is not None:
+                        hi_b = min(hi_b, end_b)
+                    if hi_b >= c.laps + 1 and lo_b <= hi_b:
+                        due, lo_lap, hi_lap, unknown, bound, tank_only = hi_b, lo_b, hi_b, True, True, True
                 if due is None:
                     # Not known (or past the latest lap seen): a car of the player's class can run no
                     # further than a tank (uc.tank_stop). It is taken to run to that lap at the latest:
@@ -4388,6 +4442,7 @@ class Engineer:
         self._tank_due = {}
         self._early_seen = False
         self._left = {}
+        self._book_due = {}
         pit = self._stop_ctx[2] if getattr(self, "_stop_ctx", None) else None
         cars = {c.id: c for c in order}
         race_min = self._race_s / 60.0 if self._race_s else None
@@ -4415,6 +4470,14 @@ class Engineer:
                     left = self._stops_left(cars[cid], st, stats, seen_stint, tank if cls == player.cls else None, me_x)
                     if left is not None:
                         self._left[cid] = left
+                        # The pit book's stops still to make rest on the stint lengths learnt at this track
+                        # (its own stints and its class's this race say nothing): with one or more still to
+                        # make, its next stop falls between its last stop plus the shortest and the longest
+                        # of them. For the rejoin sums (_rejoin_field), as a range only.
+                        if left.get("from") == "learnt" and seen_stint and max(left["n"], left["hi"]) >= 1:
+                            last = st.stops[-1] if st.stops else 0
+                            self._book_due[cid] = (last + int(round(seen_stint["lo"])),
+                                                   last + int(round(seen_stint["hi"])))
         return out
 
     def _stops_left(self, c: CarSnap, st: uc.CarStint, stats: dict, seen_stint: dict | None, tank: float | None,

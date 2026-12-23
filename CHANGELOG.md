@@ -281,6 +281,23 @@ While the version starts with 0, anything can still change between versions.
   (`class_pace`); Claude's summary has it for the cars either side and the
   class picture. Both prompts tell Claude to judge pace on it.
 
+- Where you rejoin now counts the cars around that are due to pit by the pit
+  book. What was found: the app's own rejoin sum already counted another car's
+  stop from its own stints, its class's stops this race, earlier races here
+  and (for your class) the most a tank can run, with the range of laps each
+  gives ("Rejoin P6 to P9"). It did not use the pit book's figures for the
+  cars around (stops made, the last stop's lap, stops still to make and the
+  stint lengths learnt at this track), though Ask Bernie's prompt told Claude
+  to use them for the rejoin. A car with nothing else to go by was taken to
+  stay out, so a car ahead due in before your stop, or around it, was still
+  counted ahead of you. Now such a car, with stops still to make, is taken to
+  stop between its last stop plus the shortest and the longest stint learnt
+  (no later than its tank or the finish): it counts as stopped only when its
+  stop is surely over by the time you come out, and when you come out inside
+  that window the range of the place widens ("Rejoin P6 to P8") instead of
+  the place being guessed. It is left out of the place after the stops, as a
+  tank's limit is.
+
 ### Changed
 
 - Main screen: a practice session done is shown in big green letters ("60
@@ -572,6 +589,29 @@ While the version starts with 0, anything can still change between versions.
   the app's own lap shape has a lap; before, they came from the sector
   split or the distance. Used only where it fits the car's place on the lap
   (`CarSnap.est_frac`). Not yet seen live.
+
+- Ask Bernie: Claude makes the call, the app does the sums. Claude still gets
+  every figure of the app's (its own plan for the stop, the race, the pit
+  book), but now answers with its choices only: the fuel or the energy, which
+  tyres, the kind of tyre, repair or not, the lap of the next stop if it moves
+  it, a headline and a short reason (kept in the radio log, never said). It
+  is no longer asked for the stop time, where you rejoin or the time against
+  the plan in force. The app works those out for Claude's choices with its own
+  sums, the same ones as its own plan: the race walked again from the box with
+  Claude's fill and tyres (plans.fixed_plan), and where you rejoin from the
+  same count of the cars around, with its range kept ("Rejoin P6 to P8", never
+  one place). A longer fill is a longer stop and a later place by the app's
+  count, never Claude's. Choices that are the app's own keep the app's
+  figures as they are. Before, Claude's own stop time, place, car numbers,
+  gaps and comparison replaced the app's, and its place was said flat. A
+  reply that still carries such figures is used for its choices only; a fill
+  that does not reach Claude's next stop (or the finish, when it says there
+  is none) by the app's sums gives the app's own plan. Rival driver names,
+  the track-limit calls, the model and the timeouts are as they were. The
+  radio log's Ask Bernie line has the place's range too. A headline from
+  Claude that still gives a place or a number of seconds ("rejoin P4", "48 s
+  stop") is not shown on the Pit screen, so it never stands beside the app's
+  own place: the box words are shown instead, and Claude's choices stand.
 
 ## [0.7.5] - 2026-12-22
 

@@ -33,7 +33,7 @@ from race_engineer import bernie, claudecheck, raceday  # noqa: E402
 from race_engineer.pitcalls import PitCalls, take_words  # noqa: E402
 from race_engineer.strategist import Strategist  # noqa: E402
 import test_baseline  # noqa: E402
-from test_ask_bernie import GOOD, PLANS, RACE, Clock, FakeEngineer, SyncThread, calc, follow_for  # noqa: E402
+from test_ask_bernie import GOOD, check, PLANS, RACE, Clock, FakeEngineer, SyncThread, calc, follow_for  # noqa: E402
 from test_baseline import drive  # noqa: E402
 from test_rain_plan import call_state  # noqa: E402
 
@@ -74,8 +74,9 @@ class RacePlanCompareTests(unittest.TestCase):
                              race_plan={"name": NAME, "est_time_cost_s": 140.0})
         self.assertEqual(c["ask"]["compare"]["name"], "your race plan, ELMS Super 60 Spa")
         self.assertEqual(c["ask"]["compare"]["delta_s"], -18.0)            # 122 (new tyres) against 140
-        words = bernie.plan_words(bernie.validate(GOOD, c))
-        self.assertIn("8 seconds quicker than your race plan, ELMS Super 60 Spa.", words)
+        # Claude's choices compared by the app's own sums: 18 s quicker, less the 2 s more they cost.
+        words = bernie.plan_words(check(GOOD, c))
+        self.assertIn("16 seconds quicker than your race plan, ELMS Super 60 Spa.", words)
         self.assertNotIn("plan A", words)
         # A plan the driver locked comes first; with no race plan, the recommended plan by its letter.
         locked = bernie.calc_plan(follow_for(race), race, plans=PLANS, recommended="A", locked={"key": "now"},
@@ -116,14 +117,14 @@ class TyreTests(unittest.TestCase):
                     dict(GOOD, corners=list(bernie.WHEELS), compound="Soft"),
                     dict(GOOD, headline="Box next lap for inters")):
             with self.subTest(bad=bad), self.assertRaises(ValueError) as cm:
-                bernie.validate(bad, gt3(calc()))
+                check(bad, gt3(calc()))
             self.assertIn("tyre this car does not have", str(cm.exception))
         # Wets on a GT3 are fine; and with nothing known of the car nothing is refused.
         self.assertIn("All New Wets.", bernie.plan_words(
-            bernie.validate(dict(GOOD, corners=list(bernie.WHEELS), compound="wet"), gt3(calc()))))
-        bernie.validate(dict(GOOD, corners=list(bernie.WHEELS), compound="inter"), calc())
+            check(dict(GOOD, corners=list(bernie.WHEELS), compound="wet"), gt3(calc()))))
+        check(dict(GOOD, corners=list(bernie.WHEELS), compound="inter"), calc())
         # A headline that only says "hard" as a word is no tyre: it is used.
-        plan = bernie.validate(dict(GOOD, headline="Box next lap and push hard."), gt3(calc()))
+        plan = check(dict(GOOD, headline="Box next lap and push hard."), gt3(calc()))
         self.assertEqual(plan["ask"]["source"], "claude")
 
     def test_partial_changes_only_in_the_fixed_words(self):
@@ -133,13 +134,13 @@ class TyreTests(unittest.TestCase):
                 bernie.WHEELS: "All New Mediums."}
         for corners, words in said.items():
             with self.subTest(corners=corners):
-                plan = bernie.validate(dict(GOOD, corners=list(corners)), gt3(calc()))
+                plan = check(dict(GOOD, corners=list(corners)), gt3(calc()))
                 self.assertIn(words, bernie.plan_words(plan))
                 take = bernie.take_stop(calc()["stops"][0], plan["take_set"])
                 self.assertIn(words, take_words(take, "Medium"))
         for corners in (["FL", "FR", "RL"], ["FL", "RR"], ["FR", "RL"]):
             with self.subTest(corners=corners), self.assertRaises(ValueError) as cm:
-                bernie.validate(dict(GOOD, corners=corners), gt3(calc()))
+                check(dict(GOOD, corners=corners), gt3(calc()))
             self.assertIn("cannot say", str(cm.exception))
 
     def test_refused_the_calculated_plan_is_said(self):
@@ -397,8 +398,11 @@ class AskBernieInTheRainTests(unittest.TestCase):
     def test_compared_with_the_race_plan_by_name(self):
         got, eng, link = self.press()
         self.assertEqual(got["source"], "claude")
-        self.assertIn("8 seconds quicker than your race plan, ELMS Super 60 Spa.", got["words"])
         payload = next(p for s, p in link.asked if s == bernie.SYSTEM)
+        # Claude's choices are the app's own here: the app's comparison stands, never Claude's -8.
+        self.assertEqual(got["plan"]["ask"]["compare"], payload["calculated"]["ask"]["compare"])
+        self.assertIn("than your race plan, ELMS Super 60 Spa.", got["words"])
+        self.assertNotIn("8 seconds quicker", got["words"])
         self.assertEqual(payload["current_plan"]["name"], "your race plan, ELMS Super 60 Spa")
         self.assertEqual(payload["calculated"]["ask"]["tyre_kinds"], ["dry", "wet"])
         self.assertIsNone(payload["race"]["driver_locked_plan"])

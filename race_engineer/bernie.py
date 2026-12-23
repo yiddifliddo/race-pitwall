@@ -25,7 +25,13 @@ Who works it out:
                 last call failed is tried again (claude_usable):
                 Claude gets the whole race picture (Engineer.ask_payload) and the app's own sums for
                 the same stop, and answers in a small JSON shape (SCHEMA), checked here (validate)
-                before a word of it is said.
+                before a word of it is said. Claude makes the call, every number comes from the app:
+                it gives only its choices (the fill or the energy, the corners, the kind of tyre, the
+                repair, the next stop's lap) with a headline and a short reason. The stop's time, where
+                the car rejoins (its range kept), the cars and gaps around it and the time against the
+                plan in force are the app's own sums for those choices (app_sums: plans.fixed_plan and
+                the rejoin field, Engineer.ask_sums), never figures of Claude's. Choices that are the
+                app's own keep the app's figures as they are.
     calculated  no key, the link switched off or not working: the app's own sums.
     fallback    Claude did not answer within CLAUDE_WAIT_S, or its answer was unusable or an error:
                 the app's own sums, said after FALLBACK_WORDS. Never both plans.
@@ -93,7 +99,10 @@ CORNER_SETS = frozenset(frozenset(s) for s in (
 # prompt and answer shape. Structured outputs take no number ranges, so validate() checks them.
 SYSTEM = """You are the race engineer for one car in a race in a racing sim. The driver has just pressed
 "Ask Bernie": work the race strategy out again assuming the car boxes at the end of lap `box_lap` (next lap),
-and give one plan. The driver is driving and hears your plan read out, so it must be short and exact.
+and make the call for that stop. The driver is driving and hears the plan read out, so it must be short and exact.
+You make the call; the team software does the sums: give only your choices. The software works out the stop's
+time, where the car rejoins, the cars and gaps around it and the time against the current plan for your
+choices with its own arithmetic, and those are what the driver hears, so never give them.
 
 The request is JSON: `race` is the live race picture (fuel and energy, use per lap, tyres per corner as
 front left, front right, rear left, rear right with the tread left in percent (a new tyre is 100, as the game
@@ -103,10 +112,10 @@ repair seconds a stop adds, pace now and the 5-lap average, the cars around with
 weather and track temperature with its trend, penalties to serve, track limits, the team's drivers and stint
 rules, the time and laps left). `calculated` is the team software's own plan for the same stop: its litres,
 energy, tyre change, stop seconds (pit lane loss plus the stand plus any repair), where the car rejoins and the
-stops after it are correct arithmetic. Change them only where your judgement differs (for example a longer fill
-to save a later stop, only the most worn corners, or not repairing light damage). `current_plan` is the plan
-in force now, to compare against: when its name starts "your race plan" it is the race plan the driver made
-before the race and picked for it (`race.race_plan` gives its stops), and vs_current_s is against that plan.
+stops after it are correct arithmetic. Change its choices only where your judgement differs (for example a longer
+fill to save a later stop, only the most worn corners, or not repairing light damage). `current_plan` is the plan
+in force now, which the software compares your plan with: when its name starts "your race plan" it is the race
+plan the driver made before the race and picked for it (`race.race_plan` gives its stops).
 Pace: `cars_around` and `class_leader` give each car's recent race pace, `pace_s` (the middle of its last five
 laps that count: no pit, opening or off-pace lap), beside its last and best lap; `pace.race_pace_s` is the
 driver's own by the same rule, and `class_pace` the fastest race pace among the other class cars (by car number)
@@ -126,16 +135,15 @@ and `tyres2_s` tyres on top of it, `swap_s` a driver swap, `lane_s` the pit lane
 shortest, longest, how many seen]) and the stops so far of the class cars around by number (`cars`: `d` places from
 us, negative ahead; `st` stops made; `l` the last one's lap; `s` its seconds stood; `w` what it was, F fuel, T4 or T2
 tyres, K kept, D driver swap, R repair, a "?" a guess; `left` stops still to make as [estimate, low, high]). Use it
-for the rejoin and the stops after this one; the figures in `calculated` stay as they are.
+in your judgement of this stop and the ones after it; the software's rejoin already counts the cars due to stop.
 
 Rules: fuel_l is litres to add (null when the car's fuel is set by a fuel ratio); never more than the room in
 the tank at the stop (`calculated.ask.space_l`). energy_to_pct is the virtual energy to fill to (null when the car has none). corners lists the tyres
-to change (empty to keep them). stop_s is the whole stop: pit lane loss, the stand and the repair if made.
-rejoin gives the place the car comes out in (at most `calculated.ask.field`) and the car numbers and gaps in
-seconds just ahead and behind. next_stop_lap is the lap of the stop after this one (by
-`calculated.ask.last_stop_lap`), or null if this is the last. vs_current_s is this plan's
-race time against the current plan in seconds (negative: quicker). headline is at most eight words and says
-"Box", never "Pit". This is a racing sim. `race.full_course_yellow` is true only while the game has the whole
+to change (empty to keep them). repair is whether to repair the damage at this stop. next_stop_lap is the lap of
+the stop after this one (by `calculated.ask.last_stop_lap`), or null if this is the last: your fill must reach
+it, or the finish. headline is at most eight words and says "Box", never "Pit"; reason is one short sentence on
+why. Give no stop time, no rejoin place, no gaps and no time against the current plan, in the headline or the
+reason: the software says its own. This is a racing sim. `race.full_course_yellow` is true only while the game has the whole
 field slowed (then a stop is cheap); null means this sim has no full-course yellow and no safety car at all.
 Le Mans Ultimate has no safety car and no full-course yellow, only local yellow flags (`race.yellow_sectors`)
 that do not slow the field: a yellow there is never a cheap stop, so never count on one or mention one."""
@@ -143,6 +151,8 @@ that do not slow the field: a yellow there is never a cheap stop, so never count
 _NUM = {"anyOf": [{"type": "number"}, {"type": "null"}]}
 _INT = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
 _STR = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+# Claude's choices only, with a headline and a short reason: the stop's time, the rejoin and the time
+# against the plan in force are the app's own sums (app_sums), so the shape has no place for them.
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -151,21 +161,15 @@ SCHEMA = {
         "corners": {"type": "array", "items": {"type": "string", "enum": list(WHEELS)}},
         "compound": _STR,
         "repair": {"type": "boolean"},
-        "stop_s": {"type": "number"},
-        "rejoin": {
-            "type": "object",
-            "properties": {"place": _INT, "ahead": _STR, "ahead_gap_s": _NUM, "behind": _STR, "behind_gap_s": _NUM},
-            "required": ["place", "ahead", "ahead_gap_s", "behind", "behind_gap_s"],
-            "additionalProperties": False,
-        },
         "next_stop_lap": _INT,
-        "vs_current_s": _NUM,
         "headline": {"type": "string"},
+        "reason": {"type": "string"},
     },
-    "required": ["fuel_l", "energy_to_pct", "corners", "compound", "repair", "stop_s", "rejoin", "next_stop_lap",
-                 "vs_current_s", "headline"],
+    "required": ["fuel_l", "energy_to_pct", "corners", "compound", "repair", "next_stop_lap", "headline", "reason"],
     "additionalProperties": False,
 }
+# What an answer must have to be used (an answer without its reason still is: the reason is never said).
+CHOICES = ("fuel_l", "energy_to_pct", "corners", "compound", "repair", "next_stop_lap", "headline")
 
 
 # -- the "Key loaded" tick ---------------------------------------------------------------------------
@@ -246,6 +250,17 @@ def _side(s: dict | None) -> dict | None:
     if not s:
         return None
     return {"car": f"#{s.get('number')}" if s.get("number") not in (None, "") else None, "gap_s": _num(s.get("gap_s"))}
+
+
+def _ask_rejoin(r: dict | None, multi: bool) -> dict | None:
+    """A stop's rejoin (rejoin.Field.rejoin, as the plans' stops have it) as Ask Bernie says and shows
+    it: the place (the class place, multi-class) with its range, the seconds until the car is out, and
+    the cars just ahead and behind with their gaps."""
+    if not r:
+        return None
+    return {"place": r.get("class_place") if multi else r.get("place"), "multi": multi,
+            "lo": r.get("class_lo") if multi else r.get("lo"), "hi": r.get("class_hi") if multi else r.get("hi"),
+            "t_s": r.get("t_s"), "ahead": _side(r.get("ahead")), "behind": _side(r.get("behind"))}
 
 
 # -- the tyres this car has --------------------------------------------------------------------------
@@ -385,10 +400,7 @@ def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None,
         "compound": first.get("compound") if first.get("compound_change") else None,
         "damage": (race.get("repair_s") or 0.0) > 0, "repair": repair > 0, "repair_s": round(repair, 1),
         "stop_s": round(stop_s, 1), "lane_s": round(lane, 1), "stand_s": round(max(0.0, stop_s - lane - repair), 1),
-        "rejoin": None if not r else {
-            "place": r.get("class_place") if multi else r.get("place"), "multi": multi,
-            "lo": r.get("class_lo") if multi else r.get("lo"), "hi": r.get("class_hi") if multi else r.get("hi"),
-            "t_s": r.get("t_s"), "ahead": _side(r.get("ahead")), "behind": _side(r.get("behind"))},
+        "rejoin": _ask_rejoin(r, multi),
         "stops_after": len(plan["stops"]) - 1,
         "next_stop_lap": plan["stops"][1]["lap"] if len(plan["stops"]) > 1 else None,
         "compare": None if cmp_name is None else {"name": cmp_name, "delta_s": delta,
@@ -397,6 +409,7 @@ def calc_plan(follow, race: dict, *, plans: list[dict], recommended: str | None,
         # For checking Claude's answer (validate): the tank, the room in it at the stop, the cars
         # in the race (or the class), the last lap a later stop can be on.
         "capacity_l": cap, "space_l": space, "field": field if isinstance(field, int) and field > 0 else None,
+        "multi": bool(multi),
         "last_stop_lap": None if left is None else first["lap"] + max(1, math.ceil(left)),
     }
     return plan
@@ -412,19 +425,124 @@ def _is_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
 
 
-def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
+# A figure only the app gives for Ask Bernie's plan (app_sums): a place ("P4", "4th place", "position
+# 4") or seconds ("48 s", "8 seconds quicker"). Laps, litres, percent and car numbers are not these.
+_FIGURES = re.compile(r"\bP\d{1,2}\b|\b(?:position|place)\s+\d|\b\d{1,2}(?:st|nd|rd|th)\s+(?:place|position)\b"
+                      r"|\b\d+(?:\.\d+)?\s*(?:s|secs?|seconds?)\b", re.I)
+
+
+def gives_figures(text) -> bool:
+    """Claude's words give a place or a number of seconds (_FIGURES): the app's own sums say those."""
+    return isinstance(text, str) and bool(_FIGURES.search(text))
+
+
+def _pick(corners) -> bool | tuple:
+    """Corners as plans.fixed_plan takes a stop's tyres: True (all four), False (none), else the
+    corners changed (FL FR RL RR order)."""
+    got = tuple(w for w in WHEELS if w in (corners or ()))
+    return True if len(got) == 4 else False if not got else got
+
+
+def _choices(ask: dict) -> dict:
+    """The choices in an Ask Bernie plan (its "ask" block), as app_sums and same_choices take them."""
+    return {"fuel_l": ask.get("fuel_l"), "energy_to_pct": ask.get("energy_to_pct"),
+            "corners": [w for w in WHEELS if w in (ask.get("corners") or ())], "compound": ask.get("compound"),
+            "repair": bool(ask.get("repair")), "next_stop_lap": ask.get("next_stop_lap")}
+
+
+def same_choices(a: dict, b: dict) -> bool:
+    """Two sets of choices (_choices) that make the same stop: the same fill and energy (to 0.05), the
+    same corners and kind of tyre, the same repair and the same next stop."""
+    for k in ("fuel_l", "energy_to_pct"):
+        x, y = a.get(k), b.get(k)
+        if (x is None) != (y is None) or (x is not None and abs(float(x) - float(y)) >= 0.05):
+            return False
+    return all(a.get(k) == b.get(k) for k in ("corners", "compound", "repair", "next_stop_lap"))
+
+
+def app_sums(calc: dict, choice: dict, *, fixed, field=None, pace: float | None = None) -> dict:
+    """The app's own sums for Claude's choices at the stop of the calculated plan `calc` (calc_plan):
+    `choice` as _choices gives them. `fixed(stop_laps, new_tyres, first_fill, repair, free_after,
+    keep_kind)` is plans.fixed_plan on the race numbers `calc` was worked out from (Engineer.ask_sums);
+    `field` and `pace` are that update's rejoin field (rejoin.Field) and the lap time the stop's rejoin
+    was worked out at.
+
+    The race is walked twice by the same sums, with the box at `calc`'s lap: once with the app's own
+    choices, once with Claude's (its fill or energy, its corners, its repair, its next stop, the stops
+    after that as long as the car allows). What the stop takes and what the race costs differ by what
+    those two walks differ by, so the app's own figures are where both start: the stop's time is the
+    app's plus the difference, the car comes out that much later or sooner and where it rejoins is
+    the rejoin field's own sum for that moment (Field.rejoin: its range, the cars and gaps around, and
+    the cars due to stop by then counted), and the time against the plan in force is the app's
+    comparison plus the race's difference. With another kind of tyre than the app's at this stop
+    (Claude keeps the kind the app changes, or changes it where the app does not) the race on the other
+    kind is not in these sums: the stop is timed with Claude's tyres and the race is compared on the
+    stop alone.
+
+    Returns {"stop_s", "rejoin" (Field.rejoin's, or None with no field), "cost_delta_s", "plan" (the
+    walk with Claude's choices: its stops after this one are said)}. Raises ValueError, in plain words,
+    when Claude's choices do not work by these sums: its fill does not reach its next stop, or the
+    finish when it says there is none."""
+    ask, stops = calc["ask"], calc["stops"]
+    first = stops[0]
+    box = ask["box_lap"]
+    ratio = first.get("fuel_ratio")
+
+    def walk(c: dict, keep_kind: bool = False) -> dict | None:
+        nxt = c.get("next_stop_lap")
+        fill = {"add_l": None if ratio is not None else c.get("fuel_l"), "energy_to_pct": c.get("energy_to_pct"),
+                "fuel_ratio": ratio}
+        got = fixed([box] + ([nxt] if nxt is not None else []), [_pick(c.get("corners"))], fill,
+                    bool(c.get("repair")), nxt is not None, keep_kind)
+        return got if got and got.get("stops") and got["stops"][0]["lap"] == box else None
+
+    own = _choices(ask)
+    other_kind = choice.get("compound") != own["compound"]
+    mine = walk(choice, keep_kind=other_kind and own["compound"] is not None)
+    if mine is None:
+        nxt = choice.get("next_stop_lap")
+        raise ValueError(f"by the app's sums that fill does not reach lap {nxt}" if nxt is not None
+                         else "by the app's sums that fill does not reach the finish")
+    base = walk(own)
+    if base is not None:
+        d_stop = mine["stops"][0]["est_stop_s"] - base["stops"][0]["est_stop_s"]
+        d_cost = mine["est_time_cost_s"] - base["est_time_cost_s"]
+    else:                                        # (not walked again: the app's own plan as it is)
+        d_stop = mine["stops"][0]["est_stop_s"] - first["est_stop_s"]
+        d_cost = mine["est_time_cost_s"] - calc["est_time_cost_s"]
+    if other_kind:
+        d_cost = d_stop
+    stop_s = max(0.0, first["est_stop_s"] + d_stop)
+    r0 = first.get("rejoin")
+    r = None
+    if r0 and abs(d_stop) < 0.05:
+        r = r0                                   # out at the same moment: the app's own rejoin
+    elif r0 and field is not None and pace and r0.get("t_s") is not None:
+        t = r0["t_s"] + (stop_s - first["est_stop_s"])
+        r = field.rejoin(t, box, pace)
+        r["t_s"] = round(t, 1)
+    return {"stop_s": stop_s, "rejoin": r, "cost_delta_s": d_cost, "plan": mine}
+
+
+def validate(data, calc: dict, *, capacity_l: float | None = None, sums=None) -> dict:
     """Claude's answer checked against SCHEMA and the race, as the plan to say and lock: a copy of the
-    calculated plan with Claude's figures in it. Raises ValueError (in plain words) when any of it is
-    out of range: then the calculated plan is said instead. The ranges: litres no more than the room
-    in the tank at the stop (`space_l`, else the tank's capacity), a stop no shorter than the pit
-    lane loss (and the repair, when it repairs), a rejoin place no worse than the cars in the race (the
-    class, multi-class), and the next stop after this one and before the finish. The tyres: a change the
-    box calls can say in their fixed words (corners_said: never three tyres or two across the car), and
-    never a tyre the car does not have, in the compound or the headline (the calculated plan's
-    "tyre_kinds" and "tyre_list": car_tyres; an Inter on a GT3 is refused)."""
+    calculated plan with Claude's choices in it and the app's own figures for them. Raises ValueError
+    (in plain words) when any of it is out of range: then the calculated plan is said instead. The
+    ranges: litres no more than the room in the tank at the stop (`space_l`, else the tank's capacity),
+    and the next stop after this one and before the finish. The tyres: a change the box calls can say
+    in their fixed words (corners_said: never three tyres or two across the car), and never a tyre the
+    car does not have, in the compound, the headline or the reason (the calculated plan's "tyre_kinds"
+    and "tyre_list": car_tyres; an Inter on a GT3 is refused).
+
+    Claude makes the call, every number comes from the app: a stop time, a rejoin or a time against the
+    current plan in the answer (an older shape had them) is never used. Choices that are the app's own
+    (same_choices) keep the app's figures unchanged; any other choice is worked out by `sums(choices)`
+    (app_sums, made by Engineer.ask_sums): the stop's time, the rejoin with its range, the stops after
+    and the comparison. Other choices with no sums to work them out are refused (ValueError), and so
+    are choices the sums say do not work."""
     if not isinstance(data, dict):
         raise ValueError("not an object")
-    missing = [k for k in SCHEMA["required"] if k not in data]
+    missing = [k for k in CHOICES if k not in data]
     if missing:
         raise ValueError(f"missing {missing[0]}")
     ask = calc["ask"]
@@ -444,50 +562,30 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
         raise ValueError("corners must be FL, FR, RL, RR")
     if not corners_said(corners):
         raise ValueError("a tyre change the calls cannot say (three tyres, or two across the car)")
+    reason = data.get("reason")
+    if not isinstance(data["headline"], str) or (data["compound"] is not None and not isinstance(data["compound"], str)) \
+            or (reason is not None and not isinstance(reason, str)):
+        raise ValueError("headline, reason and compound must be text")
     # Never a tyre this car does not have (Engineer.ask_plan puts what it has in: car_tyres).
     kinds, names = ask.get("tyre_kinds"), ask.get("tyre_list")
     if isinstance(data["compound"], str) and data["compound"].strip():
         cat = compound_category(data["compound"])
         if (kinds and cat in CATS and cat not in kinds) or missing_tyre(data["compound"], kinds, names, field=True):
             raise ValueError(f"a tyre this car does not have ({data['compound'].strip()[:20]})")
-    gone = missing_tyre(data.get("headline"), kinds, names)
+    gone = missing_tyre(data.get("headline"), kinds, names) or missing_tyre(reason, kinds, names)
     if gone:
         raise ValueError(f"named a tyre this car does not have ({gone})")
     if not isinstance(data["repair"], bool):
         raise ValueError("repair must be true or false")
-    stop_s = data["stop_s"]
-    least = (ask.get("lane_s") or 0.0) + ((ask.get("repair_s") or 0.0) if data["repair"] and ask.get("damage") else 0.0)
-    if not _is_num(stop_s) or not 0 < stop_s <= 900:
-        raise ValueError("stop time out of range")
-    if stop_s < least - 0.5:
-        raise ValueError(f"stop shorter than the pit lane{' and the repair' if least > (ask.get('lane_s') or 0.0) else ''}")
-    rj = data["rejoin"]
-    if not isinstance(rj, dict):
-        raise ValueError("rejoin must be an object")
-    place = rj.get("place")
-    if place is not None and (isinstance(place, bool) or not isinstance(place, int) or place < 1):
-        raise ValueError("rejoin place must be 1 or more")
-    if place is not None and ask.get("field") and place > ask["field"]:
-        raise ValueError(f"rejoin place past the {ask['field']} cars")
-    for k in ("ahead_gap_s", "behind_gap_s"):
-        if rj.get(k) is not None and (not _is_num(rj[k]) or not 0 <= rj[k] < 3600):
-            raise ValueError(f"{k} out of range")
-    for k in ("ahead", "behind"):
-        if rj.get(k) is not None and not isinstance(rj[k], str):
-            raise ValueError(f"{k} must be text")
     nxt = data["next_stop_lap"]
     if nxt is not None and (isinstance(nxt, bool) or not isinstance(nxt, int) or nxt <= ask["box_lap"]):
         raise ValueError("next stop must come after this one")
     if nxt is not None and ask.get("last_stop_lap") is not None and nxt > ask["last_stop_lap"]:
         raise ValueError("next stop after the finish")
-    vs = data["vs_current_s"]
-    if vs is not None and (not _is_num(vs) or abs(vs) >= 3600):
-        raise ValueError("comparison out of range")
-    if not isinstance(data["headline"], str) or (data["compound"] is not None and not isinstance(data["compound"], str)):
-        raise ValueError("headline and compound must be text")
 
     plan = copy.deepcopy(calc)
     new = plan["ask"]
+    own = _choices(new)
     corners = [w for w in WHEELS if w in corners]
     if new["fuel_ratio"] is None and fuel is not None:
         new["fuel_l"] = round(float(fuel), 1)
@@ -497,35 +595,46 @@ def validate(data, calc: dict, *, capacity_l: float | None = None) -> dict:
     compound = (data["compound"] or "").strip()[:20] or None
     new["compound"] = compound.lower() if compound and compound.lower() in CAT_WORDS else new["compound"]
     new["repair"] = bool(data["repair"]) and new["damage"]
-    new["stop_s"] = round(float(stop_s), 1)
-    new["stand_s"] = round(max(0.0, new["stop_s"] - new["lane_s"] - (new["repair_s"] if new["repair"] else 0.0)), 1)
-
-    def side(name, gap):
-        car = (rj.get(name) or "").strip()[:12] or None
-        if car and not car.startswith("#"):
-            car = "#" + car
-        return None if car is None and rj.get(gap) is None else {"car": car, "gap_s": rj.get(gap)}
-
-    old = new.get("rejoin") or {}
-    new["rejoin"] = None if place is None else {
-        "place": place, "multi": old.get("multi", False), "lo": place, "hi": place, "t_s": old.get("t_s"),
-        "ahead": side("ahead", "ahead_gap_s"), "behind": side("behind", "behind_gap_s")}
-    if nxt is None:
-        new["stops_after"], new["next_stop_lap"] = 0, None
-    else:
-        new["next_stop_lap"] = nxt
-        new["stops_after"] = max(1, new["stops_after"])
-    if new.get("compare") is not None:
-        new["compare"] = dict(new["compare"], delta_s=None if vs is None else round(float(vs), 1))
-    # (A tyre figure given as worn is said as left: the driver reads % left, as the game shows tread.)
-    new["headline"] = tyreleft.worn_to_left(data["headline"].strip()[:80]) or new["headline"]
-    new["source"] = "claude"
-    # What the lock takes at the stop (Engineer._guide puts it on the plan's first stop).
-    first = plan["stops"][0]
+    new["next_stop_lap"] = nxt
     # The kind of tyre, as said (tyre_words): a kind only with all four corners changed ("All New
     # Wets."), else no change of kind at this stop, whatever the app's own plan had ("Keep These Tyres.",
     # "Front Mediums. Keep Rears."), so the box call and the screens name the tyres the plan said.
     kind = new["compound"] if len(corners) == 4 and new["compound"] in CAT_WORDS else None
+    mine = dict(_choices(new), compound=kind)
+    own["compound"] = own["compound"] if len(own["corners"]) == 4 else None
+    if not same_choices(mine, own):
+        # Claude's own choices: every figure the app's own sums for them (app_sums).
+        if sums is None:
+            raise ValueError("no sums here to work those choices out")
+        got = sums(mine)
+        new["stop_s"] = round(float(got["stop_s"]), 1)
+        new["stand_s"] = round(max(0.0, new["stop_s"] - new["lane_s"] - (new["repair_s"] if new["repair"] else 0.0)), 1)
+        new["rejoin"] = _ask_rejoin(got.get("rejoin"), bool(new.get("multi")))
+        later = [dict(st) for st in got["plan"]["stops"][1:]]
+        new["stops_after"] = len(later)
+        new["next_stop_lap"] = later[0]["lap"] if later else None
+        d = float(got["cost_delta_s"])
+        plan["est_time_cost_s"] = round(calc["est_time_cost_s"] + d, 1)
+        if _num(calc.get("vs_best_s")) is not None:
+            plan["vs_best_s"] = round(calc["vs_best_s"] + d, 1)
+        for k in ("tyre_risk", "min_tread_pct"):
+            if k in got["plan"]:
+                plan[k] = got["plan"][k]
+        if new.get("compare") is not None and new["compare"].get("delta_s") is not None:
+            new["compare"] = dict(new["compare"], delta_s=round(new["compare"]["delta_s"] + d, 1))
+        plan["stops"] = plan["stops"][:1] + later
+    else:
+        new["next_stop_lap"] = own["next_stop_lap"]
+    # (A tyre figure given as worn is said as left: the driver reads % left, as the game shows tread.)
+    # A headline that still gives a figure only the app works out (a place, seconds: the prompt asks
+    # for none) is not shown: the Pit screen would say Claude's "P4" beside the app's "P6 to P8". The
+    # app's own box words are shown instead (head_words); Claude's choices stand.
+    head = data["headline"].strip()[:80]
+    new["headline"] = (None if gives_figures(head) else tyreleft.worn_to_left(head)) or new["headline"]
+    new["reason"] = tyreleft.worn_to_left((reason or "").strip()[:200]) or None
+    new["source"] = "claude"
+    # What the lock takes at the stop (Engineer._guide puts it on the plan's first stop).
+    first = plan["stops"][0]
     # The stop's time too: the screens show the one said (est_stop_s, the whole stop as in the plans).
     plan["take_set"] = {"lap": first["lap"], "new_tyres": new["new_tyres"], "corners": corners,
                         "compound": kind, "compound_change": kind is not None,
@@ -688,7 +797,7 @@ def brief(plan: dict | None) -> dict | None:
     out = {k: a.get(k) for k in ("box_lap", "box_words", "fuel_l", "fuel_ratio", "energy_to_pct", "new_tyres",
                                  "corners", "compound", "damage", "repair", "repair_s", "stop_s", "lane_s",
                                  "stand_s", "rejoin", "stops_after", "next_stop_lap", "compare", "source",
-                                 "headline")}
+                                 "headline", "reason")}
     out["head"] = head_words(a)
     # The tyres in the words the plan is said in (tyre_words, without the last full stop): the page
     # shows what the voice says, by the compound's own name ("All New Mediums", never "Slicks").
@@ -840,10 +949,20 @@ class AskBernie:
                 payload = engineer.ask_payload(calc)
             except Exception as exc:                 # noqa: BLE001
                 return self._finish(job, calc, "fallback", why=f"no race picture ({type(exc).__name__})", lap=lap)
+            # The app's own sums for whatever Claude chooses (app_sums), on this update's numbers, the
+            # very ones the calculated plan was worked out from (Engineer.ask_sums). None: an engineer
+            # without them, and then only the app's own choices can be said.
+            sums = None
+            make = getattr(engineer, "ask_sums", None)
+            if callable(make):
+                try:
+                    sums = make(calc)
+                except Exception:                    # noqa: BLE001 - never stop the poll loop
+                    sums = None
             with self._lock:
                 job["claude"], job["claude_at"] = "waiting", now
             capacity = calc["ask"].get("capacity_l")
-            self.thread(target=self._ask_claude, args=(job, payload, calc, capacity), daemon=True,
+            self.thread(target=self._ask_claude, args=(job, payload, calc, capacity, sums), daemon=True,
                         name="ask-bernie").start()
         with self._lock:
             state, answer, error = job["claude"], job["answer"], job["error"]
@@ -857,18 +976,22 @@ class AskBernie:
             return self._finish(job, job["calc"], "fallback", why=f"no answer in {self.wait_s:.0f} s", lap=lap)
         return None
 
-    def _ask_claude(self, job: dict, payload: dict, calc: dict, capacity) -> None:
+    def _ask_claude(self, job: dict, payload: dict, calc: dict, capacity, sums=None) -> None:
         try:
             data = self.strategist.ask_once(self.system, self.schema, payload, timeout_s=self.wait_s)
-            plan = validate(data, calc, capacity_l=capacity)
+            plan = validate(data, calc, capacity_l=capacity, sums=sums)
             # The headline is read out. In a game with no full-course yellow (the race picture's
             # `full_course_yellow` is None: Le Mans Ultimate) one that names a full-course yellow, a
             # safety car, a caution or any yellow at all ("Box now under the yellow": the same test
             # as the plan picker's, strategist.no_yellow_words) is not said: the app's own plan is.
-            # (Claude's headline is in the plan's "ask" block: validate puts it there.)
+            # (Claude's headline is in the plan's "ask" block: validate puts it there. Its own words are
+            # looked at too: a headline that also gives seconds or a place is not shown, the box words
+            # are, but the answer still rests on a yellow.)
             race = payload.get("race") if isinstance(payload, dict) else None
+            words = [(plan.get("ask") or {}).get(k) for k in ("headline", "reason")]
+            words += [data.get(k) for k in ("headline", "reason")] if isinstance(data, dict) else []
             if isinstance(race, dict) and "full_course_yellow" in race and race["full_course_yellow"] is None \
-                    and names_neutralisation((plan.get("ask") or {}).get("headline"), any_yellow=True):
+                    and any(names_neutralisation(w, any_yellow=True) for w in words if isinstance(w, str)):
                 raise ValueError("named a full-course yellow in a game that has none")
         except Exception as exc:                     # noqa: BLE001 - any failure: the app's own sums
             why = str(exc) if exc.__class__.__name__ in ("AskError", "ValueError") else type(exc).__name__

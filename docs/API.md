@@ -2415,7 +2415,7 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 | `phase` | string | `"idle"`, `"checking"` (asked: being worked out, Claude perhaps asked) or `"offered"` (said, waiting for the lock) |
 | `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the pit screen's "✓ API" beside the ASK BERNIE button's name (never under it, where only the state words go). |
 | `key` | object | The "Key loaded" tick, as `claude_key` in [GET /api/health](#get-apihealth) |
-| `plan` | object or null | The plan on offer: `box_lap`, `box_words` ("Box next lap", or "Box this lap" once the car is on that lap: worked out on the lap in progress), `fuel_l` (litres to add; null with a fuel ratio), `fuel_ratio`, `energy_to_pct`, `new_tyres`, `corners` (`["FL", "FR", "RL", "RR"]`, some or none), `compound` (`"dry"`, `"inter"`, `"wet"` when it changes, else null), `damage`, `repair`, `repair_s`, `stop_s` (the whole stop: `lane_s` + `stand_s` + the repair), `lane_s`, `stand_s`, `rejoin` (`{"place", "multi" (the place is in class), "lo", "hi", "t_s", "ahead": {"car", "gap_s"}, "behind": {...}}` or null), `stops_after`, `next_stop_lap`, `compare` (`{"name": "plan A", "delta_s", "est_time_cost_s"}`, + slower than the plan in force; a locked plan that is not A, B or C is "the locked plan, <name>", compared as it is followed now), `source` (`"claude"`, `"calculated"` or `"fallback"`), `headline` (the app's: its box words; Claude's: its own words, as it gave them), `tyres` (the tyres in the words the plan is said in, `bernie.tyre_words` without its last full stop: "All New Mediums", "Front Mediums. Keep Rears", "Keep These Tyres"; a change of kind by the car's own compound name, never "Slicks"; the Pit screen shows it) and `head`, the line both pages show: the box words first, then Claude's headline when it adds something, with Claude's own word on when to box taken out, so it never says "Box next lap" after the line ("Box this lap · Two lefts"). Null when nothing is on offer. |
+| `plan` | object or null | The plan on offer: `box_lap`, `box_words` ("Box next lap", or "Box this lap" once the car is on that lap: worked out on the lap in progress), `fuel_l` (litres to add; null with a fuel ratio), `fuel_ratio`, `energy_to_pct`, `new_tyres`, `corners` (`["FL", "FR", "RL", "RR"]`, some or none), `compound` (`"dry"`, `"inter"`, `"wet"` when it changes, else null), `damage`, `repair`, `repair_s`, `stop_s` (the whole stop: `lane_s` + `stand_s` + the repair), `lane_s`, `stand_s`, `rejoin` (`{"place", "multi" (the place is in class), "lo", "hi", "t_s", "ahead": {"car", "gap_s"}, "behind": {...}}` or null), `stops_after`, `next_stop_lap`, `compare` (`{"name": "plan A", "delta_s", "est_time_cost_s"}`, + slower than the plan in force; a locked plan that is not A, B or C is "the locked plan, <name>", compared as it is followed now), `source` (`"claude"`, `"calculated"` or `"fallback"`), `headline` (the app's: its box words; Claude's: its own words, as it gave them), `reason` (Claude's short reason for its choices, never said; null for the app's own plan), `tyres` (the tyres in the words the plan is said in, `bernie.tyre_words` without its last full stop: "All New Mediums", "Front Mediums. Keep Rears", "Keep These Tyres"; a change of kind by the car's own compound name, never "Slicks"; the Pit screen shows it) and `head`, the line both pages show: the box words first, then Claude's headline when it adds something, with Claude's own word on when to box taken out, so it never says "Box next lap" after the line ("Box this lap · Two lefts"). Null when nothing is on offer. |
 | `source` | string or null | Where the plan on offer came from |
 | `lock_left_s` | number or null | Seconds left to lock it; null while it is still being said |
 | `window_s` | number | The time to lock: 15 |
@@ -2426,6 +2426,18 @@ game's list; a GT3 with none is Medium and Wet): Claude's answer that does, in i
 headline, or that changes three tyres or two across the car, is refused and the app's own plan said
 (`source` `"fallback"`). With the race plan followed and nothing locked, `compare.name` is
 `"your race plan, <name>"`.
+
+Claude makes the call, every number comes from the app: with `source` `"claude"` the plan's choices
+(`fuel_l` or `energy_to_pct`, `corners`, `compound`, `repair`, `next_stop_lap`) are Claude's, and
+`stop_s`, `stand_s`, `rejoin` (its `lo` and `hi` range kept), `stops_after` and `compare.delta_s` are
+the app's own sums for those choices (`bernie.app_sums`: the race walked again by `plans.fixed_plan`
+with those choices, the rejoin from the rejoin field of the same update). Claude's answer has no stop
+time, rejoin or comparison of its own; one that still carries them is used for its choices only. Where
+Claude's choices are the app's own, the app's figures are the plan's as they are. Choices whose fill
+does not reach the next stop Claude gives (or the finish, when it gives none) by the app's sums are
+refused (`source` `"fallback"`). A `headline` of Claude's that still gives a place or a number of
+seconds (`bernie.gives_figures`: "P4", "3rd place", "position 4", "48 s", "8 seconds") is not used: the
+plan's `headline` is the app's box words then, and `head` shows only those.
 
 ### rain_check
 

@@ -298,7 +298,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
               save: float = 0.0, fresh_tyres_first: bool = False, for_tyres: bool = False,
               even_s: tuple[float | None, float | None] | None = None, worn_rule: bool = True,
               plan_laps: list[int] | None = None, plan_tyres: list | None = None,
-              made_now: bool = False, corners: dict | None = None) -> dict | None:
+              made_now: bool = False, corners: dict | None = None,
+              first_fill: dict | None = None, free_after: bool = False) -> dict | None:
         """Walk the race: pit after `first_stop_after` line crossings (or as late as
         possible), then run each following stint as long as the car allows. With
         `for_tyres` the tyres can end a stint too: a set that will not last to the
@@ -318,7 +319,11 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         the last included, are the 0.1 L the driver sets (_litres_up: the next 0.1 L up, never over
         the tank), and the walk goes on with exactly those litres, so the plan worked again after
         the stop, from a car set as the stop showed, is never refused for a rounded figure. (A car
-        with a fuel ratio is filled by the game to target x ratio: nothing of it is rounded here.)"""
+        with a fuel ratio is filled by the game to target x ratio: nothing of it is rounded here.)
+        `first_fill` ({"add_l", "energy_to_pct", "fuel_ratio"}, each None for the walk's own): the
+        first stop takes exactly that (Ask Bernie: Claude's choice, worked out with these sums), never
+        more than the tank has room for; with `free_after` the walk goes on after the planned stops as
+        build_plans does (each stint as long as the car allows) instead of ending there."""
         k = 1.0 - save / 100.0
         fpl = fuel_per_lap * k
         epl = energy_per_lap * k if has_energy else None
@@ -402,7 +407,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 if planned:
                     return None                       # a stop planned for the last lap or after the finish
                 break                                 # last lap: nothing left to decide
-            if plan_laps is not None:
+            if plan_laps is not None and (planned or not free_after):
                 if not planned:
                     return None                       # the planned stops do not get the car to the finish
                 crossings = plan_laps[len(stops)] - lap + 1
@@ -486,6 +491,20 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 add = min(max(0.0, (stint + RESERVE_LAPS) * fpl - fuel), capacity_l - fuel)
             else:
                 add = min(max(0.0, stint * fpl - fuel), capacity_l - fuel)
+            if first and first_fill:
+                # The first stop's fill as given (Ask Bernie: Claude's choice), the walk's own where a
+                # figure is None. A fuel ratio fills to target x ratio, as the game does.
+                e_set, r_set, l_set = (first_fill.get(f) for f in ("energy_to_pct", "fuel_ratio", "add_l"))
+                if has_energy and e_set is not None:
+                    energy_to = max(energy, min(100.0, float(e_set)))
+                if ratio_mode:
+                    if r_set is not None:
+                        ratio = float(r_set)
+                    if e_set is not None or r_set is not None:
+                        target = max(1, round(energy_to))
+                        add = max(0.0, min(capacity_l, target * ratio) - fuel)
+                elif l_set is not None:
+                    add = max(0.0, min(float(l_set), capacity_l - fuel))
             if plan_laps is not None and not ratio_mode:
                 # A fixed plan's litres are set by hand: what goes in is what is shown.
                 add = _litres_up(add, capacity_l - fuel)
@@ -528,7 +547,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 if team_on and even_s and even_s[1]:
                     to_next = min(to_next, (even_s[1] - cost) / lap_s_next)
                 to_next = min(remaining, to_next)
-                if plan_laps is not None:             # a fixed plan: the next stop is where the plan has it
+                if plan_laps is not None and planned and (to_plan is not None or not free_after):
+                    # a fixed plan: the next stop is where the plan has it
                     next_run = to_next = remaining if to_plan is None else min(remaining, to_plan)
                 spare = sets is None or sets - 1 >= max(0, math.ceil(
                     (remaining * rate - (100.0 - tyre_threshold)) / (100.0 - tyre_threshold) - 1e-9))
@@ -805,7 +825,8 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     if _fixed is not None:                            # stops at given laps: see fixed_plan()
         fixed = walk_race(_fixed["key"], _fixed["name"], _fixed["idea"],
                           plan_laps=_fixed["laps"], plan_tyres=_fixed["tyres"], made_now=bool(_fixed.get("made_now")),
-                          corners=_fixed.get("corners"))
+                          corners=_fixed.get("corners"), first_fill=_fixed.get("first_fill"),
+                          free_after=bool(_fixed.get("free_after")))
         return [fixed] if fixed else []
 
     base = simulate("long", "Run long", "Stay out as long as the car allows, then full stints.")
@@ -922,6 +943,7 @@ def _wheels(tread, rates) -> dict | None:
 def fixed_plan(*, stop_laps: list[int], new_tyres: list | None = None,
                key: str = "fixed", name: str = "Race plan", idea: str = "", made_now: bool = False,
                corner_tread: list | None = None, corner_rates: list | None = None,
+               first_fill: dict | None = None, free_after: bool = False,
                **race) -> dict | None:
     """A whole-race plan with its stops at given laps (the race plan the driver picked).
 
@@ -963,6 +985,13 @@ def fixed_plan(*, stop_laps: list[int], new_tyres: list | None = None,
     from what the car will have left); every other stop is reached with RESERVE_LAPS. Only True
     counts; the default is the rule for every stop.
 
+    Ask Bernie's choices (Claude's, worked out with these sums, bernie.app_sums): `first_fill`
+    ({"add_l", "energy_to_pct", "fuel_ratio"}, each None for the plan's own) is what the first stop
+    takes, never more than the tank has room for, and the stint after it is checked on exactly that;
+    `free_after` True: after the last planned stop the race is walked on as build_plans walks it (each
+    stint as long as the car allows, the tyre rules deciding), not ended there. Neither changes
+    anything when left out.
+
     Returns None when a planned stop cannot be reached on what the car carries, when a stint is
     longer than a full load allows, when the laps do not get the car to the finish (a stop on the
     last lap or after it included), and when the laps or the figures cannot be planned on (not
@@ -981,6 +1010,10 @@ def fixed_plan(*, stop_laps: list[int], new_tyres: list | None = None,
         wheels = _wheels(corner_tread, corner_rates)
         if wheels is not None:
             fixed["corners"] = wheels
+        if first_fill:
+            fixed["first_fill"] = dict(first_fill)
+        if free_after is True:
+            fixed["free_after"] = True
         out = build_plans(**dict(race, yellow=False), _fixed=fixed)
     except (TypeError, ValueError, ArithmeticError, KeyError, AttributeError, IndexError):
         return None

@@ -110,7 +110,9 @@ def bernie_report(rows: list[dict]) -> list[str]:
             if row.get("repair_s"):
                 bits.append(f"repair {_secs(row.get('repair_s'))}" + ("" if row.get("repair", True) else " (not taken)"))
             if row.get("rejoin") is not None:
-                bits.append(f"out P{row['rejoin']}")
+                lo, hi = row.get("rejoin_lo"), row.get("rejoin_hi")
+                bits.append(f"out P{row['rejoin']}" + (f" (P{lo} to P{hi})" if lo is not None and hi is not None
+                                                        and hi > lo else ""))
             bits.append(f"{row.get('stops_after', 0)} more stop(s)")
             if row.get("vs_s") is not None:
                 bits.append(f"{row['vs_s']:+.1f} s against the plan in force")

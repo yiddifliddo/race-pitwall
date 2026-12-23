@@ -857,5 +857,49 @@ class TheOtherPlansTests(unittest.TestCase):
                 self.assertEqual((build_plans(**race), follow_plan(stop_lap=race["current_lap"] + 4, **race)), before)
 
 
+
+class AskBernieChoiceTests(unittest.TestCase):
+    """What Ask Bernie's app sums take from fixed_plan (bernie.app_sums): the first stop's fill as given
+    (`first_fill`), and the race walked on after the planned stops as build_plans walks it
+    (`free_after`)."""
+
+    def test_a_given_fill_is_what_the_first_stop_takes_and_times(self):
+        own = fixed_plan(stop_laps=[30, 50], free_after=True, **LITRES)
+        more = fixed_plan(stop_laps=[30, 50], free_after=True,
+                          first_fill={"add_l": own["stops"][0]["add_l"] + 20.0}, **LITRES)
+        self.assertEqual(more["stops"][0]["add_l"], round(own["stops"][0]["add_l"] + 20.0, 1))
+        a = Assumptions()
+        self.assertAlmostEqual(more["stops"][0]["est_stop_s"] - own["stops"][0]["est_stop_s"],
+                               20.0 / a.refuel_l_per_s, delta=1.0)
+        self.assertGreater(more["est_time_cost_s"], own["est_time_cost_s"] - 1.0)
+        # Never more than the tank has room for.
+        full = fixed_plan(stop_laps=[30, 50], free_after=True, first_fill={"add_l": 500.0}, **LITRES)
+        fuel_at_30 = LITRES["fuel_l"] - full["stops"][0]["in_laps"] * LITRES["fuel_per_lap"]
+        self.assertLessEqual(full["stops"][0]["add_l"], round(LITRES["capacity_l"] - fuel_at_30, 1) + 0.1)
+        # A fill that does not reach the next planned stop: no plan.
+        self.assertIsNone(fixed_plan(stop_laps=[30, 50], free_after=True, first_fill={"add_l": 10.0}, **LITRES))
+
+    def test_after_the_planned_stops_the_race_is_walked_on(self):
+        # One planned stop that cannot reach the finish of 94 laps: without free_after no plan, with it
+        # the stops after are where the car runs out, as build_plans places them.
+        self.assertIsNone(fixed_plan(stop_laps=[30], **LITRES))
+        walked = fixed_plan(stop_laps=[30], free_after=True, **LITRES)
+        self.assertEqual(col(walked, "lap")[0], 30)
+        self.assertEqual(walked["stop_count"], 3)
+        self.assertEqual(col(walked, "lap"), col(follow_plan(stop_lap=30, **LITRES), "lap"))
+        # Left out, nothing changes.
+        self.assertEqual(fixed_plan(stop_laps=LONG_FIRST, **LITRES),
+                         fixed_plan(stop_laps=LONG_FIRST, first_fill=None, free_after=False, **LITRES))
+
+    def test_an_energy_target_with_a_fuel_ratio_fills_to_target_times_ratio(self):
+        own = fixed_plan(stop_laps=[30], free_after=True, **RATIO)
+        first = own["stops"][0]
+        less = fixed_plan(stop_laps=[30], free_after=True,
+                          first_fill={"energy_to_pct": 90, "fuel_ratio": first["fuel_ratio"]}, **RATIO)
+        s = less["stops"][0]
+        self.assertEqual((s["energy_to_pct"], s["fuel_ratio"]), (90, first["fuel_ratio"]))
+        self.assertAlmostEqual(s["fuel_after_l"], min(RATIO["capacity_l"], 90 * first["fuel_ratio"]), delta=0.11)
+
+
 if __name__ == "__main__":
     unittest.main()

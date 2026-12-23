@@ -43,7 +43,7 @@ The rules live in these files, all under `race_engineer/`:
 | `team.py` | team races: who is driving, each driver's time, which stops are driver swaps |
 | `strategist.py` | which plan is recommended, and the optional Claude link |
 | `claudecheck.py` | Bernie (Claude) checking the race plan: the Race Day Brief's "Ask Bernie to check these plans" before the race, and the re-check while it is wet with the race plan followed |
-| `bernie.py` | Ask Bernie: one plan for boxing next lap, compared with the race plan by its name when one is followed |
+| `bernie.py` | Ask Bernie: one plan for boxing next lap, compared with the race plan by its name when one is followed. Claude makes the call (its choices only); the stop time, the rejoin and the comparison are the app's own sums for those choices (`app_sums`) |
 | `sectors.py` | which of your sector times count, your best in each sector, and when one is beaten |
 | `pitcalls.py` | the next stop, and when to say it out loud; the tyre calls; the gap, fastest sector and weather calls |
 | `incidents.py` | stopped cars on the map |
@@ -1584,7 +1584,19 @@ rejoin, the undercut and the cover alike:
    (`undercut.check_history()`). A stop lap from earlier races alone is less
    sure: its range is 3 laps wider each way in the rejoin and the place after
    the stops, and "ahead of #n" is never said on it.
-4. Else **not known**: no undercut or cover on that car, and in the rejoin it
+4. Else, in the rejoin only, **the pit book's stint lengths**: a car with stops
+   still to make by the pit book (its last stop's lap, the stops it still has
+   to make and the stint lengths learnt at this track, the block sent to
+   Claude with Ask Bernie: see [Pit times learnt](#pit-times-learnt)) is taken
+   to stop between its last stop plus the shortest and the longest of those
+   lengths (no later than its tank, for your class, and never after the
+   finish). It is a bound, as a tank is: the place counts it as stopped only
+   when it is surely in and out again by the time you come out (at the latest
+   of those laps), and its earliest lap widens the range ("Rejoin P6 to P8")
+   rather than move the place on a guess; it is left out of the place after
+   the stops. Before this such a car was taken to stay out, so a car ahead due
+   in before your stop, or around it, was still counted ahead of you.
+5. Else **not known**: no undercut or cover on that car, and in the rejoin it
    stays out, but no further than a tank for a car of your class (see the
    rejoin above). Your own plan is never used (it was, and at Barcelona
    every rival was "due lap 32").
@@ -1839,7 +1851,9 @@ its own stops and its class's this session: see
 [When a rival is due in](#when-a-rival-is-due-in)), the pit lane loss before
 two stops of your own agree (see
 [The pit stop time estimate](#the-pit-stop-time-estimate)), the stint lengths
-behind a car's stops left, and a short block sent with Ask Bernie's question
+behind a car's stops left (and, for a car with nothing else to go by, when the
+rejoin takes it to stop: see [When a rival is due in](#when-a-rival-is-due-in)),
+and a short block sent with Ask Bernie's question
 and with each plan check (`pit_book`, never over 1,200 bytes, car numbers
 only). The Setup page says how many stops from
 how many races. If the book cannot be read, the race goes on with the game's

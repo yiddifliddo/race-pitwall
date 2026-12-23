@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from race_engineer import bernie, briefwindow as bw, claudecheck, raceday, raceplan, radio, strategist, tyreleft  # noqa: E402
 from race_engineer.pitcalls import brief_stop_words, brief_wear_words, brief_words, tyre_warning_words  # noqa: E402
-from test_ask_bernie import GOOD, calc as bernie_calc  # noqa: E402
+from test_ask_bernie import GOOD, check, calc as bernie_calc  # noqa: E402
 from test_claude_key import KEY, PLANS, WithSdk, ask, fake_store  # noqa: E402
 from test_raceday import entry, spa  # noqa: E402
 
@@ -244,9 +244,9 @@ class ClaudeInRaceTests(WithSdk):
         self.assertFalse(tyreleft.says_worn(json.dumps(call, default=str)))
 
     def test_ask_bernies_headline_says_left(self):
-        plan = bernie.validate(dict(GOOD, headline="Box next lap, FR 76% worn."), bernie_calc())
+        plan = check(dict(GOOD, headline="Box next lap, FR 76% worn."), bernie_calc())
         self.assertEqual(plan["ask"]["headline"], "Box next lap, FR 24% left.")
-        self.assertEqual(bernie.validate(GOOD, bernie_calc())["ask"]["headline"], GOOD["headline"])   # else as it is
+        self.assertEqual(check(GOOD, bernie_calc())["ask"]["headline"], GOOD["headline"])   # else as it is
 
 
 class RadioTests(unittest.TestCase):

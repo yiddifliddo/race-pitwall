@@ -1471,8 +1471,14 @@ plus 30 s standing, from when it went in, and any time it stood past that). A ca
 due in before then (the rival-stop model, `undercut.next_stop_lap()`) is taken
 to stop at the end of that lap for the pit lane plus its own stand
 (`Rival.stop_at_s`, `Rival.stop_s`); still in that stop when the player comes out
-at the same line, it is behind. The other cars are taken to stay out (counted in
-`unknown` when the class's car has no stop known). `Field.rejoin()` also gives
+at the same line, it is behind. A car the model knows nothing of, but with stops
+still to make by the pit book on the stint lengths learnt here
+(`Engineer._book_due`, from `_stops_left()` with `from` `"learnt"`: its last
+stop plus the shortest and the longest learnt length, capped by its tank and the
+finish), is taken to stop at the latest of them (`bound`, `unknown`, `tank`: as a
+tank's bound, the place counts it only when its stop is surely over, the
+earliest lap widens `lo`, and `Field.cycle()` leaves it out). The other cars are
+taken to stay out (counted in `unknown` when the class's car has no stop known). `Field.rejoin()` also gives
 the range of the place (`lo`, `hi`): a car is counted sure only when it is ahead
 or behind at both ends of its stop range (`Rival.stop_lo_s`, `stop_hi_s`) and its
 stand -/+ `Rival.stand_se`. `Field.cycle()` gives the place once the cars counted
@@ -1941,13 +1947,35 @@ with its `pace_s`), the class leader (`class_leader`) and the class pace
 (`class_pace`, with the leader's), the tyre fade, the rival stops, the
 pit timing and window, the damage, penalties, track limits, the team and its
 rules, the weather and the time and laps left, the app's own plan for the stop
-and the plan in force (with its race time). `validate()` checks the answer
-(every field there; fuel from 0 to the room in the tank at the stop, energy 0
-to 100, corners from FL, FR, RL, RR, a stop time from the pit lane loss (plus
-the repair when it repairs) to 900 s, a rejoin place from 1 to the field, gaps
-under an hour, a next stop after this one and by the finish) and makes a copy
-of the app's plan with Claude's figures, with `take_set` for the lock (with
-Claude's stop time as `est_stop_s`). A timeout of `ask_once()`'s own (the SDK's
+and the plan in force (with its race time). Claude makes the call and the app
+does the sums: `SCHEMA` asks for its choices only (`fuel_l`, `energy_to_pct`,
+`corners`, `compound`, `repair`, `next_stop_lap`) with a `headline` and a short
+`reason`, never a stop time, a rejoin or a comparison. On the same tick, before
+the thread starts, `Engineer.ask_sums(plan)` gives the app's own sums for any
+choices (`bernie.app_sums()`), closed over that update's `race` dict, its rejoin
+field (`Engineer._rejoin_ctx`) and the stop's walk pace, so they can run on the
+`ask-bernie` thread (none of it changes after the update). `validate()` checks
+the answer (the choices there; fuel from 0 to the room in the tank at the
+stop, energy 0 to 100, corners from FL, FR, RL, RR, a next stop after this one
+and by the finish; any stop time, rejoin or comparison in it is ignored) and
+makes a copy of the app's plan with Claude's choices. Choices that are the
+app's own (`same_choices()`) keep the app's figures unchanged. Any other
+choices go through the sums: `app_sums()` walks the race twice with
+`plans.fixed_plan()` from the box lap (`first_fill`: the first stop takes
+exactly that fill or energy; `free_after`: after Claude's next stop the race is
+walked on as `build_plans()` walks it), once with the app's own choices and
+once with Claude's, and the stop time is the app's plus the difference of the
+two walks' first stops, the race time against the plan in force the app's
+comparison plus the difference of their race times; the car is out that much
+later or sooner, and the rejoin is `Field.rejoin()` at that moment (its `lo`
+and `hi` kept, the cars due to stop counted), so a longer fill is a later
+place by the same sum as the app's own plan. With another kind of tyre than
+the app's at this stop the race on the other kind is not in these sums, and
+the comparison is the stop's difference alone. A fill that does not reach
+Claude's next stop (or the finish, when it gives none) is a `ValueError`, and
+so is a choice of its own with no sums to work it out (an engineer without
+`ask_sums()`). `take_set` for the lock carries the app's stop time for Claude's
+choices as `est_stop_s`. A timeout of `ask_once()`'s own (the SDK's
 `APITimeoutError`) does not mark the link as failing: Ask Bernie has given up on
 it by then. Later ticks look for the
 answer: `answered` is said, `failed` (an `AskError`, a `ValueError` from

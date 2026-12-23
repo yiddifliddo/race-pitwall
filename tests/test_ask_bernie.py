@@ -92,8 +92,63 @@ def calc(race=None, locked=None):
     return bernie.calc_plan(follow_for(race), race, plans=PLANS, recommended="A", locked=locked)
 
 
+class FakeField:
+    """A rejoin field (rejoin.Field.rejoin's shape): out at 300 s, P6 (P6 to P6) between #12 and #33; a
+    place lost every 2 s later, with the range a place either way once it is not that moment."""
+
+    def __init__(self):
+        self.asked = []
+
+    def rejoin(self, t_s, x, pace):
+        self.asked.append((t_s, x, pace))
+        late = int((t_s - 300.0) // 2.0)
+        place = max(1, 6 + late)
+        lo, hi = (place, place) if late == 0 else (place - 1, place + 1)
+        return {"place": place, "class_place": place, "lo": lo, "hi": hi, "class_lo": lo, "class_hi": hi,
+                "unknown": 0, "ahead": {"number": 77 if late else 12, "gap_s": 1.5},
+                "behind": {"number": 33, "gap_s": 0.5}}
+
+
+def fake_fixed(race=None):
+    """plans.fixed_plan's shape for app_sums (Engineer.ask_sums): a stop is the 30 s lane, 2 s and 4 L a
+    second for the fuel, 12 s for any new tyres and the repair if made; a stop planned after the box
+    costs 40 s, and with none the fill must be 60 L or more to reach the finish."""
+    race = dict(RACE, **(race or {}))
+    calls = []
+
+    def fixed(stop_laps, new_tyres, first_fill, repair, free_after, keep_kind):
+        calls.append({"laps": list(stop_laps), "tyres": list(new_tyres), "fill": dict(first_fill), "repair": repair,
+                      "free_after": free_after, "keep_kind": keep_kind})
+        add = first_fill.get("add_l") or 0.0
+        if len(stop_laps) == 1 and add < 60.0:
+            return None
+        stand = 2.0 + add / 4.0 + (12.0 if new_tyres[0] else 0.0) + (race["repair_s"] if repair else 0.0)
+        stops = [{"lap": stop_laps[0], "est_stop_s": 30.0 + stand}] + [{"lap": n, "est_stop_s": 40.0}
+                                                                        for n in stop_laps[1:]]
+        return {"stops": stops, "est_time_cost_s": sum(st["est_stop_s"] for st in stops), "tyre_risk": False}
+    fixed.calls = calls
+    return fixed
+
+
+def fake_sums(c, race=None, field=None):
+    """The app's own sums for Claude's choices on the plan `c` (bernie.app_sums, as Engineer.ask_sums
+    makes them), on fake_fixed and FakeField."""
+    fixed, field = fake_fixed(race), field or FakeField()
+
+    def sums(choices):
+        return bernie.app_sums(c, choices, fixed=fixed, field=field, pace=100.0)
+    sums.fixed, sums.field = fixed, field
+    return sums
+
+
+def check(data, c, **kw):
+    """bernie.validate with the app's own sums (fake_sums) unless the test gives its own."""
+    kw.setdefault("sums", fake_sums(c))
+    return bernie.validate(data, c, **kw)
+
+
 class FakeEngineer:
-    """The three things AskBernie.tick asks of the engineer."""
+    """The four things AskBernie.tick asks of the engineer."""
 
     def __init__(self, plan=None, in_pit=False, lap=None):
         self.plan, self.in_pit, self.payloads, self.lap = plan, in_pit, [], lap
@@ -111,10 +166,16 @@ class FakeEngineer:
         self.payloads.append(plan)
         return {"box_lap": plan["ask"]["box_lap"], "race": {"fuel_l": 20.0}, "calculated": {"ask": plan["ask"]}}
 
+    def ask_sums(self, plan):
+        return fake_sums(plan)
 
+
+# Claude's choices (bernie.SCHEMA): 8 L more than the app's 42, the two lefts, the next stop where the app has it.
 GOOD = {"fuel_l": 50, "energy_to_pct": None, "corners": ["FL", "RL"], "compound": None, "repair": False,
-        "stop_s": 48, "rejoin": {"place": 5, "ahead": "12", "ahead_gap_s": 2.0, "behind": "#33", "behind_gap_s": 1.0},
-        "next_stop_lap": 32, "vs_current_s": -8, "headline": "Box next lap, two lefts."}
+        "next_stop_lap": 32, "headline": "Box next lap, two lefts.", "reason": "The lefts are the worn side."}
+# An older shape's figures of Claude's own: never used (the app works them out).
+OLD_FIGURES = {"stop_s": 20, "rejoin": {"place": 1, "ahead": "99", "ahead_gap_s": 9.0, "behind": "#98", "behind_gap_s": 9.0},
+               "vs_current_s": -60}
 
 
 # The plan's line on the Pit screen, drawBernie's bn-head (PageTests checks the page says exactly this):
@@ -495,7 +556,7 @@ class RatioFuelTests(unittest.TestCase):
 
     def test_claudes_energy_gets_its_own_laps_and_litres(self):
         c = calc_ratio()
-        plan = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=80, corners=list(bernie.WHEELS)), c)
+        plan = check(dict(GOOD, fuel_l=None, energy_to_pct=80, corners=list(bernie.WHEELS)), c)
         self.assertIn("Energy to 80 percent, 24 laps. Fuel ratio 0.82. 66 litres. All New Tyres.",
                       bernie.plan_words(plan))
         ts = plan["take_set"]
@@ -505,10 +566,10 @@ class RatioFuelTests(unittest.TestCase):
         take = bernie.take_stop(c["stops"][0], ts)
         self.assertEqual(take_words(take), "Energy to 80 percent, 24 laps. Fuel ratio 0.82. 66 litres. All New Tyres.")
         # Never less than is in the tank at the stop: 14 litres in, an energy target of 10% is 8.2.
-        low = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=10, corners=list(bernie.WHEELS)), c)
+        low = check(dict(GOOD, fuel_l=None, energy_to_pct=10, corners=list(bernie.WHEELS)), c)
         self.assertEqual(low["take_set"]["fuel_after_l"], 14.0)
         # The same energy as the app's: the app's own figures stand.
-        same = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=100, corners=list(bernie.WHEELS)), c)
+        same = check(dict(GOOD, fuel_l=None, energy_to_pct=100, corners=list(bernie.WHEELS)), c)
         self.assertNotIn("fuel_after_l", same["take_set"])
         self.assertIn("Energy to 100 percent, 30 laps. Fuel ratio 0.82. 82 litres.", bernie.plan_words(same))
 
@@ -516,7 +577,7 @@ class RatioFuelTests(unittest.TestCase):
         # No fuel reading (no room at the stop known): Claude's energy has no litres, and the app's 82
         # litres are not said with it.
         c = calc_ratio({"fuel_l": None})
-        plan = bernie.validate(dict(GOOD, fuel_l=None, energy_to_pct=80, corners=list(bernie.WHEELS)), c)
+        plan = check(dict(GOOD, fuel_l=None, energy_to_pct=80, corners=list(bernie.WHEELS)), c)
         self.assertIn("Energy to 80 percent, 24 laps. Fuel ratio 0.82. All New Tyres.", bernie.plan_words(plan))
         take = bernie.take_stop(c["stops"][0], plan["take_set"])
         self.assertIsNone(take["fuel_after_l"])
@@ -530,7 +591,7 @@ class TyreKindTests(unittest.TestCase):
     def test_claude_keeps_the_tyres_when_the_app_fits_wets(self):
         c = calc_wets()
         self.assertEqual((c["ask"]["compound"], c["ask"]["corners"]), ("wet", list(bernie.WHEELS)))
-        plan = bernie.validate(dict(GOOD, corners=[], compound=None), c)
+        plan = check(dict(GOOD, corners=[], compound=None), c)
         self.assertIn("Keep These Tyres.", bernie.plan_words(plan))
         ts = plan["take_set"]
         self.assertEqual((ts["new_tyres"], ts["compound"], ts["compound_change"]), (False, None, False))
@@ -545,7 +606,7 @@ class TyreKindTests(unittest.TestCase):
         self.assertNotIn("wets", words)
 
     def test_claude_fits_wets_when_the_app_does_not(self):
-        plan = bernie.validate(dict(GOOD, corners=["RR", "FL", "RL", "FR"], compound="Wet"), calc())
+        plan = check(dict(GOOD, corners=["RR", "FL", "RL", "FR"], compound="Wet"), calc())
         self.assertIn("All New Wets.", bernie.plan_words(plan))
         ts = plan["take_set"]
         self.assertEqual((ts["corners"], ts["compound"], ts["compound_change"]),
@@ -557,7 +618,7 @@ class TyreKindTests(unittest.TestCase):
         self.assertIn("All New Rain Tyres.", take_words(take))
 
     def test_some_corners_change_no_kind(self):
-        plan = bernie.validate(dict(GOOD, compound="wet"), calc_wets())  # two lefts
+        plan = check(dict(GOOD, compound="wet"), calc_wets())  # two lefts
         self.assertIn("Left Tyres. Keep Rights.", bernie.plan_words(plan))
         ts = plan["take_set"]
         self.assertEqual((ts["compound"], ts["compound_change"]), (None, False))
@@ -566,7 +627,7 @@ class TyreKindTests(unittest.TestCase):
         self.assertNotIn("wets", take_words(take))
 
     def test_four_corners_of_the_apps_kind_keep_its_name(self):
-        plan = bernie.validate(dict(GOOD, corners=list(bernie.WHEELS)), calc_wets())
+        plan = check(dict(GOOD, corners=list(bernie.WHEELS)), calc_wets())
         ts = plan["take_set"]
         self.assertEqual((ts["compound"], ts["compound_change"]), ("wet", True))
         take = bernie.take_stop(calc_wets()["stops"][0], ts, {})
@@ -605,22 +666,38 @@ class ClaudeTests(WithSdk):
         got = self.run_once(self.bernie())
         self.assertEqual(got["source"], "claude")
         a = got["plan"]["ask"]
-        self.assertEqual((a["fuel_l"], a["corners"], a["stop_s"]), (50.0, ["FL", "RL"], 48.0))
-        self.assertEqual(a["rejoin"]["ahead"], {"car": "#12", "gap_s": 2.0})
-        self.assertEqual(a["compare"]["delta_s"], -8.0)
+        # Claude's choices; every figure the app's own sums for them (fake_sums): 8 L more is 2 s more
+        # at the stop (52 + 2), out 2 s later (P6 to P8), and the race 2 s longer (12 + 2 against plan A).
+        self.assertEqual((a["fuel_l"], a["corners"], a["stop_s"]), (50.0, ["FL", "RL"], 54.0))
+        self.assertEqual((a["rejoin"]["place"], a["rejoin"]["lo"], a["rejoin"]["hi"], a["rejoin"]["t_s"]),
+                         (7, 6, 8, 302.0))
+        self.assertEqual(a["rejoin"]["ahead"], {"car": "#77", "gap_s": 1.5})
+        self.assertEqual(a["compare"]["delta_s"], 14.0)
+        self.assertEqual(a["reason"], GOOD["reason"])
         self.assertNotIn(bernie.FALLBACK_WORDS, got["words"])
         self.assertIn("Left Tyres. Keep Rights.", got["words"])
-        self.assertIn("8 seconds quicker than plan A.", got["words"])
-        # The take the pit calls follow once locked: Claude's litres and corners on the first stop.
+        self.assertIn("Stop about 54 seconds. Rejoin P6 to P8: #77 2 seconds ahead", got["words"])
+        self.assertIn("14 seconds slower than plan A.", got["words"])
+        self.assertNotIn(GOOD["reason"], got["words"])                    # the reason is never said
+        # The take the pit calls follow once locked: Claude's litres and corners on the first stop, and
+        # the app's stop time for them.
         self.assertEqual(got["plan"]["take_set"], {"lap": 11, "new_tyres": True, "corners": ["FL", "RL"],
                                                    "compound": None, "compound_change": False,
-                                                   "repair": None, "est_stop_s": 48.0, "add_l": 50.0})
+                                                   "repair": None, "est_stop_s": 54.0, "add_l": 50.0})
         # The request: the strategist's model, the Ask Bernie prompt and shape, at most 20 s.
         req = self.sdk.requests[-1]
         self.assertEqual(req["model"], strategist.MODEL)
         self.assertEqual(req["model"], "claude-opus-5-5")
         self.assertEqual(req["system"], bernie.SYSTEM)
         self.assertEqual(req["output_config"]["format"]["schema"], bernie.SCHEMA)
+        # Claude is asked for its choices only: no stop time, rejoin or time against the plan in force.
+        for k in ("stop_s", "rejoin", "vs_current_s"):
+            self.assertNotIn(k, bernie.SCHEMA["properties"])
+            self.assertNotIn(k, bernie.SCHEMA["required"])
+        for words in ("stop_s", "vs_current_s", "rejoin gives the place"):
+            self.assertNotIn(words, bernie.SYSTEM)
+        self.assertIn("give only your choices", bernie.SYSTEM)
+        self.assertIn("every number", bernie.__doc__)
         self.assertEqual(req["timeout"], 20.0)
         self.assertEqual(json.loads(req["messages"][0]["content"])["box_lap"], 11)
         self.assertNotIn("temperature", req)
@@ -673,8 +750,8 @@ class ClaudeTests(WithSdk):
         self.assertTrue(got["words"].startswith("Box next lap."), got["words"])
 
     def test_out_of_range_for_this_race(self):
-        """Claude's figures checked against this race, not only the schema: the room in the tank at
-        the stop, the field, a stop no shorter than the lane (and the repair), the finish."""
+        """Claude's choices checked against this race, not only the schema: the room in the tank at
+        the stop, the finish. (A stop time or a rejoin of its own is no longer looked at: the app's.)"""
         race = dict(RACE, fuel_l=82.9, laps_to_finish=30)
 
         def roomy(race):                                                  # 82.9 L, 3 L a lap, 1 lap to the stop
@@ -687,22 +764,88 @@ class ClaudeTests(WithSdk):
             return at
         c = bernie.calc_plan(roomy(race), race, plans=PLANS, recommended="A", locked=None, field=20)
         self.assertEqual((c["ask"]["space_l"], c["ask"]["field"], c["ask"]["last_stop_lap"]), (10.1, 20, 41))
-        bernie.validate(dict(GOOD, fuel_l=10), c)                         # the room there is: fine
+        check(dict(GOOD, fuel_l=10), c)                         # the room there is: fine
         for bad, why in ((dict(GOOD, fuel_l=80), "more fuel than the tank takes"),
-                         (dict(GOOD, fuel_l=10, rejoin=dict(GOOD["rejoin"], place=99)), "rejoin place past the 20 cars"),
-                         (dict(GOOD, fuel_l=10, stop_s=29), "stop shorter than the pit lane"),
-                         (dict(GOOD, fuel_l=10, next_stop_lap=60), "next stop after the finish")):
+                         (dict(GOOD, fuel_l=10, next_stop_lap=60), "next stop after the finish"),
+                         (dict(GOOD, fuel_l=10, next_stop_lap=None), "does not reach the finish")):
             with self.subTest(why=why), self.assertRaises(ValueError) as cm:
-                bernie.validate(bad, c)
+                check(bad, c)
             self.assertIn(why, str(cm.exception))
-        # A repair: the stop is at least the lane and the repair (30 + 30).
+        # A repair: the app's stop is the lane, the stand and the repair; no repair, the repair is not in it.
         hurt = dict(race, repair_s=30.0)
         hit = bernie.calc_plan(roomy(hurt), hurt, plans=PLANS, recommended="A", locked=None)
-        with self.assertRaises(ValueError) as cm:
-            bernie.validate(dict(GOOD, fuel_l=10, repair=True, stop_s=31), hit)
-        self.assertIn("stop shorter than the pit lane and the repair", str(cm.exception))
-        self.assertEqual(bernie.validate(dict(GOOD, fuel_l=10, repair=False, stop_s=31), hit)["ask"]["stop_s"], 31.0)
-        self.assertEqual(bernie.validate(dict(GOOD, fuel_l=10, repair=True, stop_s=62), hit)["ask"]["repair"], True)
+        made = check(dict(GOOD, fuel_l=10, repair=True), hit, sums=fake_sums(hit, hurt))["ask"]
+        left = check(dict(GOOD, fuel_l=10, repair=False), hit, sums=fake_sums(hit, hurt))["ask"]
+        self.assertTrue(made["repair"])
+        self.assertFalse(left["repair"])
+        self.assertEqual(made["stop_s"] - left["stop_s"], 30.0)
+        self.assertEqual(left["stand_s"], made["stand_s"])
+        self.assertGreater(made["stop_s"], hit["ask"]["lane_s"] + hit["ask"]["repair_s"])
+
+    def test_claudes_own_figures_are_never_used(self):
+        """A reply that still carries a stop time, a rejoin or a time against the plan in force (an
+        older shape) is used for its choices only: those figures are the app's own sums."""
+        c = calc()
+        plan = check(dict(GOOD, **OLD_FIGURES), c)
+        a = plan["ask"]
+        self.assertEqual(a["stop_s"], 54.0)                               # not 20
+        self.assertEqual(a["rejoin"]["place"], 7)                         # not P1
+        self.assertNotIn("#99", json.dumps(a["rejoin"]))
+        self.assertNotIn("#98", json.dumps(a["rejoin"]))
+        self.assertEqual(a["compare"]["delta_s"], 14.0)                   # not -60
+        self.assertEqual(plan["take_set"]["est_stop_s"], 54.0)
+        self.assertEqual(plan, check(GOOD, c))                            # the same plan as without them
+        # The same choices as the app's: the app's figures as they are, whatever the reply says.
+        own = dict(GOOD, fuel_l=42, corners=list(bernie.WHEELS), next_stop_lap=32, **OLD_FIGURES)
+        sums = fake_sums(c)
+        same = check(own, c, sums=sums)["ask"]
+        for k in ("stop_s", "stand_s", "rejoin", "compare", "stops_after", "next_stop_lap"):
+            self.assertEqual(same[k], c["ask"][k], k)
+        self.assertEqual(sums.fixed.calls, [])                            # nothing worked out again
+        # Other choices with no sums to work them out: not said (the app's own plan is, as a fallback).
+        with self.assertRaises(ValueError):
+            bernie.validate(GOOD, c)
+        self.assertEqual(bernie.validate(own, c)["ask"]["stop_s"], c["ask"]["stop_s"])
+
+    def test_a_headline_with_claudes_own_figures_is_not_shown(self):
+        """The headline is shown on the Pit screen (head_words): one that still gives a place or seconds
+        (the prompt asks for none) would stand beside the app's own place. The app's box words are
+        shown instead, and Claude's choices stand."""
+        c = calc()
+        for head in ("Box next lap, rejoin P4.", "Box now, 48 s stop.", "Box next lap, 8 seconds quicker.",
+                     "Box next lap, out in 3rd place.", "Box next lap, position 4."):
+            with self.subTest(head=head):
+                plan = check(dict(GOOD, headline=head), c)
+                a = plan["ask"]
+                self.assertEqual(a["headline"], c["ask"]["headline"])               # "Box next lap."
+                self.assertEqual(bernie.head_words(a), a["box_words"])
+                self.assertEqual((a["source"], a["fuel_l"], a["corners"]), ("claude", 50.0, ["FL", "RL"]))
+        # Laps, litres, percent left and car numbers are Claude's to say.
+        for head in ("Box lap 12, two lefts.", "Box next lap, 62 litres.", "Box next lap, FR 24% left.",
+                     "Box next lap, cover #12."):
+            with self.subTest(head=head):
+                self.assertEqual(check(dict(GOOD, headline=head), c)["ask"]["headline"], head)
+
+    def test_a_longer_fill_is_a_longer_stop_and_a_later_place(self):
+        """Claude picks a longer fill: the stop is longer by the app's own sums for it, and the car comes
+        out later, where the app's rejoin field puts it (with its range), never where Claude said."""
+        c = calc()
+        sums = fake_sums(c)
+        long_ = check(dict(GOOD, fuel_l=62, corners=list(bernie.WHEELS), **OLD_FIGURES), c, sums=sums)["ask"]
+        self.assertEqual(long_["stop_s"], c["ask"]["stop_s"] + 5.0)       # 20 L more at 4 L a second
+        self.assertEqual(sums.field.asked[-1], (305.0, 11, 100.0))        # the rejoin field, 5 s later
+        self.assertEqual((long_["rejoin"]["place"], long_["rejoin"]["lo"], long_["rejoin"]["hi"]), (8, 7, 9))
+        self.assertGreater(long_["rejoin"]["place"], c["ask"]["rejoin"]["place"])
+        self.assertEqual(long_["rejoin"]["t_s"], c["ask"]["rejoin"]["t_s"] + 5.0)
+        self.assertEqual(long_["compare"]["delta_s"], c["ask"]["compare"]["delta_s"] + 5.0)
+        # What was walked: the box lap and Claude's next stop, its fill, the app's own beside it.
+        mine, own = sums.fixed.calls[0], sums.fixed.calls[1]
+        self.assertEqual((mine["laps"], mine["fill"]["add_l"], mine["tyres"]), ([11, 32], 62, [True]))
+        self.assertEqual((own["laps"], own["fill"]["add_l"], own["tyres"]), ([11, 32], 42.0, [True]))
+        # A fill that saves the last stop: no more stops, by the app's sums.
+        none = check(dict(GOOD, fuel_l=62, corners=list(bernie.WHEELS), next_stop_lap=None), c)["ask"]
+        self.assertEqual((none["stops_after"], none["next_stop_lap"]), (0, None))
+        self.assertIn("No more stops.", bernie.plan_words({"ask": none}))
 
     def test_a_failed_link_is_tried_again_and_a_timeout_does_not_fail_it(self):
         self.s.state = "failed"                                           # the plan picker's last call failed
@@ -752,7 +895,7 @@ class ClaudeTests(WithSdk):
         self.assertEqual(self.run_once(self.bernie())["source"], "claude")
 
     def test_invalid_json_gives_the_calculated_plan(self):
-        for bad in ("Box next lap, I think", {"fuel_l": 50}, dict(GOOD, fuel_l=-4), dict(GOOD, stop_s=0),
+        for bad in ("Box next lap, I think", {"fuel_l": 50}, dict(GOOD, fuel_l=-4), dict(GOOD, repair="yes"),
                     dict(GOOD, corners=["XX"]), dict(GOOD, next_stop_lap=5), dict(GOOD, fuel_l=400)):
             with self.subTest(bad=bad):
                 self.sdk.reply = reply(bad)
@@ -885,8 +1028,9 @@ class AppTests(unittest.TestCase):
         answer = {"fuel_l": None, "energy_to_pct": None, "corners": list(bernie.WHEELS), "compound": "wet",
                   "repair": False, "stop_s": c["ask"]["stop_s"],
                   "rejoin": {"place": None, "ahead": None, "ahead_gap_s": None, "behind": None, "behind_gap_s": None},
-                  "next_stop_lap": None, "vs_current_s": None, "headline": "Box next lap for wets."}
-        plan = bernie.validate(answer, c)
+                  "next_stop_lap": c["ask"]["next_stop_lap"], "vs_current_s": None, "headline": "Box next lap for wets.",
+                  "reason": "Rain due."}
+        plan = check(answer, c, sums=self.app.engineer.ask_sums(c))
         self.assertIn("All New Wets.", bernie.plan_words(plan))
         self.app.engineer.select_plan(bernie.PLAN_ID, plan)
         state = self.app.engineer.update(self.app.source.poll())
@@ -895,7 +1039,9 @@ class AppTests(unittest.TestCase):
         self.assertIn("All New Wets.", take_words(take))                      # the box call's take
         self.assertEqual(self.app.engineer.orders["take"]["compound"], "wet")
         # And Claude keeping the tyres: no new tyres and no change of kind, as said.
-        plan = bernie.validate(dict(answer, corners=[], compound=None), self.app.engineer.ask_plan())
+        c = self.app.engineer.ask_plan()
+        plan = check(dict(answer, corners=[], compound=None, next_stop_lap=c["ask"]["next_stop_lap"]), c,
+                     sums=self.app.engineer.ask_sums(c))
         self.app.engineer.select_plan(bernie.PLAN_ID, plan)
         take = self.app.engineer.update(self.app.source.poll())["guide"]["take"]
         self.assertEqual((take["compound_change"], take["new_tyres"]), (False, False))
@@ -1088,9 +1234,9 @@ class PageTests(unittest.TestCase):
             self.assertIn("t.repair === true) bits.push('Repair')", take)
             self.assertIn("t.repair === false) bits.push('No repair')", take)
         self.assertIn("bits.push('about ' + t.est_stop_s + ' s')", self.main)
-        # The stop time on the locked stop is Claude's (bernie.validate's take_set).
-        plan = bernie.validate(GOOD, calc())
-        self.assertEqual(plan["stops"][0]["est_stop_s"], 48.0)
+        # The stop time on the locked stop is the app's own for Claude's choices (bernie.validate's take_set).
+        plan = check(GOOD, calc())
+        self.assertEqual(plan["stops"][0]["est_stop_s"], 54.0)
         self.assertEqual(plan["stops"][0]["corners"], ["FL", "RL"])
 
     def test_the_plans_line_leads_with_the_box_words(self):

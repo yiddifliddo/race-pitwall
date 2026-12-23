@@ -26,6 +26,11 @@ as their tanks ran dry, and it came out P3. A tank is the latest it can stop, no
 a car stays not known ("if the cars ahead stay out": with a field on 14 to 17 lap stints and 32-lap
 tanks, "Rejoin P18" said flat came out P11), and is left out of the place after the stops (Field.cycle:
 "about P2 after the stops" was the place at the end of the tanks, not after this round of stops).
+A car with nothing of its own or its class's to go by, but with stops still to make by the pit book
+(pitbook.stops_left on the stint lengths learnt at this track), is taken to stop within those lengths
+of its last stop: at the latest of them for the place (a bound, as a tank is), the earliest widening the
+range. Taken to stay out, such a car was counted ahead of the player's stop even when it was due in
+before it.
 Once a car of the class has stopped early this session
 (undercut.early_stops) a car whose stop rests on a tank or on earlier races only could do the same:
 it is still taken to stop then, but as not known ("if the cars ahead stay out"). Every car on
@@ -145,8 +150,9 @@ class Rival:
     # further), not a spread of the stops seen: the place takes its stop at stop_at_s only, and the
     # range is only for lo and hi (Field._ahead_share).
     bound: bool = False
-    # Its only stop known is the latest lap its tank reaches (a bound, `unknown` too): it is left out of
-    # the place after the stops (Field.cycle), which would otherwise wait for it to the end of its tank.
+    # Its only stop known is the latest lap its tank reaches, or the latest of the pit book's learnt
+    # stint lengths (a bound, `unknown` too): it is left out of the place after the stops (Field.cycle),
+    # which would otherwise wait for it to the end of its tank or of that range.
     tank: bool = False
 
 

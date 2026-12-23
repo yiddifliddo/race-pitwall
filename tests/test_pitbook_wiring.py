@@ -30,7 +30,7 @@ from race_engineer import stoptime
 from race_engineer import undercut as uc
 from race_engineer.engineer import Engineer
 from race_engineer.plans import Assumptions
-from race_engineer.rejoin import LANE_SE_S, own_cost_se
+from race_engineer.rejoin import LANE_SE_S, Field, Rival, own_cost_se
 from race_engineer.simulator import Simulator
 
 # The truth every made-up stop is worked out from.
@@ -391,6 +391,64 @@ class ABadBook(WithABook):
                 self.assert_todays_figures(state)
                 self.assertIn("TypeError", state["stops"]["learnt"]["problem"])
                 self.assertEqual(err.count("Traceback"), 1, err)
+
+
+class TheRejoinCountsTheBook(WithABook):
+    """The rejoin sums and the pit book's cars (the block Claude is sent for Ask Bernie: stops made, the
+    last stop's lap, stops still to make and the stint lengths learnt here). A car with nothing of its
+    own or its class's to go by was taken to stay out, and so counted ahead of the player's stop even
+    when the book said it was due in before it. Now it is taken to stop within the learnt stint lengths
+    of its last stop: surely stopped when even the longest is over by then, and the range of the place
+    widened, never guessed, when the player comes out inside them."""
+
+    @staticmethod
+    def due_car(lo_lap=None, hi_lap=None):
+        """A class car 20 s behind the player on the road (9.8 laps of 100 s laps against 10.0), its
+        stop 60 s like the player's, and its next stop between the ends of laps `lo_lap` and `hi_lap`
+        as the engineer makes it from the book (a bound: the latest for the place, `unknown`, left out
+        of the place after the stops); no laps: nothing known, taken to stay out (as before)."""
+        if lo_lap is None:
+            return Rival(2, "22", CLS, 9.8, 100.0, stop_s=60.0)
+        at = lambda lap: (lap - 9.8) * 100.0                     # noqa: E731 - the line at the end of that lap
+        return Rival(2, "22", CLS, 9.8, 100.0, stop_at_s=at(hi_lap), stop_s=60.0, stop_lo_s=at(lo_lap),
+                     stop_hi_s=at(hi_lap), stand_se=2.0, unknown=True, bound=True, tank=True)
+
+    def out(self, rival):
+        # The player at 10.0 now, boxing at the end of lap 12 (200 s away) for 60 s: out 260 s from now.
+        return Field([rival], CLS).rejoin(260.0, 12.0, 100.0)
+
+    def test_a_rival_due_in_within_our_stop_window(self):
+        stays = self.out(self.due_car())                         # as before: stays out, so ahead of us
+        self.assertEqual((stays["place"], stays["lo"], stays["hi"]), (2, 2, 2))
+        # The book says it stops by the end of lap 11 (in and out by 180 s): behind us when we come out.
+        before = self.out(self.due_car(10, 11))
+        self.assertEqual((before["place"], before["lo"], before["hi"]), (1, 1, 1))
+        # Its window, laps 11 to 13, takes in our stop: it may be in and out by then or still to stop.
+        # The place stays as if it stays out (never a guess at a better one); the range says it may not.
+        around = self.out(self.due_car(11, 13))
+        self.assertEqual((around["place"], around["lo"], around["hi"]), (2, 1, 2))
+        self.assertEqual(around["unknown"], 1)                   # "if the cars ahead stay out"
+        # Left out of the place after the stops, as a tank's bound is.
+        self.assertIsNone(Field([self.due_car(11, 13)], CLS).cycle(260.0, 12.0, 100.0, None))
+
+    def test_the_engineer_takes_the_books_stint_lengths_for_a_car_with_nothing_else(self):
+        with mock.patch.object(self.book, "view", return_value=ABadBook.stints_only(self)):
+            state, err = ABadBook.quietly(self, 120)
+        self.assertEqual(err, "")
+        lefts = {int(cid): r["stops_left"] for cid, r in state["stops"]["cars"].items() if r["stops_left"]}
+        self.assertTrue(lefts and {v["from"] for v in lefts.values()} == {"learnt"}, lefts)
+        self.assertTrue(self.eng._book_due)
+        field = self.rivals_field()
+        for cid, (lo_lap, hi_lap) in self.eng._book_due.items():
+            with self.subTest(car=cid):
+                self.assertTrue(11 <= lo_lap < hi_lap <= 14, (lo_lap, hi_lap))   # no stop yet: the lengths learnt
+                self.assertGreaterEqual(max(lefts[cid]["n"], lefts[cid]["hi"]), 1)
+                self.assertIsNone(self.eng._rmodel[cid].next_lap())   # nothing of its own or its class's
+                r = field[cid]
+                self.assertIsNotNone(r.stop_at_s)                # counted to stop: no longer to stay out
+                self.assertEqual(r.stop_at_s, r.stop_hi_s)       # the latest of the range, for the place
+                self.assertLess(r.stop_lo_s, r.stop_hi_s)        # the earliest widens the range
+                self.assertTrue(r.unknown and r.bound and r.tank)
 
 
 class TheLearntLane(WithABook):

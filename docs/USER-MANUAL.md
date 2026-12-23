@@ -85,7 +85,7 @@ gaps to the cars just ahead and behind in your class once a lap, when more than
 All the working-out is done on your PC. You do not need an account, an API key
 or an internet connection (it uses one, with the game closed, to look for new
 versions: see [Updates](#updates)). (There is an optional link to Claude that only adds a
-written opinion on which plan to pick, Claude's own plan for Ask Bernie, and
+written opinion on which plan to pick, Claude's call for Ask Bernie (the app still does the sums), and
 Bernie's checks of your race plan: before the race and in the rain. It is built into the download since
 0.5.0 but does nothing until you add your own key, and nothing else in this
 manual needs it: see [Adding your Claude key](#adding-your-claude-key).)
@@ -4150,8 +4150,14 @@ says one plan:
 - whether to repair the damage, and how long the repair takes;
 - the stop time, about how long the stop costs: the pit lane, the stand and the
   repair;
-- where you rejoin: your place (in class with more than one class), and the
-  cars just ahead and behind with their gaps;
+- where you rejoin: your place (in class with more than one class), with its
+  range when it is not sure ("Rejoin P6 to P8", "Rejoin about P7"), and the
+  cars just ahead and behind with their gaps. The cars due to stop around your
+  stop are counted: a car ahead that will have made its own stop by the time
+  you come out is not counted as staying ahead, and one that may or may not
+  have stopped by then widens the range instead of being guessed. Its stop is
+  taken from its own stints, its class's stops, earlier races here, or, with
+  none of those, the stint lengths the pit book learnt at this track;
 - whether another stop is needed, and on which lap;
 - how it compares with the plan in force (the locked plan, else your race
   plan when one is followed, else the recommended one). A locked plan that is
@@ -4178,8 +4184,8 @@ pit lane it says "In the pits: ask again on the out-lap.", and before the app
 has a fuel figure "Nothing to check yet: no fuel figure."
 
 **Who works it out.** With a Claude key loaded (see
-[Adding your Claude key](#adding-your-claude-key)), Claude does, even when
-its last call failed (it is tried again). It gets the
+[Adding your Claude key](#adding-your-claude-key)), Claude makes the call, even when
+its last call failed (it is tried again), and the app does the sums. It gets the
 whole race picture: fuel and energy with the use per lap, the tyres (wear on
 each corner, the compound, sets left, the cold out-lap, how much the pace drops
 as they wear), the damage and its repair time, your pace (last lap and the
@@ -4187,11 +4193,19 @@ average of five) and that of the cars around, the gaps, where you would rejoin,
 the other cars' stops, the pit lane time, the weather with the track
 temperature and wetness trend, penalties and track limits, the drivers and
 their stint rules, and the time and laps left, with the app's own sums for the
-same stop. Its answer is checked before a word of it is said: no more litres
-than the room in the tank when you box, real corners, a stop no shorter than
-the pit lane (and the repair, when it repairs), a rejoin place no worse than
-the number of cars in the race (in your class with more than one class), and a
-next stop before the finish. Without a key, with `--no-claude`, or without
+same stop. It answers with its choices only: the fuel or the energy, the
+tyres, whether to repair, and the lap of the next stop, with a short headline
+and a reason. The stop time, where you rejoin (with its range), the cars and
+gaps either side and how it compares with the plan in force are the app's own
+sums for those choices, the same sums as the app's own plan: a longer fill is
+a longer stop and, by the app's own count of the cars around, a later place.
+Every number you hear is the app's, and so is every place and stop time on the
+pit screen: a headline of Claude's that still gives a place or seconds ("rejoin
+P4") is not shown there, only the box words. When Claude chooses what the app's own plan
+has, the app's figures are said as they are. Its answer is checked before a
+word of it is said: no more litres than the room in the tank when you box,
+real corners, a next stop before the finish, and a fill that reaches that next
+stop (or the finish, when it says there is none) by the app's own sums. Without a key, with `--no-claude`, or without
 Claude's package, the app's own planners work it out. If Claude has not
 answered within 20 seconds, or its answer is unusable or an error, you hear
 "Claude didn't answer, here's my own sums." and the app's own plan. Running
@@ -4206,8 +4220,8 @@ engineer says "Bernie's plan locked. Box
 next lap." ("Box this lap." once you have crossed the line). A lock after the
 lap of the stop has gone by locks nothing: "That stop has gone by: ask again."
 It is locked like any other plan: the countdown banner, the pit screen and the
-box call follow it, and with Claude's plan they say Claude's fuel, tyres,
-repair and stop time (the pit screen "Left Mediums. Keep Rights · No repair", the
+box call follow it, and with Claude's plan they say Claude's fuel, tyres and
+repair with the app's stop time for them (the pit screen "Left Mediums. Keep Rights · No repair", the
 main page's banner "Left Mediums. Keep Rights · No repair · about 48 s"). The
 tyres are the ones the plan said: "Keep These Tyres." stays so even if the app's
 own plan would now fit wets at that stop, and Claude's "All New Wets." is the
@@ -4232,7 +4246,8 @@ buttons are greyed out. The backtick key still reaches the game and Windows
 either way: the app only listens.
 
 **In the radio log** each Ask Bernie is written down: the press, where the plan
-came from, its figures, and the lock or the lapse (see
+came from, its figures (with the range of the rejoin place, and Claude's
+reason, which is never said), and the lock or the lapse (see
 [The radio log](#the-radio-log)).
 
 ## Weather, tyres and the crossover

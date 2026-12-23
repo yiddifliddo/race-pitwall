@@ -1737,6 +1737,10 @@ class App:
         figures = {k: a.get(k) for k in ("box_lap", "fuel_l", "fuel_ratio", "energy_to_pct", "corners", "repair",
                                          "repair_s", "stop_s", "lane_s", "stand_s", "stops_after", "next_stop_lap")}
         figures["rejoin"] = (a.get("rejoin") or {}).get("place")
+        # The range of the place as the app works it out (never collapsed to one place), and Claude's
+        # short reason for its choices (never said: only the headline is).
+        figures["rejoin_lo"], figures["rejoin_hi"] = (a.get("rejoin") or {}).get("lo"), (a.get("rejoin") or {}).get("hi")
+        figures["reason"] = a.get("reason")
         figures["vs_s"] = (a.get("compare") or {}).get("delta_s")
         self._bernie_log("answer", source=got["source"], why=got.get("why"), **figures)
         cid = log.new_id()
