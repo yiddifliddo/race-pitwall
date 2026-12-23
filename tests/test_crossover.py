@@ -557,6 +557,21 @@ class ReviewFixTests(unittest.TestCase):
         out = [d.sector() for _ in range(3)][-1]
         self.assertIn("for an extra stop", out["why"])
 
+    def test_what_the_plans_lose_on_track_is_not_weighed_twice(self):
+        # The plans' time on track (plans.build_plans' `pace`: the fade, the fuel weight, the cold
+        # out-lap) is in their est_time_cost_s; the crossover weighs the new kind's gain itself, so
+        # stopping now is charged the stops only (plans.stop_cost_s): still 4 s, not 4 s + 20 s.
+        def follow(**kw):
+            tyres = 25.0 if kw.get("fresh_tyres") else 0.0
+            pace = 20.0 if kw["stop_lap"] != 30 else 0.0
+            return {"est_time_cost_s": 50.0 + tyres + pace + (0.0 if kw["stop_lap"] == 30 else 4.0),
+                    "pace_cost_s": pace, "stops": [{"lap": kw["stop_lap"]}]}
+        d = Decision(self, follow=follow)
+        for _ in range(6):
+            out = d.sector()
+        self.assertEqual(out["extra_stop_s"], 4.0)
+        self.assertEqual(out["status"], "box")
+
     def test_own_laps_fit_the_change_at_a_stop_that_comes_before_they_can_hold(self):
         # F3: two of the player's own laps never come before a stop 1.5 laps away (the in-lap is not
         # clean): the change is fitted there on the evidence as it stands.

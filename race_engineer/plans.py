@@ -109,6 +109,10 @@ class Assumptions:
     refuel_l_per_s: float = 2.2
     energy_pct_per_s: float = 2.5      # virtual energy refill rate
     tyre_change_s: float = 18.0        # extra time for four new tyres
+    # iRacing: the tyres are changed while the fuel goes in, so a stop with both stands the longer
+    # of the two (stopwatch.PitModel's `concurrent`, the same rule). False (Le Mans Ultimate): the
+    # tyres on top, as the game's own pit-menu estimate has them.
+    tyres_with_fuel: bool = False
     save_cost_s_per_pct: float = 0.09  # lap time lost per 1% of fuel/energy saved
     max_save_pct: float = 12.0         # most saving a driver can sustain
     yellow_pit_discount: float = 0.45  # a stop under a full-course yellow costs this share of normal (only
@@ -122,6 +126,32 @@ class Assumptions:
     swap_with_fuel: bool = True
 
 
+def stand_s(fill_s: float, tyres_s: float, a: Assumptions) -> float:
+    """The time stood still for the fuel and energy (`fill_s`) and the tyres (`tyres_s`, 0 for none):
+    the tyres on top (Le Mans Ultimate), or the longer of the two where they go on together (iRacing:
+    `a.tyres_with_fuel`), as stopwatch.PitModel.stand has it. The pit lane, a repair and a driver
+    swap are not in it."""
+    if not tyres_s:
+        return fill_s
+    return max(fill_s, tyres_s) if a.tyres_with_fuel else fill_s + tyres_s
+
+
+def stop_cost_s(plan: dict) -> float:
+    """A plan's time cost without what it loses on track (`pace_cost_s`: tyre fade, fuel weight and
+    cold out-laps, see build_plans' `pace`): the stops, the saving and the laps on the wrong kind of
+    tyre only, as the plans were costed before. For sums that weigh the fade and the fuel themselves
+    (the undercut, the crossover)."""
+    return plan["est_time_cost_s"] - (plan.get("pace_cost_s") or 0.0)
+
+
+def _pace_figure(v, positive: bool = False) -> float | None:
+    """A measured figure for build_plans' `pace`: a finite number of 0 or more (above 0 with
+    `positive`), else None (not measured: the term is left out)."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0:
+        return None
+    return float(v) if v > 0 or not positive else None
+
+
 def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | None,
                 fuel_l: float, fuel_per_lap: float | None, capacity_l: float,
                 energy_pct: float | None = None, energy_per_lap: float | None = None,
@@ -133,6 +163,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 assume: Assumptions | None = None, fuel_ratio_lap: float | None = None,
                 fuel_ratio_max: float | None = None, crew: teammod.Crew | None = None,
                 change: dict | None = None, repair_s: float = 0.0, tyre_fresh_rate: float | None = None,
+                pace: dict | None = None,
                 _follow: dict | None = None, _fixed: dict | None = None) -> list[dict]:
     """Return up to three plans, each a list of stops with the lap to pit at.
 
@@ -157,7 +188,10 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     that is the game's estimate, not a stop timed with a stopwatch): fuel and
     virtual energy go in side by side, the fixed `stationary_s` for the fuel
     hose counts on the fuel side only and only if fuel goes in, and a tyre
-    change is added on top because tyres are not done while refuelling.
+    change is added on top because tyres are not done while refuelling. In
+    iRacing (`assume.tyres_with_fuel`) the tyres are changed while the fuel goes
+    in: a stop with both stands the longer of the two (stand_s, the rule of
+    stopwatch.PitModel), and a driver swap is hidden under that.
 
     Fuel ratio (`fuel_ratio_lap` given: a Le Mans Ultimate car with virtual energy whose pit
     menu has no fuel item): a stop sets an energy target and a fuel ratio, and the tank is
@@ -206,6 +240,21 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     after it while the car is still damaged): a new set fitted in the plan wears at this rate, not
     at the rate of the worn wheel the old set is planned on (that wheel may be the one the hit
     lumped, wearing faster than a new tyre will). None (the default) changes nothing.
+
+    Time on track (`pace`: the Engineer's measured figures; see engineer._plan_pace): the plans are
+    ranked on what they lose on track as well as in the pits, with only the figures that were
+    measured, never assumed ones. {"fade_s_per_lap": lap time lost a lap for each lap of tyre age,
+    "tyre_age_laps": the laps the set on the car has done now, "fuel_s_per_l": lap time a litre on
+    board costs, "cold_tyre_s": what the out-lap on a new set loses}, each None when not measured.
+    As raceplan.py costs a spread, against a car with no tyre age and no fuel in it: the fade x the
+    age of each tyre, lap by lap (a quarter of it a corner, so a stop for some corners only freshens
+    those), the fuel effect x the litres on board, lap by lap, and the cold out-lap, a quarter of it
+    for each new tyre fitted. The plan then says `pace_cost_s` (the three together, part of
+    `est_time_cost_s`, so of `vs_best_s` and `wait_costs_s` too) and `pace_parts_s` ({"fade",
+    "fuel_weight", "cold"}, seconds, None for a term left out). The fade needs the tyre age too. With
+    a change of tyre kind in the plans (`change`) the fade and the cold out-lap are left out: they
+    were measured on the kind the car is on. None, or nothing measured, (the default) changes
+    nothing and adds no key. Neither a stop's `est_stop_s` nor a team's stint times hold any of it.
     """
     a = assume or Assumptions()
     ch = change if change and change.get("to") else None
@@ -219,6 +268,15 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
     ratio_mode = has_energy and fuel_ratio_lap is not None
     tyres_known = tyre_tread is not None and bool(tyre_rate)
     team_on = crew is not None and len(crew.names) >= 2 and bool(crew.lap_s)
+    # Time on track (`pace`): only the figures measured. The fade and the cold out-lap are the kind
+    # of tyre on the car's: left out of plans that change the kind.
+    pv = pace if isinstance(pace, dict) else {}
+    fade_c = _pace_figure(pv.get("fade_s_per_lap"), positive=True)
+    age0 = _pace_figure(pv.get("tyre_age_laps"))
+    fade_c = None if ch is not None or age0 is None else fade_c
+    fuel_c = _pace_figure(pv.get("fuel_s_per_l"), positive=True)
+    cold_c = None if ch is not None else _pace_figure(pv.get("cold_tyre_s"), positive=True)
+    pace_on = fade_c is not None or fuel_c is not None or cold_c is not None
 
     def walk_race(*args, **kw) -> dict | None:
         """_walk(), with the worn-tyre rule (tyre_change_pct) as a preference only: where sets are
@@ -294,10 +352,25 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
         fills: list[float] = []
         discs: list[float] = []
         fulls: list[bool] = []
+        # Time on track (`pace`): each tyre's age (FL FR RL RR) and what the fade, the fuel on board
+        # and the cold out-laps have cost so far.
+        ages = [age0 or 0.0] * 4
+        on_track_s = {"fade": 0.0, "fuel_weight": 0.0, "cold": 0.0}
 
         def reach_on(f: float, e: float | None) -> float:
             n = f / fpl
             return min(n, e / epl) if has_energy else n
+
+        def on_track(laps: float) -> None:
+            """What `laps` more on track cost from here, the fuel as it is now in the car (the
+            figures as raceplan.py sums them for a spread: the age and the fuel at the middle of each
+            lap)."""
+            nonlocal ages
+            if fade_c is not None:
+                on_track_s["fade"] += fade_c / 4.0 * sum(x * laps + laps * laps / 2.0 for x in ages)
+                ages = [x + laps for x in ages]
+            if fuel_c is not None:
+                on_track_s["fuel_weight"] += fuel_c * max(0.0, fuel * laps - fpl * laps * laps / 2.0)
 
         while True:
             reach = reach_on(fuel, energy)
@@ -351,6 +424,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             reserve = 0.0 if (first and plan_laps is not None and made_now and crossings == 1) else RESERVE_LAPS
             if run > reach - reserve + 1e-9:
                 return None
+            on_track(run)
             fuel -= run * fpl
             if has_energy:
                 energy -= run * epl
@@ -421,6 +495,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             cost = a.pit_lane_loss_s + fill_s
 
             new_tyres = None
+            tyre_s = 0.0                              # the tyre change's time (stand_s)
             # A fixed plan's own choice at this stop (None: the rules below). A change of kind takes new
             # tyres whatever the plan says.
             pick = None
@@ -477,7 +552,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                         j = min(worn_out, key=lambda i: (ct[i] - tyre_threshold) / cr[i])
                         tread = t45 = ct[j]
                         rate = r45 = cr[j]
-                    cost += a.tyre_change_s
+                    tyre_s = a.tyre_change_s
                     if sets is not None:
                         sets -= need
                 elif new_tyres:
@@ -490,18 +565,18 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                     r45 = max(r45, rate)              # on a new set the fastest-wearing wheel goes first
                     if tyre_fresh_rate:               # after a hit: the new set wears at this rate
                         rate = r45 = tyre_fresh_rate
-                    cost += a.tyre_change_s
+                    tyre_s = a.tyre_change_s
                     if sets is not None:
                         sets -= need
             elif first and ch is not None:            # no tread figures (iRacing on track): the change still needs tyres
                 new_tyres = True
-                cost += a.tyre_change_s
+                tyre_s = a.tyre_change_s
                 if sets is not None:
                     sets -= 1
             elif pick is not None:                    # no tread figures: the plan's choice, if there is a set to fit
                 new_tyres = pick and (sets is None or sets >= need - 1e-9)
                 if new_tyres:
-                    cost += a.tyre_change_s
+                    tyre_s = a.tyre_change_s
                     if sets is not None:
                         sets -= need
             if compound_change:                       # (new_tyres is True here: see above)
@@ -509,6 +584,17 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 stint_lap_s = lap_s_after             # the stints from here are on the new kind
                 if ch.get("tyre_rate"):               # wear per condition: the new kind's rate from here on
                     rate = r45 = ch["tyre_rate"]
+            # The tyres on top of the fuel and energy (Le Mans Ultimate), or alongside them (iRacing):
+            # stand_s, the rule of stopwatch.PitModel.
+            if tyre_s:
+                cost = a.pit_lane_loss_s + stand_s(fill_s, tyre_s, a) if a.tyres_with_fuel else cost + tyre_s
+            # Time on track (`pace`): the tyres fitted here start again from new, and each costs a
+            # quarter of a cold out-lap.
+            fitted = (part or WHEELS) if new_tyres else ()
+            if fade_c is not None and fitted:
+                ages = [0.0 if w in fitted else x for w, x in zip(WHEELS, ages)]
+            if cold_c is not None:
+                on_track_s["cold"] += cold_c * len(fitted) / 4.0
             repair = repair_s if first and repair_s and repair_s > 0 else 0.0
             cost += repair                            # damage repaired at the next stop: time stopped
             disc = a.yellow_pit_discount if first and yellow and crossings == 1 else 1.0
@@ -538,7 +624,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
                 stops[-1]["energy_laps"] = None if shown is None else round(shown / epl, 1)
             runs.append(run)
             costs.append(cost)
-            fills.append(fill_s)
+            fills.append(stand_s(fill_s, tyre_s, a) if a.tyres_with_fuel else fill_s)   # (a swap is hidden under it)
             discs.append(disc)
             # A full fill, near enough: the next stint is a whole one (90% of a tank or battery or more).
             fulls.append(fuel + add >= 0.9 * capacity_l or (energy_to is not None and energy_to >= 90.0))
@@ -550,6 +636,7 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             seg = 1.0
             if len(stops) > max(12, int(laps_to_finish) + 2):    # a guard only: every stint is a lap or more
                 return None
+        on_track(remaining)                           # the last stint, to the flag
         if tyres_known:
             low = min(low, tread - remaining * rate)
             if tread - remaining * rate < tyre_threshold:
@@ -585,11 +672,14 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             horizon = ch.get("horizon_laps")
             compound_cost = max(0.0, (ch.get("gain_s_per_lap") or 0.0) *
                                 min(before, laps_to_finish if horizon is None else horizon))
+        # Time on track (`pace`): the measured terms only (0.0 with none, and then no key).
+        pace_cost = on_track_s["fade"] + on_track_s["fuel_weight"] + on_track_s["cold"] if pace_on else 0.0
         out = {
             "key": key, "name": name, "idea": idea, "stops": stops, "stop_count": len(stops),
             # Team races: each driver's time on this plan (None without a team), and a broken rule.
             "drivers": drivers, "drivers_note": drivers_note,
-            "save_pct": round(save, 1), "est_time_cost_s": round(time_cost + save_cost + compound_cost, 1),
+            "save_pct": round(save, 1),
+            "est_time_cost_s": round(time_cost + save_cost + compound_cost + pace_cost, 1),
             "tyre_risk": tyre_risk if tyres_known else None,
             # New sets fitted, four tyres a set: a stop for two new tyres is half of one.
             "tyre_sets_used": math.ceil(sum(len(st.get("corners") or WHEELS) for st in stops if st["new_tyres"]) / 4.0
@@ -600,6 +690,10 @@ def build_plans(*, current_lap: int, lap_frac: float, laps_to_finish: float | No
             # The change of tyre kind in the plan (None: none), and what running on the old kind costs.
             "compound_cost_s": round(compound_cost, 1), "change_to": ch["to"] if ch is not None else None,
         }
+        if pace_on:                                   # what it loses on track, measured terms only
+            out["pace_cost_s"] = round(pace_cost, 1)
+            out["pace_parts_s"] = {k: round(v, 1) if c is not None else None
+                                   for (k, v), c in zip(on_track_s.items(), (fade_c, fuel_c, cold_c))}
         if change and change.get("to"):
             out["change_blocked"] = blocked           # no new set of that kind left: not changed
         if used_worn:

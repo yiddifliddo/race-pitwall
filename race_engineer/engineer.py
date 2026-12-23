@@ -29,7 +29,8 @@ from .model import (CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_f
                     session_kind)
 from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
                        tyre_name)
-from .plans import RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stint_ratio
+from .plans import (RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stand_s,
+                    stint_ratio, stop_cost_s)
 from .punctures import PunctureWatch
 from .rivallaps import RivalLaps
 from .racelength import RaceLength, Runner
@@ -883,6 +884,8 @@ class Engineer:
         crew = None if over else self.team.crew(ref_lap, self._swap_hold)
         incident = self.hits.state()
         fresh_rate = self._fresh_rate()
+        # This update's tyre fade (_fade_ctx): for the plans' time on track, the cycle and the undercut.
+        self._fctx = None if over else self._fade_ctx(player, order, fuel_rate or 0.0)
         race = dict(
             current_lap=player.laps + 1, lap_frac=player.lap_frac, laps_to_finish=plan["laps_to_finish"],
             fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
@@ -902,6 +905,9 @@ class Engineer:
             # fastest-wearing wheel for a new set (None: as usual).
             repair_s=(self._damage or {}).get("repair_s") or 0.0,
             tyre_fresh_rate=fresh_rate,
+            # What the plans lose on track as well as in the pits: the measured fade, fuel effect and
+            # cold out-lap only (_plan_pace; None: nothing measured, the plans as before).
+            pace=None if self._fctx is None else self._plan_pace(self._fctx, player),
         )
         plans = build_plans(**race) if not over else []
         # The lap-time crossover: weighed against the plans as they stand, and when it says change
@@ -925,7 +931,6 @@ class Engineer:
             xo["locked_stop_lap"] = guide.get("stop_lap")
         self._walk = None
         self._car_cls = {c.id: c.cls for c in order}
-        self._fctx = None if over else self._fade_ctx(player, order, fuel_rate or 0.0)
         if not over:
             guide = self._add_rejoins(snap, order, player, ref_lap, pit["assume"], plans, guide)
         self._shown_plans = plans
@@ -1013,6 +1018,9 @@ class Engineer:
                                          live=not away, racing=not snap.extra.get("no_racing"),
                                          game_sector=snap.extra.get("player_sector")),
             "plans": plans,
+            # What the plans are ranked on beyond their stops: the measured fade, fuel effect and cold
+            # out-lap (_plan_pace, plans.build_plans' `pace`); None when none is measured.
+            "plan_pace": race.get("pace"),
             # The pit window for the next stop (plans.py pit_window): {"from", "to", "stops"}, or None.
             "pit_window": next((p.get("window") for p in plans if p.get("key") == "long"), None),
             "guide": guide,
@@ -2766,8 +2774,11 @@ class Engineer:
         if energy_in is not None:
             fill_s = max(fill_s, max(0.0, energy_to - energy_in) / a.energy_pct_per_s)
         repair = max(0.0, race.get("repair_s") or 0.0)
+        # Four tyres on top of the fill, or alongside it in iRacing (plans.stand_s).
+        stop_s = a.pit_lane_loss_s + stand_s(fill_s, a.tyre_change_s, a) if a.tyres_with_fuel \
+            else a.pit_lane_loss_s + fill_s + a.tyre_change_s
         take = {"lap": stop_lap, "in_laps": round(to_go, 1), "add_l": round(add, 1), "energy_to_pct": energy_to,
-                "new_tyres": True, "est_stop_s": round(a.pit_lane_loss_s + fill_s + a.tyre_change_s + repair),
+                "new_tyres": True, "est_stop_s": round(stop_s + repair),
                 "fuel_ratio": ratio, "fuel_after_l": None if ratio is None else round(fuel_in + add, 1),
                 "swap_to": None, "swap_extra_s": None, "compound": None, "compound_name": None,
                 "compound_change": False,
@@ -2783,7 +2794,9 @@ class Engineer:
         """Pit timing for the plans: the game's own figures when the source has them, else assumptions.
         The pit lane loss: the game's when a source sends it, else measured from the player's own
         stops at this track in this class (stoptime.LaneBook), else assumed (plans.Assumptions)."""
-        a, source = Assumptions(), "assumed"
+        # iRacing changes the tyres while the fuel goes in (stopwatch.PitModel's rule): a stop with both
+        # stands the longer of the two in the plans as well. Le Mans Ultimate: the tyres on top.
+        a, source = Assumptions(tyres_with_fuel=snap.extra.get("game") == "iracing"), "assumed"
         given = snap.extra.get("pit_times")
         if given:
             try:
@@ -2857,6 +2870,7 @@ class Engineer:
         return {"assume": a, "game_assume": game_a, "shown": {
             "source": source, "refuel_l_per_s": a.refuel_l_per_s, "energy_pct_per_s": a.energy_pct_per_s,
             "tyre_change_s": a.tyre_change_s, "stationary_s": a.stationary_s,
+            "tyres_with_fuel": a.tyres_with_fuel,
             "pit_lane_loss_s": a.pit_lane_loss_s, "pit_lane_loss_source": lane_from,
             # "learnt": the samples that carry it, and what they were ("results and drive-throughs" /
             # "drive-throughs" / "stops less the base"). None otherwise.
@@ -4615,6 +4629,47 @@ class Engineer:
                 "class_fade_se": max(0.05, (max(pool) - min(pool)) / 2.0) if len(pool) > 1 else 0.15,
                 "burn": burn, "player": player}
 
+    # The lane loss figures that hold a cold out-lap already: in-lap and out-lap against ordinary laps
+    # (the player's own stops, or a practice data run's: raceplan.py leaves the cold out-lap out too).
+    LANE_HOLDS_COLD = ("measured", "measured once", "book")
+
+    def _plan_pace(self, ctx: dict, player: CarSnap) -> dict | None:
+        """What the live plans lose on track as well as in the pits (plans.build_plans' `pace`): only
+        figures that were measured, never assumed ones. The fade: the player's own on the set on the
+        car once it has uc.OFFER_MIN_LAPS clean laps (the laps an undercut is offered on), taken at
+        the low end of its range (the fade less uc.t90 x its uncertainty, as the undercut is judged:
+        a fade the laps cannot tell from noise counts for nothing). With the fuel effect measured it
+        is taken off the laps; with it only assumed the laps are taken as they are (their trend, the
+        fade less the fuel burnt off: never the assumed figure, and never more than the fade). Until
+        the set has those laps, a practice data run's for this car here on these tyres (the car book).
+        The fuel effect: measured from this session's laps, else the car book's. The cold out-lap:
+        this session's out-laps on new sets, else the car book's, and only while the pit lane loss
+        does not hold one already (LANE_HOLDS_COLD). The tyre age: the laps the set has done, and the
+        part of this lap. Each figure None when not measured, and each says where it came from
+        ("laps", "book" or None); None when none of the three is measured (the plans as before)."""
+        fade, fade_from = None, None
+        fuel_from = ctx.get("fuel_from") if ctx.get("fuel_from") in ("laps", "book") else None
+        fuel = ctx.get("c_fuel") if fuel_from else None
+        own = ctx.get("fade") if fuel_from else uc.fit_fade(ctx.get("mine") or [], 0.0)
+        if own and own.get("laps", 0) >= uc.OFFER_MIN_LAPS:
+            low = own["s_per_lap"] - uc.t90(own["laps"] - 2) * own["se"]
+            if low > 0:
+                fade, fade_from = low, "laps"
+        elif self._book_v("fade_s_per_lap") is not None:
+            fade, fade_from = self._book_v("fade_s_per_lap"), "book"
+        cold, cold_from = None, None
+        if getattr(self, "_lane_from", None) not in self.LANE_HOLDS_COLD:
+            if self._cold_samples:
+                cold, cold_from = statistics.median(self._cold_samples), "laps"
+            elif self._book_v("cold_tyre_s") is not None:
+                cold, cold_from = self._book_v("cold_tyre_s"), "book"
+        if fade is None and fuel is None and cold is None:
+            return None
+        return {"fade_s_per_lap": None if fade is None else round(fade, 4), "fade_from": fade_from,
+                "tyre_age_laps": round(max(0.0, (ctx.get("done") or 0) + player.lap_frac), 2),
+                "fuel_s_per_l": None if fuel is None else round(fuel, 4), "fuel_from": fuel_from,
+                "cold_tyre_s": None if cold is None else round(cold, 2), "cold_from": cold_from}
+
     def _cycle_terms(self, stop: dict, first: bool = True) -> dict:
         """The fresh-tyre terms of Field.cycle for one of the player's stops, the same for the offers
         and the rejoin calls: every car laps quicker out of its stop by its fade x the tyre age of the
@@ -4890,7 +4945,8 @@ class Engineer:
                 p0, b0 = p["stops"][0], (base["stops"][0] if base["stops"] else None)
                 # What the earlier stop costs later in the race (beyond its own stop): a bigger fill
                 # at a later stop, an extra stop. The stops themselves are weighed against theirs.
-                later = (p["est_time_cost_s"] - base["est_time_cost_s"]) - (p0["est_stop_s"] - (b0["est_stop_s"] if b0 else 0.0))
+                # (Without what the plans lose on track: the fade, the fuel and the cold tyres are in the gain.)
+                later = (stop_cost_s(p) - stop_cost_s(base)) - (p0["est_stop_s"] - (b0["est_stop_s"] if b0 else 0.0))
                 age_at = done + 1 + (lap - cur)
                 stop_diff = p0["est_stop_s"] - their_stop
                 gain = uc.undercut_gain(laps_early=k, fade=fade["s_per_lap"], age_at_stop=age_at, fuel_s_per_l=c_fuel,

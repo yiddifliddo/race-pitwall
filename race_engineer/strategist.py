@@ -127,8 +127,10 @@ left ("front right 57% left"), never as percent worn.
 Recommend exactly one plan by its id. Write for someone reading at 155 mph: the headline is an instruction
 of at most ten words, each plan's reason is one short sentence, and `watch` names the one event that would
 make you switch plans. Estimated time costs are rough, so treat differences of a few seconds as a tie and let
-race position decide. If the data is too thin to separate the plans, say so in the headline and pick the plan
-that keeps the most options open."""
+race position decide. A plan's `pace_cost_s`, when given, is what it loses on track to the tyre fade, the fuel
+weight and cold out-laps, from figures measured in this session or in practice (`pace_parts_s`); it is already in
+`est_time_cost_s` and `vs_best_s`, so do not add it again. If the data is too thin to separate the plans, say so
+in the headline and pick the plan that keeps the most options open."""
 
 SCHEMA = {
     "type": "object",

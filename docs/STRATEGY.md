@@ -666,6 +666,17 @@ Fuel and energy go in side by side, so the time stopped for them is the longer
 of the two: (hose time plus refuelling time) or energy fill time. A tyre change
 is added on top, because the game's pit data marks fuel and energy as done at
 the same time and tyres as not. A damage repair is added on top as well.
+
+**iRacing changes the tyres while the fuel goes in.** There a stop with both
+stands the longer of the two, not their sum: 32 + max(8 + 34.5 / 2.2, 18) =
+32 + max(23.7, 18) = 56 s for 34.5 L and four tyres, where Le Mans Ultimate's
+rule gives 74 s. A splash with tyres stands the tyre change (32 + 18 = 50 s).
+This is the rule the app's own stop model already used for iRacing
+(`stopwatch.PitModel`, `concurrent`), so the plans, the time each stop shows,
+the place you come out and the judging of stops now agree. A driver swap is
+hidden under the fuel and the tyres together. `pit_times.tyres_with_fuel` says
+which rule is in force (true in iRacing). The Race Day Brief's own sums
+(`raceplan.py`, `raceday.py`) still add the tyres on top.
 Over a whole race, the game's own pit-menu estimate matched the fuel-and-energy
 part of this sum to about 0.1 s. That is a comparison with the game's estimate,
 not with a stop timed by hand.
@@ -968,6 +979,34 @@ The third plan is the first of these that applies:
 When Run long needs no stop, the only other plan offered is Stop for tyres, if
 the tyres will not last. When Pit now is not offered, the third plan takes the
 letter B.
+
+### Time on track: fade, fuel weight and the cold out-lap
+
+The plans are ranked on what they lose on track as well as in the pits, but
+only with figures that have been measured. Nothing assumed goes in: with
+nothing measured, the plans and their costs are exactly as before. The stops,
+their laps, fills, tyres and times stood are never changed by it, only each
+plan's estimated time cost.
+
+| Term | Sum | Measured from |
+|---|---|---|
+| Tyre fade | fade x each tyre's age, lap by lap (a quarter of it per corner, so a stop for some corners only freshens those) | your own clean laps on the set on the car, once it has 8 (the laps an undercut is offered on), taken at the low end of its range (the fade less t x its uncertainty, as the undercut is judged): a fade the laps cannot tell from noise counts for nothing. With the fuel effect only assumed, the laps are taken as they are (the fade less the fuel burnt off: never more than the fade). Until the set has 8 laps, a practice data run's figure for this car here (the car book) |
+| Fuel weight | fuel effect x the litres on board, lap by lap | this session's laps, else the car book's; never the assumed 0.02 s a litre |
+| Cold out-lap | the out-lap on a new set, a quarter of it per new tyre | this session's out-laps, else the car book's; left out while the pit lane loss already holds one (measured from your own stops, or the car book's) |
+
+The sums are the Race Day Brief's: against a car with no tyre age and no fuel
+in it. A plan says them as `pace_cost_s` (part of `est_time_cost_s`, so of
+`vs_best_s` and the cost of waiting a lap) and `pace_parts_s`; the figures
+used are in `plan_pace`. The undercut and the crossover weigh the fade, the
+fuel and the cold tyres themselves, so they take each plan without them
+(`plans.stop_cost_s`). With a change of tyre kind in the plans the fade and
+the cold out-lap are left out: they were measured on the kind on the car.
+
+So a set that fades now costs the plans that keep it. In a simulated race
+with tyres fading 0.3 s a lap per lap, once 8 laps on the set had shown it
+(0.27 s at the low end), Run long (keep the tyres) cost 114.6 s and Fresh
+tyres early 94.5 s, and Fresh tyres early was recommended. Ranked on the
+stops alone, the tyre change's 18 s always put it behind Run long.
 
 ### Tyre risk
 
@@ -2146,8 +2185,10 @@ Fuel, 47 litres. ...".
 
 ## How the recommended plan is chosen
 
-Without Claude, the app picks by estimated time cost, with three riders. In
-order:
+Without Claude, the app picks by estimated time cost (the stops, any saving,
+and the time on track where it is measured: see
+[Time on track](#time-on-track-fade-fuel-weight-and-the-cold-out-lap)), with
+three riders. In order:
 
 1. **Do not run a set until it fails.** A plan that takes a set down to 5% tread
    or less is left out, as long as another plan does not.

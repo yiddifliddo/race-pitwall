@@ -855,7 +855,12 @@ rates and the race length:
   needed, only Stop for tyres can be added.
 
 Each plan shows its stops, what to take at each, and its estimated time cost
-against the quickest. The recommended plan is the cheapest on estimate, with
+against the quickest. The estimate is the time in the pits, any saving, and,
+once your laps (or a practice data run) have measured them, what the plan
+loses on track to tyre fade, fuel weight and cold out-laps: a set that fades
+costs the plans that keep it. Nothing assumed goes into that part. In iRacing
+a stop with fuel and tyres takes the longer of the two, as the crew does both
+at once. The recommended plan is the cheapest on estimate, with
 some sense added: plans within 10 seconds of the cheapest count as a tie and
 the one that stops latest wins, "Pit now" is not recommended while waiting a
 lap would cost next to nothing, and a plan that runs a set of tyres until it

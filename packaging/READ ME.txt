@@ -686,6 +686,11 @@ KNOWN LIMITS
   the race as a new set. The calendar is for Le Mans Ultimate only.
   Pit times learnt: where every stop seen at a track took four tyres, a stop
   with no tyres can read long until one is seen there.
+  The plans' time cost counts the tyre fade, the fuel weight and the cold
+  out-lap only once your laps (or a practice data run) have measured them;
+  until then they are costed on their stops alone, as before. In iRacing a
+  stop with fuel and tyres is taken as the longer of the two (the crew does
+  both at once): not yet checked in the real sim.
   Le Mans Ultimate's spins, contact and damage were seen live once, at
   Barcelona on 16 December 2026: a spin on lap 1 and contact on laps 3 and 6
   (damage 0 to 1 to 2 to 3), repaired at the stop on lap 15. The stop

@@ -58,6 +58,7 @@ import statistics
 from collections import deque
 from dataclasses import dataclass
 
+from .plans import stop_cost_s
 from .weather import compound_category, first_up, kind_word
 from .weather import band as band_of
 
@@ -667,7 +668,9 @@ class Crossover:
             if follow and base_lap is not None:
                 then_plan = now_plan if base_lap <= cur_lap else \
                     (follow(stop_lap=base_lap, fresh_tyres=True, **sized) or base)
-            extra = (now_plan["est_time_cost_s"] - then_plan["est_time_cost_s"]) if now_plan and then_plan else None
+            # The stops only (plans.stop_cost_s), as ever: what a plan loses on track to the fade and the
+            # out-lap is left out of plans that change the kind, and the new kind's gain is weighed here.
+            extra = (stop_cost_s(now_plan) - stop_cost_s(then_plan)) if now_plan and then_plan else None
             more_stops = bool(now_plan and then_plan and
                               len(now_plan["stops"]) > len(then_plan["stops"]))
             benefit = gain * laps

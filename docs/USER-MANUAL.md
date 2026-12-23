@@ -998,7 +998,12 @@ Shown only when there are two or more drivers (see
   - its letter and name, and chips: **Recommended**, **Locked**, **Undercut** or
     **Cover**, **Tyre risk** (a set goes past the wear limit on this plan);
   - how it compares on estimate: "quickest est.", "+33 s est.", or for U and D
-    sometimes "4 s quicker est.";
+    sometimes "4 s quicker est.". The estimate is the time in the pits and any
+    saving, and once they are measured (your own laps, else a practice data run)
+    what the plan loses on track to tyre fade, fuel weight and cold out-laps,
+    so a set that fades makes the plans that keep it slower on estimate. In
+    iRacing a stop with fuel and tyres takes the longer of the two, not both
+    added up: the crew does them at once;
   - the next stop: "Next stop: end of lap 13 · energy to 92% · +4 L · keep tyres
     · about 67 s · out P7 (P7 in class) est." (a fuel-ratio car shows "ratio
     0.95" instead of litres; a stop that changes the kind of tyre says "new

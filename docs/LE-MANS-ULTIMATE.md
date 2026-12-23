@@ -513,7 +513,9 @@ pit stop.
 How the pit timing is used: fuel and virtual energy go in at the same time, and
 a tyre change is added on top. The game marks fuel and energy as happening
 together and tyres as not. Whether the game really adds the tyre time on top
-has not been seen in a real stop. The time lost driving through the pit lane is
+has not been seen in a real stop. (iRacing is planned the other way: there the
+tyres go on while the fuel goes in, and a stop takes the longer of the two.)
+The time lost driving through the pit lane is
 not given by the game: the app measures it from your own stops, learns it from
 the game's results files, or takes it from the other cars' stops this session,
 and assumes 32 s until then (see

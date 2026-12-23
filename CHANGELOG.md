@@ -238,6 +238,17 @@ While the version starts with 0, anything can still change between versions.
 - A new session (practice to qualifying, a restart) now drops every line
   still waiting in the voice's queue, so no call from the last session is
   said in the new one. A line being said is let finish.
+- iRacing: a stop with fuel and new tyres is now planned as the longer of
+  the two, not both added up. The crew does them at the same time, as the
+  app's own stop model already said, but the plans put the 18 s tyre change
+  on top of the fill: a 34.5 L stop with tyres was 74 s where 56 s is
+  right, and a plan that took tyres when it stopped for fuel looked up to
+  18 s slower than it is. The time each stop shows, where you come out and
+  the plan ranking now agree with the stop model. A driver swap is hidden
+  under the fuel and the tyres together. Le Mans Ultimate is unchanged (its
+  tyres go on top, as the game's own estimate has them). New field
+  `pit_times.tyres_with_fuel`. The Race Day Brief's own sums still add the
+  tyres on top.
 
 ### Changed
 
@@ -386,6 +397,20 @@ While the version starts with 0, anything can still change between versions.
   the app never changes it. New player fields `menu_fuel_*` and
   `extra["pit_menu_fuel"]`. Not yet seen live in a car without virtual
   energy.
+- The live plans are now ranked on what they lose on track as well as in the
+  pits: the tyre fade (lap time lost a lap for each lap of tyre age), the
+  fuel weight and the cold out-lap on a new set, as the Race Day Brief
+  already costed its plans. Only figures that were measured count: the fade
+  from your own clean laps on the set on the car once it has 8 (at the low
+  end of its range, so a fade lost in the noise counts for nothing), else a
+  practice data run's for this car here; the fuel effect and the out-lap from
+  this session's laps, else the practice data run's. Never an assumed figure:
+  with nothing measured the plans and their costs are exactly as before. So a
+  set that fades makes the plans that keep it slower on estimate, and a full
+  fill early carries its weight. The stops themselves are not changed, only
+  each plan's estimated time cost, the gap to the quickest and what waiting a
+  lap costs. New plan fields `pace_cost_s` and `pace_parts_s`, and
+  `state["plan_pace"]` with the figures used.
 
 ## [0.7.5] - 2026-12-22
 

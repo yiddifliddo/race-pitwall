@@ -468,7 +468,7 @@ Le Mans Ultimate: see
 
 | Missing with iRacing | Effect |
 |---|---|
-| A web API like Le Mans Ultimate's | Pit timing (refuelling rate, tyre-change time) is the app's own assumption (`pit_times.source` "assumed"). No pit-menu stop estimate. `--no-web-api` does nothing with iRacing. |
+| A web API like Le Mans Ultimate's | Pit timing (refuelling rate, tyre-change time) is the app's own assumption (`pit_times.source` "assumed"). No pit-menu stop estimate. `--no-web-api` does nothing with iRacing. The crew changes the tyres while the fuel goes in, so the plans give a stop with both the longer of the two, not their sum (`pit_times.tyres_with_fuel` true; see [STRATEGY.md](STRATEGY.md#the-pit-stop-time-estimate)). |
 | A tyre wear rate | See [Tyre wear only in the pits](#tyre-wear-only-in-the-pits). |
 | Virtual energy | Fuel alone decides the stops. |
 | Other cars' sector times | Only your own are shown. |

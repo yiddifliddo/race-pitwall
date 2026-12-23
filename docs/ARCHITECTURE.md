@@ -179,7 +179,7 @@ In words:
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `rivallaps.py` | Which of another car's laps are its pace: the one rule for the engineer (gaps, race end, rejoin) and the radio's stint pace (no opening lap, pit lap, full-course yellow lap or nearly stopped lap, none the game did not count, none missed, within 7% of the car's pace), and a driver change starting a car's laps again | `RivalLaps`, `car_driver()` |
 | `racelength.py` | How many laps the race will run | `RaceLength`, `Runner` |
-| `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()` |
+| `plans.py` | Plan A/B/C arithmetic, following a locked plan, and a plan with its stops on given laps (the race plan's) | `Assumptions`, `build_plans()`, `follow_plan()`, `fixed_plan()`, `stint_ratio()`, `stand_s()`, `stop_cost_s()` |
 | `raceplan.py` | The race plan: the sixteen figures and where each came from, the race length, the pit spreads before the race and the same shape spread again in it, the plan kept (`logs\race-plan.json`). Pure sums but the one small file | `FIGURES`, `figures()`, `lane_figure()`, `values()`, `race_laps()`, `spreads()`, `respread()`, `clean()`, `read()`, `load()`, `save()`, `clear()`, `short_name()`, `SLACK_LAPS`, `NEAR_S` |
 | `raceday.py` | The Race Day Brief's plans: Plan A (Fewest stops), B (Short first) and C (Extra stop / tyre saver) from a car book entry and the race rules, each stop's fuel in the game's order, each corner's wear (% worn, `"wear"`, for the sums) and the same as whole % left (`"left"`: what every card shows and Bernie says, `tyreleft.py`), the tyres planned corner by corner (the fewest new tyres that keep every corner inside the limit with room at every stop and the flag, more only when the learnt two-tyre box time or the measured fade says they cost no time) and why (`stop["why"]`, `why_lines()`), each tyre stop placed so the sets do even stints unless a later lap is clearly quicker on the measured fade (`_place`, `plan["placed"]`: "Lap 13: both front sets do 13 to 14 laps"), the flag's line saying which tyres are new since the last stop (`flag["text"]`, `flag_text()`), the windows, the "if wet" fills (on the car book's wet figures, else estimates) and their line (`wet_text()`), and the change checker; and a saved plan's race brief (its wet fills on the wet figures it was saved with) and the race plan it becomes (Execute Race Plan), and the corners of a plan re-worked in the race (`race_corners()`). Pure sums on raceplan's and `fixed_plan`'s | `plan_race()`, `check()`, `plan_fig()`, `two_tyre_s()`, `why_lines()`, `flag_text()`, `rules()`, `tyre_names()`, `practice_rows()`, `move_stop()`, `add_stop()`, `remove_stop()`, `fuel_text()`, `wear_text()`, `wet_text()`, `brief()`, `executed()`, `from_executed()`, `race_corners()` |
 | `schedule.py` | The Race Day Brief's race: lmuportal.com's calendar fetched on Refresh only (never while a game runs; HTTPS to lmuportal.com only, gzip, JSON, 5 MB, 10 s, ETag), the copy kept (`logs\schedule-cache.json`), the races at a practised track for the car's class with their next starts (UTC, shown in local time) and "expected" weeks, the Race info link to lmuschedule.com, the race rules prefilled with their sources, the offline / private race checked | `refresh()`, `fetch()`, `load()`, `parse()`, `upcoming()`, `same_track()`, `class_key()`, `when_text()`, `row_text()`, `age_text()`, `info_url()`, `open_info()`, `race_rules()`, `offline_choices()`, `offline_race()` |
@@ -1045,6 +1045,26 @@ fitted in the plan wears at that rate, replacing the old set's worst-wheel rate
 rather than taking the higher of the two, so a lumped wheel's raised rate does
 not decide how long a new set lasts. None (the default) changes nothing.
 `follow_plan()` passes both on.
+
+The time stood still for the fuel and the tyres is `stand_s()`: the tyres on
+top (Le Mans Ultimate), or the longer of the two with
+`Assumptions.tyres_with_fuel` (iRacing, set by `Engineer._pit_times` from the
+source's `game`), the rule of `stopwatch.PitModel.stand` with `concurrent`;
+a driver swap is then hidden under that. `Engineer._run_take` (the data run's
+stop) uses it too. With `pace=` (`Engineer._plan_pace`, from `_fade_ctx`, now
+made before the plans each update) each plan is also costed on track:
+fade x each corner's tyre age, fuel effect x litres on board and a cold
+out-lap a quarter per new tyre, as `raceplan.py` sums a spread, with only the
+figures measured (this session's laps, else the car book; never
+`uc.FUEL_S_PER_L` or `uc.COLD_TYRE_S`; the fade at the low end of its range,
+once the set has `uc.OFFER_MIN_LAPS` laps; the cold out-lap left out while the
+lane loss holds one, `LANE_HOLDS_COLD`). It adds `pace_cost_s` and
+`pace_parts_s` and goes into `est_time_cost_s`; None or nothing measured
+changes nothing and adds no key. The stops are not changed by it. The
+undercut's "what the earlier stop costs later" and the crossover's
+`extra_stop_s` take `stop_cost_s()` (the cost without it), as they weigh the
+fade, the fuel and the cold tyres themselves. `state["plan_pace"]` shows what
+was used.
 
 ### raceplan.py, datarun.py: the race plan and the practice data run
 
