@@ -217,6 +217,7 @@ In words:
 | `stopwatch.py` | Every car's pit stops: the evidence (fuel, wear, compound, dents, damage lines, driver change, penalty), the verdict (fuel, tyres, repair, swap, penalty, each seen / strong guess / guess with its reasons), the per-race stops file and its resume after a restart | `FieldStops`, `PitModel`, `judge()`, `tyres_seen()`, `tyre_words()`, `changed_tyres()`, `driver_key()`, `brief()` |
 | `results_xml.py` | Le Mans Ultimate's results file after each race, read only: finding the folder (the setting, the running game, Steam), the pending list, safe reading, matching the race by lap times, every car's stops from it (loss, fill, tyres per wheel, swap, penalty, yellows from the field), the check of the live verdicts | `Watcher`, `find_folder()`, `read_results()`, `parse_bytes()`, `parse()`, `match()`, `extract()`, `yellow_windows()`, `check()`, `samples()`, `saved_dir()`, `save_dir()`, `check_dir()` |
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
+| `pitcycle.py` | The pit cycle result: once the player and a class rival (the undercut's or cover's car, else the class car directly ahead or behind as the stops began) have both really stopped within 3 laps of each other and the gap has settled over a lap after both out-laps, whether the place was kept, won or lost, the gap now and the net seconds over the stops; nothing after a drive-through, a penalty or a repair that makes it unfair (the stops' verdicts, `stopwatch.py`) | `PitCycle`, `cycle_words()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `apicost.py` | What the Claude calls cost: each answer's `usage` (input, output, cache read and write tokens, each fallback attempt at its own model's rates) priced from a table of Anthropic's list prices, and the record in `logs\api-costs.json` (per session and the total; numbers only), for the start window's "API Costs" only | `Book` (`record()`), `usage_of()`, `cost_of()`, `read()`, `words()`, `money()`, `PRICES`, `FILE_NAME` |
@@ -897,6 +898,18 @@ Its parts:
   `state["undercut"]` (and Claude's summary), and their plans (U, D) can be
   locked with `select_plan(plan_id, chosen)` but are never in `plans`, so the
   recommendation never sees them. About 0.4 ms an update.
+- **The pit cycle result** (`_pit_cycle_tick`, with `pitcycle.py`): every
+  update of a race, after the undercut, `PitCycle.update()` is given the class
+  cars directly ahead and behind, the undercut's and cover's cars (the attack's
+  target on offer, the car behind whose risk is shown, the locked one's), each
+  watched car's gap (`_cycle_gap`: + with the player ahead, the game's own where
+  valid, else the laps of time between them x the car behind's pace; none a lap
+  or more apart), every car's stop records (`stopwatch.FieldStops`) and the
+  player's repair and penalties as it goes in. A cycle opens at the first of the
+  two pit entries with the gap of the 20 s before; it is let go on an unfair
+  visit, stops more than 3 laps apart, a full-course yellow or a gap that never
+  settles; the result goes in `state["pit_cycle"]` and the radio holds it once
+  (tag `"cycle"`).
 - **The team** (`_note_team`, `_team_state`, with `team.py`): a `team.Tracker`
   follows who is in the car and each driver's time; its `Crew` goes to
   `build_plans` and `follow_plan`, which mark the swap stops. The swap for the
@@ -2556,6 +2569,11 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   again when said and drops it if the car, the steadiness or the direction has
   changed. `_trend_said` and `_gaps_said_at` are in `RELEASE_STATE`.
   `state["radio"]["trend"]` shows both sides.
+- The pit cycle result (`pitcycle.py`): `_pit_cycle()` holds `state["pit_cycle"]["result"]`
+  once per `id` (`_cycle_made`), in a race with the gap calls on, as a `"cycle"` call
+  (in `LIVE_TAGS`, `HELD_ORDER` 4.2, `CYCLE_KEEP_S` 120 s); `_cycle_builder` words it
+  again from the live result as it is said and drops it when the result is gone
+  (either car in the pit lane, the gap not known, or the result's 120 s up).
 - When to talk: the information calls wait in `_held` and go one at a time in `HELD_ORDER`, each `SPACING_S` (6 s)
   after the last one ended (`speech_s`: 2.6 words a second; `spoke()` is also
   called by `App` for `PitCalls`' info lines). `Straights` learns the long

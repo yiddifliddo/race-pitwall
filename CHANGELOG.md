@@ -30,6 +30,28 @@ While the version starts with 0, anything can still change between versions.
   other page the app serves, never in `/api/state` or `/api/health`, and
   never spoken. Nothing limits the calls; rival driver names, the model and
   the timeouts are as they were.
+- New pit cycle result: how the stops worked out against a class rival.
+  Bernie offers the undercut or the cover before the stops; now she also
+  says how it went. When you and a class rival (the car the undercut or the
+  cover was about, else the class car directly ahead or behind as the stops
+  began) have both really stopped, within 3 laps of each other, and the gap
+  has settled after both out-laps (steady over a lap, so not traffic or a
+  slow out-lap), she says once whether the place was kept, won or lost, the
+  gap now and the net seconds gained or lost over the stops: "Undercut
+  worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the
+  stops.", "Overcut worked. ...", "Place kept. You're ahead of car #23 by
+  2.0, you lost 1 second in the stops.", "Car #23 got ahead in the stops.
+  0.9 behind, you lost 2 seconds in the stops.", "Car #23 stayed ahead. 0.9
+  behind, you gained 0.6 seconds in the stops." ("the stops were even" under
+  half a second). Nothing is said when either car's visit was a
+  drive-through, a penalty served or a repair that makes it unfair, for
+  stops more than 3 laps apart, or for a gap that never settles within 5
+  laps; never in the pit lane. One result a stop of yours, the undercut's or
+  cover's car first. It waits for a quiet moment like the gap trend, is
+  worded from the gap of that moment and dropped if either car is back in
+  the pit lane. Le Mans Ultimate and iRacing; car numbers only, as the other
+  calls. The gap calls setting covers it. New `state["pit_cycle"]`
+  (pitcycle.py).
 
 ### Fixed
 

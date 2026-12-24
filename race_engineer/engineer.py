@@ -56,6 +56,7 @@ from . import claudecheck
 from . import datarun
 from . import menufuel
 from . import pitbook
+from . import pitcycle
 from . import raceday
 from . import raceplan
 from . import stoptime
@@ -371,6 +372,8 @@ class Engineer:
         # Stints times, it gives Stints the tyre age from each stop's final verdict. The race's stops
         # file is opened (or resumed after a restart) at the first update of a race.
         self.stopwatch = stopwatch.FieldStops()
+        # How the stops worked out against a class rival (pitcycle.py): said once, by the radio.
+        self.pit_cycle = pitcycle.PitCycle()
         self._stops_started = False
         self._stop_models: dict[str, stopwatch.PitModel] = {}   # this update's, per class
         self._set_laps: dict[tuple, list] = {}   # the player's clean laps per set: key -> [(age, lap s, fuel mid-lap)]
@@ -1293,6 +1296,8 @@ class Engineer:
         # Offered as plans the driver can lock, never as the recommendation: they are not in `plans`.
         state["undercut"] = None if over else self._undercut(snap, player, order, ref_lap, plans, race, state)
         self._shown_offers = (state["undercut"] or {}).get("plans") or []
+        # How the stops worked out against a class rival (pitcycle.py), for the radio to say once.
+        state["pit_cycle"] = self._pit_cycle_tick(snap, player, order, ref_lap, state, over, fcy, is_race)
         # The headline follows the pit screen's big call, in the same order (pit.html drawCall).
         if final:
             state["call"]["headline"] = f"{'Stopped' if final['early'] else 'Finished'}: {laps_words(final['laps'])}."
@@ -4903,6 +4908,60 @@ class Engineer:
             worn[cid] = rate * (n_c + 1) / 2.0 if n_c else 0.0
         return {"fresh_s": fresh, "fade_s": rate_p, "fresh_by_car": others, "fade_by_car": fades,
                 "worn_by_car": worn, "worn_s": worn_s, "cold_s": self._cold_or()}
+
+    # -- the pit cycle result (pitcycle.py) ------------------------------------
+    def _pit_cycle_tick(self, snap: Snapshot, player: CarSnap, order: list[CarSnap], ref_lap: float | None,
+                        state: dict, over: bool, fcy: bool, is_race: bool) -> dict:
+        """state["pit_cycle"]: how the stops worked out against a class rival (pitcycle.PitCycle), with
+        the class cars directly ahead and behind, the undercut's and cover's cars (the attack's target
+        on offer, the car behind whose risk is shown, the locked one's), every car's stop records
+        (stopwatch.py), the player's repair and penalties as it goes in, and each watched car's gap
+        (+: the player ahead), the same lap only. Only in a race, and nothing after the finish."""
+        same = [c for c in order if c.cls == player.cls]
+        i = same.index(player)
+        neighbours = [same[j].id for j in (i - 1, i + 1) if 0 <= j < len(same)]
+        u = state.get("undercut") or {}
+        a, d = u.get("attack") or {}, u.get("defence") or {}
+        targets = set()
+        if a.get("offered") and (a.get("target") or {}).get("id") is not None:
+            targets.add(a["target"]["id"])
+        if d.get("risk") and (d.get("rival") or {}).get("id") is not None:
+            targets.add(d["rival"]["id"])
+        lk = (self._locked or {}).get("target") or {}
+        if (self._locked or {}).get("key") in ("undercut", "cover") and lk.get("id") is not None:
+            targets.add(lk["id"])
+        cars = {c.id: c for c in same if c.id != player.id}
+        gaps = {cid: self._cycle_gap(player, cars[cid], ref_lap)
+                for cid in self.pit_cycle.watching(neighbours, targets) if cid in cars}
+        pen = self.penalties
+        own = {"repair_s": self._stand_repair_s() if self._damage else 0.0,
+               "penalty_due": bool(pen.known and pen.outstanding > 0),
+               "served_s": [e.get("served_s") for e in pen.events if e.get("how") == "served"]}
+
+        def stops(cid: int) -> list:
+            b = self.stopwatch.cars.get(cid)
+            return list(b.stops) if b is not None else []
+
+        self.pit_cycle.update(snap.elapsed_s, me=player, cars=cars, gaps=gaps, stops=stops,
+                              lap_s=ref_lap or self._pace(player, None), race=is_race and not over,
+                              quiet=fcy, own=own, neighbours=neighbours, targets=targets)
+        return self.pit_cycle.state()
+
+    def _cycle_gap(self, player: CarSnap, car: CarSnap, ref_lap: float | None) -> float | None:
+        """The gap between the player and a car of its class in seconds, + with the player ahead on
+        the road: the game's own where it gives a valid one (_game_gap), else the app's estimate (the
+        laps of time between them x the car behind's pace, as state["rivals"]). None when not known or
+        a lap or more apart."""
+        mine = player.laps + self.profile.time_fraction(player.lap_frac)
+        theirs = car.laps + self.profile.time_fraction(car.lap_frac)
+        front, back, sign = (player, car, 1.0) if mine >= theirs else (car, player, -1.0)
+        laps = self._laps_behind(front, back)
+        if laps is None or laps >= 1.0:
+            return None
+        pace = self._pace(back, ref_lap)
+        game = self._game_gap(front, back, pace)
+        gap = game if game is not None else (laps * pace if pace else None)
+        return None if gap is None else sign * gap
 
     def _stood_s(self, cid: int) -> float | None:
         """How long a car in the pit lane now has stood still in its box this visit (0 before it

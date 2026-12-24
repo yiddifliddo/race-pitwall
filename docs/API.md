@@ -1579,6 +1579,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `claude_status` | string | Claude link status text |
 | `next_stop` | object | One answer: the next stop to drive to |
 | `undercut` | object or null | Tyre fade, when the class cars around are due in, the undercut (plan U) and the cover (plan D); null once the race is over |
+| `pit_cycle` | object | How the stops worked out against a class rival, for the radio to say once ([pit_cycle](#pit_cycle)) |
 | `stops` | object | Every car's pit stops so far, in short ([stops](#stops)). No driver names. |
 | `team` | object or null | Team races: who is driving, each driver's time, the swap rules; null with one driver |
 | `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
@@ -2688,6 +2689,37 @@ in `text` and nothing is offered.
 
 A locked U or D shows in `guide` with `key` `"undercut"` or `"cover"`; after its
 stop it becomes Run long.
+
+### pit_cycle
+
+How the stops worked out against a class rival (pitcycle.py): the car the
+undercut or the cover was about, or the class car directly ahead or behind as the
+stops began. Only in a race; car numbers only, never a name.
+
+```json
+{"result": {"id": "1090.0-23", "rival": {"id": 23, "number": "23"}, "before_s": -2.0,
+            "gap_s": 1.8, "net_s": 3.8, "outcome": "won", "first": "you", "your_lap": 16,
+            "their_lap": 18, "target": true, "at_s": 1495.0, "settled_gap_s": 1.8,
+            "words": "Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops."},
+ "watching": [{"rival": "31", "phase": "settling", "before_s": 3.0, "opened_by": "you", "target": false}],
+ "last": {"rival": "31", "why": "said for another car"}}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `result` | object or null | The result to say, once both cars have really stopped within 3 laps of each other and the gap has settled over a lap after both out-laps; kept 120 s, and null as soon as either car is in the pit lane or the gap is not known. One a stop of the player's. |
+| `result.id` | string | The player's pit entry time and the rival's id: the radio says each once |
+| `result.rival` | object | `{id, number}` of the rival |
+| `result.before_s` | number | The gap just before the first of the two went into the pit lane, s, + with the player ahead (the middle of the 20 s before) |
+| `result.gap_s` | number | The gap now, s, + with the player ahead (`settled_gap_s`: as it settled) |
+| `result.net_s` | number | `gap_s` less `before_s`: + gained over the stops, - lost |
+| `result.outcome` | string | `"won"` (behind before, ahead now), `"lost"`, `"kept"` (ahead both times) or `"behind"` (behind both times) |
+| `result.first` | string | Who stopped on the earlier lap: `"you"`, `"them"` or `"same"` (`your_lap`, `their_lap`: each stop's lap) |
+| `result.target` | bool | The undercut's or cover's car |
+| `result.at_s` | number | Session time the result was made |
+| `result.words` | string | The call, worded from the gap now: "Undercut worked.", "Overcut worked.", "Place won in the stops.", "Place kept.", "Car #23 got ahead in the stops.", "Car #23 stayed ahead.", with the gap and "you gained / lost N seconds in the stops" ("the stops were even" under 0.5 s) |
+| `watching` | list | The cycles followed now: `rival` (number), `phase` (`"stops"`, `"out-laps"`, `"settling"`), `before_s`, `opened_by` (`"you"` or `"them"`: whose pit entry opened it), `target` |
+| `last` | object or null | The last cycle let go and why: `"a drive-through"`, `"a penalty served"`, `"a repair"`, `"a garage visit"`, `"another stop"`, `"stops more than 3 laps apart"`, `"the gap never settled"`, `"full-course yellow"`, `"the car is gone"`, `"said for another car"` |
 
 ### stops
 

@@ -130,6 +130,16 @@ own or its estimate, and starts again when that changes from one to the other:
 the two are different sums. Nothing here uses a yellow: a local yellow never
 stops the trend or the pace (see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)).
 
+**How the stops worked out.** After your stop and a class rival's (the
+undercut's or cover's car, else the class car just ahead or behind), within 3
+laps of each other, Bernie says once how they went, from the same gaps, the
+game's own where valid: "Undercut worked. You're ahead of car #23 by 1.8, you
+gained 4 seconds in the stops." Each stop must be a real standstill for service
+by its stop record: a drive-through, a penalty (`mNumPenalties` falling in the
+visit, or one you still had to serve) or a repair that makes it unfair, and
+nothing is said. A yellow never lets the cycle go: Le Mans Ultimate has no
+full-course yellow (see [STRATEGY.md](STRATEGY.md#after-the-stops-how-the-cycle-worked-out)).
+
 Le Mans Ultimate has no safety car and no working full-course yellow: it has
 local yellow flags only, and they do not slow the field (see [Flags](#flags)).
 As a precaution, any car whose class name contains "pace" or

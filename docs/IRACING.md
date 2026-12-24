@@ -598,6 +598,12 @@ python -m race_engineer.iracing_source
       cool-down (`player_took_flag` False).
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
+- [ ] How the stops worked out: after your stop and a class rival's within 3
+      laps, once the gap has settled after both out-laps, "Undercut worked.
+      You're ahead of car #23 by 1.8, ..." (or "Place kept.", "Car #23 stayed
+      ahead.", ...) once, with the gap close to the sim's own; nothing after a
+      drive-through. Each stop is timed from the cars' speed, as for Le Mans
+      Ultimate (`pitcycle.py`); a full-course caution in the cycle lets it go.
 - [ ] The pit limiter: `EngineWarnings` with the limiter on and off (the
       printout's "pit limiter" line), "Limiter." at the pit entry with it off,
       "Limiter off." after the exit with it on, and `TrackType` on an oval.

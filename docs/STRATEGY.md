@@ -2141,6 +2141,58 @@ were made: "after the stops" and "ahead of #n" held in all, no lock was called
 off, and the place out was within its range, give or take one, in 23; the other
 4 were the same race (one seed) run with each history.
 
+### After the stops: how the cycle worked out
+
+`pitcycle.PitCycle` (called by `Engineer._pit_cycle_tick` every update of a race,
+`state["pit_cycle"]`) follows the stops of the player and the class rivals that
+matter: the undercut's or cover's car (the attack's target on offer, the car
+behind whose risk is shown, the locked U's or D's car) and the class cars
+directly ahead and behind. A cycle opens when the first of the two goes into
+the pit lane, with the cars of the update before; the gap before (+ with you
+ahead, the game's own where it gives one, else the app's estimate as
+`state["rivals"]` has it) is the middle of the gaps over the 20 s before that,
+both on the track (3 samples at least, else no cycle).
+
+It goes on only while it is a fair comparison:
+
+- both stops must come within 3 laps of each other, each by its own lap count
+  as `stopwatch.py` records it; the car still out more than 3 laps after the
+  other's stop, or the two stops 4 or more apart, and it is let go;
+- each visit is a real standstill in the box for service, by its stop
+  record's final verdict (`stopwatch.judge`): a drive-through, a garage visit,
+  a second visit on the lap, a penalty served, or a repair seen, a strong
+  guess or of 5 s or more, and nothing is said. For the player also a penalty
+  still to serve as it went in, one served during the cycle (`penalties.py`),
+  or a repair of 5 s or more on the car as it went in (`state["damage"]`, as
+  the stop stands for it);
+- a full-course yellow (iRacing; Le Mans Ultimate has none), either car into
+  the pit lane again, gone, or a lap or more apart: let go.
+
+Once both out-laps are done (each car over the line since its pit exit) the gap
+must settle: every sample over the last lap of the driver's pace within 1.0 s,
+a lap of samples since both out-laps, and the gap at least 0.3 s. Not settled 5
+laps on: let go. Then the result, once a stop of the player's: the undercut's
+or cover's car first (another car's waits while that cycle is still open), else
+the car nearest as the stops began. The net is the gap now less the gap before.
+The outcome is "won" (behind, now ahead), "lost", "kept" (ahead both times) or
+"behind" (behind both times); who stopped first is by the stop laps:
+
+| Outcome | Words |
+| --- | --- |
+| won, you stopped earlier | "Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops." |
+| won, you stopped later | "Overcut worked. You're ahead of car #23 by ..." |
+| won, the same lap | "Place won in the stops. You're ahead of car #23 by ..." |
+| kept | "Place kept. You're ahead of car #23 by 2.0, you lost 1 second in the stops." |
+| lost | "Car #23 got ahead in the stops. 0.9 behind, you lost 2 seconds in the stops." |
+| behind | "Car #23 stayed ahead. 0.9 behind, you gained 0.6 seconds in the stops." |
+
+The gap to a tenth, the net seconds to a tenth under 2 and whole from 2, "the
+stops were even" under 0.5 s. The result stays 120 s for the radio (tag
+`cycle`), worded again from the gap of the moment it is said; dropped when
+either car is in the pit lane or the gap is not known. The radio holds it like
+the gap trend (on a straight, never in a fight or in the pit lane); the gap
+calls setting covers it.
+
 ### Limits
 
 - Simulated only. Not yet seen in the live game.
@@ -3261,6 +3313,7 @@ the pit calls (the weather calls have no switch).
 | "Out P14." ("Out P5 in class.") | in the pit lane, once stopped and again leaving the box, when the live place you come out in has moved 2 or more from the last rejoin the driver heard (when the voice is free) | at most twice a stop |
 | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." | the gaps key (Shift+G): at once, from the figures of that moment, to a tenth even under a second. "Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a lap ahead." a lap or more apart; "in class" with more than one class. In the pit lane: "In the pits. Out P6." With no update with the car in the last second: "No data yet.". Its own level (voice.TRAFFIC): ahead of the info calls, never ahead of a pit call; 3 s in the queue at most | each press |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | races only: 2.5 s after you cross the line, the gaps to the cars one place ahead and behind in your class (the Timing panel's), each side only if more than 1.0 s after rounding to a tenth (1.04 is not said, 1.05 is said as 1.1), not a lap or more, and that car not in the pit lane; nothing if neither side qualifies. Not on lap 1, not on the in-lap or out-lap, not on a lap with a stop due (box next lap, box this lap, box now, a failed tyre). `--gap-calls off` stops it | once per lap |
+| "Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops." ("Overcut worked. ..."; "Place won in the stops. ..."; "Place kept. ..."; "Car #23 got ahead in the stops. 0.9 behind, you lost 2 seconds in the stops."; "Car #23 stayed ahead. ...") | races only: you and a class rival (the undercut's or cover's car, else the class car directly ahead or behind as the stops began) have both really stopped within 3 laps of each other and the gap has settled over a lap after both out-laps (`pitcycle.py`, see [After the stops](#after-the-stops-how-the-cycle-worked-out); tag `cycle`, an info call held for a quiet moment). Nothing after a drive-through, a penalty or a repair that makes it unfair, never in the pit lane. Worded again when said; dropped if either car is back in the pit lane or after 120 s. `--gap-calls off` stops it | once a stop of yours |
 | "Closing 0.4 a lap on the car ahead, gap 2.1." ("The car ahead is pulling away, 0.4 a lap, gap 2.1."; "The car behind is closing, 0.4 a lap, gap 1.8."; "Pulling away from the car behind, 0.4 a lap, gap 1.8.") | races only, anywhere on the lap: the gap trend to the class car ahead (gap within 10 s) or behind (within 5 s), over 1.0 s, is steady at 0.3 s a lap or more (`racepace.GapTrend`, see [Gaps and rivals](#gaps-and-rivals); tag `trend`, an info call held for a quiet moment). Not on the first two laps, not on the laps the pit calls need, with either car in the pit lane, a lap or more apart, under a full-course yellow (iRacing), nor while a gaps lap call or another trend call waits. Worded again when said: dropped if another car is on that side, the trend no longer steady or the other way, or the gap 1 s or less. `--gap-calls off` stops it | the same car the same way not again within 180 s (the other way 60 s), and not within 30 s of the lap call's gaps |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 | "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |

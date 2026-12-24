@@ -88,6 +88,14 @@ and Radio.calls, said at the voice's info level unless noted:
       gaps or while they wait; never on a race's first two laps, the laps the pit calls need, with
       either car in the pit lane or a lap apart. The gap calls setting covers it. Worded again as it
       is said: dropped when another car is on that side or the trend is no longer steady.
+  Pit cycle result ("cycle"): in a race, once the player and a class rival (the car the undercut or
+      the cover was about, or the class car directly ahead or behind as the stops began) have both
+      really stopped within 3 laps of each other and the gap has settled after both out-laps
+      (state["pit_cycle"], pitcycle.py): "Undercut worked. You're ahead of car #23 by 1.8, you
+      gained 4 seconds in the stops.", "Car #23 got ahead in the stops. 0.9 behind, you lost 2
+      seconds in the stops." Once a stop; nothing after a drive-through, a penalty or a repair that makes it
+      unfair. The gap calls setting covers it. Worded again as it is said, from the gap then:
+      dropped when either car is back in the pit lane, the gap is not known, or after 2 minutes.
   Retirements ("out"): in a race, a car of the player's class out of it (the game says so, or it
       has left the session): "Car #7 is out, from P3 in class." Other classes are listed, not said.
   Stint pace ("pace"): every 5 laps of a stint, from 4 clean laps on, when there is something worth
@@ -210,6 +218,7 @@ from collections import deque
 
 from . import brakes as brakesmod
 from . import limits as limitsmod
+from . import pitcycle
 from . import racepace
 from .model import full_course_yellow, not_driven
 from .plans import TYRE_CHANGE_PCT
@@ -288,6 +297,7 @@ TREND_REPEAT_S = 180.0      # the same trend on the same car not said again with
 TREND_REVERSE_S = 60.0      # ... the other way, not within this long
 TREND_AFTER_GAPS_S = 30.0   # ... nor this soon after the lap call said the gaps
 TREND_KEEP_S = 20.0         # the trend call waits this long for its moment, then is dropped
+CYCLE_KEEP_S = pitcycle.RESULT_KEEP_S   # the pit cycle result waits this long for its moment, then is dropped
 SPREAD_SAY_S = 0.2          # a sector's spread (standard deviation) worth saying, at least...
 SPREAD_SAY_FRAC = 0.008     # ... and this share of the sector
 CLOCK_BACK_S = 5.0          # the clock going back this far is a restart (as the sources take it)
@@ -298,7 +308,8 @@ LIMITS_KEEP_S = 120.0       # the track limits call waits this long for its mome
 INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wait this long in the voice's queue
 # The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
 # again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
-LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits", "trend")
+LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits", "trend",
+             "cycle")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
                  "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned",
@@ -321,7 +332,7 @@ END_GAP_S = 30.0            # in them, a car further away than this is not in a 
 END_DROP_TAGS = ("tyres", "tyre_report", "tyre_temps", "wear", "brakes", "temps", "pace", "incident")
 END_WHY = "the last laps: not needed now"
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "trend": 4.5, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "cycle": 4.2, "trend": 4.5, "pace": 5, "temps": 6}
 # Lost calls (voice.lost_line: cut off part way, or dropped unsaid behind another line): said again
 # once the radio is free, if still true and fresh, at most once each.
 RETRY_FRESH_S = 30.0       # a lost call is said again only this soon after it was lost (and within its own keep)
@@ -1203,6 +1214,7 @@ class Radio:
         self._gaps_said_at = -1e9
         self._lap_s: float | None = None
         self._trend_state: dict = {}
+        self._cycle_made: set = set()          # the pit cycle results held (pitcycle.py): each said once
         self._straights = Straights()
         self._quiet_until = -1e9               # no info call before this (one at a time, spaced)
         self._lap_variant = 0                  # which lap call is next (LAP_VARIANTS, in turn)
@@ -1407,6 +1419,9 @@ class Radio:
 
         # The gap trend to the class cars either side, and a steady one held to be said.
         self._gap_trend(state, me, now, race, quiet or in_pit or fcy)
+
+        # How the stops worked out against a class rival (state["pit_cycle"], pitcycle.py): held once.
+        self._pit_cycle(state, now, race, over)
 
         # The info calls: one at a time and spaced out, on a long straight (once they are known),
         # never with a car close, and not in a pack (a tyre call kept waiting long goes anyway).
@@ -2404,6 +2419,35 @@ class Radio:
                 return "", dict(base, gap_s=gap)
             return racepace.trend_words(side, t["closing_s_per_lap"], gap), \
                 dict(base, closing_s_per_lap=round(t["closing_s_per_lap"], 2), gap_s=gap, span_s=t["span_s"])
+        return build
+
+    def _pit_cycle(self, state: dict, now: float, race: bool, over: bool) -> None:
+        """The pit cycle result (state["pit_cycle"]["result"], pitcycle.PitCycle): held once for each
+        result, in a race with the gap calls on, to be said by the rules of every held call (never in
+        the pit lane, on a straight, not in a fight); worded again as it is said, from the gap then."""
+        r = (state.get("pit_cycle") or {}).get("result")
+        if not r or not race or over or not self.gap_calls or r.get("id") in self._cycle_made:
+            return
+        self._cycle_made.add(r["id"])
+        self._hold(self._cycle_builder(r), now, CYCLE_KEEP_S, "cycle")
+
+    @staticmethod
+    def _cycle_figures(r: dict) -> dict:
+        return {"rival": (r.get("rival") or {}).get("number"), "outcome": r.get("outcome"), "first": r.get("first"),
+                "before_s": r.get("before_s"), "gap_s": r.get("gap_s"), "net_s": r.get("net_s")}
+
+    def _cycle_builder(self, made: dict):
+        """The pit cycle call, worded as it is said: the same result still standing (both cars out of
+        the pit lane, the gap known), with the gap and the net seconds of that moment; else dropped."""
+        rid = made.get("id")
+
+        def build(ctx):
+            if ctx is None:
+                return made.get("words") or "", self._cycle_figures(made)
+            live = ((ctx.get("state") or {}).get("pit_cycle") or {}).get("result")
+            if not live or live.get("id") != rid:
+                return "", {"id": rid}
+            return live.get("words") or "", self._cycle_figures(live)
         return build
 
     @staticmethod
