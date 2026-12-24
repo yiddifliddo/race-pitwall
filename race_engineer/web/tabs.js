@@ -61,11 +61,42 @@
     if (!n.source || n.phase === 'pit' || n.phase === 'done' || n.laps_until == null) return '';
     return n.laps_until <= 1 ? 'box' : '';
   }
+  // Track Guide Mode (state.track_guide, trackguide.py; picked in the start window). Main and Pit show
+  // only the track guide while it is on (their own view), so the tabs to the other screens are gone
+  // (tabs.css, html.tgm), and Stops, Review and Setup, if opened, are covered: plain words built
+  // here, under the bar (which still has Main and Pit on it), and nothing under the cover takes a
+  // press or a key. The Pit tab shows no pit call in the mode. Off again: all as it was.
+  const COVERED = herePath !== '/' && herePath !== '/pit';     // Stops, Review, and Setup (no tab of its own)
+  const COVER_HEAD = 'Track Guide Mode is on';
+  const COVER_MORE = 'This screen is off while Track Guide Mode is on. The track guide is on Main and Pit.';
+  let tgm = false, cover = null;
+  function guideMode(on) {
+    if (on === tgm) return;
+    tgm = on;
+    document.documentElement.classList.toggle('tgm', on);
+    if (!COVERED) return;
+    if (on && !cover) {
+      cover = document.createElement('div');
+      cover.className = 'tgm-cover';
+      cover.setAttribute('role', 'status');
+      const head = document.createElement('div'), more = document.createElement('div');
+      head.className = 'tgm-cover-head';
+      head.textContent = COVER_HEAD;
+      more.className = 'tgm-cover-more';
+      more.textContent = COVER_MORE;
+      cover.append(head, more);
+      document.body.appendChild(cover);
+    }
+    if (cover) cover.hidden = !on;
+    for (const part of document.body.children) if (part !== nav && part !== cover) part.inert = on;
+  }
+
   let shown = '', lastState = 0;
   window.tabsCall = function (s) {
+    if (s && typeof s === 'object') guideMode(!!(s.track_guide && s.track_guide.on));
     if (!pitTab || herePath === '/pit') return;
     if (s && typeof s === 'object') lastState = Date.now();
-    const cue = typeof s === 'string' ? s : cueOf(s);
+    const cue = typeof s === 'string' ? s : tgm ? '' : cueOf(s);
     if (cue === shown) return;
     shown = cue;
     pitTab.className = 'tab' + (cue ? ' ' + cue : '');
@@ -83,7 +114,14 @@
   };
   if (pitTab && herePath !== '/pit') setInterval(() => window.tabsStale(Date.now()), 1000);
 
-  // Review has no live poll of its own: ask for the state once a second, for the Pit tab only.
+  // Stops, Review and Setup: the state asked for once as the page opens, so Track Guide Mode's cover
+  // is there at once and not a second later (their own polls go on from there).
+  if (COVERED) {
+    fetch('/api/state', { cache: 'no-store' }).then(r => r.json()).then(s => window.tabsCall(s)).catch(() => {});
+  }
+
+  // Review has no live poll of its own: ask for the state once a second, for the Pit tab (and for
+  // Track Guide Mode's cover) only.
   if (herePath === '/review') {
     let busy = false;
     setInterval(() => {

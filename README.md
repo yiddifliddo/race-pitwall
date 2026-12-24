@@ -191,7 +191,8 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Locked plan with a countdown:** tap a plan to lock it in. The app re-works it
   every update and counts down to the stop.
 - **Race plan** (simulated only so far): a plan saved in the start window's
-  Race Day Brief, picked on the main screen with **Execute Race Plan**. The
+  Race Day Brief, picked on the main screen with **Execute Race Plan** (the
+  button is there only when there is a saved plan to pick). The
   engineer follows it in the race ("Race plan: ELMS Super 60 Spa. First stop
   lap 30."), and places it again if the race drifts away from it ("Plan
   changed. Box lap 16."). Every plan has room for the race to run up to 2
@@ -228,6 +229,13 @@ and troubleshooting, in plain words. This README is the project overview.
   the race shows its tyre details. Plans are saved under your own names, as
   many as you like, each with its race rules and where each came from. Pick
   one on the main screen with **Execute Race Plan**.
+- **Track Guide Mode** (Le Mans Ultimate only for now; not yet tried in the
+  real game): pick **Track guide** in the start window's **Mode** and Bernie
+  talks you round the circuit instead of engineering a race. Alone on track
+  in practice or on a test day, after an out-lap and 3 warm-up laps, she says
+  a short tip before each corner ("TGR Corner. Brake hard, trail the brakes
+  to the apex.") and nothing else, and Main and the Pit screen show only the
+  track guide. See [Track Guide Mode](#track-guide-mode).
 - **Fuel ratio** (Le Mans Ultimate cars with virtual energy and no fuel item in
   the pit menu, such as the GT3): reads the pit menu's ratio and energy target,
   works out the ratio each stint needs from your own laps, and warns when the
@@ -539,6 +547,7 @@ As of 24 December 2026 (version 0.7.6, plus any changes listed under
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else learnt from Le Mans Ultimate's results files, else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. For other cars, what a stop takes in each class is also learnt from Le Mans Ultimate's results files once enough stops carry it; for your own class the game's own timing stays first. |
 | Race Day Brief, Execute Race Plan, the race brief and its reminders (Unreleased) | **Tests only.** The plans, the checker, the saved plans, the dialog's parts, the brief and the picker are covered by automated tests, and the calendar reader by saved copies of lmuportal's schedule (no live fetch in the tests). Not yet used before a real race. Whether Le Mans Ultimate lets you change the fuel after qualifying ends is not checked, so the brief says to set race fuel "before qualifying ends" and the reminders come 5 and 2 minutes before it ends. Each stop's "if wet" fill is shown (marked "(estimate)" unless there is wet practice in that car at that track); how close the estimate comes to a real wet stop is not checked. |
 | Rain with a race plan, and Bernie's re-check in the rain (Unreleased) | **Simulated only.** Checked in simulated rain races (`rain-at`, `dry-at`, `start-wet`) with a saved plan, and the re-check with a made-up Claude answer. Never seen in real rain, and the re-check has never run against the real API. |
+| Track Guide Mode (Unreleased) | **Tests only. Not yet tried in the real game.** The warm-up count, finding the corners from made-up laps, the timing of the tips, the gate that keeps every other call silent and the screens are covered by automated tests. Whether Le Mans Ultimate's track names and lap lengths match the packed layouts, whether the corners line up from real laps and whether each tip comes at the right moment have not been seen. The tips have not all been checked on track. |
 | Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. The download's start window (Unreleased): the build's self-test makes and closes a window before the zip is made; not yet opened on a tester's PC. |
 | Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the Setup page (`/setup`). The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
@@ -766,7 +775,10 @@ speed, length, weather and the laps to spin on, the Claude link (on or off,
 updates (**Check now**, **Not this one**, **What's new** and the choice), the
 **LMU results folder** (its empty box says "Found automatically, nothing to
 set" when the folder was found), **Learn from past races** and the Stream
-Deck key. Press **Start**; buttons open the **Main screen**, the **Pit
+Deck key. At the top of its right-hand side is **Mode**: **Race engineer**
+(as always, the default) or **Track guide** (see
+[Track Guide Mode](#track-guide-mode)), used at the next Start or Restart.
+Press **Start**; buttons open the **Main screen**, the **Pit
 screen**, **Stops** and **Review**, and **Race Day Brief**, beside Start and Restart, opens the
 [Race Day Brief](#race-day-brief) (with the race engineer stopped or running). The window shows what the race engineer
 prints and its status ("Waiting for Le Mans Ultimate...", "Connected"). A new
@@ -947,7 +959,7 @@ call and plan for drivers.
 
 | Address | What it is |
 |---|---|
-| `/` | Main screen: the Practice Session and Execute Race Plan buttons, the RACE BRIEF card (practice, qualifying and warm-up with a race plan), map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
+| `/` | Main screen: the Practice Session button and, when there is a saved plan to pick, Execute Race Plan, the RACE BRIEF card (practice, qualifying and warm-up with a race plan), map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
 | `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
@@ -1106,7 +1118,9 @@ See [Race Day Brief](docs/USER-MANUAL.md#race-day-brief) in the user manual.
 
 Before a race, plan it in the start window's **Race Day Brief** and save it.
 Then, on the main screen, **Execute Race Plan** lists your saved plans for this
-game, track and class (every saved plan before a session); tap one. (The Race
+game, track and class (every saved plan before a session); tap one. The
+button is shown only when that list would have a plan in it: with no saved
+plan to pick it is hidden, and it appears by itself once one is saved. (The Race
 plan page that was at `/plan` is gone; its addresses, `/api/plan` and the
 rest, stay for scripts.) The spreads behind a plan: a race of 94 laps on a
 30-lap load is 30, 30, 30 and 4 laps (**Long first**), 6, 30, 30 and 28
@@ -1187,6 +1201,44 @@ the assumed ones (0.02 s a litre, 0.03 s a lap of tyre age). See the user
 manual:
 [Race plan](docs/USER-MANUAL.md#race-plan) and
 [Practice data run](docs/USER-MANUAL.md#practice-data-run).
+
+### Track Guide Mode
+
+For learning a circuit: Bernie talks you round it, corner by corner, and says
+nothing else. Le Mans Ultimate only for now. **Not yet tried in the real
+game.**
+
+Pick **Track guide** in the start window's **Mode** (top right; **Race
+engineer** is the default), press **Start**, and go out alone in Practice or
+on a Test Day. As the car leaves the garage she says "Out lap and then 3 laps
+before we start. Warm up slowly. Don't push until the tyres are warm. I'll
+guide you through the rest of the track after lap 3." After the out-lap and 3
+laps she says "Track guide on." and then a short tip before each corner, by
+its name or number ("TGR Corner. Brake hard, trail the brakes to the apex."),
+one a lap for each corner, timed to end before the braking point. The app
+learns where the corners are from your own laps; until they line up with the
+layout the screen says LEARNING THE TRACK and she says no tips.
+
+- **What still gets through:** the pit limiter calls, a puncture, a lost
+  wheel or bodywork and a failed tyre (the warning and "Box this lap."
+  alone), the voice on/off key, the repeat key (the last guide line again)
+  and Test voice. Everything else is silent, and there is no practice data
+  run, race plan or Ask Bernie in the mode.
+- **The screens:** Main and Pit show only the track guide, in big type;
+  Stops, Review and Setup show a cover saying the mode is on.
+- **DISABLED:** it works only in practice or a test day with no other cars on
+  track. Another car on track at any moment, another kind of session, iRacing
+  or the demo race: the screen says DISABLED and why, she says "Track Guide
+  Mode disabled." once, and it stays off for the rest of that session.
+- **Back to the garage** (Esc) starts the warm-up count again, and the
+  opening call is said again at the next exit.
+- **The tips** are packed for 35 of the game's 41 layouts (some of those are
+  not recognised yet). They come from our track research
+  ([docs/TRACK-CORNERS.md](docs/TRACK-CORNERS.md)) and public lap-guide
+  videos, in our own words, and have not all been checked on track.
+
+See [Track Guide Mode](docs/USER-MANUAL.md#track-guide-mode) in the user
+manual.
 
 ### Fuel ratio (Le Mans Ultimate)
 
@@ -1544,6 +1596,7 @@ takes the same options. With none it opens the start window; with any (or
 |---|---|---|
 | `--server` | off | Start the race engineer itself, with no start window. `RaceEngineer.exe` with no options opens the start window, whose Start uses this; with any option it starts as this console. From source it changes nothing. |
 | `--source {sim,lmu,iracing,auto}` | `sim` from source, `auto` packaged | `sim`: the built-in simulated race. `lmu`: live Le Mans Ultimate. `iracing`: live iRacing (not yet checked against the real game). `auto`: whichever of the two games is running. |
+| `--mode {engineer,track-guide}` | `engineer` | What the race engineer does for the whole run. `engineer`: the race engineer as always. `track-guide`: [Track Guide Mode](#track-guide-mode), where Bernie says a short tip before each corner after an out-lap and 3 warm-up laps and nothing else but the pit limiter and damage calls, and the screens show only the track guide. It works only in Le Mans Ultimate, in practice or a test day with no other cars on track. The start window's **Mode** choice sends this at every Start. |
 | `--speed SPEED` | `20` | Simulator time multiplier. `1` is real time. |
 | `--race-minutes RACE_MINUTES` | `120` | Simulated race length. |
 | `--weather "rain-at:20,dry-at:45"` | no rain | Simulator only: rain, times in race minutes. `rain-at:MIN` (or `rain-at:MIN:0-1` for the intensity, default 0.6), `dry-at:MIN`, `start-wet:0-1` (start on a wet track, every car on wets), in time order. A bad part stops the app with a message naming it; refused with a live game. |
@@ -1848,7 +1901,7 @@ and not yet decided:
 | [docs/TOUCH-TABS-PLAN.md](docs/TOUCH-TABS-PLAN.md) | Plan, built for 0.7.3: big touch tabs (Main, Pit, Stops, Review) on every screen, usable while driving; the main screen fitted to one screen (all at once or a window at a time, with arrows and the Screen choice); the pit screen on a short screen. The checks on real devices are still to do. |
 | [docs/RACE-PLAN-PLAN.md](docs/RACE-PLAN-PLAN.md) | Plan, built for 0.7.3: the plan the engineer follows in the race, and the practice data run with its car book. Its Race plan page (`/plan`) is superseded: replaced by the start window's Race Day Brief and Execute Race Plan on Main (see the user manual's [Race Day Brief](docs/USER-MANUAL.md#race-day-brief)). |
 | [docs/TEAM-LINK-PLAN.md](docs/TEAM-LINK-PLAN.md) | Plan, not built yet (0.8.x): a team link for up to 4 teammates in different houses, started with a share code, approved at every end, encrypted end to end. |
-| [docs/TRACK-CORNERS.md](docs/TRACK-CORNERS.md) | Research, not used by the app yet: every Le Mans Ultimate track and layout with its corner numbers, names, directions and rough distances from the line, and short driving notes per corner from public lap-guide videos, in our own words. |
+| [docs/TRACK-CORNERS.md](docs/TRACK-CORNERS.md) | Research, and where Track Guide Mode's corner names and tips come from (the app reads its own packed copy, `race_engineer/web/track-corners.json`, not this file): every Le Mans Ultimate track and layout with its corner numbers, names, directions and rough distances from the line, and short driving notes per corner from public lap-guide videos, in our own words. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version. |
 
 ## Roadmap

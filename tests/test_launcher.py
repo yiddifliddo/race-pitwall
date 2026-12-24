@@ -89,6 +89,41 @@ class SettingsTests(TempSettings):
         self.path.write_text("{not json", encoding="utf-8")
         self.assertEqual(launcher.load(), launcher.DEFAULTS)
 
+    def test_the_mode_is_saved_and_only_a_known_one_is_loaded(self):
+        # Race engineer unless Track guide was chosen: the two codes are run.py's --mode choices.
+        self.assertEqual(launcher.RUN_MODES, {"engineer": "Race engineer", "track-guide": "Track guide"})
+        self.assertEqual(launcher.DEFAULTS["mode"], "engineer")
+        self.assertEqual(launcher.load()["mode"], "engineer")
+        launcher.save(dict(launcher.DEFAULTS, mode="track-guide", port=8770))
+        self.assertEqual(launcher.load()["mode"], "track-guide")
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["launcher"]["mode"], "track-guide")
+        launcher.save(dict(launcher.DEFAULTS, mode="engineer"))
+        self.assertEqual(launcher.load()["mode"], "engineer")
+        # Anything else saved there (the words, another spelling, another kind) is Race engineer, and
+        # the rest of what was saved is still read.
+        for bad in ("Track guide", "track_guide", "TRACK-GUIDE", "race", "", " track-guide", 5, 1.0, True, None,
+                    ["track-guide"], {"track-guide": 1}):
+            self.path.write_text(json.dumps({"launcher": {"mode": bad, "port": 8770}}), encoding="utf-8")
+            s = launcher.load()
+            self.assertEqual((s["mode"], s["port"]), ("engineer", 8770), bad)
+            self.assertEqual(launcher.arguments(s)[-2:], ["--mode", "engineer"], bad)
+
+    def test_settings_saved_before_there_was_a_mode_still_load(self):
+        # A settings.json written by an older version: every launcher setting but "mode". It loads as it
+        # was saved, as Race engineer, and starts with --mode engineer; saving it then writes the mode.
+        old = {k: val for k, val in dict(launcher.DEFAULTS, port=8770, source="lmu", speak=False, drivers="A,B",
+                                         tyre_sets=2, autostart=True).items() if k != "mode"}
+        self.path.write_text(json.dumps({"launcher": old, "voice": {"engine": "windows"}}), encoding="utf-8")
+        s = launcher.load()
+        self.assertEqual(s, dict(old, mode="engineer"))
+        self.assertEqual(launcher.check(s), [])
+        args = launcher.arguments(s)
+        self.assertEqual((args.count("--mode"), args[args.index("--mode") + 1]), (1, "engineer"))
+        launcher.save(s)
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["launcher"]["mode"], "engineer")
+        self.assertEqual(data["voice"], {"engine": "windows"})          # the rest of the file is kept
+
 
 class ResultsFolderTests(unittest.TestCase):
     """The start window's LMU results folder row (results_xml.py): the words, and a folder that is not there."""
@@ -158,7 +193,8 @@ class ArgumentTests(unittest.TestCase):
         args = launcher.arguments(dict(launcher.DEFAULTS))
         self.assertEqual(args, ["--source", "auto", "--port", "8765", "--lan", "--voice", "on", "--gap-calls", "on",
                                 "--sector-calls", "on", "--plan-calls", "on", "--traffic-calls", "on", "--ask-bernie", "on",
-                                "--duck-game", "on", "--duck-percent", "30", "--lap-calls", "on", "--tyre-calls", "on", "--temp-calls", "on", "--out-calls", "on", "--pace-calls", "on", "--close-calls", "on", "--limits-calls", "on", "--tyre-sets", "4"])
+                                "--duck-game", "on", "--duck-percent", "30", "--lap-calls", "on", "--tyre-calls", "on", "--temp-calls", "on", "--out-calls", "on", "--pace-calls", "on", "--close-calls", "on", "--limits-calls", "on", "--tyre-sets", "4",
+                                "--mode", "engineer"])
         app, serve = self.parse(args)
         self.assertEqual(serve.args[1:], ("0.0.0.0", 8765))
         self.assertTrue(app.kwargs["voice"])
@@ -188,6 +224,30 @@ class ArgumentTests(unittest.TestCase):
         self.assertIsNone(kw["tyre_sets"])
         self.assertEqual(list(kw["team"].drivers), ["A", "B"])
 
+    def test_the_mode_is_sent_at_every_start(self):
+        def mode(s):
+            args = launcher.arguments(s)
+            self.assertEqual(args.count("--mode"), 1, args)
+            return args[args.index("--mode") + 1]
+        self.assertEqual(mode(dict(launcher.DEFAULTS)), "engineer")
+        self.assertEqual(mode(dict(launcher.DEFAULTS, mode="track-guide")), "track-guide")
+        self.assertEqual(mode(dict(launcher.DEFAULTS, mode="track-guide", source="sim", claude=False)), "track-guide")
+        # Never anything run.py would refuse: settings from before there was a mode, or a wrong word.
+        old = {k: val for k, val in launcher.DEFAULTS.items() if k != "mode"}
+        self.assertEqual(mode(old), "engineer")
+        self.assertEqual(mode(dict(launcher.DEFAULTS, mode="Track guide")), "engineer")
+        # The mode is no problem to start with, and the download sends it too.
+        self.assertEqual(launcher.check(dict(launcher.DEFAULTS, mode="track-guide")), [])
+        with mock.patch.object(launcher, "PACKAGED", True):
+            cmd = launcher.command(dict(launcher.DEFAULTS, mode="track-guide"))
+        self.assertEqual(cmd[1], "--server")
+        self.assertEqual(cmd[cmd.index("--mode") + 1], "track-guide")
+
+    def test_run_py_takes_both_modes(self):
+        for code in launcher.RUN_MODES:
+            self.parse(launcher.arguments(dict(launcher.DEFAULTS, mode=code)))
+        self.parse(launcher.arguments(dict(launcher.DEFAULTS, mode="track-guide", source="lmu", speak=False)))
+
     def test_web_api_off_for_le_mans_ultimate(self):
         self.assertIn("--no-web-api", launcher.arguments(dict(launcher.DEFAULTS, web_api=False, source="lmu")))
 
@@ -216,6 +276,25 @@ class StatusTests(unittest.TestCase):
                          "Waiting for Le Mans Ultimate.")
         self.assertEqual(launcher.status_words({"ok": True}), "Connected: reading the game")
         self.assertEqual(launcher.status_words({"error": "boom"}), "Problem: boom")
+
+    def test_track_guide_mode_is_said_first(self):
+        """/api/health's "mode": the line says Track Guide Mode only when it reports "track-guide" (run.py's
+        own word; the same word with an underscore is read as it too)."""
+        self.assertEqual(launcher.TRACK_GUIDE_STATUS, "Track Guide Mode")
+        guide = {"ok": True, "waiting": None, "error": None, "live": False, "mode": "track-guide"}
+        self.assertEqual(launcher.status_words(guide), "Track Guide Mode   Connected: reading the game")
+        self.assertEqual(launcher.status_words(dict(guide, waiting="Waiting for Le Mans Ultimate.")),
+                         "Track Guide Mode   Waiting for Le Mans Ultimate.")
+        self.assertEqual(launcher.status_words(dict(guide, ok=False, error="boom")), "Track Guide Mode   Problem: boom")
+        self.assertEqual(launcher.status_words(dict(guide, mode="track_guide")),
+                         "Track Guide Mode   Connected: reading the game")
+        # The race engineer as always, a race engineer that reports no mode, or anything else there.
+        for other in ("engineer", "race", None, "", "Track guide", "TRACK-GUIDE", "trackguide", "guide", 1, True, 0,
+                      ["track-guide"], {"on": True}, {"track-guide": True}):
+            self.assertEqual(launcher.status_words(dict(guide, mode=other)), "Connected: reading the game", other)
+        self.assertEqual(launcher.status_words({"ok": True}), "Connected: reading the game")
+        self.assertEqual(launcher.status_words(None), "Starting...")          # nothing heard from it yet
+        self.assertTrue(launcher.session_live(dict(guide, live=True)))        # (the mode changes nothing there)
 
     def test_session_live_goes_by_the_apps_own_flag(self):
         """The first answer after Start (nothing waiting yet, no session either) is not a live session:
@@ -1001,6 +1080,15 @@ class LiveVoiceTests(unittest.TestCase):
         self.assertEqual(launcher.live_voice_body(before, windows, piper=True), {"engine": "piper"})
         self.assertEqual(launcher.live_voice_body(before, windows, piper=False), {"engine": "windows"})
 
+    def test_no_traffic_in_the_body_when_the_window_leaves_it_out(self):
+        # Track Guide Mode: the window gives no "traffic" (voice_now), so none is ever posted, whatever
+        # the tick was at Start; the voice itself still goes.
+        before = {"engine": "auto", "speaker": "p254", "speed": 0.85, "traffic": True}
+        now = {"engine": "auto", "speaker": "p254", "speed": 0.85}
+        self.assertEqual(launcher.live_voice_body(now, before, piper=True), {})
+        self.assertEqual(launcher.live_voice_body(now, {**before, "traffic": False}, piper=True), {})
+        self.assertEqual(launcher.live_voice_body({**now, "speed": 1.0}, before, piper=True), {"speed": 1.0})
+
 
 class FakeSpeaker:
     """Stands in for voice.Speaker in the window's Test voice: never a sound, never a process."""
@@ -1306,6 +1394,239 @@ class SetupWindowTests(TempSettings):
         self.assertIn("API Costs", seen["texts"])
         self.assertIn("No Claude calls counted yet", seen["texts"])
         self.assertFalse(self.costs_path.exists())       # the window only reads it
+
+    # -- the Mode choice (Race engineer or Track guide) and its warning ---------------------------
+    GUIDE_HEALTH = {"ok": True, "waiting": None, "error": None, "live": False, "mode": "track-guide"}
+
+    @staticmethod
+    def mode_parts(root):
+        """The two mode choices by their words, the row they sit in, and the warning's label under it."""
+        radios = {w.cget("text"): w for w in all_widgets(root) if w.winfo_class() == "TRadiobutton"}
+        row = radios["Track guide"].master
+        below = row.master.pack_slaves()
+        return radios, row, below[below.index(row) + 1]
+
+    @staticmethod
+    def note_words(root):
+        return next(w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                    and str(w.cget("foreground")) == "#b35c00")
+
+    @staticmethod
+    def labels(root):
+        return [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"]
+
+    @staticmethod
+    def sent_mode(cmd):
+        """The --mode of a started command (and it is given exactly once)."""
+        return [cmd[i + 1] for i, a in enumerate(cmd) if a == "--mode"]
+
+    def saved_mode(self):
+        return json.loads(self.path.read_text(encoding="utf-8"))["launcher"].get("mode")
+
+    def test_the_mode_choice_and_its_warning(self):
+        warning = "Track Guide Mode works only in practice or a test day with no other cars on track."
+        self.assertEqual(launcher.TRACK_GUIDE_WARNING, warning)          # the words as decided, exactly
+
+        def sizes(root):
+            left, right = (w for w in root.winfo_children() if w.winfo_class() == "TFrame")
+            root.update()
+            return (left.winfo_reqheight(), right.winfo_reqheight(), root.winfo_reqheight(), root.winfo_reqwidth())
+
+        def drive(root, seen):
+            radios, row, warn = self.mode_parts(root)
+            seen["choices"] = list(radios)
+            seen["label"] = [w.cget("text") for w in row.winfo_children() if w.winfo_class() == "TLabel"]
+            # Near the top: the first thing in the status column, with its warning's label right under it.
+            left, right = (w for w in root.winfo_children() if w.winfo_class() == "TFrame")
+            seen["first"] = row.master is right and right.pack_slaves().index(row) == 0
+            seen["warn_class"] = warn.winfo_class()
+            seen["warn_colour"] = str(warn.cget("foreground"))
+            seen["chosen"] = [root.getvar(str(radios["Race engineer"].cget("variable")))]
+            seen["warn"] = [warn.cget("text")]
+            seen["anywhere"] = [warning in self.labels(root)]
+            seen["size"] = [sizes(root)]
+            saved = self.path.read_bytes()
+            for words in ("Track guide", "Race engineer", "Track guide"):
+                radios[words].invoke()
+                seen["chosen"].append(root.getvar(str(radios[words].cget("variable"))))
+                seen["warn"].append(warn.cget("text"))
+                seen["anywhere"].append(self.labels(root).count(warning))
+                seen["size"].append(sizes(root))
+            seen["note"] = self.note_words(root)
+            seen["saved_by_choosing"] = self.path.read_bytes() != saved
+            seen["running"] = FakeEngine.starts[:]
+        seen = self.run_window(drive)
+        self.assertEqual(seen["choices"], ["Race engineer", "Track guide"])
+        self.assertEqual(seen["label"], ["Mode"])
+        self.assertTrue(seen["first"])
+        self.assertEqual(seen["chosen"], ["engineer", "track-guide", "engineer", "track-guide"])
+        # Its own label, shown only for Track guide: never the note, nor in the note's colour.
+        self.assertEqual(seen["warn"], ["", warning, "", warning])
+        self.assertEqual(seen["anywhere"], [False, 1, 0, 1])
+        self.assertEqual(seen["warn_class"], "TLabel")
+        self.assertNotEqual(seen["warn_colour"], "#b35c00")
+        self.assertEqual(seen["note"], "")
+        # The settings column no taller than the status column either way, and the window the same
+        # size with the warning showing as without it (nothing moves when the mode is chosen).
+        for left, right, _high, _wide in seen["size"]:
+            self.assertLessEqual(left, right, seen["size"])
+        self.assertEqual(len(set(seen["size"])), 1, seen["size"])
+        self.assertFalse(seen["saved_by_choosing"])      # used and saved at Start, as the other settings are
+        self.assertEqual(seen["running"], [])
+        self.assertEqual(self.posts, [])
+
+    def test_the_window_is_no_taller_for_the_mode_rows(self):
+        """The mode's two rows took their room from the output box: the status column is as tall as it
+        was with ten lines of output and no mode (so the window is no taller than before)."""
+        def drive(root, seen):
+            _radios, row, warn = self.mode_parts(root)
+            out = next(w for w in all_widgets(root) if w.winfo_class() == "Text")
+            root.update()
+            seen["rows"] = row.winfo_reqheight() + warn.winfo_reqheight()
+            seen["lines"] = int(out.cget("height"))
+            high = out.winfo_reqheight()
+            out.config(height=10)
+            root.update()
+            seen["given_up"] = out.winfo_reqheight() - high
+        seen = self.run_window(drive)
+        self.assertLess(seen["lines"], 10)
+        self.assertLessEqual(seen["rows"], seen["given_up"] + 4, seen)   # (and 2 px from under the note)
+
+    def test_track_guide_is_started_saved_and_said_on_the_status_line(self):
+        errors = []
+
+        def drive(root, seen):
+            root.report_callback_exception = lambda *a: errors.append(a)
+            radios, _row, warn = self.mode_parts(root)
+            status = next(w for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                          and str(w.cget("style")) == "Status.TLabel")
+            seen["stopped"] = status.cget("text")
+            radios["Track guide"].invoke()
+            with mock.patch.object(launcher, "health", return_value=dict(self.GUIDE_HEALTH)):
+                self.button(root, "Start").invoke()
+                seen["cmd"] = [list(c) for c in FakeEngine.starts]
+                seen["saved"] = self.saved_mode()
+                seen["said"] = pump(root, lambda: status.cget("text").startswith("Track Guide Mode"), 6.0)
+                seen["status"] = status.cget("text")
+                seen["warn"] = warn.cget("text")
+                seen["note"] = self.note_words(root)
+                # The faster-cars tick is not sent to it (its traffic calls are off for the whole run):
+                # it waits for the next Start, as the note says.
+                traffic = next(w for w in all_widgets(root) if w.winfo_class() == "TCheckbutton"
+                               and w.cget("text").startswith("Faster cars behind"))
+                traffic.invoke()
+                pump(root, lambda: False, 1.2)
+                seen["posts_after_tick"] = list(self.posts)
+                seen["note_after_tick"] = self.note_words(root)
+                # The voice itself still goes live, and Test voice still asks the race engineer.
+                speed = next(w for w in all_widgets(root) if w.winfo_class() == "TScale")
+                speed.set(1.0)
+                seen["speed_sent"] = pump(root, lambda: bool(self.posts))
+                pump(root, lambda: False, 0.8)             # its answer back on the window's thread
+                self.button(root, "Test voice").invoke()
+                pump(root, lambda: any(body == {"test": True} for _, _, body in self.posts))
+                pump(root, lambda: False, 0.5)
+                seen["status_after"] = status.cget("text")   # the window is still following it
+            self.button(root, "Stop").invoke()
+            seen["stopped_again"] = status.cget("text")
+        seen = self.run_window(drive)
+        self.assertEqual(errors, [])
+        self.assertEqual(seen["stopped"], "Stopped")
+        self.assertEqual(len(seen["cmd"]), 1)
+        self.assertEqual(self.sent_mode(seen["cmd"][0]), ["track-guide"])
+        self.assertEqual(seen["saved"], "track-guide")
+        self.assertTrue(seen["said"], seen["status"])
+        self.assertEqual(seen["status"], "Track Guide Mode   Connected: reading the game")
+        self.assertEqual(seen["warn"], launcher.TRACK_GUIDE_WARNING)
+        self.assertEqual(seen["note"], "")                 # Start cleared the note; the warning is not in it
+        self.assertEqual(seen["posts_after_tick"], [])
+        self.assertEqual(seen["note_after_tick"], "Settings changed: press Restart to use them.")
+        self.assertTrue(seen["speed_sent"])
+        bodies = [body for _port, _path, body in self.posts]
+        self.assertIn({"speed": 1.0}, bodies)
+        self.assertEqual(bodies[-1], {"test": True})
+        self.assertFalse(any("traffic" in body for body in bodies), bodies)
+        self.assertTrue(seen["status_after"].startswith("Track Guide Mode"))
+        self.assertEqual(seen["stopped_again"], "Stopped")
+
+    def test_a_mode_changed_while_running_is_used_at_restart(self):
+        changed = "Settings changed: press Restart to use them."
+
+        def drive(root, seen):
+            radios, _row, warn = self.mode_parts(root)
+            status = next(w for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                          and str(w.cget("style")) == "Status.TLabel")
+            traffic = next(w for w in all_widgets(root) if w.winfo_class() == "TCheckbutton"
+                           and w.cget("text").startswith("Faster cars behind"))
+            self.button(root, "Start").invoke()
+            pump(root, lambda: False, 0.5)
+            seen["status"] = status.cget("text")           # no mode reported: the line as always
+            radios["Track guide"].invoke()                 # chosen while it runs: nothing is restarted or sent
+            seen["asked"] = pump(root, lambda: self.note_words(root) == changed)
+            seen["warn"] = warn.cget("text")
+            seen["starts"] = len(FakeEngine.starts)
+            seen["saved"] = self.saved_mode()              # as it was started, until Restart
+            radios["Race engineer"].invoke()               # back as it runs: nothing to restart for
+            seen["cleared"] = pump(root, lambda: self.note_words(root) == "")
+            radios["Track guide"].invoke()
+            pump(root, lambda: self.note_words(root) == changed)
+            self.button(root, "Restart").invoke()
+            seen["restarted"] = pump(root, lambda: len(FakeEngine.starts) == 2 and self.note_words(root) == "")
+            seen["saved_after"] = self.saved_mode()
+            traffic.invoke()                               # Track Guide Mode now: the tick is not sent
+            pump(root, lambda: False, 1.2)
+            seen["posts_in_guide"] = list(self.posts)
+            radios["Race engineer"].invoke()
+            self.button(root, "Restart").invoke()
+            seen["back"] = pump(root, lambda: len(FakeEngine.starts) == 3 and self.note_words(root) == "")
+            traffic.invoke()                               # the race engineer as always: sent at once
+            seen["tick_sent"] = pump(root, lambda: bool(self.posts))
+            pump(root, lambda: False, 0.5)
+        seen = self.run_window(drive)
+        self.assertEqual(seen["status"], "Starting...")
+        self.assertTrue(seen["asked"])
+        self.assertEqual(seen["warn"], launcher.TRACK_GUIDE_WARNING)
+        self.assertEqual(seen["starts"], 1)
+        self.assertEqual(seen["saved"], "engineer")
+        self.assertTrue(seen["cleared"])
+        self.assertTrue(seen["restarted"])
+        self.assertEqual(seen["saved_after"], "track-guide")
+        self.assertEqual([self.sent_mode(cmd) for cmd in FakeEngine.starts],
+                         [["engineer"], ["track-guide"], ["engineer"]])
+        self.assertEqual(seen["posts_in_guide"], [])
+        self.assertTrue(seen["back"])
+        self.assertTrue(seen["tick_sent"])
+        self.assertEqual([body for _port, _path, body in self.posts], [{"traffic": True}])
+
+    def test_a_saved_track_guide_opens_chosen_and_a_wrong_word_opens_as_race_engineer(self):
+        def opened(root, seen):
+            radios, _row, warn = self.mode_parts(root)
+            seen["chosen"] = root.getvar(str(radios["Track guide"].cget("variable")))
+            seen["warn"] = warn.cget("text")
+
+        def starts_itself(root, seen):
+            opened(root, seen)
+            seen["started"] = pump(root, lambda: bool(FakeEngine.starts), 3.0)
+
+        def started_by_hand(root, seen):
+            opened(root, seen)
+            self.button(root, "Start").invoke()
+        # Saved with "Start the race engineer when this window opens": it starts in the saved mode.
+        launcher.save({**launcher.DEFAULTS, "port": PORT, "source": "sim", "mode": "track-guide", "autostart": True},
+                      self.path)
+        seen = self.run_window(starts_itself)
+        self.assertEqual((seen["chosen"], seen["warn"]), ("track-guide", launcher.TRACK_GUIDE_WARNING))
+        self.assertTrue(seen["started"])
+        self.assertEqual(self.sent_mode(FakeEngine.starts[0]), ["track-guide"])
+        # A word that is no mode (a file changed by hand): Race engineer, no warning, and that is what starts.
+        FakeEngine.starts = []
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data["launcher"].update(mode="track guide", autostart=False)
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        seen = self.run_window(started_by_hand)
+        self.assertEqual((seen["chosen"], seen["warn"]), ("engineer", ""))
+        self.assertEqual(self.sent_mode(FakeEngine.starts[0]), ["engineer"])
+        self.assertEqual(self.saved_mode(), "engineer")
 
     def results_box(self, root):
         """The results folder row's hint label and its box."""

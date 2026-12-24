@@ -138,6 +138,34 @@ button.side.on{border-color:var(--good)}
 #cond b{color:var(--text);font-weight:650}
 #msg{display:none;background:var(--warn);color:#3a2800;padding:.1em .8em;border-radius:8px;font-weight:650}
 #msg.bad{background:var(--crit);color:#fff}
+/* Track Guide Mode (state.track_guide; picked in the start window): while it is on this screen shows
+   only the track guide, over everything else and the tabs (which are hidden), in type big enough to
+   read at a glance: what it is doing, the next corner and its tip, the last line said, the circuit.
+   Sized by the screen's width and its height, so it fits a screen on its side. Under the chequered
+   flag, over the tabs. */
+#tgm{position:fixed;inset:0;z-index:1000;background:var(--bg);color:var(--text);display:flex;flex-direction:column;
+  justify-content:center;align-items:center;text-align:center;gap:1.6vh;padding:2vh 3vw;overflow:hidden;
+  font-family:system-ui,"Segoe UI",Roboto,sans-serif;line-height:1.08}
+#tgm[hidden]{display:none}
+#tgm>div:empty{display:none}
+html.tgm nav.tabs{display:none}
+#tg-mode{font-size:clamp(18px,min(2.8vw,4.4vh),44px);font-weight:750;letter-spacing:.12em;color:var(--text2)}
+#tg-status{font-size:clamp(44px,min(12vw,21vh),230px);font-weight:800;letter-spacing:-.01em}
+#tg-status.learning,#tg-status.no_data{font-size:clamp(30px,min(5.6vw,12vh),110px)}
+#tg-status.guiding{color:var(--good)}
+#tg-status.warmup,#tg-status.learning{color:var(--warn)}
+#tg-status.disabled,#tg-status.no_data{color:var(--crit)}
+#tg-sub{font-size:clamp(22px,min(4vw,6.5vh),72px);font-weight:700}
+#tg-sub.warmup{font-size:clamp(34px,min(8vw,12vh),140px)}
+#tg-corner{font-size:clamp(34px,min(6.6vw,12vh),140px);font-weight:800}
+#tg-tip{font-size:clamp(28px,min(5.2vw,9.5vh),110px);font-weight:650}
+#tg-line{font-size:clamp(18px,min(3vw,5vh),48px);color:var(--text2);margin-top:1vh}
+#tg-where{font-size:clamp(16px,min(2.4vw,4vh),38px);color:var(--text2)}
+#tg-note{font-size:clamp(17px,min(2.4vw,4vh),36px);font-weight:700;background:var(--crit);color:#fff;border-radius:8px;
+  padding:.15em .7em}
+/* A short screen (a phone on its side): the last line said keeps to one line, so the longest corner
+   line and its tip still fit, with the circuit's name under them. */
+@media (max-height:420px){#tg-line{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 /* The chequered flag: full screen over everything (the tabs and Ask Bernie too) when the player finishes a race */
 #chequered{position:fixed;inset:0;z-index:2147483000;background:#000;cursor:pointer}
 #chequered[hidden]{display:none}
@@ -204,6 +232,16 @@ button.side.on{border-color:var(--good)}
 <div class="bottom" id="buttons"></div>
 </div>
 <div id="said"></div>
+<section id="tgm" hidden aria-live="polite" aria-label="Track Guide Mode">
+  <div id="tg-mode">TRACK GUIDE MODE</div>
+  <div id="tg-status"></div>
+  <div id="tg-sub"></div>
+  <div id="tg-corner"></div>
+  <div id="tg-tip"></div>
+  <div id="tg-line"></div>
+  <div id="tg-where"></div>
+  <div id="tg-note"></div>
+</section>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -874,6 +912,49 @@ $('chequered-video').addEventListener('ended', flagClose);
 $('chequered-video').addEventListener('error', flagClose);
 $('chequered').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); flagClose(); });
 
+// Track Guide Mode (state.track_guide, trackguide.py; picked in the start window): while it is on, this
+// screen shows only the track guide (#tgm), big enough to read at a glance: what it is doing (waiting,
+// the warm-up and its lap, learning the track, guiding, disabled and why, no guide for this layout),
+// the next corner and its tip, the last line Bernie said, and the circuit. Everything else on the
+// page is under it and cannot be pressed, and the tabs are hidden (html.tgm). Every word from the app
+// goes in with textContent. Off (the race engineer): the page as it always was.
+const TG_WORDS = { waiting: 'WAITING', warmup: 'WARM-UP', learning: 'LEARNING THE TRACK', guiding: 'GUIDING',
+  disabled: 'DISABLED', no_data: 'NO GUIDE FOR THIS LAYOUT' };
+const TG_LEAVE = 'Leave the pits to start the warm-up.', TG_LEARN = 'No tips yet. Trying again after each lap.';
+let tgWas = false;
+function tgPut(id, words) {
+  const box = $(id), text = words == null ? '' : String(words);
+  if (box.textContent !== text) box.textContent = text;
+}
+function drawTgm(tg, waiting) {
+  const on = !!(tg && tg.on);
+  if (on !== tgWas) {
+    tgWas = on;
+    $('tgm').hidden = !on;
+    document.documentElement.classList.toggle('tgm', on);
+    for (const part of document.body.children) {  // nothing under it takes a key or a press
+      if (part.id !== 'tgm' && part.id !== 'chequered') part.inert = on;
+    }
+  }
+  if (!on) return;
+  if ($('chequered-video').getAttribute('src')) flagClose();   // the chequered flag never plays over it
+  const status = TG_WORDS[tg.status] ? tg.status : 'waiting', warm = tg.warmup || {};
+  const nxt = status === 'guiding' && tg.next ? tg.next : null;
+  $('tg-status').className = $('tg-sub').className = status;
+  tgPut('tg-status', TG_WORDS[status]);
+  tgPut('tg-sub', status === 'warmup' ? warm.label : status === 'disabled' ? tg.reason
+    : status === 'learning' ? TG_LEARN : status === 'waiting' ? waiting || TG_LEAVE : '');
+  // The next corner: its number, its short name as Bernie says it (none when it has only the number)
+  // and which way it goes: "Turn 1 \u00b7 TGR Corner \u00b7 right".
+  const turn = nxt && nxt.n != null && nxt.n !== '' ? 'Turn ' + nxt.n : '';
+  const called = nxt ? nxt.say || nxt.name : '';
+  const parts = nxt ? [turn, called === turn ? '' : called, nxt.dir].filter(Boolean) : [];
+  tgPut('tg-corner', parts.join(' \u00b7 '));
+  tgPut('tg-tip', nxt ? nxt.tip : '');
+  tgPut('tg-line', tg.last ? 'Last call: ' + tg.last : '');
+  tgPut('tg-where', tg.layout);
+}
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
@@ -881,6 +962,7 @@ async function tick() {
   try {
     const s = await (await fetch('/api/state')).json();
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
+    try { drawTgm(s.track_guide, s.waiting); } catch (e) {}   // Track Guide Mode: its view over the rest
     if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawCondition(s); drawButtons(s); fitCall(); }
     drawBernie(s.bernie, s);
     noteButtons();                               // after everything that can move them is drawn
@@ -892,6 +974,7 @@ async function tick() {
   } catch (e) {
     if (++fails > 8) { msg.className = 'bad'; msg.textContent = 'No data from the app'; msg.style.display = 'inline-block'; }
   }
+  tgPut('tg-note', msg.className === 'bad' ? msg.textContent : '');   // (the track guide's view covers the top row)
   busy = false;
 }
 setInterval(tick, 250); tick();

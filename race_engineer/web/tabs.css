@@ -71,3 +71,24 @@
   html body{padding-left:calc(var(--rail-w) + 40px)}
   .tabs-note{position:fixed;top:8px;left:calc(var(--rail-w) + 40px);right:8px;border-radius:8px}
 }
+
+/* Track Guide Mode (html.tgm: set by Main and Pit themselves, and by tabs.js on every other page).
+   Main and Pit show only the track guide while it is on, so the tabs to the other screens are gone
+   (Main and Pit hide the whole bar under their own view). Stops, Review and Setup, if opened, are
+   covered (tabs.js builds the cover): it says the mode is on, under the bar, which still has Main
+   and Pit on it to go back to the track guide. */
+html.tgm .tab[href="/stops"],html.tgm .tab[href="/review"]{display:none}
+.tgm-cover{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  gap:3vh;padding:120px 5vw 5vh calc(var(--rail-w, 0px) + 5vw);text-align:center;
+  background:var(--bg,#0d0f12);color:var(--text,#e9ecf0);font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+.tgm-cover[hidden]{display:none}
+.tgm-cover-head{font-size:clamp(34px,min(7vw,11vh),120px);font-weight:800;line-height:1.05}
+.tgm-cover-more{font-size:clamp(20px,min(3vw,5vh),44px);font-weight:600;color:var(--text2,#9aa4b1);max-width:32em}
+/* Nothing scrolls under the view or the cover: the page under it is not there to be moved, and no
+   scroll bar is left beside it. On the page itself only, never on its body: the bar stays stuck
+   to the top of the window, in reach, on a page that was opened part of the way down. */
+html.tgm{overflow:hidden}
+/* The rail (phones on their side): the bar is down the left, so the cover needs no room at the top. */
+@media (orientation:landscape) and (max-height:560px) and (max-width:999px) and (pointer:coarse){
+  .tgm-cover{padding-top:5vh}
+}

@@ -8,6 +8,84 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- Track Guide Mode, for learning a circuit (Le Mans Ultimate only for now).
+  The start window has a new **Mode** choice at the top of its right-hand
+  side: **Race engineer** (as always, and the default) or **Track guide**.
+  While Track guide is picked the window says, in red, "Track Guide Mode
+  works only in practice or a test day with no other cars on track." Pick
+  it, press **Start** (or **Restart**) and go out alone in Practice or on a
+  Test Day. As the car leaves the garage Bernie says: "Out lap and then 3
+  laps before we start. Warm up slowly. Don't push until the tyres are warm.
+  I'll guide you through the rest of the track after lap 3." The app counts
+  your own crossings of the line (never the game's lap number); after the
+  out-lap and 3 laps she says "Track guide on." and from then on a short tip
+  before each corner, by its name or number: "TGR Corner. Brake hard, trail
+  the brakes to the apex." A corner with no tip is only named ("Turn 6,
+  left."). One line a lap for each corner, going through that corner's tips
+  lap by lap, the ones for your class first (LMGT3 and GTE, or Hypercar,
+  LMP2 and LMP3). A name with an accent is said in plain letters ("Paul
+  Frere", "Portimao") and "13th Corner" as "Thirteenth Corner"; the screen
+  shows each name as it is written. Each is timed to end at least 1.5 s
+  before the braking
+  point; one that would be late is dropped, never said late. Where the
+  corners are is learnt from your own laps (where you slow down), since the
+  game's start line is not the real timing line; until your laps line up
+  with the layout's corners the screen says LEARNING THE TRACK and she says
+  no tips, trying again after each lap.
+  Nothing else is said in the mode: no lap times, gaps, fuel, tyres, flags,
+  faster cars, penalties, track limits, plans, weather or Ask Bernie. What
+  still gets through: the pit limiter calls ("Limiter.", "Limiter off."); a
+  puncture, a lost wheel or bodywork and a failed tyre as the warning and
+  "Box this lap." alone ("Puncture, front left. Box this lap."); the voice
+  on/off key, the repeat key (the last guide line again) and Test voice.
+  Main and the Pit screen show only the track guide, in big type: WAITING,
+  WARM-UP with "Out lap" or "Lap 2 of 3", LEARNING THE TRACK, GUIDING with
+  the next corner ("Turn 1 · TGR Corner · right") and its tip, the last line
+  said and the circuit. Stops, Review and Setup, if opened, show a cover:
+  "Track Guide Mode is on".
+  Another car on track at any moment (out of the pits and its garage), a
+  qualifying, warm-up or race session, iRacing or the demo race: the screen
+  says DISABLED with the reason, she says "Track Guide Mode disabled." once,
+  and it stays off for the rest of that session.
+  Back to the garage (Esc) starts the count again and the opening call is
+  said again at the next exit; a pit stop you drive into changes nothing,
+  and no tip is said in the pit lane.
+  Tips are packed for 35 of the game's 41 layouts, at all 20 circuits (4 of
+  the 35 are not recognised until the game's own name for them is added, and
+  10 more have not been seen under the game's name yet: the user manual
+  lists them). On a layout with no guide, or one the app does not recognise,
+  she says the warm-up words and "No track guide for this layout yet." The
+  tips come from our track research (`docs/TRACK-CORNERS.md`) and public
+  lap-guide videos, in our own words, and have not all been checked on
+  track.
+  In the mode there is no practice data run, no race plan and no Ask Bernie,
+  and the race engineer never asks Claude. The start window's status line
+  starts "Track Guide Mode", and its box of what the app prints is three
+  lines shorter (7, not 10) to make room for the Mode row: the window is no
+  taller.
+  New `race_engineer/trackguide.py` and `race_engineer/trackcorners.py`, the
+  packed `race_engineer/web/track-corners.json` (in the download with the
+  pages, never served), `run.py --mode engineer|track-guide`,
+  `state["track_guide"]`, and `"mode"` in `/api/health`; in the mode `POST
+  /api/datarun`, `POST /api/plan` and `POST /api/bernie` answer 409 with the
+  reason. Race engineer mode is as it was. Not yet tried in the real game.
+
+### Changed
+
+- Main's **Execute Race Plan** button is shown only when a plan is
+  available: at least one saved plan for this game, track and class in a
+  session (what the button's box would list), or at least one saved plan
+  before a session. With none it is hidden, and Practice Session has the row
+  to itself; save a plan in the start window's Race Day Brief and the button
+  appears by itself within a second or two. New `state["saved_plans"]` (the
+  count, also in the waiting state; 0 with logs off or a saved plans file
+  that cannot be read). The saved plans file is looked at once a second at
+  most and read again only when it has changed; if another program is
+  holding the file at that moment the button stays as it was and the file is
+  read at the next look.
+
 ## [0.7.6] - 2026-12-24
 
 - Bernie now calls rivals' pit stops, stopped or slow cars ahead, slower

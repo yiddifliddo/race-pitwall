@@ -115,6 +115,12 @@ In words:
    pending list for its results file (`_queue_results`), and
    `state["stops"]["check"]` and `state["stops"]["learnt"]["backfill"]` are
    added (results_xml.py, pitbook.py).
+   Then `App._guide_tick(snap, state)` puts in `state["track_guide"]` (Track
+   Guide Mode's own update, `TrackGuide.update`, in a `try`; null in race
+   engineer mode) and keeps its lines for step 8, and `state["saved_plans"]`
+   is put in (`App.saved_plans_count`: how many plans `GET /api/plans` would
+   list now, for Main's Execute Race Plan button; the saved plans file is
+   looked at once a second at most and read again only when it has changed).
 6. If the source has a `follow()` method (only the simulator does), give it the
    Engineer's `orders`, so the simulated driver obeys the locked plan. If it has
    `advise()` (the simulator again), give it the state's `next_stop` and
@@ -163,6 +169,12 @@ In words:
    worded_at=..., owner=the radio log)`, which only queues it: the pit calls,
    then the radio's, then the traffic calls. Then add the speaker's status as
    `voice`, with `claude` and `bernie` beside it.
+   In Track Guide Mode `App._say` is also the mode's one gate
+   (`guide_pass`): only the guide's lines, the limiter's, the damage
+   warnings in their short words, the voice key and the voice test are
+   said, and `_speak` ends with the guide's own lines (`_guide_speak`) in
+   place of the traffic and hazard lines made ahead (see
+   [trackguide.py, trackcorners.py](#trackguidepy-trackcornerspy-track-guide-mode)).
 9. Under the app lock, store the state, the summary and the lap log as encoded
    JSON bytes. For the live state, HTTP threads only ever copy those bytes.
 10. In the simulator only: 20 seconds (wall clock) after the race finishes, start
@@ -235,6 +247,8 @@ In words:
 | `ducking.py` | The game quieter while a call is said (its own volume in the Windows volume mixer), and put back; Core Audio through ctypes | `Ducker`, `CoreAudioMixer`, `make()`, `saved()`, `check_percent()`, `restore_leftover()`, `restore_after_stop()`, `is_game()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
 | `debuglog.py` | For finding a fault afterwards: `app.log` in the log folder (every line the app prints, with the time; the home network's addresses, the user's folder and the computer's name left out), and beside `errors.log` an `error-data-<time>.json` of the game's data for the updates up to an error (names taken out), for `tools/replay_error.py` | `start_console()`, `ConsoleLog`, `scrub()`, `save_error_data()`, `load_error_data()` |
+| `trackguide.py` | Track Guide Mode's own logic (Le Mans Ultimate only for now; not yet tried in the real game): when it is allowed (practice or a test day, no other car on track), the opening call, the warm-up count (the out-lap and 3 laps, from the car's own crossings of the line), back to the garage, the corners learnt from the driver's own laps and lined up with the research, and each corner's tip timed to end before the braking point. No I/O | `TrackGuide`, `GuideLine`, `SpeedRecorder`, `find_slowdowns()`, `line_up()`, `corner_lines()`, `class_group()`, `OPENING`, `ON_WORDS`, `DISABLED_WORDS` |
+| `trackcorners.py` | Track Guide Mode's corner data: the packed `web/track-corners.json` read once (never served), and which layout the game's track name and lap length are (by name, else by venue; never by length alone across venues) | `lookup()`, `find()`, `read()`, `Corners`, `miss_words()` |
 | `incidents.py` | Cars stopped on track, hot spots (none in iRacing's Lone Qualify) | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
@@ -256,6 +270,13 @@ the packaged `RaceEngineer.exe` (`sys.frozen`):
 | `logs/` and `tracks/` | relative to the current folder | next to the exe |
 | On an error | normal traceback | the window waits for Enter, so a tester can read it |
 | No options | the demo race (`sim`) | the start window (`run_window()`); `--server` or any option: the console race engineer |
+
+`--mode engineer|track-guide` (`MODES`; `engineer` by default) is what the
+app does for the whole run and goes to `App(mode=...)`: the race engineer as
+always, or Track Guide Mode (see
+[trackguide.py, trackcorners.py](#trackguidepy-trackcornerspy-track-guide-mode)).
+`trackcorners` and `trackguide` are on `MODULES`, so the self-test imports
+them.
 
 Spoken calls default to on for `lmu`, `iracing` and `auto`, and off in the
 simulator (`--voice on|off` overrides). `voice_choice()` settles the voice: an
@@ -2436,6 +2457,19 @@ checks `/api/health` every 2 seconds for its status line, refuses to start on a
 port already in use, and says "press Restart" when the settings differ from
 those it started with.
 
+**Mode.** `RUN_MODES` (`"engineer"`: "Race engineer", `"track-guide"`: "Track
+guide") is a row of two radio buttons at the top of the right-hand column,
+saved as `"mode"` (anything else found there is loaded as `"engineer"`) and
+always sent by `arguments()` as `--mode`. While Track guide is chosen
+`TRACK_GUIDE_WARNING` shows under the row in a label of its own (never the
+note, which Start clears and "Settings changed" fills). That label's line is
+always kept, and the two rows are paid for by an output box of 7 lines (10
+before) and 2 px less under the note, so the window is no taller.
+`status_words()` puts "Track Guide Mode" first while `/api/health`'s `mode`
+is `"track-guide"`, and a race engineer started in that mode is not sent the
+faster-cars tick live (`voice_now()`: its traffic calls stay off for the
+run).
+
 It does everything the main page's set-up panels did, which moved off the
 main page (to it, and to `/setup`, for a tablet and the console race engineer).
 `build.ps1` packs tkinter and Tcl/Tk, so the download opens it too. In the
@@ -3183,6 +3217,14 @@ nothing is saved until Start or the window closes.
   calls, with any driver change, the pit limiter's reminders and a local yellow ahead). Not urgent ("info"): the gap, fastest-sector
   and weather calls, and the re-check call. `Speaker` is
   still importable from here (it lives in `voice.py`).
+- `Call.kind` and `Call.short`, for Track Guide Mode's gate
+  (`server.guide_pass`): `kind` is what the call is (its key's first part:
+  `"limiter"`, `"yellow"`, `"hazard"`, `"puncture"`, `"lost"`, `"failed"`,
+  `"box"` and so on; None when not given), and `short` is, for a puncture, a
+  lost wheel or bodywork and a failed tyre (`SHORT_KINDS`), the warning alone
+  with `SHORT_BOX`, "Box this lap." (None otherwise, and when iRacing's
+  closed pits worded the call again). Neither changes what is said in race
+  engineer mode.
 
 ### voice.py
 
@@ -3463,6 +3505,121 @@ Race engineer is running.
 
 The same addresses are served at `/api/info` and shown on the main page.
 
+### trackguide.py, trackcorners.py: Track Guide Mode
+
+Track Guide Mode (`run.py --mode track-guide`, the start window's **Mode**;
+`App.mode`): Bernie says a short tip before each corner and nothing else. Le
+Mans Ultimate only for now. Not yet tried in the real game.
+
+**trackguide.py** is the mode's own logic: standard library only, with no
+file, request or voice of its own. A `TrackGuide(True, lookup=...)` is made
+with each Engineer (`App._new_guide`), and `update(snap, state)` gives
+`(state["track_guide"], lines)`: the dict the pages draw, and the
+`GuideLine`s to say now (a `str` with `kind` `"opening"`, `"disabled"`,
+`"on"` or `"tip"`, `until`, `stale_s` and the one tag `"guide"`; never
+urgent). It never raises: a fault is kept in `fault` and the last dict is
+given again.
+
+- **Allowed or not** (`_not_allowed`): `extra["game"]` is `"lmu"`,
+  `extra["session"]` is 0 to 4 (a test day, practice 1 to 4), and no car but
+  the player's is on track (`in_pit` false) on `OTHERS_UPDATES`, 3, updates
+  running. Otherwise the reason is kept for the session (`WHY_GAME`,
+  `WHY_SESSION`, `WHY_CARS`), `DISABLED_WORDS` is said once and the status is
+  `"disabled"`.
+- **The run.** The opening call (`OPENING`; `OPENING_NO_DATA` for a layout
+  with no guide) as the car moves away in the pits (over `MOVE_KPH`, about 3
+  mph), or at once on track. The warm-up is `WARMUP_CROSSINGS`, 4, crossings
+  of the line counted from `lap_frac` (from over 0.9 to under 0.1, or the lap
+  count going up there), and only after the car has been between 0.1 and 0.9
+  of the lap: never in the pit lane, never after rolling back over the line.
+  Back in the garage (`_to_garage`: the garage flag in a visit not driven
+  into, the car suddenly in the pits under `TELEPORT_KPH`, or
+  `extra["in_realtime"]` false with the car in the pits) the count is zero
+  again and the opening call is owed; a stop driven into resets nothing.
+- **Where the corners are.** The research places are 20 to 100 m out and the
+  game's zero is not the real timing line, so the corners are learnt from
+  the driver's own laps and the research only names them. `SpeedRecorder`
+  keeps the speed in pieces of about 5 m (`BIN_M`) while the car is driven on
+  track (`model.not_driven()` None), each full clean lap made whole, the last
+  3 (`KEEP_LAPS`); `trace()` is their middle value piece by piece.
+  `find_slowdowns()` smooths it over 25 m and gives each slow-down that loses
+  at least `DROP_KPH` (about 7 mph) and `DROP_SHARE` (6%): its slowest point
+  and its braking point (the last place within 2% of the speed before it),
+  read from the lap's fastest point round so one across the line is whole.
+  `line_up()` scales the research places by game length over research
+  length, looks within 400 m either way in 5 m steps for the one shift that
+  puts the most corners within 120 m of a slowest point, pairs corners and
+  slow-downs in lap order (`_pairs`), and is accepted with at least 60% of
+  the `key` corners and 3 corners matched. A matched corner is spoken before
+  its slow-down's braking point; one with no slow-down keeps its shifted
+  research place and is spoken only with a tip. Until a fit is accepted the
+  status is `"learning"`; a later fit that is not accepted leaves the last
+  accepted one.
+- **The tips** (`_tip`). `corner_lines()` makes "<say or Turn n>. <tip>" from
+  the class group's tips (`class_group()`: `"gt"` or `"proto"` first, then
+  `"all"`), or "Turn 6, left." with none; a corner's line moves on one each
+  time it is passed, once a lap. Each line is as the voice takes it
+  (`said()`): `voice.plain()` puts a space, with no pause, for anything but
+  plain letters, figures and a few marks, so in the said line accents come
+  off (Portimao and Paul Frere are said in plain letters), ";" is "," and
+  "?" and "!" are ".", and a place in figures is in words ("13th Corner" is
+  "Thirteenth Corner", `ordinal_words()`). The corner's `name` and its tip
+  on the screen stay as written. `speech_s()` times a line by the words she
+  really says (`voice.spoken()`: "150" is four words). A line starts when
+  the time to the braking
+  point (`_eta`: the distance over the speed now, or the learnt laps' time
+  for the stretch less 15% when that is sooner) is down to its length at 2.6
+  words a second plus 2 s, so it ends 1.5 s before the braking point; one
+  that could not end 1 s before it is dropped. Its `until` (`{"track": true,
+  "at": lap + frac}`) and `stale_s` make the voice's queue drop a late one
+  too. Of two that cannot both fit, the `key` corner's is said, else the
+  earlier one's. One line an update at most; none under `MIN_TIP_KPH` (about
+  19 mph), in the pits, with the car not driven, in the warm-up or while
+  disabled.
+
+**trackcorners.py** reads the packed corner data once,
+`race_engineer/web/track-corners.json` (beside the pages, so the build's
+`--add-data` of `race_engineer\web` carries it, and never served: the server
+sends only the names on its own lists), and finds the layout the game is on.
+The file (v 1) has `names` (the game's track name folded with
+`schedule._fold`, to a layout key and the game's lap length), `venues` (venue
+words for the layouts whose name in the game has not been seen) and `layouts`
+(`title`, the research length `len`, `sure` `"ok"` or `"guess"`, and the
+corners `c` in lap order, or `same` for a layout with another's corners). A
+corner is `n`, `name`, `say`, `dir`, `pos` (metres from the research's line;
+null: never spoken), `key` and `tips` (`all`, `gt`, `proto`).
+`lookup(track_name, length_m)` finds the layout by name with the lap length
+within 0.5%, else by a venue word and the nearest length within 1.5% with
+every other layout of the venue at least 1% further off; never by length
+across venues, and by name only where two layouts of a venue are within 2.5%
+of each other or one has no length. A layout that is a guess, or has no
+length or no places, comes back with `guide` false and `why`. A name and
+length that find nothing are printed once ("Track guide: no corner data for
+..."), so they are in `app.log`. Nothing in it raises: no data is no guide.
+
+**The gate** (server.py). In Track Guide Mode one gate in `App._say`
+(`guide_pass()`) lets through only: the guide's own lines (`src` `"guide"`);
+`even_if_off` (the voice key, the voice test); pit calls of `Call.kind`
+`"limiter"`; and pit calls of kind `"puncture"`, `"lost"` or `"failed"`
+(`pitcalls.SHORT_KINDS`), said as `Call.short`: the warning and "Box this
+lap." alone (a call iRacing's closed pits worded again has no `short` and is
+said as it is). Every other line stops there, after it has its number: the
+radio log has it as made and dropped, why "track guide mode", and the voice
+never sees it, so there is no "Last call:", no voice report and nothing said
+again. `App._new_guide()` also makes the session's `Radio`, `PitCalls` and
+`Traffic` with their switched calls off (nothing is saved by that), switches
+Ask Bernie off, and the session's Engineer gets a `Strategist` that is
+switched off, so Claude is never called. `set_voice` keeps the traffic choice
+but leaves this run's traffic calls off; `key_action` does only `voice` and
+`repeat` (the guide's last line, `_guide_said`); `ask_bernie` and
+`lock_bernie` do nothing, and `POST /api/bernie`, `POST /api/plan` and `POST
+/api/datarun` answer 409 with the reason. `App._guide_tick()` runs after
+`engineer.update` in a `try`; `App._speak()` hands the guide's lines to the
+voice after the pit calls (`_guide_speak`) and gives the Piper voice the
+layout's lines to make ahead (`_guide_phrases`: the limiter's two and up to
+94 of the guide's, the ones heard first, 96 in all). `/api/health` has
+`"mode"`.
+
 ### server.py
 
 `App` owns the source, the Engineer, PitCalls, the Strategist and the Speaker,
@@ -3564,6 +3721,23 @@ demo race included, or the updater's game gate). `App.update_health()` is the
 updater's gate is given. `when_ready()` calls `started` once `App.first_pass`
 is set (the polling loop has been round once), so `update\started.json` means
 the port is bound, `App.start()` has run and a poll pass is done.
+
+`App.mode` is `"engineer"` or `"track-guide"` for the whole run (`run.py
+--mode`; `/api/health` `"mode"`). What Track Guide Mode changes here (the
+gate in `_say`, `_new_guide`, `_guide_tick`, `_guide_speak`, the keys and
+the refused posts) is under
+[trackguide.py, trackcorners.py](#trackguidepy-trackcornerspy-track-guide-mode).
+`App.saved_plans_count()` is `state["saved_plans"]`: how many plans
+`GET /api/plans` would list for the session now (every saved plan with no
+session), put in on every update and in the waiting state so Main can hide
+Execute Race Plan at 0. It looks at the saved plans file's time and size at
+most once in `PLANS_LOOK_S` (1 s), reads it again only when they have
+changed, and counts again only when the plans or the session have; a fault
+gives 0 (`_plans_shown`). This is the update loop's thread, so the read
+never pauses (`savedplans.read(..., wait=False)`: one try, where a request's
+read tries a refused file again for about 0.3 s): a file another program
+holds for the moment leaves the plans last read in place, so the button
+does not go, and is tried at the next look.
 
 ### updater.py
 
@@ -3837,6 +4011,26 @@ never shows the cue in its own tab.
   temperature and tyre (wet laps tinted); the Note column names a lap's hit
   ("spin −8% FL, −5% RL, damage +3", the damage only when it rose).
 
+**Track Guide Mode** (`state.track_guide`). `index.html` and `pit.html` each have
+one `#tgm` section (`position:fixed; inset:0; z-index:1000`, under the chequered flag and over the
+tabs) that `drawTgm(s.track_guide, s.waiting)` shows while `track_guide.on` is true: "TRACK GUIDE
+MODE", the status in words (`TG_WORDS`: WAITING, WARM-UP, LEARNING THE TRACK, GUIDING, DISABLED, NO
+GUIDE FOR THIS LAYOUT) with its line under it (the warm-up's label, the reason, or the next corner as
+"Turn 1 . TGR Corner . right" with a middle dot, and its tip), "Last call: ..." and the layout. Every
+word goes in with `textContent`; type is sized by `clamp()` on the screen's width and height. While
+it shows, the page sets `html.tgm` (the tab bar is hidden), makes everything under it `inert`, closes
+an open dialog on Main, and never plays the chequered flag over it. `tabs.js` (`guideMode`) sets
+`html.tgm` on the other pages from the same state, where `tabs.css` hides the Stops and Review tabs
+and a `.tgm-cover` built there covers Stops, Review and Setup ("Track Guide Mode is on"), with
+everything but the bar `inert`; those pages ask for the state once as they open so the cover is
+there at once, and the Pit tab carries no pit call in the mode. Off, all is as it was.
+
+**Execute Race Plan** on Main (`#rp-go`) is hidden unless `state.saved_plans` is 1 or more
+(`rpShow`; hidden until the first state arrives).
+
+**The corner data** (`track-corners.json`) lives in this folder so the download carries it with
+the pages, but it is not a page and is never served (trackcorners.py reads it).
+
 The main and pit pages poll `/api/state` every 250 ms and draw only when the
 answer has a `session` key. Speeds arrive in km/h and are shown in mph.
 
@@ -3894,7 +4088,11 @@ settings) are made:
 - in the simulator, 20 s after a race finishes, when a whole new simulated race
   (new source too) is started.
 
-The Strategist and the Speaker live for the whole run. At a session change the
+The Strategist and the Speaker live for the whole run. So does the mode
+(`App.mode`); in Track Guide Mode each new session also gets a new
+`TrackGuide` (the warm-up count, the corners learnt and a disabled mode all
+start afresh) and its own `Radio`, `PitCalls` and `Traffic` with their
+switched calls off (`App._new_guide`). At a session change the
 Strategist forgets the last session's re-check, its answer and the incident it
 checked (`new_session()`; an answer still on its way is dropped), and the
 Speaker's last line ("Last call:" on the pit screen) is cleared, and its on/off

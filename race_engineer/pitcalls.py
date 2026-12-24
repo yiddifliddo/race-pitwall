@@ -145,6 +145,11 @@ PENALTY_CLOSED_WORDS = "Pits closed: serve it when they open."
 CLOSED_NEWS = ("penalty", "puncture", "lost", "failed")
 # Held with the box calls though they do not say "box": where the car comes out after the stop.
 CLOSED_HOLD = ("rejoin",)
+# Track Guide Mode (server.App._say) says a damage warning as the warning alone with these box words,
+# whatever this lap's box call would add to it (the fuel, the tyres) and for a lost wheel too
+# ("You've lost the front left wheel. Box this lap."): Call.short, set for these kinds of call.
+SHORT_BOX = "Box this lap."
+SHORT_KINDS = ("puncture", "lost", "failed")
 
 
 def without_box(words: str) -> str:
@@ -1191,14 +1196,21 @@ class Call(str):
     the gap and fastest-sector calls are not. An urgent call cuts off one that is not (voice.py).
     `stale_s`: how long it may wait in the voice's queue (None: the voice's usual rule); `until`:
     the moment it stops being true there (call_until, voice.over(); None: only its time limit);
-    `cid`, `worded_at` and `figures`: for the radio log."""
+    `cid`, `worded_at` and `figures`: for the radio log. `kind`: what the call is (its key's first
+    part: "limiter", "yellow", "hazard", "puncture", "lost", "failed", "box" ...; None when not
+    given), and `short`: for a puncture, a lost wheel or bodywork and a failed tyre, the warning
+    alone with "Box this lap." and nothing of the fuel or the tyres (SHORT_KINDS; None otherwise, and
+    when iRacing's closed pits changed the words). Neither changes what is said here: they are for
+    Track Guide Mode (server.App._say), which lets only some kinds through and says the short words."""
     urgent: bool
 
     def __new__(cls, text: str, urgent: bool = True, stale_s: float | None = None, cid: int | None = None,
-                worded_at: float | None = None, figures: dict | None = None, until: dict | None = None):
+                worded_at: float | None = None, figures: dict | None = None, until: dict | None = None,
+                kind: str | None = None, short: str | None = None):
         call = super().__new__(cls, text)
         call.urgent, call.stale_s, call.until = urgent, stale_s, until
         call.cid, call.worded_at, call.figures = cid, worded_at, figures
+        call.kind, call.short = kind, short
         return call
 
 
@@ -1517,7 +1529,8 @@ class PitCalls:
                                                 "off_track", "reach_s")} for c in cars]}
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="hazard", priority=URGENT, words=words, figures=figs)
-        return [Call(words, urgent=True, stale_s=HAZARD_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+        return [Call(words, urgent=True, stale_s=HAZARD_STALE_S, cid=cid, worded_at=time.time(), figures=figs,
+                     kind="hazard")]
 
     def _yellow_call(self, state: dict) -> list[Call]:
         """A local yellow ahead due now ("Yellow in sector two.": yellows.py), urgent and live, or
@@ -1541,7 +1554,8 @@ class PitCalls:
             return []
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="yellow", priority=URGENT, words=words, figures=figs)
-        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs,
+                     kind="yellow")]
 
     def _limiter_call(self, state: dict) -> list[Call]:
         """The pit limiter's reminder due now ("Limiter.", "Limiter off.": limiter.py), urgent and live,
@@ -1587,7 +1601,7 @@ class PitCalls:
             self.log.event("must_hear", w["cid"], tag="limiter", waited_s=round(now - w["at"], 1),
                            why="no longer alongside")
         return [Call(w["words"], urgent=True, stale_s=LIVE_STALE_S, cid=w["cid"], worded_at=time.time(),
-                     figures=figs)]
+                     figures=figs, kind="limiter")]
 
     def _update(self, state: dict, voice_free: bool, speaker_free: bool) -> list[Call]:
         """Every call but the stopped or slow car's, the limiter's and the yellow's (update)."""
@@ -1659,6 +1673,7 @@ class PitCalls:
             entry = (state.get("pit_times") or {}).get("entry_frac")
         wanted: dict = {}                    # key -> words, for everything that is true right now
         together: dict = {}                  # key -> another key said with it (one call, not two)
+        shorts: dict = {}                    # key -> the warning alone with "Box this lap." (Call.short)
         until, take = stop.get("laps_until"), stop.get("take")
         name = tyre_name(state)              # the game's name for the tyres on the car ("Medium")
         xo = state.get("crossover") or {}
@@ -1872,7 +1887,8 @@ class PitCalls:
         if failed:
             which = " and ".join(WHEEL_WORDS.get(w, w) for w in failed)
             gone = "tyre has failed" if len(failed) == 1 else "tyres have failed"
-            wanted[("failed", tuple(failed), tyres.get("sets_used"))] = f"The {which} {gone}. Box this lap."
+            fkey = ("failed", tuple(failed), tyres.get("sets_used"))
+            wanted[fkey] = shorts[fkey] = f"The {which} {gone}. {SHORT_BOX}"
         elif left is not None and left <= 2.0 and tyres_pass_limit(state, stop, left) and not punct \
                 and not (lost_w or lost_b):
             wanted[("tyres", tyres.get("sets_used"))] = tyre_warning_words(tyres)
@@ -1898,6 +1914,7 @@ class PitCalls:
                 head += f" Puncture, {' and '.join(WHEEL_WORDS.get(w, w) for w in punct)}."
                 together[lkey] = pkey
             words = f"{head} {box}"
+            shorts[lkey] = f"{head} {SHORT_BOX}"      # (never the fuel and tyres of this lap's box call)
             bkey = ("box", lap)
             if box_lap and bkey in wanted and bkey not in self._said:
                 call = wanted.pop(bkey)
@@ -1917,6 +1934,7 @@ class PitCalls:
             # the driver stays out on gets the box call for that lap as any stop does ("Box this lap.
             # Fuel, 25 litres. Front Mediums. Keep Rears."): it is not taken into the puncture call.
             head = f"Puncture, {' and '.join(WHEEL_WORDS.get(w, w) for w in punct)}."
+            shorts[pkey] = f"{head} {SHORT_BOX}"
             bkey = ("box", lap)
             if box_lap and bkey in wanted and bkey not in self._said:
                 words = f"{head} {wanted.pop(bkey)}"
@@ -2003,7 +2021,10 @@ class PitCalls:
             for key in [k for k in wanted if k[0] in self.END_DROP]:
                 self._end_drop(key, wanted.pop(key), state, lap)
         # iRacing's pits closed under a caution: nothing says "box" (BOX_WORD), but an emergency.
+        full = {k: wanted.get(k) for k in shorts}
         wanted = self._pits_closed(wanted, together, kinds, state, lap, frac, entry, now)
+        # (A warning the closed pits worded again keeps those words: no short one that says "box".)
+        shorts = {k: s for k, s in shorts.items() if wanted.get(k) == full[k]}
         self._pending = {k: self._pending.get(k, now) for k in wanted}
         # The pit calls come first in `wanted`; once one goes, the info calls wait for the next update
         # the voice is free, so none is queued behind it and dropped as stale (a new best sector, a
@@ -2122,7 +2143,8 @@ class PitCalls:
                                     # (a puncture or a lost part that is it too keeps its news: never in
                                     # the pit lane only)
                                     "box" if key[0] == "plan_changed" and together.get(key) == ("box", lap)
-                                    else key[0], lap, frac, entry)))
+                                    else key[0], lap, frac, entry),
+                                kind=key[0], short=shorts.get(key) if key[0] in SHORT_KINDS else None))
                 info_out = info_out or info
                 urgent_out = urgent_out or not info
                 continue
@@ -2219,7 +2241,7 @@ class PitCalls:
         figs = {"lap": lap, "stop_lap": card.get("stop_lap"), "laps_until": card.get("came_in_from")}
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="pit_in", priority=URGENT, words=words, figures=figs)
-        return [Call(words, urgent=True, cid=cid, worded_at=time.time(), figures=figs)]
+        return [Call(words, urgent=True, cid=cid, worded_at=time.time(), figures=figs, kind="pit_in")]
 
     def _datarun_now(self, state: dict, voice_free: bool = True) -> list[Call]:
         """In the pits, the garage or after the flag, where no other call is made: the practice data
@@ -2235,7 +2257,7 @@ class PitCalls:
         figs = {"lap": player.get("lap"), "line": key[2]}
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="datarun", priority=INFO_LEVEL, words=words, figures=figs)
-        return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs)]
+        return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs, kind="datarun")]
 
     def _brief_now(self, state: dict, voice_free: bool = True) -> list[Call]:
         """In the garage or the pits, where no other call is made: the race brief's line that is due
@@ -2253,7 +2275,7 @@ class PitCalls:
         figs = {"lap": (state.get("player") or {}).get("lap"), "line": key[0], "what": key[1]}
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag=key[0], priority=INFO_LEVEL, words=words, figures=figs)
-        return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs)]
+        return [Call(words, urgent=False, cid=cid, worded_at=time.time(), figures=figs, kind=key[0])]
 
     def _out_call(self, state: dict, lap: int, voice_free: bool = True) -> list[Call]:
         """In the pit lane: "Out P14." once the car has stopped, and again leaving the box, when the
@@ -2277,7 +2299,8 @@ class PitCalls:
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="out", priority=URGENT, words=words, figures=figs)
         self._rejoin_pending[cid] = value
-        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs,
+                     kind="out")]
 
     def _pits_closed(self, wanted: dict, together: dict, kinds: dict, state: dict, lap: int, frac: float,
                      entry: float | None, now: float) -> dict:

@@ -324,6 +324,35 @@ html.stack #deck{display:block}
 html.stack main{display:block}
 html.stack .col{margin-bottom:10px;overflow:visible}
 html.stack #map{height:60vw}
+#rp-go[hidden]{display:none}
+/* Track Guide Mode (state.track_guide; picked in the start window): while it is on this screen shows
+   only the track guide, over everything else and the tabs (which are hidden), in type big enough to
+   read at a glance: what it is doing, the next corner and its tip, the last line said, the circuit.
+   Sized by the screen's width and its height, so it fits a screen on its side. Under the chequered
+   flag, over the tabs. */
+#tgm{position:fixed;inset:0;z-index:1000;background:var(--bg);color:var(--text);display:flex;flex-direction:column;
+  justify-content:center;align-items:center;text-align:center;gap:1.6vh;padding:2vh 3vw;overflow:hidden;
+  font-family:system-ui,"Segoe UI",Roboto,sans-serif;line-height:1.08}
+#tgm[hidden]{display:none}
+#tgm>div:empty{display:none}
+html.tgm nav.tabs{display:none}
+#tg-mode{font-size:clamp(18px,min(2.8vw,4.4vh),44px);font-weight:750;letter-spacing:.12em;color:var(--text2)}
+#tg-status{font-size:clamp(44px,min(12vw,21vh),230px);font-weight:800;letter-spacing:-.01em}
+#tg-status.learning,#tg-status.no_data{font-size:clamp(30px,min(5.6vw,12vh),110px)}
+#tg-status.guiding{color:var(--good)}
+#tg-status.warmup,#tg-status.learning{color:var(--warn)}
+#tg-status.disabled,#tg-status.no_data{color:var(--crit)}
+#tg-sub{font-size:clamp(22px,min(4vw,6.5vh),72px);font-weight:700}
+#tg-sub.warmup{font-size:clamp(34px,min(8vw,12vh),140px)}
+#tg-corner{font-size:clamp(34px,min(6.6vw,12vh),140px);font-weight:800}
+#tg-tip{font-size:clamp(28px,min(5.2vw,9.5vh),110px);font-weight:650}
+#tg-line{font-size:clamp(18px,min(3vw,5vh),48px);color:var(--text2);margin-top:1vh}
+#tg-where{font-size:clamp(16px,min(2.4vw,4vh),38px);color:var(--text2)}
+#tg-note{font-size:clamp(17px,min(2.4vw,4vh),36px);font-weight:700;background:var(--crit);color:#fff;border-radius:8px;
+  padding:.15em .7em}
+/* A short screen (a phone on its side): the last line said keeps to one line, so the longest corner
+   line and its tip still fit, with the circuit's name under them. */
+@media (max-height:420px){#tg-line{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 /* The chequered flag: full screen over everything (the tabs too) when the player finishes a race */
 #chequered{position:fixed;inset:0;z-index:2147483000;background:#000;cursor:pointer}
 #chequered[hidden]{display:none}
@@ -481,6 +510,16 @@ html.stack #map{height:60vw}
   <div id="ps-msg" role="status" aria-live="polite"></div>
   <div class="ps-row"><button type="button" id="ps-cancel">Cancel</button></div>
 </div></dialog>
+<section id="tgm" hidden aria-live="polite" aria-label="Track Guide Mode">
+  <div id="tg-mode">TRACK GUIDE MODE</div>
+  <div id="tg-status"></div>
+  <div id="tg-sub"></div>
+  <div id="tg-corner"></div>
+  <div id="tg-tip"></div>
+  <div id="tg-line"></div>
+  <div id="tg-where"></div>
+  <div id="tg-note"></div>
+</section>
 <dialog id="rp-dlg" aria-labelledby="rp-title"><div class="rp-in">
   <h2 id="rp-title">Which plan for this race?</h2>
   <div id="rp-ask"></div>
@@ -1432,6 +1471,11 @@ async function rpUse(id) {
     : !r ? 'No answer from the app.' : 'The app said no (' + r.status + ').', true);
 }
 $('rp-go').addEventListener('click', rpOpen);
+// The button is there only when there is a plan to pick (state.saved_plans: how many plans GET
+// /api/plans would list now; before a session, every saved plan). None, or no word from the app
+// yet: hidden, and Practice Session has the row to itself.
+function rpShow(n) { $('rp-go').hidden = !(n >= 1); }
+rpShow(0);
 $('rp-cancel').addEventListener('click', () => $('rp-dlg').close());
 $('rp-dlg').addEventListener('click', ev => { if (ev.target === $('rp-dlg')) $('rp-dlg').close(); });
 
@@ -1786,6 +1830,48 @@ $('chequered-video').addEventListener('ended', flagClose);
 $('chequered-video').addEventListener('error', flagClose);
 $('chequered').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); flagClose(); });
 
+// Track Guide Mode (state.track_guide, trackguide.py; picked in the start window): while it is on, this
+// screen shows only the track guide (#tgm), big enough to read at a glance: what it is doing (waiting,
+// the warm-up and its lap, learning the track, guiding, disabled and why, no guide for this layout),
+// the next corner and its tip, the last line Bernie said, and the circuit. Everything else on the
+// page is under it and cannot be pressed, and the tabs are hidden (html.tgm). Every word from the app
+// goes in with textContent. Off (the race engineer): the page as it always was.
+const TG_WORDS = { waiting: 'WAITING', warmup: 'WARM-UP', learning: 'LEARNING THE TRACK', guiding: 'GUIDING',
+  disabled: 'DISABLED', no_data: 'NO GUIDE FOR THIS LAYOUT' };
+const TG_LEAVE = 'Leave the pits to start the warm-up.', TG_LEARN = 'No tips yet. Trying again after each lap.';
+let tgWas = false;
+function tgPut(id, words) {
+  const box = $(id), text = words == null ? '' : String(words);
+  if (box.textContent !== text) box.textContent = text;
+}
+function drawTgm(tg, waiting) {
+  const on = !!(tg && tg.on);
+  if (on !== tgWas) {
+    tgWas = on;
+    $('tgm').hidden = !on;
+    document.documentElement.classList.toggle('tgm', on);
+    $('fit-slot').inert = on;                    // nothing under it takes a key or a press
+    if (on) { if ($('ps-dlg').open) $('ps-dlg').close(); if ($('rp-dlg').open) $('rp-dlg').close(); }
+  }
+  if (!on) return;
+  if ($('chequered-video').getAttribute('src')) flagClose();   // the chequered flag never plays over it
+  const status = TG_WORDS[tg.status] ? tg.status : 'waiting', warm = tg.warmup || {};
+  const nxt = status === 'guiding' && tg.next ? tg.next : null;
+  $('tg-status').className = $('tg-sub').className = status;
+  tgPut('tg-status', TG_WORDS[status]);
+  tgPut('tg-sub', status === 'warmup' ? warm.label : status === 'disabled' ? tg.reason
+    : status === 'learning' ? TG_LEARN : status === 'waiting' ? waiting || TG_LEAVE : '');
+  // The next corner: its number, its short name as Bernie says it (none when it has only the number)
+  // and which way it goes: "Turn 1 \u00b7 TGR Corner \u00b7 right".
+  const turn = nxt && nxt.n != null && nxt.n !== '' ? 'Turn ' + nxt.n : '';
+  const called = nxt ? nxt.say || nxt.name : '';
+  const parts = nxt ? [turn, called === turn ? '' : called, nxt.dir].filter(Boolean) : [];
+  tgPut('tg-corner', parts.join(' \u00b7 '));
+  tgPut('tg-tip', nxt ? nxt.tip : '');
+  tgPut('tg-line', tg.last ? 'Last call: ' + tg.last : '');
+  tgPut('tg-where', tg.layout);
+}
+
 let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
@@ -1794,12 +1880,14 @@ async function tick() {
     const s = await (await fetch('/api/state')).json();
     if (window.tabsCall) window.tabsCall(s);     // the pit call on the Pit tab (tabs.js), before anything can throw
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
+    try { drawTgm(s.track_guide, s.waiting); } catch (e) {}   // Track Guide Mode: its view over the rest
     lastState = s;
     let refit = false;                          // the stop box came or went: fit the screen again, either way
     if (s.session) { drawHeader(s); drawMap(s); drawFuel(s.player, s.practice, s.data_run_sessions); drawTyres(s); drawWeather(s); drawStrategy(s); drawGuide(s); refit = drawStopBox(s); drawTeam(s); drawTiming(s); drawIncidents(s); }
     else refit = drawStopBox({});
     drawPractice(s.data_run);                    // the Practice Session button: the data run on or off
     drawSessions(s.data_run_sessions);           // ... and its 60 and 90: done (with the date) or still to do
+    rpShow(s.saved_plans);                       // Execute Race Plan: only with a saved plan to pick
     if (drawBrief(s.session ? s.race_brief : null)) refit = true;   // the RACE BRIEF card came, went or changed
     const live = !!(s.session && !s.waiting);    // a session on the screens: the Setup chip hides at once
     if (live !== liveSession) { liveSession = live; drawSetupChip(); }
@@ -1812,6 +1900,7 @@ async function tick() {
   } catch (e) { fails++; }
   $('offline').textContent = stopped || 'No data from the app';
   $('offline').style.display = stopped || fails > 8 ? 'inline-block' : 'none';
+  tgPut('tg-note', stopped || (fails > 8 ? 'No data from the app' : ''));   // (the track guide's view covers the bar)
   busy = false;
 }
 setInterval(tick, 250); tick();

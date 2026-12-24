@@ -23,6 +23,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [Race plan](#race-plan)
 - [Race Day Brief](#race-day-brief)
 - [Practice data run](#practice-data-run)
+- [Track Guide Mode](#track-guide-mode)
 - [The Setup page](#the-setup-page)
 - [Spoken pit calls](#spoken-pit-calls)
 - [Choosing the engineer's voice](#choosing-the-engineers-voice)
@@ -240,6 +241,13 @@ the settings in plain words. It is also where the
 set-up lives (the voice, the Claude key, updates and the Stream Deck key):
 the main screen keeps its room for the race.
 
+- **Mode** (at the top of the right-hand side, above the status line):
+  **Race engineer**, the race engineer as always and the default, or **Track
+  guide**, which starts it in [Track Guide Mode](#track-guide-mode): a short
+  tip before each corner and nothing else. While Track guide is picked a red
+  line under it says "Track Guide Mode works only in practice or a test day
+  with no other cars on track." The choice is used at the next **Start** or
+  **Restart**, and kept for next time.
 - **Game:** Le Mans Ultimate or iRacing (whichever is running), one of them, or
   the demo race; whether other PCs and tablets can connect (for the pit screen
   on a tablet); the port; whether to read Le Mans Ultimate's web API; and
@@ -296,7 +304,8 @@ what the app prints) can be cut off; use a taller screen or a smaller Windows
 display scale.
 
 Press **Start**. The status line says what the race engineer is doing, for
-example "Waiting for Le Mans Ultimate" or "Connected: reading the game", and the
+example "Waiting for Le Mans Ultimate" or "Connected: reading the game" (with
+"Track Guide Mode" in front of it when it was started in that mode), and the
 box below shows what it prints (including the address to type on a tablet). The
 **Main screen**, **Pit screen**, **Stops** and **Review** buttons open the
 screens, the same four as the tabs at the top of every page. The **Race
@@ -745,8 +754,8 @@ chequered flag.
 At the top of the first column, above the track map (in window 1 when a
 window at a time is shown): the big **Practice Session** button. It starts the
 [practice data run](#practice-data-run) from the main screen, so you need not
-leave the game. **Execute Race Plan** is beside it, the same size (see
-[Execute Race Plan](#execute-race-plan)).
+leave the game. When there is a saved plan to pick, **Execute Race Plan** is
+beside it, the same size (see [Execute Race Plan](#execute-race-plan)).
 
 - **Press it** and a box opens over the screen, **Practice Session**, asking
   "How long is the practice session?" with two big buttons, **60 minutes** and
@@ -782,6 +791,13 @@ Beside Practice Session, the same size and amber: **Execute Race Plan**. It
 picks the plan the race follows from the plans you saved in the start
 window's [Race Day Brief](#race-day-brief).
 
+**The button is shown only when a plan is available.** In a session that
+means at least one saved plan for this game, track and class (what its box
+would list); before a session, at least one saved plan of any kind. With none
+the button is not there, and Practice Session has the row to itself. Save a
+plan in the start window's Race Day Brief and the button appears by itself
+within a second or two; nothing needs restarting.
+
 - **Press it** and a big box opens: **Which plan for this race?** In a
   session it lists your saved plans for this game, track and class ("Saved
   plans for Spa, LMGT3."); before a session, every saved plan. Each shows its
@@ -791,8 +807,8 @@ window's [Race Day Brief](#race-day-brief).
   practice, qualifying or warm-up, Bernie says its brief (below) at once.
   Press it again later and she says it again.
 - If the app says no, the box stays open and shows why: "This plan is for
-  LMP2, not this session." With no saved plans it says to make one in the
-  start window's Race Day Brief.
+  LMP2, not this session." If no saved plan is left to list by then, it says
+  to make one in the start window's Race Day Brief.
 - **Cancel**, the **Esc** key or a tap outside the box closes it and changes
   nothing.
 
@@ -2235,6 +2251,209 @@ The screens say "practice data run (20 Dec)" beside each figure taken from it.
 With no entry for the car the session runs as it always has (earlier sessions,
 then the assumed figures), and with no practice data at all the main screen
 and the Race Day Brief say **Practice Track Data Required**.
+
+## Track Guide Mode
+
+For learning a circuit. In this mode Bernie does not engineer a race: she
+talks you round the track, corner by corner, and says nothing else. It is for
+Le Mans Ultimate only for now.
+
+**Not yet tried in the real game.** It was built and tested against made-up
+laps and stand-in sessions, so please tell us what you hear.
+
+### Starting Track Guide Mode
+
+1. In the [start window](#the-start-window), at the top of the right-hand
+   side, **Mode** has two choices: **Race engineer** (as always, and the
+   default) and **Track guide**. Pick **Track guide**. A red line appears
+   under it: "Track Guide Mode works only in practice or a test day with no
+   other cars on track."
+2. Press **Start** (or **Restart** if the race engineer is already running:
+   the mode is set when it starts and does not change while it runs). The
+   status line then starts with "Track Guide Mode".
+3. In Le Mans Ultimate, go to **Practice** or a **Test Day** alone, with no
+   other cars, and drive out of the garage.
+
+The choice is kept with your other settings, so the window opens with the
+mode you last used. To get the race engineer back, pick **Race engineer** and
+press **Restart**. From the command line it is `--mode track-guide` (see
+[Options](#options)).
+
+### What Bernie says, and when
+
+- **The opening call.** As the car starts to move away from the garage or
+  its pit box (at once, if the app is started with the car already on track)
+  she says, word for word:
+
+  "Out lap and then 3 laps before we start. Warm up slowly. Don't push until
+  the tyres are warm. I'll guide you through the rest of the track after lap
+  3."
+
+- **The warm-up: the out-lap plus 3 laps.** The app counts your own
+  crossings of the start line on track, never the game's lap number. The
+  first crossing ends the out-lap; the next three end laps 1, 2 and 3. The
+  line crossed in the pit lane does not count. No tips are said during the
+  warm-up.
+- **"Track guide on."** She says this once as you cross the line at the end
+  of lap 3, and the guide starts (a little later if the app is still
+  [learning the track](#learning-the-track)).
+- **The tips.** Before each corner she says its name, or "Turn" and its
+  number, and one short tip: "TGR Corner. Brake hard, trail the brakes to
+  the apex." A corner with no tip is only named, with which way it goes:
+  "Turn 6, left." Each corner gets one line a lap and goes through its tips
+  lap by lap, so over a few laps you hear them all, and then they come round
+  again. The tips for your car's class come first (LMGT3 and GTE have their
+  own, and so do Hypercar, LMP2 and LMP3), then the ones for any car.
+- **The timing.** A tip is said early enough to end at least 1.5 seconds
+  before the braking point. One that can no longer end in time is dropped:
+  she never talks into a braking zone late. Where two corners are too close
+  for both lines, the main braking corner's is said, else the earlier one's.
+  There are no tips in the pit lane, with the car under about 19 mph (a
+  spin, a stop), or while you are not driving the car.
+
+Nothing else is said: no lap times, sectors, gaps or pace, no fuel or tyres,
+no yellow or blue flags, no faster cars, no "Clear.", no penalties or track
+limits, no plans or box countdown, no data run or race brief lines, no
+weather, and no Ask Bernie.
+
+### Learning the track
+
+The game's start line is not the real timing line, and distances taken from
+maps are rough, so the app finds the corners from your own driving. It keeps
+your speed all the way round each full lap, finds where you slow down (by
+about 7 mph or more, and at least 6% of your speed), and lines those places
+up with the layout's corners in lap order. Your braking point for a corner is
+where your own slowing starts, and that is the point each tip is timed to.
+
+- It uses your last three full clean laps (the middle value of them, so one
+  slow lap changes nothing). A lap is not used if the car nearly stops on it,
+  goes back the wrong way, or is not driven on track nearly all the way round
+  (it needs 95% of the lap, so not an in-lap).
+- The corners count as found only when at least 60% of the layout's main
+  braking corners match a place you slow down. Until then the screen says
+  **LEARNING THE TRACK**, "No tips yet. Trying again after each lap.", and
+  she says no tips. "Track guide on." then comes at the first crossing of the
+  line with the corners found.
+- A corner you roll through without slowing (a flat kink) keeps its place
+  from the research, and is spoken only if it has a tip.
+- It learns again in every session: nothing learnt is kept from one session
+  to the next.
+
+### What still gets through
+
+In the mode (warming up, guiding or disabled) only these are said besides the
+guide's own lines:
+
+- the pit limiter calls, "Limiter." and "Limiter off." (see
+  [The pit limiter](#the-pit-limiter));
+- damage that needs the pits, as the warning and "Box this lap." alone, with
+  no fuel or tyre details: a puncture ("Puncture, front left. Box this
+  lap."), a lost wheel ("You've lost the front left wheel. Box this lap."),
+  lost bodywork ("Bodywork off: heavy damage. Box this lap.") and a failed
+  tyre ("The front left tyre has failed. Box this lap.");
+- the voice on/off key, and **Test voice** in the start window;
+- the repeat key, which says the guide's last line again (nothing before she
+  has said one).
+
+The limiter and damage calls go first: a tip that would be late behind one of
+them is dropped. Every other key does nothing in the mode: no plan is locked,
+nothing is read out, and the Ask Bernie key says nothing. While it runs in
+Track Guide Mode the race engineer never asks Claude anything, so the mode
+costs nothing. There is no practice data run and no race plan in the mode
+either; for those, pick **Race engineer**.
+
+### The track guide screens
+
+While the mode is on, **Main** and **Pit** show only the track guide, in type
+big enough to read at a glance. Every other panel and button, and the bar of
+tabs, is gone from them. From top to bottom:
+
+- **TRACK GUIDE MODE**;
+- what it is doing, very big:
+  - **WAITING**: "Leave the pits to start the warm-up." (or the app's waiting
+    message, such as "Waiting for Le Mans Ultimate");
+  - **WARM-UP**, with "Out lap", "Lap 1 of 3", "Lap 2 of 3" or "Lap 3 of 3";
+  - **LEARNING THE TRACK**: "No tips yet. Trying again after each lap.";
+  - **GUIDING**, in green, with the next corner ("Turn 1 · TGR Corner ·
+    right") and its tip under it;
+  - **DISABLED**, in red, with the reason;
+  - **NO GUIDE FOR THIS LAYOUT**, in red;
+- "Last call:" and the last guide line she said (with the voice off, the
+  line she would have said);
+- the circuit and layout ("Fuji Speedway - Grand Prix Circuit").
+
+If the app stops answering, a red note at the foot says so. **Stops**,
+**Review** and **Setup**, if you open them, show a cover in place of the
+page: "Track Guide Mode is on", and under it "This screen is off while Track
+Guide Mode is on. The track guide is on Main and Pit.", with the Main and Pit
+tabs above it to go back. No speeds are shown on these screens, except
+where a tip itself gives one, always in mph ("Slow to just under 31 mph.").
+
+### DISABLED, and why
+
+Track Guide Mode works only in Le Mans Ultimate, in practice or a test day,
+with no other cars on track. In the mode the yellow flag, blue flag and
+faster-car calls are silent with everything else, so it is for a track you
+have to yourself. When that is not so, the screen says **DISABLED** with the
+reason, Bernie says "Track Guide Mode disabled." once, and it stays disabled
+for the rest of that session (the next session starts afresh):
+
+| The screen says | When |
+|---|---|
+| "Another car is on track." | Any car but yours is out of the pits and its garage, at any moment of the session (seen for about a third of a second, so one bad reading does not switch the mode off) |
+| "It works only in practice or a test day." | The session is qualifying, a warm-up or a race |
+| "It works in Le Mans Ultimate only for now." | The game is iRacing, or it is the demo race |
+
+While it is disabled nothing else is said either, except what
+[still gets through](#what-still-gets-through), and Main and Pit keep showing
+the track guide screen. For a race, qualifying, or practice with other cars,
+pick **Race engineer** in the start window and press **Restart**.
+
+### Back to the garage
+
+Going back to the garage with Esc starts it again: the count goes back to
+zero, and the opening call is said again the next time you drive out, with
+the out-lap and 3 laps before the tips. What the app has learnt of the
+corners is kept for the session. A pit stop, or a drive through the pit lane,
+that you drive into resets nothing: the count and the guide carry on when you
+are back on track.
+
+### Which layouts have tips
+
+The corner names and tips are packed with the app, for Le Mans Ultimate's 20
+circuits. Of the game's 41 layouts:
+
+- **21 have tips and are known by the game's own name:** Bahrain (Grand Prix
+  and Outer), Barcelona, COTA (Grand Prix), Daytona, Fuji (Grand Prix),
+  Imola, Interlagos, Laguna Seca, Le Mans (the 24 Hours layout), Lusail
+  (Grand Prix), Monza (Grand Prix and Curva Grande), Paul Ricard (1A and
+  ELMS), Portimao, Road Atlanta, Sebring (the 12 Hours course), Silverstone
+  (Grand Prix, ELMS), Spa and Watkins Glen (with the Boot).
+- **10 have tips, but the game's own name for them has not been seen yet.**
+  They are found by the circuit's name and the lap length, and may not be
+  recognised: COTA National, Imola and Portimao with the ELMS pits,
+  Indianapolis, Long Beach, Lusail Short, Silverstone National, Spa with the
+  ELMS or the Endurance pits, and Watkins Glen Short.
+- **4 have tips but are not recognised until the game's own name for them is
+  added,** because the lap length alone cannot safely tell them from another
+  layout of the same circuit: Le Mans without the chicanes (Mulsanne), Paul
+  Ricard 1A-V2 and 3A, and Silverstone Grand Prix with the Wing pits.
+- **6 have no guide yet:** Bahrain Endurance and Paddock, Fuji Classic, Paul
+  Ricard 1A-V2 Short, Sebring School and Silverstone International.
+
+On a layout with no guide, or one the app does not recognise, she says the
+warm-up words with "No track guide for this layout yet." in place of the last
+sentence, the screen says **NO GUIDE FOR THIS LAYOUT**, and no tips are said.
+When the app does not recognise a track it prints one line with the game's
+name for it and its lap length ("Track guide: no corner data for ..."), which
+is also in `app.log` in the `logs` folder. Send us that line and the layout
+can be added.
+
+**Where the tips come from.** The corner names, numbers and directions come
+from our track research ([TRACK-CORNERS.md](TRACK-CORNERS.md)), and the tips
+from that research and from public Le Mans Ultimate lap-guide videos, written
+in our own words. They have not all been checked on track, so a tip may be
+wrong. Please tell us about any that is.
 
 ## The Setup page
 
@@ -5131,6 +5350,7 @@ start window.
 |---|---|---|---|
 | `--server` | the start window, in the download | Starts the race engineer straight away, with no start window, with every other option at its default (in the download: whichever game is running, other PCs allowed). The start window's **Start** uses it too. From source it changes nothing: `python run.py` never opens the start window. | `--server` |
 | `--source {sim,lmu,iracing,auto}` | `auto` downloaded, `sim` from source | `auto`: whichever game is running. `lmu`: Le Mans Ultimate only. `iracing`: iRacing only (beta). `sim`: the demo race. | `--source lmu` |
+| `--mode {engineer,track-guide}` | `engineer` | `engineer`: the race engineer as always. `track-guide`: [Track Guide Mode](#track-guide-mode), a short tip before each corner and nothing else (Le Mans Ultimate, practice or a test day, no other cars on track). The start window's **Mode** choice is the same thing. | `--mode track-guide` |
 | `--lan` | on downloaded, off from source | Let a tablet or another PC open the screens. | `--lan` |
 | `--no-lan` | | This PC only. | `--no-lan` |
 | `--allow-host NAME` | | Another name the screens may be opened by, such as a name your router gives the PC (repeat it for more). The app always answers to its addresses, `localhost` and this PC's own name; any other name is refused (see [The screens say the name is refused](#the-screens-say-the-name-is-refused)). | `--allow-host race-pc.home.arpa` |
@@ -5596,6 +5816,11 @@ says why.
   "Out P26" for a car that came out P9; that case is fixed (see
   [Where you come out](#where-you-come-out-rejoin)) but the fix has not been
   seen in a race.
+- **Track Guide Mode has not yet been tried in the real game.** Whether Le
+  Mans Ultimate's track names and lap lengths match the packed layouts,
+  whether the corners are found from real laps, and whether each tip comes at
+  the right moment have only been tested with made-up laps. Its tips have not
+  all been checked on track (see [Track Guide Mode](#track-guide-mode)).
 - **The race plan and the practice data run have only been driven in the
   simulator so far**, not in a game. Until a data run has measured a car, two
   of the figures the spreads are compared on are the same for every car: tyre

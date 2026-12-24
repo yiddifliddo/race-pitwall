@@ -7,6 +7,9 @@
     python run.py --source lmu       live Le Mans Ultimate (start it before or after the game)
     python run.py --source iracing   live iRacing (start it before or after the game)
     python run.py --source auto      whichever of the two is running
+    python run.py --source lmu --mode track-guide
+                                     Track Guide Mode: a short tip before each corner and nothing else
+                                     (practice or a test day in Le Mans Ultimate, no other cars on track)
     python run.py --voice on         speak the pit calls in the simulator too
     python run.py --voice-engine windows --voice-speed 1
                                      Windows' own voice instead of Piper, at its normal speed
@@ -60,6 +63,10 @@ SOURCES = {"sim": "simulated race", "lmu": "live Le Mans Ultimate", "iracing": "
            "auto": "live Le Mans Ultimate or iRacing, whichever is running"}
 
 
+# --mode: what the race engineer does for the whole run (the start window's "Mode" choice sends one of
+# them at every Start). The first is the default: the race engineer as always. The second is Track
+# Guide Mode (race_engineer/trackguide.py; server.App's `mode`).
+MODES = ("engineer", "track-guide")
 SETUP_FLAG = "--setup-claude"
 # The download with no options opens the start window; --server (or any other option) starts the
 # console race engineer straight away, as before. The start window's Start uses --server too.
@@ -73,7 +80,8 @@ MODULES = ("apicost", "auto_source", "bernie", "brakes", "briefwindow", "claude_
            "lmu_source", "lostparts", "menufuel", "model", "netinfo", "penalties", "pitbook", "pitcalls", "pitcycle",
            "pitlog", "plans", "punctures", "raceday", "racelength", "racepace", "raceplan", "radio", "radiolog", "rejoin",
            "results_xml", "rivallaps", "savedplans", "schedule", "sectors", "server", "simulator", "stoptime", "stopwatch",
-           "strategist", "streamdeck", "team", "track", "traffic", "tyreleft", "tyres", "undercut", "updater",
+           "strategist", "streamdeck", "team", "track", "trackcorners", "trackguide", "traffic", "tyreleft", "tyres",
+           "undercut", "updater",
            "voice", "voice_helper", "weather", "yellows")
 VOICE_EXE = Path("voice") / "RaceEngineerVoice.exe"
 
@@ -228,6 +236,12 @@ def main() -> None:
     ap.add_argument("--plan-calls", choices=["on", "off"], default="on",
                     help="with the voice on, read the plans out once in a race when they are ready and none is "
                          "locked, and ask which one (default: on)")
+    ap.add_argument("--mode", choices=list(MODES), default=MODES[0],
+                    help="what the race engineer does for the whole run: engineer = the race engineer as always; "
+                         "track-guide = Track Guide Mode, where Bernie says a short tip before each corner after "
+                         "an out lap and 3 warm-up laps and nothing else but the pit limiter and damage calls, and "
+                         "the screens show only the track guide. Track Guide Mode works only in Le Mans Ultimate, "
+                         "in practice or a test day with no other cars on track (default: engineer)")
     ap.add_argument("--ask-bernie", choices=["on", "off"], default=None,
                     help="Ask Bernie: the backtick key (or the pages' button) works out one plan for boxing next "
                          "lap, Claude's when a key is loaded, and a second press locks it (default: as last "
@@ -347,7 +361,7 @@ def main() -> None:
               radio_calls={k: getattr(args, f"{k}_calls") == "on"
                            for k in ("lap", "tyre", "temp", "out", "pace", "close", "limits")},
               tracks_dir=args.tracks, ducking_setting=ducking_choice(args, ap), allow_hosts=allow_hosts,
-              **voice_choice(args, ap))
+              mode=args.mode, **voice_choice(args, ap))
     # Updates: fetched and put in by the download; from source only "X is out" (updater.py). Never
     # while a game runs or a session is live; nothing at all with --no-update-check. (getattr: the
     # tests' stand-in Apps have neither.)

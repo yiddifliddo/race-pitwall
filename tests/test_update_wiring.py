@@ -270,7 +270,7 @@ class HttpTests(unittest.TestCase):
         self.app._wait("Waiting for Le Mans Ultimate or iRacing.")
         waiting = self.get("/api/state")
         self.assertEqual(set(waiting), {"waiting", "server_time", "voice", "claude", "bernie", "baseline", "data_run",
-                                        "data_run_sessions", "race_brief", "rain_check"})
+                                        "data_run_sessions", "race_brief", "rain_check", "saved_plans"})
         self.assertIsNone(waiting["baseline"])
         self.assertIsNone(waiting["data_run"])
 

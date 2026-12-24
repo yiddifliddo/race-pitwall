@@ -152,7 +152,7 @@ The live state. It has one of these shapes:
 | Shape | When | Pages |
 |---|---|---|
 | `{}` | Right after start-up, before the first update | Draw nothing yet |
-| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null, "race_brief": null, "data_run_sessions": null, "rain_check": null}` | The source has nothing to show yet (game not running, no session, no telemetry from your car, a replay playing: "Replay playing. Paused until you are back in the live session." in Le Mans Ultimate, "Replay playing. Waiting for live driving." in iRacing; in iRacing your car past the 64 cars it sends to apps: "Your car is not in iRacing's telemetry: ...", with the `irsdkLogAllCar` fix), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
+| `{"waiting": "...", "server_time": ..., "voice": {...}, "claude": {...}, "bernie": {...}, "baseline": null, "data_run": null, "race_brief": null, "data_run_sessions": null, "rain_check": null, "saved_plans": 0}` (and `"track_guide": {...}` in Track Guide Mode) | The source has nothing to show yet (game not running, no session, no telemetry from your car, a replay playing: "Replay playing. Paused until you are back in the live session." in Le Mans Ultimate, "Replay playing. Waiting for live driving." in iRacing; in iRacing your car past the 64 cars it sends to apps: "Your car is not in iRacing's telemetry: ...", with the `irsdkLogAllCar` fix), or a reading came without your car in it before there was any good state ("Waiting for your car's data") | Keep the last picture and show the message |
 | The full state, below | Normally | Draw everything |
 | The full state with `"waiting": "Waiting for your car's data"` | A snapshot came without your car in it: this is the last good state again | Draw it and show the message |
 | `{"error": "..."}` | An error before anything was published, for example on the very first read (the loop keeps trying) | Show "Data stopped: " and the error |
@@ -247,6 +247,7 @@ and says "App not answering: staying on this screen".
 | `update` | Since 0.7.0. Null while a session is live or a game runs (or with no updater), else `{"version", "kind", "mode", "state", "line", "latest", "ready", "notes_url"}` as in [GET /api/update](#get-apiupdate). |
 | `claude_key` | The "Key loaded" tick the start window shows: `{"state", "text"}`, `state` `"ok"` ("✓ Key loaded"), `"failing"` ("Key loaded, link failing": a key, and the last call failed), `"none"` ("No key") or `"off"` (`--no-claude`: "Claude off"; Claude's package missing: "Claude not installed", or "Claude not in this build"). Never any part of the key. The Setup page's Claude panel shows the same tick (from `/api/claude`'s `tick`). |
 | `ask_bernie` | Ask Bernie switched on (`true`) or off |
+| `mode` | What the app was started as (`run.py --mode`, the start window's **Mode**): `"engineer"`, the race engineer as always, or `"track-guide"`, Track Guide Mode (the state's [track_guide](#track_guide)). It never changes while the app runs. The start window's status line starts "Track Guide Mode" for the second. |
 
 Nothing about updates is ever in [`/api/state`](#get-apistate): the pit screen
 and the review page never see it.
@@ -781,6 +782,7 @@ update with the car in the last second (`done` false). Its radio log line has
 | From another PC | `403` |
 | With an `Origin` header that is not this app's own page | `403` (another web site cannot press keys) |
 | No body, more than 200 bytes, not JSON, or an unknown action | `400` |
+| In Track Guide Mode (`/api/health` `mode` `"track-guide"`) | `voice` as ever. `repeat`: the guide's last line again, `200 {"ok": true, "done": true, "said": "<the line>"}`; before she has said one, `done` false and `said` `""`. Every other action: `200 {"ok": true, "done": false, "said": ""}`; nothing is said, locked or asked of Claude. |
 
 ### POST /api/bernie
 
@@ -798,6 +800,7 @@ to is refused. At most 200 bytes.
 | `{"action": "lock"}` with no plan on offer (never asked, lapsed, locked already) | `409 {"ok": false, "error": "no plan on offer", "said": "No plan on offer.", "bernie": {...}}` |
 | `{"action": "lock"}` after the plan's box lap has gone by | `409 {"ok": false, "error": "that stop has gone by", "said": "That stop has gone by: ask again.", ...}`: nothing locked, and the engineer says so |
 | `{"action": ...}` while switched off | `409 {"ok": false, "error": "Ask Bernie is off", ...}` |
+| Any body in Track Guide Mode | `409 {"ok": false, "error": "Track Guide Mode is on: Ask Bernie is off.", "bernie": {...}}`: no check, no lock, and the switch stays off (nothing is saved) |
 | `{"on": false}` or `{"on": true}` | `200 {"ok": true, "bernie": {...}}`; saved in `settings.json` (`ask_bernie`, and the start window's tick) for the next start |
 | Another web site's `Origin` | `403` |
 | No body, more than 200 bytes, not JSON, or anything else | `400` |
@@ -910,6 +913,10 @@ yet); with no session, every saved plan. Newest saved first.
 | `plans` | list | The saved plans listed: `id` (12 hex digits), `name`, `summary` (its stops and start in a line), the game, track, car model and class it was made for, `saved` (local time), `stop_laps`, and `in_use` (it is the race plan now) |
 | `in_use` | string or null | The id of the saved plan that is the race plan now; null with none, or a race plan not picked from the saved plans |
 | `problem` | string or null | Plain words when the saved plans file cannot be read ("The saved plans file is damaged ...", "... from a newer version ...") or "Logs are off: there are no saved plans."; `plans` is then empty |
+
+How many plans this list would have now is in the state as `saved_plans`
+(see [Top-level keys](#top-level-keys)): Main shows its **Execute Race Plan**
+button only when that is 1 or more.
 
 ### GET /api/plan
 
@@ -1168,6 +1175,7 @@ The plan the page sends, and the plan as kept:
 | A `v` that is not 1, or a `saved` that is not a time | `400`, "The plan is from another version" / "The plan's saved time is not a time" |
 | A race in laps with a stop on or after its last lap | `400`, "Every stop lap must come before the race's last lap" |
 | A formation lap that is not 0 or 1 | `400`, "The formation lap is 0 or 1" |
+| Any JSON body in Track Guide Mode | `409 {"ok": false, "error": "Track Guide Mode is on: no race plan. Pick Race engineer in the start window to use one."}`: no plan is kept, picked or cleared |
 | Logs are off (`--no-log`) | `409 {"ok": false, "error": "Logs are off: the race plan cannot be kept."}` |
 | The file could not be written, or removed | `500`, "The race plan could not be saved: nothing changed" / "The race plan could not be cleared: nothing changed" |
 
@@ -1197,6 +1205,7 @@ done for a moment: the next state has the new one).
 | `{"on": false}` | `200 {"ok": true, "data_run": null}`. Always done: with no run on there is nothing to stop. |
 | `{"on": true}` with no session on the screens | `409 {"ok": false, "data_run": null, "error": "No session yet: join a practice session in the game, then start the data run."}` |
 | `{"on": true}` in a race or qualifying | `409`, "A data run is for a practice session: it cannot be started in a race or qualifying." |
+| Any JSON body in Track Guide Mode | `409`, "Track Guide Mode is on: no practice data run. Pick Race engineer in the start window for one." Nothing starts or stops. |
 | Anything but exactly one `on` that is true or false, and at most `minutes` beside it | `400 {"ok": false, "data_run": ..., "error": "Send {\"on\": true} or {\"on\": false}"}` |
 | `minutes` other than the whole number 60 or 90 (`45`, `"60"`, `60.0`, `true`, `null`) | `400`, "The minutes must be 60 or 90" |
 | A body over 100 bytes | `413`, "Too much data" |
@@ -1593,10 +1602,12 @@ the last call of the race.) A car that retired with the race still running shows
 | `claude` | object | The Claude link's status: [GET /api/claude](#get-apiclaude) without `can_set_key` (which depends on who asks), and `tick`, the "Key loaded" tick as `claude_key` in [GET /api/health](#get-apihealth). Also in the waiting state. |
 | `bernie` | object | Ask Bernie ([bernie](#bernie)). Also in the waiting state. |
 | `rain_check` | object or null | Claude's re-check of the race plan in the wet ([rain_check](#rain_check)); null in the waiting state |
+| `saved_plans` | int | How many plans [GET /api/plans](#get-apiplans) would list now: the saved plans for this game, track and class in a session, every saved plan in the waiting state. Main shows **Execute Race Plan** only when it is 1 or more (hidden at 0, and until the first state arrives). 0 with logs off or a saved plans file that cannot be read. The file is looked at (its time and size) at most once a second and read again only when they have changed. Also in the waiting state. |
+| `track_guide` | object or null | Track Guide Mode ([track_guide](#track_guide)): what its screens show. Null in race engineer mode (not there at all in its waiting state); always an object in Track Guide Mode, the waiting state included. |
 | `error` | string | Only there when the loop has failed since the last good update: the state is stale ("Data stopped" on the pages) |
 | `error_log` | string or null | With `error`: the name of the file in the log folder that holds the error's details (`errors.log`), or null when none was written |
 
-`session.track_rev`, `server_time`, `voice`, `claude`, `bernie` and `error` are added by `App`; a state made
+`session.track_rev`, `server_time`, `voice`, `claude`, `bernie`, `saved_plans`, `track_guide` and `error` are added by `App`; a state made
 by calling `Engineer.update()` directly (as the tests do) does not have them.
 
 ### session
@@ -2246,6 +2257,43 @@ With nothing locked, a race plan that is followed gives the same guide with
 run one with `key` `"datarun"`, `name` `"Practice data run"` and `headline`
 `"Data run"` (its `sub` is the run's note). The pages tell them from a locked
 plan by the key, and show no Unlock button for them.
+
+### track_guide
+
+Track Guide Mode (trackguide.py; the start window's **Mode**, `--mode
+track-guide`). Null in race engineer mode (and not in its waiting state at
+all). In Track Guide Mode it is always an object, in the waiting state too
+(`status` `"waiting"`, `warmup` at "Out lap", `corners` 0, the rest null).
+While it is an object with `on` true, Main and Pit draw only the track guide,
+and Stops, Review and Setup a cover.
+
+```json
+{"on": true, "status": "guiding", "reason": null,
+ "warmup": {"crossings": 4, "label": "Done"},
+ "layout": "Fuji Speedway - Grand Prix Circuit",
+ "next": {"n": "1", "name": "TGR Corner", "say": "TGR Corner", "dir": "right",
+          "tip": "Brake hard, trail the brakes to the apex.",
+          "line": "TGR Corner. Brake hard, trail the brakes to the apex.",
+          "dist_m": 412, "key": true},
+ "last": "Track guide on.", "corners": 16}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `on` | bool | Always true: the app was started in Track Guide Mode |
+| `status` | string | `"waiting"` (no run yet: the car has not left the pits, or it is back in the garage), `"warmup"` (the out-lap and 3 laps), `"learning"` (the warm-up is done but the corners are not lined up with the driver's laps yet), `"guiding"` (tips are said), `"disabled"`, or `"no_data"` (no guide for this layout, or the layout is not known) |
+| `reason` | string or null | With `"disabled"`: "It works in Le Mans Ultimate only for now.", "It works only in practice or a test day." or "Another car is on track.", kept for the rest of the session. With `"no_data"`: "No track guide for this layout yet." Else null |
+| `warmup` | object | `crossings`, 0 to 4: the car's own crossings of the start line on track since it left the pits (never the game's lap number). `label`: "Out lap", "Lap 1 of 3", "Lap 2 of 3", "Lap 3 of 3", then "Done" |
+| `layout` | string or null | The circuit and layout in words (the packed file's `title`); null when the layout is not known |
+| `next` | object or null | Only while `"guiding"`: the nearest corner ahead. `n` (its number as said, "1", "8A"; null with none), `name` (the research name, or null), `say` (as she calls it: the short name, else "Turn n"), `dir` (the word: "left", "right", "kink", "chicane", "right then left", "left then right"; null with none), `tip` (this lap's tip without the name; null with none), `line` (the whole line as it would be said; null for a corner that is not spoken), `dist_m` (metres to the corner: its slowest point on the driver's laps, or its place from the research when no slow-down was found for it) and `key` (one of the lap's main braking corners) |
+| `last` | string or null | The last guide line given to the voice this session: the opening call, "Track guide on.", "Track Guide Mode disabled." or a tip |
+| `corners` | int | The layout's corners placed on the lap once the line-up with the driver's laps is accepted; 0 before |
+
+The lines themselves go to the voice as info calls with the one tag `guide`.
+Every other line is stopped before the voice in this mode (the radio log has
+it as dropped, why "track guide mode"), but the pit limiter's calls, a
+puncture, a lost wheel or bodywork and a failed tyre in their short words
+(the warning and "Box this lap."), and the voice key and the voice test.
 
 ### baseline
 

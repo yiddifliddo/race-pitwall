@@ -18,12 +18,13 @@ from urllib.parse import parse_qs, urlparse
 
 from . import (__version__, apicost, auto_source, bernie, datarun, debuglog, ducking, hazards, history,
                iracing_source, keys, lmu_source, netinfo, pitbook, raceday, raceplan, results_xml, savedplans,
-               schedule, streamdeck, voice, yellows)
+               schedule, streamdeck, trackcorners, trackguide, voice, yellows)
 from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
 from .pitcalls import Call, PitCalls, brief_short_words, car_moment, gaps_figures, gaps_now_words, out_place_words
-from .pitcalls import closed_words
+from .pitcalls import SHORT_KINDS, closed_words
+from .limiter import OFF_WORDS as LIMITER_OFF_WORDS, ON_WORDS as LIMITER_ON_WORDS
 from .radio import SAFETY_TAGS, Radio
 from .radiolog import RadioLog
 from .pitcalls import plans_words as pitcalls_plans_words
@@ -79,6 +80,10 @@ PLAN_METHODS = {"/api/plan": "GET, POST", "/api/plan/figures": "GET", "/api/plan
                 "/api/datarun": "POST", "/api/plans": "GET"}
 PLAN_ID = re.compile(r"^[0-9a-f]{12}$")     # a saved plan's id (savedplans.new_id)
 NO_LOGS_PLANS = "Logs are off: there are no saved plans."
+# Main's Execute Race Plan button is shown only when there is a plan to pick: state["saved_plans"] is
+# how many plans GET /api/plans would list now (App.saved_plans_count). The saved plans file is looked
+# at for that at most this often (its time and size only), and read again only when they have changed.
+PLANS_LOOK_S = 1.0
 PLAN_GONE = "That saved plan is not there any more: pick another."
 PLAN_QUERY_FIELDS = ("game", "track", "car", "cls", "kind")
 SPREADS_FIELDS = frozenset(PLAN_QUERY_FIELDS + ("race", "typed", "tyre_sets", "formation_laps"))
@@ -122,6 +127,60 @@ GAPS_FRESH_S = 1.0              # the gaps key says nothing from an update with 
 # their voice tags.
 LAP_KEYS = {"pace": "pace_key", "sectors": "sectors_key", "consistency": "consistency_key",
             "limits": "limits_key"}
+# What the app does for the whole run (run.py --mode, App's `mode`; /api/health "mode"): the race
+# engineer as always, or Track Guide Mode (trackguide.py), where Bernie says a short tip before each
+# corner and nothing else. In Track Guide Mode one gate in App._say lets through only the guide's own
+# lines (src GUIDE_SRC), the pit limiter's two calls, a puncture, a lost wheel or bodywork and a
+# failed tyre in their short words (pitcalls.Call.short: the warning and "Box this lap."), and the
+# voice key and the voice test (even_if_off). Every other line is not said: it never reaches the voice
+# (so not its "Last call:" either) and the radio log has it as dropped, why GUIDE_BLOCKED.
+MODE_ENGINEER, MODE_TRACK_GUIDE = "engineer", "track-guide"
+GUIDE_SRC = "guide"
+GUIDE_BLOCKED = "track guide mode"
+GUIDE_LIMITER = "limiter"                 # pitcalls.Call.kind of "Limiter." and "Limiter off."
+# The plain reasons the pages and scripts get for what Track Guide Mode does not do (409).
+GUIDE_NO_DATARUN = "Track Guide Mode is on: no practice data run. Pick Race engineer in the start window for one."
+GUIDE_NO_PLAN = "Track Guide Mode is on: no race plan. Pick Race engineer in the start window to use one."
+GUIDE_NO_BERNIE = "Track Guide Mode is on: Ask Bernie is off."
+# The guide's lines made ahead for the Piper voice (Speaker.precache), with the limiter's two: at most
+# this many for a layout, the ones heard first (TrackGuide.lines_to_premake), so one layout always fits
+# in what the voice helper keeps (voice_helper.CACHE_MAX, never emptied while it runs). A second long
+# layout, another class or another voice speed in the same run can fill it: a line past it is made as
+# it is said, and dropped if that makes it late. Looked at again every GUIDE_PREMAKE_S.
+GUIDE_PREMAKE_MAX = 96
+GUIDE_PREMAKE_S = 2.0
+
+
+def guide_mode(app) -> bool:
+    """The app was started in Track Guide Mode (read with getattr: the tests' stand-in Apps have no mode)."""
+    return getattr(app, "mode", MODE_ENGINEER) == MODE_TRACK_GUIDE
+
+
+def guide_pass(words, src: str, even_if_off: bool = False) -> tuple[bool, str | None]:
+    """Track Guide Mode's gate for one line on its way to the voice (App._say): (it may be said, the
+    words to say in place of its own or None). Through: the guide's own lines, the voice key and the
+    voice test (`even_if_off`), the pit limiter's calls, and a puncture, a lost wheel or bodywork and
+    a failed tyre, said as the call's short words when it has them (a call iRacing's closed pits
+    worded again has none and is said as it is). Everything else is not said."""
+    if src == GUIDE_SRC or even_if_off:
+        return True, None
+    if src != "pit":
+        return False, None
+    kind = getattr(words, "kind", None)
+    if kind == GUIDE_LIMITER or (kind is None and str(words) in (LIMITER_ON_WORDS, LIMITER_OFF_WORDS)):
+        return True, None
+    if kind in SHORT_KINDS:
+        short = getattr(words, "short", None)
+        return True, short if isinstance(short, str) and short.strip() and short != str(words) else None
+    return False, None
+
+
+def guide_waiting() -> dict:
+    """state["track_guide"] while there is no session (the app waits for a game): the track guide's
+    screen stays up, with nothing on it yet."""
+    return {"on": True, "status": "waiting", "reason": None,
+            "warmup": {"crossings": 0, "label": trackguide.warmup_label(0)},
+            "layout": None, "next": None, "last": None, "corners": 0}
 
 
 def is_loopback(address) -> bool:
@@ -615,10 +674,24 @@ class App:
                  key_settings: dict | None = None, plan_calls: bool = True, traffic_calls: bool = True,
                  radio_calls: dict | None = None, tracks_dir: str | Path | None = None,
                  ducking_setting: dict | None = None, ducker=None, ask_bernie: bool = True,
-                 allow_hosts=()):
+                 allow_hosts=(), mode: str = MODE_ENGINEER):
         # Names the pages and the API answer to besides the addresses, localhost and this PC's own
         # name (--allow-host; name_allowed): any other name is refused (DNS rebinding).
         self.allow_hosts = allow_host_names(allow_hosts)
+        # What the app does for the whole run (run.py --mode): MODE_ENGINEER, the race engineer as
+        # always, or MODE_TRACK_GUIDE ("track_guide" is read as the same word; anything else is the
+        # race engineer). Kept before the first session is started, which builds the mode's parts
+        # (_new_engineer). `track_guide`: this session's trackguide.TrackGuide (None in race engineer
+        # mode); `_guide_lines`: its lines of this update still to hand to the voice (_speak);
+        # `_guide_said`: the last of its lines that went to the voice (the repeat key);
+        # `_guide_shown`: state["track_guide"] as last published.
+        self.mode = MODE_TRACK_GUIDE if isinstance(mode, str) and mode.strip().lower().replace("_", "-") \
+            == MODE_TRACK_GUIDE else MODE_ENGINEER
+        self.track_guide: trackguide.TrackGuide | None = None
+        self._guide_lines: list = []
+        self._guide_said: str | None = None
+        self._guide_shown: dict | None = None
+        self._guide_premade: tuple = (float("-inf"), ())
         # Spoken pit calls on this PC; the pit page can switch them on and off, the start window (and /setup) picks
         # the voice. Piper runs in its own helper process (voice.py); the choice made on the page
         # is kept in `settings_path` (settings.json) for the next start.
@@ -661,7 +734,8 @@ class App:
         if strategist is None and use_claude and log_dir and self.strategist.costs is None:
             self.strategist.costs = apicost.Book(Path(log_dir) / apicost.FILE_NAME)
         # Ask Bernie (bernie.py): the key, the pages' buttons and POST /api/bernie; on by default.
-        self.bernie = bernie.AskBernie(on=ask_bernie, strategist=self.strategist)
+        # (Off for the whole run in Track Guide Mode, whatever is saved, and nothing is saved by that.)
+        self.bernie = bernie.AskBernie(on=ask_bernie and not guide_mode(self), strategist=self.strategist)
         # While it works its plan out, the routine calls wait (_speak): since when (its clock), and the
         # lap time at the line held here meanwhile (_hold_quiet).
         self._quiet_since: float | None = None
@@ -731,6 +805,11 @@ class App:
         # and only read by a request's thread.
         self._now: dict | None = None
         self._run_now: dict | None = None
+        # The saved plans as last read for state["saved_plans"] (saved_plans_count): (when the file was
+        # last looked at, its time and size then, its plans), and the last count: (those plans, the
+        # session it was for, how many). Only the update loop's thread uses them.
+        self._plans_kept: tuple | None = None
+        self._plans_counted: tuple | None = None
         # Earlier sessions' figures as last looked up for /api/plan/figures (_plan_seed).
         self._seed_kept: dict[tuple, tuple] = {}
         self._seed_lock = threading.Lock()
@@ -763,7 +842,11 @@ class App:
         if new_session is not None:
             new_session()
         engineer_done(getattr(self, "engineer", None))   # the last session's: its data run's figures are kept
-        self.engineer = Engineer(strategist=self.strategist, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
+        # Track Guide Mode: this session's engineer gets a link that is switched off, so its plan picker
+        # and its rain check never ask Claude (and nothing is paid) for plans nobody sees or hears in the
+        # mode, a race it is disabled in too. The app's own link stays as it is: the key, its tick.
+        link = Strategist(enabled=False) if guide_mode(self) else self.strategist
+        self.engineer = Engineer(strategist=link, log_dir=self.log_dir, tyre_sets=self.tyre_sets,
                                  team=self.team, tracks_dir=getattr(self, "tracks_dir", None),
                                  book=getattr(self, "book", None))
         # The car book: the Engineer's data run reads the car's entry from it and writes a finished
@@ -803,10 +886,81 @@ class App:
         self.calls = PitCalls(gap_calls=self.gap_calls and not r["lap"], sector_calls=self.sector_calls,
                               plan_calls=self.plan_calls, choose_keys=self.choose_keys(), log=self.radio_log)
         self.traffic = Traffic(calls_on=self.traffic_calls)
+        if guide_mode(self):
+            self._new_guide()                    # Track Guide Mode: its own parts in place of those three
+        else:
+            self.track_guide = None              # (the race engineer: everything above as it always was)
         self.traffic.log = self.radio_log        # a lost warning said again, or not: in the radio log
         self.speaker.last = self.speaker.last_worded_at = None   # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
         self._track_rev = None
+
+    def _new_guide(self) -> None:
+        """Track Guide Mode's parts for a new session (_new_engineer): the call makers that have a
+        switch are off for it, whatever the start window's ticks say, and nothing is saved by that
+        (the radio's lap, tyre, temperature, retirement, pace and track limits calls, the pit calls'
+        gaps, sectors and plans, the traffic calls, Ask Bernie); the radio still knows a car alongside
+        as the driver ticked it, so the limiter's and the damage calls still wait for it. The calls
+        with no switch are stopped at the one gate (_say). And a new TrackGuide, which finds the
+        layout's corners itself (trackcorners.lookup; a track it has none for goes to the console,
+        once, so it is in app.log and can be added)."""
+        r = self.radio_calls
+        self.radio = Radio(lap_calls=False, gap_calls=False, tyre_calls=False, temp_calls=False, out_calls=False,
+                           pace_calls=False, close_calls=r["close"], log=self.radio_log, limits_calls=False)
+        self.calls = PitCalls(gap_calls=False, sector_calls=False, plan_calls=False, choose_keys=self.choose_keys(),
+                              log=self.radio_log)
+        self.traffic = Traffic(calls_on=False)
+        self.bernie.set_on(False)
+        self.track_guide = trackguide.TrackGuide(
+            True, lookup=lambda name, length_m: trackcorners.lookup(name, length_m, log=print))
+        self._guide_lines, self._guide_said = [], None
+        self._guide_shown = guide_waiting()
+        self._guide_premade = (float("-inf"), ())
+
+    def _guide_tick(self, snap, state: dict) -> None:
+        """Once an update, after the engineer's: Track Guide Mode's own update. state["track_guide"]
+        is what its screens show (None in race engineer mode), and its lines for this update wait for
+        _speak. A fault in it never stops the loop: the screens keep what they last showed and
+        nothing is said."""
+        guide = getattr(self, "track_guide", None)
+        if guide is None:
+            state["track_guide"] = None
+            return
+        try:
+            shown, lines = guide.update(snap, state)
+            if shown is not None:
+                self._guide_shown = shown
+            self._guide_lines = list(lines)
+        except Exception:                        # noqa: BLE001 - no tip rather than a stopped loop
+            self._guide_lines = []
+        state["track_guide"] = self._guide_shown
+
+    def _guide_speak(self) -> None:
+        """Track Guide Mode's lines of this update, handed to the voice after the pit calls (the
+        limiter's and the damage calls are urgent and go first; a tip that would be late then is
+        dropped in the voice's queue by its `until` and `stale_s`, never said late). Info level, one
+        tag: a newer guide line takes the place of one still waiting, so two never queue up."""
+        lines, self._guide_lines = getattr(self, "_guide_lines", None) or [], []
+        for line in lines:
+            self._say(line, src=GUIDE_SRC, urgent=False, priority=INFO, stale_s=getattr(line, "stale_s", None),
+                      tag=getattr(line, "tag", None) or trackguide.TAG, until=getattr(line, "until", None))
+
+    def _guide_phrases(self) -> tuple:
+        """The lines to make ahead for the Piper voice in Track Guide Mode: the limiter's two and the
+        layout's guide lines for the car's class, the ones heard first, GUIDE_PREMAKE_MAX at most
+        in all. Worked out again every GUIDE_PREMAKE_S (the layout and the class are known a little
+        after the session starts)."""
+        at, kept = getattr(self, "_guide_premade", (float("-inf"), ()))
+        now = time.monotonic()
+        if now - at >= GUIDE_PREMAKE_S:
+            fixed = (LIMITER_ON_WORDS, LIMITER_OFF_WORDS)
+            try:
+                lines = tuple(self.track_guide.lines_to_premake(GUIDE_PREMAKE_MAX - len(fixed)))
+            except Exception:                    # noqa: BLE001 - nothing made ahead rather than a fault
+                lines = ()
+            kept = fixed + lines
+            self._guide_premade = (now, kept)
+        return kept
 
     def _publish_track(self, snap) -> None:
         self._track_rev = getattr(self.source, "outline_rev", 0)
@@ -1034,7 +1188,13 @@ class App:
                                           "bernie": self.bernie_state(),
                                           # No session: no race plan followed, no data run, no brief.
                                           "baseline": None, "data_run": None, "race_brief": None,
-                                          "data_run_sessions": None, "rain_check": None}).encode()
+                                          "data_run_sessions": None, "rain_check": None,
+                                          # Execute Race Plan on Main: every saved plan counts.
+                                          "saved_plans": self._plans_shown(),
+                                          # Track Guide Mode's screen stays up while the app waits
+                                          # (in race engineer mode there is no "track_guide" here).
+                                          **({"track_guide": guide_waiting()} if guide_mode(self) else {})}
+                                         ).encode()
 
     def run_forever(self) -> None:
         finished_at = None
@@ -1067,6 +1227,13 @@ class App:
                         state["race_brief"] = self._brief_state(snap, state)
                     except Exception:                      # noqa: BLE001 - no brief rather than a stopped loop
                         state["race_brief"] = None
+                    # Track Guide Mode's own update (state["track_guide"]: None in race engineer mode).
+                    try:
+                        self._guide_tick(snap, state)
+                    except Exception:                      # noqa: BLE001 - no guide rather than a stopped loop
+                        state["track_guide"] = getattr(self, "_guide_shown", None)
+                    # How many saved plans Execute Race Plan would list now: Main hides its button at 0.
+                    state["saved_plans"] = self._plans_shown(in_pass=True)
                     if snap.finished:
                         # The flag + RESULTS_AFTER_S: the race goes on the pending list for its results file.
                         self._over_at = self._over_at or started
@@ -1166,12 +1333,13 @@ class App:
             # next free moment instead (behind the urgent call it would be dropped as stale).
             getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
             getattr(self.traffic, "hold_back", lambda why: False)("pit")   # ... the slower cars too
+        guide = guide_mode(self)               # Track Guide Mode: most of these are stopped at _say's gate
         for words in pit:
             urgent = getattr(words, "urgent", True)
-            self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None),
-                      until=getattr(words, "until", None))
-            if not urgent:                     # one info call at a time: the radio's wait for it
-                self.radio.spoke(words)
+            ok = self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None),
+                           until=getattr(words, "until", None))
+            if not urgent and (ok or not guide):   # one info call at a time: the radio's wait for it
+                self.radio.spoke(words)            # (never for a line Track Guide Mode did not say)
         for words in self.radio.calls:
             if self._quiet_holds(words, hold):     # the lap time at the line: after Bernie's plan
                 self._hold_quiet(words, src="radio")
@@ -1179,10 +1347,16 @@ class App:
             self._say(words, src="radio", urgent=False, priority=words.priority, stale_s=words.stale_s,
                       tag=words.tag)
         for words in self.traffic.calls:
-            self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
-                      tag=words.tag)
-            if words.priority == INFO:         # the slower cars ahead: the radio's next info call
-                self.radio.spoke(words)        # waits for it, as for a pit call's info line
+            ok = self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                           tag=words.tag)
+            if words.priority == INFO and (ok or not guide):   # the slower cars ahead: the radio's next info
+                self.radio.spoke(words)        # call waits for it, as for a pit call's info line
+        if guide:
+            # Track Guide Mode: its own lines after the pit calls, and its lines made ahead for the
+            # Piper voice in place of the traffic and hazard lines, which are never said in it.
+            self._guide_speak()
+            self.speaker.precache(self._guide_phrases())
+            return
         # (and the stopped or slow car ahead: said at once or not at all, hazards.py; iRacing's car off the
         # track ahead, yellows.py, only where it can be said: state["off_ahead"] None in Le Mans Ultimate)
         off_ahead = yellows.off_phrases() if state.get("off_ahead") is not None else ()
@@ -1420,14 +1594,20 @@ class App:
         stops being true in the voice's queue (pitcalls.call_until).
         With iRacing's pits closed under a caution, Ask Bernie's answer and the keys' words never say
         "box" (pitcalls.closed_words: "Pits closed. Stop when they open."); the pit calls hold their
-        own (pitcalls.PitCalls._pits_closed)."""
+        own (pitcalls.PitCalls._pits_closed).
+        Track Guide Mode's one gate is here (guide_pass): only the guide's own lines, the limiter's,
+        the damage warnings in their short words, the voice key and the voice test are said. Any
+        other line stops here, after it has its number: the radio log has it as made and dropped
+        (why GUIDE_BLOCKED), the voice never sees it (so no "Last call:", no voice report and nothing
+        said again), and False is returned."""
         if src in ("bernie", "key") and self._pits_closed_now():
             text = closed_words(words)
             if text != str(words):
                 if getattr(words, "cid", None) is not None:      # made with its box words: the log says so
                     self.radio_log.event("reworded", words.cid, words=text, why="pits closed")
                 words = Call(text, urgent=words.urgent, stale_s=words.stale_s, cid=words.cid,
-                             worded_at=words.worded_at, figures=words.figures, until=words.until) \
+                             worded_at=words.worded_at, figures=words.figures, until=words.until,
+                             kind=getattr(words, "kind", None), short=getattr(words, "short", None)) \
                     if isinstance(words, Call) else text
         log = self.radio_log
         cid = getattr(words, "cid", None)
@@ -1437,12 +1617,26 @@ class App:
                       words=str(words), figures=getattr(words, "figures", None), repeat=repeat or None)
             if src == "traffic" and hasattr(words, "__dict__"):
                 words.cid = cid
+        if guide_mode(self):
+            through, short = guide_pass(words, src, even_if_off)
+            if not through:
+                log.event("dropped", cid, why=GUIDE_BLOCKED)
+                return False
+            if short is not None:
+                # A puncture, a lost part or a failed tyre: the warning and "Box this lap." alone.
+                log.event("reworded", cid, words=short, why=GUIDE_BLOCKED)
+                words = Call(short, urgent=getattr(words, "urgent", urgent), stale_s=getattr(words, "stale_s", None),
+                             cid=cid, worded_at=getattr(words, "worded_at", None),
+                             figures=getattr(words, "figures", None), until=getattr(words, "until", None),
+                             kind=getattr(words, "kind", None), short=short)
         worded_at = getattr(words, "worded_at", None) or worded_at or time.time()
         kw = {"until": until} if until is not None else {}
         ok = self.speaker.say(words, urgent=urgent, even_if_off=even_if_off, priority=priority, stale_s=stale_s,
                               tag=tag, cid=cid, worded_at=worded_at, owner=log, **kw)
         if not ok:
             log.event("dropped", cid, why="voice off")
+        elif src == GUIDE_SRC and not repeat:
+            self._guide_said = str(words)        # the repeat key's line in Track Guide Mode
         return ok
 
     def _pits_closed_now(self) -> bool:
@@ -1651,7 +1845,19 @@ class App:
 
     def key_action(self, action: str) -> tuple[bool, str]:
         """A key (or POST /api/key) asked for `action` (keys.ACTIONS). Does it and says so, briefly:
-        "Plan B locked. Box lap 32." Returns (done, the words said)."""
+        "Plan B locked. Box lap 32." Returns (done, the words said).
+        In Track Guide Mode only two keys do anything: the voice key as ever, and the repeat key,
+        which says the guide's last line again (nothing when she has said none yet). Every other
+        key says nothing, locks nothing and asks Claude nothing: (False, "")."""
+        if guide_mode(self) and action != "voice":
+            if action != "repeat":
+                return False, ""
+            last = getattr(self, "_guide_said", None)
+            if not last:
+                return False, ""
+            # (Never the voice's own last line: that may be the limiter's or a damage call.)
+            self._say(last, src=GUIDE_SRC, urgent=False, priority=INFO, tag=trackguide.TAG, repeat=True)
+            return True, last
         eng = self.engineer
         if action == "ask":
             return self.ask_bernie("key")
@@ -1789,7 +1995,10 @@ class App:
 
     def ask_bernie(self, how: str = "key") -> tuple[bool, str]:
         """The Ask Bernie key (or the page's big button): "We are checking." and a new check, or the
-        plan on offer locked. Off: nothing at all. A press while checking is ignored."""
+        plan on offer locked. Off: nothing at all. A press while checking is ignored. In Track Guide
+        Mode: nothing at all either (no word, no check, no call to Claude)."""
+        if guide_mode(self):
+            return False, ""
         b = self.bernie
         if not b.on:
             return False, bernie.OFF_WORDS                # off: the key does nothing, not even a word
@@ -1819,6 +2028,8 @@ class App:
     def lock_bernie(self, how: str = "key") -> tuple[bool, str]:
         """Lock the plan on offer (a second press of the key, or "Lock this plan"): the usual lock, so
         the pit calls follow it. (False, why) when there is none open."""
+        if guide_mode(self):
+            return False, ""                     # Track Guide Mode: nothing is locked and nothing said
         plan = self.bernie.lock(how, self._ask_lap())
         missed = False
         for ev in self.bernie.take_events():
@@ -1890,6 +2101,9 @@ class App:
             body = json.loads(read_body(length))
         except (ValueError, UnicodeDecodeError):
             body = None
+        if guide_mode(self):
+            # Track Guide Mode: no check, no lock, and the switch stays off (nothing is saved).
+            return 409, {"ok": False, "error": GUIDE_NO_BERNIE, "bernie": self.bernie_state()}
         if isinstance(body, dict) and set(body) == {"on"} and isinstance(body["on"], bool):
             self.bernie.set_on(body["on"])
             self._bernie_log("switch", on=body["on"])
@@ -1959,7 +2173,9 @@ class App:
             if not body["on"] and getattr(self, "ducker", None) is not None:
                 self.ducker.release()            # voice off: the game back up now
         if "traffic" in body:                     # the traffic calls, kept for the next start
-            self.traffic_calls = self.traffic.calls_on = body["traffic"]
+            self.traffic_calls = body["traffic"]
+            # (Track Guide Mode: the choice is kept as ever, but this run's traffic calls stay off.)
+            self.traffic.calls_on = body["traffic"] and not guide_mode(self)
             try:
                 save_traffic(self.settings_path, body["traffic"])
             except OSError as exc:
@@ -2368,12 +2584,15 @@ class App:
         and track takes it up at the next update); {"clear": true} forgets it in both. The answer is
         {"ok": true, "saved": the plan as kept, or null}. Refused in plain words, with nothing
         changed: a bad body (plan_body, plan_checked: 400 and the like), logs off (409), or a file
-        that could not be written or removed (500)."""
+        that could not be written or removed (500). In Track Guide Mode every one of them is refused
+        (409, GUIDE_NO_PLAN): no plan is kept, picked or cleared."""
         def no(status: int, words: str) -> tuple[int, dict]:
             return status, {"ok": False, "error": words}
 
         try:
             body = plan_body(headers, read_body, PLAN_BODY_MAX)
+            if guide_mode(self):                 # Track Guide Mode: no plan is kept, picked or cleared
+                raise Refusal(409, GUIDE_NO_PLAN)    # (once the body is read, so the page gets the reason)
             if set(body) == {"use"}:
                 return self.plan_use(body["use"])
             if set(body) == {"clear"}:
@@ -2404,14 +2623,64 @@ class App:
             return 200, {"ok": True, "saved": self.set_race_plan(saved)}
 
     # -- Execute Race Plan on Main: the saved plans (savedplans.py), one picked as the race plan -----
-    def _plans_now(self) -> dict | None:
+    def _plans_now(self, in_pass: bool = False) -> dict | None:
         """The session the picker lists plans for: {"game", "track", "cls" (None while the class is
         not known: every class's plans)} while a session is live and the game and track are known;
-        None otherwise (every saved plan is listed)."""
+        None otherwise (every saved plan is listed). `in_pass`: asked by the update loop in a pass
+        that has a session (it is marked live only at the end of the pass)."""
         now = self._now
-        if not self._now_live(now) or not now["game"] or not now["track"]:
+        live = (now is not None and now["_eng"] is self.engineer) if in_pass else self._now_live(now)
+        if not live or not now["game"] or not now["track"]:
             return None
         return {"game": now["game"], "track": now["track"], "cls": now["_cls"] or now["cls"] or None}
+
+    def saved_plans_count(self, now: dict | None) -> int:
+        """state["saved_plans"]: how many plans GET /api/plans would list for `now` (_plans_now: the
+        session's game, track and class; None: every saved plan), so Main shows Execute Race Plan
+        only when there is a plan to pick. 0 with logs off or a saved plans file that cannot be
+        read. Cheap enough for every update: the file is looked at (its time and size) at most
+        once in PLANS_LOOK_S and read again only when they have changed (the start window's Race
+        Day Brief saved or deleted a plan), and the plans are sorted out again only when they or
+        the session have changed. This runs on the update loop, so the read never pauses: a file
+        another program holds for the moment is not waited for (savedplans.read's `wait` False),
+        the plans last read are kept (the button does not go for it) and it is tried at the next
+        look."""
+        if not self.log_dir:
+            return 0
+        at, kept = time.monotonic(), self._plans_kept
+        if kept is None or not 0 <= at - kept[0] < PLANS_LOOK_S:
+            try:
+                st = (Path(self.log_dir) / savedplans.FILE_NAME).stat()
+                mark = (st.st_mtime_ns, st.st_size)
+            except (OSError, TypeError):
+                mark = None                          # no saved plans file (or it cannot be looked at)
+            if kept is not None and mark == kept[1]:
+                kept = (at, mark, kept[2])           # as it was: nothing is read
+            elif mark is None:
+                kept = (at, None, [])
+            else:
+                plans, was = savedplans.read(self.log_dir, wait=False)
+                if was == "unreadable":              # held by another program: as last read, and again
+                    kept = (at, False, kept[2] if kept is not None else [])
+                else:
+                    kept = (at, mark, plans)
+            self._plans_kept = kept
+        plans = kept[2]
+        key = (now["game"], now["track"], now["cls"]) if now is not None else None
+        counted = self._plans_counted
+        if counted is None or counted[0] is not plans or counted[1] != key:
+            n = len(plans) if now is None else len(
+                savedplans.matching(plans, game=now["game"], track=now["track"], cls=now["cls"]))
+            self._plans_counted = counted = (plans, key, n)
+        return counted[2]
+
+    def _plans_shown(self, in_pass: bool = False) -> int:
+        """saved_plans_count for the state being published (the update loop, or _wait with no
+        session). A fault in it never stops the loop: 0, and the button is hidden."""
+        try:
+            return self.saved_plans_count(self._plans_now(in_pass))
+        except Exception:                        # noqa: BLE001 - no button rather than a stopped loop
+            return 0
 
     def plans_info(self) -> dict:
         """GET /api/plans: Execute Race Plan's picker. {"ok", "now": {"game", "track", "cls"} or null
@@ -2515,9 +2784,12 @@ class App:
         button; a script may send none). {"ok", "data_run": state["data_run"] as it now
         stands (null when off), and "error" in plain words when it was not done (409: no session,
         or a race or qualifying)}. A bad body is refused (plan_body; 400 for anything but exactly
-        {"on": true} or {"on": false}, with or without "minutes" as a whole number 60 or 90)."""
+        {"on": true} or {"on": false}, with or without "minutes" as a whole number 60 or 90).
+        In Track Guide Mode it is refused (409, GUIDE_NO_DATARUN) and nothing starts or stops."""
         try:
             body = plan_body(headers, read_body, DATARUN_BODY_MAX)
+            if guide_mode(self):                 # (once the body is read, so the page gets the reason)
+                raise Refusal(409, GUIDE_NO_DATARUN)
             if set(body) - {"minutes"} != {"on"} or not isinstance(body["on"], bool):
                 raise Refusal(400, 'Send {"on": true} or {"on": false}')
             minutes = body.get("minutes")
@@ -2674,7 +2946,10 @@ def make_handler(app: App):
                                    "update": app.update_health(),
                                    # The start window's "Key loaded" tick and Ask Bernie's switch (never the key).
                                    "claude_key": bernie.key_tick(app.strategist.info()),
-                                   "ask_bernie": app.bernie.on})
+                                   "ask_bernie": app.bernie.on,
+                                   # What the app was started as (run.py --mode): "engineer" or
+                                   # "track-guide". The start window's status line says the second.
+                                   "mode": getattr(app, "mode", MODE_ENGINEER)})
             if path == "/api/claude":                   # the Claude link's status (never the key)
                 return self._json(app.claude_info(self.client_address[0]))
             if path == "/api/streamdeck":               # the Stream Deck start key: this PC only

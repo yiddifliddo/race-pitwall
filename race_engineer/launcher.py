@@ -13,6 +13,13 @@ works with the race engineer stopped or running.
 Settings are kept in settings.json next to run.py, under "launcher". The voice (engine, speaker,
 speed) is the same "voice" entry /setup saves, so the window and the page always agree.
 
+Mode, at the top of the right-hand column: "Race engineer" (as always, the default) or "Track guide"
+(RUN_MODES). It is saved as "mode" and sent at every Start and Restart as run.py's --mode engineer or
+--mode track-guide; changed while the race engineer runs, it is used at the next Restart. While Track
+guide is chosen its warning (TRACK_GUIDE_WARNING) shows under the choice, in a label of its own. A race
+engineer running in Track Guide Mode says so on the status line (/api/health's "mode"), and the
+faster-cars tick is not sent to it live (its traffic calls stay off for that run).
+
 The set-up lives here, not on the Main screen: the voice (with Test voice), the Claude link's key
 (add, change, remove, and the "Key loaded" tick, with "API Costs" under it: the last session's Claude
 calls and cost, and the total so far, from logs\\api-costs.json, apicost.py), updates and the Stream
@@ -76,9 +83,22 @@ VOICE_REFUSED = "The running race engineer did not take the voice"
 GAMES = {"auto": "Le Mans Ultimate or iRacing (whichever is running)", "lmu": "Le Mans Ultimate",
          "iracing": "iRacing", "sim": "Demo race (simulator)"}
 ENGINES = {"auto": "Piper if installed, else Windows", "piper": "Piper (British voice)", "windows": "Windows voice"}
+# What the race engineer does for the whole run: the window's "Mode" choice, saved under "mode" and sent
+# at every Start and Restart as run.py's --mode with the same word. (Not the update choice above, which
+# has its own names.) Code, words on the choice.
+ENGINEER, TRACK_GUIDE = "engineer", "track-guide"
+RUN_MODES = {ENGINEER: "Race engineer", TRACK_GUIDE: "Track guide"}
+MODE_LABEL = "Mode"
+# Shown under the choice while Track guide is chosen, in a label of its own (never the note).
+TRACK_GUIDE_WARNING = "Track Guide Mode works only in practice or a test day with no other cars on track."
+MODE_WARNING_COLOUR = "#c62828"
+# The status line's first words while the running race engineer reports the mode (/api/health "mode").
+TRACK_GUIDE_STATUS = "Track Guide Mode"
 
 DEFAULTS = {
     "source": "auto", "lan": True, "port": 8765,
+    # Race engineer (as always) or Track guide (RUN_MODES): only a code from there is ever loaded.
+    "mode": ENGINEER,
     "speak": True, "gap_calls": True, "sector_calls": True, "plan_calls": True, "traffic_calls": True,
     # The radio's calls (radio.py), each with its run.py option (RADIO_OPTIONS).
     "lap_calls": True, "tyre_calls": True, "temp_calls": True, "out_calls": True, "pace_calls": True,
@@ -149,6 +169,8 @@ def load(path: Path | None = None) -> dict:
                 out[k] = str(v)
     if out["source"] not in GAMES:
         out["source"] = DEFAULTS["source"]
+    if out["mode"] not in RUN_MODES:                     # anything else saved there: Race engineer
+        out["mode"] = DEFAULTS["mode"]
     return out
 
 
@@ -687,7 +709,9 @@ def arguments(s: dict) -> list[str]:
             "--duck-game", "on" if s["duck_game"] else "off",
             "--duck-percent", str(ducking.check_percent(s["duck_percent"])),
             *[x for key, opt, _text in RADIO_OPTIONS for x in (opt, "on" if s[key] else "off")],
-            "--tyre-sets", str(int(s["tyre_sets"]))]
+            "--tyre-sets", str(int(s["tyre_sets"])),
+            # Always sent, so the race engineer never has to guess: Track guide only when it is chosen.
+            "--mode", TRACK_GUIDE if s.get("mode") == TRACK_GUIDE else ENGINEER]
     if not s["claude"]:
         args.append("--no-claude")
     if not s["web_api"] and s["source"] in ("auto", "lmu"):
@@ -751,14 +775,20 @@ def session_live(h: dict | None) -> bool:
 
 
 def status_words(h: dict | None) -> str:
-    """The status line for a running race engineer, from /api/health."""
+    """The status line for a running race engineer, from /api/health. While it reports Track Guide Mode
+    (its "mode": run.py's word "track-guide", and "track_guide" is read as the same; a race engineer
+    that says nothing of a mode is the race engineer as always) the line says so first."""
     if h is None:
         return "Starting..."
     if h.get("error"):
-        return f"Problem: {h['error']}"
-    if h.get("waiting"):
-        return str(h["waiting"])
-    return "Connected: reading the game"
+        words = f"Problem: {h['error']}"
+    elif h.get("waiting"):
+        words = str(h["waiting"])
+    else:
+        words = "Connected: reading the game"
+    mode = h.get("mode")
+    guide = isinstance(mode, str) and mode.replace("_", "-") == TRACK_GUIDE
+    return f"{TRACK_GUIDE_STATUS}   {words}" if guide else words
 
 
 # -- the running race engineer -------------------------------------------------------------------
@@ -1107,11 +1137,29 @@ def main(first_lines=(), started=None) -> None:
     ttk.Checkbutton(left, text="Start the race engineer when this window opens",
                     variable=v["autostart"]).pack(anchor="w")
 
-    # right: status, buttons, pages, output
+    # right: the mode, status, buttons, pages, output
+    # The mode (RUN_MODES), first in this column: used at the next Start or Restart, as the other
+    # settings are. Its warning has a label of its own (never the note: Start clears that one and
+    # "Settings changed" fills it), and its line is always kept, empty for Race engineer, so nothing
+    # moves and the window is no taller when it shows. Both rows are paid for by a shorter output box
+    # (7 lines, not 10) and 2 px less under the note: the column is exactly as tall as it was.
+    mode_row = ttk.Frame(right)
+    mode_row.pack(anchor="w")
+    ttk.Label(mode_row, text=MODE_LABEL, font=("Segoe UI", 11, "bold")).pack(side="left", padx=(0, 10))
+    for code, words in RUN_MODES.items():
+        ttk.Radiobutton(mode_row, text=words, value=code, variable=v["mode"]).pack(side="left", padx=(0, 12))
+    mode_warn = ttk.Label(right, text="", foreground=MODE_WARNING_COLOUR, font=("Segoe UI", 10, "bold"))
+    mode_warn.pack(anchor="w")
+
+    def show_mode_warning(*_) -> None:
+        """The warning's words while Track guide is chosen, none otherwise. Never saves anything."""
+        mode_warn.config(text=TRACK_GUIDE_WARNING if v["mode"].get() == TRACK_GUIDE else "")
+    v["mode"].trace_add("write", show_mode_warning)
+    show_mode_warning()
     status = ttk.Label(right, text="Stopped", style="Status.TLabel")
     status.pack(anchor="w")
     note = ttk.Label(right, text="", foreground="#b35c00")
-    note.pack(anchor="w", pady=(2, 6))
+    note.pack(anchor="w", pady=(2, 4))               # (2 px less under it than before: the mode rows above)
     buttons = ttk.Frame(right)
     buttons.pack(anchor="w", pady=(0, 8))
     start_btn = ttk.Button(buttons, text="Start", style="Big.TButton")
@@ -1195,8 +1243,8 @@ def main(first_lines=(), started=None) -> None:
     keys_state = ttk.Label(kf, text="", wraplength=520, justify="left")
     keys_state.grid(row=3 + per, column=0, columnspan=4, sticky="w")
     # One Stream Deck key that starts everything (streamdeck.py): the path, Copy, the icons, the steps.
-    # Two rows, paid for by a shorter output box (10 lines; it still grows with the window): with the
-    # keys box's Ask Bernie row too, the window is no taller than before (about 1,165 px at 100%).
+    # Two rows, paid for by a shorter output box (it still grows with the window): with the keys box's
+    # Ask Bernie row too, the window is no taller than before (about 1,165 px at 100%).
     # "Copied" shows on the button itself; a problem goes in the note at the top.
     sd = ttk.LabelFrame(right, text="Stream Deck: one key to start the race engineer", padding=(10, 2),
                         style="Head.TLabelframe")
@@ -1219,7 +1267,8 @@ def main(first_lines=(), started=None) -> None:
         else:
             note.config(text=words)
     copy_btn.config(command=copy_start_path)
-    out = tk.Text(right, height=10, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
+    # 7 lines (10 before the mode rows at the top of this column, which took the other three's room).
+    out = tk.Text(right, height=7, wrap="word", font=("Consolas", 10), state="disabled", background="#f7f7f7")
     out.pack(fill="both", expand=True)
 
     def show(line: str) -> None:
@@ -1290,8 +1339,17 @@ def main(first_lines=(), started=None) -> None:
         return int(started_with["port"]) if engine.running and started_with else None
 
     # -- the voice: live in a running race engineer, and Test voice --------------------------------
+    def guide_running() -> bool:
+        """The race engineer was started in Track Guide Mode (its mode never changes while it runs)."""
+        return started_with.get("mode") == TRACK_GUIDE
+
     def voice_now() -> dict:
-        return {**chosen_voice(), "traffic": bool(v["traffic_calls"].get())}
+        # In Track Guide Mode the faster-cars tick is never sent live: those calls are off there for
+        # the whole run, and the post would switch them back on. It is used at the next Start instead.
+        now = chosen_voice()
+        if not guide_running():
+            now["traffic"] = bool(v["traffic_calls"].get())
+        return now
 
     def voice_sent() -> dict:
         return {**started_with.get("voice", {}), "traffic": bool(started_with.get("traffic_calls"))}
@@ -1506,7 +1564,8 @@ def main(first_lines=(), started=None) -> None:
             if kind == "voice":                          # sent live: no Restart needed for it
                 if isinstance(answer, dict) and answer.get("ok") and started_with:
                     started_with["voice"] = {k: what[k] for k in ("engine", "speaker", "speed")}
-                    started_with["traffic_calls"] = what["traffic"]
+                    if "traffic" in what:                # (not sent in Track Guide Mode: voice_now)
+                        started_with["traffic_calls"] = what["traffic"]
                     if note.cget("text").startswith(VOICE_REFUSED):
                         note.config(text="")
                 elif answer is not None and started_with:

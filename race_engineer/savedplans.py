@@ -279,12 +279,18 @@ def _path(folder) -> Path | None:
         return None
 
 
-def _read_raw(path: Path | None) -> tuple[list | None, str]:
-    """(the file's plans as they are in it, what the file was: one of STATUS_WORDS' keys)."""
+def _once(do):
+    return do()
+
+
+def _read_raw(path: Path | None, wait: bool = True) -> tuple[list | None, str]:
+    """(the file's plans as they are in it, what the file was: one of STATUS_WORDS' keys). `wait`
+    False: a read Windows refuses is "unreadable" at once, with no second try and no pause."""
     if path is None:
         return None, "none"
+    tried = _again if wait else _once
     try:
-        size = _again(path.stat).st_size
+        size = tried(path.stat).st_size
     except FileNotFoundError:
         return None, "none"
     except OSError:
@@ -292,7 +298,7 @@ def _read_raw(path: Path | None) -> tuple[list | None, str]:
     if size > MAX_BYTES:
         return None, "toobig"
     try:
-        raw = _again(path.read_bytes)
+        raw = tried(path.read_bytes)
     except FileNotFoundError:
         return None, "none"
     except OSError:
@@ -313,12 +319,13 @@ def _read_raw(path: Path | None) -> tuple[list | None, str]:
     return data["plans"], "ok"
 
 
-def read(folder) -> tuple[list[dict], str]:
+def read(folder, *, wait: bool = True) -> tuple[list[dict], str]:
     """(the saved plans this version can read, newest saved first; what the file was: "ok", "none",
     "damaged", "newer", "toobig" or "unreadable", with STATUS_WORDS for each). Takes no lock: every
     write moves a whole file into place, so a reader never sees half of one. Nothing is changed.
-    Never raises."""
-    raw, was = _read_raw(_path(folder))
+    Never raises. `wait` False (the server's update loop, which must never pause): a file another
+    program holds is "unreadable" at once, not tried again for a moment first."""
+    raw, was = _read_raw(_path(folder), wait)
     if was != "ok":
         return [], was
     got = [p for p in (clean(x) for x in raw) if p is not None and p["id"]]
