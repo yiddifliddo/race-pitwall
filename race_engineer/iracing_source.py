@@ -32,7 +32,20 @@ The layout (all little-endian):
 How fields are interpreted (see IracingSource._snapshot):
 - Places are the live order (laps done + distance round the lap) in a race, because
   iRacing's own position only changes at timing lines and is 0 before the green flag.
-  In practice and qualifying, iRacing's position (best-lap order) is used.
+  In practice and qualifying, iRacing's position (best-lap order) is used. On the grid (a race
+  until the leader starts lap 1: CarIdxLap 1 or more for a car once racing), the grid from the
+  session text's qualifying results (QualifyResultsInfo: Position, and ClassPosition within each
+  class), as CrewChief V4 reads it; after that it breaks a tie between cars level on the road
+  (extra "grid_order" while it holds). NOT YET SEEN LIVE.
+- The end of a session. A race: the chequered flag (SessionState checkered, or its bit). The white
+  flag (SessionFlags 0x2) is the last lap: a timed iRacing race ends at the leader's first crossing
+  after it, which can be a lap later than the first crossing after the clock (iRacing decides it on
+  a predicted lap: CrewChief V4's notes), so the leader's laps at the flag are sent once it is out
+  (extra "white_flag", "race_end_laps") and racelength allows for the extra lap until then. The
+  clock may be set going again at the white flag or at 0: from then it is held (_race_clock).
+  Practice, qualifying and warm-up: the lap in progress as the clock runs out still counts, so the
+  session is over only once it is finished at the line (lapcount.ClockLap, as Le Mans Ultimate's:
+  extra "clock_lap", "clock_lap_done") or at the cool-down, as CrewChief V4 has it. NOT YET SEEN LIVE.
 - Cars never in the player's world: in a race, left out (never on the track this session). Outside
   a race (practice, qualifying, Lone Qualify, warm-up) a car with a place (CarIdxPosition, else the
   session's ResultsPositions Position), a best lap (CarIdxBestLapTime, else its FastestTime) or a
@@ -141,6 +154,7 @@ from ctypes import Structure, c_size_t, c_ulong, c_ushort, c_void_p, sizeof
 from dataclasses import dataclass
 from pathlib import Path
 
+from .lapcount import ClockLap
 from .model import CarSnap, Snapshot, SourceNotReady
 from .stopwatch import driver_key
 from .weather import IRACING_WET_WORDS, IRACING_WETNESS, Weather, finite, norm_precip, unit
@@ -161,6 +175,7 @@ VAR_TYPES = {0: ("c", 1), 1: ("?", 1), 2: ("i", 4), 3: ("I", 4), 4: ("f", 4), 5:
 STATE_RACING, STATE_CHECKERED, STATE_COOLDOWN = 4, 5, 6
 # irsdk_Flags (SessionFlags)
 FLAG_CHECKERED = 0x0001
+FLAG_WHITE = 0x0002                          # the white flag: the race's last lap (iRacing's white-flag rule)
 FLAG_YELLOW = 0x0008                         # local yellow
 FLAG_YELLOW_WAVING = 0x0100                  # local yellow, waved
 FLAG_CAUTION = 0x4000                        # full-course caution
@@ -416,6 +431,36 @@ def result_rows(session: dict) -> dict[int, dict]:
     return out
 
 
+def grid_order(info: dict, classes: dict[int, str]) -> dict[int, int]:
+    """The grid from the qualifying results (the session text's QualifyResultsInfo Results), car index ->
+    grid rank 1 up: overall in their Position order (0 up, as CrewChief V4 reads it, +1), and within
+    each class in its ClassPosition order. `classes`: car index -> the class shown. A car's overall
+    slot is kept and the class's cars are put into its slots in their class order, so the class places
+    (counted down the overall order) are the qualifying class places too. Cars with no row are left
+    out (placed after, as before). {} with no qualifying results (none run, or none written yet)."""
+    rows = []
+    for r in _list(_dict(info.get("QualifyResultsInfo")).get("Results")):
+        if not isinstance(r, dict):
+            continue
+        idx, pos = _int(r.get("CarIdx"), -1), _int(r.get("Position"))
+        if idx is None or idx < 0 or idx not in classes or pos is None or pos < 0:
+            continue
+        cpos = _int(r.get("ClassPosition"))
+        rows.append((pos, cpos if cpos is not None and cpos >= 0 else 10 ** 4, idx))
+    rows.sort()
+    if not rows:
+        return {}
+    slots: dict[str, list[int]] = {}
+    for rank, (_pos, _cpos, idx) in enumerate(rows, 1):
+        slots.setdefault(classes[idx], []).append(rank)
+    out = {}
+    for cls, ranks in slots.items():
+        mine = sorted((r for r in rows if classes[r[2]] == cls), key=lambda r: (r[1], r[0], r[2]))
+        for rank, (_pos, _cpos, idx) in zip(ranks, mine):
+            out[idx] = rank
+    return out
+
+
 def class_speeds(drivers: list[dict]) -> dict:
     """{"class_rel_speed": {class: CarClassRelSpeed}, "class_est_lap_s": {class: CarClassEstLapTime}}."""
     rel, est = {}, {}
@@ -449,7 +494,8 @@ def est_fraction(est_s, class_lap_s, lap_frac: float, in_world: bool = True) -> 
 # a build does not publish reads as None and the value it feeds is left out.
 REQUIRED_VARS = ("SessionTime", "SessionNum", "SessionState", "SessionFlags", "PlayerCarIdx",
                  "FuelLevel", "CarIdxLapCompleted", "CarIdxLapDistPct", "CarIdxTrackSurface")
-SECTIONS = ("WeekendInfo", "SessionInfo", "DriverInfo", "SplitTimeInfo")   # the rest is not read
+SECTIONS = ("WeekendInfo", "SessionInfo", "DriverInfo", "SplitTimeInfo",
+            "QualifyResultsInfo")                  # the rest is not read (the grid: grid_order)
 WHEELS = ("LF", "RF", "LR", "RR")            # iRacing's order = front left, front right, rear left, rear right
 
 WAITING = "Waiting for iRacing. Start it, then join a session."
@@ -467,6 +513,7 @@ CLASS_NAMES = {"gtp": "GTP", "lmdh": "GTP", "hypercar": "GTP", "lmp2": "LMP2", "
 
 LAP_TIME_WAIT_S = 3.0        # how long the game's own lap time may lag the lap count
 SPEED_SPAN_S = 0.5           # other cars' speed is worked out over about this much time
+WHITE_AT_LINE_FRAC = 0.9     # the white flag first seen with the leader this far round: at the line (the lap after)
 GREEN_SETTLE_S = 15.0        # after the green flag the start is still running (as LmuSource)
 OFF_CAR_S = 1.0              # IsOnTrack false this long with the player's car in the world: someone else drives it
 MAP_MIN_SPEED = 17.0         # m/s: slower than this the player is not on a lap worth mapping
@@ -1127,6 +1174,7 @@ class IracingSource:
         self._last_snap: Snapshot | None = None
         self._last_tick: int | None = None
         self._tick_at = time.monotonic()
+        self._clock_lap = ClockLap()             # outside a race, the lap after the clock (per session)
         self._reset()
 
     def _reset(self) -> None:
@@ -1145,6 +1193,12 @@ class IracingSource:
         self._stall = StallTyres()               # the tyres as measured in the pit stall (and changed there)
         self._off_since: float | None = None     # IsOnTrack false with the player's car in the world since then
         self._repair_held: dict | None = None    # the repair and incident figures as last read with the player driving
+        self._grid_done = False                  # a race: the leader has started lap 1 (places from the road from then)
+        self._white_end: int | None = None       # a race: the leader's laps at the flag, known from the white flag
+        self._clock_end: float | None = None     # a race: when the clock runs out, fixed at the white flag or at 0
+        self._clock_ran = False                  # a race: the clock seen running (above 0) once racing
+        self._clock_proj: float | None = None    # a race: when the clock was to run out, as last read running
+        self._clock_lap.reset()                  # outside a race: the lap after the clock (ClockLap)
         if self._recorder:
             self._recorder = _LapRecorder(self._recorder.length)
 
@@ -1248,7 +1302,11 @@ class IracingSource:
         flags = _int(v.get("SessionFlags"), 0) & 0xFFFFFFFF
         if state >= STATE_RACING and self._green_at is None:
             self._green_at = t
-        finished = state >= STATE_CHECKERED or bool(flags & FLAG_CHECKERED)
+        # The chequered flag (SessionState checkered or later, or the flag's bit). A race is finished
+        # then (the leader has the flag). Practice, qualifying and warm-up are not yet: the lap the
+        # player is on as the clock runs out still counts (ClockLap, below), as CrewChief V4 has it.
+        ended = state >= STATE_CHECKERED or bool(flags & FLAG_CHECKERED)
+        finished = ended and is_race
 
         n = len(v.get("CarIdxLapCompleted") or ())
         laps_raw = v.array("CarIdxLapCompleted", n, -1)
@@ -1314,9 +1372,33 @@ class IracingSource:
         if mine is None:
             raise SourceNotReady(NO_CAR)
 
+        if not is_race:
+            # Outside a race the session is over for the player only once the lap in progress as the
+            # clock ran out is finished at the line (or the car is in the pits, the driver not in it,
+            # 10 minutes on), or at the cool-down, as CrewChief V4 reads it (ClockLap: the update
+            # that crosses the line still counts the lap). A crossing on the very update the flag
+            # comes out ends the lap there (the lap begun then does not count). NOT YET SEEN LIVE.
+            finished, clock_lap = self._clock_lap.update(
+                ended=ended, laps=self._cars[player_id].laps, finish_status=2 if state >= STATE_COOLDOWN else 0,
+                in_pit=mine[3], live=away is None, et=t, line_ends=True)
+            if state >= STATE_COOLDOWN and not finished:
+                finished, clock_lap = True, None
+        else:
+            clock_lap = None
         if finished and is_race:
             self._note_finishers(entries)
-        place = self._places(entries, is_race and state >= STATE_RACING)
+        # The grid (QualifyResultsInfo, grid_order): the places of a race until the leader starts lap 1
+        # (CarIdxLap 1 or more for a car in it, once racing; a build without CarIdxLap: the green), as
+        # CrewChief V4 does, and after that the tie-break for cars level on the road. NOT YET SEEN LIVE.
+        grid = grid_order(info, {e[0]: class_name(str(e[1].get("CarClassShortName") or ""),
+                                                  str(e[1].get("CarScreenName") or ""), e[1].get("CarClassID"))
+                                 for e in entries}) if is_race else {}
+        if is_race and not self._grid_done and (state >= STATE_RACING or finished):
+            lap_now = v.array("CarIdxLap", n, -1) if v.has("CarIdxLap") else None
+            if lap_now is None or finished or any(_int(lap_now[e[0]], -1) >= 1 for e in entries):
+                self._grid_done = True
+        on_grid = is_race and bool(grid) and not self._grid_done
+        place = self._places(entries, is_race and state >= STATE_RACING, grid, on_grid)
         cars: list[CarSnap] = []
         for idx, d, c, in_pit, _pos, best, row in entries:
             name = str(d.get("UserName") or "").strip()
@@ -1392,6 +1474,21 @@ class IracingSource:
         settling = is_race and (self._green_at is None or t - self._green_at < GREEN_SETTLE_S)
 
         clock = self._clock_left(v, session, t, state)
+        white = bool(flags & FLAG_WHITE)
+        if is_race and state >= STATE_RACING:
+            clock = self._race_clock(clock, t, white)
+            if white and self._white_end is None and not finished and self._order:
+                # The white flag: the leader is on the race's last lap (iRacing's white-flag rule: a
+                # timed race ends at the leader's first crossing after the white flag, not after the
+                # clock). Its laps at the flag are then a fact, as a lap limit is (racelength). A
+                # leader over the line with its lap count not up yet (waiting at the line), or still
+                # in the last tenth of the lap (the flag a moment ahead of the lap distance: the flag
+                # is shown at the line), is on the lap after: a lap too many here is put right by the
+                # chequered flag, a lap too few would end the race a lap early. NOT YET SEEN LIVE.
+                lead = self._cars.get(self._order[0])
+                if lead is not None:
+                    at_line = lead.wrap_at is not None or lead.frac >= WHITE_AT_LINE_FRAC
+                    self._white_end = lead.laps + 1 + (1 if at_line else 0)
         max_laps = self._max_laps(v, session) if is_race else None
         time_left = self._time_left(clock, max_laps, cars, dinfo, me)
         fuel = v.get("FuelLevel")
@@ -1433,7 +1530,18 @@ class IracingSource:
                    # For the race-length forecast: a lap limit if the race has one, the clock on its
                    # own (time_left_s folds the two together), and whether the player is over the line.
                    "max_laps": max_laps, "clock_left_s": clock if clock and clock > 0 else None,
-                   "player_finished": player_id in self._finished or (is_race and state >= STATE_COOLDOWN),
+                   # Outside a race: once the lap after the clock is finished at the line (ClockLap), or
+                   # the cool-down. While that lap is driven extra["clock_lap"] is True; from the update
+                   # that crossed the line on, extra["clock_lap_done"] is (as Le Mans Ultimate's).
+                   "player_finished": (player_id in self._finished or state >= STATE_COOLDOWN) if is_race
+                   else clock_lap == "done" or (finished and state >= STATE_COOLDOWN),
+                   "clock_lap": clock_lap == "lap", "clock_lap_done": clock_lap == "done",
+                   # A race: the white flag (SessionFlags' White bit, the last lap) and the leader's laps
+                   # at the flag once it has been shown ("race_end_laps", None before): for the race's
+                   # length (racelength, iRacing's white-flag rule). The grid holding the places
+                   # ("grid_order": until the leader starts lap 1). NOT YET SEEN LIVE.
+                   "white_flag": white if is_race else False, "race_end_laps": self._white_end if is_race else None,
+                   "grid_order": on_grid,
                    # Whether the player has crossed the line under the flag (the chequered flag on the
                    # screens, engineer._note_chequered): at the cool-down every car is "finished", one
                    # parked or in the garage too. None before the flag and outside a race.
@@ -1672,17 +1780,25 @@ class IracingSource:
             if idx not in self._finished and c.laps > self._flag_laps.get(idx, c.laps):
                 self._finished.append(idx)
 
-    def _places(self, entries: list, racing: bool) -> dict[int, int]:
-        """Unique places 1..N. A race once running: distance covered (finished cars in the order they
-        finished). Before the green, and in practice or qualifying: iRacing's own position."""
+    def _places(self, entries: list, racing: bool, grid: dict[int, int] | None = None,
+                on_grid: bool = False) -> dict[int, int]:
+        """Unique places 1..N. A race on the grid (`on_grid`: until the leader starts lap 1) with the
+        qualifying results: the grid (`grid`, grid_order), cars with no row after it. A race once
+        running: distance covered (finished cars in the order they finished), level cars by iRacing's
+        position, then the grid. Before the green with no grid, and in practice or qualifying:
+        iRacing's own position."""
+        grid = grid or {}
+
         def key(e):
             idx, _d, c, _pit, pos, *_ = e
             pos = pos if pos > 0 else 9999
+            if on_grid:
+                return (grid.get(idx, 10 ** 4), pos, idx)
             if not racing:
                 return (pos, idx)
             if idx in self._finished:
                 return (-(c.laps + 0.99999), self._finished.index(idx), idx)
-            return (-(c.laps + c.frac), 10 ** 6 + pos, idx)
+            return (-(c.laps + c.frac), 10 ** 6 + pos, grid.get(idx, 10 ** 4), idx)
         self._order = [e[0] for e in sorted(entries, key=key)]
         return {idx: i + 1 for i, idx in enumerate(self._order)}
 
@@ -1711,6 +1827,25 @@ class IracingSource:
         if held and t >= held[0]:
             self._map_held = None
             outline.from_lap(held[1])
+
+    def _race_clock(self, clock: float | None, t: float, white: bool) -> float | None:
+        """A race's clock once it is running. iRacing may set the clock going again at the white flag
+        (to let slower classes finish) or once it reaches 0 (CrewChief V4's RaceTime notes it): from the
+        white flag, or from the clock run out after it was seen running, the clock is held to when it
+        was to run out then, so a clock set going again never adds laps to the race. Before either: as
+        read. A clock set going again on the very update the white flag comes out is held to when it
+        was to run out as last read before. NOT YET SEEN LIVE."""
+        if clock is None:
+            return None
+        if self._clock_end is None and (white or (clock <= 0 and self._clock_ran)):
+            end = t + clock
+            self._clock_end = end if self._clock_proj is None else min(end, self._clock_proj)
+        elif self._clock_end is None and clock > 0:
+            self._clock_ran = True
+            self._clock_proj = t + clock         # when it is to run out, as of this update
+        if self._clock_end is None:
+            return clock
+        return max(0.0, min(clock, self._clock_end - t))
 
     @staticmethod
     def _clock_left(v: Telemetry, session: dict, t: float, state: int = STATE_RACING) -> float | None:
@@ -1806,7 +1941,7 @@ USED_VARS = REQUIRED_VARS + (
     "SessionTimeRemain", "SessionLapsTotal", "SessionLapsRemainEx", "SessionUniqueID", "IsReplayPlaying",
     "IsOnTrack", "OnPitRoad", "PlayerTrackSurface", "Speed", "YawNorth", "LapDist", "LapDistPct", "Lat", "Lon",
     "LapLastLapTime", "PlayerTireCompound", "CarIdxOnPitRoad", "CarIdxPosition", "CarIdxLastLapTime",
-    "CarIdxBestLapTime", "TireSetsAvailable", *[f"{w}TiresAvailable" for w in WHEELS],
+    "CarIdxBestLapTime", "CarIdxLap", "TireSetsAvailable", *[f"{w}TiresAvailable" for w in WHEELS],
     *[f"{w}wear{s}" for w in WHEELS for s in "LMR"])
 # The weather and every car's tyre compound: each optional, listed on a line of their own.
 WEATHER_VARS = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", "TrackTempCrew", "TrackTemp",
@@ -1862,6 +1997,11 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
               f"flags 0x{(v.get('SessionFlags') or 0) & 0xFFFFFFFF:08x} replay {v.get('IsReplayPlaying')} -> "
               f"{snap.flag} {snap.yellow_sectors} no_racing {snap.extra['no_racing']} "
               f"session {snap.extra['session']} sector ends {snap.extra['sector_ends']}")
+        grid_rows = _list(_dict(info.get("QualifyResultsInfo")).get("Results"))
+        print(f"  end and grid: white flag {snap.extra.get('white_flag')}  race end laps "
+              f"{snap.extra.get('race_end_laps')}  clock lap {snap.extra.get('clock_lap')} done "
+              f"{snap.extra.get('clock_lap_done')}  QualifyResultsInfo rows {len(grid_rows)}  grid order "
+              f"{snap.extra.get('grid_order')}  CarIdxLap {None if not v.has('CarIdxLap') else list(v.get('CarIdxLap')[:8])}")
         pid = snap.player_id
         print(f"  you raw: lap completed {v.array('CarIdxLapCompleted', pid + 1, None)[pid]}  pct "
               f"{v.get('LapDistPct')}  LapDist {v.get('LapDist')}  Speed {v.get('Speed')}  YawNorth "

@@ -31,6 +31,25 @@ lap after lap the forecast error adds up, close to the end it is small.
 band (the margin a lower count must clear), never fewer than the held count.
 The radio's quiet end of a race goes by it, so in a timed race the last laps
 begin only once even that says so.
+
+iRacing's white-flag rule (`white_rule`, a source that sends the white flag):
+a timed race ends at the leader's first crossing after the WHITE flag, and
+iRacing shows the white flag at a crossing from the leader's predicted lap,
+so the race can run a lap past the first crossing after the clock (CrewChief
+V4's notes, which add 10 s for it; the rule is not published). So with it:
+
+- the leader is never taken to have finished because the clock ran out: the
+  lap the leader is on is the last only once the white flag has been shown,
+  and until then at least one more lap follows it;
+- the clock is given WHITE_EXTRA_S more in the banded forecasts (the held
+  count and `most`, not `plain`), so the extra lap is in the fuel and the
+  laps left as soon as it could come;
+- once the white flag is out the leader's laps at the flag (`end_laps`) are
+  a fact, as a lap limit is: the clock no longer counts (iRacing may set it
+  going again at the white flag), and a lower count is taken at once.
+
+A source that does not send the white flag (Le Mans Ultimate, the simulator)
+is as before.
 """
 from __future__ import annotations
 
@@ -40,6 +59,7 @@ from dataclasses import dataclass
 BAND_LAPS = 0.08       # how close to a lap boundary counts as "could be either"
 BAND_OF_TIME = 0.02    # ...capped at this share of the time still to run
 DOWN_AFTER_S = 5.0     # how long a lower count must stand before it is taken
+WHITE_EXTRA_S = 10.0   # iRacing's white-flag rule: this much more clock in the banded forecasts (CrewChief V4's 10 s)
 
 
 @dataclass
@@ -69,6 +89,7 @@ class RaceLength:
         self._flag_out = False                   # the leader has taken the chequered flag
         self._clock_seen = False                 # the clock has been seen with time on it
         self._lower_since: float | None = None   # when a lower count was first on the cards
+        self._white = False                      # the race ends by iRacing's white-flag rule (update's white_rule)
         # The clock, not a lap limit, is what ends the race on the latest forecast (True for a race
         # with a clock and no lap limit; False with no clock, or a lap limit the leader reaches first).
         self.clock_binds: bool | None = None
@@ -89,11 +110,19 @@ class RaceLength:
         return self._clock_seen
 
     def update(self, *, time_left_s: float | None, me: Runner, leader: Runner | None = None,
-               leader_id=None, max_laps: int | None = None, now_s: float | None = None) -> int | None:
+               leader_id=None, max_laps: int | None = None, now_s: float | None = None,
+               white_rule: bool = False, end_laps: int | None = None) -> int | None:
         """`leader` is None when the player leads. `time_left_s` is None for a race with no
         clock; `max_laps` is the lap limit if there is one. `now_s` is the session time, for
         holding a lower count back a few seconds (without it, it is taken at once).
+        `white_rule`: the race ends by iRacing's white-flag rule (see the top of the file);
+        `end_laps`: with it, the leader's laps at the flag once the white flag is out (None before).
         Returns the held total."""
+        self._white = bool(white_rule)
+        known_end = bool(white_rule) and end_laps is not None and end_laps > 0
+        if known_end:
+            # The white flag is out: the leader's last lap is a fact, the clock no longer counts.
+            max_laps = int(end_laps) if not max_laps else min(int(max_laps), int(end_laps))
         # A clock that has run out stays run out, though a source may stop sending it once
         # it has: in a race with a lap limit as well, forgetting it put the total up to the
         # lap limit for the last few seconds of the last lap.
@@ -103,6 +132,8 @@ class RaceLength:
             time_left_s = 0.0
         if time_left_s is None and not max_laps:
             return self.total
+        if known_end:
+            time_left_s = None
         lead = leader or me
         self.clock_binds = time_left_s is not None and (
             not max_laps or _laps_after(lead, time_left_s) < max(0, max_laps - lead.laps - 1))
@@ -124,7 +155,7 @@ class RaceLength:
         lower = min(self.total, wide)
         if lower == self.total:
             self._lower_since = None
-        elif now_s is None:
+        elif now_s is None or known_end:
             self.total = lower
         else:
             if self._lower_since is None or now_s < self._lower_since:
@@ -137,24 +168,29 @@ class RaceLength:
     def _leader_finished(self, time_left_s: float | None, lead: Runner, leader_id, max_laps: int | None) -> bool:
         if max_laps and lead.laps >= max_laps:
             return True
-        if time_left_s is None or time_left_s > 0:
-            return False
+        if time_left_s is None or time_left_s > 0 or self._white:
+            return False                         # (iRacing's white-flag rule: never from the clock)
         if self._at_zero is None or self._at_zero[0] != leader_id:
             self._at_zero = (leader_id, lead.laps)
         return lead.laps > self._at_zero[1]      # crossed the line since the clock ran out
 
-    @staticmethod
-    def _forecast(time_left_s: float | None, me: Runner, leader: Runner | None,
+    def _forecast(self, time_left_s: float | None, me: Runner, leader: Runner | None,
                   max_laps: int | None, bands: float) -> int:
         """The player's race length if a "too close to call" within `bands` bands goes the
         way of one more lap: the leader's against the clock, or the player's against the
-        leader's flag, whichever gives more. Not both at once (see the top of the file)."""
+        leader's flag, whichever gives more. Not both at once (see the top of the file).
+        By iRacing's white-flag rule the clock has WHITE_EXTRA_S more in a banded forecast, and the
+        leader's lap is never the last by the clock (the white flag says so: update's end_laps)."""
         lead = leader or me
+        white = self._white
 
         def laps(lead_bands: float, my_bands: float) -> int:
             after = None if not max_laps else max(0, max_laps - lead.laps - 1)   # by the lap limit
             if time_left_s is not None:
-                by_clock = _laps_after(lead, time_left_s + _slack(lead.lap_s, time_left_s, lead_bands))
+                extra = WHITE_EXTRA_S if white and lead_bands else 0.0
+                by_clock = _laps_after(lead, time_left_s + extra + _slack(lead.lap_s, time_left_s, lead_bands))
+                if white:
+                    by_clock = max(1, by_clock)  # no white flag yet: a lap follows this one
                 after = by_clock if after is None else min(after, by_clock)
             if leader is None:
                 return me.laps + 1 + after

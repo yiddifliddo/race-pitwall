@@ -178,8 +178,8 @@ In words:
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
 | `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `pits_closed()`, `not_driven()`, `NOT_IN_CAR` |
-| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails`, `ClockLap` |
-| `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
+| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails`, `ClockLap` (from `lapcount.py`) |
+| `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `grid_order()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
 | `simulator.py` | A made-up multiclass race | `Simulator` |
 | `track.py` | The simulator's made-up circuit | `Track` |
@@ -198,7 +198,7 @@ In words:
 | `weather.py` | The weather reading, rain starting and stopping, the trend, drying, each lap's conditions; the game's forecast as a chance of rain by laps of the race, the stints it marks and its one spoken line | `Weather`, `WeatherTracker`, `compound_category()`, `band()`, `rain_over()`, `stint_rain()`, `forecast_view()`, `mark_plans()` |
 | `compounds.py` | Every car's kind of tyre and where it comes from; the car's compounds and the pit menu | `CompoundBook` |
 | `crossover.py` | The lap-time crossover: when to box for wets, inters or slicks | `Crossover` |
-| `lapcount.py` | Laps the game does not count: Le Mans Ultimate's `mCountLapFlag` for every car, a lap marked once the flag drops from 2 on it (out-laps and in-laps left aside), the verdict at the line, and the best lap with such laps left out (the idea from CrewChief V4; not yet seen live) | `CountedLaps`, `flag_value()` |
+| `lapcount.py` | Laps the game does not count: Le Mans Ultimate's `mCountLapFlag` for every car, a lap marked once the flag drops from 2 on it (out-laps and in-laps left aside), the verdict at the line, and the best lap with such laps left out (the idea from CrewChief V4; not yet seen live); and the lap after the clock outside a race, for both readers | `CountedLaps`, `flag_value()`, `ClockLap`, `CLOCK_LAP_MAX_S` |
 | `lapprofile.py` | How lap time is spread round the lap | `LapProfile` |
 | `rivallaps.py` | Which of another car's laps are its pace: the one rule for the engineer (gaps, race end, rejoin) and the radio's stint pace (no opening lap, pit lap, full-course yellow lap or nearly stopped lap, none the game did not count, none missed, within 7% of the car's pace), and a driver change starting a car's laps again | `RivalLaps`, `car_driver()` |
 | `racepace.py` | Each car's recent race pace (the middle of its last five laps that count, from three), the player's against the fastest in the class, and the gap trend to the class cars ahead and behind over a window that slides with the player (the gap now against the gap a lap ago at the same place, steady over 20 s) | `race_pace()`, `class_pace()`, `class_pace_words()`, `GapTrend`, `trend_words()` |
@@ -476,7 +476,7 @@ agree. On top of the raw data it:
   `lapcount.CountedLaps`: `CarSnap.lap_counts` for the lap in progress,
   `last_lap_counts` for the lap before), and the best lap with a lap the game
   did not count left out;
-- outside a race, ends the session after the lap after the clock (`ClockLap`):
+- outside a race, ends the session after the lap after the clock (`lapcount.ClockLap`):
   the game goes straight to phase 8 (session over) as the practice, qualifying
   or warm-up clock runs out, while the player's lap in progress still counts,
   so `Snapshot.finished` turns true only on the update AFTER the one that
@@ -506,7 +506,26 @@ telemetry row, and reads the session text (YAML) again only when its counter
 changes, with the tolerant `parse_session_info()`. On top of that it:
 
 - places cars by live order in a race (iRacing's own position before the green
-  and in practice and qualifying), and in finishing order after the flag;
+  and in practice and qualifying), and in finishing order after the flag; on
+  the grid (`grid_order()`, from the session text's `QualifyResultsInfo`:
+  `Position` overall, `ClassPosition` within each class put into the class's
+  overall slots) until the leader starts lap 1 (`CarIdxLap` 1 or more once
+  racing; without it, the green: `_grid_done`), then the grid as the tie-break
+  for cars level on the road (`extra["grid_order"]`; CrewChief V4's idea); not
+  seen live;
+- ends practice, qualifying and warm-up after the lap after the clock
+  (`lapcount.ClockLap`, shared with Le Mans Ultimate, `line_ends` True: a
+  crossing on the update the flag comes out is that lap's end), or at once in
+  the pits or at the cool-down (`SessionState` 6), with `extra["clock_lap"]`,
+  `["clock_lap_done"]` and `player_finished` as Le Mans Ultimate's; a race's
+  chequered flag ends it at once, as before; not seen live;
+- in a race, sends the white flag (`SessionFlags` 0x2, `extra["white_flag"]`)
+  and the leader's laps at it once shown (`extra["race_end_laps"]`, one more for
+  a leader waiting at the line or still in the last tenth of the lap), for
+  racelength's white-flag rule, and holds the clock (`_race_clock()`) from the
+  white flag, or from the clock run out after it was seen running, to when it
+  was to run out as last read running, so a clock iRacing sets going again
+  adds nothing, on the white flag's own update too; not seen live;
 - times the player's sectors itself (each crossing placed between two readings
   by `SessionTime`; sectors 1 and 2 sent as `cur_sectors` as each is done, all
   three as `last_sectors` at the line), and works out other cars' speed from
@@ -1195,6 +1214,12 @@ twice the band (the margin a lower count must clear), never below `total`, and
 `total` itself once the leader has the flag. The engineer sends it as
 `player.race_laps_most`; the radio's quiet end of a race goes by it
 (`radio.end_laps`), so in a timed race the last laps begin only once they are sure.
+With iRacing's white-flag rule (`update(white_rule=True)`: the engineer passes
+it in a race from a source that sends `extra["white_flag"]`), the clock run out
+never ends the race: until the white flag is out a lap follows the leader's,
+the banded forecasts give the clock `WHITE_EXTRA_S` (10 s) more, and once it is
+out `end_laps` (`extra["race_end_laps"]`) is taken as a lap limit, the clock no
+longer counting and a lower count taken at once. Without the rule, as before.
 
 ### plans.py
 

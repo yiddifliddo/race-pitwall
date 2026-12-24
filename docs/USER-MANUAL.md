@@ -1277,6 +1277,12 @@ you never finish the lap. That last lap counts for the fuel, energy and tyre
 wear figures, and for a practice data run (see
 [Practice data run](#practice-data-run)).
 
+In iRacing it is the same in practice, qualifying (Lone Qualify too) and
+warm-up: iRacing shows the chequered flag as the clock runs out, and the lap
+you are on still counts. Bernie keeps going until you cross the line, then
+goes quiet; at once if you drive into the pits, and at the cool-down (the idea
+from CrewChief). Not yet seen live.
+
 A race is as it was: the leader's chequered flag ends it, and you finish at
 your own next crossing of the line.
 
@@ -5217,6 +5223,23 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   in the garage since before the app started is kept in practice and
   qualifying standings the same way. The idea comes from CrewChief. Not yet
   seen live.
+- **The grid**: on the grid and through the pace laps the places (and your
+  class place) are the qualifying order from iRacing's qualifying results,
+  until the leader starts lap 1; then they come from the road. Before, they
+  were in iRacing's car number order (its own positions are 0 then). The idea
+  comes from CrewChief. Not yet seen live.
+- **The end of practice and qualifying**: the lap you are on when the clock
+  runs out still counts, so Bernie keeps calling it until you cross the line
+  (see [The last lap after the clock](#the-last-lap-after-the-clock)). Not yet
+  seen live.
+- **Timed races and the white flag**: iRacing ends a timed race when the
+  leader crosses the line after the white flag, and it decides the white flag
+  on the leader's expected lap time, so the race can run one lap more than the
+  clock alone says. The app allows for that lap in the laps left and the fuel
+  to the end until the white flag is out, never takes the race as over just
+  because the clock ran out, and from the white flag on goes by the leader's
+  last lap; a clock iRacing sets going again at the white flag adds nothing.
+  The idea comes from CrewChief. Not yet seen live.
 - **Not driving your car** (a team-mate's stint, watching the race live from
   outside the car, or a replay): the standings go on, but nothing is measured
   from your car (no fuel burn, tyre wear, lap time, practice data run or car

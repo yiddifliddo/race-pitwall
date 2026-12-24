@@ -103,6 +103,40 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- iRacing: the grid order before the green. On the grid and through the pace
+  laps iRacing's own positions are 0, so the app placed the cars by their
+  car index: the wrong place, class place and cars ahead and behind on the
+  standings until the field had spread out. Now a race takes its places from
+  the qualifying results in iRacing's session text (`QualifyResultsInfo`: the
+  overall order, and each class in its own class order) until the leader
+  starts lap 1 (`CarIdxLap`; a build without it: the green), then from the
+  road, with the grid breaking a tie between cars level on it. With no
+  qualifying results, as before. The idea comes from CrewChief V4 (MIT
+  licence), which uses the same results until the green and lap 1; our code
+  is our own. Not yet seen live. Le Mans Ultimate as it was.
+- iRacing: the last lap after the clock in practice and qualifying. iRacing
+  shows the chequered flag as the practice, qualifying or warm-up clock runs
+  out, while the lap you are on still counts; the app took the flag as the
+  end of the session, so Bernie went quiet on that lap (no faster car behind,
+  no lap or best lap call on a final qualifying lap). Now, as for Le Mans
+  Ultimate, the session is over only once you finish that lap at the line
+  (that update still logs, calls and counts it), or you are in the pits or
+  the garage, or at the cool-down, where CrewChief V4 has iRacing's practice
+  and qualifying finished (the idea from CrewChief, MIT licence; our code is
+  our own). Lone Qualify the same. A race is as it was. Not yet seen live.
+- iRacing: timed races and the white flag. iRacing ends a timed race at the
+  leader's first crossing after the white flag, and decides the white flag on
+  the leader's predicted lap, so the race can run a lap past the first
+  crossing after the clock. The app ended the race there: it could call you
+  finished a lap early (fuel and tyres frozen, "Finished" on the pit screen)
+  and plan the last fill a lap short. Now the app reads the white flag; until
+  it is out the race is never over because the clock ran out (a lap follows
+  the leader's), and the laps left and the fuel to the end allow 10 s more
+  clock for the extra lap (CrewChief V4's margin); once it is out the
+  leader's last lap is a fact. iRacing may also set the clock going again at
+  the white flag or at 0: the app holds the clock, so that adds no laps. The
+  ideas come from CrewChief V4 (MIT licence); our code is our own. Not yet
+  seen live. Le Mans Ultimate and the demo race as they were.
 - iRacing: Lone Qualify and cars not on the track with you. In Lone Qualify
   the other cars are on their own track (iRacing still sends them in the
   telemetry), but the app treated them as if they were on yours: a faster

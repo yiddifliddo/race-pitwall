@@ -102,7 +102,7 @@ from pathlib import Path
 
 from . import brakes
 from .hazards import track_place
-from .lapcount import CountedLaps
+from .lapcount import CLOCK_LAP_MAX_S, ClockLap, CountedLaps  # noqa: F401  (CLOCK_LAP_MAX_S: kept here too)
 from .menufuel import GALLON_L
 from .model import CarSnap, Snapshot, SourceNotReady
 from .stopwatch import driver_key
@@ -1645,72 +1645,6 @@ class _LapTrails:
         if t.lap is not None and speed_kph > MAP_MIN_KPH:
             t.lap.append((frac, x, y))
         return ready
-
-
-# -- the lap after the clock (practice, qualifying, warm-up) ------------------
-
-CLOCK_LAP_MAX_S = 600.0      # the lap after the clock: over this long after the clock ran out, the session is over anyway
-
-
-class ClockLap:
-    """The player's lap in progress when the clock runs out outside a race.
-
-    In practice, qualifying and warm-up Le Mans Ultimate goes straight to game phase 8 (session over)
-    as the clock runs out, while the lap the player is on still counts once it is finished. So the
-    session is over for this car (Snapshot.finished) only once that lap has been finished at the line,
-    or the car is back in the pits or the garage (or the driver at the monitor, or the game puts the
-    car out), and until then the lap time, sector and best lap calls go on as on any lap. The update
-    that crosses the line is not over yet, so the lap is logged, called and counted as any other (the
-    practice data run's last lap with it); from the next one the session is over. A car already in the
-    pits or the garage as the clock runs out (or already finished: the game's mFinishStatus) is over
-    at once. CLOCK_LAP_MAX_S after the clock ran out the session is over in any case (a car stopped on
-    the track). Races are not this: there the leader's flag ends it, as ever. NOT YET SEEN LIVE: the
-    game counting that lap (mTotalLaps up, mFinishStatus 1 at the line).
-
-    update() gives (over, state): state None outside it, "lap" while the lap is driven, "done" from
-    the update that crossed the line on (extra["clock_lap"], ["clock_lap_done"])."""
-
-    def __init__(self) -> None:
-        self.reset()
-
-    def reset(self) -> None:
-        self._laps: int | None = None           # the laps done when the clock ran out (None: not run out)
-        self._at: float | None = None            # session time it ran out
-        self._crossed = False                    # the lap was finished at the line, on an earlier update
-        self._over = False
-        self._prev: int | None = None            # the laps done on the update before
-
-    def update(self, *, ended: bool, laps: int, finish_status: int, in_pit: bool, live: bool,
-               et: float) -> tuple[bool, str | None]:
-        """`ended`: the game says the session is over (phase 8) or the player finished (mFinishStatus
-        1); `laps` the player's laps done, `in_pit` in the pit lane or the garage, `live` the driver in
-        the car (mInRealtime), `et` the session time."""
-        prev, self._prev = self._prev, laps
-        if self._over:
-            return True, "done" if self._crossed else None
-        if not ended:
-            return False, None
-        if self._laps is None:
-            # The clock has just run out (or the app has just come in). Crossing the line on this very
-            # update with the game already saying finished: that crossing is the lap's end.
-            self._at = et
-            if finish_status == 1 and prev is not None and laps > prev and not in_pit:
-                self._laps, self._crossed = prev, True
-                return False, "done"
-            if finish_status != 0 or in_pit or not live:
-                self._over = True
-                return True, None
-            self._laps = laps
-        if self._crossed:
-            self._over = True                    # the update after the line
-            return True, "done"
-        if laps > self._laps or finish_status == 1:
-            self._crossed = True                 # over the line: this update still counts the lap
-            return False, "done"
-        if finish_status != 0 or in_pit or not live or et - self._at > CLOCK_LAP_MAX_S:
-            self._over = True
-            return True, None
-        return False, "lap"
 
 
 # -- the source ---------------------------------------------------------------

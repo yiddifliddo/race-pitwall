@@ -52,7 +52,7 @@ VARS = [
     *[(f"{w}wear{s}", 4, 1) for w in ("LF", "RF", "LR", "RR") for s in "LMR"],
     ("CarIdxLapCompleted", 2, 64), ("CarIdxLapDistPct", 4, 64), ("CarIdxTrackSurface", 2, 64),
     ("CarIdxOnPitRoad", 1, 64), ("CarIdxPosition", 2, 64), ("CarIdxLastLapTime", 4, 64),
-    ("CarIdxBestLapTime", 4, 64), ("CarIdxEstTime", 4, 64), ("WeekendName", 0, 32),
+    ("CarIdxBestLapTime", 4, 64), ("CarIdxEstTime", 4, 64), ("CarIdxLap", 2, 64), ("WeekendName", 0, 32),
 ]
 ARRAY_DEFAULTS = {"CarIdxLapCompleted": -1, "CarIdxLapDistPct": -1.0, "CarIdxTrackSurface": -1,
                   "CarIdxLastLapTime": -1.0, "CarIdxBestLapTime": -1.0, "CarIdxEstTime": -1.0}
@@ -102,11 +102,11 @@ class FakeIracing:
         self.info_update += 1
         self.write_header()
 
-    def set_car(self, idx, laps=None, pct=None, surface=None, pit=None, pos=None, last=None, best=None):
+    def set_car(self, idx, laps=None, pct=None, surface=None, pit=None, pos=None, last=None, best=None, lap=None):
         for name, value in (("CarIdxLapCompleted", laps), ("CarIdxLapDistPct", pct), ("CarIdxTrackSurface", surface),
                             ("CarIdxOnPitRoad", pit), ("CarIdxPosition", pos), ("CarIdxLastLapTime", last),
-                            ("CarIdxBestLapTime", best)):
-            if value is not None:
+                            ("CarIdxBestLapTime", best), ("CarIdxLap", lap)):
+            if value is not None and name in self.values:
                 self.values[name][idx] = value
 
     def row(self):
@@ -721,6 +721,10 @@ class IracingSourceTests(unittest.TestCase):
         self.game.publish(SessionTime=3660.0, SessionState=5, SessionFlags=ir.FLAG_CHECKERED, SessionTimeRemain=-10.0)
         st = eng.update(src.poll())
         self.assertEqual(st["session"]["kind"], "Practice")
+        self.assertFalse(st["session"]["finished"])  # over the line as the flag came out: that update still counts
+        self.place(7, 300.0, 10)
+        self.game.publish(SessionTime=3662.0)
+        st = eng.update(src.poll())
         self.assertTrue(st["session"]["finished"])
         self.assertIsNone(st["chequered"])
 
@@ -1426,7 +1430,9 @@ class SimulatorAsIracing:
 
     What iRacing does differently, and so is copied here: no virtual energy; car index 0
     is the pace car; laps completed start at -1 on the grid; the game's last lap time
-    arrives two updates after the lap count; tyre wear is only measured in the pits.
+    arrives two updates after the lap count; tyre wear is only measured in the pits; the
+    white flag on the last lap (shown at the leader's crossing with less time left than its
+    last lap, as iRacing decides it on a predicted lap, or once the clock has run out).
     """
     LAG = 2
 
@@ -1446,6 +1452,7 @@ class SimulatorAsIracing:
         game.values.update(SessionNum=2, SessionUniqueID=1, PlayerCarIdx=p.id + 1, IsOnTrack=True,
                            SessionLapsTotal=ir.UNLIMITED_LAPS, PlayerTrackSurface=3)
         self.wear(p.tread)
+        self.white, self.lead_laps = False, None
 
     def wear(self, tread):
         for w, pct in zip(("LF", "RF", "LR", "RR"), tread):
@@ -1463,7 +1470,14 @@ class SimulatorAsIracing:
         me = next(c for c in snap.cars if c.id == snap.player_id)
         if me.in_pit:
             self.wear(snap.tyre_tread_pct)       # measured in the pits only
-        flags = ir.FLAG_CHECKERED if snap.finished else 0x4 | (ir.FLAG_YELLOW if any(snap.yellow_sectors) else 0)
+        lead = min(snap.cars, key=lambda c: c.place)
+        if not self.white and not snap.finished:
+            crossed = self.lead_laps is not None and lead.laps > self.lead_laps
+            self.white = snap.time_left_s <= 0 or bool(
+                crossed and lead.last_lap_s and snap.time_left_s < lead.last_lap_s)
+        self.lead_laps = lead.laps
+        flags = ir.FLAG_CHECKERED if snap.finished else 0x4 | (ir.FLAG_YELLOW if any(snap.yellow_sectors) else 0) \
+            | (ir.FLAG_WHITE if self.white else 0)
         g.publish(SessionTime=snap.elapsed_s, SessionTimeRemain=snap.time_left_s, SessionState=5 if snap.finished else 4,
                   SessionFlags=flags, FuelLevel=snap.fuel_l, Speed=me.speed_kph / 3.6, OnPitRoad=me.in_pit,
                   LapDist=me.lap_frac * self.length, LapDistPct=me.lap_frac,

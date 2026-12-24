@@ -85,8 +85,9 @@ library:
 - one pair of outer quotes is removed; nothing else is unescaped;
 - indents of 1, 2 or 3 spaces, list dashes at the same column as their key, and
   Windows line ends all work; `---` and `...` lines are skipped;
-- only `WeekendInfo`, `SessionInfo`, `DriverInfo` and `SplitTimeInfo` are read
-  (the car setup that follows is long and not needed);
+- only `WeekendInfo`, `SessionInfo`, `DriverInfo`, `SplitTimeInfo` and
+  `QualifyResultsInfo` (the grid) are read (the car setup that follows is long
+  and not needed);
 - the text is UTF-8 when it says so at the top, otherwise Windows-1252, with the
   five bytes that code page has no letter for read as spaces (as pyirsdk does);
 - numbers with units are read from the start of the value (`5.43 km` is 5.43;
@@ -115,7 +116,10 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `track_length_m` | `TrackLength` in the session text (`5.43 km`) | Miles and metres are read too. If it is missing: `LapDist` / `LapDistPct`, once the car is over a fifth of the way round. |
 | `elapsed_s` | `SessionTime` | Never goes back within a session: a small step back is held at the last value; a step back of more than 5 s is a new session. A row whose `SessionTime` is not a number is treated as no new row. |
 | `time_left_s` | `SessionTimeRemain` | See [Time left](#time-left) below. |
-| `finished` | `SessionState` 5 (checkered) or later, or the checkered flag bit in `SessionFlags` | |
+| `finished` | `SessionState` 5 (checkered) or later, or the checkered flag bit in `SessionFlags` | A race: at once (the leader has the flag). Practice, qualifying and warm-up: only once the lap you are on as the clock runs out is finished at the line, or you are in the pits, or at the cool-down (`SessionState` 6): see [The end of practice and qualifying](#the-end-of-practice-and-qualifying). |
+| `extra["clock_lap"]`, `extra["clock_lap_done"]` | `SessionState`, the checkered bit, your lap count | Outside a race, as Le Mans Ultimate's: `clock_lap` while the lap after the clock is driven, `clock_lap_done` (and `player_finished`) from the update that crossed the line with it (`lapcount.ClockLap`). Always False in a race. **Not yet seen live.** |
+| `extra["white_flag"]`, `extra["race_end_laps"]` | The `white` bit (0x2) of `SessionFlags`; the leader's lap count | A race: the white flag (the last lap), and once it has been shown the leader's laps at the flag (None before). For the race length: see [Timed races: the white flag](#timed-races-the-white-flag). False and None outside a race. **Not yet seen live.** |
+| `extra["grid_order"]` | `QualifyResultsInfo` in the session text, `CarIdxLap` | True while a race's places are the grid (until the leader starts lap 1): see [Places](#places). **Not yet seen live.** |
 | `extra["session"]` | `SessionType` (or `SessionName`) of the session `SessionNum` names | Le Mans Ultimate's numbering, which the app uses: a race or heat is 10, warmup 9, qualifying 5, practice 1, anything else (testing) 0. |
 | `extra["lone_qualify"]` | `SessionType` "Lone Qualify" | True in Lone Qualify (still session 5, qualifying): you are alone on the track. The other cars are still in the telemetry (iRacing shares it since 2024 Season 4), but on their own track, so no call is made about any of them: no faster car behind, no slower class ahead, no blue flag, no "Clear." and no fight or pack holding a call, no stopped or slow car ahead, and no incident logged. They stay in the standings (see [Cars that come and go](#cars-that-come-and-go)). The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), which keeps its multi-class, pit-exit traffic, yellow and stopped-car calls out of Lone Qualify; our code is our own. **Not yet seen live.** |
 | `extra["not_driving"]` | `IsReplayPlaying`, `IsOnTrack` with your car's `CarIdxTrackSurface`, `TeamRacing` | Why you are not driving your car now, or None: "replay" (a replay playing, at live time too: watching the race from outside the car, or the app started during a replay), "team-mate" (a team race, and your car in the world with `IsOnTrack` false for a second: a team-mate's stint), "not in car" (the same outside a team race). Then `extra["in_realtime"]` is False, as at Le Mans Ultimate's monitor: see [Not driving the car](#not-driving-the-car). **Not yet seen live.** |
@@ -130,6 +134,13 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 - Before the green flag (`SessionState` below 4) it is said to be -1. The app
   then uses the whole session length from the session text.
 - Once racing, a value below 0 means the clock has run out: it reads 0.
+- iRacing may set the clock going again at the white flag (to let slower
+  classes finish) or once it reaches 0 (CrewChief V4 notes both). From the
+  white flag, or from the clock run out after it was seen running, the app
+  holds the clock to when it was to run out as last read running (so a clock
+  set going again on the very update the white flag comes out is held too): a
+  clock set going again adds nothing (the -1 iRacing may send for a moment as
+  the race goes green is not "run out"). **Not yet seen live.**
 - If a build has no `SessionTimeRemain`, the session length from the session
   text minus `SessionTime` is used.
 - Lap limit (races only): `SessionLapsTotal`, or `SessionLaps` from the session
@@ -144,6 +155,35 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
   out).
 - Practice or testing with no time limit sends `time_left_s` 0, as Le Mans
   Ultimate does with no clock. Plans then show no stop needed.
+
+#### Timed races: the white flag
+
+iRacing ends a timed race at the leader's first crossing of the line after the
+**white flag**, and it shows the white flag at a crossing from the leader's
+predicted lap time. So the race can run a lap past the first crossing after
+the clock: the leader crosses with a little more time left than its predicted
+lap, gets no white flag, runs a slower lap, and the clock runs out on it; that
+next crossing is the white flag, not the finish. CrewChief V4 found this
+(its fuel sums add 10 s for it; iRacing does not publish the rule). The app:
+
+- reads the `white` bit (0x2) of `SessionFlags` (`extra["white_flag"]`). Once
+  it is out, the leader is on the last lap: its laps at the flag are sent
+  (`extra["race_end_laps"]`; a leader over the line whose lap count is not up
+  yet, or still in the last tenth of the lap as the flag is first seen, is on
+  the lap after: the flag is shown at the line, and a lap too many is put right
+  by the chequered flag, where a lap too few would end the race a lap early)
+  and the race length takes them as a fact, as a lap limit is, the clock no
+  longer counting;
+- until then, never takes the race as over because the clock has run out and
+  the leader has crossed the line: with no white flag shown, at least one more
+  lap follows the one the leader is on;
+- gives the clock 10 s more in the held race length and the most laps the race
+  can still run (not in the plain forecast), so the extra lap is in the fuel to
+  the end and the laps left as soon as it could come.
+
+The chequered flag (`SessionState` 5 or the checkered bit) is the finish, as
+before. Le Mans Ultimate and the demo race are as they were: their timed races
+end at the leader's first crossing after the clock. **Not yet seen live.**
 
 ### Every car
 
@@ -226,7 +266,8 @@ said, never a slow one. **Not yet seen live.**
 |---|---|
 | Full-course caution | The `caution` or `cautionWaving` bit of `SessionFlags`. The flag is "yellow", all three sectors are yellow, and `extra["full_course_yellow"]` is true (false with no caution out). That key, not the flag or the sector lights, is what makes a stop cheap in the plans: Le Mans Ultimate has no full-course yellow and its reader never sends it. |
 | Local yellow | The `yellow` or `yellowWaving` bit. iRacing shows it to the driver near an incident, without saying where, so the app lights the sector your car is in. The flag stays "green". Bernie's "Yellow in sector two." (`yellows.py`) is not said with iRacing: it is only for a game whose yellows are all local (Le Mans Ultimate), and iRacing's yellow sectors are the driver's own flag or the caution. |
-| Finish | `SessionState` 5 or later, or the `checkered` bit. No yellow is shown after it. |
+| Finish | `SessionState` 5 or later, or the `checkered` bit. No yellow is shown after it. In practice, qualifying and warm-up the lap after the clock comes first: see [The end of practice and qualifying](#the-end-of-practice-and-qualifying). |
+| White flag | The `white` bit (0x2): a race's last lap (`extra["white_flag"]`, `extra["race_end_laps"]`): see [Timed races: the white flag](#timed-races-the-white-flag). |
 | Pits closed | `PitsOpen` false while the caution is out (`extra["pits_open"]`; `model.pits_closed`, `state["session"]["pits_closed"]`). iRacing closes the pits as its caution comes out, until the field is behind the pace car, and a stop then is penalised. While they are closed no stop is cheap (the plans are worked out as under green), no undercut or cover is offered, and nothing said has "box" in it: the box calls, the countdown and the rest are held until the pits open, a puncture, a failed tyre, a lost wheel and a penalty are said with "Pits closed." in place of the box words, and only an emergency (fuel or energy that will not last until one lap past the next pit entry) gets "Pits closed. Fuel won't last: box as soon as they open." When they open with something held: "Pits open.", then the box call due. Main and the Pit screen say "Full course yellow · Pits closed" and **PITS CLOSED** for a box-this-lap call. Pits open under the caution: the stop is cheap as before. The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), whose iRacing reader splits a caution into its pits-closed and pits-open phases from `PitsOpen`; our code is our own. **Not seen live.** |
 | Black flag, furled black flag | The player's `CarIdxSessionFlags`: a penalty to serve (`extra["penalties"]` 1, kind "black flag") only when the `black` bit (0x10000) is set and the `furled` bit (0x80000) is not. A furled black flag (Furled in `CarIdxSessionFlags` or the player's `SessionFlags`) is the warning for a cut or a blocking move, never a stop: `extra["slow_down"]` true, "Slow down. Give the place back or lose the time." once (after 2.5 s), "Slow-down cleared." once it has gone (2 s), never "box" and never a penalty in the lap log. In qualifying (and Lone Qualify) a furled flag is neither a penalty nor a slow-down. Read as [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) reads it (a pit stop only for Black without Furled, a slow-down for Furled outside qualifying); the idea and the bits are CrewChief's, the code is our own. **Not seen live:** that iRacing sets Black and Furled together is taken from CrewChief's test. |
 
@@ -449,8 +490,40 @@ have no sector times.
   reaches cool-down). `extra["player_took_flag"]` says whether your car really
   crossed the line under the flag: a car parked, retired or in the garage is
   "finished" at the cool-down too, and gets no chequered flag on the screens.
-- Before the green, and in practice and qualifying: iRacing's own
-  `CarIdxPosition`; cars without one come last.
+- On the grid: a race's places are the grid from the qualifying results in
+  the session text (`QualifyResultsInfo`: `Position`, 0 up, overall, and
+  `ClassPosition` within each class; each class's cars go into its overall
+  slots in their class order, so the class places are the qualifying class
+  places too) until the leader starts lap 1: once racing, a car's `CarIdxLap`
+  at 1 or more (iRacing counts that lap at the first crossing, where
+  `CarIdxLapCompleted` does not go up), or the green itself with a build that
+  does not publish `CarIdxLap`. Cars with no qualifying row come after the
+  grid. Before, the order on the grid and through the pace laps was the car
+  index, because `CarIdxPosition` is 0 then. After it the places come from
+  the road, and the grid breaks a tie between cars level on it (held at the
+  line at a standing start). `extra["grid_order"]` is true while the grid
+  holds. With no qualifying results (none run), as before. The idea comes from
+  [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence),
+  which reads the same results and uses them until the green and lap 1; our
+  code is our own. **Not yet seen live.**
+- Before the green with no qualifying results, and in practice and
+  qualifying: iRacing's own `CarIdxPosition`; cars without one come last.
+
+### The end of practice and qualifying
+
+iRacing shows the chequered flag (`SessionState` 5) as the practice,
+qualifying or warm-up clock runs out, while the lap you are on still counts
+once you finish it. The app used to take the flag as the end of the session,
+so Bernie went quiet on that lap (no faster car behind, no lap or sector
+call on a final qualifying lap). Now, as for Le Mans Ultimate
+(`lapcount.ClockLap`), the session is over only once that lap is finished at
+the line (the update that crosses the line still logs, calls and counts it,
+the next one is over), or you are in the pits or the garage, not in the car,
+10 minutes after the flag, or at the cool-down (`SessionState` 6), which is
+where CrewChief V4 has iRacing's practice and qualifying finished. Crossing
+the line on the very update the flag comes out ends it there (the lap begun
+then does not count). Lone Qualify the same. A race is as it was: the leader's
+flag ends it, and you finish at your own next crossing. **Not yet seen live.**
 
 ### Values that mean "none"
 
@@ -633,6 +706,9 @@ times, the map (from dead reckoning and from Lat/Lon, saved and reloaded), the
 weather variables (and a build with none), every car's compound through your
 car's tyre list, and the raw printout. `tests/test_spin_sources.py` adds the
 incident points and repair times, with the variables absent and present.
+`tests/test_iracing_end.py` adds the grid from the qualifying results, the end
+of practice and qualifying after the lap in progress, and the white flag with
+the race length and the clock set going again.
 
 One test runs a whole 60-minute simulated race through the stand-in as iRacing
 would present it: car 0 is the pace car, laps start at -1 on the grid, the last
@@ -640,7 +716,8 @@ lap time arrives two updates late, tyre wear changes only in the pits, and there
 is no virtual energy. The app reading it gives the same pit laps, the same box
 calls on the same laps (word for word, apart from the tyre words), fuel per lap
 within 0.02 L, and the same race laps, laps done and place before the flag as
-the simulator's own stream. The gap calls come on the same laps, within 0.5 s,
+the simulator's own stream (the stand-in shows the white flag on the leader's
+last lap, as iRacing does). The gap calls come on the same laps, within 0.5 s,
 and the session's best sectors agree within 0.05 s (the reader times the
 sectors itself, so they differ slightly from the simulator's own). The map it records matches the simulator's track
 within 15 m.
@@ -703,6 +780,18 @@ python -m race_engineer.iracing_source
       start is not read as a field of incidents.
 - [ ] Places at every lap line against iRacing's own timing; places after the
       flag.
+- [ ] The grid: on the grid and through the pace laps the places (and class
+      places) are the qualifying order (`QualifyResultsInfo` rows in the
+      printout, `grid_order` true), `CarIdxLap` going to 1 as the leader
+      starts lap 1 (`grid_order` false from then), and the places from the
+      road after it, at a rolling and at a standing start.
+- [ ] A timed race's end: the white flag bit (`white flag True` in the
+      printout) as the leader starts the last lap, `race end laps` the
+      leader's laps then plus one, and whether `SessionTimeRemain` jumps up at
+      the white flag (the app's clock should not). A race where the clock runs
+      out with the leader a few seconds past the line: the white flag at the
+      next crossing, not the finish, and the laps left and fuel to the end
+      with that lap in them.
 - [ ] `SessionTimeRemain` in a timed race, in a lap race (604,800 expected) and
       after the clock runs out; `SessionLapsTotal` in a lap race; the race length
       forecast, and the quiet end of the race beginning with 3 laps to go (in a
@@ -760,6 +849,10 @@ python -m race_engineer.iracing_source
       laps (`CarIdxPosition`, the session's `ResultsPositions`), whether they
       are in the world (`CarIdxTrackSurface`) or not, and no traffic call, no
       blue flag, no "Clear." and no incident about them.
+- [ ] The end of practice and qualifying: `SessionState` 5 as the clock runs
+      out with you on a flying lap, Bernie still calling it (`clock lap True`
+      in the printout), the lap and best lap at the line, then quiet; quiet at
+      once if you drive into the pits instead, and at `SessionState` 6.
 - [ ] A spin and some contact: `PlayerCarMyIncidentCount` going up by the
       points iRacing shows (and how quickly), `PitRepairLeft` and
       `PitOptRepairLeft` after damage, counting down in the stall and reading 0
@@ -824,6 +917,10 @@ It shows:
 - the session number, unique id, state, flags in hex and replay state, and the
   flag, yellow sectors, `no_racing`, session number and sector ends the app
   makes of them;
+- the end and the grid: the white flag and the leader's laps at it, the lap
+  after the clock (`clock_lap`, `clock_lap_done`), the number of
+  `QualifyResultsInfo` rows, whether the places are the grid, and `CarIdxLap`
+  for the first cars;
 - your car raw (lap count, lap distance, speed, `YawNorth`, last lap, pit road,
   track surface, on track) and as the app sees it (number, driver, class, place,
   lap, speed in mph, pit state, lap and sector times, this lap's sectors so

@@ -411,12 +411,43 @@ works from your own car and the clock. In Le Mans Ultimate the lap you are on
 as the practice, qualifying or warm-up clock runs out still counts, though the
 game goes straight to "session over": the session is over only once that lap
 is finished at the line (or the car is back in the pits or the garage, at the
-monitor, out, or 10 minutes after the clock ran out: `lmu_source.ClockLap`).
+monitor, out, or 10 minutes after the clock ran out: `lapcount.ClockLap`).
 The update over the line still logs, calls and counts the lap; the next one is
-over.
+over. iRacing the same (its chequered flag as the clock runs out), and over at
+the cool-down too, as CrewChief V4 has it.
 
 Once the clock has run out and the leader has crossed the line, the count is a
 fact, not a forecast, and it stops changing.
+
+### iRacing: the white flag
+
+iRacing ends a timed race at the leader's first crossing after the **white
+flag**, not after the clock, and it shows the white flag at a crossing from
+the leader's predicted lap time (the rule is not published; CrewChief V4
+found it and adds 10 s for it). The leader can cross with a little more than
+its predicted lap left, get no white flag, then run a slower lap: the clock
+runs out on it and the next crossing is the white flag, so the race runs a lap
+past the first crossing after the clock. With iRacing (a source that sends the
+white flag, in a race; `racelength.RaceLength.update`'s `white_rule` and
+`end_laps`):
+
+- the leader is never taken to have finished because the clock ran out and it
+  crossed the line: until the white flag is out, at least one more lap follows
+  the one the leader is on;
+- the clock has 10 s more (`racelength.WHITE_EXTRA_S`) in the count held and in
+  the most laps the race can still run, so the extra lap is in the fuel to the
+  end and the laps left as soon as it could come (the plain forecast, which the
+  tyre warning goes by, has none);
+- once the white flag is out the leader's laps at the flag
+  (`extra["race_end_laps"]`) are a fact, as a lap limit is: the clock no longer
+  counts (iRacing may set it going again at the white flag) and a lower count
+  is taken at once.
+
+With 100 s laps, the line 50 s away and 1035 s on the clock, the count is 16
+by the clock alone (the line comes up 15 s after the clock runs out, 7 s past
+the 8 s band) and 17 with the white-flag allowance. With 60 s left and the line 90 s away, the lap
+in progress is the last by the clock, and with no white flag shown one more
+lap follows it. Le Mans Ultimate and the demo race are as before.
 
 ### Lap-limited races
 

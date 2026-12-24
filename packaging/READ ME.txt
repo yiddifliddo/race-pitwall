@@ -507,6 +507,13 @@ THE VOICE
   (no traffic, blue flag, "Clear.", stopped car or incident) and the
   standings keep them, as they keep a car in the garage since before the app
   started (the idea from CrewChief). Not yet seen live.
+  iRacing's grid, finish and white flag: on the grid and the pace laps the
+  places are the qualifying order until the leader starts lap 1. In
+  practice and qualifying the lap you are on when the clock runs out still
+  counts: Bernie keeps calling it until you finish it (or pit). In a timed
+  race the laps left and the fuel to the end allow for iRacing's white-flag
+  rule, which can add a lap after the clock, and a clock set going again at
+  the white flag adds nothing (the ideas from CrewChief). Not yet seen live.
   Laps the game does not count (Le Mans Ultimate): a lap the game takes away
   (track limits, a cut) sets no lap time, pace, best lap, sector best,
   practice data or car book figure, for your car or any other car (the

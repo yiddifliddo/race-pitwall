@@ -6345,8 +6345,14 @@ class Engineer:
         if leader.id != player.id and snap.extra.get("session", 10) >= 10:
             lap_s = self._car_lap(leader, ref_lap)
             lead = Runner(leader.laps, self.profile.seconds_to_line(leader.lap_frac, lap_s), lap_s)
+        # iRacing's white-flag rule (a source that sends the white flag, in a race): a timed race ends at
+        # the leader's first crossing after the white flag, which can be a lap after the first crossing
+        # after the clock; the leader's laps at the flag once it is out (racelength.py).
+        race = snap.extra.get("session", 10) >= 10
+        white = race and snap.extra.get("white_flag") is not None
         return self.race_length.update(time_left_s=clock, me=me, leader=lead, now_s=snap.elapsed_s,
-                                       leader_id=leader.id if lead else None, max_laps=max_laps)
+                                       leader_id=leader.id if lead else None, max_laps=max_laps,
+                                       white_rule=white, end_laps=snap.extra.get("race_end_laps") if white else None)
 
     def _rows(self, order: list[CarSnap], player: CarSnap, ref_lap: float | None, race: bool = True) -> list[dict]:
         """The timing table's rows, in the order of the places. In a `race` a car's gap to the leader
