@@ -19,8 +19,11 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
         made      the words as first built: "words", "src" (radio, pit, traffic, key), "tag",
                   "priority" (0 info, 1 traffic, 2 urgent), "figures" (the live figures the words
                   were built from: gaps, tread, temperatures, place ...), "keep_s" for a held call
-        held      why it waits ("why": not on a straight, a pack, a car close, voice busy, Ask
-                  Bernie answering ...), once each time the reason changes
+        held      why it waits ("why": not on a straight, a pack, a car close, a car alongside, voice
+                  busy, Ask Bernie answering ...), once each time the reason changes
+        must_hear a must-hear warning that waited for a fight or a car alongside goes (radio.py,
+                  pitcalls.py): "tag", "waited_s" (from the first moment it waited for the fight),
+                  "why" ("10 s up in a fight", "no longer alongside", "the fight is over")
         reworded  the words at release, when they differ from the ones made, with the figures used
         queued    handed to the voice ("voice": piper or windows, "stale_s": how long it may wait)
         started   the voice began it ("voice"; "data_age_s": seconds from the moment its figures

@@ -2565,6 +2565,34 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   the info calls back, and `PitCalls` skips its information keys on it (its gap
   call may wait up to 45 s after the line, a new best sector 40 s) and says at
   most one information call an update.
+- Must-hear warnings in a fight (`MUST_HEAR_TAGS`: `"incident"`, the damage call):
+  a fight is a car close (`close_now`) or a pack. A must-hear held call notes
+  `_Held.fight_from`, the first update it waited with the fight on (or a car
+  alongside); from `FIGHT_WAIT_S` (10 s) after it the call goes at the next
+  update the voice is free, with no straight, pack or spacing needed, but never
+  while a car is alongside (`_alongside()`: any `_Near.alongside`, within
+  `ALONGSIDE_M` until `CLEAR_M`, with the close calls on): then "car alongside"
+  until it is not. A must-hear call that has waited for the fight
+  (`_fight_held`: `fight_from` set) is never dropped as too old, whatever it
+  waits for after (a car alongside, the voice busy, an urgent pit call first):
+  the age drop, the lost call's age checks (`_heard`, `RETRY_FRESH_S`), the
+  incident's own `ago_s` check and `_hold(again=True)` all skip it; only when
+  no longer true. A `"must_hear"` radio log line when it goes (`tag`,
+  `waited_s`, `why`: "10 s up in a fight", "no longer alongside", "the fight is
+  over"). `state["radio"]` has `fight` and `alongside` for `PitCalls`
+  (`MUST_HEAR`: `now`, `ratio`, `menu_fuel`, `lost`, `puncture`, `failed`,
+  `penalty`, `penalty_lap`, the countdown keys, `box`, `box_for`, `box_again`,
+  `remind`, `cross`, `damage_cost`): with a car alongside each waits ("car
+  alongside"; an urgent one sets `waiting`, so the info calls wait behind it)
+  and goes as soon as it is not, if still in `wanted`; `damage_cost`, held as
+  the driver is busy in a fight, goes `FIGHT_WAIT_S` after it first waited
+  for the fight even with the radio still busy, and once lost by the voice it
+  is not dropped after `RETRY_FRESH_S` if it has waited for a fight or a car
+  alongside (its `_made` record has `fight_from`). The limiter's reminders
+  (`_limiter_call`) wait the same way in `_lim_wait`, dropped once no longer
+  true ("Limiter." in the pit lane with it off, "Limiter off." out of it with
+  it on). Every other call waits in a fight as before; the track limits call
+  is as it was.
 - Tyres: the game's tyre temperatures (`extra["tyre_temps_c"]`), read and judged
   the way CrewChief V4 does it (MIT licence; its `LMUGameStateMapper.getTyreTempCelsius`,
   `CarData` and `TyreMonitor`; the idea, not its code). LMU (`lmu_source.tyre_temps`):

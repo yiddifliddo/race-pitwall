@@ -3440,7 +3440,15 @@ Rules:
   call, the slower classes ahead ("GT3s ahead, two cars, 3 seconds."), is
   made only with the voice free, at the info level, never with a car
   alongside or in a pack nor in the pause after the radio's last info call,
-  and the radio's next info call waits after it as after any other. Every call, and what became
+  and the radio's next info call waits after it as after any other. In a long
+  close fight (a car within about 0.6 s, or a pack) the must-hear warnings do
+  not wait it out: fuel or energy running short, damage (the incident call and
+  what the damage costs), a lost wheel or bodywork, a puncture or a failed
+  tyre, a penalty to serve, the box countdown and the box calls, and the pit
+  limiter. The incident call and what the damage costs wait 10 s at most in a
+  fight; the others go at once as ever; none is said while a car is right
+  alongside (within about 10 m), and each goes as soon as the car is not, if
+  still true then, never dropped for the wait. Every call, and what became
   of it, goes in the radio log (see [The radio log](#the-radio-log)).
 - **Known limit: the time to make the words.** The Piper voice makes each line
   before saying it: about 0.1 to 0.3 s for a short call and up to about 0.6 s

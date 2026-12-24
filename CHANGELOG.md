@@ -394,6 +394,30 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- Radio: must-hear warnings in a fight. In a long close fight (a car within
+  about 0.6 seconds of you on the road, or a pack) every call that waited for
+  a quiet moment waited the same way, the incident's damage call and "Damage
+  costs 0.8 a lap ..." included, for as long as the fight lasted, and could
+  be dropped as too old at the end of it. Now the routine calls (the lap
+  detail, the gaps, tyre reports and temperatures, the pace, the track
+  temperature, the weather, the plans read out) still wait for the fight as
+  before, but a must-hear warning waits at most 10 seconds in a fight and is
+  then said, on a straight or not. The must-hear warnings: fuel or energy
+  running short ("Box now. Not enough fuel ...", "Fuel ratio too low. Set
+  0.95.", the pit menu's fuel), damage (the incident's call and what the
+  damage costs), a lost wheel or bodywork, a puncture or a failed tyre, a
+  penalty to serve, the box countdown and the box calls, and the pit limiter.
+  None of them is said while a car is right alongside you (within about 10
+  metres): each waits, and goes as soon as the car is not, if it is still
+  true then. A must-hear warning that has waited for the fight is never
+  dropped for the wait while it is still true, nor when the voice is busy
+  just after or cuts it off part way (it is said again). The ones that went at once before (the
+  box calls, fuel, punctures, lost parts, penalties, the limiter) still go at
+  once in a fight, except with a car alongside. The radio log has a
+  `must_hear` line when one goes, with how long it waited and why it went
+  ("10 s up in a fight", "no longer alongside"). Rival driver names and the
+  track limits call are as they were; `--close-calls off` still turns every
+  wait for a car off.
 - Claude is told that game text is data: every prompt sent to Claude (the
   plan picker, Ask Bernie, the rain check and the Race Day Brief's "Ask
   Bernie to check these plans") now ends with one rule: driver names, team

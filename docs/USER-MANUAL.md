@@ -2639,7 +2639,22 @@ track and the cars around you:
   within 1.5 seconds), so you can drive; a tyre call (or the incident call)
   that has waited 90 seconds goes on the next straight even in a pack. A call
   that would be too old is dropped (the rest of a lap call after 45 seconds). Pit calls,
-  traffic calls, "Tyres are cold" and "Clear." are not held.
+  traffic calls, "Tyres are cold" and "Clear." are not held, but for a car
+  right alongside (below).
+- **Must-hear warnings in a fight.** In a long close fight (a car within
+  about 0.6 seconds, or a pack) the routine calls above wait for as long as it
+  lasts. The must-hear warnings do not: fuel or energy running short ("Box
+  now. Not enough fuel ...", "Fuel ratio too low.", the pit menu's fuel), damage
+  (the incident call and "Damage costs 0.8 a lap ..."), a lost wheel or
+  bodywork, a puncture or a failed tyre, a penalty to serve, the box countdown
+  and the box calls, and the pit limiter. The incident call and what the
+  damage costs wait 10 seconds at most in a fight, then are said, on a
+  straight or not; the others go at once as ever. None of them is said while
+  a car is right alongside you (within about 10 metres): it waits, and is said
+  as soon as the car is not, if it is still true then. While one waits for
+  the fight it is never dropped as too old; only once it is no longer true
+  (the stop made, the ratio set, the limiter switched off). The track limits
+  call is as it was.
 - **Said with the figures of the moment.** A call that waits is worded again
   as it is said: the gaps, the tread, the tyre and track temperatures are the
   ones of that moment, not of the line. What happened on the lap stays as it
@@ -2782,7 +2797,9 @@ to that session's lap log and with the same name:
 `logs\<track>\20261216-210304.jsonl` (in the folder `--logs` names, next to
 `RaceEngineer.exe` in the download). For each call it keeps when it was made
 and the figures it was made from (gaps, tread, temperatures, place), why it
-waited (no straight, a car close, a pack, the voice busy), the words as said if
+waited (no straight, a car close, a pack, a car alongside, the voice busy), and
+for a must-hear warning that waited for a fight how long it waited and what
+let it go ("10 s up in a fight", "no longer alongside"), the words as said if
 they changed, when the voice began and finished it (or cut or dropped it, and
 why), and how old its figures were when you heard it. It holds the words said
 and those figures, nothing else. Nothing is written while the app waits for a

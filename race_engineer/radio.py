@@ -130,6 +130,17 @@ order of HELD_ORDER, and
     the call is taken back (hold_back()) and waits for the next free moment, worded again then.
   - not while Ask Bernie works its plan out (Radio.update's hold_why, bernie.QUIET_WHY): the plan
     would cut the call off. Only an incident's call and the track limits (SAFETY_TAGS) still go.
+Must-hear warnings in a fight (MUST_HEAR_TAGS: the incident's damage call): while a car is close or
+there is a pack, one waits as the others do, but at most FIGHT_WAIT_S (10 s) from the first moment it
+waited for the fight; then it goes at the next moment the voice is free, on a straight or not and
+whatever the spacing, but never while a car is right alongside (ALONGSIDE_M, until CLEAR_M): then as
+soon as it is not. Once it has waited for the fight it is never dropped as too old (nor as too old to
+say again, once lost by the voice), whatever it waits for after (a car alongside, the voice busy, an
+urgent pit call going first), only when it is no longer true (the pit exit, new tyres, the race over).
+The radio log has a "must_hear" line when it
+goes, with how long it waited and what let it go ("10 s up in a fight", "no longer alongside").
+state["radio"] has "fight" and "alongside" for PitCalls, which holds its own must-hear warnings the
+same way (pitcalls.py MUST_HEAR). Every other call waits in a fight as it always has.
 The lap time itself is never held: it is said at the line ("Lap 1:49.3." or "Lap 1:49.3, best lap.",
 tag "lap_time"), whatever the road and the track (a fact of the line, it may wait LAP_TIME_STALE_S
 in the voice's queue), and the rest of the lap call ("4 tenths quicker than last lap.", the gaps or
@@ -284,6 +295,12 @@ RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", 
 # The held calls that still go while Ask Bernie works its plan out (Radio.update's hold_why): an
 # incident's damage and the track limits (as they are). Every other held call waits for the plan.
 SAFETY_TAGS = ("incident", "limits")
+# Must-hear warnings in a fight: the held calls that wait at most FIGHT_WAIT_S while a car is close
+# or there is a pack (the incident's damage call), then go (on a straight or not, the spacing or not),
+# but never while a car is right alongside (ALONGSIDE_M): then as soon as it is not. Once they have
+# waited for the fight they are never dropped as too old. Every other held call waits as it always has.
+MUST_HEAR_TAGS = ("incident",)
+FIGHT_WAIT_S = 10.0         # a must-hear warning waits at most this long in a fight
 # Which held call goes first when several wait (by tag; a retirement has none).
 HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "trend": 4.5, "pace": 5, "temps": 6}
 # Lost calls (voice.lost_line: cut off part way, or dropped unsaid behind another line): said again
@@ -327,7 +344,7 @@ class _Held:
     to the end; cut off or dropped there, it is held once more (`retries`, `lost_at`) with what
     handing it over counted as said undone (`said`: {state name: (before, after)})."""
     __slots__ = ("build", "made", "keep", "tag", "words", "figures", "first", "cid", "why",
-                 "retries", "lost_at", "said", "sent_at")
+                 "retries", "lost_at", "said", "sent_at", "fight_from")
 
     def __init__(self, build, made: float, keep: float, tag: str | None, words: str, figures: dict, cid: int):
         self.build, self.made, self.keep, self.tag = build, made, keep, tag
@@ -337,6 +354,7 @@ class _Held:
         self.lost_at: float | None = None    # session time the voice lost it (None: never)
         self.said: dict | None = None        # what handing it over the first time counted as said
         self.sent_at: float | None = None    # session time it was last handed to the voice
+        self.fight_from: float | None = None # a must-hear warning: when it first waited for a fight
 
     def __getitem__(self, i):
         return (self.words, self.made, self.keep, self.tag)[i]
@@ -1341,19 +1359,39 @@ class Radio:
             need = min(need_s, STRAIGHT_ROOM_S, STRAIGHT_FIT * self._straights.longest_s)
             return not straights or (room is not None and room >= need)
 
-        for h in [h for h in self._held if now - h.made > h.keep
-                  or (h.lost_at is not None and now - h.lost_at > RETRY_FRESH_S)]:
+        # A fight: a car close or a pack. A car right alongside (ALONGSIDE_M): no must-hear warning then.
+        fight = close_now or pack
+        alongside = self._alongside()
+        for h in [h for h in self._held if (now - h.made > h.keep
+                  or (h.lost_at is not None and now - h.lost_at > RETRY_FRESH_S)) and not self._fight_held(h)]:
             self._held.remove(h)
             self._dropped(h, "too old" if h.lost_at is None else "too old to say again")
         # Why every held call waits now, if it must (logged once each time the reason changes).
-        wait = ("in the pits" if in_pit else "not in the car" if away else "quiet: start, yellow or finish" if quiet else
-                "car close" if close_now else "voice busy" if not voice_free else
-                "spacing after the last call" if now < self._quiet_until else None)
+        base = ("in the pits" if in_pit else "not in the car" if away else "quiet: start, yellow or finish" if quiet
+                else None)
+        wait = (base or ("car close" if close_now else "voice busy" if not voice_free else
+                "spacing after the last call" if now < self._quiet_until else None))
         for h in sorted(self._held, key=lambda h: HELD_ORDER.get(h.tag, len(HELD_ORDER))):
             tag, why, words, figs = h.tag, wait, None, None
+            # A must-hear warning in a fight: it waits as the others do, but at most FIGHT_WAIT_S from
+            # the first moment it waited for the fight; then it goes, but never with a car alongside.
+            must = tag in MUST_HEAR_TAGS and base is None
+            if must and (fight or alongside) and h.fight_from is None:
+                h.fight_from = now
+            over = must and h.fight_from is not None and now - h.fight_from >= FIGHT_WAIT_S
+            if over:
+                why = "car alongside" if alongside else "voice busy" if not voice_free else None
+            elif must and why is None and alongside:
+                why = "car alongside"
             if why is None and hold_why and tag not in SAFETY_TAGS:
                 why = hold_why                   # Ask Bernie: said after the plan, if still true then
-            if why is None:
+            if why is None and over and inc is not None and inc.get("open"):
+                why = "incident settling"            # a newer incident still taking tread: its call says it
+            elif why is None and over:
+                words, figs = h.build(self._ctx)     # past the fight: no straight and no pack needed
+                if words and h.retries and not self._still_current(h, self._ctx):
+                    words = ""
+            elif why is None:
                 if tag in ("wear", "tyre_report", "incident") and inc is not None and inc.get("open"):
                     # The incident's own call says it, once it settles (an earlier incident's call
                     # too: its tread would be out of date while a newer one is still taking tread).
@@ -1381,6 +1419,11 @@ class Radio:
                 continue
             if words != h.first:
                 self.log.event("reworded", h.cid, words=words, figures=figs)
+            if h.fight_from is not None and tag in MUST_HEAR_TAGS:
+                # A must-hear warning that waited for a fight: what let it go, and how long it waited.
+                self.log.event("must_hear", h.cid, tag=tag, waited_s=round(now - h.fight_from, 1),
+                               why=("no longer alongside" if h.why == "car alongside" else
+                                    f"{FIGHT_WAIT_S:.0f} s up in a fight" if over else "the fight is over"))
             h.words = words
             # A call said again (the voice lost it) goes at once or not at all: LIVE_STALE_S.
             stale = LIVE_STALE_S if tag in LIVE_TAGS or h.retries else INFO_STALE_S
@@ -1419,6 +1462,9 @@ class Radio:
 
         self.state = {
             "busy": busy, "close": close["cars"],
+            # A fight (a car close or a pack) and a car right alongside: PitCalls holds its must-hear
+            # warnings on these (at most FIGHT_WAIT_S in a fight, never with a car alongside).
+            "fight": bool(fight), "alongside": alongside,
             "traffic": self.close_calls and self._nearest_s is not None and self._nearest_s < TRAFFIC_S, "held": len(self._held), "pack": pack,
             "straight": room is not None, "straights": len(self._straights.runs) if self._straights.known else None,
             "tyres": None if not temps else {"temps_c": temps, "peak_c": _round_all(peak), "states": states,
@@ -1518,7 +1564,7 @@ class Radio:
             if h.retries >= RETRY_MAX:
                 self._dropped(h, f"lost again: {what}; said again once at most")
                 continue
-            if now - h.made > h.keep:
+            if now - h.made > h.keep and not self._fight_held(h):
                 self._unsay(h)
                 self._dropped(h, f"lost: {what}; too old to say again")
                 continue
@@ -1584,7 +1630,7 @@ class Radio:
         if not words:
             return
         old = next((h for h in self._held if tag is not None and h.tag == tag), None)
-        if old is not None and again and now - old.made <= old.keep:
+        if old is not None and again and (now - old.made <= old.keep or self._fight_held(old)):
             old.build, old.words, old.figures, old.keep = build, words, figs, keep
             return
         if old is not None:
@@ -1593,6 +1639,19 @@ class Radio:
         cid = self.log.new_id()
         self._held.append(_Held(build, now, keep, tag, words, figs, cid))
         self.log.event("made", cid, src="radio", tag=tag, priority=INFO, words=words, figures=figs, keep_s=keep)
+
+    def _alongside(self) -> bool:
+        """A car right alongside the player now (within ALONGSIDE_M, until CLEAR_M: _close), with the
+        close calls on (as the radio's wait for a car close)."""
+        return bool(self.close_calls) and any(r.alongside for r in self._near.values())
+
+    @staticmethod
+    def _fight_held(h: _Held) -> bool:
+        """A must-hear warning that has waited for a fight (a car close, a pack, a car alongside:
+        `fight_from`): never dropped as too old (nor too old to say again) from then, whatever it waits
+        for after (a car still alongside, the voice busy, an urgent pit call first), only once it is no
+        longer true; it goes at the first moment the voice is free and no car is alongside."""
+        return h.tag in MUST_HEAR_TAGS and h.fight_from is not None
 
     def _dropped(self, h: _Held, why: str, figures: dict | None = None) -> None:
         self.log.event("dropped", h.cid, why=why, figures=figures)
@@ -1738,7 +1797,8 @@ class Radio:
         if inc is None or inc.get("open") or not isinstance(inc.get("n"), int) or inc["n"] <= self._incident_done:
             return
         n = inc["n"]
-        if not self.tyre_calls or over or (inc.get("ago_s") or 0.0) > TYRE_KEEP_S:
+        fight_held = any(h.tag == "incident" and self._fight_held(h) for h in self._held)
+        if not self.tyre_calls or over or ((inc.get("ago_s") or 0.0) > TYRE_KEEP_S and not fight_held):
             self._incident_done = max(self._incident_done, n)       # off, too late, or old news
             self._incident_pending = None
             self._drop_tags(("incident",), "race over or too old")

@@ -90,9 +90,9 @@ from .voice import Speaker  # noqa: F401 - where the app and the tests have alwa
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS, compound_category, first_up, tyre_plural as _plural
 from .keys import spoken
-from .radio import RETRY_FRESH_S, SENT_FORGET_S, TYRE_KEEP_S, incident_noun
+from .radio import FIGHT_WAIT_S, RETRY_FRESH_S, SENT_FORGET_S, TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
-from .limiter import LimiterWatch
+from .limiter import ON_WORDS as LIMITER_ON_WORDS, LimiterWatch
 from .yellows import YellowWatch
 from .hazards import STALE_S as HAZARD_STALE_S, HazardWatch
 from .lostparts import lost_head
@@ -1255,6 +1255,16 @@ class PitCalls:
     # said again once, while still current. Every info call (INFO) is said again once too, if still
     # wanted and within RETRY_FRESH_S. A box call is never said again: its moment has gone.
     RETRY_WARN = ("tyres", "failed", "ratio", "menu_fuel")
+    # Must-hear warnings (and the limiter's reminders, _limiter_call): fuel or energy running short
+    # ("Box now. Not enough fuel ...", the fuel ratio, the pit menu's fuel), a lost wheel or bodywork, a
+    # puncture or a failed tyre, a penalty to serve, the box countdown and the box calls, and what the
+    # damage costs. In a fight (state["radio"]["fight"]: a car close or a pack, radio.py) the urgent ones
+    # go as ever, and what the damage costs (an info call) waits at most radio.FIGHT_WAIT_S, then goes
+    # even while the driver is busy. None is said while a car is right alongside
+    # (state["radio"]["alongside"]): each waits, and goes as soon as the car is not, if still true
+    # then (never dropped for the wait). Every other call waits in a fight as it always has.
+    MUST_HEAR = ("now", "ratio", "menu_fuel", "lost", "puncture", "failed", "penalty", "penalty_lap",
+                 "five", "three", "next", "box", "box_for", "box_again", "remind", "cross", "damage_cost")
     OUT_MOVE = 2                 # "Out P14." from the box when the place has moved this much since last said
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
@@ -1303,6 +1313,8 @@ class PitCalls:
         self._pit_expect: dict | None = None
         self._still: dict | None = None
         self.limiter = LimiterWatch()         # the pit limiter's two reminders (limiter.py)
+        # A limiter reminder due or held while a car is right alongside: {"words", "cid", "at", "why"}.
+        self._lim_wait: dict | None = None
         self.yellows = YellowWatch()          # local yellows ahead (yellows.py)
         self.hazards = HazardWatch()          # a stopped or slow car ahead (hazards.py)
 
@@ -1424,19 +1436,49 @@ class PitCalls:
 
     def _limiter_call(self, state: dict) -> list[Call]:
         """The pit limiter's reminder due now ("Limiter.", "Limiter off.": limiter.py), urgent and live,
-        or nothing. Never once the flag is out or the car has finished."""
+        or nothing. Never once the flag is out or the car has finished. One due with a car right
+        alongside (state["radio"]["alongside"]) waits, and goes as soon as the car is not, if still true."""
         session, player = state.get("session"), state.get("player") or {}
         if not session or session.get("finished") or player.get("finished"):
+            if self._lim_wait is not None:
+                self.log.event("dropped", self._lim_wait["cid"], why="race over")
+                self._lim_wait = None
             return []
         lim = state.get("limiter")
-        words = self.limiter.update(session["elapsed_s"], bool(player.get("in_pit")), lim)
-        if not words:
-            return []
-        figs = {"lap": player.get("lap"), "in_pit": bool(player.get("in_pit")),
+        now, in_pit = session["elapsed_s"], bool(player.get("in_pit"))
+        alongside = bool((state.get("radio") or {}).get("alongside"))
+        words = self.limiter.update(now, in_pit, lim)
+        figs = {"lap": player.get("lap"), "in_pit": in_pit,
                 "limiter_on": (lim or {}).get("on"), "speed_kph": (lim or {}).get("speed_kph")}
-        cid = self.log.new_id()
-        self.log.event("made", cid, src="pit", tag="limiter", priority=URGENT, words=words, figures=figs)
-        return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+        if words:
+            cid = self.log.new_id()
+            self.log.event("made", cid, src="pit", tag="limiter", priority=URGENT, words=words, figures=figs)
+            if self._lim_wait is not None:
+                self.log.event("dropped", self._lim_wait["cid"], why="a newer call came")
+            self._lim_wait = {"words": words, "cid": cid, "at": now, "why": None}
+        w = self._lim_wait
+        if w is None:
+            return []
+        # A must-hear warning: never said with a car right alongside (radio.py), as soon as it is not;
+        # only while still true ("Limiter." in the pit lane with it off, "Limiter off." out of it with it on).
+        on = bool((lim or {}).get("on"))
+        true = bool(lim and lim.get("available") and lim.get("live")) and (
+            (in_pit and not on) if w["words"] == LIMITER_ON_WORDS else (not in_pit and on))
+        if not true:
+            self._lim_wait = None
+            self.log.event("dropped", w["cid"], why="no longer true")
+            return []
+        if alongside:
+            if w["why"] is None:
+                w["why"] = "car alongside"
+                self.log.event("held", w["cid"], why="car alongside")
+            return []
+        self._lim_wait = None
+        if w["why"] is not None:
+            self.log.event("must_hear", w["cid"], tag="limiter", waited_s=round(now - w["at"], 1),
+                           why="no longer alongside")
+        return [Call(w["words"], urgent=True, stale_s=LIVE_STALE_S, cid=w["cid"], worded_at=time.time(),
+                     figures=figs)]
 
     def _update(self, state: dict, voice_free: bool, speaker_free: bool) -> list[Call]:
         """Every call but the stopped or slow car's, the limiter's and the yellow's (update)."""
@@ -1832,8 +1874,11 @@ class PitCalls:
         radio = state.get("radio") or {}
         for key, words in wanted.items():
             lost = self._retry.get(key)
-            if lost is not None and key[0] in self.INFO and now - lost["at"] > RETRY_FRESH_S:
-                # Lost by the voice and not said again in time: too old now, never said late.
+            if lost is not None and key[0] in self.INFO and now - lost["at"] > RETRY_FRESH_S \
+                    and not (key[0] in self.MUST_HEAR and (self._made.get(key) or {}).get("fight_from") is not None):
+                # Lost by the voice and not said again in time: too old now, never said late (but a
+                # must-hear warning that has waited for a fight or a car alongside: said once it may be,
+                # while still wanted).
                 del self._retry[key]
                 self._said.add(key)
                 rec = self._made.pop(key, None)
@@ -1848,7 +1893,16 @@ class PitCalls:
                 self.log.event("made", rec["cid"], src="pit", tag=key[0], priority=INFO_LEVEL if info else URGENT,
                                words=words.strip(), figures=self._figures(key, state, lap))
             why = None
-            if info and hold_why and key[0] not in self.SAFETY_INFO:
+            # A must-hear warning: never with a car right alongside (as soon as it is not), and in a
+            # fight (a car close or a pack) one held as the driver is busy waits FIGHT_WAIT_S at most.
+            must = key[0] in self.MUST_HEAR
+            fight_over = must and rec.get("fight_from") is not None and now - rec["fight_from"] >= FIGHT_WAIT_S
+            if must and radio.get("alongside"):
+                why = "car alongside"                    # said as soon as it is not, if still true then
+                rec.setdefault("fight_from", now)
+                if not info:
+                    waiting = True                       # the info calls wait behind it
+            elif info and hold_why and key[0] not in self.SAFETY_INFO:
                 why = hold_why                           # Ask Bernie: said after the plan, if still wanted
             elif info and (waiting or (urgent_out and key[0] != "sector")):
                 why = "a pit call goes first"            # a pit call is settling or going: it goes first
@@ -1859,8 +1913,10 @@ class PitCalls:
                     self._said.add(key)
                     self.log.event("dropped", self._made.pop(key)["cid"], why="traffic as the sector ended")
                     continue
-            elif info and radio.get("busy"):
+            elif info and radio.get("busy") and not fight_over:
                 why = "driver busy: a car close, a pack or not on a straight"   # radio.py; said when clear
+                if must and radio.get("fight"):
+                    rec.setdefault("fight_from", now)    # a must-hear warning: FIGHT_WAIT_S from here at most
             elif info and not voice_free:
                 why = "voice busy"           # said when the voice is free, with the figures of then
             elif key[0] == "rejoin" and (waiting or urgent_out or not speaker_free):
@@ -1915,6 +1971,11 @@ class PitCalls:
                     self._rejoin_pending[rec["cid"]] = _rejoin_value(take["rejoin"], multi)
                 if words.strip() != rec["words"]:
                     self.log.event("reworded", rec["cid"], words=words.strip(), figures=figs)
+                if must and rec.get("fight_from") is not None:
+                    # A must-hear warning that waited for a fight or a car alongside: what let it go.
+                    self.log.event("must_hear", rec["cid"], tag=key[0], waited_s=round(now - rec["fight_from"], 1),
+                                   why="no longer alongside" if rec["why"] == "car alongside" else
+                                   f"{FIGHT_WAIT_S:.0f} s up in a fight" if fight_over else "the fight is over")
                 out.append(Call(words.strip(), urgent=not info,
                                 stale_s=LIVE_STALE_S if key[0] in self.LIVE else None,
                                 cid=rec["cid"], worded_at=time.time(), figures=figs,

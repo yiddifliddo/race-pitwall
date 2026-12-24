@@ -387,7 +387,9 @@ and troubleshooting, in plain words. This README is the project overview.
   cold over the lap. One
   call at a time: the lap time at the line every time, its detail on a straight
   or a clear road, the rest on the long straights, and quiet in a pack or with a car
-  close; "Clear." after a pass, or "Clear. Nice move, that's P5." after an
+  close, but the must-hear warnings (fuel, damage, a puncture or lost wheel, a
+  penalty, the box calls, the limiter) wait 10 seconds at most in a fight and
+  never with a car right alongside; "Clear." after a pass, or "Clear. Nice move, that's P5." after an
   overtake (from lap 3).
 - **Pit-stop log:** every stop timed (in the pit lane, stood still, against the
   plan), with what went in, contact in the pit lane, repairs, and why a slow stop

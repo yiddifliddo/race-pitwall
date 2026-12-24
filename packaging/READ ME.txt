@@ -434,6 +434,13 @@ THE VOICE
   still on; at most once every 30 seconds each, only while you are driving.
   Main shows "Limiter on" or "LIMITER OFF" in the pit lane. The app only
   reads the limiter; with iRacing, not on ovals.
+  Must-hear warnings in a fight: in a long close fight (a car within about
+  0.6 seconds of you, or a pack) the routine calls wait until it is over, but
+  fuel or energy running short, damage, a lost wheel or bodywork, a puncture,
+  a penalty to serve, the box countdown and the box calls, and the limiter do
+  not. The damage calls wait 10 seconds at most, the others go at once, and
+  none is said while a car is right alongside you: it is said as soon as the
+  car is not, if still true then, and never dropped for the wait.
   Le Mans Ultimate: local yellows ahead (the idea from CrewChief). When the
   sector you are in or the next one goes yellow, Bernie says it once:
   "Yellow in sector two." At most once a lap for each sector, never in the
