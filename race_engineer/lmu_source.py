@@ -1684,10 +1684,16 @@ class LmuSource:
     # -- interface ----------------------------------------------------------
     def poll(self) -> Snapshot:
         generic, scoring, telem, _size, compounds = read_raw(self.map_name)
-        if self._api is None and self._api_port:  # the game is there: start asking its web API too
-            self._api = _WebApi(self._api_port)
-            self._api.start()
-        return self._snapshot(scoring, telem, compounds)
+        # The game is there: start asking its web API too, once this first snapshot is made. The
+        # first snapshot starts a session (_reset), and a reader already running would be cleared
+        # by it and ask for every page a second time at once.
+        start = self._api is None and bool(self._api_port)
+        try:
+            return self._snapshot(scoring, telem, compounds)
+        finally:
+            if start and self._api is None:
+                self._api = _WebApi(self._api_port)
+                self._api.start()
 
     def close(self) -> None:
         if self._api:

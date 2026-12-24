@@ -1146,9 +1146,9 @@ function closedHead(s, head) {
 // ... and a line of words that says box: "Box this lap: puncture, front left." reads "Pits closed.
 // Stop when they open. Puncture, front left."; one with box all through reads the first part alone.
 function closedLine(s, line) {
-  const t = String(line || '');
-  if (!(s.session && s.session.pits_closed === true) || (s.player || {}).in_pit || !/\bbox\b/i.test(t)) return t;
-  const rest = t.replace(/^box[^:.]*[:.]\s*/i, '');
+  const text = String(line || '');
+  if (!(s.session && s.session.pits_closed === true) || (s.player || {}).in_pit || !/\bbox\b/i.test(text)) return text;
+  const rest = text.replace(/^box[^:.]*[:.]\s*/i, '');
   return 'Pits closed. Stop when they open.' +
     (rest && !/\bbox\b/i.test(rest) ? ' ' + rest[0].toUpperCase() + rest.slice(1) : '');
 }

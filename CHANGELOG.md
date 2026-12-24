@@ -131,6 +131,9 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- Le Mans Ultimate: at the start the app no longer asks the game's web API for every page twice
+  in a row. The reader now starts after the first snapshot, so the new session that snapshot
+  begins does not clear it straight after its first round.
 - iRacing: a lap with a 1x now does not count. iRacing gives a 1x for four
   wheels off the track, and the app only knew a lap was off when it saw your
   car off the track itself, which a short cut between two readings can miss.
