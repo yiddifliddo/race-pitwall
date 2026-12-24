@@ -165,13 +165,17 @@ Two Windows messages can come up the first time:
   allow it. That lets a tablet or another PC open the screens. If you only use
   this PC, you can cancel; the screens still work on this PC.
 
-**Which version has what.** Use 0.7.4, the latest. It adds the 60 and
+**Which version has what.** Use 0.7.7, the latest. It adds Track Guide Mode
+for learning a circuit in Le Mans Ultimate, the rivals' pit stops on the Pit
+screen, and Execute Race Plan on Main only when a plan is saved. 0.7.6 added
+calls for rivals' pit stops, stopped or slow cars, slower classes, how the
+stops went, damage and the weather forecast in Le Mans Ultimate, and API
+Costs in the start window. 0.7.5 brought the start window to the download,
+with the [Race Day Brief](#race-day-brief) in it, and
+[Execute Race Plan](#execute-race-plan) on Main. 0.7.4 added the 60 and
 90-minute practice sessions, the whole stop said at 5, 3 and 1 laps out with
-a big stop box on Main, and races that use your practice data from lap 1.
-The next version brings the start window to the download, with the
-[Race Day Brief](#race-day-brief) in it, and
-[Execute Race Plan](#execute-race-plan) on Main (see the
-[CHANGELOG](../CHANGELOG.md)'s Unreleased part). 0.7.3 added the Race plan
+a big stop box on Main, and races that use your practice data from lap 1
+(see the [CHANGELOG](../CHANGELOG.md)). 0.7.3 added the Race plan
 page (now replaced by the Race Day Brief), room for a race up to 2 laps
 longer, the practice data run, pit times learnt, the touch tabs and the
 chequered flag at your finish. 0.7.2 fixed the

@@ -8,6 +8,19 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-24
+
+- Track Guide Mode, for learning a circuit in Le Mans Ultimate: pick **Track
+  guide** under **Mode** in the start window, go out alone in Practice or on
+  a Test Day, and after an out-lap and 3 warm-up laps Bernie gives a short
+  tip before each corner. Nothing else is said. Not yet tried in the real
+  game.
+- The Pit screen shows the rivals' pit stops in a race: the car of your class
+  ahead and the one behind, in the pits or boxed this lap, stops made and
+  the next stop due.
+- Main shows Execute Race Plan only when a saved plan is available.
+- This update comes by itself, with the game closed.
+
 ### Added
 
 - Track Guide Mode, for learning a circuit (Le Mans Ultimate only for now).
@@ -3864,7 +3877,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.3...v0.7.4

@@ -530,7 +530,7 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 24 December 2026 (version 0.7.6, plus any changes listed under
+As of 24 December 2026 (version 0.7.7, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
@@ -550,7 +550,7 @@ As of 24 December 2026 (version 0.7.6, plus any changes listed under
 | Pit time estimates | With the live game: the game's own refuelling, energy and tyre-change times, read from its web API. Time lost in the pit lane: measured from your own clean stops at each track (about 30 s at Barcelona in LMGT3 from one real stop), else learnt from Le Mans Ultimate's results files, else what it cost three or more other cars of your class this session, else 32 s assumed. How Le Mans Ultimate's estimate behaves while the car stands in the box (whether it counts down) has not been seen live; the app holds the figure through the stop either way. For other cars, what a stop takes in each class is also learnt from Le Mans Ultimate's results files once enough stops carry it; for your own class the game's own timing stays first. |
 | Race Day Brief, Execute Race Plan, the race brief and its reminders (Unreleased) | **Tests only.** The plans, the checker, the saved plans, the dialog's parts, the brief and the picker are covered by automated tests, and the calendar reader by saved copies of lmuportal's schedule (no live fetch in the tests). Not yet used before a real race. Whether Le Mans Ultimate lets you change the fuel after qualifying ends is not checked, so the brief says to set race fuel "before qualifying ends" and the reminders come 5 and 2 minutes before it ends. Each stop's "if wet" fill is shown (marked "(estimate)" unless there is wet practice in that car at that track); how close the estimate comes to a real wet stop is not checked. |
 | Rain with a race plan, and Bernie's re-check in the rain (Unreleased) | **Simulated only.** Checked in simulated rain races (`rain-at`, `dry-at`, `start-wet`) with a saved plan, and the re-check with a made-up Claude answer. Never seen in real rain, and the re-check has never run against the real API. |
-| Track Guide Mode (Unreleased) | **Tests only. Not yet tried in the real game.** The warm-up count, finding the corners from made-up laps, the timing of the tips, the gate that keeps every other call silent and the screens are covered by automated tests. Whether Le Mans Ultimate's track names and lap lengths match the packed layouts, whether the corners line up from real laps and whether each tip comes at the right moment have not been seen. The tips have not all been checked on track. |
+| Track Guide Mode (new in 0.7.7) | **Tests only. Not yet tried in the real game.** The warm-up count, finding the corners from made-up laps, the timing of the tips, the gate that keeps every other call silent and the screens are covered by automated tests. Whether Le Mans Ultimate's track names and lap lengths match the packed layouts, whether the corners line up from real laps and whether each tip comes at the right moment have not been seen. The tips have not all been checked on track. |
 | Packaged build for testers | Builds (a 100 MB zip, 73 MB of it the voice; 17 MB with `-NoVoice`). Not yet run on a tester's PC. The download's start window (Unreleased): the build's self-test makes and closes a window before the zip is made; not yet opened on a tester's PC. |
 | Claude link (written opinion on the plans) | Built into the download since 0.5.0, with `Set up Claude link.bat` and an "Add key" box on the Setup page (`/setup`). The packaged app reached Anthropic over HTTPS and was refused a test key, as it should be. **Never run with a real key against the real API.** |
 
@@ -633,7 +633,9 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.6, the latest. It adds calls for rivals' pit stops, stopped or slow cars,
+Use 0.7.7, the latest. It adds [Track Guide Mode](#track-guide-mode) for learning a
+circuit in Le Mans Ultimate, the rivals' pit stops on the Pit screen, and Execute Race
+Plan on Main only when a plan is saved. 0.7.6 added calls for rivals' pit stops, stopped or slow cars,
 slower classes and a car of your class lapping you, how the stops went, catch or
 defend at the end, damage and the weather forecast in Le Mans Ultimate, Ask Bernie
 with the app doing the sums, API Costs in the start window, and much more of iRacing

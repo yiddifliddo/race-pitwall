@@ -10,7 +10,19 @@ It works with either game and finds the one that is running by itself.
 Le Mans Ultimate has been checked in the real game. iRACING IS A BETA AND HAS
 NOT BEEN CHECKED IN THE REAL SIM YET: please tell us what looks wrong.
 
-NEW IN THIS VERSION (0.7.6)
+NEW IN THIS VERSION (0.7.7)
+  - Track Guide Mode, for learning a circuit in Le Mans Ultimate. In the
+    start window pick "Track guide" under Mode, press Start, and go out
+    alone in Practice or on a Test Day. After an out-lap and 3 warm-up laps
+    Bernie gives a short tip before each corner, and says nothing else.
+    Not yet tried in the real game.
+  - The Pit screen shows the rivals' pit stops in a race: the car of your
+    class ahead and the one behind, in the pits or boxed this lap, stops
+    made and the next stop due.
+  - Main shows Execute Race Plan only when a saved plan is available.
+  - This update comes by itself, with the game closed.
+
+FROM 0.7.6
   - Bernie now calls rivals' pit stops, stopped or slow cars ahead, slower
     classes and a car of your class lapping you, and tells you how the
     stops went ("Undercut worked. You're ahead of car 23 by 1.8.").
