@@ -124,6 +124,28 @@ In words:
 7. Add `session.track_rev` and `server_time` to the state.
 8. The calls (`_log_where` first: the session is live, so the radio log may
    open, and each of its lines gets the session time, lap and lap fraction).
+   Ask Bernie's turn first (`_bernie_tick`): a plan worked out now is handed to
+   the voice ahead of this update's calls. Then `App._speak(snap, state)`.
+   While Ask Bernie works its plan out (`AskBernie.answering()`: from the press
+   until the plan is handed over, at most `CLAUDE_WAIT_S`, 20 s, from the
+   moment Claude was first asked, and `QUIET_SLACK_S`, 1 s, more, so the app's
+   own sums handed over at 20 s come before the quiet ends) the routine calls wait (`bernie.QUIET_WHY`,
+   "Ask Bernie answering", in the radio log): `Radio.update(..., hold_why=)`
+   holds its held calls but an incident's and the track limits'
+   (`radio.SAFETY_TAGS`), `PitCalls.update(..., hold_why=)` its info calls (a
+   new best sector, a data run's and the brief's lines too) but what the damage
+   costs (`PitCalls.SAFETY_INFO`), and the lap time at the line, made as it is
+   said, waits in `App._quiet_held` (`_hold_quiet`). The traffic calls, the pit
+   calls (the box countdown, the box calls and the rejoin, the limiter, the
+   yellows, a stopped car ahead, punctures, lost parts, penalties) and the
+   radio's traffic-level calls go as ever. Once the plan is handed over and the
+   voice is free again (the plan said), `_release_quiet` says each lap time held
+   with only what is left of its stale limit, or drops it ("too old after Ask
+   Bernie"; while it still answers, "too old: Ask Bernie answering"); the
+   radio's and the pit calls' held calls are worded again with the figures of
+   then and go if still true, as after any wait. `_quiet_now` writes a
+   `"bernie"` line `what` `quiet` (`held_s`, `ended`: `plan said`, `20 s up` or
+   `no plan`) when the wait ends.
    `Traffic.update(..., voice_free=Speaker.free(), info_spaced=Radio.spacing())`
    first (the slower classes ahead are made only with the voice free and the
    radio's pause after its last info call over); `free = Speaker.free()`
@@ -139,9 +161,8 @@ In words:
    the radio handed over this update (it waits for the next free update). Each
    call goes through `App._say` to `Speaker.say(words, urgent=..., cid=...,
    worded_at=..., owner=the radio log)`, which only queues it: the pit calls,
-   then the radio's, then the traffic calls. Then Ask Bernie's turn
-   (`_bernie_tick`), and add the speaker's status as `voice`, with `claude`
-   and `bernie` beside it.
+   then the radio's, then the traffic calls. Then add the speaker's status as
+   `voice`, with `claude` and `bernie` beside it.
 9. Under the app lock, store the state, the summary and the lap log as encoded
    JSON bytes. For the live state, HTTP threads only ever copy those bytes.
 10. In the simulator only: 20 seconds (wall clock) after the race finishes, start
@@ -199,7 +220,7 @@ In words:
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `claudecheck.py` | Claude in the rain: the race plan re-checked while wet (when it turns wet, every 5 laps, on each Ask Bernie press), adjusted only through the plan's own sums, the weather swing said once; and the Race Day Brief's "Ask Bernie to check these plans" (words only). Only with the Claude link | `RainCheck`, `check_rain()`, `wet_now()`, `check_plans()`, `check_answer()`, `check_words()` |
-| `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `app_headline()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
+| `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; quiet while it answers (`AskBernie.answering()`: the server holds the routine calls, `QUIET_WHY`); the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `app_headline()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
 | `claudewords.py` | Ask Bernie: Claude's headline and each sentence of its reason checked against the app's own figures for the plan as shown and the race picture Claude was sent (places, laps, cars, litres, percent, seconds, the fuel ratio, the stops left, the tyres, and the direction: quicker or slower, ahead or behind, box or stay out), spoken forms and rounding allowed | `facts()`, `problems()`, `keep_sentences()`, `sentences()`, `spoken()` |
 | `claude_key.py` | The Claude key: kept in the Windows user's environment, checked before saving | `RegistryStore`, `check_key()`, `valid_format()` |
 | `limits.py` | Le Mans Ultimate's track limits points: the sums, when they are not known, the colour, the words, each change of the raw figures for the radio log (not yet seen live) | `TrackLimits`, `status()`, `read_raw()`, `call_words()`, `key_words()` |
@@ -2031,8 +2052,10 @@ game's name for a kind the plan did not fit comes from
 locked in time, the offer lapses (`_lapse()`, an event for the radio log) and
 nothing is said. Every step is a radio log line with no call (`"event":
 "bernie"`, `what` `ask`, `ignored`, `reworded` (what of Claude's words was
-dropped, below), `answer` with `source` and the figures, `recheck`, `lock`,
-`missed`, `lapse` or `switch`), listed by `tools/radio_log.py`.
+dropped, below), `answer` with `source` and the figures, `quiet` (how long the
+routine calls waited while it answered, `held_s`, and why it ended, `ended`:
+the update loop's step 8), `recheck`, `lock`, `missed`, `lapse` or `switch`),
+listed by `tools/radio_log.py`.
 
 Claude's words are checked last in `validate()` (its `context`: the payload
 Claude was sent, `dropped`: a list it fills), on the plan as it will be shown:

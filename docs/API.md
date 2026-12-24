@@ -2412,7 +2412,7 @@ Ask Bernie: the switch, where an ask has got to, and the plan on offer.
 | Key | Type | Meaning |
 |---|---|---|
 | `on` | bool | Switched on (the start window's tick, `--ask-bernie`) |
-| `phase` | string | `"idle"`, `"checking"` (asked: being worked out, Claude perhaps asked) or `"offered"` (said, waiting for the lock) |
+| `phase` | string | `"idle"`, `"checking"` (asked: being worked out, Claude perhaps asked; meanwhile, at most 20 s from asking Claude, the routine calls wait and the safety calls go: below) or `"offered"` (said, waiting for the lock) |
 | `claude` | bool | Claude will work the plan out (a key loaded, `"ready"` or `"failed"`: a failed link is tried again; not `--no-claude`): the pit screen's "✓ API" beside the ASK BERNIE button's name (never under it, where only the state words go). |
 | `key` | object | The "Key loaded" tick, as `claude_key` in [GET /api/health](#get-apihealth) |
 | `plan` | object or null | The plan on offer: `box_lap`, `box_words` ("Box next lap", or "Box this lap" once the car is on that lap: worked out on the lap in progress), `fuel_l` (litres to add; null with a fuel ratio), `fuel_ratio`, `energy_to_pct`, `new_tyres`, `corners` (`["FL", "FR", "RL", "RR"]`, some or none), `compound` (`"dry"`, `"inter"`, `"wet"` when it changes, else null), `damage`, `repair`, `repair_s`, `stop_s` (the whole stop: `lane_s` + `stand_s` + the repair), `lane_s`, `stand_s`, `rejoin` (`{"place", "multi" (the place is in class), "lo", "hi", "t_s", "ahead": {"car", "gap_s"}, "behind": {...}}` or null), `stops_after`, `next_stop_lap`, `compare` (`{"name": "plan A", "delta_s", "est_time_cost_s"}`, + slower than the plan in force; a locked plan that is not A, B or C is "the locked plan, <name>", compared as it is followed now), `source` (`"claude"`, `"calculated"` or `"fallback"`), `headline` (the app's: its box words; Claude's: its own words, as it gave them, when every figure in them is the plan's own or the race picture's (`claudewords.py`), else the app's own for Claude's choices, the box words and the tyres as the box calls say them: "Box next lap. All New Mediums."), `reason` (the sentences of Claude's short reason that agree with the plan's figures, never said; null when none does, and for the app's own plan), `tyres` (the tyres in the words the plan is said in, `bernie.tyre_words` without its last full stop: "All New Mediums", "Front Mediums. Keep Rears", "Keep These Tyres"; a change of kind by the car's own compound name, never "Slicks"; the Pit screen shows it) and `head`, the line both pages show: the box words first, then Claude's headline when it adds something, with Claude's own word on when to box taken out, so it never says "Box next lap" after the line ("Box this lap · Two lefts"). Null when nothing is on offer. |
@@ -2427,6 +2427,16 @@ the plan in force, ahead or behind at the rejoin, places gained or lost, box or 
 `bernie` line with `"what": "reworded"`, `source`, `box_lap`, `headline` (`"app"` when Claude's headline gave way
 to the app's own, else `"claude"`) and `dropped`, a list of `{"part": "headline" | "reason", "words", "why"}`
 (`tools/radio_log.py` shows each).
+
+While the plan is worked out (`phase` `"checking"`, at most 20 s from the moment Claude is asked) the routine
+calls wait so the plan cuts none off: the gaps, the lap time, the tyre reports and temperatures, the pace, a new
+best sector, the plans read out. The safety calls go as ever: traffic and faster cars, blue flags, yellows,
+penalties, the box countdown and the box calls with the rejoin, the pit limiter, a stopped car ahead, punctures,
+lost parts, an incident's damage and what it costs, the track limits. Each call that waits has a radio log line
+`"event": "held"`, `"why": "Ask Bernie answering"`; once the plan is said it goes if still true (worded again
+with the figures of then), or is dropped (`"event": "dropped"`, the lap time `"why": "too old after Ask Bernie"`
+when past its 15 s). When the wait ends a `bernie` line `"what": "quiet"` gives `held_s` (how long) and `ended`
+(`"plan said"`, `"20 s up"` or `"no plan"`).
 
 Ask Bernie's plan never names a tyre the car does not have (`plan.ask.tyre_kinds` and `tyre_list`, from the
 game's list; a GT3 with none is Medium and Wet): Claude's answer that does, in its compound or its

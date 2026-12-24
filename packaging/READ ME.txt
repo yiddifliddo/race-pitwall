@@ -242,7 +242,11 @@ START
     have, or says the opposite, is dropped, and a headline that fails gives
     way to the app's own ("Box next lap. All New Mediums."). Without a key, or if
     Claude takes more than 20 seconds ("Claude didn't answer, here's my own
-    sums."), the app's own plan is said. Then "Press lock within 15
+    sums."), the app's own plan is said. While it works the plan out, the
+    gaps, lap times, tyre reports and pace calls wait, so the plan never
+    cuts one off; traffic, flags, penalties, the box calls, the limiter,
+    punctures and damage still go at once. A call that waited is said after
+    the plan if still true, never late. Then "Press lock within 15
     seconds to keep this plan.": press the key again, or Lock this plan on
     the screen, and the pit calls and both screens follow it ("Box this lap"
     once you have crossed the line; after the lap of the stop nothing is

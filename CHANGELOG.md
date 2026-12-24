@@ -297,6 +297,25 @@ While the version starts with 0, anything can still change between versions.
   that window the range of the place widens ("Rejoin P6 to P8") instead of
   the place being guessed. It is left out of the place after the stops, as a
   tank's limit is.
+- Ask Bernie no longer cuts a call off mid-sentence. While the plan was
+  worked out (Claude can take up to 20 seconds), the gaps, the lap time, the
+  tyre reports and the pace calls kept starting, and when the plan came it
+  cut the line off part way. Now, from the press until the plan (or the
+  app's own sums) is said, and at most 20 seconds from the moment Claude is
+  asked, those calls wait, so the plan is said whole and cuts nothing off.
+  The safety calls still go at once, as before: traffic and faster cars,
+  blue flags and yellows, penalties, the box countdown and the box calls
+  with the rejoin, the pit limiter, a stopped car ahead, punctures and
+  damage (the incident call and what the damage costs), and the track
+  limits as they are. Once the plan has been said, each call that waited
+  goes if it is still true, worded with the figures of then; one too old
+  by then is dropped, never said late (the lap time only within 15 seconds
+  of the line, a new best sector within 8 seconds, the gap call within its
+  lap's window). With no answer in 20 seconds the app's own sums are said
+  and everything goes on after them. The radio log shows each call that
+  waited ("held", "Ask Bernie answering") and each one dropped, and a
+  "bernie" line, "quiet", says how long the calls waited and why it ended
+  (`tools/radio_log.py` lists it with the Ask Bernie steps).
 
 ### Changed
 

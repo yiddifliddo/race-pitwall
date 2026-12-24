@@ -128,10 +128,13 @@ order of HELD_ORDER, and
   - only when the voice is free (Radio.update's voice_free: nothing being said, nothing waiting,
     and no traffic call this update); and if an urgent pit call goes in the same update after all,
     the call is taken back (hold_back()) and waits for the next free moment, worded again then.
+  - not while Ask Bernie works its plan out (Radio.update's hold_why, bernie.QUIET_WHY): the plan
+    would cut the call off. Only an incident's call and the track limits (SAFETY_TAGS) still go.
 The lap time itself is never held: it is said at the line ("Lap 1:49.3." or "Lap 1:49.3, best lap.",
 tag "lap_time"), whatever the road and the track (a fact of the line, it may wait LAP_TIME_STALE_S
 in the voice's queue), and the rest of the lap call ("4 tenths quicker than last lap.", the gaps or
-the average: tag "lap") waits as above.
+the average: tag "lap") waits as above. (While Ask Bernie answers, the server holds the lap time
+too, and says it after the plan only within LAP_TIME_STALE_S of the line.)
 A held call is worded as it is said, not when it was made (_Held): the facts of its moment stay
 (the lap's time and its delta, the five-lap average at that line, which tyre went under which step,
 what a slide or an incident took, a retirement), and every live figure is read again then -- the
@@ -264,6 +267,9 @@ LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "t
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
                  "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned",
                  "_brake_warned", "_trend_said", "_gaps_said_at")
+# The held calls that still go while Ask Bernie works its plan out (Radio.update's hold_why): an
+# incident's damage and the track limits (as they are). Every other held call waits for the plan.
+SAFETY_TAGS = ("incident", "limits")
 # Which held call goes first when several wait (by tag; a retirement has none).
 HELD_ORDER = {"incident": -1, "limits": -0.5, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "trend": 4.5, "pace": 5, "temps": 6}
 WHEELS = ("front left", "front right", "rear left", "rear right")
@@ -1145,10 +1151,13 @@ class Radio:
                            class_pace=state.get("class_pace"))
 
     # -- every update -----------------------------------------------------------------------------
-    def update(self, snap, state: dict, lap_log: list[dict], voice_free: bool = True) -> dict:
+    def update(self, snap, state: dict, lap_log: list[dict], voice_free: bool = True,
+               hold_why: str | None = None) -> dict:
         """`voice_free`: the voice has nothing being said and nothing waiting (Speaker.free()); a
         held call is handed over only then, so it is said at once with the figures it was worded
-        from."""
+        from. `hold_why`: the routine calls wait for this now (bernie.QUIET_WHY: Ask Bernie works its
+        plan out); a held call of SAFETY_TAGS still goes. The calls said as they are made (the lap
+        time, "Clear.", the cold tyres) are made as ever: the server holds the lap time."""
         self.calls = []
         self._released = None
         now = snap.elapsed_s
@@ -1305,6 +1314,8 @@ class Radio:
                 "spacing after the last call" if now < self._quiet_until else None)
         for h in sorted(self._held, key=lambda h: HELD_ORDER.get(h.tag, len(HELD_ORDER))):
             tag, why, words, figs = h.tag, wait, None, None
+            if why is None and hold_why and tag not in SAFETY_TAGS:
+                why = hold_why                   # Ask Bernie: said after the plan, if still true then
             if why is None:
                 if tag in ("wear", "tyre_report", "incident") and inc is not None and inc.get("open"):
                     # The incident's own call says it, once it settles (an earlier incident's call

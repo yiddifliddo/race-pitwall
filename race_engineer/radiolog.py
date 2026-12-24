@@ -19,8 +19,8 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
         made      the words as first built: "words", "src" (radio, pit, traffic, key), "tag",
                   "priority" (0 info, 1 traffic, 2 urgent), "figures" (the live figures the words
                   were built from: gaps, tread, temperatures, place ...), "keep_s" for a held call
-        held      why it waits ("why": not on a straight, a pack, a car close, voice busy ...),
-                  once each time the reason changes
+        held      why it waits ("why": not on a straight, a pack, a car close, voice busy, Ask
+                  Bernie answering ...), once each time the reason changes
         reworded  the words at release, when they differ from the ones made, with the figures used
         queued    handed to the voice ("voice": piper or windows, "stale_s": how long it may wait)
         started   the voice began it ("voice"; "data_age_s": seconds from the moment its figures
@@ -28,7 +28,7 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
         finished  said to the end
         cut       stopped part way ("why")
         dropped   never said ("why": stale, a newer call came, no longer true, too old, out of the
-                  pits, voice off, session over ...)
+                  pits, voice off, session over, too old after Ask Bernie ...)
         fallback  Piper could not say it: the Windows voice takes it ("why", a short reason)
         error     the voice failed it ("error": the kind of error only)
     The voices' reasons are cut to their first words (no error text, no folder names).

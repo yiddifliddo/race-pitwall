@@ -41,6 +41,14 @@ the car has crossed the line into the lap of the stop). A plan whose box lap wen
 worked out (Claude can take 20 s) is worked out again once from the lap in progress; a lock after
 the box lap has gone by locks nothing (MISSED_WORDS).
 
+Quiet while it answers: from the press until the plan (or the app's own, FALLBACK_WORDS) is handed to the
+voice, at most CLAUDE_WAIT_S from the moment Claude is asked (answering(); QUIET_SLACK_S more, so the
+app's own sums at 20 s are handed over before it ends), the routine calls wait (the
+gaps, the lap times, the tyre reports, the pace: server.py holds them, QUIET_WHY in the radio log), so
+none starts that the plan would cut off. The safety calls still go at once: traffic and faster cars,
+flags, penalties, the box countdown and box calls, the pit limiter, punctures, damage. Once the plan has
+been said, the held calls go on if still true and fresh; one too old by then is dropped, never said late.
+
 Then the offer: the 15 s (LOCK_WINDOW_S) start once the plan has been said (the voice reports the
 line finished, cut, dropped or failed; with the voice off, at once; never later than SAY_MAX_S after
 it was handed over). A second press of the key, the page's "Lock this plan" button or
@@ -80,6 +88,8 @@ OFF_WORDS = "Ask Bernie is off."
 LOCKED_WORDS = "Bernie's plan locked."
 MISSED_WORDS = "That stop has gone by: ask again."
 CLAUDE_WAIT_S = 20.0      # Claude's answer, at most: then the app's own sums are said
+QUIET_WHY = "Ask Bernie answering"   # why a routine call waits while the plan is worked out (the radio log)
+QUIET_SLACK_S = 1.0       # the quiet's cap: CLAUDE_WAIT_S and this, so the app's own sums are handed over first
 LOCK_WINDOW_S = 15.0      # the time to lock, from the end of the plan's words
 SAY_MAX_S = 60.0          # the window starts by now even if the voice never reports the line done
 PLAN_ID = "Q"             # the id the plan is locked by (Engineer.select_plan)
@@ -864,6 +874,8 @@ class AskBernie:
         self._job: dict | None = None
         self._offer: dict | None = None
         self._events: list[dict] = []            # for the radio log (server.py): lapse, recheck, missed
+        self._asked_at: float | None = None      # when Claude was first asked for this press (answering())
+        self._pressed_at: float | None = None    # ... and the press itself (before Claude is asked)
         self.last: dict | None = None            # the last offer's end: {"what": "locked" | "lapsed" | "missed", ...}
 
     # -- the switch, the reset ----------------------------------------------------------------------
@@ -871,12 +883,13 @@ class AskBernie:
         with self._lock:
             self.on = bool(on)
             if not self.on:
-                self.phase, self._job, self._offer = "idle", None, None
+                self.phase, self._job, self._offer, self._asked_at = "idle", None, None, None
 
     def reset(self) -> None:
         """A new session: nothing asked, nothing on offer (a late Claude answer is dropped)."""
         with self._lock:
             self.phase, self._job, self._offer, self.last = "idle", None, None, None
+            self._asked_at = None
             self._events.clear()
 
     def claude_ready(self) -> bool:
@@ -896,9 +909,22 @@ class AskBernie:
                 if not self._expired(now):
                     return "lock"
                 self._lapse(now)
-            self.phase = "checking"
+            self.phase, self._asked_at, self._pressed_at = "checking", None, now
             self._job = {"at": now, "calc": None, "claude": None, "claude_at": None, "answer": None, "error": None}
             return "ask"
+
+    def answering(self) -> bool:
+        """The plan is being worked out: from the press until it is handed to the voice, and at most
+        `wait_s` (CLAUDE_WAIT_S) from the moment Claude was first asked for this press (before that,
+        from the press; a plan worked out again because its box lap went by does not start it again).
+        While True the server holds the routine calls (QUIET_WHY), so none is cut off by the plan.
+        (QUIET_SLACK_S past the 20 s: the update that hands over the app's own sums at 20 s reads the
+        clock a moment before this does, so the quiet never ends just ahead of that plan.)"""
+        with self._lock:
+            if self.phase != "checking" or self._job is None:
+                return False
+            start = self._asked_at if self._asked_at is not None else self._pressed_at
+            return start is None or self.clock() - start <= self.wait_s + QUIET_SLACK_S
 
     def lock(self, how: str = "key", lap: int | None = None) -> dict | None:
         """Take the plan on offer for locking: the plan (for Engineer.select_plan), with its box words
@@ -975,6 +1001,8 @@ class AskBernie:
                     sums = None
             with self._lock:
                 job["claude"], job["claude_at"] = "waiting", now
+                if self._asked_at is None:
+                    self._asked_at = now
             capacity = calc["ask"].get("capacity_l")
             self.thread(target=self._ask_claude, args=(job, payload, calc, capacity, sums), daemon=True,
                         name="ask-bernie").start()

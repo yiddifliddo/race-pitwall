@@ -328,7 +328,13 @@ and troubleshooting, in plain words. This README is the project overview.
   pass ("nought point eight one", "third", "2 seconds" for 2.4), and what was
   dropped is in the radio log. Without a key (or if Claude does not
   answer within 20 seconds: "Claude didn't answer, here's my own sums.") the
-  app's own plan is said, never both. Where you rejoin counts the cars due to
+  app's own plan is said, never both. While the plan is worked out (at most
+  those 20 seconds) the routine calls wait (the gaps, the lap time, the tyre
+  reports, the pace), so the plan is said whole and never cuts one off; the
+  traffic calls, flags, penalties, the box countdown and box calls, the pit
+  limiter, punctures and damage still go at once. A call that waited is said
+  after the plan if it is still true, and dropped if it is too old by then,
+  never said late. Where you rejoin counts the cars due to
   stop around your stop, by their own stints, their class's, earlier races or,
   with nothing else, the stint lengths the pit book learnt at this track. Then "Press lock within 15 seconds to
   keep this plan.": press the key again, or **Lock this plan** with its

@@ -16,8 +16,9 @@ change of the game's raw track limits figures ("limits" lines: the steps, the st
 steps a penalty, and the points and the penalty the app worked out from them). Then each Ask Bernie
 ("bernie" lines): the press, where the answer came from (claude, calculated, or fallback when Claude
 did not answer in time), its figures, what of Claude's words was dropped for not agreeing with the
-plan's own figures (the headline replaced by the app's own, a sentence of the reason cut), and whether
-the plan was locked or lapsed (or its box lap went by first: worked out again, or a lock that missed).
+plan's own figures (the headline replaced by the app's own, a sentence of the reason cut), how long the
+routine calls were held while it answered ("quiet": the plan said, or 20 s up), and whether the plan was
+locked or lapsed (or its box lap went by first: worked out again, or a lock that missed).
 Standard library only.
 """
 from __future__ import annotations
@@ -132,6 +133,10 @@ def bernie_report(rows: list[dict]) -> list[str]:
                        "nothing locked")
         elif what == "switch":
             out.append(f"{head}  Ask Bernie switched {'on' if row.get('on') else 'off'}")
+        elif what == "quiet":
+            # The routine calls held while the plan was worked out (server.App._speak).
+            out.append(f"{head}  routine calls held {_secs(row.get('held_s'))} while it answered "
+                       f"({row.get('ended') or '-'})")
         elif what == "reworded":
             # Claude's words that did not agree with the plan's own figures (bernie.validate, claudewords).
             for d in row.get("dropped") or []:

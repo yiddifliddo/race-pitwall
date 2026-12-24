@@ -23,7 +23,7 @@ from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
 from .pitcalls import Call, PitCalls, brief_short_words, car_moment, gaps_figures, gaps_now_words, out_place_words
-from .radio import Radio
+from .radio import SAFETY_TAGS, Radio
 from .radiolog import RadioLog
 from .pitcalls import plans_words as pitcalls_plans_words
 from .strategist import Strategist
@@ -31,6 +31,7 @@ from .team import Rules
 from .traffic import Traffic, save_traffic
 from .updater import CLOSE_GAME, EXIT_PORT_BUSY, game_running
 from .voice import INFO, Speaker
+from .voice import STALE_S as VOICE_STALE_S
 from .weather import compound_category
 
 WEB = Path(__file__).parent / "web"
@@ -656,6 +657,10 @@ class App:
         self.strategist = strategist or Strategist(enabled=use_claude)
         # Ask Bernie (bernie.py): the key, the pages' buttons and POST /api/bernie; on by default.
         self.bernie = bernie.AskBernie(on=ask_bernie, strategist=self.strategist)
+        # While it works its plan out, the routine calls wait (_speak): since when (its clock), and the
+        # lap time at the line held here meanwhile (_hold_quiet).
+        self._quiet_since: float | None = None
+        self._quiet_held: list[dict] = []
         self.lock = threading.Lock()
         self.state_json = b"{}"
         self.summary_json = b"{}"
@@ -779,6 +784,10 @@ class App:
         if clear is not None:                    # ... nor those already in the voice's queue (a line
             clear("session over")                # being said is let finish)
         old = getattr(self, "radio_log", None)
+        for h in getattr(self, "_quiet_held", None) or ():   # held for Ask Bernie's plan: never said now
+            if old is not None:
+                old.event("dropped", getattr(h["call"], "cid", None), why="session over")
+        self._quiet_held, self._quiet_since = [], None
         if old is not None:
             old.close()
         self.radio_log = RadioLog()              # a new session: a new radio log, opened at its first call
@@ -1077,54 +1086,11 @@ class App:
                         self.radio_log.event("pit", None, **ev)
                     self.engineer.pit_events.clear()
                     self._log_limits()
-                    # Where the car is, for the voice: a box call still waiting once the car has reached
-                    # the pit entry it was for, or a countdown line once its lap is over, is dropped
-                    # unsaid (voice.over(), pitcalls.call_until).
-                    set_moment = getattr(self.speaker, "set_moment", None)
-                    if set_moment is not None:
-                        set_moment(car_moment(state))
-                    # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
-                    # Made first, so an info call does not go in the same update and wait behind one.
-                    # While an urgent line is being said or waits, they are held (a call made then would
-                    # wait behind it and be dropped as stale): made after it, if still true.
-                    # The slower classes ahead are at the info level, made only with the voice free and
-                    # the radio's pause after its last info call over (Radio.spacing).
-                    spaced = getattr(self.radio, "spacing", lambda now=None: False)(snap.elapsed_s)
-                    urgent_busy = getattr(self.speaker, "urgent_busy", lambda: False)()
-                    state["traffic"] = self.traffic.update(snap, state, self.engineer.profile,
-                                                           voice_free=self.speaker.free(), info_spaced=spaced,
-                                                           urgent_busy=urgent_busy)
-                    # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
-                    # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
-                    # to the voice only when it is free, so each is said at once with the figures it was
-                    # worded from (radio.py, pitcalls.py).
-                    free = self.speaker.free() and not self.traffic.calls
-                    self.radio.note_laps(snap)
-                    state["radio"] = self.radio.update(snap, state, self.engineer.lap_log, voice_free=free)
-                    radio_info = any(c.priority == INFO for c in self.radio.calls)
-                    pit = self.calls.update(state, voice_free=free and not radio_info, speaker_free=free)
-                    if any(getattr(w, "urgent", True) for w in pit):
-                        # An urgent call goes now: a held radio call handed over this update waits for the
-                        # next free moment instead (behind the urgent call it would be dropped as stale).
-                        getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
-                        getattr(self.traffic, "hold_back", lambda why: False)("pit")   # ... the slower cars too
-                    for words in pit:
-                        urgent = getattr(words, "urgent", True)
-                        self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None),
-                                  until=getattr(words, "until", None))
-                        if not urgent:                     # one info call at a time: the radio's wait for it
-                            self.radio.spoke(words)
-                    for words in self.radio.calls:
-                        self._say(words, src="radio", urgent=False, priority=words.priority, stale_s=words.stale_s,
-                                  tag=words.tag)
-                    for words in self.traffic.calls:
-                        self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
-                                  tag=words.tag)
-                        if words.priority == INFO:         # the slower cars ahead: the radio's next info call
-                            self.radio.spoke(words)        # waits for it, as for a pit call's info line
-                    # (and the stopped or slow car ahead: said at once or not at all, hazards.py)
-                    self.speaker.precache(tuple(self.traffic.phrases()) + hazards.phrases())
-                    self._bernie_tick()                    # Ask Bernie: the plan worked out, said, lapsed
+                    # Ask Bernie first: the plan worked out, said, lapsed. A plan handed to the voice now
+                    # is ahead of this update's calls, and while it is still worked out the routine calls
+                    # wait for it (_speak), so none starts that the plan would cut off.
+                    self._bernie_tick()
+                    self._speak(snap, state)
                     state["voice"] = self.speaker.status()
                     state["claude"] = self.claude_state()
                     state["bernie"] = self.bernie_state()
@@ -1151,6 +1117,127 @@ class App:
                     traceback.print_exc()
             self.first_pass.set()             # round once: a trial start may now say it is up
             time.sleep(max(0.0, self.period - (time.monotonic() - started)))
+
+    def _speak(self, snap, state: dict) -> None:
+        """Once an update, after the engineer's: every call of this update handed to the voice, in
+        order (traffic, the radio, the pit calls), with the voice told where the car is. While Ask
+        Bernie works its plan out (bernie.AskBernie.answering, at most CLAUDE_WAIT_S), the routine calls
+        wait (QUIET_WHY): the radio's held calls and the pit calls' info lines wait where they are, the
+        lap time at the line here (_hold_quiet); the safety calls go as ever. Once the plan is said,
+        each held call goes if still true and fresh, else it is dropped (never said late)."""
+        hold = self._quiet_now()
+        # Where the car is, for the voice: a box call still waiting once the car has reached
+        # the pit entry it was for, or a countdown line once its lap is over, is dropped
+        # unsaid (voice.over(), pitcalls.call_until).
+        set_moment = getattr(self.speaker, "set_moment", None)
+        if set_moment is not None:
+            set_moment(car_moment(state))
+        # Faster cars behind and blue flags: their own level, between the pit calls and the gaps.
+        # Made first, so an info call does not go in the same update and wait behind one.
+        # While an urgent line is being said or waits, they are held (a call made then would
+        # wait behind it and be dropped as stale): made after it, if still true.
+        # The slower classes ahead are at the info level, made only with the voice free and
+        # the radio's pause after its last info call over (Radio.spacing).
+        spaced = getattr(self.radio, "spacing", lambda now=None: False)(snap.elapsed_s)
+        urgent_busy = getattr(self.speaker, "urgent_busy", lambda: False)()
+        state["traffic"] = self.traffic.update(snap, state, self.engineer.profile,
+                                               voice_free=self.speaker.free(), info_spaced=spaced,
+                                               urgent_busy=urgent_busy)
+        # The calls held while Ask Bernie answered: said now the voice is free, if still fresh.
+        released = self._release_quiet(hold, free=self.speaker.free() and not self.traffic.calls)
+        # The radio next: it says whether a car is close (state["radio"]["busy"]), and while one
+        # is, the info calls wait (the radio's and the pit calls' own). The info calls are handed
+        # to the voice only when it is free, so each is said at once with the figures it was
+        # worded from (radio.py, pitcalls.py).
+        free = self.speaker.free() and not self.traffic.calls and not released
+        self.radio.note_laps(snap)
+        held = {"hold_why": hold} if hold else {}    # (only then: the parts the tests stand in for take no more)
+        state["radio"] = self.radio.update(snap, state, self.engineer.lap_log, voice_free=free, **held)
+        radio_info = any(c.priority == INFO and not self._quiet_holds(c, hold) for c in self.radio.calls)
+        pit = self.calls.update(state, voice_free=free and not radio_info, speaker_free=free, **held)
+        if any(getattr(w, "urgent", True) for w in pit):
+            # An urgent call goes now: a held radio call handed over this update waits for the
+            # next free moment instead (behind the urgent call it would be dropped as stale).
+            getattr(self.radio, "hold_back", lambda why: False)("a pit call goes first")
+            getattr(self.traffic, "hold_back", lambda why: False)("pit")   # ... the slower cars too
+        for words in pit:
+            urgent = getattr(words, "urgent", True)
+            self._say(words, src="pit", urgent=urgent, stale_s=getattr(words, "stale_s", None),
+                      until=getattr(words, "until", None))
+            if not urgent:                     # one info call at a time: the radio's wait for it
+                self.radio.spoke(words)
+        for words in self.radio.calls:
+            if self._quiet_holds(words, hold):     # the lap time at the line: after Bernie's plan
+                self._hold_quiet(words, src="radio")
+                continue
+            self._say(words, src="radio", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                      tag=words.tag)
+        for words in self.traffic.calls:
+            self._say(words, src="traffic", urgent=False, priority=words.priority, stale_s=words.stale_s,
+                      tag=words.tag)
+            if words.priority == INFO:         # the slower cars ahead: the radio's next info call
+                self.radio.spoke(words)        # waits for it, as for a pit call's info line
+        # (and the stopped or slow car ahead: said at once or not at all, hazards.py)
+        self.speaker.precache(tuple(self.traffic.phrases()) + hazards.phrases())
+
+    def _quiet_now(self) -> str | None:
+        """QUIET_WHY while Ask Bernie works its plan out (bernie.AskBernie.answering), else None. When
+        it ends, a "bernie" line in the radio log: "quiet" with how long the routine calls waited
+        ("held_s") and why it ended ("ended": "plan said", the plan or the app's own handed to the voice;
+        "20 s up", still checking at CLAUDE_WAIT_S; "no plan", nothing to offer, switched off or reset)."""
+        b = self.bernie
+        on = bool(getattr(b, "answering", lambda: False)())
+        now = getattr(b, "clock", time.monotonic)()
+        since = self._quiet_since
+        if on and since is None:
+            self._quiet_since = now
+        elif not on and since is not None:
+            self._quiet_since = None
+            phase = getattr(b, "phase", None)
+            ended = "20 s up" if phase == "checking" else "plan said" if phase == "offered" else "no plan"
+            self._bernie_log("quiet", held_s=round(now - since, 1), ended=ended)
+        return bernie.QUIET_WHY if on else None
+
+    @staticmethod
+    def _quiet_holds(call, hold: str | None) -> bool:
+        """A radio call made as it is said (the lap time at the line) that waits for Ask Bernie's plan:
+        an info call while it is worked out, but for an incident's or the track limits'."""
+        return bool(hold) and getattr(call, "priority", None) == INFO and getattr(call, "tag", None) not in SAFETY_TAGS
+
+    def _hold_quiet(self, call, *, src: str) -> None:
+        """Keep `call` until Ask Bernie's plan has been said: it goes then if it is still within its
+        freshness (its stale_s, else the voice's STALE_S, from now), else it is dropped."""
+        fresh = call.stale_s if getattr(call, "stale_s", None) is not None else VOICE_STALE_S
+        self._quiet_held.append({"call": call, "src": src, "at": self.bernie.clock(), "fresh_s": float(fresh)})
+        cid = getattr(call, "cid", None)
+        if cid is not None:
+            self.radio_log.event("held", cid, why=bernie.QUIET_WHY)
+
+    def _release_quiet(self, hold: str | None, free: bool) -> bool:
+        """The calls held while Ask Bernie answered (_hold_quiet): one too old is dropped (while it
+        still answers too); once it has answered and the voice is free (the plan said), the rest go,
+        each with only what is left of its freshness to wait in the voice's queue. True when any went."""
+        if not self._quiet_held:
+            return False
+        now = self.bernie.clock()
+        keep, went = [], False
+        for h in self._quiet_held:
+            left = h["fresh_s"] - (now - h["at"])
+            if left <= 0:
+                self.radio_log.event("dropped", getattr(h["call"], "cid", None),
+                                     why="too old after Ask Bernie" if not hold else "too old: Ask Bernie answering")
+                continue
+            if hold or not free:
+                keep.append(h)
+                continue
+            c = h["call"]
+            if self._say(c, src=h["src"], urgent=False, priority=c.priority, stale_s=left, tag=c.tag):
+                went = True
+                spoke = getattr(self.radio, "spoke", None)
+                if spoke is not None:
+                    spoke(c)                    # the radio's next info call waits for it
+        self._quiet_held = keep
+        return went
 
     def session_live(self) -> bool:
         """A session is on the screens (a game's, or the demo race): the update cards and panel

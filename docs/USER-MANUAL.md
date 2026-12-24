@@ -4183,6 +4183,20 @@ out for that target; litres that cannot be worked out are left out). In the
 pit lane it says "In the pits: ask again on the out-lap.", and before the app
 has a fuel figure "Nothing to check yet: no fuel figure."
 
+**Quiet while it answers.** From the press until the plan is said (Claude can
+take up to 20 seconds; after that the app's own sums are said), the routine
+calls wait: the gaps, the lap time, the tyre reports and temperatures, the
+pace, a new best sector. So the plan is said whole and never cuts one of them
+off part way. The calls that matter now still go at once: traffic and faster
+cars, blue flags and yellows, penalties, the box countdown and the box calls
+with where you rejoin, the pit limiter, a stopped car ahead, punctures, damage
+and what it costs, and your track limits. Once the plan has been said, each
+call that waited is said if it is still true, with the figures of that moment
+(a gap that has closed to a second or less is not said at all); one that is
+too old by then is dropped, never said late: the lap time only within 15
+seconds of the line, a new best sector within 8 seconds. The radio log notes
+each call that waited and each one dropped.
+
 **Who works it out.** With a Claude key loaded (see
 [Adding your Claude key](#adding-your-claude-key)), Claude makes the call, even when
 its last call failed (it is tried again), and the app does the sums. It gets the

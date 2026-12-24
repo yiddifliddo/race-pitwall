@@ -25,7 +25,9 @@ traffic call goes this update) and never in the same update as an urgent call; t
 the weather calls carry voice.LIVE_STALE_S (3 s): dropped rather than said late. The one
 exception is a new best sector: a fact of the moment the sector ends, like the lap time at the
 line, it goes then (after any pit call, not with traffic close) without waiting for the voice,
-and may wait the voice's usual 8 s. What happens to each call goes to the radio log
+and may wait the voice's usual 8 s. While Ask Bernie works its plan out (update's hold_why) the
+info calls wait, the new best sector too, but for what the damage costs (SAFETY_INFO); the pit
+calls never wait for it. What happens to each call goes to the radio log
 (radiolog.py). A pit call also carries the moment it stops being true while it waits in the
 voice's queue (Call.until, call_until; voice.over()): a box call for this lap, "Box, box." and
 "Box now." until the car reaches the pit entry they are for, a countdown call only on its lap,
@@ -1234,12 +1236,16 @@ class PitCalls:
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
     # call too: "box this lap" said late is the wrong lap).
     LIVE = ("gap", "rain", "rain_stop", "drying", "rejoin", "out", "cover_now", "rain_swing")
+    # The info calls that still go while Ask Bernie works its plan out (update's hold_why): what the
+    # damage costs. Every other info call waits for the plan (the pit calls never wait for it).
+    SAFETY_INFO = ("damage_cost",)
     OUT_MOVE = 2                 # "Out P14." from the box when the place has moved this much since last said
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
                  plan_calls: bool = False, choose_keys: dict | None = None, log: RadioLog | None = None):
         self.settle_s = settle_s
         self.log = log if log is not None else RadioLog()     # the radio log (radiolog.py)
+        self._hold_why: str | None = None    # the info calls wait for this now (update's hold_why)
         self._made: dict = {}                # key -> {"cid", "words", "why"}: made, not yet said
         # The plans read out once in a race when they are ready and none is locked, with the question
         # (plans_words); `choose_keys` names the keys that lock them ({"A": "Shift+[", ...}).
@@ -1339,12 +1345,16 @@ class PitCalls:
             self.log.event("dropped", rec["cid"], why=why)
         self._made = {}
 
-    def update(self, state: dict, voice_free: bool = True, speaker_free: bool | None = None) -> list[Call]:
+    def update(self, state: dict, voice_free: bool = True, speaker_free: bool | None = None,
+               hold_why: str | None = None) -> list[Call]:
         """`voice_free`: nothing being said or waiting (Speaker.free()), and no info call of the
         radio's going this update: the info calls wait for it. `speaker_free`: the voice itself is
         free (None: `voice_free`): the rejoin and "Out P_" calls wait for it, and go ahead of an info
-        call of the radio's (server.py holds that one back)."""
+        call of the radio's (server.py holds that one back). `hold_why`: the info calls wait for this
+        now (bernie.QUIET_WHY: Ask Bernie works its plan out), a new best sector too, but for
+        SAFETY_INFO; each is said after it if still wanted then. The pit calls go as ever."""
         speaker_free = voice_free if speaker_free is None else speaker_free
+        self._hold_why = hold_why
         lim = self._hazard_call(state) + self._limiter_call(state) + self._yellow_call(state)
         if lim:                              # these go first: the info calls wait for the next free moment
             voice_free = speaker_free = False
@@ -1406,9 +1416,12 @@ class PitCalls:
             self._forget("race over")
             # Nothing to call once the flag is out or the car has finished, but a practice data run
             # the session's end has ended: what it measured, once.
-            return self._datarun_now(state, voice_free) if state.get("session") else []
+            return self._datarun_now(state, voice_free and not getattr(self, "_hold_why", None)) \
+                if state.get("session") else []
         player, stop = state["player"], state.get("next_stop") or {}
         now = state["session"]["elapsed_s"]
+        hold_why = getattr(self, "_hold_why", None)
+        line_free = voice_free and not hold_why  # a data run's or the brief's line waits for Ask Bernie too
         in_pit = bool(player.get("in_pit"))
         lap = player["lap"]
         if self._line_lap is None:
@@ -1442,7 +1455,7 @@ class PitCalls:
             # brief, as in the garage (where the calls below go on). The repeat key works as ever.
             self._pending.clear()
             self._forget("not in the car")
-            return self._datarun_now(state, voice_free) or self._brief_now(state, voice_free)
+            return self._datarun_now(state, line_free) or self._brief_now(state, line_free)
         if in_pit:
             self._pending.clear()
             self._forget("in the pits")
@@ -1450,7 +1463,7 @@ class PitCalls:
             # the last call); "Out P14." next; else a practice data run's line that is due (what to set
             # in the garage is said in the garage).
             return self._pit_in_call(state, lap) or self._out_call(state, lap, speaker_free) \
-                or self._datarun_now(state, voice_free) or self._brief_now(state, voice_free)
+                or self._datarun_now(state, line_free) or self._brief_now(state, line_free)
         self._recheck_latch(state, now)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
@@ -1798,7 +1811,9 @@ class PitCalls:
                 self.log.event("made", rec["cid"], src="pit", tag=key[0], priority=INFO_LEVEL if info else URGENT,
                                words=words.strip(), figures=self._figures(key, state, lap))
             why = None
-            if info and (waiting or (urgent_out and key[0] != "sector")):
+            if info and hold_why and key[0] not in self.SAFETY_INFO:
+                why = hold_why                           # Ask Bernie: said after the plan, if still wanted
+            elif info and (waiting or (urgent_out and key[0] != "sector")):
                 why = "a pit call goes first"            # a pit call is settling or going: it goes first
             elif info and info_out:
                 why = "one call at a time"               # one info call is going this update
