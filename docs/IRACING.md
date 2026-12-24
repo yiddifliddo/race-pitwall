@@ -234,9 +234,12 @@ said, never a slow one. **Not yet seen live.**
 | `fuel_l` | `FuelLevel` (litres) | A reading that is not a number keeps the last good one, so it never shows as an empty tank. |
 | `fuel_capacity_l` | `DriverCarFuelMaxLtr` x `DriverCarMaxFuelPct` from the session text | A series can limit the tank. A share above 1.5 is read as a percentage. With no tank size, the most fuel seen (never 0). |
 | `energy_pct` | Always None | iRacing has no virtual energy. The screens show "n/a". |
-| `tyre_tread_pct` | `LFwearL` ... `RRwearR`: three strips across each tyre | The most worn strip per wheel, 1 = new shown as 100%. A build sending 0..100 is coped with. None while every value is 0 (nothing measured yet), so nothing reads as a failed tyre. |
+| `tyre_tread_pct` | `LFwearL` ... `RRwearR`: three strips across each tyre | The most worn strip per wheel, 1 = new shown as 100%. A build sending 0..100 is coped with. None while every value is 0 (nothing measured yet), so nothing reads as a failed tyre. A tyre changed in the stall, or after a garage visit, shows 100 until the next stall reading (see [New tyres and the garage](#new-tyres-and-the-garage)). |
 | `tyre_compound` | `PlayerTireCompound`, matched to `DriverTires` in the session text | |
-| `extra["tyre_temps_c"]` | `LFtempCL`, `LFtempCM`, `LFtempCR` ... (the mean of the three, per tyre) | The carcass, the only tyre temperature iRacing gives on track, used as read (`tyre_temps_from` is `"carcass"`). Judged with the same class lines as Le Mans Ultimate's (as CrewChief): each tyre's peak over the lap, for GT3, GTE, LMP2 and GTP cold under 55 C, hot from 95, very hot from 140 (another class the same on dry tyres; on wets 40, 80, 105; on inters 60, 95, 110). The tyre temperature warning comes from the third lap, never in the pit lane, once a lap at most. Not yet seen in the real sim. |
+| `extra["tyre_temps_c"]` | Never sent (None) | iRacing measures the tyre temperatures only in the pit stall (see [Tyre temperatures only in the pit stall](#tyre-temperatures-only-in-the-pit-stall)), so none is sent as a live figure: no cold or hot call on track, no lap peak, none in the lap log. |
+| `extra["tyre_stall"]` | `LFtempCL`, `LFtempCM`, `LFtempCR` ... (the hottest of the three, per tyre), the tread, `PlayerCarInPitStall` (else `CarIdxTrackSurface` in the pit stall) | The last pit stall reading (`iracing_source.StallTyres`): `seq` (one a visit to the stall with new figures), `at_s`, `age_s`, `temps_c`, `tread_pct` (as read then: the tyres it was taken on), `new` (the tyres changed since), `lap`, `in_stall`. Sent in the stall, and for 2 minutes once out (`STALL_KEEP_S`, as CrewChief), then None. **Not seen live.** |
+| `extra["tyre_change"]` | `PitSvFlags` (the four tyre bits), `PitRepairLeft`, `SessionFlags` (Servicible, 0x40000), `IsInGarage` | The tyre fittings so far: `{"n", "wheels"}` (the wheels of the last; one fitting a stall visit). The tyre tracker counts the set at once from it, the pit stop log names the tyres. **Not seen live.** |
+| `extra["oval"]` | `WeekendInfo` `TrackType` | An oval or a super speedway: the tyres at the stop give the fronts and never a cold tyre. |
 | `extra["new_tyres_left"]` | `LFTiresAvailable` ... `RRTiresAvailable`: 4 x the fewest left on any corner | 255 means unlimited (None). Without the per-corner values, 4 x `TireSetsAvailable`. Without either, the app counts sets against `--tyre-sets`. |
 | `extra["compounds_available"]` | `DriverTires` in the session text | Whether the car has wets: no box call for wets without them. |
 | `extra["pit_menu_tyres"]` | `PitSvTireCompound`, named through `DriverTires` | Only when `PitSvFlags` ticks a tyre change (the four tyre bits); otherwise None, and the app knows new tyres are not set ("Pit menu: set New Wet" if the crossover calls for them). |
@@ -294,11 +297,56 @@ What that means on screen and in the calls:
 - no lost wheel or lost bodywork call: iRacing gives no flag for a part off the
   car, so the lost-part watch (`lostparts.py`) is given nothing there and the
   damage comes from the repair time alone;
-- sets used are still counted from the jump in tread when new tyres are fitted;
+- sets used are counted as the tyres are changed in the stall (see [New tyres and the garage](#new-tyres-and-the-garage)), else from the jump in tread at the next stall reading;
 - a spin or crash that takes a lump of tread off a tyre is not seen as tyre
   loss (see [Your own spin or contact](#your-own-spin-or-contact)).
 
 Not built: an estimate of wear per stint from the tread before and after a stop.
+
+### Tyre temperatures only in the pit stall
+
+iRacing measures the tyre temperatures, like the tread, only with the car in
+its pit stall; on track the figures stay at the last stall reading (CrewChief
+V4 says so twice and builds its iRacing tyre calls around it). So the app sends
+no live tyre temperature from iRacing (`tyre_temps_c` None) and never makes a
+cold or hot call on track, a lap peak or a lap log entry from them. Instead:
+
+- the stall reading (the hottest of each tyre's three carcass strips, as
+  CrewChief takes it) goes in `extra["tyre_stall"]` with its age and the tyres
+  changed since;
+- Bernie says it once after the stop, out of the pit lane, within 2 minutes of
+  the reading, as CrewChief does: "Tyres at the stop: front right 70, rear left
+  78 percent left. Temperatures all in the window." (the worst front and worst
+  rear as % left; "Front right hot, 97." for a tyre kept on out of its window;
+  "New tyres are cold. Take care." after a change), only with a lap or more done
+  and never after the finish;
+- on an oval (`TrackType`) it gives the two fronts, front right first (their
+  temperatures while both are 95% or more left), and never calls a tyre cold:
+  CrewChief's "cold tyres are a good thing in ovals";
+- Main shows "Temps at the stop" in the stall and for 2 minutes after, with its
+  age, then nothing; the **Tyre report** key adds it while it is shown.
+
+### New tyres and the garage
+
+iRacing does not measure the tyres it fits until the next visit to the stall,
+and its garage resets the tyres without the telemetry showing it. So, as
+CrewChief V4 infers it (`iRacingGameStateMapper`, `TyreMonitor`), our own code
+(`iracing_source.StallTyres`):
+
+- a tyre is changed when, in the stall, its `PitSvFlags` change bit (LF 0x01, RF
+  0x02, LR 0x04, RR 0x08) was set in the update before and is clear now, while
+  `SessionFlags` has Servicible (0x40000) and `PitRepairLeft` is 0 or less;
+- that tyre shows 100% left at once and stays so until its tread reads
+  differently after that visit (the next stall reading);
+- each stall visit with a change is one fitting: one set, each tyre changed one
+  tyre ("Front Mediums. Keep Rears." half a set), counted at once, and the pit
+  stop log names the tyres;
+- in the garage (`IsInGarage`) all four are new, one fitting if any was worn,
+  and the stall reading is dropped.
+
+Unticking a tyre while in the stall reads as a change, and a change made while
+the car went to the garage is missed (CrewChief notes both). The idea is
+CrewChief's (MIT licence); the code is our own. **Not seen live.**
 
 ### Your own spin or contact
 
@@ -619,6 +667,13 @@ python -m race_engineer.iracing_source
       cool-down (`player_took_flag` False).
 - [ ] A real pit stop: the stop counted, tread measured, the set counted, and
       the spoken box calls (with no tyre words).
+- [ ] The tyres at the stop: `LFtempCL` ... change only in the pit stall (on
+      track they stay put), "Tyres at the stop: ..." once after the stop with
+      the figures the sim showed in the stall; with new tyres, `PitSvFlags`'
+      tyre bits clear as the crew finishes, the tread shows 100% at once, the
+      set is counted at the stop, and the next stall reading measures them.
+      A garage visit: all four 100%. `IsInGarage` and `PlayerCarInPitStall`
+      published.
 - [ ] How the stops worked out: after your stop and a class rival's within 3
       laps, once the gap has settled after both out-laps, "Undercut worked.
       You're ahead of car #23 by 1.8, ..." (or "Place kept.", "Car #23 stayed

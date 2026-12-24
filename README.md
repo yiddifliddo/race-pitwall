@@ -49,8 +49,15 @@ and troubleshooting, in plain words. This README is the project overview.
   sets left, and a warning for a tyre that has failed (no tread left). Le Mans
   Ultimate: a puncture is called at once, corner by corner, from the game's flat
   flag and the tyre pressures, and the stop is planned for it. iRacing
-  measures wear only in the pits, so with iRacing the app shows the last
-  measured tread but no wear rate and no tyre warnings.
+  measures wear and tyre temperatures only in the pit stall, so with iRacing
+  the app shows the last measured tread but no wear rate and no tyre warnings,
+  never takes an old temperature for a live one, and gives the tyres as a short
+  summary after each stop, as CrewChief does ("Tyres at the stop: front right
+  70, rear left 78 percent left. Temperatures all in the window."; on an oval
+  the fronts, and never a cold tyre). Tyres changed at a stop show 100% left at
+  once and the set is counted then (inferred from the pit menu's tyre ticks
+  clearing in the stall, as CrewChief does it); a garage visit resets them to
+  new. Not yet seen live.
 - **Pit limiter:** "Limiter." as you come into the pit lane with the limiter
   off, and "Limiter off." 2 seconds after the pit exit if it is still on (the
   idea from CrewChief), at most once every 30 seconds each, only while you are
@@ -385,7 +392,8 @@ and troubleshooting, in plain words. This README is the project overview.
   tyre temperatures are read and judged as CrewChief does it: in Le Mans
   Ultimate the inner layer averaged with the carcass, and each tyre's peak
   over the lap against its class (GT3, GTE, LMP2, Hypercar: cold under 55 C,
-  hot from 95, very hot from 140), never the game's optimal. In Le Mans
+  hot from 95, very hot from 140), never the game's optimal; iRacing's only
+  from the pit stall, said after the stop. In Le Mans
   Ultimate the brakes too: a warning at the line for a brake cooking or stone
   cold over the lap. One
   call at a time: the lap time at the line every time, its detail on a straight

@@ -103,6 +103,46 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- iRacing: tyre temperatures only from the pit stall. iRacing measures the
+  tyre temperatures (and the tread) only with the car in its pit stall; on
+  track the figures stay frozen at the last stall reading. The app took them
+  for live readings: "Tyres are cold" or "All in the window" could come from
+  minutes-old figures of the tyres you had just taken off, the tyre report and
+  Main showed them as current, and every lap in the lap log got the same old
+  figure. Now iRacing sends no live tyre temperatures at all: no cold or hot
+  call on track, no lap peak, none in the lap log. The stall reading (the
+  hottest of each tyre's three carcass strips, as CrewChief takes it) is said
+  once after the stop, as CrewChief does: "Tyres at the stop: front right 70,
+  rear left 78 percent left. Temperatures all in the window." (the worst front
+  and the worst rear as % left; "Front right hot, 97." for a tyre kept on out
+  of the window; "New tyres are cold. Take care." when tyres were changed).
+  It waits for the pit exit like every other call and is dropped 2 minutes
+  after the reading (CrewChief: older says nothing sensible). On an oval
+  (iRacing's TrackType) it gives the two fronts, front right first (their
+  temperatures while both are 95% or more left), and never calls a tyre cold:
+  cold tyres are good there. Main shows "Temps at the stop, 40 s ago FL 85° ·
+  FR 97° hot · ..." in the stall and for 2 minutes after, then nothing; the
+  tyre report key adds "Temperatures at the stop, 40 seconds ago: ...". New
+  `extra["tyre_stall"]` and `extra["oval"]` from the iRacing reader
+  (`iracing_source.StallTyres`) and `state["radio"]["tyres_stop"]`. The idea
+  comes from CrewChief V4 (MIT licence), in our own code. **Not yet seen
+  live.** Le Mans Ultimate and the demo race as they were.
+- iRacing: new tyres shown and counted at the stop. iRacing does not measure
+  the tyres it fits until the next visit to the stall, so after a stop on new
+  tyres the app kept showing the old set's tread for the whole stint, counted
+  the set one stop late (or, after the last stop, never) and named no tyres
+  changed in the pit stop log. Now a tyre change is inferred as CrewChief does
+  it: a tyre's change bit in the pit menu (`PitSvFlags`) clearing while the car
+  is in its stall, may be serviced (`SessionFlags` Servicible) and has no
+  required repair left (`PitRepairLeft` 0). That tyre shows 100% left at once,
+  the set is counted then (one set a stop, each tyre changed one tyre, so
+  "Front Mediums. Keep Rears." is half a set) and the pit stop log names it;
+  it stays new until the next stall reading measures it. A garage visit
+  (`IsInGarage`) resets the tyres in iRacing without the telemetry showing
+  it: all four show new and the set is counted. Unticking a tyre in the stall
+  reads as a change, and a change made while you went to the garage is missed
+  (CrewChief says the same). New `extra["tyre_change"]` from the iRacing
+  reader. **Not yet seen live.** Le Mans Ultimate as it was.
 - iRacing: a furled black flag is a slow-down, not a penalty. iRacing shows a
   black flag with its Furled bit (0x80000) set as the warning for a cut or a
   blocking move: slow down or give the place back, no stop. The app took every

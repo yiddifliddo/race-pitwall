@@ -806,8 +806,10 @@ class Engineer:
                 self.hits.incident["stops_before"] = {
                     p.get("key") or p.get("id"): [st["lap"] for st in p.get("stops") or []]
                     for p in self._shown_plans}
+            # (iRacing: the tyres changed in the stall, counted at once: the reader's "tyre_change".)
             self.tyres.update(player.laps, player.lap_frac, snap.tyre_tread_pct, player.in_pit,
-                              counts and not self.hits.lap_hit, condition=self._wear_key())
+                              counts and not self.hits.lap_hit, condition=self._wear_key(),
+                              change=snap.extra.get("tyre_change"))
             if self.hits.opened_now and self.hits.spans_line:
                 self.tyres.forget_last_lap()     # part of the lump went into the lap before the line
             # A puncture: never looked for in the pit lane, nor before the car has been on the track.
@@ -6708,7 +6710,8 @@ class Engineer:
         # The tyre temperatures as the lap ended (FL FR RL RR, C), where the game gives them (radio.py):
         # the figure the calls and screens use (in Le Mans Ultimate each point's inner layer averaged with
         # the carcass, else its surface, as CrewChief reads it), and what it was made from
-        # ("inner_carcass", "surface" or "mixed"; iRacing's is "carcass").
+        # ("inner_carcass", "surface" or "mixed"). None from iRacing: it measures them only in the
+        # pit stall, so a lap never gets an old stall reading as its own (iracing_source.StallTyres).
         entry["tyre_temps_c"] = snap.extra.get("tyre_temps_c")
         entry["tyre_temps_from"] = snap.extra.get("tyre_temps_from")
         # ... and the game's optimal temperature for each (Le Mans Ultimate), kept as data only (the

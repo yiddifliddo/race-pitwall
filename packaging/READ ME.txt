@@ -418,6 +418,15 @@ THE VOICE
   game's optimal. "Tyres are cold" only once out of the pit lane, and "Tyre
   temperatures. Front right hot, 97." from the third lap, never in the pit
   lane, once a lap at most.
+  iRacing measures the tyre temperatures and the tread only in the pit stall,
+  so they are never used as live figures there: Bernie says them once after
+  the stop, as CrewChief does ("Tyres at the stop: front right 70, rear left
+  78 percent left. Temperatures all in the window."; "New tyres are cold.
+  Take care." after a change; on an oval the fronts, never a cold tyre), and
+  Main shows that reading for 2 minutes with its age. Tyres changed at a stop
+  show 100% left at once and the set is counted then (from the pit menu's tyre
+  ticks clearing in the stall, as CrewChief works it out); a garage visit
+  resets them to new.
   Le Mans Ultimate: a puncture is called at once, from the game's flat flag
   and the tyre pressures (the idea from CrewChief): "Puncture, front left.
   Box this lap.", once, never in the pit lane. The stop moves to this lap
@@ -752,8 +761,10 @@ KNOWN LIMITS
   a wide range ("Out P9 to P20"): where in the pit lane your box is, is not
   known yet. The fuel ratio
   has been read from the game, but not yet through a real stop.
-  iRacing: not yet checked in the real sim at all. iRacing measures tyre wear in
-  the pits only, so there is no tyre wear rate and no tyre warning, and it
+  iRacing: not yet checked in the real sim at all. iRacing measures tyre wear
+  and tyre temperatures in the pits only, so there is no tyre wear rate and no
+  tyre warning, the tyres changed at a stop are worked out from the pit menu
+  (not yet seen live), and it
   gives no live tyre pressure, so there is no puncture call, and no flag for a
   lost wheel or bodywork. A puncture in Le
   Mans Ultimate has not been seen live yet, nor a lost wheel or bodywork, nor

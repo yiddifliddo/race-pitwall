@@ -96,6 +96,8 @@ class PitStopTracker:
                 "n": len(self.stops) + 1, "lap": lap, "in_s": round(now, 1),
                 "fuel_before": snap.fuel_l, "energy_before": snap.energy_pct,
                 "tread_before": list(snap.tyre_tread_pct) if snap.tyre_tread_pct else None,
+                # The game's own fittings at the pit entry (iRacing: StallTyres' "tyre_change"), if any.
+                "change_before": (x.get("tyre_change") or {}).get("n") if isinstance(x.get("tyre_change"), dict) else None,
                 "compound_before": snap.tyre_compound, "still_s": 0.0, "contact": None,
                 "damage_before": x.get("damage"), "impact_seen": x.get("impact_s"),
                 "driver_before": x.get("driver_name"), "penalties_served_before": penalties_served,
@@ -191,7 +193,13 @@ class PitStopTracker:
         live = live or {}
         x = snap.extra
         tyres = []
-        if c["tread_before"] and snap.tyre_tread_pct:
+        change = x.get("tyre_change") if isinstance(x.get("tyre_change"), dict) else None
+        if change is not None and c.get("change_before") is not None:
+            # The game says which tyres it changed (iRacing, inferred in the stall): those, whatever
+            # the tread did (a tyre changed after a short stint shows little jump, or none).
+            if change.get("n") != c["change_before"]:
+                tyres = [w for w, on in zip(WHEELS, change.get("wheels") or []) if on]
+        elif c["tread_before"] and snap.tyre_tread_pct:
             tyres = [w for w, a, b in zip(WHEELS, c["tread_before"], snap.tyre_tread_pct) if b - a >= NEW_TYRE_JUMP]
         fuel = snap.fuel_l - c["fuel_before"]
         energy = None if c["energy_before"] is None or snap.energy_pct is None else snap.energy_pct - c["energy_before"]

@@ -544,6 +544,18 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
 - `CarSnap.est_frac` from `CarIdxEstTime` over the car's class
   `CarClassEstLapTime` (`est_fraction()`: only from 0 to 1.05 of the class lap,
   within a quarter of a lap of `CarIdxLapDistPct`, in the world); not seen live;
+- keeps the tyres as measured in the pit stall (`StallTyres`, CrewChief V4's
+  model, our own code): no live tyre temperatures (`tyre_temps_c` None, so no
+  cold or hot call, lap peak or lap log figure from an old reading);
+  `extra["tyre_stall"]` the last stall reading (the hottest of each tyre's
+  three carcass strips, the tread then, its age, the tyres changed since; in
+  the stall and for `STALL_KEEP_S` after); a tyre change inferred from a
+  `PitSvFlags` tyre bit clearing in the stall (`PlayerCarInPitStall`) with
+  `SessionFlags` Servicible and `PitRepairLeft` 0, shown 100% left at once
+  until the next stall reading; a garage visit (`IsInGarage`) all four new;
+  `extra["tyre_change"]` the fittings (one a stall visit), which
+  `TyreTracker.update(change=)` counts at once and `pitlog.py` names the tyres
+  from; `extra["oval"]` from `TrackType` (`is_oval()`); not seen live;
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 
@@ -1007,7 +1019,11 @@ advice text.
 `TyreTracker` keeps four `UsageTracker`s with no provisional figure. A wheel has
 a wear rate only after two sample laps (the lower of the two; the median from
 three). It counts tyre changes itself (tread jumping up by more than 5 points) and
-uses the game's own new-tyre count when the source gives one. A tread under 2% is
+uses the game's own new-tyre count when the source gives one. When the source
+says which tyres a stop changed (`update(change=)`, iRacing's
+`extra["tyre_change"]`, inferred in the pit stall), that is counted instead, at
+once: one set for a new fitting, one tyre for each wheel (another wheel of the
+same fitting one more tyre), and the tread jump is not counted again for it. A tread under 2% is
 reported as failed at once. The wear limit is 25%. Wear samples are kept per
 condition (`"dry-dry"`, `"wet-wet"`, ...); `rates_for(key)` gives this
 session's rate in that condition, else earlier sessions' (`seed()`), else this
@@ -2554,6 +2570,17 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   place improves on the place as the move began within 5 s, "Clear. Nice move,
   that's P5." -- at most every 30 s and not the same place twice within 2
   minutes (else "Clear.").
+- iRacing's tyres at the stop (`_stop_tyres`, `stop_tyre_words`, tag
+  `tyre_stop`): a new pit stall reading (`extra["tyre_stall"]` with a new
+  `seq`), taken in the pits with a lap or more done and the race not over, is
+  held (`_stop_builder`, worded from the reading of the moment it is said, so a
+  tyre changed after it is "new") and said once out of the pit lane, within
+  `STOP_TYRES_KEEP_S` (120 s) of the reading; the worst front and worst rear as
+  % left, the tyres kept on against the class's lines, "New tyres are cold.
+  Take care." after a change; on an oval (`extra["oval"]`) the fronts and never
+  a cold tyre. A reading seen as the radio starts is not news; one gone (the
+  garage) drops it. `state["radio"]["tyres_stop"]` (`stop_tyre_state`) is the
+  reading for Main, and the tyre report key adds it.
 - Worded when said: a held call is a `_Held` (a `build(ctx)` function, when it
   was made, how long it may wait, its tag, its call number). `build(None)`
   words it from the figures it was made from (its "made" words); at release it
@@ -2698,7 +2725,9 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   figure is the mean of its points. `extra["tyre_temps_from"]` says what it was made
   from (`inner_carcass`, `surface`, `mixed`) and each layer is kept as
   `tyre_inner_c`, `tyre_carcass_c`, `tyre_surface_c`, with `tyre_optimal_c`
-  (`mOptimalTemp`) as data only. iRacing: the carcass `LFtempCL/CM/CR`... as read;
+  (`mOptimalTemp`) as data only. iRacing: none live (its carcass `LFtempCL/CM/CR`...,
+  the hottest strip, is measured only in the pit stall: `StallTyres`,
+  `extra["tyre_stall"]`, said once after the stop, `_stop_tyres`);
   the simulator: its warm-up. Judged (`tyre_state`) on each tyre's PEAK over the lap
   being driven (`Radio._lap_peak`: started again at each new lap and at the pit
   exit; over the first `PEAK_CARRY_FRAC` (half) of a lap the lap before's peak is

@@ -66,6 +66,19 @@ How fields are interpreted (see IracingSource._snapshot):
   and with iRacing no such lap exists. Tyre warnings and tyre-limited plans therefore
   do not appear with iRacing; the tread and the count of sets used still do. The snapshot
   says so (extra "tread_live" False), so a spin is never read as tread lost on track.
+  New tyres are not measured until the next visit to the stall either, so a tyre change is
+  inferred as CrewChief V4 does it (StallTyres): a tyre's PitSvFlags change bit clearing in the
+  stall (PlayerCarInPitStall, else the player's CarIdxTrackSurface) while the car may be
+  serviced (SessionFlags Servicible) and no required repair is left (PitRepairLeft <= 0). That
+  tyre is shown new (100% left) at once and the set counted then (extra "tyre_change"), until
+  the next stall reading. A garage visit (IsInGarage) resets the tyres in iRacing without the
+  telemetry showing it: all four new. NOT YET SEEN LIVE.
+- Tyre temperatures: the carcass (LFtempCL/CM/CR...), the hottest of the three strips as
+  CrewChief takes it, measured only in the pit stall too. So none is sent as live
+  (tyre_temps_c None): the last stall reading goes with its age and the tyres changed since
+  (extra "tyre_stall"), for STALL_KEEP_S (2 minutes, as CrewChief) once the car has left
+  the stall, and the radio says it once after the stop. Extra "oval" (WeekendInfo TrackType):
+  cold tyres are no warning there. NOT YET SEEN LIVE.
 - Incidents and damage (hits.py): PlayerCarMyIncidentCount, the player's incident points
   so far (extra "incident_points"), PitRepairLeft, the required repair still to do in the
   pits in seconds (extra "pit_repair_s"), and PitOptRepairLeft, the optional repair
@@ -134,7 +147,10 @@ FLAG_CAUTION_WAVING = 0x8000                 # full-course caution being set up
 FLAG_BLUE = 0x0020                           # blue flag shown to the player (SessionFlags)
 FLAG_BLACK = 0x00010000                      # black flag: a penalty to serve (CarIdxSessionFlags) ...
 FLAG_FURLED = 0x00080000                     # ... unless furled: a slow-down warning, no stop (CrewChief's reading)
+FLAG_SERVICIBLE = 0x00040000                 # SessionFlags: the car may be serviced in the pits
 PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
+PIT_SV_WHEEL_BITS = (0x01, 0x02, 0x04, 0x08) # ... each tyre's bit, FL FR RL RR
+STALL_KEEP_S = 120.0         # a pit stall tyre reading is shown and said this long after it was taken (CrewChief's 2 minutes)
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
 SURF_APPROACHING_PITS = 2                    # irsdk_TrkLoc: the approach to the pit lane (limiter.py)
@@ -167,6 +183,14 @@ def black_flag(v, player_id: int, session_flags: int = 0, qualifying: bool = Fal
             "penalty_reason": None, "penalty_stop_s": None, "slow_down": furled and not qualifying}
 
 
+def is_oval(weekend: dict) -> bool:
+    """An oval or a super speedway (WeekendInfo TrackType), as CrewChief reads it for its oval logic.
+    iRacing's oval track types: "short oval", "mile oval", "medium oval", "dirt oval", "oval", and
+    "super speedway" (Daytona, Talladega), which has no "oval" in its name."""
+    kind = str(weekend.get("TrackType") or "").lower()
+    return "oval" in kind or "speedway" in kind
+
+
 def limiter_values(v, weekend: dict) -> dict:
     """The pit limiter (limiter.py): {"limiter": {"available", "on", "live", "near_pits"}}, or {} when
     the build does not publish EngineWarnings. On: its pit speed limiter bit (0x10). Available: not on
@@ -175,10 +199,7 @@ def limiter_values(v, weekend: dict) -> dict:
     is never read at all). Near the pits: on the approach to the pit lane (PlayerTrackSurface 2). NOT YET SEEN LIVE."""
     if not v.has("EngineWarnings"):
         return {}
-    # iRacing's oval track types: "short oval", "mile oval", "medium oval", "dirt oval", "oval", and
-    # "super speedway" (Daytona, Talladega), which has no "oval" in its name.
-    kind = str(weekend.get("TrackType") or "").lower()
-    oval = "oval" in kind or "speedway" in kind
+    oval = is_oval(weekend)
     return {"limiter": {"available": not oval, "on": bool(_int(v.get("EngineWarnings"), 0) & ENGINE_PIT_LIMITER),
                         "live": bool(v.get("IsOnTrack")),
                         "near_pits": _int(v.get("PlayerTrackSurface"), SURF_ON_TRACK) == SURF_APPROACHING_PITS}}
@@ -201,22 +222,148 @@ def repair_values(v) -> dict:
 
 
 def tyre_temps(v) -> list[float] | None:
-    """Each tyre's carcass temperature in C (the mean of LFtempCL, CM, CR...), FL FR RL RR."""
+    """Each tyre's carcass temperature in C, FL FR RL RR: the hottest of its three strips (LFtempCL,
+    CM, CR...), as CrewChief takes it (its TyreData max temperature). iRacing measures these only in
+    the pit stall (StallTyres)."""
     out = []
     for w in WHEELS:
         pts = [v.get(f"{w}tempC{s}") for s in "LMR"]
         pts = [float(x) for x in pts if isinstance(x, (int, float)) and math.isfinite(x)]
         if not pts:
             return None
-        out.append(round(sum(pts) / len(pts), 1))
+        out.append(round(max(pts), 1))
     return out if any(x > 0 for x in out) else None
 
 
 def _tyre_temp_fields(temps: list[float] | None) -> dict:
     """The tyre temperature fields as Le Mans Ultimate's (lmu_source.tyre_temps): THE figure, and the
-    layer it is (iRacing's on-track figure is the carcass)."""
+    layer it is. iRacing sends none of them live (its temperatures are a pit stall reading: StallTyres,
+    extra "tyre_stall"), so the live calls, the lap peak and the lap log never take an old reading
+    for a live one."""
     return {"tyre_temps_c": temps, "tyre_temps_from": "carcass" if temps else None,
             "tyre_carcass_c": temps, "tyre_inner_c": None, "tyre_surface_c": None}
+
+
+class StallTyres:
+    """iRacing's tyre figures, which it measures only with the car in its pit stall (CrewChief V4's
+    model of them, our own code): the tread and the carcass temperatures read there, the tyres changed
+    there, and a garage visit. Fed every update (update()); NOT YET SEEN LIVE.
+
+    - A reading: in the stall, the tread or the temperatures differ from what was read before (or
+      are first seen there). One a visit to the stall (seq goes up once; later figures in the same
+      visit update it), timed from its first figures. Shown and said for STALL_KEEP_S after that, then
+      no more (CrewChief drops it 2 minutes after the pit entry: older says nothing sensible).
+    - A tyre change (CrewChief's inference): in the stall, a tyre's PitSvFlags change bit, set in the
+      update before, now clear, while the car may be serviced (SessionFlags Servicible) and no
+      required repair is left (PitRepairLeft <= 0). The telemetry never measures the new tyre until
+      the next visit to the stall, so it is shown as new (100% left) from then, until its tread reads
+      differently after this visit. Each visit with a change is one fitting ("n", with the wheels
+      changed in it): the tyre tracker counts the set then. (Unticking a tyre in the stall reads as
+      a change too, and a change made while the car went to the garage is missed: CrewChief says so.)
+    - A garage visit (IsInGarage): iRacing resets the tyres, the telemetry does not show it. All four
+      are new from then, counted as one fitting if any was worn, and the reading is dropped.
+    """
+
+    def __init__(self):
+        self.raw: list[float] | None = None       # the tread as last read (100 = new)
+        self.raw_c: list[float] | None = None     # the temperatures as last read
+        self.held: list[tuple | None] = [None] * 4   # a tyre shown as new: (its tread read then, the visit)
+        self.visit = 0                            # visits to the stall or the garage
+        self.parked = False                       # in the stall or the garage now
+        self.measured = False                     # a reading taken on this visit
+        self.reading: dict | None = None          # {"seq", "at_s", "temps_c", "tread_pct", "new", "lap"}
+        self.seq = 0
+        self.change = {"n": 0, "wheels": [False] * 4}   # fittings so far, and the wheels of the last
+        self._changed_visit: int | None = None    # the visit the last fitting was made on
+        self._ticked: int | None = None           # the tyre bits in the update before, in the stall
+        self._garage = False
+
+    def update(self, t: float, tread: list[float] | None, temps: list[float] | None, in_stall: bool,
+               in_garage: bool = False, sv_flags: int | None = None, repair_left: float | None = None,
+               servicible: bool = True, lap: int | None = None) -> None:
+        parked = in_stall or in_garage
+        if parked and not self.parked:
+            self.visit += 1
+            self.measured = False
+        self.parked = parked
+        if in_garage:
+            if not self._garage:
+                shown = self.tread(tread)
+                if shown is not None and any(x < 99.5 for x in shown):
+                    self._fit([True] * 4)
+                self.reading = None                # CrewChief: iRacing resets the tyres, so its state goes
+            self.held = [(None if tread is None else tread[i], self.visit) for i in range(4)]
+        self._garage = in_garage
+        if in_stall and not in_garage:
+            new_t = tread is not None and (self.raw is None or _differs(tread, self.raw))
+            new_c = temps is not None and (self.raw_c is None or _differs(temps, self.raw_c))
+            if new_t or new_c:
+                if not self.measured:
+                    self.measured, self.seq = True, self.seq + 1
+                    self.reading = {"seq": self.seq, "at_s": t, "new": [False] * 4, "lap": lap}
+                if self.reading is not None:
+                    self.reading.update(temps_c=None if temps is None else list(temps),
+                                        tread_pct=None if tread is None else [round(x, 1) for x in tread])
+            # A tyre changed: its bit was set in the update before and is clear now (CrewChief's guard).
+            bits = None if sv_flags is None else _int(sv_flags, 0) & PIT_SV_TYRE_BITS
+            if bits is not None and self._ticked is not None and servicible and (repair_left is None or repair_left <= 0):
+                done = [bool(self._ticked & b) and not bits & b for b in PIT_SV_WHEEL_BITS]
+                if any(done):
+                    self._fit(done, tread)
+            self._ticked = bits
+        else:
+            self._ticked = None
+        # A tyre shown as new is read again only once its tread reads differently after the visit it
+        # was changed on (the next stall's figures).
+        for i, h in enumerate(self.held):
+            if h is None:
+                continue
+            if parked and h[1] == self.visit:
+                if tread is not None:
+                    self.held[i] = (tread[i], h[1])  # figures that came on the same visit: still the old tyre
+            elif tread is not None and h[0] is not None and abs(tread[i] - h[0]) > 1e-6:
+                self.held[i] = None
+            elif tread is not None and h[0] is None:
+                self.held[i] = (tread[i], h[1])
+        if tread is not None:
+            self.raw = list(tread)
+        if temps is not None:
+            self.raw_c = list(temps)
+
+    def _fit(self, wheels: list[bool], tread: list[float] | None = None) -> None:
+        """New tyres on these wheels (a change in the stall, or the garage)."""
+        tread = tread if tread is not None else self.raw
+        for i, on in enumerate(wheels):
+            if on:
+                self.held[i] = (None if tread is None else tread[i], self.visit)
+        if self._changed_visit == self.visit:
+            # Another tyre of the same stop: the same fitting, with one more wheel.
+            self.change = {"n": self.change["n"], "wheels": [a or b for a, b in zip(self.change["wheels"], wheels)]}
+        else:
+            self.change = {"n": self.change["n"] + 1, "wheels": list(wheels)}
+        self._changed_visit = self.visit
+        if self.reading is not None:
+            self.reading["new"] = [a or b for a, b in zip(self.reading["new"], wheels)]
+
+    def tread(self, tread: list[float] | None) -> list[float] | None:
+        """The tread to show: as read, with a tyre fitted since its last reading at 100 (new)."""
+        if tread is None:
+            return [100.0] * 4 if all(h is not None for h in self.held) else None
+        return [100.0 if h is not None else x for x, h in zip(tread, self.held)]
+
+    def stall(self, t: float, in_stall: bool) -> dict | None:
+        """The last reading for the screens and the radio (extra "tyre_stall"), None with none, or
+        once the car has left the stall and it is STALL_KEEP_S old: {"seq", "at_s", "age_s", "temps_c",
+        "tread_pct" (as read then: the tyres it was taken on), "new" (the tyres changed since), "lap",
+        "in_stall"}."""
+        r = self.reading
+        if r is None or (not in_stall and t - r["at_s"] > STALL_KEEP_S):
+            return None
+        return dict(r, new=list(r["new"]), age_s=round(max(0.0, t - r["at_s"]), 1), in_stall=bool(in_stall))
+
+
+def _differs(a: list[float], b: list[float]) -> bool:
+    return len(a) != len(b) or any(abs(x - y) > 1e-6 for x, y in zip(a, b))
 
 
 def out_reasons(session: dict) -> dict[int, str]:
@@ -954,6 +1101,7 @@ class IracingSource:
         self._precip_pct = False                 # a Precipitation above 1 seen: this session runs 0..100
         self._map_pit_t: float | None = None     # session time the player was last on pit road
         self._map_held: tuple[float, list] | None = None   # (drawn from this time, a finished clean lap)
+        self._stall = StallTyres()               # the tyres as measured in the pit stall (and changed there)
         if self._recorder:
             self._recorder = _LapRecorder(self._recorder.length)
 
@@ -1183,6 +1331,13 @@ class IracingSource:
         fuel = self._fuel_last                   # a broken reading: the last good one, not an empty tank
         self._fuel_seen = max(self._fuel_seen, fuel)
         tyre_extra = {"game": "iracing"}
+        # The tyres as measured in the pit stall, the tyres changed there and a garage visit (StallTyres).
+        in_stall = bool(v.get("PlayerCarInPitStall")) if v.has("PlayerCarInPitStall") \
+            else surface[player_id] == SURF_PIT_STALL
+        raw_tread = self._tread(v)
+        self._stall.update(t, raw_tread, tyre_temps(v), in_stall, bool(v.get("IsInGarage")),
+                           _int(v.get("PitSvFlags")) if v.has("PitSvFlags") else None, _num(v.get("PitRepairLeft")),
+                           servicible=bool(flags & FLAG_SERVICIBLE), lap=player.laps)
         if tyre_names:
             tyre_extra["compounds_available"] = list(dict.fromkeys(tyre_names.values()))
         if v.has("PitSvTireCompound"):           # the compound set for the next pit stop ...
@@ -1195,7 +1350,7 @@ class IracingSource:
             elapsed_s=t, time_left_s=time_left, flag=flag, yellow_sectors=yellow, cars=cars,
             player_id=player_id, fuel_l=fuel, fuel_capacity_l=self._capacity(dinfo), energy_pct=None,
             track_name=track, track_length_m=length, finished=finished,
-            tyre_tread_pct=self._tread(v), tyre_compound=self._compound(v, dinfo),
+            tyre_tread_pct=self._stall.tread(raw_tread), tyre_compound=self._compound(v, dinfo),
             extra={"no_racing": settling, "sector_ends": ends, "full_course_yellow": fcy,
                    # For the race-length forecast: a lap limit if the race has one, the clock on its
                    # own (time_left_s folds the two together), and whether the player is over the line.
@@ -1219,10 +1374,15 @@ class IracingSource:
                    # telemetry does not say drive-through or stop-and-go), not when furled: a furled
                    # black flag is the slow-down warning ("slow_down"). None when it is not published.
                    **black_flag(v, player_id, flags, qualifying=not is_race and "qual" in kind),
-                   # Tyre temperatures (radio.py), FL FR RL RR in C: the carcass (LFtempCL/CM/CR), the
-                   # only tyre temperature iRacing gives on track, used as read (judged by the same
-                   # class lines as Le Mans Ultimate's, on the lap's peak: radio.temp_limits). NOT YET SEEN LIVE.
-                   **_tyre_temp_fields(tyre_temps(v)), "tyre_optimal_c": None,
+                   # Tyre temperatures: none live. iRacing measures them (and the tread) only in the pit
+                   # stall, so on track they are an old reading: the last reading, its age and the
+                   # tyres changed since ("tyre_stall", StallTyres.stall; radio.py says it once after
+                   # the stop and the screens show it), never a live figure for a cold or hot call, the
+                   # lap's peak or the lap log; the fittings so far ("tyre_change": the tyre tracker
+                   # counts the set at once); an oval (WeekendInfo TrackType: no cold tyre call there).
+                   **_tyre_temp_fields(None), "tyre_optimal_c": None,
+                   "tyre_stall": self._stall.stall(t, in_stall), "tyre_change": dict(self._stall.change),
+                   "oval": is_oval(weekend),
                    # For the traffic calls (traffic.py): the blue flag, and each class's speed as
                    # iRacing gives it (CarClassRelSpeed, CarClassEstLapTime), by the class names used here.
                    "blue_flag": bool(flags & FLAG_BLUE), **class_speeds(drivers),
@@ -1544,8 +1704,8 @@ USED_VARS = REQUIRED_VARS + (
 # The weather and every car's tyre compound: each optional, listed on a line of their own.
 WEATHER_VARS = ("TrackWetness", "Precipitation", "WeatherDeclaredWet", "Skies", "TrackTempCrew", "TrackTemp",
                 "AirTemp", "WindVel", "CarIdxTireCompound", "PitSvTireCompound", "PitSvFlags")
-# The tyre temperatures (radio.py): optional too, with a line of their own.
-TYRE_TEMP_VARS = tuple(f"{w}tempC{s}" for w in WHEELS for s in "LMR")
+# The tyre temperatures and the pit stall (StallTyres): optional too, with a line of their own.
+TYRE_TEMP_VARS = (*[f"{w}tempC{s}" for w in WHEELS for s in "LMR"], "PlayerCarInPitStall", "IsInGarage")
 # Incident points and the repair left (hits.py): optional, with a line of their own.
 REPAIR_VARS = ("PlayerCarMyIncidentCount", "PitRepairLeft", "PitOptRepairLeft")
 # The pit limiter (limiter.py): optional, with a line of its own.
@@ -1623,6 +1783,9 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
               f"{None if idx is None else list(idx[:12])}  PitSvTireCompound {v.get('PitSvTireCompound')}  "
               f"PitSvFlags {v.get('PitSvFlags')}  -> "
               f"{[(c.number, c.compound, c.compound_from) for c in snap.cars[:8]]}")
+        print(f"  pit stall tyres: in stall {v.get('PlayerCarInPitStall')}  garage {v.get('IsInGarage')}  temps "
+              f"{[[v.get(f'{w}tempC{s}') for s in 'LMR'] for w in WHEELS]}  -> reading "
+              f"{snap.extra.get('tyre_stall')}  fittings {snap.extra.get('tyre_change')}  oval {snap.extra.get('oval')}")
         print(f"  incidents: PlayerCarMyIncidentCount {v.get('PlayerCarMyIncidentCount')}  PitRepairLeft "
               f"{v.get('PitRepairLeft')}  PitOptRepairLeft {v.get('PitOptRepairLeft')}  -> "
               f"{ {k: snap.extra.get(k) for k in ('incident_points', 'pit_repair_s', 'pit_opt_repair_s')} }")

@@ -320,7 +320,11 @@ Tread is shown as percent remaining (100 = new). The game reports it per wheel.
   new tyres left, divided by four for whole sets. Otherwise it counts the new
   tyres itself (each wheel whose tread jumps up by more than 5 points is one
   new tyre, four to a set, so a stop for the fronts only is half a set) against
-  `--tyre-sets` (default 4, 0 = unlimited). A race plan's stop for some tyres
+  `--tyre-sets` (default 4, 0 = unlimited). iRacing measures new tyres only at
+  the next stop, so there the tyres changed are worked out in the pit stall
+  as CrewChief does it (a tyre's pit-menu tick clearing with the car allowed
+  service and no repair left; a garage visit renews all four): that stop's
+  tyres show 100% left and are counted at once, not a stop late. A race plan's stop for some tyres
   only is held back only when fewer new tyres are left than it fits (two left
   are enough for "Front Mediums. Keep Rears."). For a change of tyre kind, the sets
   left of that kind count (`sets_left_for`): a used-up allocation of slicks does
@@ -3907,8 +3911,9 @@ thing.)
   than its rate (wets on a drying track, a tyre with no rate yet) loses it
   evenly, and starts nothing. A lock-up that flat-spots a tyre by a percent or
   so is ordinary racing and starts nothing either.
-- **iRacing** measures the tread only in the pit stall, so it cannot see tyre
-  loss on track. There a hit is seen only from incident points: 2 or more
+- **iRacing** measures the tread (and the tyre temperatures) only in the pit
+  stall, so it cannot see tyre loss on track, and its temperatures are never
+  used as live figures (they are said once after the stop). There a hit is seen only from incident points: 2 or more
   points within about 3 seconds (two separate 1x off-tracks are not a hit), or
   1 point with the car stopped on track within 5 seconds of it. The speed
   decides whether it was a spin. The repair time does not start a hit, but it

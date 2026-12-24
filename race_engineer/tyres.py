@@ -5,6 +5,9 @@ may not report how many sets are left, so this counts tyre changes itself
 (tread jumping back up during a stop) against the allocation you give it: each
 wheel whose tread jumps is one new tyre, four to a set, so a stop for the fronts
 only ("Front Mediums. Keep Rears.") uses half a set, as the Race Day Brief plans.
+When the game itself says which tyres a stop changed (iRacing: `change`, the reader's fittings,
+since it measures new tyres only at the next stop), that is counted instead, at once: one set for
+the stop, each wheel changed one tyre, whatever the tread did.
 
 Wear rates come only from completed laps that count as samples (see
 fuel.UsageTracker): there is no mid-lap estimate, because one kerb strike or
@@ -62,6 +65,7 @@ class TyreTracker:
         self.tread: list[float] | None = None
         self.last_lap_wear: list[float | None] = [None] * 4
         self._lap: int | None = None
+        self._change: dict | None = None       # the game's fittings as last seen ({"n", "wheels"}: iRacing)
         # Per condition key: a window of counted laps' wear for each wheel.
         self.samples: dict[str | None, list[deque]] = {}
         self.condition: str | None = None      # the key of the lap in progress
@@ -82,15 +86,22 @@ class TyreTracker:
         self.puncture: dict | None = None
 
     def update(self, laps: int, lap_frac: float, tread: list[float] | None, in_pit: bool,
-               counts: bool = True, condition: str | None = None) -> None:
+               counts: bool = True, condition: str | None = None, change: dict | None = None) -> None:
         """`counts`: whether the lap in progress may set the wear rate (the engineer's rule).
         `condition`: the key of the lap in progress; a lap is credited to the key given last
-        before it was completed."""
+        before it was completed. `change`: the game's own count of tyre fittings, {"n": fittings so
+        far, "wheels": the four wheels changed in the last} (iRacing's StallTyres), None when the game
+        gives none: a new fitting is one set and its wheels, counted at once (another wheel of the
+        same fitting one more tyre), and the tread jumping back up is not counted again for it."""
         if tread is None:
             return
-        fitted = 0 if self.tread is None else sum(1 for new, old in zip(tread, self.tread) if new > old + 5.0)
+        fitted, new_set = self._fitting(change)
+        if fitted is None:
+            fitted = 0 if self.tread is None else sum(1 for new, old in zip(tread, self.tread) if new > old + 5.0)
+            new_set = fitted > 0
         if fitted:
-            self.sets_used += 1
+            if new_set:
+                self.sets_used += 1
             self.tyres_fitted += fitted
             self.set_laps = 0
             self.hit_marked = False             # a new set: whatever the hit did to the old one is gone
@@ -116,6 +127,19 @@ class TyreTracker:
         self.condition = condition
         self.last_lap_wear = [tr.last_lap_used for tr in self.trackers]
         self.tread = list(tread)
+
+    def _fitting(self, change: dict | None) -> tuple[int | None, bool]:
+        """(tyres fitted, a new set) from the game's fittings this update; (None, False) with none
+        new (the tread jump then decides). The first seen are what was fitted before: not counted."""
+        if not isinstance(change, dict) or change.get("n") is None:
+            return None, False
+        was, self._change = self._change, {"n": change["n"], "wheels": list(change.get("wheels") or [False] * 4)}
+        if was is None or self.tread is None:
+            return (None, False) if was is None or change["n"] == was["n"] else (0, False)
+        if change["n"] != was["n"]:
+            return sum(1 for w in self._change["wheels"] if w), True
+        more = sum(1 for a, b in zip(self._change["wheels"], was["wheels"]) if a and not b)
+        return (more, False) if more else (None, False)
 
     def _window(self, key: str | None) -> list[deque]:
         if key not in self.samples:

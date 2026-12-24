@@ -39,8 +39,18 @@ and Radio.calls, said at the voice's info level unless noted:
       word ("cold", "hot", "very hot") is from the peak. The temperature: in Le Mans Ultimate each
       point's inner layer averaged with the carcass, else the surface (lmu_source.tyre_temps, as
       CrewChief reads it; the surface alone reads 20 to 30 C lower at race pace and called hot
-      tyres cold), in iRacing the carcass. The out-lap "Tyres are cold" is said only out of the pit
-      lane, when a tyre really is under 55, once a stint at most.
+      tyres cold). iRacing gives none live (it measures them only in the pit stall), so none of
+      these temperature calls is made with iRacing: see the tyres at the stop. The out-lap "Tyres
+      are cold" is said only out of the pit lane, when a tyre really is under 55, once a stint at most.
+  Tyres at the stop ("tyre_stop", iRacing: iracing_source.StallTyres), as CrewChief gives them: iRacing
+      measures the tread and the temperatures (the hottest of each tyre's three carcass strips) only
+      with the car in its pit stall, so a new reading there (a lap or more done, the race not over) is
+      said once after the stop, within 2 minutes of it (STOP_TYRES_KEEP_S): "Tyres at the stop: front
+      right 70, rear left 78 percent left. Temperatures all in the window." (the worst front and the
+      worst rear; "Front right hot, 97." for a tyre kept on out of the window). A tyre changed at the
+      stop is new: "New tyres are cold. Take care." On an oval (WeekendInfo TrackType) the two fronts,
+      their temperatures while both are 95% or more left, and never a cold tyre (cold is good there).
+      The screens show the reading in the stall and for 2 minutes after, with its age, never as live.
   Tyre temperatures ("tyre_temps"), at the line, as CrewChief's warning: a tyre cold, hot or very
       hot over the lap just ended (its peak), "Tyre temperatures. Front right hot, 97." Only on a lap
       begun with 2 laps done in the session (TEMP_WARN_AFTER_LAPS), out of the pit lane, once a lap
@@ -293,6 +303,9 @@ TEMP_LIMIT_CLASSES = ("lmgt3", "gt3", "gte", "lmp2", "hypercar", "gtp")   # (iRa
 COMPOUND_LIMITS = {"wet": (40.0, 80.0, 105.0), "inter": (60.0, 95.0, 110.0)}   # another class on these
 TEMP_WARN_AFTER_LAPS = 2    # the tyre temperature warning only on laps begun with this many done
 TEMP_WARN_KEEP_S = 60.0     # ... and it waits this long for its moment, then is dropped
+# iRacing's tyres at the stop (it measures them only in the pit stall: iracing_source.StallTyres).
+STOP_TYRES_KEEP_S = 120.0   # the summary waits this long from the reading (CrewChief: 2 minutes), then is dropped
+OVAL_TEMPS_FROM_PCT = 95.0  # on an oval, both fronts this much left or more: their temperatures instead of the tread
 PEAK_CARRY_FRAC = 0.5       # over this much of a new lap, the lap before's peak still counts
 STATE_WORDS = {"cold": "cold", "hot": "hot", "cooking": "very hot"}
 # Temperatures.
@@ -321,7 +334,7 @@ LIMITS_KEEP_S = 120.0       # the track limits call waits this long for its mome
 INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wait this long in the voice's queue
 # The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
 # again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
-LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits", "trend",
+LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "tyre_stop", "incident", "temps", "pace", "limits", "trend",
              "cycle", "endgap")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
@@ -342,10 +355,10 @@ FIGHT_WAIT_S = 10.0         # a must-hear warning waits at most this long in a f
 # gaps only), and no gap call names a car more than END_GAP_S away (end_rivals).
 END_LAPS = 3                # the last this many laps of a race, the one in progress counted
 END_GAP_S = 30.0            # in them, a car further away than this is not in a gap call
-END_DROP_TAGS = ("tyres", "tyre_report", "tyre_temps", "wear", "brakes", "temps", "pace", "incident")
+END_DROP_TAGS = ("tyres", "tyre_report", "tyre_temps", "tyre_stop", "wear", "brakes", "temps", "pace", "incident")
 END_WHY = "the last laps: not needed now"
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "endgap": 4.1, "cycle": 4.2, "trend": 4.5, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_stop": 2.5, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "endgap": 4.1, "cycle": 4.2, "trend": 4.5, "pace": 5, "temps": 6}
 # Lost calls (voice.lost_line: cut off part way, or dropped unsaid behind another line): said again
 # once the radio is free, if still true and fresh, at most once each.
 RETRY_FRESH_S = 30.0       # a lost call is said again only this soon after it was lost (and within its own keep)
@@ -772,6 +785,65 @@ def tyre_report_words(tread: list | None, temps: list | None, cls: str | None, c
         odd = _odd_words(temps, states)
         parts.append(" ".join(odd) if odd else "All in the window.")
     return ("Tyre report. " + " ".join(parts)) if parts[0] else ""
+
+
+def stop_tyre_words(tread: list | None, temps: list | None, new: list | None, cls: str | None, cat: str | None,
+                    oval: bool = False) -> str:
+    """iRacing's tyres at the stop, as CrewChief gives them: the reading taken in the pit stall, said
+    once after it (Radio._stop_tyres). "Tyres at the stop: front right 70, rear left 78 percent left.
+    Temperatures all in the window." The worst front and the worst rear, as percent left; on an oval
+    the two fronts, front right first, or their temperatures while both are still 95% or more left
+    ("Tyres at the stop: front right 85, front left 80 degrees."). The temperatures of the tyres kept
+    on, against the class's lines: "Front right hot, 97." for one out, else "Temperatures all in the
+    window."; never a cold one on an oval (cold tyres are good there, as CrewChief has it). A tyre
+    changed at the stop is new: "New tyres are cold. Take care." (never on an oval). "" with nothing."""
+    tr, tp = _four(tread), _four(temps)
+    new = (list(new or []) + [False] * 4)[:4]
+    parts, temps_said = [], False
+    if oval:
+        if tp and not (new[0] or new[1]) and (tr is None or min(tr[0], tr[1]) >= OVAL_TEMPS_FROM_PCT):
+            parts.append(f"Tyres at the stop: front right {tp[1]:.0f}, front left {tp[0]:.0f} degrees.")
+            temps_said = True
+        elif tr:
+            parts.append(f"Tyres at the stop: front right {tread_figure(tr[1])}, front left {tread_figure(tr[0])} "
+                         f"percent left.")
+    elif tr:
+        f, r = min((0, 1), key=lambda i: tr[i]), min((2, 3), key=lambda i: tr[i])
+        parts.append(f"Tyres at the stop: {WHEELS[f]} {tread_figure(tr[f])}, {WHEELS[r]} {tread_figure(tr[r])} "
+                     f"percent left.")
+    if tp and not temps_said:
+        states = stop_tyre_states(tp, new, cls, cat, oval)
+        kept = [i for i in range(4) if not new[i]]
+        odd = [f"{WHEELS[i].capitalize()} {STATE_WORDS[states[i]]}, {tp[i]:.0f}." for i in kept if states[i] != "ok"]
+        if odd:
+            parts.extend(odd)
+        elif kept and not oval:
+            parts.append("Temperatures all in the window.")
+    if any(new) and not oval:
+        parts.append("New tyres are cold. Take care.")
+    return " ".join(parts)
+
+
+def stop_tyre_states(temps: list, new: list | None, cls: str | None, cat: str | None, oval: bool = False) -> list:
+    """Each tyre at the stop: "new" (changed there), else its state against the class's lines
+    (tyre_state), "cold" read as "ok" on an oval."""
+    new = (list(new or []) + [False] * 4)[:4]
+    states = tyre_state(temps, cls, cat) or ["ok"] * 4
+    return ["new" if n else "ok" if oval and st == "cold" else st for st, n in zip(states, new)]
+
+
+def stop_tyre_state(stall: dict | None, cls: str | None, cat: str | None, oval: bool = False) -> dict | None:
+    """state["radio"]["tyres_stop"]: iRacing's pit stall reading for the screens, None with none."""
+    if not stall:
+        return None
+    tp = _four(stall.get("temps_c"))
+    if tp is None and _four(stall.get("tread_pct")) is None:
+        return None
+    lim = temp_limits(cls, cat)
+    return {"temps_c": _round_all(tp), "states": None if tp is None else stop_tyre_states(tp, stall.get("new"), cls, cat, oval),
+            "tread_pct": _round_all(stall.get("tread_pct")), "new": list(stall.get("new") or [False] * 4),
+            "age_s": stall.get("age_s"), "in_stall": bool(stall.get("in_stall")), "oval": oval,
+            "window_c": [lim[0], lim[1]], "cooking_c": lim[2]}
 
 
 def temp_warning_words(temps: list, states: list) -> str:
@@ -1204,6 +1276,10 @@ class Radio:
         self._peak_lap: int | None = None
         self._done_peak: tuple | None = None
         self._temp_warned: tuple | None = None   # the tyre states the last temperature warning (or report) said
+        # iRacing's pit stall tyre reading (extra "tyre_stall"): the last one seen (its seq), and whether
+        # any update has been seen yet (one there as the radio starts is not news).
+        self._stall_seq = None
+        self._stall_seen = False
         # The brakes over each lap (brakes.py), the last lap judged ({"lap", "peak_c", "states"}), and the
         # brake states the last brake warning said.
         self._brakes = brakesmod.BrakeLap()
@@ -1259,6 +1335,15 @@ class Radio:
         r = self.last_report
         if what == "tyres":
             words = tyre_report_words(r.get("tread"), r.get("temps"), r.get("cls"), r.get("cat"), r.get("peak"))
+            st = r.get("stall") if not r.get("temps") else None
+            if st and _four(st.get("temps_c")):
+                # iRacing: no live temperatures, the pit stall reading (while it is shown) with its age.
+                states = stop_tyre_states(st["temps_c"], st.get("new"), r.get("cls"), r.get("cat"), r.get("oval"))
+                temps = " ".join(f"{WHEELS[i].capitalize()} " + ("new." if x == "new" else
+                                 f"{st['temps_c'][i]:.0f}{'' if x == 'ok' else ' ' + STATE_WORDS[x]}.")
+                                 for i, x in enumerate(states))
+                when = "now" if st.get("in_stall") else f"{st.get('age_s') or 0:.0f} seconds ago"
+                words = " ".join(w for w in (words or "Tyre report.", f"Temperatures at the stop, {when}: {temps}") if w)
             return words or "No tyre data yet."
         if what == "temps":
             t0 = self._temps0 or (None, None)
@@ -1352,10 +1437,13 @@ class Radio:
         w = snap.weather
         track = getattr(w, "track_temp_c", None) if w is not None else None
         air = getattr(w, "air_temp_c", None) if w is not None else None
+        # iRacing's tyres as measured in the pit stall (iracing_source.StallTyres): never live figures.
+        stall = extra.get("tyre_stall") if isinstance(extra.get("tyre_stall"), dict) else None
+        oval = bool(extra.get("oval"))
         self.last_report = {"tread": tread, "temps": temps, "peak": peak, "cls": cls, "cat": cat,
-                            "track": track, "air": air}
+                            "track": track, "air": air, "stall": stall, "oval": oval}
         self._ctx = {"state": state, "tread": tread, "temps": temps, "peak": peak, "cls": cls, "cat": cat,
-                     "track": track, "air": air}
+                     "track": track, "air": air, "stall": stall, "oval": oval}
 
         if not me.in_pit:
             self._straights.note(me.lap_frac, me.x, me.y, me.speed_kph, snap.track_length_m)
@@ -1390,6 +1478,7 @@ class Radio:
                 self._cold_watch = False       # none cold, one hot, nothing said: the report covers it
         if in_pit:
             self._said_cold = False
+        self._stop_tyres(stall, me, in_pit, now, over, cls, cat, oval)
 
         # An incident (hits.py) still open: its laps are not judged for a slide at the line.
         inc = state.get("incident") if isinstance(state.get("incident"), dict) else None
@@ -1570,6 +1659,9 @@ class Radio:
                                              "cooking_c": temp_limits(cls, cat)[2],
                                              "limits_from": limits_from(cls, cat),
                                              "from": extra.get("tyre_temps_from")},
+            # iRacing's tyres at the stop (StallTyres): the pit stall reading, its age and the tyres
+            # changed since, shown in the stall and for STALL_KEEP_S after (never as live temperatures).
+            "tyres_stop": stop_tyre_state(stall, cls, cat, oval),
             "brakes": self._brake_state(brake_temps, cls),
             "temps": None if track is None else {
                 "track_c": round(track, 1), "air_c": None if air is None else round(air, 1),
@@ -1780,6 +1872,42 @@ class Radio:
             h.sent_at, h.said = now, {}
             self._sent[cid] = h
         return call
+
+    def _stop_tyres(self, stall: dict | None, me, in_pit: bool, now: float, over: bool, cls, cat, oval: bool) -> None:
+        """iRacing's tyres at the stop (stop_tyre_words): a new pit stall reading (its seq), taken in
+        the pits with a lap or more done and the race not over, is held and said once after the stop
+        (the radio says nothing in the pit lane), within STOP_TYRES_KEEP_S of the reading (CrewChief:
+        older says nothing sensible); the tyre calls setting covers it. A reading gone (the garage
+        resets the tyres) drops it."""
+        seen, self._stall_seen = self._stall_seen, True
+        seq = None if stall is None else stall.get("seq")
+        if stall is None:
+            self._drop_tags(("tyre_stop",), "no pit stall reading now")
+        if seq == self._stall_seq:
+            return
+        self._stall_seq = seq
+        if not seen or seq is None or not self.tyre_calls or not in_pit or over or me.laps < 1:
+            return
+        keep = STOP_TYRES_KEEP_S - max(0.0, now - float(stall.get("at_s") or now))
+        if keep > 0:
+            self._hold(self._stop_builder(stall, cls, cat, oval), now, keep, "tyre_stop")
+
+    def _stop_builder(self, stall: dict, cls, cat, oval: bool):
+        """The tyres at the stop: from the reading of the moment it is said (the tyres changed since
+        it was taken new), only while it is still the same reading."""
+        first = dict(stall)
+
+        def build(ctx):
+            r, k, c, ov = first, cls, cat, oval
+            if ctx is not None:
+                r = ctx.get("stall")
+                if not r or r.get("seq") != first.get("seq"):
+                    return "", {}
+                k, c, ov = ctx.get("cls") or cls, ctx.get("cat") or cat, bool(ctx.get("oval"))
+            figs = {"tread_pct": _round_all(r.get("tread_pct")), "temps_c": _round_all(r.get("temps_c")),
+                    "new": list(r.get("new") or []), "age_s": r.get("age_s"), "oval": ov}
+            return stop_tyre_words(r.get("tread_pct"), r.get("temps_c"), r.get("new"), k, c, ov), figs
+        return build
 
     # -- the words of the held calls, made again as they are said ---------------------------------
     def _lap_peak(self, temps: list | None, lap: int, in_pit: bool, frac: float | None = None) -> list | None:

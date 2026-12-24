@@ -812,9 +812,15 @@ function drawTyres(s) {
     : `Set ${t.sets_used} · ${plural(t.set_laps, 'lap')} on this set · ${t.worst_wheel} reaches the ${t.threshold_pct}% left limit in ${num(t.laps_left, 0)} laps`;
   // Tyre temperatures now, the word from each tyre's peak over the lap against the class's window
   // (radio.py), and the track and air.
+  // iRacing measures them only in the pit stall: the reading there, its age once out, the tyres changed
+  // since as new (radio.py tyres_stop), gone 2 minutes after; never shown as live temperatures.
   const rt = (s.radio || {}).tyres, tp = (s.radio || {}).temps, ST = { cold: ' cold', hot: ' hot', cooking: ' very hot', ok: '' };
+  const rs = (s.radio || {}).tyres_stop;
   $('t-temps').textContent = [rt ? 'Temps ' + t.wheels.map((w, i) => w + ' ' + num(rt.temps_c[i], 0) + '°' + ST[rt.states[i]]).join(' · ') +
-      ` (window ${num(rt.window_c[0][0], 0)}–${num(rt.window_c[0][1], 0)}°C, lap peak)` : '',
+      ` (window ${num(rt.window_c[0][0], 0)}–${num(rt.window_c[0][1], 0)}°C, lap peak)`
+    : rs && rs.temps_c ? `Temps at the stop${rs.in_stall ? '' : ', ' + Math.round(rs.age_s || 0) + ' s ago'} ` +
+      t.wheels.map((w, i) => w + ' ' + (rs.states[i] === 'new' ? 'new' : num(rs.temps_c[i], 0) + '°' + ST[rs.states[i]])).join(' · ') +
+      ` (window ${num(rs.window_c[0], 0)}–${num(rs.window_c[1], 0)}°C)` : '',
     tp ? `Track ${num(tp.track_c, 0)}°C (start ${num(tp.track_start_c, 0)})` + (tp.air_c != null ? ` · air ${num(tp.air_c, 0)}°C (start ${num(tp.air_start_c, 0)})` : '') : '']
     .filter(Boolean).join(' · ');
   // Brake temperatures now (brakes.py: Le Mans Ultimate; none from iRacing), the word from the last
