@@ -234,7 +234,7 @@ def main() -> None:
                          "switched on the main page or the start window, else on)")
     ap.add_argument("--traffic-calls", choices=["on", "off"], default=None,
                     help="with the voice on, say a faster class closing from behind (5, 3 and 1 seconds), "
-                         "slower classes ahead and a blue flag (default: as last switched in the start window or on the Setup page, else on)")
+                         "slower classes ahead, a car of your class lapping you (a race) and a blue flag (default: as last switched in the start window or on the Setup page, else on)")
     for opt, what in (("--lap-calls", "over the line, the lap time, the average of the last five laps and the gaps "
                                       "ahead and behind with what was gained or lost (it carries the gap call)"),
                       ("--tyre-calls", "cold tyres after a stop, when they reach the window, a tyre report "

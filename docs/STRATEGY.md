@@ -3491,8 +3491,8 @@ Rules:
   16." with what the car takes, said on lap 16, is that lap's box call and
   goes by the same rule. A cover call ("#12 has boxed. Cover: box this lap."),
   said once only, made after this lap's pit entry is for the next one.
-  A faster car's call or the blue flag due while an urgent line is being said
-  or waits is held (it could not cut in, and would be dropped as stale), and
+  A faster car's call, the blue flag or a car of your class lapping you due
+  while an urgent line is being said or waits is held (it could not cut in, and would be dropped as stale), and
   made once the urgent line is over, at the step the car is at then, if it is
   still closing; a traffic call the voice drops unsaid is due again, once. A new
   session drops every line still waiting. So a call that cannot be

@@ -209,6 +209,21 @@ while another car is alongside or in a pack.
 Not on a race's first lap. The app only reads: nothing is written to the game.
 **Not yet seen live:** the call in a real multi-class race.
 
+### A car of your class lapping you
+
+In a race, a car of your own class a lap or more up on you that comes up behind
+you to lap you is called once, 4 to 0.6 seconds behind: "Class leader behind,
+car #7, 2 seconds. He's lapping you." for P1 in the class, else "Car #7 behind,
+a lap up, 2 seconds. He's lapping you." It reads what the traffic calls already
+read: each car's class, place (`mPlace`), completed laps (`mTotalLaps`), lap
+distance (`mLapDist`), speed and pit lane flag. "A lap up" is from the laps and
+how far round the lap each car is, so a car of your class fighting you on your
+own lap is never called. At most once per car every 4 minutes; never with
+either car in the pit lane, never in practice, qualifying or warm-up, nothing
+before the start or after your finish. A faster class closing is still called
+first. LMU has no full-course yellow, so a yellow never quietens it.
+**Not yet seen live:** the call in a real race.
+
 ### Flags
 
 | What | How it is read |

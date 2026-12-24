@@ -356,7 +356,10 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Traffic calls:** a faster class closing from behind is called at 5, 3 and 1
   seconds ("Hypercar, 3 seconds."), slower classes you are catching once per
   group ("GT3s ahead, two cars, 3 seconds, they're fighting."), and the blue
-  flag, shown on the pit screen too.
+  flag, shown on the pit screen too. In a race, a car of your own class a lap
+  up coming to lap you, once, 4 to 0.6 seconds behind ("Class leader behind,
+  car #7, 2 seconds. He's lapping you.", "Car #7 behind, a lap up, 2
+  seconds. He's lapping you."), at most once per car every 4 minutes.
 - **The engineer's radio:** over the line, the lap time with one of three in
   turn: against your lap before (and "best lap", or in a race "fastest lap in
   class" when no other car of your class has gone quicker), the gaps ahead and behind with
@@ -1344,9 +1347,9 @@ weather or re-check line being said and drops the ones waiting, but never cuts o
 pit call. A gap, sector, weather or re-check line more than 8 s old when its turn comes is
 dropped, and an urgent one more than 30 s old. A box call still waiting when the car reaches
 the pit entry it was for ("Box, box." behind a long line) is dropped, never said late, and so
-is a countdown call ("Box next lap.") once its lap is over. A faster car's call or the blue
-flag that comes while an urgent call is being said waits for it, and is said after it if
-still true. A new session drops every call still waiting. A call counts as said only once it
+is a countdown call ("Box next lap.") once its lap is over. A faster car's call, the blue
+flag or a car of your class lapping you that comes while an urgent call is being said waits for
+it, and is said after it if still true. A new session drops every call still waiting. A call counts as said only once it
 has been spoken to the end: one cut off part way or dropped unsaid after waiting (a tyre report
 cut off by "Box this lap.", say) is said again once the radio is free, worded from the figures of
 then, if it is still true and no more than about 30 s since it was lost; a warning only while it

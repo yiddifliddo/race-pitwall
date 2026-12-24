@@ -200,6 +200,16 @@ when its `speed_kph` above, from how fast its lap distance grows, is under 11
 mph; a car on pit road or out of the race (`ReasonOutStr`) is never called
 either.
 
+A car of your own class a lap or more up that comes up behind you to lap you
+is called once in a race, 4 to 0.6 seconds behind ("Class leader behind, car
+#7, 2 seconds. He's lapping you.", "Car #7 behind, a lap up, 2 seconds. He's
+lapping you."; see the user manual's
+[A car of your class lapping you](USER-MANUAL.md#a-car-of-your-class-lapping-you)),
+from each car's completed laps and `CarIdxLapDistPct`, at most once per car
+every 4 minutes. Never with either car on pit road, under a full-course
+yellow, in practice, qualifying or Lone Qualify.
+**Not yet seen live:** the call in a real race.
+
 A stopped or slow car on the road ahead is said in iRacing too
 ("Stopped car ahead, off track.", "Slow car ahead."; see the user manual's
 [Stopped or slow car ahead](USER-MANUAL.md#stopped-or-slow-car-ahead)), from

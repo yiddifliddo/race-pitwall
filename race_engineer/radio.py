@@ -1,5 +1,5 @@
 """The engineer's radio: the calls that are neither about the stop (pitcalls.py) nor a faster class
-closing (traffic.py).
+closing, a car of the player's class about to lap the player, or slower classes ahead (traffic.py).
 
 Radio.update(snap, state, lap_log) runs every update, before the pit calls, and gives state["radio"]
 and Radio.calls, said at the voice's info level unless noted:

@@ -641,7 +641,7 @@ class App:
         # The once-a-lap gaps and the new best sectors, spoken with the pit calls (--gap-calls, --sector-calls).
         self.gap_calls, self.sector_calls = gap_calls, sector_calls
         self.plan_calls = plan_calls             # read the plans out once they are ready (--plan-calls)
-        self.traffic_calls = traffic_calls       # faster cars behind, slower classes ahead, blue flags (traffic.py, --traffic-calls)
+        self.traffic_calls = traffic_calls       # faster cars behind, slower classes ahead, a car of the class lapping, blue flags (traffic.py, --traffic-calls)
         # The radio's calls (radio.py): {"lap", "tyre", "temp", "out", "pace", "close", "limits"} on or off
         # (all on when not given). The lap call carries the gaps, so with it on PitCalls makes no gap call
         # of its own.

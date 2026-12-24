@@ -77,6 +77,29 @@ While the version starts with 0, anything can still change between versions.
   for it (it says them). Le Mans Ultimate and iRacing; car numbers only, as the other
   calls, and rival driver names as they were. The gap calls setting covers
   it. New `state["end_gap"]` (endgap.py).
+- A car of your class lapping you. In a race, when a car of your own class
+  that is a lap or more up on you (counted from the laps and how far round
+  the lap each car is: a car on your own lap, fighting you for a place, never
+  counts) comes up 4 to 0.6 seconds behind you on the road, Bernie says it
+  once: "Class leader behind, car #7, 2 seconds. He's lapping you." for the
+  leader of your class, "Car #7 behind, a lap up, 2 seconds. He's lapping
+  you." for any other. Until now a car of your own class was never called
+  from behind. Once each time it comes up behind you (again only after it
+  has gone past, dropped back more than 6.5 seconds or been into the pits)
+  and at most once for the same car every 4 minutes. Never while you or that
+  car is in the pit lane, never for a car stopped or out of the race, never
+  in practice, qualifying, warm-up or Lone Qualify, and not before the start,
+  under a full-course yellow (iRacing: a car still there when it ends is
+  called then, once) or after your finish. A faster class
+  closing from behind is still called as before, and first: the lapping call
+  goes in the next moment after a faster car's call or the blue flag. It
+  waits for a pit call or Bernie's plan being said like the faster cars'
+  calls, is dropped rather than said late, and one the voice drops unsaid is
+  said again once if still true. Le Mans Ultimate and iRacing; car numbers as
+  the other calls, rival driver names and the track limits calls as they
+  were. The traffic calls setting (`--traffic-calls`, the start window's and
+  the Setup page's tick) covers it. New `state["traffic"]["lapping"]` and
+  `lapping_wait` (traffic.py).
 
 ### Fixed
 

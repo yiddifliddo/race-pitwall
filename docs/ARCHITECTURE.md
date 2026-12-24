@@ -2503,6 +2503,28 @@ spacing, and an urgent pit call in the same update takes it back
 of then, at the next free moment). `state["traffic"]["ahead"]` and
 `ahead_wait` show it.
 
+A car of the player's own class about to lap the player (`_lapping`, a race
+only: `session_kind` "Race", never `extra["lone_qualify"]`): a car of the class,
+running (not in the pits, out or stopped under 11 mph), behind on the road and
+`laps_up` 1 or more (`round(race distance ahead + the road fraction behind)`:
+the laps it will be up once past, from `laps` and `lap_frac`; 0 for a car on
+the player's lap), followed within `RESET_S` behind (`_lap_cars`: first seen, and
+whether this approach was called; a car no longer followed starts a new
+approach). Once seen there `LAP_UP_SEEN_S` (0.5 s, so a lap count changing at
+the line a moment before the fraction is not a lap) and 0.6 to 4 s behind (the
+gap as `_gap` gives it for a faster car), it is called once per approach and at
+most once per car every `LAP_UP_QUIET_S` (240 s, `_lap_said`): `lapping_words`,
+"Class leader behind, car #7, 2 seconds. He's lapping you." for P1 in the class
+(`class_places`), else "Car #7 behind, a lap up, 2 seconds. He's lapping you.". A
+`TrafficCall` at the traffic level, tag `"lapping"`, 2 s stale. It runs after
+`_approach` and `_blue` and is not made in an update that has one of their
+calls (`lapping_wait` `"traffic"`: the next update makes it), is held with
+`urgent_busy` (`"urgent"`), and has nothing said under `_quiet` (the pit lane,
+the start, a full-course yellow, the monitor, the finish) or with the calls off,
+nothing counted then either. Its `undo` (`("lapping", id, before, made)`) lets
+`_rearm` make it due again once after the voice dropped it (`_lap_retry`).
+`state["traffic"]["lapping"]` and `lapping_wait` show it.
+
 ### radio.py
 
 `Radio.update(snap, state, lap_log, voice_free)` runs every update before the pit calls

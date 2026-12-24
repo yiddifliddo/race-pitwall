@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT))
 from race_engineer import iracing_source  # noqa: E402
 from race_engineer.model import CarSnap, Snapshot  # noqa: E402
 from race_engineer.traffic import (Traffic, ahead_words, approach_words, class_places, class_word,  # noqa: E402
-                                   faster_classes, save_traffic, saved_traffic, slower_classes)
+                                   faster_classes, lapping_words, laps_up, save_traffic, saved_traffic,
+                                   slower_classes)
 from race_engineer.voice import INFO, TRAFFIC, URGENT, Announcer, Line  # noqa: E402
 
 LENGTH = 5000.0                 # metres; GT3 laps 120 s, Hypercar laps 100 s
@@ -327,6 +328,200 @@ class SlowerAheadTests(unittest.TestCase):
         self.assertIn("GT3 ahead, 3 seconds.", tr.phrases())
         self.assertIn("GT3s ahead, two cars, 3 seconds.", tr.phrases())
         self.assertIsNone(tr._state(None, set(), None, [], False, None)["ahead_wait"])
+
+
+def lap_up(tr, gaps, t0=100.0, dt=0.5, up=1, place=1, me_place=3, lap_in_pit=lambda t: False,
+           me_in_pit=lambda t: False, others=(), urgent=lambda t: False, **extra):
+    """A car of the GT3 player's own class (#7, laps of 118 s), `up` laps up on it, at each of `gaps`
+    seconds behind on the road in turn, one update every `dt`; returns [(time, gap, call), ...] of
+    everything said (the calls themselves, so their figures can be looked at)."""
+    said, t = [], t0
+    for gap in gaps:
+        me_frac = 0.5
+        cars = [car(1, "GT3", me_frac, 120.0, place=me_place, in_pit=me_in_pit(t)),
+                car(2, "GT3", me_frac - gap / 118.0, 118.0, number="7", place=place, laps=5 + up,
+                    in_pit=lap_in_pit(t))]
+        cars += [c(t) for c in others]
+        tr.update(snap(t, cars, **extra), urgent_busy=urgent(t))
+        said += [(round(t, 1), gap, c) for c in tr.calls]
+        t += dt
+    return said
+
+
+def closing(start_s, end_s, step=0.1):
+    """Gaps from `start_s` down to `end_s`, `step` apart."""
+    out, g = [], start_s
+    while g >= end_s - 1e-9:
+        out.append(round(g, 3))
+        g -= step
+    return out
+
+
+class LappingTests(unittest.TestCase):
+    """A car of the player's own class at least a lap up, 0.6 to 4 s behind: "He's lapping you."."""
+
+    def test_words(self):
+        self.assertEqual(lapping_words("7", 2.0, leader=True), "Class leader behind, car #7, 2 seconds. He's lapping you.")
+        self.assertEqual(lapping_words("7", 2.2), "Car #7 behind, a lap up, 2 seconds. He's lapping you.")
+        self.assertEqual(lapping_words("#23", 0.6), "Car #23 behind, a lap up, 1 second. He's lapping you.")
+        self.assertEqual(lapping_words("", 3.6, leader=True), "Class leader behind, 4 seconds. He's lapping you.")
+        me = car(1, "GT3", 0.5, 120.0, laps=5)
+        self.assertEqual(laps_up(car(2, "GT3", 0.48, 118.0, laps=6), me, 0.02), 1)
+        self.assertEqual(laps_up(car(2, "GT3", 0.48, 118.0, laps=5), me, 0.02), 0)
+        self.assertEqual(laps_up(car(2, "GT3", 0.48, 118.0, laps=7), me, 0.02), 2)
+        self.assertEqual(laps_up(car(2, "GT3", 0.98, 118.0, laps=5), car(1, "GT3", 0.01, 120.0, laps=6), 0.03), 0)
+        self.assertEqual(laps_up(car(2, "GT3", 0.98, 118.0, laps=6), car(1, "GT3", 0.01, 120.0, laps=6), 0.03), 1)
+
+    def test_class_leader_a_lap_up_two_seconds_behind_is_called_once(self):
+        tr = Traffic()
+        said = lap_up(tr, [2.0] * 30)
+        self.assertEqual([str(c) for _t, _g, c in said], ["Class leader behind, car #7, 2 seconds. He's lapping you."])
+        call = said[0][2]
+        self.assertEqual((call.priority, call.tag, call.stale_s), (TRAFFIC, "lapping", 2.0))
+        self.assertEqual(call.figures, {"gap_s": 2.0, "car": "7", "laps_up": 1, "leader": True})
+        self.assertGreaterEqual(said[0][0], 100.5)                  # seen half a second first
+        st = tr.update(snap(200.0, [car(1, "GT3", 0.5, 120.0, place=3),
+                                    car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1, laps=6)]))
+        self.assertEqual([(d["number"], d["gap_s"], d["laps_up"], d["leader"], d["called"]) for d in st["lapping"]],
+                         [("7", 2.0, 1, True, True)])
+
+    def test_any_other_car_of_the_class_and_the_window(self):
+        leader_far = lambda t: car(3, "GT3", 0.8, 118.0, place=1, laps=6)     # ahead on the road
+        said = lap_up(Traffic(), closing(6.0, 0.3), place=2, me_place=5, others=[leader_far])
+        self.assertEqual([str(c) for _t, _g, c in said], ["Car #7 behind, a lap up, 4 seconds. He's lapping you."])
+        self.assertTrue(3.9 <= said[0][1] <= 4.0, said[0][1])
+        # First seen under 0.6 s: too late, nothing.
+        self.assertEqual(lap_up(Traffic(), [0.5] * 10), [])
+        # Two laps up: still a lap up (and more).
+        self.assertEqual(len(lap_up(Traffic(), [2.0] * 5, up=2, place=2, me_place=5)), 1)
+
+    def test_again_within_four_minutes_none_after_it_yes(self):
+        tr = Traffic()
+        first = lap_up(tr, [2.0] * 4, t0=100.0)
+        self.assertEqual(len(first), 1)
+        # It drops back beyond 6.5 s (a new approach), then comes again 100 s later: not said.
+        self.assertEqual(lap_up(tr, [7.0] * 4, t0=150.0), [])
+        self.assertEqual(lap_up(tr, [2.0] * 4, t0=200.0), [])
+        # Hovering round the window on the same approach: nothing more either.
+        self.assertEqual(lap_up(tr, [3.9, 4.4, 3.8, 4.5, 3.0] * 4, t0=230.0), [])
+        # Gone into the pit lane and out again, more than 4 minutes after the call: said again.
+        self.assertEqual(lap_up(tr, [2.0] * 2, t0=345.0, lap_in_pit=lambda t: True), [])
+        again = lap_up(tr, [2.0] * 4, t0=350.0)
+        self.assertEqual([str(c) for _t, _g, c in again], ["Class leader behind, car #7, 2 seconds. He's lapping you."])
+
+    def test_same_lap_none(self):
+        self.assertEqual(lap_up(Traffic(), closing(6.0, 0.3), up=0, place=2), [])
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, up=0), [])
+
+    def test_in_the_pit_lane_none(self):
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, lap_in_pit=lambda t: True), [])
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, me_in_pit=lambda t: True), [])
+        # The player's out of the pit lane with it still 2 s behind: said then.
+        tr = Traffic()
+        said = lap_up(tr, [2.0] * 10, me_in_pit=lambda t: t < 102.0)
+        self.assertEqual(len(said), 1)
+        self.assertGreaterEqual(said[0][0], 102.5)                  # seen half a second after the pit exit
+        # Nothing followed or shown while the player is in the pit lane.
+        tr = Traffic()
+        lap_up(tr, [2.0] * 4, me_in_pit=lambda t: True)
+        st = tr.update(snap(102.0, [car(1, "GT3", 0.5, 120.0, place=3, in_pit=True),
+                                    car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1, laps=6)]))
+        self.assertEqual(st["lapping"], [])
+        self.assertEqual(tr._lap_cars, {})
+
+    def test_once_per_approach_even_when_it_stays_behind_past_four_minutes(self):
+        # It sits 3 s behind for 5 minutes without getting by: said once, not again at 4 minutes.
+        said = lap_up(Traffic(), [3.0] * 600, dt=0.5)
+        self.assertEqual(len(said), 1)
+
+    def test_still_there_when_the_quiet_ends_is_called_then(self):
+        # An iRacing full-course yellow: nothing then, nothing counted; called once it ends, if still true.
+        tr, said = Traffic(), []
+        for i in range(20):
+            t = 100.0 + i * 0.5
+            cars = [car(1, "GT3", 0.5, 120.0, place=3),
+                    car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1, laps=6)]
+            tr.update(snap(t, cars, full_course_yellow=t < 104.0))
+            said += [(t, str(c)) for c in tr.calls]
+        self.assertEqual(said, [(104.0, "Class leader behind, car #7, 2 seconds. He's lapping you.")])
+
+    def test_never_outside_a_race_off_or_quiet(self):
+        for kind in (1, 3, 6, 9, 0):                                  # practice, qualifying, warm-up, test day
+            self.assertEqual(lap_up(Traffic(), [2.0] * 10, session=kind), [], kind)
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, lone_qualify=True), [])
+        self.assertEqual(lap_up(Traffic(calls_on=False), [2.0] * 10), [])
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, full_course_yellow=True), [])
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, no_racing=True), [])
+        self.assertEqual(lap_up(Traffic(), [2.0] * 10, player_finished=True), [])
+        stopped = Traffic()
+        for i in range(10):
+            stopped.update(snap(100 + i * 0.5, [car(1, "GT3", 0.5, 120.0, place=3),
+                                                car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1,
+                                                    laps=6, speed=5.0)]))
+            self.assertEqual(stopped.calls, [])
+
+    def test_the_faster_classes_first(self):
+        # A Hypercar closing from behind is called as before; the lapping call is never in the same update.
+        tr = Traffic()
+        heard, t = [], 100.0
+        hy_gap = 7.0
+        for _i in range(80):
+            cars = [car(1, "GT3", 0.5, 120.0, place=3),
+                    car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1, laps=6),
+                    car(5, "Hypercar", 0.5 - hy_gap / 100.0, 100.0, number="50", place=4)]
+            tr.update(snap(t, cars))
+            heard.append([str(c) for c in tr.calls])
+            hy_gap -= 0.2 * 0.1 * 5
+            t += 0.5
+        flat = [w for ws in heard for w in ws]
+        self.assertIn("Hypercar behind, 5 seconds.", flat)
+        self.assertIn("Hypercar, 3 seconds.", flat)
+        self.assertEqual(flat.count("Class leader behind, car #7, 2 seconds. He's lapping you."), 1)
+        self.assertTrue(all(len(ws) <= 1 for ws in heard), heard)
+        # Both due in the same update: the Hypercar's step goes, the lapping call waits for the next.
+        tr, heard, waits, t, hy_gap = Traffic(), [], [], 100.0, 2.8
+        for _i in range(6):
+            cars = [car(1, "GT3", 0.5, 120.0, place=3),
+                    car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1, laps=6),
+                    car(5, "Hypercar", 0.5 - hy_gap / 100.0, 100.0, number="50", place=4)]
+            waits.append(tr.update(snap(t, cars))["lapping_wait"])
+            heard.append([str(c) for c in tr.calls])
+            hy_gap -= 0.1
+            t += 0.5
+        self.assertEqual(heard[:3], [[], ["Hypercar, 3 seconds."],
+                                     ["Class leader behind, car #7, 2 seconds. He's lapping you."]])
+        self.assertEqual(waits[1], "traffic")
+
+    def test_waits_for_an_urgent_line_and_for_a_faster_car_call(self):
+        tr = Traffic()
+        said = lap_up(tr, [2.0] * 10, urgent=lambda t: t < 102.0)
+        self.assertEqual(len(said), 1)
+        self.assertGreaterEqual(said[0][0], 102.0)
+        tr = Traffic()
+        lap_up(tr, [2.0] * 2, urgent=lambda t: True)
+        self.assertEqual(tr.update(snap(101.0, [car(1, "GT3", 0.5, 120.0, place=3),
+                                                car(2, "GT3", 0.5 - 2.0 / 118.0, 118.0, number="7", place=1,
+                                                    laps=6)]), urgent_busy=True)["lapping_wait"], "urgent")
+
+    def test_dropped_unsaid_said_again_once(self):
+        tr = Traffic()
+        said = lap_up(tr, [2.0] * 2)
+        call = said[0][2]
+        self.assertFalse(call.retry)
+        call.cid = 41
+        tr.voice_event(41, "dropped", "stale")
+        again = lap_up(tr, [2.0], t0=110.0)
+        self.assertEqual(len(again), 1)
+        self.assertTrue(again[0][2].retry)
+        again[0][2].cid = 42
+        tr.voice_event(42, "dropped", "stale")
+        self.assertEqual(lap_up(tr, [2.0] * 4, t0=111.0), [])         # one retry, never a loop
+        # Replaced by a newer call: not due again.
+        tr = Traffic()
+        call = lap_up(tr, [2.0] * 2)[0][2]
+        call.cid = 43
+        tr.voice_event(43, "dropped", "a newer call came")
+        self.assertEqual(lap_up(tr, [2.0] * 4, t0=110.0), [])
 
 
 class VoiceOrderTests(unittest.TestCase):

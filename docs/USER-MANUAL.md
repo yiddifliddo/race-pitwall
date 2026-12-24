@@ -2254,7 +2254,8 @@ game, so you can pick and test the voice before you drive:
   0.75, 0.85 or 1.0. **Test voice** says "Race engineer voice check. Box this
   lap." in the voice chosen.
 - **Faster cars behind (5, 3, 1 seconds), slower classes ahead and blue
-  flags**: the traffic calls on or off (see [Faster cars behind, and blue flags](#faster-cars-behind-and-blue-flags)
+  flags**: the traffic calls on or off (see [Faster cars behind, and blue flags](#faster-cars-behind-and-blue-flags),
+  [A car of your class lapping you](#a-car-of-your-class-lapping-you)
   and [Slower classes ahead](#slower-classes-ahead)).
 - A note when something is not right, for example "Using the Windows voice for
   now: the voice helper is loading."
@@ -2540,7 +2541,9 @@ is catching you from behind:
 - Which classes are faster: the game's own class speed (iRacing), else this
   session's lap times, else the game's estimate of each class's lap, else the
   usual order (Hypercar and GTP, LMP2, LMP3, GTE, GT3, GT4, TCR). Your own class
-  is never called, and slower ones are never called from behind (see
+  is not called by these steps (only a car of it about to lap you: see
+  [A car of your class lapping you](#a-car-of-your-class-lapping-you)), and
+  slower ones are never called from behind (see
   [Slower classes ahead](#slower-classes-ahead) for those you catch).
 - Nothing is said in the pit lane, before the start, under a full-course yellow
   (iRacing; a yellow flag in Le Mans Ultimate does not quieten them) or after
@@ -2553,6 +2556,34 @@ is catching you from behind:
 - Switch them with the start window's "Faster cars behind" tick (used at once
   while the race engineer runs), the tick on the Setup page's Voice panel, or
   `--traffic-calls on/off`. The choice is kept.
+
+### A car of your class lapping you
+
+In a race, when a car of your own class that is a lap or more up on you comes
+up behind you to lap you, Bernie tells you once, so you can let it by without
+losing time:
+
+| Call | When |
+|---|---|
+| "Class leader behind, car #7, 2 seconds. He's lapping you." | The leader of your class, a lap up, is 4 to 0.6 seconds behind you on the road. |
+| "Car #7 behind, a lap up, 2 seconds. He's lapping you." | Any other car of your class a lap (or more) up, 4 to 0.6 seconds behind you. |
+
+- "A lap up" counts laps and how far round the lap each car is: a car of your
+  class on your own lap, fighting you for a place, is never called this way.
+- Once each time it comes up behind you (again only after it has gone past,
+  dropped back more than 6.5 seconds or been into the pits), and at most once
+  for the same car every 4 minutes.
+- Never while you or that car is in the pit lane, never for a car stopped or
+  out of the race, and never in practice, qualifying, warm-up or Lone Qualify.
+  Nothing before the start, under a full-course yellow (iRacing; Le Mans
+  Ultimate has none) or after your finish; a car still there a lap up when
+  the yellow ends is called then, once.
+- A faster class closing from behind is still called as before, and first: the
+  lapping call is said in the next moment after a faster car's call or the
+  blue flag. Like them it waits for a pit call or Bernie's plan being said, is
+  said after it if still true, and is dropped rather than said late.
+- Le Mans Ultimate and iRacing. The same switch as the faster cars behind: the
+  start window's tick, the Setup page's tick or `--traffic-calls on/off`.
 
 ### Slower classes ahead
 
@@ -2761,7 +2792,7 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 - `--gap-calls off` stops the gap call (and the gaps in the over-the-line
   call, the gap trend calls, how the stops worked out and the catch or defend
   call near the end), `--sector-calls off` the fastest sector call, and `--traffic-calls off`
-  the faster-cars-behind and blue flag calls; the pit calls stay. The engineer's
+  the faster-cars-behind, slower-classes-ahead, lapping-you and blue flag calls; the pit calls stay. The engineer's
   radio has its own options (see [The engineer's radio](#the-engineers-radio)). Both are on by default, and say nothing while
   the voice is off.
 - In the demo race at its normal 20 times speed a lap lasts a few seconds, so
