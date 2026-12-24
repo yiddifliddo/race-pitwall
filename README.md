@@ -390,7 +390,11 @@ and troubleshooting, in plain words. This README is the project overview.
   close, but the must-hear warnings (fuel, damage, a puncture or lost wheel, a
   penalty, the box calls, the limiter) wait 10 seconds at most in a fight and
   never with a car right alongside; "Clear." after a pass, or "Clear. Nice move, that's P5." after an
-  overtake (from lap 3).
+  overtake (from lap 3). In the last 3 laps of a race (a timed race once the
+  app is sure of it) the routine reports and the damage reports stop: no tyre
+  report, tyre temperatures or wear, no pace, no damage call, but a puncture,
+  a failed tyre or a lost wheel is still called, and so is fuel or energy that
+  will not reach the flag; no gap call names a car more than 30 seconds away.
 - **Pit-stop log:** every stop timed (in the pit lane, stood still, against the
   plan), with what went in, contact in the pit lane, repairs, and why a slow stop
   was slow. Old races are read back too.

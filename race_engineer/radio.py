@@ -141,6 +141,17 @@ The radio log has a "must_hear" line when it
 goes, with how long it waited and what let it go ("10 s up in a fight", "no longer alongside").
 state["radio"] has "fight" and "alongside" for PitCalls, which holds its own must-hear warnings the
 same way (pitcalls.py MUST_HEAR). Every other call waits in a fight as it always has.
+The quiet end of a race (end_laps, end_quiet): in its last END_LAPS (3) laps, counting the one in
+progress, the calls that no longer matter are not said: the tyre calls (the cold out-lap, the window,
+the tyre report), the tyre temperatures, the wear, the brakes, the track temperature, the stint pace
+and the incident's damage call (END_DROP_TAGS: made and dropped at once, "the last laps: not needed
+now" in the radio log; the ones waiting as the last laps begin dropped too); the lap call is the lap
+time and then only the gaps, no class pace, comparison or average; and a gap call leaves out a side
+more than END_GAP_S (30 s) away (end_rivals; both: no gap call). The laps go by the most the race can
+still run (state["player"]["race_laps_most"], racelength.most), so in a timed race they begin only
+once the app is sure. The lap time, the gaps of 30 s or less, the gap trend, "Clear.", retirements and
+the track limits are as ever; so are the pit calls' puncture, failed tyre, lost wheel, fuel and box
+calls (pitcalls.py END_DROP has what they leave out). Not in practice, qualifying or warm-up.
 The lap time itself is never held: it is said at the line ("Lap 1:49.3." or "Lap 1:49.3, best lap.",
 tag "lap_time"), whatever the road and the track (a fact of the line, it may wait LAP_TIME_STALE_S
 in the voice's queue), and the rest of the lap call ("4 tenths quicker than last lap.", the gaps or
@@ -301,6 +312,14 @@ SAFETY_TAGS = ("incident", "limits")
 # waited for the fight they are never dropped as too old. Every other held call waits as it always has.
 MUST_HEAR_TAGS = ("incident",)
 FIGHT_WAIT_S = 10.0         # a must-hear warning waits at most this long in a fight
+# The quiet end of a race (end_laps): in the last END_LAPS laps the calls that no longer matter are
+# not made (END_DROP_TAGS: the tyre calls, the tyre temperatures and the wear, the brakes, the track
+# temperature, the stint pace, the incident's damage call; the lap call keeps the lap time and the
+# gaps only), and no gap call names a car more than END_GAP_S away (end_rivals).
+END_LAPS = 3                # the last this many laps of a race, the one in progress counted
+END_GAP_S = 30.0            # in them, a car further away than this is not in a gap call
+END_DROP_TAGS = ("tyres", "tyre_report", "tyre_temps", "wear", "brakes", "temps", "pace", "incident")
+END_WHY = "the last laps: not needed now"
 # Which held call goes first when several wait (by tag; a retirement has none).
 HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "trend": 4.5, "pace": 5, "temps": 6}
 # Lost calls (voice.lost_line: cut off part way, or dropped unsaid behind another line): said again
@@ -317,6 +336,40 @@ WHEELS = ("front left", "front right", "rear left", "rear right")
 INCIDENT_NAME_PCT = 1.0     # a tyre that lost this much tread in the incident is named with its loss
 INCIDENT_HEAD = {"spin": "Spin.", "contact": "Contact.", "tyres": "Tyres took a hit."}
 INCIDENT_NOUN = {"spin": "the spin", "contact": "the contact", "tyres": "the hit", "damage": "the damage"}
+
+
+def end_laps(state: dict | None) -> int | None:
+    """In a race, the laps still to run counting the one in progress, as sure as the app can be of
+    them: the most laps the race can still run (state["player"]["race_laps_most"]: racelength.most,
+    the forecast with twice the band of doubt) less the laps done. In a lap race that is the laps
+    left; in a timed race it is never fewer than they can be, so a race "within the last 3 laps" by
+    it is surely there. None outside a race, once the car has finished, or while it is not known."""
+    state = state if isinstance(state, dict) else {}
+    session, player = state.get("session") or {}, state.get("player") or {}
+    if not session.get("race") or session.get("finished") or player.get("finished"):
+        return None
+    most, done = player.get("race_laps_most"), player.get("laps_done")
+    if not isinstance(most, int) or isinstance(most, bool) or not isinstance(done, int) or isinstance(done, bool):
+        return None
+    return max(0, most - done)
+
+
+def end_quiet(state: dict | None) -> bool:
+    """The quiet end of a race: within its last END_LAPS laps, surely (end_laps)."""
+    n = end_laps(state)
+    return n is not None and n <= END_LAPS
+
+
+def end_rivals(rivals: dict | None) -> dict:
+    """The cars either side for a gap call in the last laps of a race: a side more than END_GAP_S
+    away left out (both: no gap call at all)."""
+    out = {}
+    for side, r in (rivals or {}).items():
+        gap = r.get("gap_s") if isinstance(r, dict) else None
+        if side in ("ahead", "behind") and isinstance(gap, (int, float)) and gap > END_GAP_S:
+            continue
+        out[side] = r
+    return out
 
 
 class RadioCall(str):
@@ -1171,6 +1224,7 @@ class Radio:
         self._incident_steps: set = set()      # ... and the wear steps it says
         # The track limits as last known: ((steps a point, steps a penalty), steps), or None (none yet).
         self._limits_seen: tuple | None = None
+        self._end = False                      # the quiet end of a race (end_quiet): the last laps
         self.last_report: dict = {}
         self.state: dict = {"busy": False}
 
@@ -1242,6 +1296,18 @@ class Radio:
         quiet = over or bool(extra.get("no_racing")) or fcy or away
         multi = len({c.cls for c in snap.cars}) > 1
         place = player.get("class_place") if multi else player.get("place")
+        # The quiet end of a race (end_quiet): in its last laps, surely so, the calls that no longer
+        # matter are not made (END_DROP_TAGS), the lap call is the lap time and the gaps of END_GAP_S
+        # or less, and the ones waiting are dropped (as it begins, and one the voice lost after).
+        end = race and not over and end_quiet(state)
+        if end and not self._end:
+            self.log.event("quiet_end", None, laps_left=end_laps(state))
+        if end:
+            self._drop_tags(END_DROP_TAGS, END_WHY)
+            for h in [h for h in self._held if h.tag == "lap" and (h.figures or {}).get("variant") != "gaps"]:
+                self._held.remove(h)
+                self._dropped(h, END_WHY)
+        self._end = end
 
         # Tyres, temperatures: what the reports read.
         temps = extra.get("tyre_temps_c")
@@ -1284,7 +1350,7 @@ class Radio:
                 self._brake_warned, self._brake_lap = None, None
         self._was_in_pit = in_pit
         states = tyre_state(peak, cls, cat)
-        if self.tyre_calls and self._cold_watch and states and not in_pit and not over and not away:
+        if self.tyre_calls and self._cold_watch and states and not in_pit and not over and not away and not end:
             if "cold" in states and not self._said_window and not self._said_cold:
                 self._said_cold = True
                 # A live temperature: said at once or not at all (LIVE_STALE_S).
@@ -1317,7 +1383,7 @@ class Radio:
             self._crossed(entry, lap_log, state, race, now, temps, tread, peak, cls, cat, quiet)
 
         # The incident, once it has settled.
-        self._incident(inc, state, tread, now, over)
+        self._incident(inc, state, tread, now, over, end)
 
         # Track limits points, when they go up.
         self._limits(state.get("track_limits") if isinstance(state.get("track_limits"), dict) else None, now, over)
@@ -1326,14 +1392,14 @@ class Radio:
         if track is not None:
             if self._temps0 is None:
                 self._temps0 = self._temps_said = (track, air)
-            elif self.temp_calls and abs(track - self._temps_said[0]) > TEMP_STEP_C and not over:
+            elif self.temp_calls and abs(track - self._temps_said[0]) > TEMP_STEP_C and not over and not end:
                 # Held until it can be said, and worded then from the temperatures of that moment;
                 # the baseline moves only then, so a change that waited out a long stop is still said.
                 if not any(h.tag == "temps" for h in self._held):
                     self._hold(self._temps_builder(track, air), now, 120.0, "temps")
             else:
-                self._drop_tags(("temps",), "back within 5 degrees" if self.temp_calls and not over
-                                else "race over")
+                self._drop_tags(("temps",), END_WHY if end else "back within 5 degrees"
+                                if self.temp_calls and not over else "race over")
 
         # Retirements.
         if race:
@@ -1629,6 +1695,12 @@ class Radio:
         words, figs = build(None)
         if not words:
             return
+        if self._end and tag in END_DROP_TAGS:
+            # The last laps of a race (end_quiet): made, and dropped at once, never said.
+            cid = self.log.new_id()
+            self.log.event("made", cid, src="radio", tag=tag, priority=INFO, words=words, figures=figs, keep_s=keep)
+            self.log.event("dropped", cid, why=END_WHY)
+            return
         old = next((h for h in self._held if tag is not None and h.tag == tag), None)
         if old is not None and again and (now - old.made <= old.keep or self._fight_held(old)):
             old.build, old.words, old.figures, old.keep = build, words, figs, keep
@@ -1787,10 +1859,12 @@ class Radio:
         if self.limits_calls:
             self._hold(self._limits_builder(steps, rules), now, LIMITS_KEEP_S, "limits")
 
-    def _incident(self, inc: dict | None, state: dict, tread, now: float, over: bool) -> None:
+    def _incident(self, inc: dict | None, state: dict, tread, now: float, over: bool, end: bool = False) -> None:
         """The incident call (see the module notes): held once the incident has settled, made again
         each update with fresh figures (and Claude's part as it goes), until it is said; dropped
-        (and not made again) when the pit exit or new tyres take it, or it waits too long."""
+        (and not made again) when the pit exit or new tyres take it, or it waits too long. In the
+        last laps of a race (`end`: end_quiet) it is made once and dropped at once, never said: a
+        damage report no longer matters then (a puncture or a lost wheel is the pit calls' own call)."""
         if self._incident_pending is not None and not any(h.tag == "incident" for h in self._held):
             self._incident_done = max(self._incident_done, self._incident_pending)    # dropped unsaid
             self._incident_pending, self._incident_steps = None, set()
@@ -1825,6 +1899,12 @@ class Radio:
         else:
             claude = None
         words = incident_words(inc, figures, state.get("damage"), bool(state.get("plans")), claude, advice)
+        if end:
+            self._incident_done = max(self._incident_done, n)       # the last laps: not said
+            self._incident_pending, self._incident_steps = None, set()
+            self._hold(words, now, TYRE_KEEP_S, "incident",
+                       figures={"incident": n, "kind": inc.get("kind"), "repair_s": (state.get("damage") or {}).get("repair_s")})
+            return
         # Made again each update until it is said, so its figures are those of the moment it goes.
         self._hold(words, now, TYRE_KEEP_S, "incident", again=self._incident_pending == n,
                    figures={"incident": n, "kind": inc.get("kind"), "lost_pct": _round_all(inc.get("lost_pct")),
@@ -1969,9 +2049,18 @@ class Radio:
             # Then one of three details, in turn, when there is a moment; one with nothing to add (no
             # gaps yet, say) gives way to the next. In a race, every CLASS_PACE_EVERY laps at most, the
             # class pace takes the lap's turn ("Class pace: you're 0.3 off the fastest.").
-            detail = self._class_pace_due(entry, state, race)
-            variant = "class" if detail else None
-            for k in range(len(LAP_VARIANTS) if not detail else 0):
+            rivals = state.get("rivals")
+            if self._end:
+                # The last laps of a race (end_quiet): after the lap time only the gaps, each side
+                # END_GAP_S or less away (end_rivals); no pace, average or class pace.
+                rivals = end_rivals(rivals)
+                variant = "gaps"
+                detail = lap_detail(entry, recent, rivals, race, self.gap_calls, prev_s, "gaps") \
+                    if self.gap_calls else ""
+            else:
+                detail = self._class_pace_due(entry, state, race)
+                variant = "class" if detail else None
+            for k in range(len(LAP_VARIANTS) if not detail and not self._end else 0):
                 variant = LAP_VARIANTS[(self._lap_variant + k) % len(LAP_VARIANTS)]
                 if variant == "gaps" and not self.gap_calls:
                     continue
@@ -1986,7 +2075,7 @@ class Radio:
                 self._class_said = (entry.get("lap") or 0, detail)
             self._last_lap = {"lap": entry["lap"], "words": f"{bare} {detail}".strip()}
             if detail:
-                self._hold(self._lap_builder(entry, detail, variant, state.get("rivals")), now, LAP_HOLD_S, "lap")
+                self._hold(self._lap_builder(entry, detail, variant, rivals), now, LAP_HOLD_S, "lap")
         laps_done = entry.get("lap", 0)
         stint_laps = laps_done - self._stint_start_lap + 1
         if laps_done and laps_done % REPORT_EVERY == 0:
@@ -2146,6 +2235,8 @@ class Radio:
             if ctx is None:
                 return detail, dict(base, gaps=_gap_figures(line))
             live = (ctx.get("state") or {}).get("rivals") or {}
+            if self._end:
+                live = end_rivals(live)          # the last laps: a car over END_GAP_S away is left out
             parts, figs = [], {}
             for side in ("ahead", "behind"):
                 was, r = line.get(side), live.get(side)

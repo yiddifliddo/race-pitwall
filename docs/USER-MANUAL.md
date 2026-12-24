@@ -2655,6 +2655,24 @@ track and the cars around you:
   the fight it is never dropped as too old; only once it is no longer true
   (the stop made, the ratio set, the limiter switched off). The track limits
   call is as it was.
+- **Quiet end of the race.** In the last 3 laps of a race Bernie drops the
+  calls that no longer matter: the tyre report, "Tyres are cold" and "Tyres
+  are in the window", the tyre temperatures and the wear, the tyre warning
+  near the wear limit, the brake and track temperatures, the stint pace and
+  the class pace, the lap call's comparison with the last lap and its
+  average, a new best sector, and the damage reports (the incident call,
+  "Damage costs ...", "Plans re-checked after the spin", "Bodywork off" with
+  no wheel lost). A puncture, a failed tyre and a lost wheel are still
+  called: they can stop you finishing. In those laps a gap call leaves out a
+  car more than 30 seconds away: the car ahead 35 seconds up the road and the
+  car behind 4 seconds back is "Gap behind 4.0 seconds." alone, and with both
+  over 30 seconds there is no gap call at all. Still said: the lap time at
+  the line, gaps of 30 seconds or less, traffic, the yellows, penalties, the
+  box calls, and fuel or energy that will not reach the flag. In a race to a
+  number of laps the last 3 are counted from the lap limit; in a race to time
+  they begin only once the app is sure the race is within its last 3 laps
+  (while one more lap is still possible, nothing changes). The keys still
+  answer as ever.
 - **Said with the figures of the moment.** A call that waits is worded again
   as it is said: the gaps, the tread, the tyre and track temperatures are the
   ones of that moment, not of the line. What happened on the lap stays as it
@@ -2799,7 +2817,8 @@ to that session's lap log and with the same name:
 and the figures it was made from (gaps, tread, temperatures, place), why it
 waited (no straight, a car close, a pack, a car alongside, the voice busy), and
 for a must-hear warning that waited for a fight how long it waited and what
-let it go ("10 s up in a fight", "no longer alongside"), the words as said if
+let it go ("10 s up in a fight", "no longer alongside"), when the quiet end of
+the race began and each call it left unsaid ("the last laps: not needed now"), the words as said if
 they changed, when the voice began and finished it (or cut or dropped it, and
 why), and how old its figures were when you heard it. It holds the words said
 and those figures, nothing else. Nothing is written while the app waits for a

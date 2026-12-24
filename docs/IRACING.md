@@ -133,7 +133,9 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
   text minus `SessionTime` is used.
 - Lap limit (races only): `SessionLapsTotal`, or `SessionLaps` from the session
   text, when it is above 0 and below 32,000 (32,767 is iRacing's "no lap
-  limit"). It is sent as `extra["max_laps"]`.
+  limit"). It is sent as `extra["max_laps"]`. With the clock it also says when
+  the last 3 laps of a race begin: the radio's quiet end of the race
+  (`radio.end_laps`; see [STRATEGY.md](STRATEGY.md#the-last-laps-the-quiet-end-of-the-race)).
 - With a lap limit, `time_left_s` is the leader's laps left times the leader's
   best lap (or last lap, or the class's estimated lap time from the session
   text), or the clock if that is shorter, as `LmuSource` does. The clock alone
@@ -586,7 +588,8 @@ python -m race_engineer.iracing_source
       flag.
 - [ ] `SessionTimeRemain` in a timed race, in a lap race (604,800 expected) and
       after the clock runs out; `SessionLapsTotal` in a lap race; the race length
-      forecast.
+      forecast, and the quiet end of the race beginning with 3 laps to go (in a
+      timed race only once it is sure).
 - [ ] A full-course caution gives a yellow flag in all three sectors; a local
       yellow lights your own sector only.
 - [ ] The chequered flag, your own finish behind the leader, "Finished" on the

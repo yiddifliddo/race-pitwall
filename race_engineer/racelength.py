@@ -26,6 +26,11 @@ or just after?) the honest answer is "could be either", so the number is held:
 
 The band is 0.08 of a lap, but never more than 2% of the time still to run:
 lap after lap the forecast error adds up, close to the end it is small.
+
+`most` is the most laps the race can still run: the forecast with twice the
+band (the margin a lower count must clear), never fewer than the held count.
+The radio's quiet end of a race goes by it, so in a timed race the last laps
+begin only once even that says so.
 """
 from __future__ import annotations
 
@@ -67,6 +72,11 @@ class RaceLength:
         # The clock, not a lap limit, is what ends the race on the latest forecast (True for a race
         # with a clock and no lap limit; False with no clock, or a lap limit the leader reaches first).
         self.clock_binds: bool | None = None
+        # The most laps the player's race can still run: the forecast with twice the band of doubt
+        # (the margin a lower count must clear to be taken), never fewer than `total`; once the leader
+        # has the flag, `total` itself. A lap race the lap limit ends is exact either way. The quiet
+        # end of a race (radio.end_laps) goes by it: within the last laps only once even this says so.
+        self.most: int | None = None
 
     @property
     def flag_out(self) -> bool:
@@ -102,13 +112,16 @@ class RaceLength:
             self._flag_out = True
             self.total = self.plain = me.laps if leader is None else me.laps + 1
         if self._flag_out:
+            self.most = self.total
             return self.total
         self.plain = self._forecast(time_left_s, me, leader, max_laps, 0.0)
         likely = self._forecast(time_left_s, me, leader, max_laps, 1.0)
+        wide = self._forecast(time_left_s, me, leader, max_laps, 2.0)
         if self.total is None or likely > self.total:
             self.total, self._lower_since = likely, None
+            self.most = max(self.total, wide)
             return self.total
-        lower = min(self.total, self._forecast(time_left_s, me, leader, max_laps, 2.0))
+        lower = min(self.total, wide)
         if lower == self.total:
             self._lower_since = None
         elif now_s is None:
@@ -118,6 +131,7 @@ class RaceLength:
                 self._lower_since = now_s
             if now_s - self._lower_since >= DOWN_AFTER_S:
                 self.total, self._lower_since = lower, None
+        self.most = max(self.total, wide)
         return self.total
 
     def _leader_finished(self, time_left_s: float | None, lead: Runner, leader_id, max_laps: int | None) -> bool:

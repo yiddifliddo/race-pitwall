@@ -25,6 +25,8 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
                   pitcalls.py): "tag", "waited_s" (from the first moment it waited for the fight),
                   "why" ("10 s up in a fight", "no longer alongside", "the fight is over")
         reworded  the words at release, when they differ from the ones made, with the figures used
+        quiet_end (no call: "id" null) the last laps of a race begin (radio.end_quiet): "laps_left"; the
+                  calls they leave unsaid are "dropped" with "the last laps: not needed now"
         queued    handed to the voice ("voice": piper or windows, "stale_s": how long it may wait)
         started   the voice began it ("voice"; "data_age_s": seconds from the moment its figures
                   were read to now; "synth_s" for Piper)

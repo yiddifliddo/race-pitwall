@@ -420,6 +420,20 @@ A race with a lap limit ends when the leader completes the last lap. If the race
 has a clock as well, whichever comes first decides. A clock that has run out
 stays run out, even if the game stops sending it.
 
+### The last laps: the quiet end of the race
+
+The radio goes quiet on the calls that no longer matter in the last 3 laps of
+a race (see [USER-MANUAL.md](USER-MANUAL.md)). Which laps those are goes by the
+most laps the race can still run (`racelength.most`, the state's
+`player.race_laps_most`): the forecast above with twice its band of doubt, the
+same margin a lower count must clear before it is taken, and never fewer than
+the count held. In a lap race the lap limit ends it, so that is the laps left.
+In a timed race it is the laps left at most: with 20 laps done, the line 50 s
+away, 100 s laps and 245 s on the clock, the count is 23 (3 to go) but a little
+quicker and there is a 24th, so the last laps have not begun; a lap later 3 to
+go is sure, 24 at most, and they have. With 220 s left the flag is 30 s clear
+of the clock, 23 at most, and the last 3 laps begin with 20 done.
+
 ### The lap time the forecast uses
 
 Your own laps come first: the middle of your last five counted laps. Before you
@@ -3448,7 +3462,10 @@ Rules:
   limiter. The incident call and what the damage costs wait 10 s at most in a
   fight; the others go at once as ever; none is said while a car is right
   alongside (within about 10 m), and each goes as soon as the car is not, if
-  still true then, never dropped for the wait. Every call, and what became
+  still true then, never dropped for the wait. In the last 3 laps of a race
+  (see [The last laps](#the-last-laps-the-quiet-end-of-the-race)) the routine
+  reports and the damage reports are not said, a puncture, a failed tyre or a
+  lost wheel still is, and no gap call names a car more than 30 s away. Every call, and what became
   of it, goes in the radio log (see [The radio log](#the-radio-log)).
 - **Known limit: the time to make the words.** The Piper voice makes each line
   before saying it: about 0.1 to 0.3 s for a short call and up to about 0.6 s

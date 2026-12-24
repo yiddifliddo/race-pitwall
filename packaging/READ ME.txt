@@ -441,6 +441,12 @@ THE VOICE
   not. The damage calls wait 10 seconds at most, the others go at once, and
   none is said while a car is right alongside you: it is said as soon as the
   car is not, if still true then, and never dropped for the wait.
+  Quiet end of the race: in the last 3 laps of a race (a race to time once
+  the app is sure of it) Bernie drops the tyre report, the tyre
+  temperatures and wear, the pace, a new best sector and the damage reports;
+  a puncture, a failed tyre or a lost wheel is still called, and so is fuel
+  or energy that will not reach the flag. A gap call then leaves out a car
+  more than 30 seconds away (both: no gap call at all).
   Le Mans Ultimate: local yellows ahead (the idea from CrewChief). When the
   sector you are in or the next one goes yellow, Bernie says it once:
   "Yellow in sector two." At most once a lap for each sector, never in the

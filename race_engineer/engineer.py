@@ -911,6 +911,10 @@ class Engineer:
             done = bool(ended and race_laps is not None and race_laps <= player.laps
                         and snap.extra.get("session", 10) >= 10)
         self._race_laps_now = race_laps
+        # The most laps the race can still run (racelength.most: the forecast with twice the band of
+        # doubt), never fewer than the held count: the quiet end of the race goes by it (radio.end_laps).
+        most = self.race_length.most
+        race_laps_most = None if race_laps is None else max(race_laps, most if most is not None else race_laps)
         # The damage measured: whether repairing it at the next stop pays (damagecost.py), asked once.
         self._damage_advice(snap, player, race_laps)
         if done and self._final is None:
@@ -1067,6 +1071,8 @@ class Engineer:
                 "laps_done": final["laps"] if final else player.laps, "finished": bool(final),
                 "stopped_early": bool(final and final["early"]),      # out of the race, not over the line
                 "race_laps": race_laps, "place": player.place,
+                # The most laps the race can still run, for the quiet end of a race (radio.end_laps).
+                "race_laps_most": race_laps_most,
                 "class_place": me["class_place"], "cls": player.cls, "in_pit": player.in_pit,
                 "fuel_l": round(fuel_l, 1), "fuel_capacity_l": snap.fuel_capacity_l,
                 "energy_pct": None if energy_pct is None else round(energy_pct, 1),

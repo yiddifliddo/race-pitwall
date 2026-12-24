@@ -394,6 +394,33 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- Radio: quiet end of the race. In the last 3 laps of a race Bernie no
+  longer says the calls that no longer matter: the tyre report, "Tyres are
+  cold" and "Tyres are in the window", the tyre temperatures, the wear steps,
+  the tyre warning near the wear limit, the brake temperatures, the track
+  temperature, the stint pace, the class pace, the lap call's "4 tenths
+  quicker than last lap" and five-lap average, a new best sector, and the
+  damage reports (the incident call, "Damage costs 0.8 a lap ...", "Plans
+  re-checked after the spin" and "Bodywork off" with no wheel lost). A
+  puncture, a failed tyre and a lost wheel are still called: they can stop
+  the car finishing. In those laps a gap call leaves out a car more than 30
+  seconds away: with the car ahead over 30 seconds away nothing about it, the
+  same for the car behind, and with both over 30 seconds no gap call at all
+  ("Gap ahead 35.0 seconds" and "Gap behind 4.0 seconds" is now "Gap behind
+  4.0 seconds." alone). Still said as ever: the lap time at the line, gaps of
+  30 seconds or less and the gap trend, traffic and "Clear.", the yellows,
+  penalties, the box countdown and the box calls, fuel or energy that will not
+  reach the flag, the weather, retirements; the track limits calls and rival
+  driver names are as they were. In a lap race the last 3 laps are counted
+  from the lap limit. In a timed race they begin only once the app is sure:
+  the race length forecast with twice its band of doubt (the margin a lower
+  lap count must clear) must put the race within its last 3 laps, so a race
+  that could still run one lap more stays as it was until it cannot.
+  Practice, qualifying and warm-up are as they were, and so are the keys. The
+  radio log has a "quiet_end" line as the last laps begin, and each call left
+  unsaid a "dropped" line, "the last laps: not needed now". The state has
+  `player.race_laps_most`, the most laps the race can still run.
+
 - Radio: must-hear warnings in a fight. In a long close fight (a car within
   about 0.6 seconds of you on the road, or a pack) every call that waited for
   a quiet moment waited the same way, the incident's damage call and "Damage

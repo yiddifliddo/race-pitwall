@@ -1624,6 +1624,7 @@ Pages: the flag chip reads "Finished", "Full course yellow" (only when
 | `finished` | bool | | The player's own race is over | |
 | `stopped_early` | bool | | It ended with the race still running (retired) | |
 | `race_laps` | int | laps | Laps in the player's race, completed plus still to do, held steady | Null until there is a lap time to go on. Not drawn by the pages. |
+| `race_laps_most` | int | laps | The most laps the player's race can still run, completed plus still to do (`racelength.most`: the forecast with twice its band of doubt), never fewer than `race_laps` | The radio's quiet end of a race goes by it (`radio.end_laps`: the last 3 laps, surely so). Equal to `race_laps` in a lap race; null with `race_laps`. Not drawn by the pages. |
 | `place`, `class_place` | int | | Overall and class position | |
 | `cls` | string | | Class, e.g. `"Hypercar"`, `"LMP2"`, `"LMGT3"` | |
 | `in_pit` | bool | | In the pit lane or garage | |

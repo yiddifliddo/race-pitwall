@@ -1117,6 +1117,11 @@ runs out, and everyone else finishes at their next crossing. Near a lap boundary
 it goes up at once and comes down only when the extra lap is clearly ruled out
 and has stayed so for 5 seconds, so the number does not flick between two
 answers. Once the leader has the flag the count is a fact and is held.
+`RaceLength.most` is the most laps the race can still run: the forecast with
+twice the band (the margin a lower count must clear), never below `total`, and
+`total` itself once the leader has the flag. The engineer sends it as
+`player.race_laps_most`; the radio's quiet end of a race goes by it
+(`radio.end_laps`), so in a timed race the last laps begin only once they are sure.
 
 ### plans.py
 
@@ -2593,6 +2598,29 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   true ("Limiter." in the pit lane with it off, "Limiter off." out of it with
   it on). Every other call waits in a fight as before; the track limits call
   is as it was.
+- The quiet end of a race (`end_laps(state)`: in a race, `player.race_laps_most`
+  less `player.laps_done`, the lap in progress counted; `end_quiet`: `END_LAPS`
+  (3) or fewer). `Radio.update` sets `_end` (not once the race is over); the
+  first update of it logs a call-less `"quiet_end"` line (`laps_left`), and
+  every update in it drops the held calls of `END_DROP_TAGS` (`tyres`,
+  `tyre_report`, `tyre_temps`, `wear`, `brakes`, `temps`, `pace`, `incident`)
+  and any `"lap"` call that is not the gaps (a lost one held again too).
+  `_hold` makes a call of those tags and drops it at once ("made", "dropped":
+  `END_WHY`, "the last laps: not needed now"); the incident (`_incident(...,
+  end)`) is made once, dropped and counted done; the out-lap cold tyres and
+  the track temperature are not made. At the line the lap time goes as ever,
+  and the rest of the lap call is only the gaps, from `end_rivals()` (a side
+  more than `END_GAP_S`, 30 s, away left out; worded again at release the same
+  way); no class pace, delta or average. The gap trend is within 10 s ahead and
+  5 s behind already. `PitCalls._update` reads `end_quiet(state)` too: in it the
+  keys of `END_DROP` (`sector`, `tyres`, `damage_cost`, `recheck`) are taken
+  out of `wanted` and dropped unsaid (`_end_drop`: counted as said, logged
+  made and dropped once), the bodywork off with no wheel lost (`lost` with no
+  `lost_w`) is not made (a stop the engineer plans for it keeps its box call),
+  and the gap call is worded from `end_rivals()`. A puncture, a failed tyre, a
+  lost wheel, the fuel and energy calls, the box calls, penalties, traffic,
+  the yellows, the weather, retirements, the track limits and the keys are
+  unchanged.
 - Tyres: the game's tyre temperatures (`extra["tyre_temps_c"]`), read and judged
   the way CrewChief V4 does it (MIT licence; its `LMUGameStateMapper.getTyreTempCelsius`,
   `CarData` and `TyreMonitor`; the idea, not its code). LMU (`lmu_source.tyre_temps`):

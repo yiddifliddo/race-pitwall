@@ -752,6 +752,39 @@ class RepresentativeLapTests(unittest.TestCase):
 
 
 class RaceLengthInTheEngineerTests(unittest.TestCase):
+    def test_the_quiet_end_of_a_timed_race_from_its_last_three_laps(self):
+        # 1050 s at 100 s a lap: the flag at the line at 1100 s, 11 laps, no doubt about it. The
+        # player's "race_laps_most" (racelength.most) is the count the quiet end goes by (radio.end_laps).
+        from race_engineer.radio import end_laps, end_quiet
+        s = Stint(Engineer(log_dir=None), race_s=1050.0)
+        for _ in range(7):
+            s.lap()
+        p = s.part(0.5)["player"]
+        self.assertEqual((p["race_laps"], p["race_laps_most"], p["laps_done"]), (11, 11, 7))
+        self.assertEqual(end_laps(s.state), 4)
+        self.assertFalse(end_quiet(s.state))
+        s.lap(start=0.5)
+        s.part(0.5)
+        self.assertEqual(end_laps(s.state), 3)
+        self.assertTrue(end_quiet(s.state))
+
+    def test_the_quiet_end_of_a_timed_race_waits_while_one_more_lap_is_possible(self):
+        # 1091 s at 100 s a lap: the clock runs out 9 s before the line at 1100 s. The held count is
+        # 11 laps, but with twice the band of doubt a 12th is still possible with 8 done: 3 to go by
+        # the held count, not sure, not quiet. A lap later the 12th is out of reach: quiet.
+        from race_engineer.radio import end_laps, end_quiet
+        s = Stint(Engineer(log_dir=None), race_s=1091.0)
+        for _ in range(8):
+            s.lap()
+        p = s.part(0.5)["player"]
+        self.assertEqual((p["race_laps"], p["race_laps_most"], p["laps_done"]), (11, 12, 8))
+        self.assertEqual(end_laps(s.state), 4)
+        self.assertFalse(end_quiet(s.state))
+        s.lap(start=0.5)
+        p = s.part(0.5)["player"]
+        self.assertEqual((p["race_laps"], p["race_laps_most"], p["laps_done"]), (11, 11, 9))
+        self.assertTrue(end_quiet(s.state))
+
     def test_a_new_lap_is_counted_from_its_first_update(self):
         s = Stint(Engineer(log_dir=None))
         s.lap(lap_s=140.0)

@@ -70,6 +70,11 @@ free), "Plan changed. Box lap 16." at once when it has been spread again over th
 (no more than one a lap), and "Race plan off. Following the best plan." at once when it no longer
 fits at all.
 
+In the last 3 laps of a race (radio.end_quiet, PitCalls.END_DROP) a new best sector, the tyre
+warning, what the damage costs, Claude's re-check after an incident and the bodywork off with no wheel
+lost are not said (dropped unsaid, in the radio log), and the gap call leaves out a car more than 30 s
+away (radio.end_rivals); a puncture, a failed tyre, a lost wheel and every fuel and box call go as ever.
+
 The practice data run (state["data_run_calls"], datarun_calls): its own lines, each once a run and
 never urgent: what to set in the garage ("Practice data run. Virtual energy 100 percent, 33 laps.
 Fuel ratio 0.99. You should see 96 litres. One stop, I will call it."), "This car needs fuel ratio 0.86. ...",
@@ -90,7 +95,8 @@ from .voice import Speaker  # noqa: F401 - where the app and the tests have alwa
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS, compound_category, first_up, tyre_plural as _plural
 from .keys import spoken
-from .radio import FIGHT_WAIT_S, RETRY_FRESH_S, SENT_FORGET_S, TYRE_KEEP_S, incident_noun
+from .radio import (END_WHY, FIGHT_WAIT_S, RETRY_FRESH_S, SENT_FORGET_S, TYRE_KEEP_S, end_quiet, end_rivals,
+                    incident_noun)
 from .stoptime import ENTRY_FRAC_DEFAULT
 from .limiter import ON_WORDS as LIMITER_ON_WORDS, LimiterWatch
 from .yellows import YellowWatch
@@ -1265,6 +1271,13 @@ class PitCalls:
     # then (never dropped for the wait). Every other call waits in a fight as it always has.
     MUST_HEAR = ("now", "ratio", "menu_fuel", "lost", "puncture", "failed", "penalty", "penalty_lap",
                  "five", "three", "next", "box", "box_for", "box_again", "remind", "cross", "damage_cost")
+    # The quiet end of a race (radio.end_quiet: its last 3 laps, surely so): the calls that no longer
+    # matter are not said: a new best sector, the tyre warning (the tread near the wear limit), what
+    # the damage costs and Claude's re-check after an incident, and a call for the bodywork off with
+    # no wheel lost (a damage report). A puncture, a failed tyre and a lost wheel still go (they can
+    # stop the car finishing), so do the fuel and energy calls, the box calls, penalties and the
+    # rest; the gap call leaves out a car more than radio.END_GAP_S away (radio.end_rivals).
+    END_DROP = ("sector", "tyres", "damage_cost", "recheck")
     OUT_MOVE = 2                 # "Out P14." from the box when the place has moved this much since last said
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
@@ -1536,6 +1549,7 @@ class PitCalls:
             return self._pit_in_call(state, lap) or self._out_call(state, lap, speaker_free) \
                 or self._datarun_now(state, line_free) or self._brief_now(state, line_free)
         self._recheck_latch(state, now)
+        end = end_quiet(state)               # the last laps of a race (radio.end_quiet)
 
         me = next((c for c in state.get("cars", []) if c["id"] == player["id"]), None)
         frac = me["frac"] if me else 0.0
@@ -1753,6 +1767,12 @@ class PitCalls:
             wanted[("tyres", tyres.get("sets_used"))] = tyre_warning_words(tyres)
         lkey = ("lost", dmg.get("lost_n"))
         lost_call = bool(lost_w or lost_b) and lkey not in self._said
+        if lost_call and end and not lost_w:
+            # The last laps: the bodywork off with no wheel lost is a damage report, not said (a
+            # stop the engineer plans for it still has its box call).
+            head, box = lost_head(lost_w, lost_b)
+            self._end_drop(lkey, f"{head} {box}", state, lap)
+            lost_call = False
         pkey = ("puncture", tuple(punct), tyres.get("sets_used"))
         if lost_call:
             # A wheel or the bodywork off (lostparts.py): first of all, at once and once for each part
@@ -1862,10 +1882,15 @@ class PitCalls:
                     if k[0] == "plans":
                         together[k] = wkey
         if self.gap_calls and self._gap_lap(state, stop, failed or punct, lap, now):
-            words = gap_words(state.get("rivals"))
+            # The last laps: a car more than radio.END_GAP_S away is left out (both: no gap call).
+            words = gap_words(end_rivals(state.get("rivals")) if end else state.get("rivals"))
             if words:                        # must stay worth saying while it settles
                 wanted[("gap", lap)] = words
 
+        if end:
+            # The last laps of a race: the calls that no longer matter (END_DROP) are dropped unsaid.
+            for key in [k for k in wanted if k[0] in self.END_DROP]:
+                self._end_drop(key, wanted.pop(key), state, lap)
         self._pending = {k: self._pending.get(k, now) for k in wanted}
         # The pit calls come first in `wanted`; once one goes, the info calls wait for the next update
         # the voice is free, so none is queued behind it and dropped as stale (a new best sector, a
@@ -2140,6 +2165,21 @@ class PitCalls:
         self.log.event("made", cid, src="pit", tag="out", priority=URGENT, words=words, figures=figs)
         self._rejoin_pending[cid] = value
         return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+
+    def _end_drop(self, key: tuple, words: str, state: dict, lap: int) -> None:
+        """A call the last laps of a race leave unsaid (END_DROP, the bodywork off): counted as said so
+        it is not made again, and in the radio log as made (if it was not yet) and dropped."""
+        if key in self._said:
+            return
+        self._said.add(key)
+        self._retry.pop(key, None)
+        rec = self._made.pop(key, None)
+        if rec is None:
+            rec = {"cid": self.log.new_id()}
+            self.log.event("made", rec["cid"], src="pit", tag=key[0],
+                           priority=INFO_LEVEL if key[0] in self.INFO else URGENT, words=words.strip(),
+                           figures=self._figures(key, state, lap))
+        self.log.event("dropped", rec["cid"], why=END_WHY)
 
     @staticmethod
     def _figures(key: tuple, state: dict, lap: int) -> dict:
