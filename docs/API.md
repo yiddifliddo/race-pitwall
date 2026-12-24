@@ -597,7 +597,7 @@ first). These are the same entries written to the log file. One entry:
 | `game_gaps` | Only on a lap where the game's own gap to the class car ahead or behind was used (a Le Mans Ultimate race): `{"ahead": {"number", "gap_s", "est_gap_s"}, "behind": {...}}`, the game's figure and the app's own as the lap ended (car numbers only), to see how far they agree |
 | `not_driven` | Only on a lap some of which was not driven live by the player: `"monitor"` (Le Mans Ultimate: the driver at the monitor or in the garage screen), `"ai"` (Le Mans Ultimate: the AI drove the car), or iRacing's `"replay"`, `"team-mate"` or `"not in car"` (see `session.not_driven`). Such a lap is never clean |
 | `invalid` | Only on a lap the game called invalid (Le Mans Ultimate: the lap-invalid flag set during the lap, or the count-lap flag dropping from 2 on it: track limits, a cut, an off): `true`. Such a lap is never `clean`: no lap time, pace, lap shape, practice data run or car book figure comes from it. The pace, sector and consistency keys leave it out |
-| `invalid_from` | With `invalid`: what said so, side by side: `"count_lap_flag"` (the game does not count the lap: `mCountLapFlag`, `lapcount.py`), `"lap_invalidated"` (`mLapInvalidated`) and, in iRacing, `"off_track"` (the car was seen off the track on the lap: the app's own reading, `PlayerTrackSurface`) |
+| `invalid_from` | With `invalid`: what said so, side by side: `"count_lap_flag"` (the game does not count the lap: `mCountLapFlag`, `lapcount.py`), `"lap_invalidated"` (`mLapInvalidated`) and, in iRacing, `"off_track"` (the car was seen off the track on the lap: the app's own reading, `PlayerTrackSurface`) and `"incident_1x"` (a 1x on the lap: `PlayerCarMyIncidentCount` up by exactly 1) |
 | `counted` | Only where the game said (Le Mans Ultimate's count-lap flag over the lap, `CarSnap.last_lap_counts`): `true` when the lap counted, `false` when it did not. Absent when not known: an out-lap or an in-lap, the first lap seen, iRacing (its off-track reading is the app's, not the game's), the demo race |
 | `tyre_temps_c` | Each tyre's temperature (C) FL, FR, RL, RR as the lap ended (radio.py), or null when the game does not give them: in Le Mans Ultimate, as CrewChief reads it, each of the three points' inner layer averaged with the carcass (else that point's surface), the three averaged; always null from iRacing, which measures them only in the pit stall (a lap never gets an old stall reading as its own) |
 | `tyre_temps_from` | What `tyre_temps_c` was made from: `"inner_carcass"`, `"surface"` or `"mixed"` (Le Mans Ultimate); null without temperatures (always from iRacing) |
@@ -1303,6 +1303,7 @@ clean race), the tyres' `rate_since_hit` and `uneven_pct`, and the call's
     "menu_fuel_short_l": null,
     "menu_fuel_extra_l": null,
     "menu_fuel_capped": null,
+    "menu_fuel_ticked": null,
     "menu_fuel_advice": null
   },
   "tyres": {
@@ -1565,6 +1566,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `limiter` | object or null | The pit limiter ([limiter](#limiter)): whether it is on, and `show` while Main shows it (in the pit lane); null when the game gives none |
 | `yellow_ahead` | object or null | Local yellows ahead ([yellow_ahead](#yellow_ahead)): the sector the car is in, the sectors lit, and those ahead; null when the game gives no sector flags |
 | `car_ahead` | object | Stopped or slow cars on the road ahead ([car_ahead](#car_ahead)), nearest first, and whether the call may be made |
+| `off_ahead` | object or null | iRacing: cars off the track ahead, its yellow ahead ([off_ahead](#off_ahead)); null in a game whose yellows are all local (Le Mans Ultimate, the simulator) |
 | `penalty` | object or null | Penalties (penalties.py); null when the game says nothing about them (the simulator). `outstanding` (still to serve), and for the oldest of those `kind` (`"drive-through"`, `"stop-go"`, `"black flag"`, or null), `reason`, `stop_s`, `words` ("Drive-through penalty for speeding."), `since_lap`, `laps_since`; `events`: every penalty this session, `{"n", "kind", "reason", "stop_s", "lap", "at_s", "served_lap", "served_s", "how"}` with `how` null (still to serve), `"served"` (the count fell within 45 s of the pit lane) or `"cleared"`. |
 | `slow_down` | object or null | iRacing's furled black flag (penalties.SlowDownWatch): `on` (a warning out now), `n` (its number this session, the last one's when none is out), `done` (the last warning that has gone, or null), `since_s`. A warning for a cut or a blocking move, never a penalty to serve and never a box call: "Slow down. Give the place back or lose the time." once, "Slow-down cleared." when it goes. Never in qualifying. Null when the game says nothing (Le Mans Ultimate, the simulator). Not yet seen live. |
 | `pit_window` | object or null | The pit window for the next stop, from Plan A ("Run long"): `{"from": 25, "to": 33, "stops": 2}`. `from`: the earliest lap a stop keeps `stops` stops to the finish (never before the lap in progress); `to`: the latest lap the fuel and energy allow. Null with no stop. |
@@ -1681,7 +1683,8 @@ false and the rest are null:
 | `ratio_advice` | string | | The warning in words, e.g. "Fuel runs out 1.6 laps before energy. Set the fuel ratio to 0.95." | Null when all is well. Main page, in red when low |
 
 The pit menu's fuel item (only for a Le Mans Ultimate car without virtual energy
-whose pit menu has a `FUEL:` item, as the game's web API reports it,
+whose pit menu has a `FUEL:` item, as the game's web API reports it, and for
+iRacing, whose `PitSvFuel` is the litres to add, a "+" setting with no steps:
 `extra["pit_menu_fuel"]`; see [STRATEGY.md](STRATEGY.md#the-pit-menus-fuel-item)).
 For any other car `menu_fuel_mode` is false and the rest are null. Only the
 setting is given in the pits, after the flag and with no stop to come:
@@ -1702,6 +1705,7 @@ setting is given in the pits, after the flag and with no stop to come:
 | `menu_fuel_short_l` | number | L | The litres the stop as set puts in too few | Not low (or capped) |
 | `menu_fuel_extra_l` | number | L | The litres the stop as set puts in beyond need | Not high |
 | `menu_fuel_capped` | bool | | Even the top of the menu is short of what the stop needs | As `menu_fuel_need_l` |
+| `menu_fuel_ticked` | bool | | iRacing: fuel is ticked in the pit menu (`PitSvFlags` FuelFill); false: no fuel goes in, and the warning says so ("Pit menu fuel not ticked. Set plus 42 litres.") | Le Mans Ultimate (its menu has no tick) |
 | `menu_fuel_advice` | string | | The warning in words, e.g. "The pit menu puts in 6 L too little. Set 51L/5 laps." | Null when all is well. Main page, in red when low; the pit screen's warning row says "Pit menu fuel too low: set 51L/5 laps" |
 
 ### tyres
@@ -2062,6 +2066,31 @@ on that lap for the sector it was `slow` in when that is lit then or within
 the flag. News
 only: no plan, stop or box call changes for it.
 
+### off_ahead
+
+iRacing gives no place for a local yellow, so the yellow ahead is a car off the
+track ahead (yellows.CarsOffAhead, the idea from CrewChief V4), worked out every
+update. Null unless the source sends `full_course_yellow` (iRacing). **The call
+is not yet seen live.**
+
+```json
+"off_ahead": {"watch": true, "quiet": null,
+              "cars": [{"id": 12, "number": "23", "cls": "GT3", "dist_m": 720, "sector": 2,
+                        "speed_kph": 8.0, "off_s": 3.4, "episode": 1412.6, "due": true}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `watch` | Calls may be made |
+| `quiet` | Why not, when `watch` is false: `"no car"`, `"finished"`, `"pit"`, `"not driven"`, `"lone qualify"`, `"oval"`, `"caution"`, `"start"`, `"slow"` (your car under 31 mph), `"field slow"` (most cars slow at once) |
+| `cars` | The other cars off the track (`CarIdxTrackSurface` 0) and under 37 mph (60 km/h) for a second (never one in the pits, its garage, out of the race, approaching the pits or out of the pit lane under 10 s ago), nearest first: `dist_m` ahead on the road (0 to a lap), `sector` (1 to 3 by `extra["sector_ends"]`, else null), `speed_kph`, `off_s` (how long), `episode` (the session time this off began; a new one only after 5 s back on the track), `due` (400 to 1000 m ahead, no more than half a lap; false while `watch` is false) |
+
+The pit calls (pitcalls.py, tag `yellow`, urgent, dropped rather than said late)
+say "Yellow in sector two, car off the track." ("two cars off the track." for
+two; "Yellow ahead, car off the track." without a sector) once for each off
+that is `due`, never twice within 60 s. A car seen while `watch` is false counts
+as said. News only.
+
 ### car_ahead
 
 Stopped or slow cars on the road ahead of the player (hazards.py), worked out
@@ -2170,6 +2199,7 @@ are taken to stay out, so it is an estimate and the pages mark it "est.".
 | `t_s` | number | s | Seconds from now until the car comes out (to the line of the stop's lap) |
 | `lo`, `hi`, `class_lo`, `class_hi` | int | | The range of the place (overall and in class): a car is counted surely ahead or behind only if it is so however early or late in its range it stops and however long it stands (its stand -/+ its spread). Equal to `place` when every car is sure. Said "Rejoin P6 to P9." (two places or more), "Rejoin about P7." (one) |
 | `unknown` | int | | Cars of the class counted ahead whose next stop is not known (taken to stay out) and that a stop would put behind. Above 0: "Rejoin P7 if the cars ahead stay out." |
+| `fill_extra_s`, `fill_from` | number, string | s | Only without a game stop estimate (iRacing) and no plan locked, from a lap out: how much longer the stop stands with what the pit menu may put in than with the plan's fill, and what that is: `"menu"` (iRacing's `PitSvFuel` with fuel ticked) or `"full"` (a full tank: the menu not read). `hi` and `class_hi` then reach the place after that fill. Absent otherwise |
 | `cycle` | object or null | | On a plan's stop: the place once the cars counted ahead as the car comes out, and due in before its next stop, have stopped: `{place, class_place, lo, hi, class_lo, class_hi, unknown, class_unknown, t_s, cars (their numbers), estimate: true}`. Every car out of its stop laps quicker by its fade x the age of the tyres its pace was measured on, and slower each lap after; every car is slower than its pace on the way to its stop by its fade. `lo`, `hi`: over the stands -/+ their spread and the earliest and latest stop laps, and better by the cars ahead with no stop known. The same sum as the undercut's `after`. Null unless better than `place`. Said "Rejoin P14, about P4 after the stops." ("P3 to P6 after the stops" with a range of two places or more) |
 | `gap_s` (in each of those) | number | s | The time the car behind needs to reach where the car ahead is: at the player's pace for `ahead`, at that car's pace for `behind` |
 

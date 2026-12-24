@@ -81,8 +81,14 @@ How fields are interpreted (see IracingSource._snapshot):
   for the others, in OFF_TRACK_SEEN_OTHERS) is sent as not counting (CarSnap.lap_counts False
   from then on, last_lap_counts False at the line; None otherwise), so it is no pace lap, best
   lap, sector best, practice data run or car book lap. A lap in the pit lane or out of the world
-  (the garage, a tow) is not judged: it is no pace lap anyway. iRacing itself counts such a lap
-  in a race; this is the app's own reading for pace. NOT YET SEEN LIVE.
+  (the garage, a tow) is not judged: it is no pace lap anyway. The player's lap is also marked by a
+  1x (PlayerCarMyIncidentCount up by exactly 1, iRacing's four wheels off), as CrewChief V4 marks
+  the lap invalid: not on the out-lap, not before a race's green, not while the player is not
+  driving, and a 1x a moment after the line that belongs to an off already seen on the lap before
+  is that lap's (_watch_incident). extra "lap_invalid_why" says which ("off_track", "incident_1x").
+  A best lap iRacing gives that is a lap so marked is replaced by the best before it or the laps
+  seen not marked (_own_best). iRacing itself counts such a lap in a race; this is the app's own
+  reading for pace. NOT YET SEEN LIVE.
 - Time gaps (CarSnap.est_frac): CarIdxEstTime, the time iRacing estimates each car takes to
   reach where it is on the lap, over its class's CarClassEstLapTime: the share of the lap's time
   used. Sent only when the car is in the world, the figure is between 0 and the class's lap (a
@@ -140,6 +146,10 @@ How fields are interpreted (see IracingSource._snapshot):
   at their stops instead). PitSvTireCompound is the compound set for the next stop, and only when
   PitSvFlags ticks a tyre change (else "No Change", as Le Mans Ultimate's menu). No forecast is
   published.
+- The fuel set in the pit menu (extra "pit_menu_fuel", pit_menu_fuel): PitSvFuel, the litres to ADD,
+  only when PitSvFlags ticks fuel (FuelFill, 0x10; else none goes in), checked against the next stop
+  as Le Mans Ultimate's FUEL item (menufuel.py), and the stop's longest fill is the menu's (not a
+  full tank) for the rejoin's range. CrewChief V4 reads the same two variables. NOT YET SEEN LIVE.
 - flag is "yellow" only under a full-course caution (the caution bits), with all
   three sectors yellow. A local yellow (shown to the driver near an incident) lights
   the player's own sector only.
@@ -200,6 +210,7 @@ FLAG_FURLED = 0x00080000                     # ... unless furled: a slow-down wa
 FLAG_SERVICIBLE = 0x00040000                 # SessionFlags: the car may be serviced in the pits
 PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
 PIT_SV_WHEEL_BITS = (0x01, 0x02, 0x04, 0x08) # ... each tyre's bit, FL FR RL RR
+PIT_SV_FUEL_FILL = 0x10                      # PitSvFlags: fuel ticked (PitSvFuel, the litres to add, goes in)
 STALL_KEEP_S = 120.0         # a pit stall tyre reading is shown and said this long after it was taken (CrewChief's 2 minutes)
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
@@ -207,6 +218,8 @@ SURF_APPROACHING_PITS = 2                    # irsdk_TrkLoc: the approach to the
 SURF_OFF_TRACK = 0                           # irsdk_TrkLoc: off the track (the stopped or slow car call, hazards.py)
 OFF_TRACK_SEEN = 1           # the player off the track in this many updates in a row: the lap does not count for pace
 OFF_TRACK_SEEN_OTHERS = 2    # ... another car (its position comes over the network: one odd reading is not an off)
+INCIDENT_LAG_S = 3.0         # a 1x this soon after the line, the car seen off on the lap before and not since: that lap's
+BEST_TOLERANCE_S = 0.0005    # the player's best lap this close to a lap marked not counted is that lap
 EST_FRAC_SLACK = 0.25        # CarIdxEstTime's share of the lap this far from the lap distance: not used
 # irsdk_EngineWarnings: the pit speed limiter switched on (limiter.py)
 ENGINE_PIT_LIMITER = 0x10
@@ -241,17 +254,19 @@ def is_oval(weekend: dict) -> bool:
     return "oval" in kind or "speedway" in kind
 
 
-def limiter_values(v, weekend: dict) -> dict:
+def limiter_values(v, weekend: dict, driving: bool = True) -> dict:
     """The pit limiter (limiter.py): {"limiter": {"available", "on", "live", "near_pits"}}, or {} when
     the build does not publish EngineWarnings. On: its pit speed limiter bit (0x10). Available: not on
     an oval or a super speedway (WeekendInfo TrackType; iRacing does not say which cars have a
-    limiter, and CrewChief takes none on ovals). Live: the player in the car (IsOnTrack; a replay
-    is never read at all). Near the pits: on the approach to the pit lane (PlayerTrackSurface 2). NOT YET SEEN LIVE."""
+    limiter, and CrewChief takes none on ovals). Live: the player in the car (IsOnTrack) and driving
+    it (`driving`: no replay playing, at live time too, and no team-mate's stint: extra
+    "not_driving" None; a replay gone back in time is never read at all). Near the pits: on the
+    approach to the pit lane (PlayerTrackSurface 2). NOT YET SEEN LIVE."""
     if not v.has("EngineWarnings"):
         return {}
     oval = is_oval(weekend)
     return {"limiter": {"available": not oval, "on": bool(_int(v.get("EngineWarnings"), 0) & ENGINE_PIT_LIMITER),
-                        "live": bool(v.get("IsOnTrack")),
+                        "live": bool(v.get("IsOnTrack")) and driving,
                         "near_pits": _int(v.get("PlayerTrackSurface"), SURF_ON_TRACK) == SURF_APPROACHING_PITS}}
 
 
@@ -269,6 +284,34 @@ def repair_values(v) -> dict:
     if points is not None and points >= 0:
         out["incident_points"] = points
     return out
+
+
+def pit_menu_fuel(v) -> dict | None:
+    """The fuel set in iRacing's pit menu, in the form menufuel.py reads (as Le Mans Ultimate's FUEL item,
+    lmu_source.parse_pit_fuel): {"set_l", "text", "shown", "unit", "laps", "add", "top_l", "steps",
+    "ticked", "menu_l"}. PitSvFuel is the litres to ADD at the stop, and only when the fuel box is
+    ticked (PitSvFlags' FuelFill bit, 0x10): else nothing goes in, whatever amount the menu keeps
+    ("set_l" 0, "ticked" False). "menu_l": the amount the menu holds, ticked or not. iRacing fills only
+    to the tank's limit (menufuel.py caps what goes in at the room in the tank). None when either
+    variable is not published, its unit is not litres (an electric car's kWh) or the value is no
+    amount. The idea and the bits are CrewChief V4's (iRacingData, PitServiceFlag; MIT licence), the
+    code this app's own. Read only: the app never changes the pit menu. NOT YET SEEN LIVE."""
+    if not (v.has("PitSvFuel") and v.has("PitSvFlags")):
+        return None
+    var = v.vars.get("PitSvFuel") if isinstance(getattr(v, "vars", None), dict) else None
+    unit = str(getattr(var, "unit", "") or "").strip().lower()
+    if unit and unit not in ("l", "litre", "litres", "liter", "liters"):
+        return None                              # kWh (an electric car) or a unit not known: not fuel litres
+    amount = _num(v.get("PitSvFuel"))
+    if amount is None or not 0.0 <= amount < 1000.0:
+        return None
+    amount = round(amount, 1)
+    ticked = bool(_int(v.get("PitSvFlags"), 0) & PIT_SV_FUEL_FILL)
+    add = amount if ticked else 0.0
+    shown = f"{add:.0f}" if abs(add - round(add)) < 1e-6 else f"{add:.1f}"
+    return {"set_l": add, "text": f"+{shown}L" if ticked else "+0L, fuel not ticked", "shown": add,
+            "unit": "L", "laps": None, "add": True, "top_l": None, "steps": [], "ticked": ticked,
+            "menu_l": amount}
 
 
 def tyre_temps(v) -> list[float] | None:
@@ -1263,6 +1306,13 @@ class _Car:
         self.off_run = 0                     # updates in a row seen off the track
         self.off_lap = False                 # off the track on the lap in progress (it does not count for pace)
         self.last_off: bool | None = None    # the lap completed last: False = it was off (None: not known)
+        self.inc_lap = False                 # the player: a 1x on the lap in progress (it does not count for pace)
+        self.last_inc: bool | None = None    # ... the lap completed last: False = a 1x on it (None: not known)
+        self.pit_lap = False                 # the player: in the pit lane or out of the world on the lap in progress
+        self.line_at: float | None = None    # the player: session time of the last crossing of the line
+        self.dropped: list[float] = []       # the player: lap times of laps marked not counted (for the best lap)
+        self.own_best: float | None = None   # the player: the quickest lap seen not marked (for the best lap)
+        self.good_best: float | None = None  # the player: the game's best lap last seen that was not a marked lap
         self.ident: tuple | None = None      # who has the slot (driver_ident): a change outside a team race is a new car
 
 
@@ -1302,6 +1352,8 @@ class IracingSource:
         self._stall = StallTyres()               # the tyres as measured in the pit stall (and changed there)
         self._off_since: float | None = None     # IsOnTrack false with the player's car in the world since then
         self._repair_held: dict | None = None    # the repair and incident figures as last read with the player driving
+        self._inc_seen: int | None = None        # the player's incident points as last read driving (a 1x: _watch_incident)
+        self._menu_fuel_held: dict | None = None # the pit menu's fuel as last read with the player driving
         self._grid_done = False                  # a race: the leader has started lap 1 (places from the road from then)
         self._white_end: int | None = None       # a race: the leader's laps at the flag, known from the white flag
         self._clock_end: float | None = None     # a race: when the clock runs out, fixed at the white flag or at 0
@@ -1498,6 +1550,12 @@ class IracingSource:
             surf = player_surface if own and player_surface is not None else surface[idx]
             self._watch_off(c, laps_before, surf, in_pit or not in_world,
                             OFF_TRACK_SEEN if is_player else OFF_TRACK_SEEN_OTHERS)
+            if is_player:
+                # A 1x (the incident points up by exactly 1: four wheels off) marks the lap in progress
+                # as not counted, as CrewChief V4 has it; not on the out-lap, not before a race's green.
+                self._watch_incident(c, laps_before, t, in_pit or not in_world, own,
+                                     judged=not (is_race and state < STATE_RACING),
+                                     points=_int(v.get("PlayerCarMyIncidentCount")) if own else None)
             entries.append((idx, d, c, in_pit, pos, best, row))
         mine = next((e for e in entries if e[0] == player_id), None)
         if mine is None:
@@ -1577,14 +1635,18 @@ class IracingSource:
                 cls=classes.get(idx) or class_name(str(d.get("CarClassShortName") or ""),
                                                    str(d.get("CarScreenName") or ""), d.get("CarClassID")),
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
-                in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
+                in_pit=in_pit, last_lap_s=last,
                 last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start,
                 compound=compound, compound_from=compound_from, out=outs.get(idx), pit_detail=detail,
                 # Off the track (CarIdxTrackSurface OffTrack), for the stopped or slow car call
                 # (hazards.py); iRacing gives no side. None: not in the world. NOT YET SEEN LIVE.
                 off_track=surface[idx] == SURF_OFF_TRACK if surface[idx] != SURF_NOT_IN_WORLD else None,
-                # A lap with the car off the track does not count for pace (see the notes at the top).
-                lap_counts=False if c.off_lap else None, last_lap_counts=c.last_off,
+                # A lap with the car off the track, or the player's with a 1x on it, does not count for
+                # pace (see the notes at the top).
+                lap_counts=False if c.off_lap or c.inc_lap else None,
+                last_lap_counts=False if c.last_off is False or c.last_inc is False else None,
+                best_lap_s=self._own_best(c, last, best) if idx == player_id else (
+                    best if best > 0 and math.isfinite(best) else None),
                 # Its share of the lap's time from CarIdxEstTime (the time gaps: see the notes at the top).
                 est_frac=None if est_raw is None else est_fraction(
                     est_raw[idx], _num(d.get("CarClassEstLapTime")), c.frac,
@@ -1644,6 +1706,15 @@ class IracingSource:
             repair = dict(self._repair_held or {"tread_live": False})
         else:
             self._repair_held = repair
+        # The fuel set in the pit menu (PitSvFuel with PitSvFlags' FuelFill: menufuel.py), held at its last
+        # reading with the player driving while away.
+        if hold:
+            menu_fuel = self._menu_fuel_held
+        else:
+            menu_fuel = self._menu_fuel_held = pit_menu_fuel(v)
+        why = {"lap": [w for w, on in (("off_track", player.off_lap), ("incident_1x", player.inc_lap)) if on],
+               "last": [w for w, on in (("off_track", player.last_off is False),
+                                        ("incident_1x", player.last_inc is False)) if on]}
         if tyre_names:
             tyre_extra["compounds_available"] = list(dict.fromkeys(tyre_names.values()))
         if v.has("PitSvTireCompound"):           # the compound set for the next pit stop ...
@@ -1720,8 +1791,15 @@ class IracingSource:
                    # Incidents and damage (hits.py): the incident points, the repair left to do in the pits,
                    # and that the tread is not measured on track (see the notes at the top).
                    **repair,
-                   # The pit limiter (limiter.py): EngineWarnings' pit speed limiter bit, not on ovals.
-                   **limiter_values(v, weekend), **tyre_extra},
+                   # The pit limiter (limiter.py): EngineWarnings' pit speed limiter bit, not on ovals, and
+                   # not live while the player is not driving (a replay, a team-mate's stint).
+                   **limiter_values(v, weekend, driving=away is None),
+                   # The fuel set in the pit menu (pit_menu_fuel: the litres to add, 0 with fuel not
+                   # ticked), checked against the next stop as Le Mans Ultimate's FUEL item (menufuel.py).
+                   "pit_menu_fuel": menu_fuel,
+                   # What marked the player's lap not counted (CarSnap.lap_counts / last_lap_counts False):
+                   # "off_track" (PlayerTrackSurface), "incident_1x" (a 1x), for the lap log's invalid_from.
+                   "lap_invalid_why": why, **tyre_extra},
             weather=self._weather(v))
 
     def _away(self, v: Telemetry, t: float, in_world: bool, team: bool) -> tuple[str | None, bool]:
@@ -1893,6 +1971,58 @@ class IracingSource:
         c.off_run += 1
         if c.off_run >= need:
             c.off_lap = True
+
+    def _watch_incident(self, c: _Car, laps_before: int, t: float, aside: bool, own: bool, *,
+                        judged: bool, points: int | None) -> None:
+        """The player's 1x: PlayerCarMyIncidentCount up by exactly 1 since the last reading (iRacing's
+        four wheels off; 2x and 4x are a spin or contact, not a cut) marks the lap in progress as not
+        counted (c.inc_lap), and at the line the verdict on the lap just done (c.last_inc: False when
+        marked, else None), as CrewChief V4's iRacing mapper marks the lap invalid. Not on the out-lap
+        or a lap with time in the pit lane or out of the world (`aside`: c.pit_lap), not before a race's
+        green flag (`judged` False: the grid, the pace laps), and not while the player is not driving
+        (`own` False: the count is not read then, and the first reading back starts afresh). A 1x within
+        INCIDENT_LAG_S of the line, with the car seen off the track on the lap before (that lap already
+        marked) and not on this one, is that off's, a moment late: the new lap is not marked. A count
+        that goes down (a new session) starts afresh. NOT YET SEEN LIVE."""
+        if c.laps != laps_before:
+            c.last_inc = False if c.inc_lap and c.laps == laps_before + 1 else None
+            c.inc_lap = False
+            c.pit_lap = aside
+            c.line_at = t
+        if aside:
+            c.pit_lap = True
+        if not own or points is None or points < 0:
+            self._inc_seen = None if not own else self._inc_seen
+            return
+        before, self._inc_seen = self._inc_seen, points
+        if before is None or points - before != 1 or not judged or c.pit_lap:
+            return
+        if c.line_at is not None and 0.0 <= t - c.line_at < INCIDENT_LAG_S and c.last_off is False \
+                and not c.off_lap and c.off_run == 0:
+            return                               # the lap before's off, counted a moment late
+        c.inc_lap = True
+
+    @staticmethod
+    def _own_best(c: _Car, last: float | None, best: float) -> float | None:
+        """The player's best lap: iRacing's CarIdxBestLapTime, unless it is a lap this reader marked not
+        counted (off the track or a 1x: c.last_off / c.last_inc False). Then the quicker of the game's
+        best before that lap and the laps seen not marked, as lapcount.py has it for Le Mans Ultimate
+        (None when there is neither). iRacing leaves out of the best the laps it takes away itself
+        (qualifying); with a best that is no marked lap nothing changes. Only the game's own lap time
+        counts for the laps seen (not the reader's own, sent while the game's has not come yet)."""
+        if last is not None and last > 0:
+            if c.last_off is False or c.last_inc is False:
+                if not any(abs(last - d) <= BEST_TOLERANCE_S for d in c.dropped):
+                    c.dropped = (c.dropped + [float(last)])[-20:]
+            elif c.pending is None and (c.own_best is None or last < c.own_best):
+                c.own_best = float(last)
+        if not (best > 0 and math.isfinite(best)):
+            return None
+        if not any(abs(best - d) <= BEST_TOLERANCE_S for d in c.dropped):
+            c.good_best = best
+            return best
+        got = [x for x in (c.good_best, c.own_best) if x is not None and x > 0]
+        return min(got) if got else None
 
     @staticmethod
     def _last_lap(c: _Car, raw: float, t: float) -> float | None:
@@ -2093,6 +2223,8 @@ TYRE_TEMP_VARS = (*[f"{w}tempC{s}" for w in WHEELS for s in "LMR"], "PlayerCarIn
 REPAIR_VARS = ("PlayerCarMyIncidentCount", "PitRepairLeft", "PitOptRepairLeft")
 # The pit limiter (limiter.py): optional, with a line of its own.
 LIMITER_VARS = ("EngineWarnings",)
+# The fuel set in the pit menu (pit_menu_fuel, menufuel.py): optional, with a line of its own.
+MENU_FUEL_VARS = ("PitSvFuel", "PitSvFlags")
 
 
 def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
@@ -2124,6 +2256,7 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
             print(f"  tyre temperature vars missing: {[n for n in TYRE_TEMP_VARS if not v.has(n)]}")
             print(f"  incident and repair vars missing: {[n for n in REPAIR_VARS if not v.has(n)]}")
             print(f"  pit limiter vars missing: {[n for n in LIMITER_VARS if not v.has(n)]}")
+            print(f"  pit menu fuel vars missing: {[n for n in MENU_FUEL_VARS if not v.has(n)]}")
         weekend = _dict(info.get("WeekendInfo"))
         me = next(c for c in snap.cars if c.id == snap.player_id)
         classes = sorted({str(d.get("CarClassShortName") or "") + "|" + str(d.get("CarClassID") or "")
@@ -2150,6 +2283,11 @@ def _report(map_name: str = MAP_NAME, polls: int | None = None) -> None:
               f"{v.get('PlayerTrackSurface')}  on track {v.get('IsOnTrack')}")
         print(f"  pit limiter: EngineWarnings {v.get('EngineWarnings')}  track type {weekend.get('TrackType')!r} -> "
               f"{snap.extra.get('limiter')}")
+        fuel_var = v.vars.get("PitSvFuel")
+        print(f"  pit menu fuel: PitSvFuel {v.get('PitSvFuel')} (unit {fuel_var.unit if fuel_var else None!r})  "
+              f"PitSvFlags {v.get('PitSvFlags')}  -> {snap.extra.get('pit_menu_fuel')}")
+        print(f"  lap counts: incidents {v.get('PlayerCarMyIncidentCount')}  surface {v.get('PlayerTrackSurface')}  "
+              f"-> this lap {me.lap_counts} last {me.last_lap_counts} {snap.extra.get('lap_invalid_why')}")
         print(f"  you app: #{me.number} {me.driver} [{me.cls}] P{me.place} lap {me.laps + 1} "
               f"{me.lap_frac * 100:.1f}% {me.speed_kph * 0.621371:.0f} mph pit={me.in_pit} last {me.last_lap_s} "
               f"best {me.best_lap_s} sectors {me.last_sectors} this lap {me.cur_sectors} stops {me.pit_stops}")

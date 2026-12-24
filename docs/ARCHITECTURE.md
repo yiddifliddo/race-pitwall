@@ -188,10 +188,10 @@ In words:
 | `tyres.py` | Tyre wear (per condition), laps left on the set, sets used, the wear re-measured after a hit | `TyreTracker` |
 | `punctures.py` | A puncture, corner by corner, from Le Mans Ultimate's flat flags and tyre pressures (the idea and the 30 kPa line from CrewChief V4), and when the tyre has been changed | `PunctureWatch` |
 | `lostparts.py` | A wheel or the bodywork off the car, from Le Mans Ultimate's `mDetached` flags (the idea from CrewChief V4), found only out on the track with the car driven live, until the repair; the words of its call | `LostPartWatch`, `lost_head()`, `lost_words()` |
-| `yellows.py` | Local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow; at most once a lap for each sector, never in the pit lane, only where every yellow is local (the idea from CrewChief V4); news only | `YellowWatch`, `yellow_state()`, `words()` |
+| `yellows.py` | Local yellows ahead: "Yellow in sector two." as the sector the car is in, or the next one, goes yellow; at most once a lap for each sector, never in the pit lane, only where every yellow is local (the idea from CrewChief V4); news only. iRacing, whose yellow gives no place: a car off the track and crawling 400 to 1000 m ahead, "Yellow in sector two, car off the track.", once for each off | `YellowWatch`, `yellow_state()`, `words()`, `CarsOffAhead`, `OffAheadWatch`, `off_words()` |
 | `hazards.py` | A stopped or slow car on the road ahead: "Stopped car ahead, on the left." about 8 s before the player reaches it (within 400 m); slow against the speed normally done at that spot (the player's own laps, else the lap profile), never the player's speed now; the side and off the track from the game; once a car, never for a car in the pits, never in Lone Qualify; news only | `CarsAhead`, `SpotSpeeds`, `HazardWatch`, `track_place()`, `words()` |
 | `limiter.py` | The pit limiter reminders ("Limiter." at the pit entry with it off, "Limiter off." 2 s after the pit exit with it on; each at most once per 30 s, only while driven live; the idea from CrewChief V4) and Main's limiter chip | `LimiterWatch`, `limiter_state()` |
-| `menufuel.py` | A Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting ("45L/4 laps", "+" and gallon settings, read by `lmu_source.parse_pit_fuel`; the forms from CrewChief V4) against what the next stop needs; the player's `menu_fuel_*` fields and the words "Pit menu fuel too low. Set 51 litres, 5 laps." | `menu_fuel_state()`, `laps_to_stop()`, `words()` |
+| `menufuel.py` | A Le Mans Ultimate car without virtual energy: the pit menu's `FUEL:` setting ("45L/4 laps", "+" and gallon settings, read by `lmu_source.parse_pit_fuel`; the forms from CrewChief V4) against what the next stop needs; iRacing's `PitSvFuel` with its FuelFill tick the same way (`iracing_source.pit_menu_fuel`); the player's `menu_fuel_*` fields and the words "Pit menu fuel too low. Set 51 litres, 5 laps." | `menu_fuel_state()`, `laps_to_stop()`, `words()` |
 | `brakes.py` | The brake temperatures (Le Mans Ultimate's `mBrakeTemp`, kelvin): each lap judged whole against the class's lines (CrewChief V4's iron and ceramic brake types), the words of the warning | `BrakeLap`, `lap_states()`, `warning_words()`, `brake_lines()` |
 | `hits.py` | The player's own spin, contact or lump of tread off the tyres, and when it stops describing the car | `HitTracker` |
 | `damagecost.py` | Le Mans Ultimate: what the damage costs a lap (the median of the 2 clean laps after the dent total rose, less the median of the last 5 clean undamaged laps on these tyres), and once a damage episode, in a race, whether repairing it at the next stop pays (cost x the laps after that stop against the repair's seconds); the words of its call | `DamageCost`, `cost_words()` |
@@ -550,7 +550,8 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
 - adds `limiter_values()` (for `limiter.py`), when the build publishes
   `EngineWarnings` (`LIMITER_VARS`): `extra["limiter"]` with `on` from its pit
   speed limiter bit (0x10), `available` unless `WeekendInfo` `TrackType` is an
-  oval (or "super speedway"), `live` from `IsOnTrack`, and `near_pits` on the approach to the pit
+  oval (or "super speedway"), `live` from `IsOnTrack` and only while the player drives (not away: a
+  replay at live time, a team-mate), and `near_pits` on the approach to the pit
   lane (`PlayerTrackSurface` 2); not seen live;
 - for the stopped or slow car call (`hazards.py`): each car's `off_track`
   (`CarIdxTrackSurface` 0, OffTrack; no side), `pit_detail["approaching_pits"]`
@@ -579,8 +580,18 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   is False from then to the line and `last_lap_counts` False for that lap at
   the line (None otherwise, never True: iRacing itself says nothing). The
   engineer and `rivallaps` then leave it out as a lap Le Mans Ultimate does not
-  count, the lap log saying `invalid_from` `"off_track"` (`_counts_word()`);
+  count, the lap log saying `invalid_from` `"off_track"` (`_counts_words()`,
+  from `extra["lap_invalid_why"]`); the player's 1x marks the lap too
+  (`_watch_incident()`: `PlayerCarMyIncidentCount` up by exactly 1, not on the
+  out-lap, before a race's green or while away, a 1x within `INCIDENT_LAG_S`
+  of the line after an off on the lap before being that lap's), `invalid_from`
+  `"incident_1x"`, and a best lap from a marked lap is replaced (`_own_best()`);
   not seen live;
+- reads the pit menu's fuel (`pit_menu_fuel()`): `PitSvFuel`, the litres to
+  add, and the FuelFill bit of `PitSvFlags` (`PIT_SV_FUEL_FILL`), as
+  `extra["pit_menu_fuel"]` in the form `menufuel.py` takes (a "+" setting, no
+  steps, `ticked`, `menu_l`; `set_l` 0 when not ticked), held while away;
+  None for kWh or a build without them; not seen live;
 - `CarSnap.est_frac` from `CarIdxEstTime` over the car's class
   `CarClassEstLapTime` (`est_fraction()`: only from 0 to 1.05 of the class lap,
   within a quarter of a lap of `CarIdxLapDistPct`, in the world); not seen live;
@@ -913,6 +924,13 @@ Its parts:
   player's `cur_sectors`), with `watch` (a game with local yellows only, driven
   live, not `no_racing`, not in the pit lane); None when the source gives no
   sector flags. The call is `PitCalls`' (`yellows.YellowWatch`).
+- **A car off the track ahead** (`yellows.CarsOffAhead`, iRacing only):
+  `state["off_ahead"]`, the cars off the track and crawling ahead, with
+  `watch` and `quiet`; None unless the source sends `full_course_yellow`. The
+  call is `PitCalls`' (`yellows.OffAheadWatch`), in the same slot as the
+  sector call when that has nothing to say. `yellows.off_phrases()` is every
+  call it can make: server.py has the voice make them beforehand, only while
+  `state["off_ahead"]` is given (iRacing), never for Le Mans Ultimate.
 - **The locked plan** (`select_plan`, `_guide`): re-worked on every update with
   `plans.follow_plan`; produces the countdown and the `orders`.
 - **Where the car comes out** (`_add_rejoins`, with `rejoin.py`): on every update,

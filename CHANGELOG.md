@@ -10,6 +10,34 @@ While the version starts with 0, anything can still change between versions.
 
 ### Added
 
+- iRacing: a yellow ahead from a car off the track. iRacing gives no place
+  for a local yellow, so Bernie said nothing of one with iRacing. Now a car
+  off the track ahead (`CarIdxTrackSurface`), slower than 37 mph for a second,
+  is said once as it comes within 1000 m ahead (from 400 m on the stopped or
+  slow car call says it): "Yellow in sector two, car off the track.", or "two
+  cars off the track.". A car running wide at speed is nothing; a car parked
+  off the track is said once; again only after the car has been back on the
+  track for 5 s and goes off again, and never within a minute. Never on an
+  oval, under a caution, in Lone Qualify, on pit road, at the start or with
+  you not driving, and never a car in the pits, on its way in or just out.
+  Urgent, short and news only: it changes no stop or plan. New
+  `state["off_ahead"]`. The idea comes from CrewChief V4 (MIT licence), whose
+  iRacing side calls an incident ahead from a car stopped off the road; our
+  code is our own. Not yet seen live. Le Mans Ultimate as it was (its sector
+  flags give "Yellow in sector two.").
+- iRacing: the fuel set in the pit menu. The app now reads the litres to add
+  (`PitSvFuel`) and whether fuel is ticked (`PitSvFlags`), and checks them
+  against the next stop as it does Le Mans Ultimate's FUEL item: Main's fuel
+  panel shows "Pit menu fuel: set +30L · needs +42L", the Pit screen warns
+  "Pit menu fuel too low: set +42L" (or "Pit menu fuel not ticked: set
+  +42L"), and Bernie says "Pit menu fuel too low. Set plus 42 litres." or
+  "Pit menu fuel not ticked. Set plus 42 litres." once a stint, after the
+  3-laps countdown. The rejoin's range from a lap out now runs to the fuel the
+  menu puts in, not a full tank. Read only: the app never changes the pit
+  menu. New `extra["pit_menu_fuel"]` for iRacing, `player.menu_fuel_ticked`.
+  The idea comes from CrewChief V4 (MIT licence), which reads the same
+  variables; our code is our own. Not yet seen live. Le Mans Ultimate as it
+  was.
 - API Costs in the start window. Right under the Claude key (**Add or
   change the key...**, **Remove key** and the "Key loaded" tick), the start
   window now shows **API Costs**: the last session's Claude calls and what
@@ -103,6 +131,31 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- iRacing: a lap with a 1x now does not count. iRacing gives a 1x for four
+  wheels off the track, and the app only knew a lap was off when it saw your
+  car off the track itself, which a short cut between two readings can miss.
+  Now your incident points (`PlayerCarMyIncidentCount`) going up by exactly 1
+  mark the lap in progress as one that does not count, as an off already did:
+  it is left out of the pace, best laps, sector bests, the lap comparisons,
+  the practice data run and the car book, and the lap log says `invalid_from`
+  `incident_1x`. A 2x (a loss of control) or a 4x (contact) is not a cut and
+  marks nothing. Never on the out-lap, never before a race's green (the grid,
+  the pace laps), never while you are not driving (the count is read afresh
+  when you are back), and a 1x a moment after the line for an off seen just
+  before it belongs to the lap before. A best lap iRacing gives that is such
+  a lap is replaced by your best before it. The idea comes from CrewChief V4
+  (MIT licence), which marks the lap invalid on a 1x; our code is our own.
+  Not yet seen live. Le Mans Ultimate as it was.
+- iRacing: the pit limiter reminders while a replay plays. Watching a replay
+  at live time, iRacing's `EngineWarnings` is the replayed car's, so "Limiter."
+  or "Limiter off." could be said for a car you were not driving. Now the
+  limiter reminders are made only while you drive the car (not in a replay, not
+  while a team-mate drives). Not yet seen live.
+- iRacing: the slower classes ahead early in a session. Checked and now
+  tested: with no laps yet and no `CarClassRelSpeed`, the classes' estimated
+  lap times (`CarClassEstLapTime`) alone say which class is slower, so "GT3
+  ahead, 3 seconds." is said from the first lap, as CrewChief V4 takes the
+  estimate for a class's pace. No change to how it works.
 - iRacing: the grid order before the green. On the grid and through the pace
   laps iRacing's own positions are 0, so the app placed the cars by their
   car index: the wrong place, class place and cars ahead and behind on the

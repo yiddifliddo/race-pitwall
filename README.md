@@ -68,7 +68,11 @@ and troubleshooting, in plain words. This README is the project overview.
   one goes yellow, Bernie says it once, "Yellow in sector two." (the idea from
   CrewChief): at most once a lap for each sector, never in the pit lane, and
   nothing when it clears. News only: a yellow never makes a stop cheap and
-  never brings a box call. Not with iRacing.
+  never brings a box call. iRacing gives no place for a local yellow, so
+  there a car off the track and crawling 400 to 1000 m ahead is the yellow
+  ahead: "Yellow in sector two, car off the track." (the idea from
+  CrewChief), once for each off; never on an oval, under a caution or in Lone
+  Qualify. Not yet seen live.
 - **Stopped or slow car ahead:** as you come up to a car on the road ahead
   (within 400 m, about 8 seconds before you reach it) that has stopped or is
   much slower than the speed you normally do at that spot, Bernie says it
@@ -125,9 +129,11 @@ and troubleshooting, in plain words. This README is the project overview.
   not count, so a lap on which a car leaves the track (iRacing's own track
   surface reading: your car's `PlayerTrackSurface`, the others'
   `CarIdxTrackSurface`) is left out of pace the same way: no lap time, best
-  lap, average, sector best, practice data or car book figure. iRacing itself
-  still counts it in a race; a cut that stays on the track counts. Not yet
-  seen live.
+  lap, average, sector best, practice data or car book figure. Your own lap
+  with a 1x (iRacing's incident point for four wheels off) is left out the
+  same way, never on the out-lap or before the green (the idea from
+  CrewChief). iRacing itself still counts it in a race; a cut that stays on
+  the track with no 1x counts. Not yet seen live.
 - **Weather and tyres:** rain, track wetness and its trend (getting wetter,
   drying), track and air temperature and wind in mph, from both games; which
   kind of tyre every car is on (slicks, inters, wets); and the lap-time
@@ -1201,8 +1207,11 @@ what the stop puts in. The main screen shows "Pit menu fuel: set 45L/4 laps ·
 needs 51L/5 laps" with a warning when it puts in too little, the pit screen
 warns too, and the voice says "Pit menu fuel too low. Set 51 litres, 5 laps."
 once a stint from three laps out. You set the menu; the app never changes it.
+In iRacing the app reads the pit menu's fuel to add and its tick box
+(`PitSvFuel`, `PitSvFlags`) and checks them the same way: "Pit menu fuel too
+low. Set plus 42 litres.", or "Pit menu fuel not ticked. Set plus 42 litres."
 The idea comes from CrewChief V4. See
-[the user manual](docs/USER-MANUAL.md#pit-menu-fuel-le-mans-ultimate).
+[the user manual](docs/USER-MANUAL.md#pit-menu-fuel-le-mans-ultimate-and-iracing).
 
 ### Undercut
 
@@ -1368,6 +1377,7 @@ are in the pits, and never after the flag.
 | There is not enough fuel or energy for another lap, with a plan locked or not | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) |
 | Le Mans Ultimate fuel-ratio car: the pit menu's ratio is too low for the next stint, three laps or less before the stop (once a stint) | "Fuel ratio too low. Set 0.95." |
 | Le Mans Ultimate car without virtual energy: the pit menu's FUEL setting puts in too little for the next stop, three laps or less before it (once a stint) | "Pit menu fuel too low. Set 51 litres, 5 laps." ("Set plus 30 litres, 3 laps." with "+" settings) |
+| iRacing: the pit menu's fuel to add (`PitSvFuel`) puts in too little for the next stop, or fuel is not ticked, three laps or less before it (once a stint) | "Pit menu fuel too low. Set plus 42 litres." ("Pit menu fuel not ticked. Set plus 42 litres.") |
 | A tyre is two laps or less from the wear limit, and will really reach it before the stop that changes it and before the flag (not when the stop puts a new tyre on that wheel first, nor when the race most likely ends first) | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." (the tread as % left, as the game shows it) |
 | Le Mans Ultimate: a puncture (the game marks the tyre flat, it reads under 30 kPa, or it has lost 30 kPa more than any other tyre since the pit exit and is the lowest of the four, for 2 seconds). Said first, at once and once, never in the pit lane | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." It is the box call itself: the stop is planned for this lap with at least that tyre's axle new. |
 | Le Mans Ultimate: a wheel or the bodywork comes off (the game's own flags), out on the track with you driving. Said first of all, at once and once for each part lost, never in the pit lane, at the monitor or in a replay | "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." With the box call for the lap still to say it is that call too, with what the car takes: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." The stop is planned for this lap with the repair. |
@@ -1375,6 +1385,7 @@ are in the pits, and never after the flag.
 | You come into the pit lane with the pit limiter off (Le Mans Ultimate and iRacing, while you are driving; at most once every 30 s) | "Limiter." (at once, ahead of any other call) |
 | The pit limiter is still on 2 seconds after the pit exit (at most once every 30 s) | "Limiter off." |
 | Le Mans Ultimate (and the demo race): the sector you are in or the next one goes yellow, while you are driving out on the track. At most once a lap for each sector; nothing when it clears; never a reason to pit | "Yellow in sector two." ("Yellow in sectors two and three.", or "Yellow in all three sectors." when the game lights every sector) |
+| iRacing (it gives no place for a local yellow): a car off the track and crawling (under 37 mph for a second) 400 to 1000 m ahead on the road. Once for each off, never twice within a minute; never on an oval, under a caution, in Lone Qualify, in the pit lane or at the start; never a reason to pit | "Yellow in sector two, car off the track." ("Yellow in sector two, two cars off the track.") |
 | Le Mans Ultimate, iRacing and the demo race: a car within 400 m on the road ahead has stopped (under 6 mph) or is much slower than the speed you normally do at that spot (under 55% of it and at least 31 mph under; only once a lap has been driven), and you will reach it within 8 seconds. Said first, once for each car (again only 30 s on; a car parked off the track once only; a slow car that stops is said again as stopped). Never for a car in the pits (nor slow for one on its way in or just out), never with you in the pits or not driving, never in iRacing's Lone Qualify, never on the grid or with most of the field slowed | "Stopped car ahead, on the left." ("Slow car ahead, off track on the right.", "Stopped car ahead, in the middle.", "Stopped cars ahead." for several; iRacing gives no side: "Stopped car ahead, off track.") |
 | Races only, once a lap a few seconds after the line, from lap 2 (not on the lap before a stop, the in-lap or the out-lap): the gaps to the cars one place ahead and behind in your class, each side only when more than 1 second | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." (`--gap-calls off` stops it) |
 | Any session: you beat your own best time in a sector this session, as soon as the sector is done (the first time in each sector is not said; nor a best that would sound the same as the one before) | "Fastest sector 2, 31.42." or "Fastest sector 3, 1 minute 2.35." (`--sector-calls off` stops it) |

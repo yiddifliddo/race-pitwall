@@ -68,7 +68,8 @@ class CarSnap:
     # sector bests, the practice data run or the car book). None: not known (an out-lap or an in-lap,
     # the flag not yet seen at "count", the simulator). iRacing gives no such flag: its reader sets
     # False for a lap on which the car left the track (PlayerTrackSurface for the player,
-    # CarIdxTrackSurface for the others: OffTrack), the app's own inference, and None otherwise.
+    # CarIdxTrackSurface for the others: OffTrack) or, the player's, with a 1x on it (the incident
+    # points up by exactly 1), the app's own inference, and None otherwise.
     lap_counts: bool | None = None
     last_lap_counts: bool | None = None
     # The share of a lap's time the car has used to reach where it is, by the game's own estimate

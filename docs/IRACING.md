@@ -204,11 +204,12 @@ end at the leader's first crossing after the clock. **Not yet seen live.**
 | `best_lap_s` | `CarIdxBestLapTime` | None when 0, below 0 or not a number. |
 | `last_sectors` | Your car only, timed by the reader | See [Sector times](#sector-times). |
 | `cur_sectors` | Your car only, timed by the reader | Sectors 1 and 2 of the lap in progress, each as it is done; None until sector 1 is. See [Sector times](#sector-times). |
-| `extra["lap_invalid"]` | Not sent | iRacing gives no lap-invalid flag the reader can use (`LapDelta..._OK` only says a delta exists). |
+| `extra["lap_invalid"]` | Not sent | iRacing gives no lap-invalid flag the reader can use (`LapDelta..._OK` only says a delta exists). The reader's own reading is `lap_counts` below. |
+| `extra["lap_invalid_why"]` | What marked your lap in `lap_counts` | `{"lap": [...], "last": [...]}`: `off_track` (`PlayerTrackSurface`), `incident_1x` (a 1x), for the lap in progress and the lap completed last; the lap log's `invalid_from` takes them. |
 | `lap_start_s` | Timed by the reader at each crossing | The first lap of a race starts at the green flag. |
 | `compound`, `compound_from` | `CarIdxTireCompound`, an index named through your car's `DriverTires` list in the session text | Cars of your model (`CarPath`): `game`. Other models in your class: `mapped`, a guess (the lists usually run dry first, Wet last), shown in grey italics. Other classes: not named (their lists differ); the app works their tyres out from when they pit. |
 | `pit_detail` | `CarIdxTrackSurface` (in the pit stall, or not in the world: the garage), `UserName`, `CarIsAI` | For judging each stop (see [STRATEGY.md](STRATEGY.md#every-cars-stops)): `in_stall`, `garage`, `driver_key` (a short salted code made from the name and held in memory only, never the name; in a team car its change starts that car's pace laps again, `rivallaps.py`), `control` (player, AI or online). iRacing gives no other car's fuel, tyre wear, dents or service, and its crew fills and changes tyres at the same time, so every verdict on another car's stop is a guess, worked out from the time stood and the laps since its last fill, and a long fill hides a tyre change (tyres not known). |
-| `lap_counts`, `last_lap_counts` | Inferred from `PlayerTrackSurface` (your car) and `CarIdxTrackSurface` (every car) | Whether a lap counts for pace (Le Mans Ultimate's `mCountLapFlag`). iRacing gives no such flag for any car, so the reader infers one: a lap on which the car is seen off the track (surface 0, OffTrack: all four wheels off) is a lap that does not count for pace. Your car: one reading of `PlayerTrackSurface` (else its `CarIdxTrackSurface`); another car: two readings in a row, as its position comes over the network and one stray reading is not an off. Not judged in the pit lane or out of the world. `lap_counts` is False from the off to the line and `last_lap_counts` False for that lap at the line; otherwise both are None (never True: iRacing itself says nothing). Such a lap is left out of pace, best laps, sector bests, the practice data run and the car book exactly as a lap Le Mans Ultimate does not count, and the lap log says `invalid_from` `off_track`. iRacing itself still counts it in a race (it gives incident points instead), and a cut that keeps two wheels on the track still counts. **Not yet seen live.** |
+| `lap_counts`, `last_lap_counts` | Inferred from `PlayerTrackSurface` (your car) and `CarIdxTrackSurface` (every car) | Whether a lap counts for pace (Le Mans Ultimate's `mCountLapFlag`). iRacing gives no such flag for any car, so the reader infers one: a lap on which the car is seen off the track (surface 0, OffTrack: all four wheels off) is a lap that does not count for pace. Your car: one reading of `PlayerTrackSurface` (else its `CarIdxTrackSurface`); another car: two readings in a row, as its position comes over the network and one stray reading is not an off. Not judged in the pit lane or out of the world. `lap_counts` is False from the off to the line and `last_lap_counts` False for that lap at the line; otherwise both are None (never True: iRacing itself says nothing). Such a lap is left out of pace, best laps, sector bests, the practice data run and the car book exactly as a lap Le Mans Ultimate does not count, and the lap log says `invalid_from` `off_track`. Your lap is also marked by a 1x: `PlayerCarMyIncidentCount` up by exactly 1 (iRacing's four wheels off; 2x and 4x are a loss of control or contact, not a cut), as [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence) marks the lap invalid; the lap log says `incident_1x`. Not on the out-lap (a lap with any time on pit road or out of the world), not before a race's green flag (the grid, the pace laps), not while you are not driving (the count is read afresh when you are back), and a 1x within 3 s after the line, with the car seen off the track on the lap before and not since, is that off's, counted a moment late. A best lap iRacing gives (`CarIdxBestLapTime`) that is a lap so marked is replaced by your best before it or the laps seen not marked. iRacing itself still counts such a lap in a race (it gives incident points instead), and a cut that keeps two wheels on the track still counts. **Not yet seen live.** |
 | `est_frac` | `CarIdxEstTime` over the car's class `CarClassEstLapTime` | Where the car is in the lap's time (0 to 1), from iRacing's own estimate. Sent only for a car in the world whose estimate is from 0 to 1.05 times its class lap (just over is taken as the line) and within a quarter of a lap of its `CarIdxLapDistPct` (across the line the two can disagree for an update); None otherwise, or when the build does not publish `CarIdxEstTime`. Used for the gaps in seconds until the app's lap profile has a lap of its own (the first lap of a race, after a reset): see [STRATEGY.md](STRATEGY.md#gaps-and-rivals). **Not yet seen live.** |
 | `behind_leader`, `behind_next` | Not sent | The game's own timing gaps, used in a Le Mans Ultimate race. iRacing's `CarIdxF2Time` (the time behind the leader in a race, the best lap otherwise) is not read: [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) never uses a game gap for iRacing either, and it has not been checked live here. So iRacing's gaps in a race stay the app's own, from each car's pace and the lap shape. In practice, qualifying and warm-up they are the differences in best laps (`best_lap_s`), as in Le Mans Ultimate (see [STRATEGY.md](STRATEGY.md#gaps-and-rivals)). |
 | `off_track`, `side` | `CarIdxTrackSurface` 0 (OffTrack); no side | For the stopped or slow car call (`hazards.py`): "Stopped car ahead, off track." iRacing gives no side for another car, so `side` is None and the call never says left or right. `pit_detail["approaching_pits"]` (surface 2) keeps a car slowing for the pits from being called slow. **Not yet seen live.** |
@@ -253,7 +254,11 @@ The traffic calls use these classes in iRacing too: a faster class closing
 from behind, and, driving a GTP or an LMP2, the slower classes ahead ("GT3s
 ahead, two cars, 3 seconds.", once per group; see the user manual's
 [Slower classes ahead](USER-MANUAL.md#slower-classes-ahead)). Which classes are
-slower comes from `CarClassRelSpeed` first. A car is stopped (never called)
+slower comes from `CarClassRelSpeed` first (when the classes' figures differ),
+then the session's best laps, then `CarClassEstLapTime`: early in a session,
+with no laps yet and no relative speed published, the classes' estimated laps
+alone say which is slower, as CrewChief V4 takes the estimate for a class's
+pace (tested with a GTP on 95 s against GT3s on 110 s). A car is stopped (never called)
 when its `speed_kph` above, from how fast its lap distance grows, is under 11
 mph; a car on pit road or out of the race (`ReasonOutStr`) is never called
 either. In Lone Qualify none of these calls is made, nor the blue flag, and
@@ -277,12 +282,47 @@ every car's lap distance and its speed as above, and `CarIdxTrackSurface` for
 off the track. Never in Lone Qualify; under a caution only a stopped car is
 said, never a slow one. **Not yet seen live.**
 
+### A local yellow ahead: a car off the track
+
+iRacing gives no place for a local yellow: only your own flag, shown near the
+incident. So Le Mans Ultimate's "Yellow in sector two." (its sector flags) is
+not said with iRacing, and the yellow ahead is worked out from the cars, as
+[CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence) does
+with its "improvised incident calling" (a car stopped ahead within 1000 m, not
+on ovals, not under a caution) and its reading of `CarIdxTrackSurface` (a car
+not on the track is off the road); our code is our own (`yellows.CarsOffAhead`,
+`yellows.OffAheadWatch`, `state["off_ahead"]`):
+
+- A car off the track: `CarIdxTrackSurface` 0 (OffTrack) and slower than 37
+  mph (60 km/h), both for a second without a break: a car running wide at
+  speed is not an incident. Never a car on pit road, in its
+  garage, out of the race, on the approach to the pits (surface 2) or out of the
+  pit lane less than 10 s ago.
+- Said once, as it comes within 1000 m ahead on the road (no more than half a
+  lap), while still beyond 400 m (nearer, the stopped or slow car call above says
+  it): "Yellow in sector two, car off the track.", "Yellow in sector two, two
+  cars off the track." (the sector of the nearest, from `SplitTimeInfo`;
+  "Yellow ahead, car off the track." without it). Once for each off: again only
+  after the car has been back on the track or in the pits for 5 s and goes off
+  again, and never within a minute of the last time. A car parked off the track
+  lap after lap is said once.
+- Never on pit road, with you not driving, at the start (`no_racing`), with
+  your own car under 31 mph, with most of the field slow, under a full-course
+  caution, on an oval (`TrackType`), in Lone Qualify, or after the flag. A car
+  off while nothing may be said counts as said, so there is no burst of calls
+  after.
+- Urgent and short, dropped rather than said late, news only: it changes no
+  stop, plan or box call.
+
+**Not yet seen live:** how soon `CarIdxTrackSurface` reads OffTrack for a car
+in the gravel, and whether iRacing's own local yellow comes with it.
+
 ### Flags
 
 | What | How it is read |
 |---|---|
 | Full-course caution | The `caution` or `cautionWaving` bit of `SessionFlags`. The flag is "yellow", all three sectors are yellow, and `extra["full_course_yellow"]` is true (false with no caution out). That key, not the flag or the sector lights, is what makes a stop cheap in the plans: Le Mans Ultimate has no full-course yellow and its reader never sends it. |
-| Local yellow | The `yellow` or `yellowWaving` bit. iRacing shows it to the driver near an incident, without saying where, so the app lights the sector your car is in. The flag stays "green". Bernie's "Yellow in sector two." (`yellows.py`) is not said with iRacing: it is only for a game whose yellows are all local (Le Mans Ultimate), and iRacing's yellow sectors are the driver's own flag or the caution. |
+| Local yellow | The `yellow` or `yellowWaving` bit. iRacing shows it to the driver near an incident, without saying where, so the app lights the sector your car is in. The flag stays "green". Bernie's "Yellow in sector two." from the sector flags (`yellows.py`) is not said with iRacing: it is only for a game whose yellows are all local (Le Mans Ultimate), and iRacing's yellow sectors are the driver's own flag or the caution. With iRacing the yellow ahead is a car off the track ahead: see [A local yellow ahead: a car off the track](#a-local-yellow-ahead-a-car-off-the-track). |
 | Finish | `SessionState` 5 or later, or the `checkered` bit. No yellow is shown after it. In practice, qualifying and warm-up the lap after the clock comes first: see [The end of practice and qualifying](#the-end-of-practice-and-qualifying). |
 | White flag | The `white` bit (0x2): a race's last lap (`extra["white_flag"]`, `extra["race_end_laps"]`): see [Timed races: the white flag](#timed-races-the-white-flag). |
 | Pits closed | `PitsOpen` false while the caution is out (`extra["pits_open"]`; `model.pits_closed`, `state["session"]["pits_closed"]`). iRacing closes the pits as its caution comes out, until the field is behind the pace car, and a stop then is penalised. While they are closed no stop is cheap (the plans are worked out as under green), no undercut or cover is offered, and nothing said has "box" in it: the box calls, the countdown and the rest are held until the pits open, a puncture, a failed tyre, a lost wheel and a penalty are said with "Pits closed." in place of the box words, and only an emergency (fuel or energy that will not last until one lap past the next pit entry) gets "Pits closed. Fuel won't last: box as soon as they open." When they open with something held: "Pits open.", then the box call due. Main and the Pit screen say "Full course yellow · Pits closed" and **PITS CLOSED** for a box-this-lap call. Pits open under the caution: the stop is cheap as before. The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), whose iRacing reader splits a caution into its pits-closed and pits-open phases from `PitsOpen`; our code is our own. **Not seen live.** |
@@ -304,13 +344,13 @@ said, never a slow one. **Not yet seen live.**
 | `extra["new_tyres_left"]` | `LFTiresAvailable` ... `RRTiresAvailable`: 4 x the fewest left on any corner | 255 means unlimited (None). Without the per-corner values, 4 x `TireSetsAvailable`. Without either, the app counts sets against `--tyre-sets`. |
 | `extra["compounds_available"]` | `DriverTires` in the session text | Whether the car has wets: no box call for wets without them. |
 | `extra["pit_menu_tyres"]` | `PitSvTireCompound`, named through `DriverTires` | Only when `PitSvFlags` ticks a tyre change (the four tyre bits); otherwise None, and the app knows new tyres are not set ("Pit menu: set New Wet" if the crossover calls for them). |
-| `extra["pit_menu_fuel"]` | Never sent | The pit menu's fuel setting checked against the next stop ("Pit menu fuel too low. Set 51 litres, 5 laps.", `menufuel.py`) is Le Mans Ultimate's `FUEL:` item only. iRacing's pit fuel setting (`PitSvFuel`) is not read, so the player's `menu_fuel_mode` stays false. |
+| `extra["pit_menu_fuel"]` | `PitSvFuel` (litres to add), `PitSvFlags` (its FuelFill bit, 0x10) | The fuel set in the pit menu (`iracing_source.pit_menu_fuel`), in the same form as Le Mans Ultimate's `FUEL:` item: a "+" setting (`add` true) of `set_l` litres, `text` "+30L", no menu steps, `ticked`, and `menu_l` (the amount the menu holds). `PitSvFuel` is the litres to ADD at the stop, and goes in only when fuel is ticked: unticked, `set_l` is 0 and `text` "+0L, fuel not ticked". It is checked against the next stop as Le Mans Ultimate's item (`menufuel.py`): Main's fuel panel shows "Pit menu fuel: set +30L · needs +42L", the Pit screen warns "Pit menu fuel too low: set +42L" (or "Pit menu fuel not ticked: set +42L"), and Bernie says "Pit menu fuel too low. Set plus 42 litres." or "Pit menu fuel not ticked. Set plus 42 litres." once a stint, straight after the 3-laps countdown. What goes in is capped at the room in the tank (iRacing fills only to the limit). The rejoin's range from a lap out runs to the stop with the menu's fill instead of a full tank (`Engineer._plan_fill`, `fill_from` "menu"). Held at its last reading while you are not driving. None when either variable is not published or `PitSvFuel`'s unit is not litres (an electric car's kWh). The idea and the bits come from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), which reads the same two variables; our code is our own. Read only: the app never changes the pit menu. **Not seen live:** whether iRacing unticks fuel after each stop, and the unit with imperial units set. |
 | `extra["tread_live"]` | Always False | Tells the app the tread is measured only in the pit stall (see [Tyre wear only in the pits](#tyre-wear-only-in-the-pits)), so a hit on track never claims tyre loss. |
 | `extra["incident_points"]` | `PlayerCarMyIncidentCount` | Your incident points so far, 0 or more. Used to see your own spin or contact (see [Your own spin or contact](#your-own-spin-or-contact)). Left out when the build does not publish it. **Not seen live.** |
 | `extra["pit_repair_s"]` | `PitRepairLeft` (seconds) | The required repair still to do in the pits. Sent whenever it is published, 0 included (0 = nothing left to repair, so a finished repair clears the old figure). Added to the first stop of every plan. A value that is not a number, below 0 or 36,000 s or more is left out. **Not seen live.** |
 | `extra["pit_opt_repair_s"]` | `PitOptRepairLeft` (seconds) | The optional repair, read the same way. Passed on in the state (`damage.optional_s`) but not shown on the pages and not added to the plans. **Not seen live.** |
 | `extra["brake_temps_c"]` | Never sent | iRacing publishes no brake temperature (CrewChief's iRacing side says the same), so Main shows no brakes and the brake warning (`brakes.py`) is never said. |
-| `extra["limiter"]` | `EngineWarnings` (its pit speed limiter bit, 0x10), `WeekendInfo` `TrackType`, `IsOnTrack`, `PlayerTrackSurface` | For the pit limiter reminders (`limiter.py`; the idea, the bit and the oval rule from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4), MIT licence): `on` from the bit, `available` unless the track type is an oval (any "oval" type, or "super speedway"; iRacing does not say which cars have a limiter, and CrewChief takes none on ovals), `live` from `IsOnTrack` (you in the car; a replay is never read at all), `near_pits` on the approach to the pit lane (`PlayerTrackSurface` 2). "Limiter." at the pit entry with it off; "Limiter off." 2 s after the pit exit with it still on, once the car is past the approach to the pits (at some tracks the pit exit runs straight into it). Left out when the build does not publish `EngineWarnings`: no reminders then. **Not seen live.** |
+| `extra["limiter"]` | `EngineWarnings` (its pit speed limiter bit, 0x10), `WeekendInfo` `TrackType`, `IsOnTrack`, `PlayerTrackSurface` | For the pit limiter reminders (`limiter.py`; the idea, the bit and the oval rule from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4), MIT licence): `on` from the bit, `available` unless the track type is an oval (any "oval" type, or "super speedway"; iRacing does not say which cars have a limiter, and CrewChief takes none on ovals), `live` from `IsOnTrack` (you in the car) and only while you drive it (not while a replay plays at live time or a team-mate drives: `extra["not_driving"]`; a replay gone back in time is never read at all), `near_pits` on the approach to the pit lane (`PlayerTrackSurface` 2). "Limiter." at the pit entry with it off; "Limiter off." 2 s after the pit exit with it still on, once the car is past the approach to the pits (at some tracks the pit exit runs straight into it). Left out when the build does not publish `EngineWarnings`: no reminders then. **Not seen live.** |
 
 ### Weather
 
@@ -490,9 +530,9 @@ have no sector times.
   sim shows it. With fewer than two split points inside the lap (and none saved
   with the track map) there are no sector times and no sector calls.
 - iRacing has no lap-invalid flag the reader can use. A lap on which you leave
-  the track (`PlayerTrackSurface` OffTrack) is taken as one that does not count,
-  so no sector of it from the off is a best; a cut that stays on the track can
-  still count as a best. Sectors partly in the pit lane, under a
+  the track (`PlayerTrackSurface` OffTrack) or pick up a 1x is taken as one that
+  does not count, so no sector of it from the off is a best; a cut that stays on
+  the track with no 1x can still count as a best. Sectors partly in the pit lane, under a
   full-course caution, or in the first seconds after the green never count.
 
 ### Places
@@ -764,6 +804,9 @@ of practice and qualifying after the lap in progress, and the white flag with
 the race length and the clock set going again. `tests/test_iracing_quirks.py`
 adds a car slot taken over by a different driver, the classes by
 `CarClassID`, the speed spikes and your car past the 64 cars.
+`tests/test_iracing_queued.py` adds the 1x lap, the pit menu's fuel, the
+limiter during a replay, the slower classes from `CarClassEstLapTime` and the
+car off the track ahead.
 
 One test runs a whole 60-minute simulated race through the stand-in as iRacing
 would present it: car 0 is the pace car, laps start at -1 on the grid, the last
@@ -889,10 +932,26 @@ python -m race_engineer.iracing_source
       (`endgap.py`).
 - [ ] The pit limiter: `EngineWarnings` with the limiter on and off (the
       printout's "pit limiter" line), "Limiter." at the pit entry with it off,
-      "Limiter off." after the exit with it on, and `TrackType` on an oval.
+      "Limiter off." after the exit with it on, `TrackType` on an oval, and no
+      reminder while watching a replay at live time.
 - [ ] A lap off the track: `PlayerTrackSurface` 0 when all four wheels are off
       (and not for two), the lap left out of the pace and the best lap, the lap
       log's `invalid_from` `off_track`; another car's off read twice in a row.
+- [ ] A 1x: `PlayerCarMyIncidentCount` up by 1 for four wheels off (the
+      printout's "lap counts" line: this lap False, `incident_1x`), how soon
+      after the off it comes (the app takes a 1x within 3 s of the line after
+      an off seen on the lap before as that lap's), none on the out-lap, and
+      the lap left out of the pace and the best lap.
+- [ ] The pit menu's fuel: `PitSvFuel` (the printout's "pit menu fuel" line,
+      with its unit) as you set the fuel to add, `PitSvFlags` 0x10 with fuel
+      ticked and not, whether iRacing unticks it after a stop, and the
+      unit with imperial units set; "Pit menu fuel: set +30L · needs +42L" on
+      Main, and "Pit menu fuel too low. Set plus 42 litres." (or "not
+      ticked") once a stint after the 3-laps countdown.
+- [ ] A car off the track ahead: `CarIdxTrackSurface` 0 for a car in the
+      gravel 400 to 1000 m ahead, "Yellow in sector two, car off the track."
+      once, nothing for a car running wide at speed, on an oval, under a
+      caution or in Lone Qualify.
 - [ ] `CarIdxEstTime`: published by the build, from 0 at the line to about the
       class's `CarClassEstLapTime`, and the first lap's gaps in seconds close
       to the sim's own.
@@ -1003,7 +1062,12 @@ It shows:
 - once: the incident and repair variables the sim does not publish;
 - the incidents: raw `PlayerCarMyIncidentCount`, `PitRepairLeft` and
   `PitOptRepairLeft`, and the incident points and repair times the app makes of
-  them.
+  them;
+- once: the pit menu fuel variables the sim does not publish;
+- the pit menu's fuel: raw `PitSvFuel` with its unit and `PitSvFlags`, and the
+  setting the app makes of them (`extra["pit_menu_fuel"]`);
+- the lap counts: the incident points and `PlayerTrackSurface`, and whether the
+  lap in progress and the last lap count, with what marked them.
 
 While there is no data it prints the waiting message instead, once each time it
 changes.

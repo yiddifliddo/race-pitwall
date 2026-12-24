@@ -1165,7 +1165,7 @@ Below the call is a warning row, used only when needed:
 - red: every warning that applies, joined by " · ", for example "Cannot reach
   lap 13 on the fuel you have. Box by the end of lap 12.", "Fuel ratio too low:
   set 0.95", "Pit menu fuel too low: set 51L/5 laps" (a car without virtual
-  energy: see [Pit menu fuel](#pit-menu-fuel-le-mans-ultimate)), "Set DRIVER to Test Driver 2 in the pit menu.", "Pit menu: set New
+  energy: see [Pit menu fuel](#pit-menu-fuel-le-mans-ultimate-and-iracing)), "Set DRIVER to Test Driver 2 in the pit menu.", "Pit menu: set New
   Wet" (the game's pit menu is not set to the tyres the app calls for);
 - amber: an undercut on offer ("Undercut #44: box lap 16, 2 laps before they're
   due (lap 18, from their stints). Gain 10-20 s on a 6.2 s gap. Out P6, about P2
@@ -2410,7 +2410,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Box for Mediums." ("Box for wets.") | The tyres for this stop changed after "Box this lap." was said. Once. |
 | "Box now. Not enough fuel to complete another lap." ("energy" when that runs out first) | The car cannot do another lap, with a plan locked or not. Once a lap. |
 | "Fuel ratio too low. Set 0.95." | Le Mans Ultimate fuel-ratio cars: the pit menu's ratio is too low for the next stint, and the stop is three laps away or less. Once a stint. |
-| "Pit menu fuel too low. Set 51 litres, 5 laps." | Le Mans Ultimate cars without virtual energy: the pit menu's FUEL setting puts in too little for the next stop, and the stop is three laps away or less (see [Pit menu fuel](#pit-menu-fuel-le-mans-ultimate)). Straight after the countdown. Once a stint. |
+| "Pit menu fuel too low. Set 51 litres, 5 laps." (iRacing: "Set plus 42 litres.", or "Pit menu fuel not ticked. Set plus 42 litres.") | Le Mans Ultimate cars without virtual energy, and iRacing: the pit menu's fuel setting puts in too little for the next stop, and the stop is three laps away or less (see [Pit menu fuel](#pit-menu-fuel-le-mans-ultimate-and-iracing)). Straight after the countdown. Once a stint. |
 | "Tyre warning. The rear right is down to 27 percent left, the limit is 25." | The worst tyre is two laps or less from the limit and will really reach it before the stop and the flag: not when the next stop puts a new tyre on that wheel before it gets there (or this lap is the stop), nor when the race most likely ends first. In a race to the clock the lap count the fuel is planned on is held a lap long while the extra lap could still come; the warning goes by the likely count, so it is not said for a lap that probably will not be run. Once a set. |
 | "Puncture, front left. Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears." | Le Mans Ultimate: a tyre is punctured (see [Punctures](#punctures)). Said first, at once, once for the tyres down on a set, and never in the pit lane. It is the box call for the lap, with what the car takes; when the box call was said already, just "Puncture, front left. Box this lap." If you stay out, the next lap's box call is said as for any stop ("Box this lap. Fuel, 25 litres. Front Mediums. Keep Rears."), without the puncture again. |
 | "You've lost the front left wheel. Box." or "Bodywork off: heavy damage. Box this lap." | Le Mans Ultimate: a wheel or the bodywork has come off (see [Lost wheel and bodywork](#lost-wheel-and-bodywork)). Said first of all, at once, once for each part lost, only while you are driving out on the track. With the box call for the lap still to say, it is that call too: "Bodywork off: heavy damage. Box this lap. Fuel, 25 litres. Keep These Tyres. Repair the damage." |
@@ -2420,6 +2420,7 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Limiter off." | The pit limiter is still on 2 seconds after the pit exit. At most once every 30 seconds. |
 | "Stopped car ahead, on the left." ("Slow car ahead, off track on the right.", "Stopped car ahead, in the middle.", "Stopped cars ahead.") | Le Mans Ultimate, iRacing and the demo race: a car on the road ahead, within 400 m, has stopped or is much slower than you normally go at that spot, and you will reach it within 8 seconds. Said once, at once, ahead of any other call (see [Stopped or slow car ahead](#stopped-or-slow-car-ahead)). iRacing gives no side: "Stopped car ahead, off track." |
 | "Yellow in sector two." | Le Mans Ultimate and the demo race: the sector you are in, or the next one, has gone yellow. Said once, at once; "Yellow in sectors two and three." for two at once, "Yellow in all three sectors." when every sector is lit. At most once a lap for each sector (see [Yellow flags](#yellow-flags)). Nothing when it clears. Never a reason to pit. |
+| "Yellow in sector two, car off the track." ("Yellow in sector two, two cars off the track."; "Yellow ahead, car off the track." without sectors) | iRacing: a car off the track and crawling (under 37 mph for a second) 400 to 1000 m ahead on the road; iRacing gives no place for a local yellow, so this is the yellow ahead (see [Yellow flags](#yellow-flags)). Once for each off, never twice within a minute; never on an oval, under a caution, in Lone Qualify, in the pit lane or at the start. Never a reason to pit. |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | Only with the over-the-line call switched off (`--lap-calls off`): with it on, the gaps are part of that call (see [The engineer's radio](#the-engineers-radio)). Races only, a few seconds after you cross the line (or on the next long straight, within 45 seconds), from lap 2. The gaps to the cars one place ahead and behind in your class (the ones in the Timing panel). Each side is said only when it is more than 1 second, to a tenth: 1.0 or 1.04 is not said, 1.05 is said as 1.1. A side is left out when that car is a lap or more away, is in the pit lane, or there is none (you lead the class, or are last in it). Nothing at all when neither side is said. Not on the lap before a stop, the in-lap, the out-lap, a lap with "Box now" or a failed tyre. Once a lap. |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from a minute) | Any session (practice, qualifying, race): you finish a sector quicker than your own best in that sector this session. Said as the sector ends (sectors 1 and 2 during the lap, sector 3 at the line), straight or not; skipped when a car is within 1.5 seconds of you then (not held for later). Once for each new best. |
 | "Rain starting." | Any session: the rain has stayed on for 20 seconds. Once each time it starts (not when it was already raining as the app started). |
@@ -3316,7 +3317,19 @@ The two games are not alike here, and the app treats them differently.
   the pit lane, at the monitor or with the AI driving, in the first seconds
   of a race, or after the flag; a yellow your own spin lit is not said to
   you. It is news only: it never brings a box call and never moves a stop.
-  iRacing gets no such call (it has the pace car and the caution calls).
+  iRacing gets no such call from its flags (it gives no place for a local
+  yellow; it has the pace car and the caution calls).
+- **Bernie says a car off the track ahead** in iRacing, as its yellow ahead
+  (the idea comes from CrewChief): a car off the track and crawling (under 37
+  mph for a second) as it comes within 1000 m ahead on the road is "Yellow in
+  sector two, car off the track." ("two cars off the track." for two). Nearer
+  than 400 m the stopped or slow car call says it instead. A car running wide
+  at speed is nothing, and a car parked off the track is said once. Again only
+  after the car has been back on the track for 5 seconds and goes off again,
+  and never within a minute. Never on an oval, under a caution, in Lone
+  Qualify, in the pit lane, at the start, with you not driving, or for a car
+  in the pits, on its way in or just out. News only, like the sector call.
+  **Not yet seen live.**
 - **In every game**, beyond that call, a local yellow matters in small ways only: its sector is
   lit amber on the map, a lap through it is not used to measure the pit lane,
   and its sector times are left out when the wet and dry tyres are compared.
@@ -3769,8 +3782,10 @@ any of them.
   the opening lap, and not a lap Le Mans Ultimate called invalid or did not
   count (track limits, a cut).
   In iRacing the game gives no flag for a lap that does not count: a lap on
-  which you leave the track (iRacing's own track surface reading) is taken as
-  invalid, but a cut that stays on the track counts, and the lap times are the
+  which you leave the track (iRacing's own track surface reading) or pick up a
+  1x (its incident point for four wheels off; not on the out-lap or before the
+  green) is taken as invalid, but a cut that stays on the track with no 1x
+  counts, and the lap times are the
   app's own timing to the line, which can be a few hundredths off iRacing's own figures. The sector
   bests and the ideal lap are those of your clean laps, so they can differ from
   the fastest-sector call, which also counts the clean sectors of a lap that
@@ -3903,7 +3918,7 @@ The app reads the pit menu through the game's web page, so this needs the web
 API: with `--no-web-api`, or before the menu has been read, such a car is
 planned in litres. Other cars, and iRacing, are planned in litres as usual.
 
-### Pit menu fuel (Le Mans Ultimate)
+### Pit menu fuel (Le Mans Ultimate and iRacing)
 
 Cars without virtual energy (LMP2, LMP3 and the like) have a FUEL item in the
 game's pit menu instead of the energy target and the fuel ratio. Its settings
@@ -3933,6 +3948,16 @@ Without the web API (`--no-web-api`) the setting is not known and nothing is
 shown. The idea comes from CrewChief V4 (see
 [LE-MANS-ULTIMATE.md](LE-MANS-ULTIMATE.md#the-fuel-item)). Not yet seen live in
 a car without virtual energy.
+
+In iRacing the pit menu's fuel is the litres to add, with a tick box: the app
+reads both (read only) and checks them the same way. The fuel panel shows "Pit
+menu fuel: set +30L · needs +42L"; with too little the pit screen shows "Pit
+menu fuel too low: set +42L" and the voice says "Pit menu fuel too low. Set
+plus 42 litres." once, straight after the 3-laps countdown. With fuel not
+ticked no fuel goes in: "Fuel is not ticked in the pit menu: no fuel goes in.
+Tick it and set +42L.", on the pit screen "Pit menu fuel not ticked: set
++42L", and the voice says "Pit menu fuel not ticked. Set plus 42 litres."
+A stop with no fuel and fuel not ticked is right. Not yet seen live.
 
 ### Where you come out (rejoin)
 
@@ -3964,10 +3989,11 @@ stop.
   so any car could make one, the place is said that way: "Rejoin P7 if the cars
   ahead stay out." The screens add "if the cars ahead stay out" too. Before
   anyone has stopped, expect it on every call, and no "after the stops".
-- With no game estimate of the stop (iRacing) and no plan locked, the app
-  cannot see how much fuel the pit menu will put in: the range of the place
-  then runs from the plan's fill to a full tank ("Rejoin P12 to P21"). Lock the
-  plan and set the menu to what it says, and the place is the plan's.
+- With no game estimate of the stop (iRacing) and no plan locked, the range
+  of the place runs from the plan's fill to the fuel the pit menu is set to put
+  in ("Rejoin P12 to P17"), or to a full tank where the menu's fuel is not
+  read ("Rejoin P12 to P21"). Lock the plan and set the menu to what it says,
+  and the place is the plan's.
 - A car whose stop lap is a spread of what was seen (its own stints, its
   class's) is counted by how many of those laps leave it ahead of you, so the
   place is the likeliest count, and the range shows the rest. Every car is

@@ -197,9 +197,11 @@ class PitPageOrderTests(unittest.TestCase):
 
     def test_every_warning_is_shown_not_just_the_first(self):
         # A low fuel ratio once hid the pit menu's DRIVER advice on the driving screen.
-        # (A car without virtual energy: the pit menu's FUEL setting too low is one of them, menufuel.py.)
+        # (A car without virtual energy: the pit menu's FUEL setting too low is one of them, menufuel.py;
+        # iRacing's fuel not ticked says so in its place.)
         self.assertIn("[n.warning, ratioLow ? 'Fuel ratio too low: set ' + num(p.ratio_recommended, 2) : '',\n"
-                      "                menuFuelLow ? 'Pit menu fuel too low: set ' + p.menu_fuel_rec : '', menu, tyreMenu]\n"
+                      "                menuFuelLow ? (p.menu_fuel_ticked === false ? 'Pit menu fuel not ticked: set ' + p.menu_fuel_rec\n"
+                      "                               : 'Pit menu fuel too low: set ' + p.menu_fuel_rec) : '', menu, tyreMenu]\n"
                       "    .filter(Boolean).join(' · ')", self.call)
 
     def test_plan_buttons_are_not_rebuilt_when_only_their_words_change(self):

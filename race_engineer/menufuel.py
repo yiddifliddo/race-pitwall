@@ -9,6 +9,13 @@ and the laps the game says they last. With the game's relative fuel strategy a s
 the setting is lmu_source.parse_pit_fuel (the forms are the ones CrewChief V4 reads; MIT licence,
 thanks to its authors; the code here is the app's own).
 
+iRacing (no virtual energy) gives its pit menu's fuel as PitSvFuel, the litres to ADD, which go in
+only when the fuel box is ticked (PitSvFlags' FuelFill bit): iracing_source.pit_menu_fuel reads it
+into the same form, a "+" setting with no menu steps and "ticked" ("+30L"; "+0L, fuel not ticked"
+when it is not, so nothing goes in). The check is the same; with fuel not ticked the advice and the
+call say so ("Pit menu fuel not ticked. Set plus 42 litres."). The menu's amount is free, so the
+setting to make is the litres needed, rounded up to a whole litre.
+
 This module turns the setting and the stop counted down to (its lap and the litres it takes,
 `add_l`) into the player block's `menu_fuel_*` fields: the setting, the setting the stop needs (the
 first one in the menu that puts in enough), and "low", "high" or "ok". The Main page shows them, the
@@ -26,7 +33,8 @@ NEAR_L = 0.25                                # a setting this little under what 
 
 FIELDS = ("menu_fuel_mode", "menu_fuel_set", "menu_fuel_set_l", "menu_fuel_add", "menu_fuel_unit",
           "menu_fuel_need_l", "menu_fuel_rec", "menu_fuel_rec_l", "menu_fuel_rec_shown", "menu_fuel_rec_laps",
-          "menu_fuel_status", "menu_fuel_short_l", "menu_fuel_extra_l", "menu_fuel_capped", "menu_fuel_advice")
+          "menu_fuel_status", "menu_fuel_short_l", "menu_fuel_extra_l", "menu_fuel_capped", "menu_fuel_advice",
+          "menu_fuel_ticked")
 
 
 def _num(x) -> float | None:
@@ -80,6 +88,9 @@ def menu_fuel_state(menu, take, *, fuel_l, fuel_per_lap, capacity_l, to_stop_lap
     unit = menu.get("unit") if menu.get("unit") in ("L", "gal") else "L"
     shown = _num(menu.get("shown"))
     laps = menu.get("laps") if isinstance(menu.get("laps"), int) and not isinstance(menu.get("laps"), bool) else None
+    # iRacing's fuel box (pit_menu_fuel's "ticked"): False, nothing goes in; None for a menu without one.
+    ticked = menu.get("ticked") if isinstance(menu.get("ticked"), bool) else None
+    out["menu_fuel_ticked"] = ticked
     out.update(menu_fuel_mode=True, menu_fuel_set_l=round(set_l, 1), menu_fuel_add=add, menu_fuel_unit=unit,
                menu_fuel_set=(menu.get("text") if isinstance(menu.get("text"), str) and menu["text"]
                               else setting_text(shown if shown is not None else set_l, unit, laps, add)))
@@ -135,7 +146,9 @@ def menu_fuel_state(menu, take, *, fuel_l, fuel_per_lap, capacity_l, to_stop_lap
     short, extra = want - put, put - want
     if set_l + 0.05 < rec_l:
         out.update(menu_fuel_status="low", menu_fuel_short_l=round(max(0.0, short), 1))
-        out["menu_fuel_advice"] = (f"The pit menu puts in {max(1, round(short)):.0f} L too little. Set {rec_text}."
+        out["menu_fuel_advice"] = (f"Fuel is not ticked in the pit menu: no fuel goes in. Tick it and set {rec_text}."
+                                   if ticked is False else
+                                   f"The pit menu puts in {max(1, round(short)):.0f} L too little. Set {rec_text}."
                                    if not capped else
                                    f"The pit menu puts in {max(1, round(short)):.0f} L too little. Set the top, {rec_text}"
                                    f" (still {max(1, round(need - rec_l)):.0f} L short).")
@@ -153,7 +166,8 @@ def menu_fuel_state(menu, take, *, fuel_l, fuel_per_lap, capacity_l, to_stop_lap
 def words(player: dict) -> str | None:
     """The warning as said: "Pit menu fuel too low. Set 52 litres, 5 laps." (the litres, then the
     laps, as the menu shows them), "Set plus 30 litres, 3 laps." with a "+" setting, "Set 13.8
-    gallons, 5 laps." when the menu shows gallons. None unless the setting is low."""
+    gallons, 5 laps." when the menu shows gallons; iRacing's with its fuel box not ticked "Pit menu
+    fuel not ticked. Set plus 42 litres.". None unless the setting is low."""
     if player.get("menu_fuel_status") != "low" or _num(player.get("menu_fuel_rec_shown")) is None:
         return None
     shown = float(player["menu_fuel_rec_shown"])
@@ -165,4 +179,5 @@ def words(player: dict) -> str | None:
     laps = player.get("menu_fuel_rec_laps")
     lap_words = (f", {laps} {'lap' if laps == 1 else 'laps'}"
                  if isinstance(laps, int) and not isinstance(laps, bool) and laps > 0 else "")
-    return f"Pit menu fuel too low. Set {'plus ' if player.get('menu_fuel_add') else ''}{figure}{lap_words}."
+    head = "Pit menu fuel not ticked." if player.get("menu_fuel_ticked") is False else "Pit menu fuel too low."
+    return f"{head} Set {'plus ' if player.get('menu_fuel_add') else ''}{figure}{lap_words}."

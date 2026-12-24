@@ -468,7 +468,14 @@ THE VOICE
   "Yellow in sector two." At most once a lap for each sector, never in the
   pit lane, nothing when it clears. News only: Le Mans Ultimate has no
   safety car and no working full-course yellow, so a yellow never makes a
-  stop cheap. Not with iRacing.
+  stop cheap. iRacing: a car off the track and crawling 400 to 1000 m ahead
+  is the yellow ahead, "Yellow in sector two, car off the track.", once for
+  each off (never on an oval, under a caution or in Lone Qualify).
+  iRacing: the pit menu's fuel to add and its tick box are checked against
+  the next stop: "Pit menu fuel too low. Set plus 42 litres." or "Pit menu
+  fuel not ticked. Set plus 42 litres."
+  iRacing: a lap with a 1x (four wheels off) is left out of the pace and the
+  best laps, as a lap seen off the track already was.
   iRacing: a furled black flag (the warning for a cut or a blocking move) is
   not a penalty (the idea from CrewChief): "Slow down. Give the place back
   or lose the time." once, "Slow-down cleared." when it goes, never "box".

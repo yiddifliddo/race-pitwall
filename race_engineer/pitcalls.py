@@ -100,7 +100,7 @@ from .radio import (END_WHY, FIGHT_WAIT_S, RETRY_FRESH_S, SENT_FORGET_S, TYRE_KE
                     incident_noun)
 from .stoptime import ENTRY_FRAC_DEFAULT
 from .limiter import ON_WORDS as LIMITER_ON_WORDS, LimiterWatch
-from .yellows import YellowWatch
+from .yellows import OffAheadWatch, YellowWatch
 from .hazards import STALE_S as HAZARD_STALE_S, HazardWatch
 from .lostparts import lost_head
 from .model import NOT_IN_CAR
@@ -1240,7 +1240,10 @@ class PitCalls:
     sector the car is in, or the next one, is lit; at most once a lap for each sector, never in the
     pit lane, never with the car not driven live, and only where every yellow is local (Le Mans
     Ultimate, the simulator). Nothing when it clears. Urgent and live like the limiter, after it; it
-    is news only and changes no stop, plan or box call.
+    is news only and changes no stop, plan or box call. iRacing gives no place for a local yellow, so
+    there it is a car off the track ahead (state["off_ahead"], yellows.CarsOffAhead): "Yellow in
+    sector two, car off the track." once for each off, 400 to 1000 m ahead, never on an oval, under a
+    caution or in Lone Qualify; urgent and live the same way.
 
     Two calls that are not about the stop come after the pit calls and never ahead of
     them: while a pit call is waiting to settle they wait too, so a box call is never
@@ -1406,6 +1409,7 @@ class PitCalls:
         # A limiter reminder due or held while a car is right alongside: {"words", "cid", "at", "why"}.
         self._lim_wait: dict | None = None
         self.yellows = YellowWatch()          # local yellows ahead (yellows.py)
+        self.off_ahead = OffAheadWatch()      # iRacing: a car off the track ahead, its yellow (yellows.py)
         self.hazards = HazardWatch()          # a stopped or slow car ahead (hazards.py)
         # iRacing's pits closed under a caution (BOX_WORD): closed as last seen, the closings so far,
         # whether a call was held (or said without its box words) this closing, and "Pits open." due:
@@ -1523,10 +1527,18 @@ class PitCalls:
             return []
         ys = state.get("yellow_ahead")
         words = self.yellows.update(session["elapsed_s"], ys)
-        if not words:
+        off = self.off_ahead.update(session["elapsed_s"], state.get("off_ahead"))
+        if not words and off:
+            # iRacing: no place for a local yellow, so a car off the track ahead (yellows.CarsOffAhead).
+            words, cars = off
+            figs = {"lap": player.get("lap"), "from": "off_track",
+                    "cars": [{k: c.get(k) for k in ("number", "cls", "dist_m", "sector", "speed_kph", "off_s")}
+                             for c in cars]}
+        elif words:
+            figs = {"lap": player.get("lap"), "sector": ys.get("sector"), "lit": list(ys.get("lit") or []),
+                    "ahead": list(ys.get("ahead") or [])}
+        else:
             return []
-        figs = {"lap": player.get("lap"), "sector": ys.get("sector"), "lit": list(ys.get("lit") or []),
-                "ahead": list(ys.get("ahead") or [])}
         cid = self.log.new_id()
         self.log.event("made", cid, src="pit", tag="yellow", priority=URGENT, words=words, figures=figs)
         return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]

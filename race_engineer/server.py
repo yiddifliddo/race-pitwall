@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import (__version__, apicost, auto_source, bernie, datarun, debuglog, ducking, hazards, history,
                iracing_source, keys, lmu_source, netinfo, pitbook, raceday, raceplan, results_xml, savedplans,
-               schedule, streamdeck, voice)
+               schedule, streamdeck, voice, yellows)
 from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
@@ -1183,8 +1183,10 @@ class App:
                       tag=words.tag)
             if words.priority == INFO:         # the slower cars ahead: the radio's next info call
                 self.radio.spoke(words)        # waits for it, as for a pit call's info line
-        # (and the stopped or slow car ahead: said at once or not at all, hazards.py)
-        self.speaker.precache(tuple(self.traffic.phrases()) + hazards.phrases())
+        # (and the stopped or slow car ahead: said at once or not at all, hazards.py; iRacing's car off the
+        # track ahead, yellows.py, only where it can be said: state["off_ahead"] None in Le Mans Ultimate)
+        off_ahead = yellows.off_phrases() if state.get("off_ahead") is not None else ()
+        self.speaker.precache(tuple(self.traffic.phrases()) + hazards.phrases() + off_ahead)
 
     def _quiet_now(self) -> str | None:
         """QUIET_WHY while Ask Bernie works its plan out (bernie.AskBernie.answering), else None. When

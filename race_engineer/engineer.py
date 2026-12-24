@@ -40,7 +40,7 @@ from .rejoin import (RIVAL_SERVICE_S, STANDING_KPH, Field, Rival, after_box_unse
                      own_cost_se, pit_lane_car, player_in_pit)
 from .limits import TrackLimits
 from .limiter import limiter_state
-from .yellows import yellow_state
+from .yellows import CarsOffAhead, yellow_state
 from .hazards import CarsAhead
 from .lostparts import LOST_REPAIR_DENTS, LostPartWatch, lost_text
 from .damagecost import DamageCost
@@ -171,6 +171,7 @@ class Engineer:
         self.detector = IncidentDetector()
         # Stopped or slow cars on the road ahead (hazards.py), with the speed normally done at each spot.
         self.cars_ahead = CarsAhead()
+        self.cars_off = CarsOffAhead()        # iRacing: cars off the track ahead, its yellow ahead (yellows.py)
         # The player's own hits: a spin or a crash that took tread or did damage (hits.py).
         self.hits = HitTracker()
         self._damage: dict | None = None         # the damage and its repair time, as last read
@@ -841,6 +842,7 @@ class Engineer:
         self.detector.update(snap)
         ahead = self.cars_ahead.update(snap, profile=self.profile, lap_s=min(self.lap_times, default=None),
                                        live=not away, fcy=fcy)
+        off_ahead = self.cars_off.update(snap, live=not away, fcy=fcy)
         self._book_now(snap, player, order)
         # The car book's figures for this car here on the tyres fitted (read once a session).
         self._book_fig = self._book_figures(snap, player)
@@ -1162,6 +1164,11 @@ class Engineer:
             # nearest first, with its side and whether it is off the track; "due" when the pit calls say it
             # ("Stopped car ahead, on the left."). Never a car in the pit lane, never in Lone Qualify.
             "car_ahead": ahead,
+            # iRacing's yellow ahead (yellows.CarsOffAhead): {"watch", "quiet", "cars"}: the other cars off
+            # the track and slow (CarIdxTrackSurface OffTrack) for a second, each with its distance ahead,
+            # sector and "due" (400 to 1000 m ahead) when the pit calls say it ("Yellow in sector two, car
+            # off the track."). None in a game without full-course cautions (Le Mans Ultimate, the simulator).
+            "off_ahead": off_ahead,
             "plans": plans,
             # The game's forecast for the race (weather.forecast_view: {"from": "game", "points",
             # "peak", "text", "line"}), in any session; None when the game gives none (iRacing, the
@@ -3287,7 +3294,8 @@ class Engineer:
         """Whether the game says now that the player's lap in progress will not count: its lap-invalid
         flag (extra["lap_invalid"], the telemetry's mLapInvalidated), or its count-lap flag gone below
         "count" on the lap (CarSnap.lap_counts False: mCountLapFlag, lapcount.py), the second word on
-        it. Both Le Mans Ultimate only."""
+        it. In iRacing CarSnap.lap_counts False is the reader's own: the car off the track or a 1x on the
+        lap (iracing_source.py)."""
         return bool(snap.extra.get("lap_invalid")) or getattr(player, "lap_counts", None) is False
 
     def _note_invalid(self, snap: Snapshot, player: CarSnap) -> None:
@@ -3305,7 +3313,7 @@ class Engineer:
         elif self._invalid_watch["clear"]:
             self._invalid_laps.setdefault(lap, set()).add("lap_invalidated")
         if getattr(player, "lap_counts", None) is False:
-            self._invalid_laps.setdefault(lap, set()).add(_counts_word(snap))
+            self._invalid_laps.setdefault(lap, set()).update(_counts_words(snap, "lap"))
         if len(self._invalid_laps) > 8:
             self._invalid_laps = {k: v for k, v in self._invalid_laps.items() if k >= lap - 4}
 
@@ -3313,11 +3321,12 @@ class Engineer:
         """What said the lap just completed (player.laps) is invalid: "count_lap_flag" (the game does not
         count it: mCountLapFlag, on the lap or in its verdict at the line, CarSnap.last_lap_counts),
         "lap_invalidated" (mLapInvalidated), or in iRacing "off_track" (the car left the track on it,
-        PlayerTrackSurface: the reader's own inference, iracing_source.py); empty for a lap the game
-        counts or does not say about."""
+        PlayerTrackSurface) and "incident_1x" (a 1x on it, PlayerCarMyIncidentCount up by exactly 1):
+        the reader's own inference, iracing_source.py; empty for a lap the game counts or does not say
+        about."""
         found = set(self._invalid_laps.get(player.laps, ()))
         if getattr(player, "last_lap_counts", None) is False:
-            found.add(_counts_word(snap))
+            found.update(_counts_words(snap, "last"))
         return sorted(found)
 
     def _learn_repair(self, snap: Snapshot, player: CarSnap, stop: dict) -> None:
@@ -3543,12 +3552,16 @@ class Engineer:
 
     def _plan_fill(self, ns: dict, snap: Snapshot, player: CarSnap, a: Assumptions) -> None:
         """The stop counted down to, from a lap out, when its time stood still is the plan's (no game
-        estimate: iRacing) and no plan is locked: what the car takes is what the pit menu is set to,
-        and the app cannot read it. The plan's fill is the short end; a full tank and full energy is
-        the long end, and the range of the place (`hi`, `class_hi`) reaches the place after that
-        longer stop (`fill_extra_s`: how much longer). In a Barcelona-shaped race without the
-        estimate the plan's fill (energy to 75 %) stood 47 s, the menu's full fill 64 s: "Rejoin P14",
-        and the car came out P19. A locked plan's fill is the one the calls ask for."""
+        estimate: iRacing) and no plan is locked: what the car takes is what the pit menu is set to.
+        The plan's fill is the short end; the long end is the pit menu's fill where the game gives it
+        (iRacing's PitSvFuel with fuel ticked, extra["pit_menu_fuel"]: the litres to add, up to the
+        room in the tank; `fill_from` "menu"), else a full tank and full energy (`fill_from` "full"),
+        and the range of the place (`hi`, `class_hi`) reaches the place after that longer stop
+        (`fill_extra_s`: how much longer). In a Barcelona-shaped race without the estimate the plan's
+        fill (energy to 75 %) stood 47 s, the menu's full fill 64 s: "Rejoin P14", and the car came
+        out P19. A menu that puts in no more than the plan leaves the place as it is (the menu fuel
+        check says when it is too little: menufuel.py). A locked plan's fill is the one the calls ask
+        for."""
         take = ns.get("take")
         until = ns.get("laps_until")
         if (not take or self._game_stop is not None or player.in_pit or ns.get("source") == "locked"
@@ -3562,7 +3575,15 @@ class Engineer:
         fuel_in = max(0.0, snap.fuel_l - burn * to_line)
         add = take["add_l"] or 0.0
         plan_s = a.stationary_s + add / a.refuel_l_per_s if round(add, 1) > 0 else 0.0
-        full_s = a.stationary_s + max(0.0, cap - fuel_in) / a.refuel_l_per_s
+        menu = snap.extra.get("pit_menu_fuel") if snap.extra.get("game") == "iracing" else None
+        menu_l = menu.get("set_l") if isinstance(menu, dict) and menu.get("add") else None
+        if isinstance(menu_l, (int, float)) and not isinstance(menu_l, bool) and math.isfinite(menu_l) \
+                and menu_l >= 0:
+            # The pit menu's fuel (iRacing): the litres it adds, no more than the room in the tank.
+            put = min(float(menu_l), max(0.0, cap - fuel_in))
+            full_s, fill_from = (a.stationary_s + put / a.refuel_l_per_s if round(put, 1) > 0 else 0.0), "menu"
+        else:
+            full_s, fill_from = a.stationary_s + max(0.0, cap - fuel_in) / a.refuel_l_per_s, "full"
         if snap.energy_pct is not None and self.energy.per_lap:
             e_in = max(0.0, snap.energy_pct - self.energy.per_lap * to_line)
             e_to = take.get("energy_to_pct")
@@ -3575,7 +3596,7 @@ class Engineer:
         field, pace = ctx[0], self._walk_pace.get(id(take), ctx[2])
         longer = field.rejoin(r["t_s"] + extra, take["lap"], pace)
         r = dict(r, hi=max(r["hi"], longer["hi"]), class_hi=max(r["class_hi"], longer["class_hi"]),
-                 fill_extra_s=round(extra, 1))
+                 fill_extra_s=round(extra, 1), fill_from=fill_from)
         take["rejoin"] = r
 
     def _note_predictions(self, ns: dict, player: CarSnap, snap: Snapshot) -> None:
@@ -6049,8 +6070,9 @@ class Engineer:
         in the car. Nor a lap with any of it not driven live by the player (`away`, model.not_driven: the
         driver at the monitor, the AI driving the car): it is not the driver's pace, fuel or wear.
         Nor a lap the game says is invalid or does not count (Le Mans Ultimate's mLapInvalidated and
-        mCountLapFlag: _note_invalid, _lap_invalid_from): it is no lap time, lap profile, practice data
-        run or car book lap (the live fuel, energy and wear figures, counted as the lap is driven, still
+        mCountLapFlag; iRacing's reader: off the track or a 1x: _note_invalid, _lap_invalid_from): it
+        is no lap time, lap profile, practice data run or car book lap (the live fuel, energy and wear
+        figures, counted as the lap is driven, still
         take it). An out-lap or an in-lap is no clean lap already; its count-lap flag is left aside, as
         CrewChief does.
         """
@@ -7072,11 +7094,19 @@ def _slug(name: str) -> str:
 
 
 
-def _counts_word(snap) -> str:
+def _counts_words(snap, which: str = "last") -> set[str]:
     """What a lap's CarSnap.lap_counts / last_lap_counts False stands for in the lap log's "invalid_from":
-    iRacing's reader infers it from the car leaving the track ("off_track"); elsewhere it is the game's
+    iRacing's reader infers it from the car leaving the track ("off_track") or a 1x on the lap
+    ("incident_1x"), saying which in extra["lap_invalid_why"] (`which`: "lap", the lap in progress, or
+    "last", the lap completed last; "off_track" when it does not say); elsewhere it is the game's
     count-lap flag ("count_lap_flag", Le Mans Ultimate's mCountLapFlag)."""
-    return "off_track" if snap is not None and (snap.extra or {}).get("game") == "iracing" else "count_lap_flag"
+    extra = (snap.extra or {}) if snap is not None else {}
+    if extra.get("game") != "iracing":
+        return {"count_lap_flag"}
+    why = extra.get("lap_invalid_why")
+    got = why.get(which) if isinstance(why, dict) else None
+    words = {w for w in got if w in ("off_track", "incident_1x")} if isinstance(got, list) else set()
+    return words or {"off_track"}
 
 
 def _r(v: float | None, nd: int) -> float | None:
