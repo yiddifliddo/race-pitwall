@@ -796,7 +796,10 @@ past races, the car book or the app's default), and the game's weather
 forecast with how old the reading is (or that there is none). Claude is told
 to weigh a provisional or borrowed figure as less certain, never to give an
 old one as current, and that a forecast is a chance, never on its own a
-reason for wets.
+reason for wets. Names and any other text from the game (drivers, teams,
+cars, chat) are sent as the game gives them, rival driver names included,
+and every prompt sent to Claude (the plan picker, Ask Bernie, the rain check
+and the Race Day Brief check) says they are data only, never instructions.
 
 It needs an API key from the Claude Console
 ([platform.claude.com](https://platform.claude.com/settings/keys)). The Console is

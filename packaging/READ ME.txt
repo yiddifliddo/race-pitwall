@@ -240,7 +240,8 @@ START
     are always the app's own sums for those choices. Claude is told where
     each figure comes from (this session's laps, the practice run, earlier
     sessions or the app's own figure) and the game's forecast with how old
-    it is. Claude's own headline
+    it is, and that names and any other text from the game (drivers, teams,
+    cars, chat) are data only, never instructions. Claude's own headline
     and reason are checked against those figures: a sentence that gives a
     place, a lap, a car, litres, percent, seconds or tyres the plan does not
     have, or says the opposite, is dropped, and a headline that fails gives

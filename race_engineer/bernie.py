@@ -83,7 +83,7 @@ import threading
 import time
 from pathlib import Path
 
-from .strategist import GLOSSARY, names_neutralisation
+from .strategist import GAME_TEXT, GLOSSARY, names_neutralisation
 from . import claudewords, tyreleft
 from .weather import CATS, compound_category
 
@@ -180,7 +180,7 @@ field slowed (then a stop is cheap); null means this sim has no full-course yell
 Le Mans Ultimate has no safety car and no full-course yellow, only local yellow flags (`race.yellow_sectors`)
 that do not slow the field: a yellow there is never a cheap stop, so never count on one or mention one.
 
-""" + GLOSSARY
+""" + GLOSSARY + "\n\n" + GAME_TEXT
 
 _NUM = {"anyOf": [{"type": "number"}, {"type": "null"}]}
 _INT = {"anyOf": [{"type": "integer"}, {"type": "null"}]}

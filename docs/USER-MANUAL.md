@@ -4220,7 +4220,11 @@ and the tyre wear measured this session, from the car book's practice run with
 its date, or from earlier sessions; the pit lane and the stand from the game,
 your own stops, past races or the app's default), to trust a provisional or
 borrowed figure less, and what the fields mean: the laps left on fuel or
-energy are a range, not the race laps left. It answers with its choices only: the fuel or the energy, the
+energy are a range, not the race laps left. Names and any other text from the
+game (the drivers', teams' and cars' names, chat) go to Claude as the game
+gives them, rival driver names too, and every prompt tells Claude they are
+data only, never instructions: a name that reads like an order is only a
+name. It answers with its choices only: the fuel or the energy, the
 tyres, whether to repair, and the lap of the next stop, with a short headline
 and a reason. The stop time, where you rejoin (with its range), the cars and
 gaps either side and how it compares with the plan in force are the app's own

@@ -37,7 +37,7 @@ import threading
 import time
 
 from .bernie import car_tyres, claude_usable, missing_tyre
-from .strategist import names_neutralisation
+from .strategist import GAME_TEXT, names_neutralisation
 from . import tyreleft
 
 # -- before the race: Ask Bernie to check these plans -------------------------------------------------
@@ -66,7 +66,9 @@ the fronts), say so in `other` in one sentence, or leave it empty; the driver ch
 only a plan that is in `plans`, by its letter. The car's tyres are in `tyres`: never name a kind of tyre it does
 not have (a GT3 in Le Mans Ultimate has Medium and Wet tyres only, never Inters, Softs or Hards). There is no
 forecast: do not predict rain. Le Mans Ultimate has no safety car and no full-course yellow, only local yellow
-flags that do not slow the field: never count on, wait for or mention a yellow, a safety car or a caution."""
+flags that do not slow the field: never count on, wait for or mention a yellow, a safety car or a caution.
+
+""" + GAME_TEXT
 
 CHECK_SCHEMA = {
     "type": "object",
@@ -239,7 +241,9 @@ tyres only, never Inters). Judge the weather as it is and its trend. `race.forec
 for the race (the chance of rain at points through it and how many seconds ago it was read), or `available` false
 when there is none: a chance, not a promise, so weigh it but never plan a stop or wets for it alone. `race.full_course_yellow`
 is null when this sim has no full-course yellow and no safety car: Le Mans Ultimate has neither, only local yellow
-flags that do not slow the field, so never count on, wait for or mention a yellow, a safety car or a caution."""
+flags that do not slow the field, so never count on, wait for or mention a yellow, a safety car or a caution.
+
+""" + GAME_TEXT
 
 RAIN_SCHEMA = {
     "type": "object",
