@@ -218,6 +218,7 @@ In words:
 | `results_xml.py` | Le Mans Ultimate's results file after each race, read only: finding the folder (the setting, the running game, Steam), the pending list, safe reading, matching the race by lap times, every car's stops from it (loss, fill, tyres per wheel, swap, penalty, yellows from the field), the check of the live verdicts | `Watcher`, `find_folder()`, `read_results()`, `parse_bytes()`, `parse()`, `match()`, `extract()`, `yellow_windows()`, `check()`, `samples()`, `saved_dir()`, `save_dir()`, `check_dir()` |
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `pitcycle.py` | The pit cycle result: once the player and a class rival (the undercut's or cover's car, else the class car directly ahead or behind as the stops began) have both really stopped within 3 laps of each other and the gap has settled over a lap after both out-laps, whether the place was kept, won or lost, the gap now and the net seconds over the stops; nothing after a drive-through, a penalty or a repair that makes it unfair (the stops' verdicts, `stopwatch.py`) | `PitCycle`, `cycle_words()` |
+| `endgap.py` | Catch or defend at the end: once a race, with about 3 laps to go (radio.end_laps), the gap to the class cars ahead and behind projected to the flag from the closing rate over the player's last clean laps (no pit laps, no traffic, hit or yellow laps, the other car's lap one of its pace laps); only cars under 30 s, none in or about to pit; one short line for the radio ("Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap.") | `EndGap`, `side_words()`, `when_words()`, `gap_words()`, `outcome()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
 | `apicost.py` | What the Claude calls cost: each answer's `usage` (input, output, cache read and write tokens, each fallback attempt at its own model's rates) priced from a table of Anthropic's list prices, and the record in `logs\api-costs.json` (per session and the total; numbers only), for the start window's "API Costs" only | `Book` (`record()`), `usage_of()`, `cost_of()`, `read()`, `words()`, `money()`, `PRICES`, `FILE_NAME` |
@@ -910,6 +911,17 @@ Its parts:
   visit, stops more than 3 laps apart, a full-course yellow or a gap that never
   settles; the result goes in `state["pit_cycle"]` and the radio holds it once
   (tag `"cycle"`).
+- **Catch or defend at the end** (`_end_gap_tick`, with `endgap.py`): every
+  update of a race, after the pit cycle, `EndGap.update()` is given the class
+  cars directly ahead and behind as `state["rivals"]` has them (with their ids,
+  whether each is in the pit lane or has stops still to make by `_left`, and at
+  the line the car's lap that lies over the player's: the car ahead's last, the
+  car behind's next), whether the player's lap just done was clean (a clean lap,
+  not in `_spoiled_laps`, no more than 1.5% off the middle of the last 5 clean
+  laps), a yellow lit anywhere, the laps to go (`radio.end_laps`) and whether
+  the player still has a stop before the flag (`next_stop`). The other car's lap
+  is judged by `rival_laps` once it is done. The result goes in
+  `state["end_gap"]` and the radio holds it once (tag `"endgap"`).
 - **The team** (`_note_team`, `_team_state`, with `team.py`): a `team.Tracker`
   follows who is in the car and each driver's time; its `Crew` goes to
   `build_plans` and `follow_plan`, which mark the swap stops. The swap for the
@@ -2574,6 +2586,11 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   (in `LIVE_TAGS`, `HELD_ORDER` 4.2, `CYCLE_KEEP_S` 120 s); `_cycle_builder` words it
   again from the live result as it is said and drops it when the result is gone
   (either car in the pit lane, the gap not known, or the result's 120 s up).
+- Catch or defend at the end (`endgap.py`): `_end_gap()` holds `state["end_gap"]["result"]`
+  once per `id` (`_endgap_made`), in a race with the gap calls on, as an `"endgap"` call
+  (in `LIVE_TAGS`, `HELD_ORDER` 4.1, `ENDGAP_KEEP_S` 60 s), and drops a lap call's gaps
+  still waiting (it says them); no gap trend is held while it waits. `_end_gap_builder`
+  words it again from the live result as it is said and drops it when the result is gone.
 - When to talk: the information calls wait in `_held` and go one at a time in `HELD_ORDER`, each `SPACING_S` (6 s)
   after the last one ended (`speech_s`: 2.6 words a second; `spoke()` is also
   called by `App` for `PitCalls`' info lines). `Straights` learns the long

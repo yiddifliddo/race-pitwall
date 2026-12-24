@@ -604,6 +604,12 @@ python -m race_engineer.iracing_source
       ahead.", ...) once, with the gap close to the sim's own; nothing after a
       drive-through. Each stop is timed from the cars' speed, as for Le Mans
       Ultimate (`pitcycle.py`); a full-course caution in the cycle lets it go.
+- [ ] Catch or defend at the end: with 3 laps to go (in a timed race, once
+      sure), "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on
+      the last lap." (or "Car #23 behind, 1.5. ... You'll keep it.") once, with
+      the gaps close to the sim's own; nothing for a car more than 30 s away or
+      about to pit, nothing under a caution or with the pace car out
+      (`endgap.py`).
 - [ ] The pit limiter: `EngineWarnings` with the limiter on and off (the
       printout's "pit limiter" line), "Limiter." at the pit entry with it off,
       "Limiter off." after the exit with it on, and `TrackType` on an oval.

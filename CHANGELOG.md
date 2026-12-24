@@ -52,6 +52,31 @@ While the version starts with 0, anything can still change between versions.
   the pit lane. Le Mans Ultimate and iRacing; car numbers only, as the other
   calls. The gap calls setting covers it. New `state["pit_cycle"]`
   (pitcycle.py).
+- New catch or defend call near the end of a race. Once a race, with about
+  3 laps to go (in a timed race only once the app is sure of the laps left,
+  as the quiet end of the race), Bernie projects the gap to the class car
+  ahead and the class car behind to the flag, from how fast it has closed
+  over your last few clean laps, and says one short line: "Car #7 ahead,
+  2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap.",
+  "Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep it.", "Car #7
+  ahead, 6 seconds. Not catchable." (both cars in the one call, the car
+  ahead first). The closing rate is the middle of the last 3 clean laps
+  (2 at least): no lap with a stop by either car, no lap you lost in
+  traffic (1.5% or more off your pace) or spoiled by a hit, a spin or an
+  off, no lap with a yellow lit, and the other car's lap over yours one of
+  its pace laps, not 1.5% off its pace either (a lap of the car behind is
+  waited for until it is done; one already known off its pace is not). A car
+  within half a second already, not pulling away, is "You're on him." ("He's
+  on you."), never "Not catchable.". Only a car under 30 seconds
+  away (the end-of-race rule); nothing when neither is. A car in the pit
+  lane or with a stop still to make before the flag is left out, and
+  nothing at all is said while you are in the pit lane or still have a
+  stop to make, under a full-course yellow (iRacing) or with only the last
+  lap to go. It waits for a quiet moment like the gap trend, is worded from
+  the gaps of that moment, and a lap call's gaps still waiting are dropped
+  for it (it says them). Le Mans Ultimate and iRacing; car numbers only, as the other
+  calls, and rival driver names as they were. The gap calls setting covers
+  it. New `state["end_gap"]` (endgap.py).
 
 ### Fixed
 

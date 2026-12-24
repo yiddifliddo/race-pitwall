@@ -447,6 +447,13 @@ THE VOICE
   a puncture, a failed tyre or a lost wheel is still called, and so is fuel
   or energy that will not reach the flag. A gap call then leaves out a car
   more than 30 seconds away (both: no gap call at all).
+  Catch or defend at the end: as those last 3 laps begin, once a race,
+  Bernie says whether you can catch the class car ahead or keep the one
+  behind, from how fast the gap closed over your last clean laps: "Car #7
+  ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last
+  lap.", "Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep it.",
+  "Car #7 ahead, 6 seconds. Not catchable." Only for a car under 30
+  seconds away, never for one in the pits or about to pit.
   Le Mans Ultimate: local yellows ahead (the idea from CrewChief). When the
   sector you are in or the next one goes yellow, Bernie says it once:
   "Yellow in sector two." At most once a lap for each sector, never in the
@@ -665,8 +672,9 @@ OPTIONS  (add after RaceEngineer.exe in a shortcut or command prompt)
   --voice-speaker p228     another Piper speaker (p254, p226, p232 or p228)
   --voice-speed 1.0        voice speed, 0.6 to 1.3 (default 0.85)
   --gap-calls off   no spoken gaps to the cars ahead and behind, no
-                    gap trend calls, and no word on how the stops worked
-                    out against a class rival
+                    gap trend calls, no word on how the stops worked
+                    out against a class rival, and no catch or defend
+                    call near the end
   --sector-calls off  no spoken fastest sectors
   --lap-calls off   no lap time calls at the line
   --tyre-calls off  no tyre temperature, brake or wear calls, no tyre reports
@@ -717,7 +725,8 @@ KNOWN LIMITS
   full-course cautions, and the app follows those). A full-course yellow a
   league runs by hand is not recognised. Where you come
   out, the undercut, how the stops worked out ("Undercut worked. You're
-  ahead of car #23 by 1.8, you gained 4 seconds in the stops.") and driver
+  ahead of car #23 by 1.8, you gained 4 seconds in the stops."), the catch
+  or defend call near the end and driver
   swaps have only been tried in the simulator; "est." means an estimate. Other cars' stops come from
   their own stops, their class's, or your lap logs of earlier races at the
   track; with none of those an undercut is not offered. When cars may stop

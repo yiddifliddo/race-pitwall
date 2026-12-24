@@ -27,6 +27,7 @@ from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import (CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, not_driven,
                     session_kind)
+from .radio import end_laps
 from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
                        tyre_name)
 from .plans import (RESERVE_LAPS, TYRE_CHANGE_PCT, Assumptions, build_plans, fixed_plan, follow_plan, stand_s,
@@ -54,6 +55,7 @@ from . import __version__
 from . import bernie
 from . import claudecheck
 from . import datarun
+from . import endgap
 from . import menufuel
 from . import pitbook
 from . import pitcycle
@@ -374,6 +376,8 @@ class Engineer:
         self.stopwatch = stopwatch.FieldStops()
         # How the stops worked out against a class rival (pitcycle.py): said once, by the radio.
         self.pit_cycle = pitcycle.PitCycle()
+        # Catch or defend at the end (endgap.py): with about 3 laps to go, once a race, by the radio.
+        self.end_gap = endgap.EndGap()
         self._stops_started = False
         self._stop_models: dict[str, stopwatch.PitModel] = {}   # this update's, per class
         self._set_laps: dict[tuple, list] = {}   # the player's clean laps per set: key -> [(age, lap s, fuel mid-lap)]
@@ -1298,6 +1302,8 @@ class Engineer:
         self._shown_offers = (state["undercut"] or {}).get("plans") or []
         # How the stops worked out against a class rival (pitcycle.py), for the radio to say once.
         state["pit_cycle"] = self._pit_cycle_tick(snap, player, order, ref_lap, state, over, fcy, is_race)
+        # Catch or defend at the end (endgap.py): the gap to the class cars either side projected to the flag.
+        state["end_gap"] = self._end_gap_tick(snap, player, order, state, lap_done, over, fcy, is_race)
         # The headline follows the pit screen's big call, in the same order (pit.html drawCall).
         if final:
             state["call"]["headline"] = f"{'Stopped' if final['early'] else 'Finished'}: {laps_words(final['laps'])}."
@@ -4946,6 +4952,66 @@ class Engineer:
                               lap_s=ref_lap or self._pace(player, None), race=is_race and not over,
                               quiet=fcy, own=own, neighbours=neighbours, targets=targets)
         return self.pit_cycle.state()
+
+    # -- catch or defend at the end (endgap.py) ---------------------------------------------------
+    def _end_gap_tick(self, snap: Snapshot, player: CarSnap, order: list[CarSnap], state: dict,
+                      lap_done: dict | None, over: bool, fcy: bool, is_race: bool) -> dict:
+        """state["end_gap"]: the catch-or-defend call (endgap.EndGap), fed the class cars either side as
+        state["rivals"] has them (with their ids, whether each is about to pit and, at the line, its lap
+        that lies over the player's lap just done), whether that lap was clean for the player (a clean
+        lap, nothing spoiled in it, no more than endgap.PACE_OFF_FRAC off the player's pace), the laps to
+        go (radio.end_laps: in a timed race only once sure) and whether the player still has a stop to
+        make before the flag. Only in a race, and nothing after the finish."""
+        same = [c for c in order if c.cls == player.cls]
+        i = same.index(player)
+        pairs = {"ahead": same[i - 1] if i > 0 else None, "behind": same[i + 1] if i + 1 < len(same) else None}
+        crossed = bool(lap_done) and self._final is None
+        sides = {}
+        for side, car in pairs.items():
+            r = (self._rivals or {}).get(side)
+            if car is None or not r or r.get("number") != car.number:
+                sides[side] = None
+                continue
+            left = self._left.get(car.id) or {}
+            sides[side] = {"id": car.id, "number": car.number, "gap_s": r.get("gap_s"),
+                           "laps_apart": r.get("laps_apart"), "closing_s_per_lap": r.get("closing_s_per_lap"),
+                           "in_pit": car.in_pit, "stop_due": bool(car.in_pit or (left.get("n") or 0) >= 1),
+                           # The car ahead's lap just finished, the car behind's next one: over the player's.
+                           "their_lap": car.laps if side == "ahead" else car.laps + 1}
+        lap_clean = False
+        if crossed:
+            recent = list(self.lap_times)[-5:]
+            pace = statistics.median(recent) if recent else None
+            lap_clean = bool(lap_done.get("clean")) and player.laps not in self._spoiled_laps \
+                and player.last_lap_s is not None and pace is not None \
+                and player.last_lap_s <= pace * (1.0 + endgap.PACE_OFF_FRAC)
+        laps_left = end_laps(state)
+        ns = state.get("next_stop") or {}
+        until = ns.get("laps_until")
+        phase = ns.get("phase")
+        player_stop = bool(player.in_pit or phase in ("pit", "box") or (
+            phase == "run" and (until is None or (laps_left is not None and until < laps_left - 1))))
+        cars = {c.id: c for c in same}
+
+        def rival_lap_ok(cid, n):
+            car = cars.get(cid)
+            if car is None:
+                return False
+            if car.laps < n:
+                return None
+            t = next((x["lap_time_s"] for x in self.rival_laps.laps(cid) if x["lap"] == n), None)
+            if t is None:
+                # No time for it yet (it may come a moment after the line): wait. A time, but not one
+                # of its pace laps: no lap to judge the gap on (never a wait for one that will not come).
+                return None if car.laps == n and not isinstance(car.last_lap_s, (int, float)) else False
+            pace = self.rival_laps.pace(cid)
+            return pace is None or t <= pace * (1.0 + endgap.PACE_OFF_FRAC)
+
+        self.end_gap.update(snap.elapsed_s, sides=sides, crossed=crossed, lap=player.laps, lap_clean=lap_clean,
+                            yellow=any(snap.yellow_sectors or ()), laps_left=laps_left, frac=player.lap_frac,
+                            race=is_race and not over and self._final is None, quiet=fcy,
+                            player_stop=player_stop, rival_lap_ok=rival_lap_ok)
+        return self.end_gap.state()
 
     def _cycle_gap(self, player: CarSnap, car: CarSnap, ref_lap: float | None) -> float | None:
         """The gap between the player and a car of its class in seconds, + with the player ahead on

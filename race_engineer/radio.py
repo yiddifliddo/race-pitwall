@@ -96,6 +96,16 @@ and Radio.calls, said at the voice's info level unless noted:
       seconds in the stops." Once a stop; nothing after a drive-through, a penalty or a repair that makes it
       unfair. The gap calls setting covers it. Worded again as it is said, from the gap then:
       dropped when either car is back in the pit lane, the gap is not known, or after 2 minutes.
+  Catch or defend at the end ("endgap"): once a race, with about 3 laps to go (end_laps: in a
+      timed race only once the app is sure), the gap to the class car ahead and behind projected to
+      the flag from the closing rate over the last few clean laps (state["end_gap"], endgap.py: no
+      pit laps, no laps lost in traffic or spoiled by a hit, no yellows): "Car #7 ahead, 2.1 seconds.
+      Closing 0.6 a lap. You'll be on him on the last lap.", "Car #23 behind, 1.5. He's 0.3 a lap
+      quicker. You'll keep it.", "Car #7 ahead, 6 seconds. Not catchable." Only a car under 30 s
+      (END_GAP_S), never one in the pit lane or about to pit; nothing when neither side has one. The
+      gap calls setting covers it. Held (it waits for a straight, never in the pit lane), worded again
+      as it is said from the gaps then; a lap call's gaps waiting with it are dropped (it says them),
+      and no gap trend is made while it waits.
   Retirements ("out"): in a race, a car of the player's class out of it (the game says so, or it
       has left the session): "Car #7 is out, from P3 in class." Other classes are listed, not said.
   Stint pace ("pace"): every 5 laps of a stint, from 4 clean laps on, when there is something worth
@@ -218,6 +228,7 @@ from collections import deque
 
 from . import brakes as brakesmod
 from . import limits as limitsmod
+from . import endgap
 from . import pitcycle
 from . import racepace
 from .model import full_course_yellow, not_driven
@@ -298,6 +309,8 @@ TREND_REVERSE_S = 60.0      # ... the other way, not within this long
 TREND_AFTER_GAPS_S = 30.0   # ... nor this soon after the lap call said the gaps
 TREND_KEEP_S = 20.0         # the trend call waits this long for its moment, then is dropped
 CYCLE_KEEP_S = pitcycle.RESULT_KEEP_S   # the pit cycle result waits this long for its moment, then is dropped
+ENDGAP_KEEP_S = endgap.RESULT_KEEP_S    # the catch-or-defend call waits this long for its moment, then is dropped
+ENDGAP_WHY = "the catch-or-defend call says the gaps"
 SPREAD_SAY_S = 0.2          # a sector's spread (standard deviation) worth saying, at least...
 SPREAD_SAY_FRAC = 0.008     # ... and this share of the sector
 CLOCK_BACK_S = 5.0          # the clock going back this far is a restart (as the sources take it)
@@ -309,7 +322,7 @@ INFO_STALE_S = 25.0         # a call with no live figures (a retirement) may wai
 # The held calls whose words carry live figures (gaps, tread, temperatures, the car ahead): worded
 # again as they are said, and given voice.LIVE_STALE_S in the voice's queue.
 LIVE_TAGS = ("lap", "tyres", "wear", "tyre_report", "tyre_temps", "incident", "temps", "pace", "limits", "trend",
-             "cycle")
+             "cycle", "endgap")
 # What saying a held call changes (Radio.hold_back() puts it back).
 RELEASE_STATE = ("_wear_said", "_wear_pending", "_report_due", "_report_steps", "_temps_said",
                  "_incident_pending", "_incident_steps", "_incident_done", "_quiet_until", "_temp_warned",
@@ -332,7 +345,7 @@ END_GAP_S = 30.0            # in them, a car further away than this is not in a 
 END_DROP_TAGS = ("tyres", "tyre_report", "tyre_temps", "wear", "brakes", "temps", "pace", "incident")
 END_WHY = "the last laps: not needed now"
 # Which held call goes first when several wait (by tag; a retirement has none).
-HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "cycle": 4.2, "trend": 4.5, "pace": 5, "temps": 6}
+HELD_ORDER = {"incident": -1, "limits": -0.5, "lap_time": -0.2, "lap": 0, "wear": 1, "tyres": 2, "tyre_report": 3, "tyre_temps": 3.5, "brakes": 3.6, None: 4, "endgap": 4.1, "cycle": 4.2, "trend": 4.5, "pace": 5, "temps": 6}
 # Lost calls (voice.lost_line: cut off part way, or dropped unsaid behind another line): said again
 # once the radio is free, if still true and fresh, at most once each.
 RETRY_FRESH_S = 30.0       # a lost call is said again only this soon after it was lost (and within its own keep)
@@ -1215,6 +1228,7 @@ class Radio:
         self._lap_s: float | None = None
         self._trend_state: dict = {}
         self._cycle_made: set = set()          # the pit cycle results held (pitcycle.py): each said once
+        self._endgap_made: set = set()         # the catch-or-defend calls held (endgap.py): one a race
         self._straights = Straights()
         self._quiet_until = -1e9               # no info call before this (one at a time, spaced)
         self._lap_variant = 0                  # which lap call is next (LAP_VARIANTS, in turn)
@@ -1422,6 +1436,9 @@ class Radio:
 
         # How the stops worked out against a class rival (state["pit_cycle"], pitcycle.py): held once.
         self._pit_cycle(state, now, race, over)
+
+        # Catch or defend at the end (state["end_gap"], endgap.py): held once a race.
+        self._end_gap(state, now, race, over)
 
         # The info calls: one at a time and spaced out, on a long straight (once they are known),
         # never with a car close, and not in a pack (a tyre call kept waiting long goes anyway).
@@ -2393,7 +2410,7 @@ class Radio:
                     now - last[2] < (TREND_REPEAT_S if last[1] == way else TREND_REVERSE_S):
                 continue
             if now - self._gaps_said_at < TREND_AFTER_GAPS_S or any(
-                    h.tag == "trend" or (h.tag == "lap" and (h.figures or {}).get("variant") == "gaps")
+                    h.tag in ("trend", "endgap") or (h.tag == "lap" and (h.figures or {}).get("variant") == "gaps")
                     for h in self._held):
                 continue
             self._hold(self._trend_builder(side, r.get("number"), way), now, TREND_KEEP_S, "trend")
@@ -2430,6 +2447,41 @@ class Radio:
             return
         self._cycle_made.add(r["id"])
         self._hold(self._cycle_builder(r), now, CYCLE_KEEP_S, "cycle")
+
+    def _end_gap(self, state: dict, now: float, race: bool, over: bool) -> None:
+        """The catch-or-defend call (state["end_gap"]["result"], endgap.EndGap): held once, in a race
+        with the gap calls on, to be said by the rules of every held call (never in the pit lane, on a
+        straight, not in a fight); worded again as it is said, from the gaps then. A lap call's gaps
+        waiting as it is held are dropped: it says them."""
+        r = (state.get("end_gap") or {}).get("result")
+        if not r or not race or over or not self.gap_calls or r.get("id") in self._endgap_made:
+            return
+        self._endgap_made.add(r["id"])
+        for h in [h for h in self._held if h.tag == "lap" and (h.figures or {}).get("variant") == "gaps"]:
+            self._held.remove(h)
+            self._dropped(h, ENDGAP_WHY)
+        self._hold(self._end_gap_builder(r), now, ENDGAP_KEEP_S, "endgap")
+
+    @staticmethod
+    def _end_gap_figures(r: dict) -> dict:
+        return {"sides": [{k: s.get(k) for k in ("side", "number", "rate_s")} for s in r.get("sides") or []],
+                "gaps": dict(r.get("gaps") or {}), "outcomes": dict(r.get("outcomes") or {}),
+                "laps_left": r.get("laps_left")}
+
+    def _end_gap_builder(self, made: dict):
+        """The catch-or-defend call, worded as it is said: the same call still standing (endgap.EndGap
+        keeps it while a side is still under 30 s, its car the same, out of the pit lane), with the gaps
+        of that moment; else dropped."""
+        rid = made.get("id")
+
+        def build(ctx):
+            if ctx is None:
+                return made.get("words") or "", self._end_gap_figures(made)
+            live = ((ctx.get("state") or {}).get("end_gap") or {}).get("result")
+            if not live or live.get("id") != rid:
+                return "", {"id": rid}
+            return live.get("words") or "", self._end_gap_figures(live)
+        return build
 
     @staticmethod
     def _cycle_figures(r: dict) -> dict:

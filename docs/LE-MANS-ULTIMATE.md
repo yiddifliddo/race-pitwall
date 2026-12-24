@@ -140,6 +140,18 @@ visit, or one you still had to serve) or a repair that makes it unfair, and
 nothing is said. A yellow never lets the cycle go: Le Mans Ultimate has no
 full-course yellow (see [STRATEGY.md](STRATEGY.md#after-the-stops-how-the-cycle-worked-out)).
 
+**Catch or defend at the end.** With about 3 laps to go, once a race, Bernie
+projects the gap to the class car ahead and behind to the flag, from the same
+gaps (the game's own where valid) and how fast they closed over your last few
+clean laps: "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on
+the last lap." In a race to time the last laps begin only once the app is sure
+of them. A lap with a local yellow lit anywhere on the track is left out of the
+closing rate (a car may have lifted for it), and so is one the game did not
+count; that is all a yellow does here: Le Mans Ultimate has no full-course
+yellow, so nothing stops the call for one. Only a car under 30 seconds away, and
+never one in the pits or with a stop still to make (see
+[STRATEGY.md](STRATEGY.md#catch-or-defend-at-the-end)).
+
 Le Mans Ultimate has no safety car and no working full-course yellow: it has
 local yellow flags only, and they do not slow the field (see [Flags](#flags)).
 As a precaution, any car whose class name contains "pace" or

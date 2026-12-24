@@ -434,6 +434,46 @@ quicker and there is a 24th, so the last laps have not begun; a lap later 3 to
 go is sure, 24 at most, and they have. With 220 s left the flag is 30 s clear
 of the clock, 23 at most, and the last 3 laps begin with 20 done.
 
+### Catch or defend at the end
+
+As the last 3 laps begin (the same laps as the quiet end above, so in a timed
+race only once they are sure), `endgap.EndGap` (called by
+`Engineer._end_gap_tick` every update of a race, `state["end_gap"]`) projects
+the gap to the class car ahead and behind to the flag, once a race:
+
+- **The closing rate.** At each crossing of the line the engineer has the
+  change in the gap over the lap just done against the same car
+  (`state["rivals"]` `closing_s_per_lap`, + with the gap shrinking; none for a
+  lap with a stop by either car). It counts only on a lap clean for both: yours
+  a clean lap with nothing spoiled in it (a hit, a spin, an off, a yellow where
+  you were), no yellow lit anywhere on the track, and no more than 1.5% slower
+  than the middle of your last 5 clean laps (traffic); the other car's lap over
+  yours (the car ahead's last, the car behind's next, judged once it is done)
+  one of its pace laps (`rivallaps.py`) and no more than 1.5% off its own pace.
+  The rate is the middle of the last 3 such laps, 2 at least, within the last
+  8 laps; another car on that side starts it again.
+- **The projection.** The gap now less the rate times the laps still to drive
+  (the rest of the lap in progress and the laps after it). A car ahead
+  projected to 0.5 s or less is caught ("You'll be on him on the last lap.",
+  "next lap", "this lap", by where the gap less 0.5 s runs out; within 0.5 s
+  already and not pulling away by a tenth a lap: "You're on him."); else "Not
+  catchable." A car behind the same way: "He'll be on you ..." ("He's on
+  you."), else "You'll keep it." The rate is said from a tenth a lap, either way.
+
+With 2.1 s to the car ahead, 0.6 s a lap and 3 laps to go from the line, the
+gap at the flag is 2.1 - 1.8 = 0.3 s, and the last 0.5 s is reached 2.7 laps on:
+on the last lap. With 1.5 s to a car behind 0.3 s a lap quicker it is 0.6 s:
+kept.
+
+Only a car under 30 s on the same lap (the end-of-race rule); a car in the pit
+lane, or with a stop still to make by the stops-left sums (`pitbook.stops_left`),
+is left out, and so is one with fewer than 2 clean laps. Nothing at all with you
+in the pit lane or still to stop before the flag (`next_stop`), under a
+full-course yellow, or with only the last lap left. It waits up to 35 s for the
+car behind's lap over the line to be judged; with nothing to say it is tried
+again until 2 laps to go. The result stays 60 s for the radio (tag `endgap`),
+worded again from the gaps of the moment it is said.
+
 ### The lap time the forecast uses
 
 Your own laps come first: the middle of your last five counted laps. Before you
@@ -3314,6 +3354,7 @@ the pit calls (the weather calls have no switch).
 | "Gap ahead 0.8 seconds, car 7. Gap behind 2.3 seconds." | the gaps key (Shift+G): at once, from the figures of that moment, to a tenth even under a second. "Leading. Gap behind 2.3." in the lead; "Nobody behind." when last; "Car 7, a lap ahead." a lap or more apart; "in class" with more than one class. In the pit lane: "In the pits. Out P6." With no update with the car in the last second: "No data yet.". Its own level (voice.TRAFFIC): ahead of the info calls, never ahead of a pit call; 3 s in the queue at most | each press |
 | "Gap ahead 2.4 seconds. Gap behind 1.8 seconds." | races only: 2.5 s after you cross the line, the gaps to the cars one place ahead and behind in your class (the Timing panel's), each side only if more than 1.0 s after rounding to a tenth (1.04 is not said, 1.05 is said as 1.1), not a lap or more, and that car not in the pit lane; nothing if neither side qualifies. Not on lap 1, not on the in-lap or out-lap, not on a lap with a stop due (box next lap, box this lap, box now, a failed tyre). `--gap-calls off` stops it | once per lap |
 | "Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops." ("Overcut worked. ..."; "Place won in the stops. ..."; "Place kept. ..."; "Car #23 got ahead in the stops. 0.9 behind, you lost 2 seconds in the stops."; "Car #23 stayed ahead. ...") | races only: you and a class rival (the undercut's or cover's car, else the class car directly ahead or behind as the stops began) have both really stopped within 3 laps of each other and the gap has settled over a lap after both out-laps (`pitcycle.py`, see [After the stops](#after-the-stops-how-the-cycle-worked-out); tag `cycle`, an info call held for a quiet moment). Nothing after a drive-through, a penalty or a repair that makes it unfair, never in the pit lane. Worded again when said; dropped if either car is back in the pit lane or after 120 s. `--gap-calls off` stops it | once a stop of yours |
+| "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap." ("Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep it."; "Car #7 ahead, 6 seconds. Not catchable.") | races only, with about 3 laps to go (`radio.end_laps`: a timed race only once sure): the gap to the class car ahead and behind projected to the flag from the closing rate over your last 3 clean laps (`endgap.py`, see [Catch or defend at the end](#catch-or-defend-at-the-end); tag `endgap`, an info call held for a quiet moment). Only a car under 30 s, none in the pit lane or about to pit; nothing with you in the pit lane or still to stop. Worded again when said. `--gap-calls off` stops it | once a race |
 | "Closing 0.4 a lap on the car ahead, gap 2.1." ("The car ahead is pulling away, 0.4 a lap, gap 2.1."; "The car behind is closing, 0.4 a lap, gap 1.8."; "Pulling away from the car behind, 0.4 a lap, gap 1.8.") | races only, anywhere on the lap: the gap trend to the class car ahead (gap within 10 s) or behind (within 5 s), over 1.0 s, is steady at 0.3 s a lap or more (`racepace.GapTrend`, see [Gaps and rivals](#gaps-and-rivals); tag `trend`, an info call held for a quiet moment). Not on the first two laps, not on the laps the pit calls need, with either car in the pit lane, a lap or more apart, under a full-course yellow (iRacing), nor while a gaps lap call or another trend call waits. Worded again when said: dropped if another car is on that side, the trend no longer steady or the other way, or the gap 1 s or less. `--gap-calls off` stops it | the same car the same way not again within 180 s (the other way 60 s), and not within 30 s of the lap call's gaps |
 | "Fastest sector 2, 31.42." ("Fastest sector 3, 1 minute 2.35." from 60 s) | any session: you complete a sector quicker than your own best in that sector this session. The first time in each sector is not said. Sectors with any of it in the pit lane, under a full-course yellow, before the racing starts, on a lap Le Mans Ultimate marks invalid, or with a bad reading (0 or less, under 30% of the sector's middle time) do not count. `--sector-calls off` stops it | once per new best, as the sector is done |
 | "Rain starting.", "Rain stopping.", "Track drying." | any session: the weather tracker's rain, rain-stop or drying episode begins (see [Rain, trend and drying](#rain-trend-and-drying)) | once per episode, at once (the tracker has already held it), after any pit call; one that comes while you are in the pits is said once you are out |

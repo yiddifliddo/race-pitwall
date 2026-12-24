@@ -2615,6 +2615,7 @@ track and the cars around you:
 | "Car #7 ahead is 4 tenths a lap quicker this stint, most in sector 2, 3 tenths." | Races only, every 5 laps of a stint, from 4 clean laps: the car one place ahead in your class over the same laps. Its laps are taken by the same rule as its gaps: no opening lap, no lap through the pits, under a full-course yellow (iRacing) or nearly stopped on, none the game did not count, none far off its pace, and a driver change in that car starts them again. "You are 3 tenths a lap quicker than car #7 ahead this stint." when you are quicker. Only a difference of 2 tenths or more. |
 | "Sector 2 is inconsistent, 6 tenths between laps. Best 31.2, average 31.6." | With the pace call: the sector whose times spread the most over your last 6 clean laps, when the spread is worth saying. That is the sector to work on. |
 | "Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops." ("Overcut worked.", "Place won in the stops.", "Place kept. ...", "Car #23 got ahead in the stops. 0.9 behind, you lost 2 seconds in the stops.", "Car #23 stayed ahead. ...") | Races only, once a stop of yours: how the stops worked out against a class rival (the undercut's or cover's car, else the car just ahead or behind as the stops began), once you have both really stopped within 3 laps of each other and the gap has settled over a lap after both out-laps. Nothing after a drive-through, a penalty or a repair that makes it unfair; never in the pit lane. It waits for a quiet moment like the other calls here, worded from the gap then. Not said with `--gap-calls off`. See [How the stops worked out](#how-the-stops-worked-out). |
+| "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap." ("Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep it.", "Car #7 ahead, 6 seconds. Not catchable.") | Races only, once a race, with about 3 laps to go: whether the class car ahead can be caught and whether the one behind can catch you, by the flag, from how fast the gap has closed over your last few clean laps. Only for a car under 30 seconds away; never for a car in the pits or about to pit. Not said with `--gap-calls off`. See [Catch or defend at the end](#catch-or-defend-at-the-end). |
 | "Closing 0.4 a lap on the car ahead, gap 2.1." ("The car ahead is pulling away, 0.4 a lap, gap 2.1.", "The car behind is closing, 0.4 a lap, gap 1.8.", "Pulling away from the car behind, 0.4 a lap, gap 1.8.") | Races only, anywhere on the lap: the gap to the car one place ahead (within 10 seconds) or behind (within 5 seconds) in your class, over 1 second, has closed or opened by 0.3 seconds a lap or more, steadily. The app compares the gap now with the gap a lap of driving ago at the same place on the track, so a gap that only breathes round the lap (one car quicker in the slow corners, the other on the straights) is not called. It must have gone the same way over the last 20 seconds of driving, so the first call about a car comes a lap and 24 seconds after it is there. Not every lap: the same car the same way not again within 3 minutes (the other way, 1 minute), nor within 30 seconds of the lap call's gaps. Never on a race's first two laps, the laps the pit calls need, or with either car in the pit lane. It waits for a quiet moment like the other calls here, and is dropped if another car takes that place meanwhile. Not said with `--gap-calls off`. |
 | "Clear." | A car you were alongside is now clear: after a pass with a car of your class, either way, or a faster class getting by. Not when you pass a slower class (a Hypercar in the GT3s would hear it all the time). |
 | "Clear. Nice move, that's P5." | Races only. You followed a car of your class (within 1.5 seconds) for a while and passed it, and the place is yours. Your class place in a race with more than one class ("P5 in class"). Lapping a car is only "Clear.". At most once every 30 seconds, and the same place not again within two minutes (a place lost and taken back is only "Clear."). |
@@ -2673,7 +2674,9 @@ track and the cars around you:
   number of laps the last 3 are counted from the lap limit; in a race to time
   they begin only once the app is sure the race is within its last 3 laps
   (while one more lap is still possible, nothing changes). The keys still
-  answer as ever.
+  answer as ever. As those last 3 laps begin Bernie says once whether you can
+  catch the car ahead or keep the car behind (see
+  [Catch or defend at the end](#catch-or-defend-at-the-end)).
 - **Said with the figures of the moment.** A call that waits is worded again
   as it is said: the gaps, the tread, the tyre and track temperatures are the
   ones of that moment, not of the line. What happened on the lap stays as it
@@ -2756,7 +2759,8 @@ swap stop: "Box this lap. Driver change. Energy to 100 percent. ..."
 - On by default with a live game; off in the demo race.
 - `--voice on` or `--voice off` when you start the app (see [Options](#options)).
 - `--gap-calls off` stops the gap call (and the gaps in the over-the-line
-  call, the gap trend calls and how the stops worked out), `--sector-calls off` the fastest sector call, and `--traffic-calls off`
+  call, the gap trend calls, how the stops worked out and the catch or defend
+  call near the end), `--sector-calls off` the fastest sector call, and `--traffic-calls off`
   the faster-cars-behind and blue flag calls; the pit calls stay. The engineer's
   radio has its own options (see [The engineer's radio](#the-engineers-radio)). Both are on by default, and say nothing while
   the voice is off.
@@ -4087,6 +4091,57 @@ and is dropped if either car is back in the pit lane, the gap is no longer
 known or 2 minutes have passed. Le Mans Ultimate and iRacing alike; car numbers
 only, as the other calls. Not said with `--gap-calls off`.
 
+### Catch or defend at the end
+
+Once a race, with about 3 laps to go, Bernie says whether you can catch the
+class car ahead and whether the class car behind can catch you, in one short
+line:
+
+- "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last
+  lap." (or "next lap", "this lap"; "Car #7 ahead, 0.4 seconds. You're on him."
+  when you are within half a second already and he is not pulling away);
+- "Car #7 ahead, 4 seconds. Closing 0.6 a lap. Not catchable.", or with no
+  closing at all "Car #7 ahead, 6 seconds. Not catchable.";
+- "Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep it." ("You're 0.3
+  a lap quicker. You'll keep it." when you are the quicker one);
+- "Car #23 behind, 1.5. He's 0.6 a lap quicker. He'll be on you next lap."
+
+With a car close on both sides, both are in the one call, the car ahead first.
+
+**How it is worked out.** The gap now, less the closing rate times the laps
+still to drive (the rest of this lap and the laps after it). "On him" means the
+gap comes down to half a second or less by the flag. The closing rate is how
+much the gap changed over each of your last 3 clean laps (2 at least), the
+middle one of them. A lap counts only when it was clean for both of you:
+
+- your lap a clean lap (no pit lane, no full-course yellow, not the opening
+  lap, driven by you, counted by the game), with no hit, spin or off in it, no
+  yellow lit anywhere on the track, and no more than 1.5% off your own pace (a
+  lap lost in traffic is not pace);
+- the other car's lap over yours one of its pace laps (the same rule as its
+  gaps and its race pace), and no more than 1.5% off its pace either;
+- no stop in the lap by either car.
+
+**When.** As the last 3 laps begin, counting the one you are on: in a race to
+a number of laps, from the lap limit; in a race to time, only once the app is
+sure the race is within its last 3 laps (as the quiet end of the race). It
+waits a few seconds for the car behind to cross the line, so its lap counts
+too. With nothing to say then it is tried again until 2 laps to go; never with
+only the last lap left.
+
+**Never** for a car more than 30 seconds away (the end-of-race rule: with both
+over 30 seconds there is no call at all), for a car in the pit lane or with a
+stop still to make before the flag, or for a car with fewer than 2 clean laps
+against it. Nothing at all while you are in the pit lane or still have a stop
+to make before the flag, or under a full-course yellow (iRacing; Le Mans
+Ultimate has none). It waits for a quiet moment like the gap trend (on a
+straight, never with a car close), is worded from the gaps of that moment, and
+a lap call's gaps still waiting are dropped for it (it says them). A side is
+dropped if its car changes, goes into the pit lane or is 30 seconds or more
+away by then; with no side left, the call is not said. Le Mans Ultimate and
+iRacing alike; car numbers only, as the other calls. Not said with
+`--gap-calls off`.
+
 ### Every car's stops
 
 The app now records every car's pit stops as they happen: when it went in,
@@ -4962,7 +5017,7 @@ start window.
 | `--voice-engine {auto,piper,windows}` | the last choice in the start window or on the Setup page, else `auto` | Which voice says the calls. `piper`: the British Piper voice (the app stops with an error if it is not there). `windows`: Windows' own voice. `auto`: Piper when it is there, else Windows. | `--voice-engine windows` |
 | `--voice-speaker pNNN` | the last choice in the start window or on the Setup page, else `p254` | The Piper speaker: `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). The voice's other VCTK speakers work here too. | `--voice-speaker p228` |
 | `--voice-speed SPEED` | the last choice in the start window or on the Setup page, else `0.85` | How fast the voice speaks, from 0.6 to 1.3; 1 is the voice's own speed. | `--voice-speed 1` |
-| `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second, the gap trend calls ("Closing 0.4 a lap on the car ahead, gap 2.1.") and how the stops worked out ("Undercut worked. ..."). In the sped-up demo these fall behind the screen. | `--gap-calls off` |
+| `--gap-calls {on,off}` | `on` | With the voice on: once a lap in a race, the gaps to the cars just ahead and behind in your class, when more than 1 second, the gap trend calls ("Closing 0.4 a lap on the car ahead, gap 2.1."), how the stops worked out ("Undercut worked. ...") and the catch or defend call near the end ("Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. ..."). In the sped-up demo these fall behind the screen. | `--gap-calls off` |
 | `--sector-calls {on,off}` | `on` | With the voice on: your new best sector times this session. In the sped-up demo these fall behind the screen. | `--sector-calls off` |
 | `--plan-calls {on,off}` | `on` | With the voice on, in a race: read the plans out 20 laps before the earliest stop, and again at 10 while none is locked. | `--plan-calls off` |
 | `--ask-bernie {on,off}` | as last switched in the start window, else `on` | Ask Bernie: the backtick key and the pit screen's ASK BERNIE button (see [Ask Bernie](#ask-bernie)). Off: they do nothing. | `--ask-bernie off` |

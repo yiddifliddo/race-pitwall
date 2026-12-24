@@ -1580,6 +1580,7 @@ the last call of the race.) A car that retired with the race still running shows
 | `next_stop` | object | One answer: the next stop to drive to |
 | `undercut` | object or null | Tyre fade, when the class cars around are due in, the undercut (plan U) and the cover (plan D); null once the race is over |
 | `pit_cycle` | object | How the stops worked out against a class rival, for the radio to say once ([pit_cycle](#pit_cycle)) |
+| `end_gap` | object | Catch or defend at the end: the gap to the class cars either side projected to the flag, for the radio to say once a race ([end_gap](#end_gap)) |
 | `stops` | object | Every car's pit stops so far, in short ([stops](#stops)). No driver names. |
 | `team` | object or null | Team races: who is driving, each driver's time, the swap rules; null with one driver |
 | `fastest_sector` | object or null | The latest of the player's own session-best sector times that beat an earlier one by a hundredth or more (what the "Fastest sector" call says): `{sector, time_s, lap, at_s, previous_s}`. `sector` 1..3; `time_s` rounded half up to 0.01 s, as said; `lap` the lap it was set on; `at_s` session time it was taken; `previous_s` the best before it. Null until one is beaten. |
@@ -2720,6 +2721,38 @@ stops began. Only in a race; car numbers only, never a name.
 | `result.words` | string | The call, worded from the gap now: "Undercut worked.", "Overcut worked.", "Place won in the stops.", "Place kept.", "Car #23 got ahead in the stops.", "Car #23 stayed ahead.", with the gap and "you gained / lost N seconds in the stops" ("the stops were even" under 0.5 s) |
 | `watching` | list | The cycles followed now: `rival` (number), `phase` (`"stops"`, `"out-laps"`, `"settling"`), `before_s`, `opened_by` (`"you"` or `"them"`: whose pit entry opened it), `target` |
 | `last` | object or null | The last cycle let go and why: `"a drive-through"`, `"a penalty served"`, `"a repair"`, `"a garage visit"`, `"another stop"`, `"stops more than 3 laps apart"`, `"the gap never settled"`, `"full-course yellow"`, `"the car is gone"`, `"said for another car"` |
+
+### end_gap
+
+Catch or defend at the end (endgap.py): once a race, with about 3 laps to go
+(the laps to go as sure as the app can be of them, as the radio's quiet end of
+the race), the gap to the class car ahead and behind projected to the flag from
+the closing rate over the player's last few clean laps. Only in a race; car
+numbers only, never a name.
+
+```json
+{"result": {"id": "end-905.0", "at_s": 905.0, "laps_left": 3,
+            "sides": [{"side": "ahead", "id": 7, "number": "7", "rate_s": 0.6},
+                      {"side": "behind", "id": 23, "number": "23", "rate_s": 0.2}],
+            "gaps": {"ahead": 2.1, "behind": 1.2}, "outcomes": {"ahead": "catch", "behind": "keep"},
+            "words": "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap. Car #23 behind, 1.2. He's 0.2 a lap quicker. You'll keep it."},
+ "rates": {"ahead": 0.6, "behind": 0.2}, "clean_laps": {"ahead": 3, "behind": 3},
+ "made": true, "why": null}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `result` | object or null | The call to say, made once a race as the last 3 laps begin (2 to go at the latest); kept 60 s, worded again every update from the gaps then, and null once no side is left (its car changed, in the pit lane or about to pit, 30 s or more away), with the player in the pit lane or with a stop to make, under a full-course yellow, or after the 60 s |
+| `result.id` | string | `"end-"` and the session time it was made: the radio says it once |
+| `result.laps_left` | number | The laps to go as it was made, counting the one in progress (radio.end_laps) |
+| `result.sides` | list | The cars in the call, the car ahead first: `side` (`"ahead"`, `"behind"`), `id`, `number`, `rate_s` (the closing rate, s a lap, + with the gap shrinking: the middle of the last 3 clean laps) |
+| `result.gaps` | object | Each side's gap now, s |
+| `result.outcomes` | object | Each side's projection: `"catch"` (the car ahead within 0.5 s by the flag), `"free"` (not catchable), `"lose"` (the car behind within 0.5 s of the player by the flag), `"keep"` |
+| `result.words` | string | The call: "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap.", "Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep it.", "Car #7 ahead, 6 seconds. Not catchable." |
+| `rates` | object | Each side's closing rate now (null with fewer than 2 clean laps) |
+| `clean_laps` | object | Each side's clean laps against its car, up to 3 |
+| `made` | bool | The call has been made (or let go) this race |
+| `why` | string or null | Why nothing was said once the moment came and went: `"no car under 30 s"`, `"no clean laps to go on"`, `"too few laps left"` |
 
 ### stops
 

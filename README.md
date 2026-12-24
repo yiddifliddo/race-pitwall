@@ -395,6 +395,12 @@ and troubleshooting, in plain words. This README is the project overview.
   report, tyre temperatures or wear, no pace, no damage call, but a puncture,
   a failed tyre or a lost wheel is still called, and so is fuel or energy that
   will not reach the flag; no gap call names a car more than 30 seconds away.
+  With about 3 laps to go, once a race, Bernie says whether you can catch the
+  class car ahead or keep the one behind, from how fast the gap closed over
+  your last clean laps: "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll
+  be on him on the last lap.", "Car #23 behind, 1.5. He's 0.3 a lap quicker.
+  You'll keep it.", "Car #7 ahead, 6 seconds. Not catchable." Only for a car
+  under 30 seconds away, and never for a car in the pits or about to pit.
 - **Pit-stop log:** every stop timed (in the pit lane, stood still, against the
   plan), with what went in, contact in the pit lane, repairs, and why a slow stop
   was slow. Old races are read back too.
@@ -1184,6 +1190,14 @@ behind, you lost 2 seconds in the stops." Nothing after a drive-through, a penal
 repair that makes it unfair, and never in the pit lane. See
 [the user manual](docs/USER-MANUAL.md#how-the-stops-worked-out).
 
+Near the end, with about 3 laps to go, she says once whether the class car
+ahead can be caught and whether the one behind can catch you, from the closing
+rate over your last few clean laps (no pit laps, no laps lost in traffic, no
+yellows): "Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on
+the last lap." or "Car #23 behind, 1.5. He's 0.3 a lap quicker. You'll keep
+it." Only for a car under 30 seconds away, never for one in the pits or about
+to pit. See [the user manual](docs/USER-MANUAL.md#catch-or-defend-at-the-end).
+
 Every car's pit stops are recorded as they happen: how long each stood, the pit
 lane it lost, and what the stop was for (fuel, four or two tyres or kept, a
 repair, a driver swap, a penalty), each marked seen, a strong guess or a guess
@@ -1493,7 +1507,7 @@ takes the same options. With none it opens the start window; with any (or
 | `--voice-engine {auto,piper,windows}` | the last choice in the start window or on the Setup page, else `auto` | `piper`: the Piper British voice (VCTK); the app stops with an error if it is not installed. `windows`: Windows' own voice. `auto`: Piper when it is installed, else Windows. |
 | `--voice-speaker pNNN` | the last choice in the start window or on the Setup page, else `p254` | The Piper voice's VCTK speaker, for example `p254` or `p226` (Surrey male), `p232` (Southern English male), `p228` (Southern English female). It must be one the voice has. |
 | `--voice-speed SPEED` | the last choice in the start window or on the Setup page, else `0.85` | How fast the voice speaks, `0.6` to `1.3`; `1` is the voice's own speed. The Windows voice follows it too. |
-| `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second, and a steady gap trend to them ("Closing 0.4 a lap on the car ahead, gap 2.1."), and after the stops how they worked out against a class rival ("Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops."). In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
+| `--gap-calls {on,off}` | `on` | With the voice on, say once a lap in a race the gaps to the cars one place ahead and behind in your class, when more than 1 second, and a steady gap trend to them ("Closing 0.4 a lap on the car ahead, gap 2.1."), and after the stops how they worked out against a class rival ("Undercut worked. You're ahead of car #23 by 1.8, you gained 4 seconds in the stops."), and near the end whether the car ahead can be caught ("Car #7 ahead, 2.1 seconds. Closing 0.6 a lap. You'll be on him on the last lap."). In the simulator above `--speed 1` a lap is only seconds long, so with the voice on these calls fall behind the screen. |
 | `--sector-calls {on,off}` | `on` | With the voice on, say your new best sector times in the session. Falls behind the screen in the sped-up simulator, as above. |
 | `--duck-game {on,off}` | as saved in the start window, else `on` | While the engineer speaks, lower the running game's own volume (Le Mans Ultimate or iRacing, in the Windows volume mixer) and put it back after. Discord, music and the engineer's voice are not touched. Windows only. |
 | `--duck-percent 0-60` | as saved in the start window, else `30` | How much quieter the game is during a call, in percent of its own volume. `0` leaves it alone. |

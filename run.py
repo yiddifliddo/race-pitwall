@@ -67,7 +67,7 @@ SERVER_FLAG = "--server"
 # Every module of the race engineer: --self-test imports each (tests/test_update_wiring.py checks the
 # list against the folder). The download cannot list its own modules, so they are named here.
 MODULES = ("apicost", "auto_source", "bernie", "brakes", "briefwindow", "claude_key", "claude_setup", "claudecheck",
-           "claudewords", "compounds", "crossover", "damagecost", "datarun", "debuglog", "ducking", "engineer",
+           "claudewords", "compounds", "crossover", "damagecost", "datarun", "debuglog", "ducking", "endgap", "engineer",
            "fuel", "hazards", "history",
            "hits", "incidents", "iracing_source", "keys", "lapcount", "lapprofile", "launcher", "limiter", "limits",
            "lmu_source", "lostparts", "menufuel", "model", "netinfo", "penalties", "pitbook", "pitcalls", "pitcycle",
@@ -218,7 +218,9 @@ def main() -> None:
     ap.add_argument("--gap-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say once a lap in a race the gaps to the cars one place ahead and "
                          "behind in your class, when more than 1 second, and a steady gap trend to them "
-                         "('Closing 0.4 a lap on the car ahead, gap 2.1.') (default: on; in the simulator above "
+                         "('Closing 0.4 a lap on the car ahead, gap 2.1.'), how the stops worked out against a "
+                         "class rival and, near the end, whether the car ahead can be caught or the one behind "
+                         "kept (default: on; in the simulator above "
                          "--speed 1 a lap lasts seconds, so with the voice on these calls fall behind the screen)")
     ap.add_argument("--sector-calls", choices=["on", "off"], default="on",
                     help="with the voice on, say your new best sector times in the session (default: on; "
