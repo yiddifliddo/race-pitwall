@@ -327,8 +327,9 @@ and troubleshooting, in plain words. This README is the project overview.
   the app's own ("Box next lap. All New Mediums."). Spoken forms and rounding
   pass ("nought point eight one", "third", "2 seconds" for 2.4), and what was
   dropped is in the radio log. Without a key (or if Claude does not
-  answer within 20 seconds: "Claude didn't answer, here's my own sums.") the
-  app's own plan is said, never both. While the plan is worked out (at most
+  answer within 20 seconds, or cannot: "Checking isn't possible right now,
+  here is my data.") the app's own plan is said, never both. While the plan
+  is worked out (at most
   those 20 seconds) the routine calls wait (the gaps, the lap time, the tyre
   reports, the pace), so the plan is said whole and never cuts one off; the
   traffic calls, flags, penalties, the box countdown and box calls, the pit

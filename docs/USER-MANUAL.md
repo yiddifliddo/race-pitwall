@@ -4251,7 +4251,8 @@ real corners, a next stop before the finish, and a fill that reaches that next
 stop (or the finish, when it says there is none) by the app's own sums. Without a key, with `--no-claude`, or without
 Claude's package, the app's own planners work it out. If Claude has not
 answered within 20 seconds, or its answer is unusable or an error, you hear
-"Claude didn't answer, here's my own sums." and the app's own plan. Running
+"Checking isn't possible right now, here is my data." and the app's own
+plan. Running
 out of the 20 seconds does not mark the link as failing. You never hear two
 plans.
 

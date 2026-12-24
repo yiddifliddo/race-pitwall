@@ -81,7 +81,7 @@ from .weather import CATS, compound_category
 
 CHECKING_WORDS = "We are checking."
 LOCK_PROMPT = "Press lock within 15 seconds to keep this plan."
-FALLBACK_WORDS = "Claude didn't answer, here's my own sums."
+FALLBACK_WORDS = "Checking isn't possible right now, here is my data."
 NO_PLAN_WORDS = "Nothing to check yet: no fuel figure."
 IN_PIT_WORDS = "In the pits: ask again on the out-lap."
 OFF_WORDS = "Ask Bernie is off."

@@ -319,6 +319,13 @@ While the version starts with 0, anything can still change between versions.
 
 ### Changed
 
+- Ask Bernie: when Claude cannot check the plan (no answer in 20 seconds,
+  no credit, a rate limit, an error or an answer that cannot be used), Bernie
+  now says "Checking isn't possible right now, here is my data." before her
+  own plan, in place of "Claude didn't answer, here's my own sums.". The
+  same words for every reason; the reason is still only in the radio log, a
+  key Anthropic refused still turns Ask Bernie off, and the model and the
+  timeouts are as they were.
 - Main screen: a practice session done is shown in big green letters ("60
   minute session done"); the yellow line below it says only what is still
   to do ("90 minute session still to do"), and is gone once both are done.

@@ -25,7 +25,7 @@ from race_engineer.pitcalls import take_words  # noqa: E402
 from race_engineer.server import App, make_handler  # noqa: E402
 from race_engineer.simulator import Simulator  # noqa: E402
 from race_engineer.strategist import Strategist  # noqa: E402
-from test_claude_key import KEY, WithSdk, fake_store, free_port  # noqa: E402
+from test_claude_key import KEY, WithSdk, billing_error, fake_store, free_port  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools"))
 import radio_log  # noqa: E402
@@ -919,6 +919,32 @@ class ClaudeTests(WithSdk):
                 self.assertEqual(got["source"], "fallback")
                 self.assertTrue(got["words"].startswith(bernie.FALLBACK_WORDS))
 
+    def test_every_failure_reason_says_the_same_words(self):
+        # The user's words, the same for every reason Claude cannot answer, said before the app's
+        # own plan; the reason goes only to the radio log (`why`), never into what is said. A key
+        # Anthropic refused still turns Ask Bernie's Claude part off.
+        said = "Checking isn't possible right now, here is my data."
+        self.assertEqual(bernie.FALLBACK_WORDS, said)
+        for name, exc, why in (("no credit", billing_error(self.sdk), "credit"),
+                               ("rate limit", self.sdk.RateLimitError("busy"), "rate limited"),
+                               ("error", self.sdk.InternalServerError("boom"), "Claude error 500"),
+                               ("unreachable", self.sdk.APIConnectionError("down"), "unreachable"),
+                               ("too slow", self.sdk.APITimeoutError("slow"), "no answer in 20 s"),
+                               ("unusable", None, "fuel"),
+                               ("key refused", self.sdk.AuthenticationError("no"), "key not accepted")):
+            with self.subTest(reason=name):
+                self.s.state = "ready"
+                self.sdk.reply = reply(dict(GOOD, fuel_l=-4)) if exc is None else exc
+                b = self.bernie()
+                got = self.run_once(b)
+                self.assertEqual(got["source"], "fallback")
+                self.assertEqual(got["words"].split(" Box")[0], said)
+                self.assertIn(why.lower(), (got["why"] or "").lower())            # the radio log's reason
+                self.assertNotIn(got["why"], got["words"])
+                self.assertNotIn("Claude", got["words"])
+                self.assertEqual(got["words"].count("Box next lap"), 1)           # never both plans
+                self.assertEqual(b.state()["claude"], name != "key refused")      # refused: off
+
     def test_no_answer_in_20_seconds(self):
         self.sdk.reply = reply(GOOD)
         b = self.bernie(thread=HeldThread)
@@ -929,7 +955,7 @@ class ClaudeTests(WithSdk):
         self.clock.t += 0.2
         got = b.tick(self.eng)
         self.assertEqual(got["source"], "fallback")
-        self.assertEqual(got["words"].split(" Box")[0], "Claude didn't answer, here's my own sums.")
+        self.assertEqual(got["words"].split(" Box")[0], "Checking isn't possible right now, here is my data.")
         HeldThread.held[0].run()                                          # the answer comes late: dropped
         self.assertIsNone(b.tick(self.eng))
         self.assertEqual(b.state()["source"], "fallback")
@@ -1178,7 +1204,7 @@ class KeyNeverShownTests(WithSdk):
     def test_a_failing_link_shows_red(self):
         self.app.strategist.state = "failed"
         self.assertEqual(self.app.claude_state()["tick"]["state"], "failing")
-        self.assertTrue(self.app.bernie_state()["claude"])                # still tried: "Claude didn't answer" if not
+        self.assertTrue(self.app.bernie_state()["claude"])                # still tried: "Checking isn't possible" if not
 
 
 class PageTests(unittest.TestCase):

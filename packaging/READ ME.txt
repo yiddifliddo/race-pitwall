@@ -245,8 +245,9 @@ START
     place, a lap, a car, litres, percent, seconds or tyres the plan does not
     have, or says the opposite, is dropped, and a headline that fails gives
     way to the app's own ("Box next lap. All New Mediums."). Without a key, or if
-    Claude takes more than 20 seconds ("Claude didn't answer, here's my own
-    sums."), the app's own plan is said. While it works the plan out, the
+    Claude takes more than 20 seconds or cannot answer ("Checking isn't
+    possible right now, here is my data."), the app's own plan is said.
+    While it works the plan out, the
     gaps, lap times, tyre reports and pace calls wait, so the plan never
     cuts one off; traffic, flags, penalties, the box calls, the limiter,
     punctures and damage still go at once. A call that waited is said after
