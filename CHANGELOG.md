@@ -8,6 +8,21 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-24
+
+- Bernie now calls rivals' pit stops, stopped or slow cars ahead, slower
+  classes and a car of your class lapping you, and tells you how the stops
+  went ("Undercut worked.").
+- With 3 laps to go she tells you if you can catch the car ahead or hold off
+  the one behind, and keeps the radio to what matters.
+- Le Mans Ultimate: damage, punctures and lost parts are called, with what the
+  repair costs, and the weather forecast marks the stints where rain may come.
+- Ask Bernie: the app now does all the sums and checks Claude's words, and
+  "API Costs" in the start window shows what Claude has cost.
+- iRacing: slow-down flags, closed pits, the pit box tyre readings, Lone
+  Qualify, replays, the grid and the white flag are all handled.
+- This update comes by itself, with the game closed.
+
 ### Added
 
 - Docs: `docs/TRACK-CORNERS.md`, a research report on every Le Mans Ultimate track and layout
@@ -3745,7 +3760,8 @@ in the code: "0.1.0" is the name given to it afterwards.
 - `--source lmu`, but the game reader was only a placeholder.
 - 23 automated tests (unittest).
 
-[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/yiddifliddo/race-pitwall/compare/v0.7.2...v0.7.3

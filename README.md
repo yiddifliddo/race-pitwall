@@ -519,7 +519,7 @@ and troubleshooting, in plain words. This README is the project overview.
 
 ## Status
 
-As of 22 December 2026 (version 0.7.4, plus any changes listed under
+As of 24 December 2026 (version 0.7.6, plus any changes listed under
 "Unreleased" in the [CHANGELOG](CHANGELOG.md)).
 
 | Part | State |
@@ -621,11 +621,14 @@ You need Windows 10 or 11 (64-bit) and Le Mans Ultimate or iRacing. Nothing
 else: no Python, no Claude account, no API key. (A Claude API key is only
 needed for the optional Claude link.)
 
-Use 0.7.4, the latest. It adds the 60 and 90 minute practice sessions, the
-whole stop said at 5, 3 and 1 laps out with a big stop box on Main, and races that use
-your practice data from lap 1. The next version (under "Unreleased" in the
-[CHANGELOG](CHANGELOG.md)) brings the start window to the download, with the
-[Race Day Brief](#race-day-brief) in it, and Execute Race Plan on Main. 0.7.3
+Use 0.7.6, the latest. It adds calls for rivals' pit stops, stopped or slow cars,
+slower classes and a car of your class lapping you, how the stops went, catch or
+defend at the end, damage and the weather forecast in Le Mans Ultimate, Ask Bernie
+with the app doing the sums, API Costs in the start window, and much more of iRacing
+(see the [CHANGELOG](CHANGELOG.md)). 0.7.5 brought the start window to the download,
+with the [Race Day Brief](#race-day-brief) in it, and Execute Race Plan on Main. 0.7.4
+added the 60 and 90 minute practice sessions, the whole stop said at 5, 3 and 1 laps
+out with a big stop box on Main, and races that use your practice data from lap 1. 0.7.3
 added the Race plan page (now replaced by the Race Day Brief), room for a race up to 2 laps
 longer, the practice data run, pit times learnt, the touch tabs and the chequered flag
 at your finish. 0.7.2 fixed the screens going blank at the start of a
