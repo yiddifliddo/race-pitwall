@@ -1421,6 +1421,7 @@ class _WebApi(threading.Thread):
         self.base = f"http://{host}:{port}"
         self._lock = threading.Lock()
         self._data: dict[str, tuple[float | None, object]] = {}   # key -> (time it expires, value)
+        self._read_at: dict[str, float] = {}     # key -> when the value kept was read (time.monotonic())
         self._wake = threading.Event()
         self._closed = False
         self._cycle = 0
@@ -1439,10 +1440,21 @@ class _WebApi(threading.Thread):
         with self._lock:
             return {k: v for k, (until, v) in self._data.items() if until is None or now < until}
 
+    def age(self, key: str) -> float | None:
+        """Seconds since the value kept for `key` was read from the game (Claude is told how old the
+        forecast is); None when there is none kept, or it has run out."""
+        now = time.monotonic()
+        with self._lock:
+            got, at = self._data.get(key), self._read_at.get(key)
+            if got is None or at is None or (got[0] is not None and now >= got[0]):
+                return None
+            return max(0.0, now - at)
+
     def clear(self) -> None:
         """Forget everything (new session) and fetch again straight away."""
         with self._lock:
             self._data.clear()
+            self._read_at.clear()
         self._cycle = 0
         self._full_at = None
         self._wake.set()
@@ -1487,7 +1499,9 @@ class _WebApi(threading.Thread):
                     return
                 if value is not None and value != {}:
                     with self._lock:
-                        self._data[key] = (None if keep_s is None else time.monotonic() + keep_s, value)
+                        now = time.monotonic()
+                        self._data[key] = (None if keep_s is None else now + keep_s, value)
+                        self._read_at[key] = now
             self._wake.wait(self.PIT_CYCLE_S if self._fast else self.CYCLE_S)
             self._wake.clear()
 
@@ -1889,8 +1903,10 @@ class LmuSource:
                    "session_rules": api.get("session_rules"),
                    # The game's weather forecast (parse_forecast: each session's five points, a chance
                    # of rain at each), None until it has answered or when it gives none. Only ever a
-                   # chance: it marks plan stints and the brief, never a call (weather.py).
+                   # chance: it marks plan stints and the brief, never a call (weather.py). With it,
+                   # the seconds since it was read (Claude is told how old it is; None without one).
                    "forecast": api.get("forecast"),
+                   "forecast_age_s": self._forecast_age(api),
                    # The pit menu as set now (None until it has been read): the fuel ratio and the
                    # energy target, and whether there is a fuel item at all (no: the tank is
                    # filled to energy x ratio).
@@ -2057,6 +2073,14 @@ class LmuSource:
         """Seconds left on the session clock; zero or less when it has run out or there is none."""
         left = info.mEndET - info.mCurrentET if info.mEndET > 0 else float(info.mSessionTimeRemaining)
         return left if math.isfinite(left) else 0.0
+
+    def _forecast_age(self, api: dict) -> float | None:
+        """Seconds since the forecast in `api` (the web API's values) was read, to a tenth (Claude is
+        told how old it is); None with no forecast, no reader, or an age the reader cannot give."""
+        if not api.get("forecast") or self._api is None:
+            return None
+        age = self._api.age("forecast")
+        return None if age is None else round(age, 1)
 
     @staticmethod
     def _time_left(info: _Scoring, vehicles: list) -> float:

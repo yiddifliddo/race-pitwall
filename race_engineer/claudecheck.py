@@ -121,8 +121,8 @@ def check_payload(result: dict, race: dict | None, row: dict | None) -> dict:
         plans.append({"letter": p.get("letter"), "name": p.get("name"), "ok": p.get("ok"),
                       "reasons": p.get("reasons"), "recommended": p.get("recommended"),
                       "vs_best_s": p.get("vs_best_s"), "stop_count": p.get("stop_count"),
-                      # (the start without the game's forecast mark, as the stops: Claude is told there is
-                      # no forecast, RAIN_SYSTEM's and SYSTEM's rule)
+                      # (the start without the game's forecast mark, as the stops: this check is told there
+                      # is no forecast, CHECK_SYSTEM's rule; the race's own calls are given it)
                       "start": {k: v for k, v in p["start"].items() if k != "rain"}
                       if isinstance(p.get("start"), dict) else p.get("start"),
                       "stops": [_stop_brief(s) for s in p.get("stops") or []],
@@ -235,7 +235,9 @@ of kind of tyre: the software calls wets or slicks itself from the lap times. Sa
 is swinging "wetter", "drying" or "none", `why` in one short sentence and `watch` the one thing to look for.
 
 The car's tyres are in `tyres`: never name a kind it does not have (a GT3 in Le Mans Ultimate has Medium and Wet
-tyres only, never Inters). There is no forecast: judge the weather as it is and its trend. `race.full_course_yellow`
+tyres only, never Inters). Judge the weather as it is and its trend. `race.forecast` is the game's own forecast
+for the race (the chance of rain at points through it and how many seconds ago it was read), or `available` false
+when there is none: a chance, not a promise, so weigh it but never plan a stop or wets for it alone. `race.full_course_yellow`
 is null when this sim has no full-course yellow and no safety car: Le Mans Ultimate has neither, only local yellow
 flags that do not slow the field, so never count on, wait for or mention a yellow, a safety car or a caution."""
 

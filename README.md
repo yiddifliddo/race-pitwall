@@ -765,6 +765,19 @@ failing" when the key is there but the last call failed, grey "Claude not
 installed" without Claude's package), and never any part of the key. A failed
 link is tried again at the next Ask Bernie.
 
+What Claude reads, for the plan picker and Ask Bernie alike: the race picture,
+with a short glossary of its fields in the prompt (`laps_left` is how far the
+fuel or energy goes, the shorter of the two, never the race laps left;
+`laps_to_finish` is the race laps left), where each key figure comes from and
+how many laps it rests on (the burn and the tyre wear: this session's laps,
+the lap in progress, the car book from practice with its date, or earlier
+sessions; the pit lane and the stand: the game, your own stops, learnt from
+past races, the car book or the app's default), and the game's weather
+forecast with how old the reading is (or that there is none). Claude is told
+to weigh a provisional or borrowed figure as less certain, never to give an
+old one as current, and that a forecast is a chance, never on its own a
+reason for wets.
+
 It needs an API key from the Claude Console
 ([platform.claude.com](https://platform.claude.com/settings/keys)). The Console is
 separate from claude.ai and has its own billing: add some credit before the key
@@ -1190,8 +1203,10 @@ finish, read from the game about once a minute) only marks the stints of a plan
 that may need wets, "Forecast rain 40% from lap 18" over that stop's "if wet"
 fill, marked as the game's forecast; Bernie's race brief says it in one line,
 "Rain 40 percent forecast at half distance." It never changes a plan or makes
-a tyre call, and with no forecast (iRacing has none) nothing is marked. Its
-fields still need checking on a live game.
+a tyre call, and with no forecast (iRacing has none) nothing is marked. With
+the Claude link, Claude is given it too, with how old the reading is, as a
+chance and never a reason on its own for wets. Its fields still need checking
+on a live game.
 
 It also knows which kind of tyre every car is on (slicks, inters or wets):
 from the game where it says, otherwise worked out from when a car pits and how

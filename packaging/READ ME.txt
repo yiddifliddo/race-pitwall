@@ -169,7 +169,8 @@ FROM 0.7.0
     need wets ("Forecast rain 40% from lap 18"), and Bernie's race brief says
     it in one line ("Rain 40 percent forecast at half distance."). A chance
     only, marked as the game's forecast: it never changes a plan or makes a
-    tyre call. Not yet checked against the live game.
+    tyre call. With the Claude link, Claude is given it too, with how old
+    it is. Not yet checked against the live game.
   - After a spin, contact or damage: the app shows what each tyre lost,
     measures the wear again from the laps after it, adds the repair to the
     next stop, and has Claude re-check the plans at once (with the Claude
@@ -236,7 +237,10 @@ START
     the call (the tick beside ASK BERNIE then reads "API", and the plan is
     marked "(API)"): it picks the fuel, the tyres, the repair and the next
     stop, and the stop time, where you rejoin, the gaps and the comparison
-    are always the app's own sums for those choices. Claude's own headline
+    are always the app's own sums for those choices. Claude is told where
+    each figure comes from (this session's laps, the practice run, earlier
+    sessions or the app's own figure) and the game's forecast with how old
+    it is. Claude's own headline
     and reason are checked against those figures: a sentence that gives a
     place, a lap, a car, litres, percent, seconds or tyres the plan does not
     have, or says the opposite, is dropped, and a headline that fails gives

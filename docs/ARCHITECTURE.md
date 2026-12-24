@@ -374,8 +374,9 @@ agree. On top of the raw data it:
 - reads a few extras from the game's local web API on port 6397 in a background
   thread (GET only): the weather forecast about once a minute
   (`parse_forecast()`, `/rest/sessions/weather`: each session's five points, a
-  chance of rain at each, as `extra["forecast"]`; never raises, an answer that
-  does not read is none), new tyres left, the game's pit timing, the pit-menu stop time,
+  chance of rain at each, as `extra["forecast"]`, and the seconds since it was
+  read as `extra["forecast_age_s"]` (`_WebApi.age()`, for Claude); never raises,
+  an answer that does not read is none), new tyres left, the game's pit timing, the pit-menu stop time,
   what the pit menu is set to (fuel ratio, energy target, whether there is a fuel
   item, the DRIVER item's team and chosen driver, the tyres: No Change, New
   Medium, New Wet or mixed), the car's compounds and which are offered as new
@@ -919,7 +920,19 @@ Its parts:
 - `summary(state)`: the compact race picture sent to Claude, with the weather,
   every class car's kind of tyre, the crossover and earlier sessions in short,
   and the player's latest hit and the damage (`incident`, `damage`), and
-  `full_course_yellow` (null where the game has none).
+  `full_course_yellow` (null where the game has none); the game's forecast for
+  the race with its age (`_forecast_summary`, `{"available": false}` with none);
+  and `sources` (`_sources`): where the fuel and energy burn come from and the
+  laps they rest on (`_burn_rates` keeps `_burn_src`: this session's whole laps,
+  the lap in progress, the car book with the day, earlier sessions, and after
+  a change of kind of tyre the laps on the new kind or the plans' "expected"
+  figure: `_burn_on` keeps `_burn_on_src`), the tyre
+  wear the same (`TyreTracker.rate_laps`, the state's `tyres.wear_laps`), the
+  pit lane loss (`_pit_times`' source, "assumed" said as "default"; "measured"
+  with the count of the player's own stops that agree, `LaneBook.loss_n`) and the
+  stand. `strategist.GLOSSARY`, in both the plan picker's and Ask Bernie's
+  prompts, says what these fields and `laps_left` (the range), `laps_to_finish`
+  and `margin_laps` mean, and how to weigh a provisional figure.
   Rain starting or stopping, the track drying, a class rival changing tyres and
   a new crossover call are triggers to ask again; a hit that changed the plans
   asks at once (above).
@@ -1065,7 +1078,10 @@ the highest chance in force over a stretch of the race (a point's chance held to
 the next point), `stint_rain()` marks a plan's stints by laps of the race,
 `forecast_view()` gives the cards' text and Bernie's one line, and
 `mark_plans()` marks the live plans (the Engineer, in a race only). The
-crossover, the calls and the plan sums never read it.
+crossover, the calls and the plan sums never read it. Claude is given it
+(`Engineer.summary`'s `forecast`: the points with the race lap each falls on
+and the reading's age, or `{"available": false}`), as a chance, never on its own
+a reason for wets.
 
 ### lapprofile.py
 
@@ -1837,9 +1853,11 @@ Chooses which plan to recommend.
   full-course yellows (`model.has_full_course_yellow`: iRacing), or when it is
   the finish flag: in Le Mans Ultimate and the demo race a yellow is local and
   changes nothing in the plans, so asking "what now?" the moment one came out
-  only invited an answer about the yellow. Claude is told there is no forecast (the game's
-  forecast marks are taken out of the plans it reads: `strategist.without_forecast`, and the
-  start's out of the Race Day Brief's check) and that a
+  only invited an answer about the yellow. Claude is given the game's forecast
+  (the race picture's `forecast`, and the live plans with their marks), told it
+  is a chance and never on its own a reason for wets (the Race Day Brief's check
+  before the race still has the start's mark taken out and is told there is
+  none), and told that a
   change of tyres is already in the plans. Claude may only choose between the
   calculated plans and explain why; it never changes the numbers. Its answer is
   shown only while the plans' stop laps are unchanged, else the calculated pick

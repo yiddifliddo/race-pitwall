@@ -455,14 +455,20 @@ def _agreed(values: list[float]) -> tuple[float, bool] | None:
     within LANE_AGREE_S of one another, else the smallest. None for none."""
     if not values:
         return None
+    best = _agreeing(values)
+    if len(best) >= 2:
+        return round(statistics.median(best), 1), True
+    return round(min(values), 1), False
+
+
+def _agreeing(values: list[float]) -> list[float]:
+    """_agreed's largest group of measurements within LANE_AGREE_S of one another ([] for none)."""
     best: list[float] = []
     for v in values:
         group = [x for x in values if abs(x - v) <= LANE_AGREE_S / 2]
         if len(group) > len(best) or (len(group) == len(best) and statistics.median(group) < statistics.median(best)):
             best = group
-    if len(best) >= 2:
-        return round(statistics.median(best), 1), True
-    return round(min(values), 1), False
+    return best
 
 
 LANE_LISTS = ("loss_s", "to_box_s")          # the player's own measurements, plain seconds
@@ -570,6 +576,15 @@ class LaneBook:
         """"measured" once two stops agree, "measured once" until then; None with none kept."""
         got = _agreed((self.by_class.get(cls or "") or {}).get("loss_s") or [])
         return None if got is None else "measured" if got[1] else "measured once"
+
+    def loss_n(self, cls: str | None) -> int | None:
+        """The stops loss() rests on: the ones that agree, else 1 (the smallest); None with none kept.
+        (What Claude is told: Engineer._sources.)"""
+        values = (self.by_class.get(cls or "") or {}).get("loss_s") or []
+        if not values:
+            return None
+        n = len(_agreeing(values))
+        return n if n >= 2 else 1
 
     def to_box(self, cls: str | None) -> float | None:
         got = (self.by_class.get(cls or "") or {}).get("to_box_s")

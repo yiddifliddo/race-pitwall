@@ -648,6 +648,39 @@ While the version starts with 0, anything can still change between versions.
   checked. What was dropped goes in the radio log as a `reworded` line, and
   `tools/radio_log.py` shows it. Claude's choices, rival drivers' names and
   the spoken plan are as they were.
+- Claude is told what the race picture's fields mean. The plan picker's and
+  Ask Bernie's prompts now carry the same short glossary: `laps_left` is the
+  fuel or energy range (the laps the fuel or the energy in the car lasts, the
+  shorter of the two), not the race laps left; `laps_to_finish` is the race
+  laps left; `margin_laps` is the range less the race laps left (negative:
+  short); the burn and wear per lap; and what "provisional" means.
+- Claude is told where each key figure comes from and how many laps it rests
+  on (the race picture's new `sources`): the fuel and energy burn and the tyre
+  wear (this session over so many whole laps, the lap in progress, the car
+  book from a practice run with the day it was measured, or earlier
+  sessions), the pit lane loss (the game, your own stops here, learnt from
+  past races' results files, the car book, the other cars this session, or
+  the app's default) and the stand (the game, the car book or the default).
+  Both prompts say to weigh a provisional, car book, history, learnt or
+  default figure as less certain, and never to give an old figure as
+  current.
+- Claude is given the game's weather forecast. The race picture has
+  `forecast`: Le Mans Ultimate's forecast for the race (the chance of rain at
+  its five points, the race lap each falls on in a race), with how many
+  seconds ago it was read; with none (iRacing, the demo race, before the game
+  answers) it says none is available. The live plans go to the plan picker
+  with the forecast marks they show. The line telling Claude there is no
+  forecast is gone from the plan picker's and the rain check's prompts; all
+  three say a forecast is a chance, not a promise, and never a reason on its
+  own for wets. The Race Day Brief's check before the race is still not given
+  the forecast. Each rival's recent race pace was already in the cars around.
+  Just after a change of kind of tyre the burn is said as the laps on the new
+  kind, or as the plans' expected figure for it, never as the older laps on
+  the other kind; the pit lane measured from your own stops gives how many
+  agree; and a forecast whose age the reader cannot give is sent with no age,
+  never as just read.
+  Nothing on screen changes; rival driver names, the track-limit calls, the
+  model and the timeouts are as they were.
 
 ## [0.7.5] - 2026-12-22
 

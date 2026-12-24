@@ -864,6 +864,12 @@ How it is used:
   forecast". A chance is never turned into how wet the track will be, and never
   into a tyre call: wets are called from the rain, the wetness and the lap
   times as ever, and those always win over the forecast.
+- **Given to Claude with its age.** With the Claude link, the race picture the
+  plan picker, Ask Bernie and the rain check read has the race's forecast (its
+  points, the race lap each falls on in a race) and how many seconds ago it was
+  read (the reader keeps the time of each read: `extra["forecast_age_s"]`), and
+  they are told it is a chance, never on its own a reason for wets. With none
+  they are told there is none. The Race Day Brief's check is not given it.
 - **Quiet with no forecast.** No game, no answer, iRacing (it has none) or an
   answer that does not read: nothing is marked and nothing is said. A forecast
   with no rain in it marks nothing and adds nothing to the spoken brief.

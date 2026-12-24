@@ -15,8 +15,8 @@ percent, the finish), and used to mark the stints of a plan that may need wets.
   - The race brief (raceday.brief_forecast, pitcalls.brief_words): one line, "Rain 60 percent forecast at
     half distance.", and the wet line for the first stop the forecast marks (a later stop named by its
     box lap); quiet with none, or a forecast with no rain in it.
-  - Claude is never given the marks (it is told there is no forecast): the live plans it is sent
-    (strategist.without_forecast) and the Race Day Brief check's start (claudecheck.check_payload).
+  - The plan picker is given the marks with the live plans (and the forecast itself with its age in the
+    race picture: test_claude_told.py); the Race Day Brief check's start is not (claudecheck.check_payload).
   - The app (a real server over the demo race): in practice the brief is marked from the race's own start,
     never from the clock of the session under way, and the live plans are not; in a race the live plans
     are ("Forecast rain 60% from lap 21, after the lap 20 stop"), from the laps done; with no forecast
@@ -338,13 +338,15 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(raceday.brief_forecast(None, RAIN_HALF), None)
 
 
-# -- Claude is not given the forecast ---------------------------------------------------------------------
+# -- what Claude is given of the forecast ------------------------------------------------------------------
 
 class ClaudeTests(Folder):
-    """Claude is told there is no forecast (strategist.SYSTEM, claudecheck's prompts): the marks are
-    taken out of what it reads, and the plans on the screens keep them."""
+    """The plan picker is given the game's forecast (strategist.SYSTEM: a chance, never a tyre call): the
+    live plans go with their marks, as on the screens (the race picture's own "forecast", with its age:
+    tests/test_claude_told.py). The Race Day Brief check before the race is not (CHECK_SYSTEM still says
+    there is none): the marks are taken out of what it reads."""
 
-    def test_the_live_plans_go_to_claude_without_the_marks(self):
+    def test_the_live_plans_go_to_claude_with_the_marks(self):
         from types import SimpleNamespace
         from race_engineer import strategist
         plans = [{"id": "A", "key": "late", "stops": [{"lap": 20}], "save_pct": 0, "est_time_cost_s": 30.0},
@@ -366,10 +368,12 @@ class ClaudeTests(Folder):
         self.assertEqual(len(sent), 1)
         payload = json.loads(sent[0]["messages"][0]["content"])
         self.assertEqual([[x["lap"] for x in p["stops"]] for p in payload["plans"]], [[20], [12, 24]])
+        self.assertEqual(payload["plans"], kept)                          # the marks as the screens have them
         for word in ("rain_now", "rain_text", '"rain"', "Forecast rain"):
-            self.assertNotIn(word, json.dumps(payload))
-        self.assertEqual(plans, kept)                                     # the screens' plans keep them
-        self.assertIn("no forecast", strategist.SYSTEM)
+            self.assertIn(word, json.dumps(payload))
+        self.assertEqual(plans, kept)                                     # the screens' plans as they were
+        self.assertNotIn("The weather is current only", " ".join(strategist.SYSTEM.split()))
+        self.assertIn("never call or fit wets for a forecast alone", " ".join(strategist.SYSTEM.split()))
 
     def test_the_race_day_check_goes_without_the_marks(self):
         from race_engineer import claudecheck
@@ -586,12 +590,18 @@ class ReaderTests(unittest.TestCase):
         api = self.api({lmu.FORECAST_PATH: reply()})
         src = self.source(api)
         self.game.publish(500.0)
-        self.assertIsNone(src.poll().extra["forecast"])                   # nothing read yet: a snapshot all the same
+        first = src.poll().extra
+        self.assertIsNone(first["forecast"])                              # nothing read yet: a snapshot all the same
+        self.assertIsNone(first["forecast_age_s"])
         deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline and "forecast" not in src._api.values():
             time.sleep(0.05)
-        got = src.poll().extra["forecast"]
+        extra = src.poll().extra
+        got = extra["forecast"]
         self.assertEqual(got["race"], RAIN_HALF)
+        # How old the reading is, for Claude (Engineer.summary's "forecast": its "age_s").
+        self.assertIsInstance(extra["forecast_age_s"], float)
+        self.assertTrue(0.0 <= extra["forecast_age_s"] < 15.0, extra["forecast_age_s"])
         self.assertEqual(api.methods, {"GET"})
 
     def test_a_broken_answer_leaves_the_snapshot_as_it_was(self):

@@ -1867,6 +1867,11 @@ session. It uses it only to say which stints may need wets:
   forecast)".
 - **In Bernie's race brief**, one line: "Rain 40 percent forecast at half
   distance."
+- **To Claude** (with the Claude link): the plan picker and Ask Bernie are
+  given the forecast, the race lap each point falls on and how old the reading
+  is, and told it is a chance, never on its own a reason for wets; with none,
+  they are told there is none. The Race Day Brief's check before the race is
+  not given it. Nothing on screen changes for it.
 - **Never a tyre call.** The plans' fills, stops and tyres are the same with or
   without it. Bernie calls wets from the rain, the track and the lap times on
   the day, as before; the forecast never brings a box call and never holds one
@@ -4205,9 +4210,15 @@ each corner, the compound, sets left, the cold out-lap, how much the pace drops
 as they wear), the damage and its repair time, your pace (last lap and the
 average of five) and that of the cars around, the gaps, where you would rejoin,
 the other cars' stops, the pit lane time, the weather with the track
-temperature and wetness trend, penalties and track limits, the drivers and
-their stint rules, and the time and laps left, with the app's own sums for the
-same stop. It answers with its choices only: the fuel or the energy, the
+temperature and wetness trend, the game's forecast with how old it is (or that
+there is none), penalties and track limits, the drivers and their stint rules,
+and the time and laps left, with the app's own sums for the same stop. It is
+told where each key figure comes from and how many laps it rests on (the burn
+and the tyre wear measured this session, from the car book's practice run with
+its date, or from earlier sessions; the pit lane and the stand from the game,
+your own stops, past races or the app's default), to trust a provisional or
+borrowed figure less, and what the fields mean: the laps left on fuel or
+energy are a range, not the race laps left. It answers with its choices only: the fuel or the energy, the
 tyres, whether to repair, and the lap of the next stop, with a short headline
 and a reason. The stop time, where you rejoin (with its range), the cars and
 gaps either side and how it compares with the plan in force are the app's own

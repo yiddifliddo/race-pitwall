@@ -352,6 +352,11 @@ class Engineer:
         # in (rejoin.player_in_pit).
         self._pit_unseen: set[int] = set()
         self._lane_from = "assumed"              # where the pit lane's loss came from (_pit_times), for the range
+        # For Claude (summary): where the burn figures come from and the laps they rest on (_burn_rates),
+        # and the game's race forecast as last read with its age and the race's laps (_forecast_seen).
+        self._burn_src: dict = {}
+        self._burn_on_src: dict = {}             # ... after a change of kind of tyre (_burn_on)
+        self._forecast_seen: dict | None = None
         # The pit lane's loss seen in the other cars' stops this session, per class (_seen_lane), and
         # which of the visits under way had a full-course yellow on (not counted), and when the last
         # update was (the time between updates: a stand is timed between two of them).
@@ -1009,6 +1014,12 @@ class Engineer:
         forecast = _race_forecast(snap.extra.get("forecast"))
         if forecast and not over and snap.extra.get("session", 10) >= 10:
             mark_plans(plans, forecast, self._race_laps_now, player.laps)
+        # What Claude is told of it (summary's "forecast"): how old the reading is (the reader's
+        # seconds since it was read; None when the reader does not say) and, in a race, the race's laps.
+        age = snap.extra.get("forecast_age_s")
+        self._forecast_seen = None if not forecast else {
+            "nodes": forecast, "age_s": _num(age),
+            "race_laps": self._race_laps_now if snap.extra.get("session", 10) >= 10 else None}
         self._shown_plans = plans
         # Read before "practice": a session the car book has just been seen to hold is practice data
         # stored (_sessions_state), so the two never disagree in one update.
@@ -3619,7 +3630,8 @@ class Engineer:
             if isinstance(f, dict) and f.get("from") in ("measured", "game"):
                 v = raceplan.values({name: f.get("v")}).get(name)
                 if v is not None:
-                    out[name] = {"v": v, "from": f["from"]}
+                    # (with the laps it rests on and the day it was measured: what Claude is told)
+                    out[name] = {"v": v, "from": f["from"], "n": f.get("n"), "at": f.get("at")}
         return out
 
     def _book_v(self, name: str, measured: bool = True, fig: dict | None = None) -> float | None:
@@ -3682,18 +3694,37 @@ class Engineer:
         fuel = self._burn_on("fuel", self.fuel.per_lap, snap.elapsed_s)
         energy = self._burn_on("energy", self.energy.per_lap, snap.elapsed_s)
         burn_from = "laps" if fuel else None
+        # Where each figure comes from and the laps it rests on, for Claude (summary's "sources"):
+        # this session's whole laps, the lap in progress (no whole lap yet), the car book or history.
+        # After a change of kind of tyre (_burn_on): the laps on the kind fitted now, or what the plans
+        # expected on it at the change.
+        own = {}
+        for k, v, t in (("fuel", fuel, self.fuel), ("energy", energy, self.energy)):
+            on = self._burn_on_src.get(k)
+            own[k] = None if not v else {"from": on[0], "laps": on[1]} if on else \
+                {"from": "session" if t.samples else "lap_in_progress", "laps": len(t.samples)}
         if not self.fuel.samples or (snap.energy_pct is not None and not self.energy.samples):
             seed = self._history_seed(snap, player)
             book_fuel, book_energy = self._book_v("fuel_per_lap"), self._book_v("energy_per_lap")
+
+            def book(name: str) -> dict:
+                f = self._book_fig.get(name) or {}
+                return {"from": "book", "laps": f.get("n"), "measured_on": f.get("at")}
+
+            def hist() -> dict:
+                return {"from": "history", "laps": seed.get("laps"), "sessions": seed.get("sessions")}
             if not self.fuel.samples and book_fuel:
-                fuel, burn_from = book_fuel, "book"
+                fuel, burn_from, own["fuel"] = book_fuel, "book", book("fuel_per_lap")
             elif seed and not self.fuel.samples and seed.get("fuel_per_lap"):
-                fuel, burn_from = seed["fuel_per_lap"], "history"
+                fuel, burn_from, own["fuel"] = seed["fuel_per_lap"], "history", hist()
             if snap.energy_pct is not None and not self.energy.samples:
                 if book_energy:
-                    energy = book_energy
+                    energy, own["energy"] = book_energy, book("energy_per_lap")
                 elif seed and seed.get("energy_per_lap"):
-                    energy = seed["energy_per_lap"]
+                    energy, own["energy"] = seed["energy_per_lap"], hist()
+        if snap.energy_pct is None:
+            own["energy"] = None
+        self._burn_src = own
         return fuel, energy, burn_from
 
     def _seed_tyres(self, snap: Snapshot, player: CarSnap) -> None:
@@ -3707,12 +3738,12 @@ class Engineer:
         kind = cat if cat in datarun.KINDS else "dry"
         wear = self._book_v("wear_per_lap")
         if wear and key == f"{kind}-{'dry' if kind == 'dry' else 'wet'}":
-            self.tyres.seed(key, [wear] * 4, "book")
+            self.tyres.seed(key, [wear] * 4, "book", laps=(self._book_fig.get("wear_per_lap") or {}).get("n"))
             return
         seed = self._history_seed(snap, player)
         if seed and key.startswith(("dry" if cat == "unknown" else cat) + "-") \
                 and (seed.get("band") != "dry") == key.endswith("-wet"):
-            self.tyres.seed(key, seed.get("wear_per_lap"))
+            self.tyres.seed(key, seed.get("wear_per_lap"), laps=seed.get("laps"))
 
     def _tyre_names(self) -> None:
         """The game's per-compound tyre count and the names to fit, for TyreTracker.sets_left_for."""
@@ -6090,12 +6121,20 @@ class Engineer:
         tracker = self.fuel if what == "fuel" else self.energy
         cat = self.compounds.player_cat
         cats = self._burn_cats[what]
+        # Where the figure comes from, for Claude (_burn_rates' "sources"): None is the tracker's own
+        # (its whole laps, else the lap in progress); else ("session", the laps on this kind) or
+        # ("expected", None): what the plans worked out for this kind at the change.
+        self._burn_on_src[what] = None
         if cat in (None, "unknown") or all(c in (cat, None, "unknown") for c in cats):
             return rate
         same = self._laps_on(cat, tracker.samples, cats)
         if same:
+            self._burn_on_src[what] = ("session", len(same))
             return statistics.median(same)
-        return self._expect(cat, now, 2 if what == "fuel" else 3) or rate
+        expected = self._expect(cat, now, 2 if what == "fuel" else 3)
+        if expected:
+            self._burn_on_src[what] = ("expected", None)
+        return expected or rate
 
     def _new_kind_burn(self, snap: Snapshot, player: CarSnap, cat: str) -> tuple[float | None, float | None]:
         """Fuel and energy per lap to plan the laps after a change to this kind of tyre on: this session's
@@ -6695,9 +6734,15 @@ class Engineer:
             "open_incidents": [{"sector": i["sector"], "car": i["number"], "seconds": i["duration_s"]}
                                for i in state["incidents"] if i["open"]],
             "recent_laps": self.lap_log[-6:],
-            # The weather now (no forecast), every class car's kind of tyre, the lap-time crossover
-            # and earlier sessions in these conditions: see strategist.SYSTEM.
+            # The weather now, every class car's kind of tyre, the lap-time crossover and earlier
+            # sessions in these conditions: see strategist.SYSTEM.
             "weather": self._weather_summary(state.get("weather")),
+            # The game's own forecast for the race with how old the reading is, or that there is none
+            # (_forecast_summary): see strategist.SYSTEM.
+            "forecast": self._forecast_summary(),
+            # Where the burn, the wear, the pit lane and the stand figures come from and how many laps
+            # each rests on (_sources): see strategist.GLOSSARY.
+            "sources": self._sources(state),
             "tyre_compound": {"name": state.get("tyre_compound"), "cat": self.compounds.player_cat},
             "class_compounds": [{"number": r["number"], "cat": r.get("compound"), "from": r.get("compound_from"),
                                  "since_lap": r.get("compound_since_lap")}
@@ -6714,6 +6759,81 @@ class Engineer:
             # around (pitbook.prompt_block: never over pitbook.PROMPT_CAP bytes): see strategist.SYSTEM.
             "pit_book": self._pit_book(state),
         }
+
+    def _forecast_summary(self) -> dict:
+        """The game's forecast for the race as Claude reads it: {"available": True, "from": "game",
+        "points": [{"at": 0 to 1 of the race, "rain_pct", "lap": the race lap it falls on, in a race
+        with its laps known}], "peak", "text" (weather.forecast_view's), "age_s": seconds since it was
+        read (None: the reader does not say)}; {"available": False} with none (iRacing, the demo race,
+        Le Mans Ultimate before it answers or when it gives none)."""
+        seen = self._forecast_seen
+        view = forecast_view(seen["nodes"]) if seen else None
+        if not view:
+            return {"available": False}
+        total = _num(seen.get("race_laps"))
+        points = []
+        for n in view["points"]:
+            p = dict(n)
+            if total and total >= 1:
+                p["lap"] = max(1, min(int(math.ceil(total)), int(math.floor(n["at"] * total + 1e-9)) + 1))
+            points.append(p)
+        age = seen.get("age_s")
+        return {"available": True, "from": view["from"], "points": points, "peak": view["peak"],
+                "text": view["text"], "age_s": None if age is None else round(age)}
+
+    def _sources(self, state: dict) -> dict:
+        """Where the figures Claude plans with come from and what they rest on (strategist.GLOSSARY):
+        "fuel_per_lap" and "energy_per_lap" ({"from": "session" (this session's whole laps),
+        "lap_in_progress" (no whole lap yet), "book" (the car book: a practice data run for this car
+        here, "measured_on" its day), "history" (earlier sessions here in these conditions) or
+        "expected" (just after a change of kind of tyre, what the plans worked out for the new kind:
+        _burn_on), "laps": the laps it rests on, "provisional"}; None with no figure, energy None on a
+        car with none); "tyre_wear_per_lap" (the same, and "other_conditions": this session on the same
+        tyres on the other track state; "since_hit_laps" while the rate is being measured again after a
+        hit); "pit_lane_loss" ({"s", "from": "game", "measured" (two or more of the player's own stops
+        here agree: LaneBook.loss_n),
+        "measured_once", "book", "learnt" (results files and drive-throughs, or the stand book), "seen"
+        (other cars of the class this session) or "default" (the app's own assumption), "stops": the
+        stops it rests on when known}); "stand" ({"from": "game", "book" or "default"}: the refuel
+        rate, the tyre change and the fixed part of a stop)."""
+        p = state.get("player") or {}
+        t = state.get("tyres") or {}
+        pt = state.get("pit_times") or {}
+        practice = state.get("practice") or {}
+
+        def burn(kind: str) -> dict | None:
+            got = (self._burn_src or {}).get(kind)
+            if not got:
+                return None
+            out = dict(got, provisional=got["from"] != "session")
+            if out["from"] == "book" and not out.get("measured_on"):
+                out["measured_on"] = practice.get("at")
+            return out
+
+        wear_from = {"laps": "session", "other conditions": "other_conditions"}.get(t.get("wear_from"), t.get("wear_from"))
+        wear = None
+        if wear_from:
+            wear = {"from": wear_from, "laps": t.get("wear_laps"),
+                    "provisional": wear_from != "session" or t.get("rate_since_hit") is not None,
+                    "since_hit_laps": t.get("rate_since_hit")}
+            if wear_from == "book":
+                wear["measured_on"] = ((self._book_fig or {}).get("wear_per_lap") or {}).get("at") or practice.get("at")
+        lane_from = pt.get("pit_lane_loss_source")
+        lane = None
+        if pt:
+            count = getattr(self.lanes, "loss_n", None)    # the player's own stops that agree (LaneBook)
+            own = count(p.get("cls")) if callable(count) else None
+            n = pt.get("pit_lane_loss_n") if lane_from == "learnt" else \
+                len(self._seen_lanes.get(p.get("cls")) or []) if lane_from == "seen" else \
+                (own or 2) if lane_from == "measured" else 1 if lane_from == "measured once" else None
+            lane = {"s": _r(_num(pt.get("pit_lane_loss_s")), 1),
+                    "from": {"assumed": "default", "measured once": "measured_once"}.get(lane_from, lane_from),
+                    "stops": n}
+        stand = None if not pt else {"from": {"assumed": "default"}.get(pt.get("source"), pt.get("source"))}
+        if stand and stand["from"] == "book":
+            stand["measured_on"] = practice.get("at")
+        return {"fuel_per_lap": burn("fuel"), "energy_per_lap": burn("energy"), "tyre_wear_per_lap": wear,
+                "pit_lane_loss": lane, "stand": stand}
 
     @staticmethod
     def _race_plan_guide(state: dict) -> bool:

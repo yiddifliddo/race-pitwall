@@ -50,6 +50,43 @@ CRED_SAVED = "saved key"
 CRED_SIGNIN = "Claude sign-in"
 FROZEN = getattr(sys, "frozen", False)
 
+# What the fields of the race picture mean and how sure each figure is (Engineer.summary: its "player",
+# "tyres" and "sources"), the same words in the plan picker's prompt (SYSTEM) and Ask Bernie's
+# (bernie.SYSTEM). Without it a range was read as the race laps left: `laps_left` is how far the fuel or
+# the energy goes, `laps_to_finish` the race. No game named: the same words serve every game.
+GLOSSARY = """What the race picture's fields mean (`race` is that picture):
+- `race.player.laps_left` is the fuel or energy RANGE: the laps the fuel or the virtual energy now in the car lasts
+  at the burn per lap, the shorter of `laps_left_fuel` and `laps_left_energy` (`limiting` says which). It is NOT the
+  race laps left.
+- `race.player.laps_to_finish` is the race laps left: the rest of this lap and the whole laps after it to the flag.
+- `race.player.margin_laps` is `laps_left` less `laps_to_finish`: the laps of fuel or energy in hand at the flag with
+  no stop (negative: that many laps short, so a stop or saving is needed). `status` says ok, tight (less than half a
+  lap in hand) or short; `fuel_to_finish_l` is the litres to the flag; `pit_in_laps` the line crossings the car can
+  still reach on what is in it.
+- `race.player.fuel_per_lap` (litres) and `energy_per_lap` (percent of the virtual energy) are the burn per lap;
+  `burn_provisional` true means not one whole lap of this session counts for the fuel yet.
+- `race.tyres.tread_pct` is the tread LEFT on each corner (front left, front right, rear left, rear right; a new tyre
+  is 100), `wear_per_lap` the percent of tread each corner loses a lap, `laps_left` the laps until the most worn
+  corner reaches `threshold_pct`.
+- `race.sources` says where each of those figures comes from and how many laps it rests on. `fuel_per_lap`,
+  `energy_per_lap` and `tyre_wear_per_lap` have `from`: "session" (measured this session over `laps` whole laps),
+  "lap_in_progress" (this session, from part of the lap under way: no whole lap yet), "book" (the car book: a
+  practice data run for this car at this track, measured on `measured_on`), "history" (earlier sessions at this
+  track in these conditions: `laps` laps over `sessions` sessions), "expected" (the burn: just after a change of
+  kind of tyre, what the plans worked out for the new kind, before a whole lap on it) or "other_conditions" (the
+  wear: this session's laps on the same tyres on the other track state); `since_hit_laps` (or null) the laps since
+  a hit the wear is being measured again from. `pit_lane_loss` (`s` seconds) and `stand` (the refuel rate, the tyre
+  change and the fixed part of a stop) have `from`: "game" (the game's own figure), "measured" (`stops` of the
+  driver's own stops here agree, two or more), "measured_once" (one stop), "learnt" (past races' results files and
+  drive-throughs, or the stand book, over `stops` stops), "book" (the car book), "seen" (what the pit lane cost the
+  class's other cars this session, over `stops` stops) or "default" (the software's own assumption, not measured
+  here). A field that is null is not known.
+- Provisional: `provisional` true means the figure does not rest on this session's own whole laps yet (the lap in
+  progress, the car book, history, expected or other conditions, or the wear being measured again after a hit). Weigh a
+  provisional, book, history, learnt or default figure as less certain than one measured this session over several
+  laps, and say so when the call rests on it. Never give a book or history figure, or an old forecast, as current:
+  say where it is from ("the practice burn", "the wear from earlier sessions")."""
+
 # The game is not named: the same prompt serves Le Mans Ultimate, iRacing and the demo race. What
 # differs between them is in the snapshot: `full_course_yellow` is null where the game has none
 # (Le Mans Ultimate, the demo), so Claude never plans for one there. Before that rule Claude's
@@ -68,7 +105,15 @@ and how much race is left for a plan to pay back.
 The snapshot may also give the weather now (rain and track wetness from 0 to 1, with the trend: getting wetter,
 drying or steady), the kind of tyre each car in the class is on (slicks, inters or wets, and whether the game reported
 it or the software worked it out), a `crossover` block and a short `history` of earlier sessions at this track. The
-weather is current only: there is no forecast, so do not predict rain or a drying track. The crossover's gain per lap
+`weather` is the weather now. `forecast` is the game's own forecast for the race: when `forecast.available` is false
+there is no forecast (this sim gives none, or it has not been read yet), so do not predict rain or a drying track.
+With one, `points` give the chance of rain (`rain_pct`) at points through the race (`at`: 0 the start, 1 the finish;
+`lap`: the race lap it falls on, when known), `peak` the most likely rain, and `age_s` how many seconds ago it was
+read (null: not known). A forecast is a chance, not a promise: weigh it in the stints it covers, say it as the game's
+forecast with its chance ("the game's forecast gives 40% rain at half distance"), never as rain that will come, and
+never call or fit wets for a forecast alone: the tyre call goes by the weather now and the lap times. The plans may
+carry its marks (`rain_now`, `rain_text`, each stop's `rain`: the chance in that stint and its first lap); the plans'
+fills and tyres are the same with or without it. The crossover's gain per lap
 comes from the lap and sector times of class cars on each kind of tyre, compared like for like; `thin` evidence means
 only the driver's own laps, earlier sessions, or class rivals already on that kind with no lap times yet (evidence
 `switched`), so give it less weight. Its `worth_s` is `benefit_s` (the gain over
@@ -135,7 +180,9 @@ make you switch plans. Estimated time costs are rough, so treat differences of a
 race position decide. A plan's `pace_cost_s`, when given, is what it loses on track to the tyre fade, the fuel
 weight and cold out-laps, from figures measured in this session or in practice (`pace_parts_s`); it is already in
 `est_time_cost_s` and `vs_best_s`, so do not add it again. If the data is too thin to separate the plans, say so
-in the headline and pick the plan that keeps the most options open."""
+in the headline and pick the plan that keeps the most options open.
+
+""" + GLOSSARY
 
 SCHEMA = {
     "type": "object",
@@ -775,8 +822,9 @@ class Strategist:
     def _ask(self, summary: dict, plans: list[dict], sig, trigger: str | None, gen: int, client, anthropic,
              incident: int | None = None) -> None:
         try:
-            payload = json.dumps({"trigger": trigger, "race": summary, "plans": without_forecast(plans)},
-                                 sort_keys=True)
+            # The plans as on the screens, the game's forecast marks too (SYSTEM: a chance, never a tyre
+            # call), and the race picture with the forecast and where each figure comes from.
+            payload = json.dumps({"trigger": trigger, "race": summary, "plans": plans}, sort_keys=True)
             try:
                 response = client.beta.messages.create(**request_params(payload, self.effort))
             except TypeError as exc:
@@ -844,27 +892,6 @@ class Strategist:
         finally:
             self._running_incident = None
             self._busy = False
-
-
-# The game's forecast marks on the live plans (weather.mark_plans): never sent to Claude, who is told
-# there is no forecast and judges the weather as it is (SYSTEM). The plans on the screens keep them.
-FORECAST_KEYS = ("rain_now", "rain_text")
-
-
-def without_forecast(plans):
-    """The plans as Claude reads them: copies with the game's forecast marks taken out (each plan's
-    FORECAST_KEYS and each stop's "rain"); the plans themselves are not changed."""
-    out = []
-    for p in plans if isinstance(plans, list) else []:
-        if not isinstance(p, dict):
-            out.append(p)
-            continue
-        q = {k: v for k, v in p.items() if k not in FORECAST_KEYS}
-        if isinstance(p.get("stops"), list):
-            q["stops"] = [{k: v for k, v in s.items() if k != "rain"} if isinstance(s, dict) else s
-                          for s in p["stops"]]
-        out.append(q)
-    return out
 
 
 def _signature(plans: list[dict]):

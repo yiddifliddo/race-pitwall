@@ -94,8 +94,19 @@ the finish flag: a local yellow in Le Mans Ultimate changes nothing in the
 plans. After your own spin,
 contact or tyre hit that changes the plans, Claude is asked at once instead
 (see [Your own spin, contact or tyre hit](#your-own-spin-contact-or-tyre-hit)).
-Claude is told there
-is no forecast and that a change of tyres is already in the plans; with a box
+Claude is given the game's forecast with its age (or told there is none), and
+told that a change of tyres is already in the plans. Its prompt has a short
+glossary of the race picture: `laps_left` is the fuel or energy range (the
+shorter of the two), never the race laps left; `laps_to_finish` is the race
+laps left; `margin_laps` the range less that. And `sources` says where each key
+figure comes from and how many laps it rests on: the burn and the tyre wear
+("session" over so many whole laps, "lap_in_progress", "book" from a practice
+run with its day, "history", and for the burn just after a change of kind of
+tyre "expected": what the plans worked out for the new kind), the pit lane
+loss and the stand ("game", "measured" with the count of your own stops that
+agree, "learnt", "book", "seen" or "default"). Claude weighs a provisional
+or borrowed figure as less certain and never gives an old one as current. Ask
+Bernie's prompt has the same glossary. With a box
 call for other tyres, the "Box for wets" plan is the calculated pick (see
 [Weather, tyres and the crossover](#weather-tyres-and-the-crossover)).
 
@@ -3090,8 +3101,9 @@ passes every check is the recommended one.
   distance.") and its wet line is the first stop the forecast marks, named by
   its lap when it is not the first stop ("If it rains, the wet stop on box lap
   18 is about 55 percent."). Every fill, stop and tyre is the same as with no
-  forecast. Claude is not given the forecast: the marks are taken out of what
-  it reads, and it is still told there is no forecast.
+  forecast. The Race Day Brief's check by Claude is not given the forecast:
+  the marks are taken out of what it reads, and it is told there is none (the
+  race's own calls to Claude are given it: see below).
 - **The checker** (`check`) works a changed plan again: the box laps, the tyres
   at each stop (refused, never swapped, when they do not work), the start
   energy (or litres) held. One line for each thing that does not work: a stop
@@ -3505,8 +3517,12 @@ percent and the finish, each with a chance of rain. How the app reads it
   does not read): nothing is marked and nothing is said. A forecast with no
   rain in it marks nothing.
 
-Claude is not given the forecast: its prompts still tell it not to predict
-rain. **Not yet seen live**: the answer's key names, the chance's scale, what
+With the Claude link, the plan picker, Ask Bernie and the rain check are given
+it in the race picture (`forecast`: the five points, the race lap each falls on
+in a race, and how many seconds ago it was read; `{"available": false}` with
+none, and they are told there is then no forecast), and the plan picker gets
+the live plans with their marks. They are told it is a chance, not a promise,
+and never on its own a reason for wets. **Not yet seen live**: the answer's key names, the chance's scale, what
 the sky numbers mean, whether the points run on the session's clock or the
 game's time of day when the time scale is not 1x, and whether the race's clock
 counts the formation lap (see

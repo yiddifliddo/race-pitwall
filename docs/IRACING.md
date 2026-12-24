@@ -247,7 +247,8 @@ said, never a slow one. **Not yet seen live.**
 
 Each variable is looked up by name; a build that publishes none of them gives no
 weather, and the app runs as before. iRacing publishes no forecast, so the app
-reacts to what is happening. **Not seen in the real sim:** how `TrackWetness`
+reacts to what is happening, and Claude is told there is none (the race
+picture's `forecast` is `{"available": false}`). **Not seen in the real sim:** how `TrackWetness`
 moves in rain, the `Precipitation` scale, and the compounds and pit service
 flags with wets. See
 [STRATEGY.md](STRATEGY.md#weather-tyres-and-the-crossover) for what the app does

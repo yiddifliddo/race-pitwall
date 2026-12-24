@@ -67,6 +67,7 @@ class TyreTracker:
         self.condition: str | None = None      # the key of the lap in progress
         self.seeds: dict[str, list[float | None]] = {}   # earlier sessions' wear per lap, per key
         self.seed_words: dict[str, str] = {}     # ... and where each came from ("history", "book")
+        self.seed_laps: dict[str, int | None] = {}   # ... and the laps each rests on (None: not known)
         # The game's new tyres per compound ({"Wet": 8}), and the compound names to fit per kind of
         # tyre ({"dry": "Medium", "wet": "Wet"}): set by the Engineer when the game gives them.
         self.new_by_compound: dict[str, int] | None = None
@@ -161,13 +162,15 @@ class TyreTracker:
                 window.pop()
         self._last_added = []
 
-    def seed(self, key: str, wear_per_lap: list[float | None] | None, word: str = "history") -> None:
+    def seed(self, key: str, wear_per_lap: list[float | None] | None, word: str = "history",
+             laps: int | None = None) -> None:
         """Earlier sessions' wear per lap for this condition (history.seed; `word` "history"), or a
         practice data run's ("book": the car book), used until this session has a rate of its own
-        for it."""
+        for it. `laps`: the laps that figure rests on, when known (rate_laps)."""
         if wear_per_lap and any(w is not None for w in wear_per_lap):
             self.seeds[key] = list(wear_per_lap)
             self.seed_words[key] = word
+            self.seed_laps[key] = laps if isinstance(laps, int) and not isinstance(laps, bool) and laps > 0 else None
 
     def rates(self, key: str | None) -> list[float | None]:
         """This session's wear per lap for one condition, per wheel (None: not enough laps)."""
@@ -215,6 +218,28 @@ class TyreTracker:
             if any(r is not None for r in other):
                 return other, "other conditions"
         return [None] * 4, None
+
+    def rate_laps(self, key: str | None = None) -> int | None:
+        """The laps the wear rate in use (rates_for: for `key`, else the condition now) rests on: this
+        session's counted laps in it, the fewest of any wheel with a rate (the laps since a hit once
+        the rate is re-measured from them alone); the same for the other track state's laps; a
+        stand-in figure's own laps (seed's `laps`, None when not known). None with no rate."""
+        key = self.condition if key is None else key
+        _rates, src = self.rates_for(key)
+
+        def fewest(windows) -> int | None:
+            got = [len(w) for w in windows or () if len(w) >= MIN_LAPS]
+            return min(got) if got else None
+        if src == "laps":
+            after = self.after_hit.get(key) if self.hit_marked else None
+            since = fewest(after)
+            return since if since is not None and all(len(w) >= MIN_LAPS for w in after) else fewest(self.samples.get(key))
+        if src == "other conditions" and key and "-" in key:
+            cat, track = key.rsplit("-", 1)
+            return fewest(self.samples.get(f"{cat}-{'dry' if track == 'wet' else 'wet'}"))
+        if src is not None:
+            return self.seed_laps.get(key)
+        return None
 
     @property
     def per_lap(self) -> list[float | None]:
@@ -306,8 +331,9 @@ class TyreTracker:
             "sets_left": self.sets_left,
             "new_tyres_left": self.new_tyres_left,
             "allocation": self.allocation,
-            # The condition the rate is for, where it comes from, and every condition's own rates.
-            "wear_key": self.condition, "wear_from": self.wear_from,
+            # The condition the rate is for, where it comes from, the laps it rests on (rate_laps), and
+            # every condition's own rates.
+            "wear_key": self.condition, "wear_from": self.wear_from, "wear_laps": self.rate_laps(),
             "wear_by_condition": {str(k): [None if r is None else round(r, 2) for r in self.rates(k)]
                                   for k in self.samples},
             # After a hit (hits.py): the laps since it the rate is being re-measured from while that is
