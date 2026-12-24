@@ -914,6 +914,12 @@ not with a stop timed by hand.
 Under a full-course yellow (iRacing: Le Mans Ultimate has none), a stop made at
 the end of the current lap costs 45%
 of its normal estimate, because the field is slowed and the pit lane loses less.
+Not while iRacing has the pits closed under it (`PitsOpen` false,
+`model.pits_closed`): a stop then is not allowed, so the plans are worked out as
+under green, nothing said has "box" in it but a fuel or energy emergency ("Pits
+closed. Fuel won't last: box as soon as they open."), and the box calls wait for
+the pits to open ("Pits open." first). Once they open under the caution the
+discount is back. (The idea comes from CrewChief's caution phases.)
 
 Example, from the plan arithmetic with the Watkins Glen rates in a longer race
 (the full-course yellow example below, Run long): a stop adding 46.2 L and
@@ -1085,7 +1091,8 @@ before the end." The app never says "no stop needed" when only the fuel lasts.
 Stop at the end of this lap, then full stints. Under a full-course yellow
 (iRacing) its
 text adds "while the yellow makes it cheap", and its first stop gets the 45%
-discount. It is only offered when its stops are on different laps from Run long.
+discount, but only with the pits open: while iRacing has them closed it is the
+plain "Stop at the end of this lap." at its full cost. It is only offered when its stops are on different laps from Run long.
 
 The app also works out what is lost by waiting one more lap (the same plan with
 the first stop a lap later). That figure is used when choosing the recommended

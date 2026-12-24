@@ -138,6 +138,18 @@ def full_course_yellow(snap) -> bool:
     return (getattr(snap, "extra", None) or {}).get("full_course_yellow") is True
 
 
+def pits_closed(snap) -> bool:
+    """The game has the pits closed under a full-course caution: iRacing's PitsOpen false while its
+    caution is out (extra["pits_open"] False with full_course_yellow). Then a stop is not allowed:
+    never cheap, never planned for the yellow and never a box call (only a fuel or energy emergency
+    is told to box as soon as they open: pitcalls.py), and the Main and Pit screens say "Pits
+    closed". Once they open under the caution a stop is cheap as before. Only the source can say
+    so: a game that does not give PitsOpen (Le Mans Ultimate, which has no full-course yellow, the
+    simulator) never has the pits closed here."""
+    extra = getattr(snap, "extra", None) or {}
+    return full_course_yellow(snap) and extra.get("pits_open") is False
+
+
 def session_kind(extra) -> str:
     """What kind of session this is, in a word for the screens and the logs: "Practice",
     "Qualifying", "Warm-up", "Race" or "Test day". From the source's extra["session"], the number

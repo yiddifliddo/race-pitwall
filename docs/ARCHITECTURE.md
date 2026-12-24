@@ -177,7 +177,7 @@ In words:
 | Module | Owns | Main names |
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
-| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `not_driven()` |
+| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `pits_closed()`, `not_driven()` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails`, `ClockLap` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
@@ -347,6 +347,17 @@ The engineer, the radio and the traffic calls all ask this one function. Up to
 0.7.1 each had its own copy of "the flag is yellow and all three sectors are
 lit", and at Barcelona on 18 December 2026 that called stops cheap and
 switched the undercut off in Le Mans Ultimate with every car at racing speed.
+
+`pits_closed(snap)` is the one rule for iRacing's pits closed under its
+caution: `full_course_yellow(snap)` and `extra["pits_open"]` is `False`. The
+engineer then passes `yellow=False` to the plans (no stop is cheap), shows
+`state["session"]["pits_closed"]`, and gives it to Claude; `PitCalls` holds
+every call with "box" in it but an emergency, and the rejoin call that
+follows the box call (`pitcalls.BOX_WORD`, `CLOSED_HOLD`, `_pits_closed`; a
+news call said without its box words leaves the box call it carried unsaid),
+and `App._say` rewords Ask Bernie's and the keys' box words
+(`pitcalls.closed_words`). A source with no `PitsOpen` (Le Mans Ultimate, the
+simulator) never has the pits closed.
 
 And the one rule for a car not driven live by the player: `not_driven(snap)`
 is `"monitor"` when the source says the driver is at the monitor or in the
@@ -2851,10 +2862,17 @@ the sources: Le Mans Ultimate's `mNumPenalties`, with the kind and reason from
 the scoring stream's `<Penalty ID=.. Penalty="Drive Thru" Reason="Speeding">`
 lines matched by car id (`lmu_source.parse_penalties`; the stream is now copied
 as well as the scoring block); iRacing's black flag in `CarIdxSessionFlags`
-(`iracing_source.black_flag`). A rise is a new penalty; a fall is served when
+(`iracing_source.black_flag`), only without the Furled bit. A rise is a new penalty; a fall is served when
 the car was in the pit lane in the last 45 s, else cleared. `state()` feeds the
 pages and `PitCalls` (the call when it comes, a reminder each lap, "Penalty
 served."); `lap_fields()` goes into each lap row.
+
+`SlowDownWatch` follows `extra["slow_down"]`, iRacing's furled black flag (a
+warning for a cut or a blocking move, never a stop; never in qualifying, as
+CrewChief reads it): each warning numbered once, a drop shorter than 2 s the
+same warning, and when it has gone (`state["slow_down"]`: `on`, `n`, `done`).
+`PitCalls` says "Slow down. Give the place back or lose the time." once a
+warning (after `settle_s`) and "Slow-down cleared." once it has gone.
 
 ### limits.py
 

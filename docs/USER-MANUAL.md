@@ -644,7 +644,8 @@ the game in front (see
 - The flag: "Green", "Yellow: sector 2" or "Yellow: sectors 1, 2" (local
   yellows, naming every sector that is yellow), "Full course yellow", or
   "Finished". "Full course yellow" is only ever shown with iRacing, while its
-  caution is out. Le Mans Ultimate has no full-course yellow: a yellow in all
+  caution is out; while iRacing has the pits closed under it the chip turns
+  red, "Full course yellow · Pits closed". Le Mans Ultimate has no full-course yellow: a yellow in all
   three sectors there reads "Yellow: sectors 1, 2, 3" and changes nothing in
   the plans (see [Yellow flags](#yellow-flags)).
 - **Limiter on** (green) or **LIMITER OFF** (red) beside the flag, only while
@@ -2372,6 +2373,10 @@ calls, never in front of them. The tyre calls ("Box for wets.") are pit calls.
 | "Drive-through penalty for speeding. Box this lap to serve it." ("Stop-and-go penalty, 10 seconds for track limits.", "Black flag." in iRacing, or just "Penalty." when the game does not say which) | A penalty is given. Said first, before any other call. |
 | "Drive-through. Box this lap." | Each later lap while the penalty is still to serve. |
 | "Penalty served." ("Penalty cleared." if it went without a trip down the pit lane) | Once it is served. |
+| "Slow down. Give the place back or lose the time." | iRacing: a furled black flag (a warning for a cut or a blocking move, no stop) has been out 2.5 s. Once a warning, never in qualifying. Never "box". |
+| "Slow-down cleared." | iRacing: that warning has gone (2 s). |
+| "Pits closed. Fuel won't last: box as soon as they open." ("Energy won't last") | iRacing: the pits are closed under a caution and the fuel or energy will not last until one lap past the next pit entry. Once a closing. With the pits closed nothing else says "box" (see [Yellow flags](#yellow-flags)). |
+| "Pits open." | iRacing: the pits open again with a box call (or a penalty, puncture or emergency) held for them. Once, before the box call that is due. |
 | "Plans ready. Plan A, run long: 2 stops, box lap 33. ... Which plan? Shift left bracket, minus or B." | In a race, 20 laps before the earliest stop, and again 10 laps before it while no plan is locked. |
 | "Pit window open. Box between lap 25 and 33." | The pit window for the next stop opens. Once a stop. |
 | "Plans re-checked after the spin. Plan B recommended." ("after the contact", "after the hit", or "after the damage" for body damage with nothing hit; "after the incident" for an iRacing hit that was neither a spin nor contact, or when a newer hit has come since) | With the Claude link: Claude has answered its re-check after a spin, contact or tyre hit (see [After a spin, contact or tyre hit](#after-a-spin-contact-or-tyre-hit)). Only the plan letter is said, never Claude's own words. With a locked plan: "Plans re-checked after the spin. Locked plan still recommended." or "Plans re-checked after the spin. Claude now suggests plan B." Once per incident, after the engineer's incident call when one is waiting (it is still said with `--tyre-calls off`), and not while Claude is re-checking that incident again (or a newer one). Not urgent: it waits like the plans read-out. Dropped unsaid after 5 minutes, with new tyres or at the pit exit: an answer that came during the stop is not said after it. |
@@ -3249,6 +3254,25 @@ The two games are not alike here, and the app treats them differently.
   stop is cheap), the laps do not count for fuel, wear or pace, sector times
   do not count as bests, and the faster-cars calls and the engineer's radio
   are quiet.
+- **iRacing closes the pits as a caution comes out**, until the field is
+  behind the pace car, and a stop then is penalised. While they are closed
+  the chip turns red, "Full course yellow · Pits closed", the big call that
+  would say box this lap or box now on Main and the Pit screen reads **PITS
+  CLOSED** ("Stop when they open."), and so does the strategy headline
+  that says box ("Pits closed. Stop when they open."), no stop is cheap (the plans are worked
+  out as under green), and Bernie never says "box": the box calls, the
+  countdown, the plans read out, the pit window and where you would rejoin
+  wait for the pits to open,
+  and are said then if still true. A puncture, a failed tyre, a lost wheel or
+  a new penalty is still said, with "Pits closed." in place of the box words
+  ("Puncture, front left. Pits closed."). Only an emergency, fuel or energy
+  that will not last until the pits can open again (one lap past the next pit
+  entry), gets "Pits closed. Fuel won't last: box as soon as they open." When
+  they open, "Pits open." once (when something was waiting), then the box call
+  that is due; from then a stop under the caution is cheap as above. Ask
+  Bernie's answer and the repeat key say "Pits closed. Stop when they open."
+  in place of "Box this lap". The idea comes from CrewChief. **Not yet seen
+  live.**
 - **The demo race** has local yellows only, like Le Mans Ultimate.
 - **Bernie says a yellow ahead** in Le Mans Ultimate and the demo race (the
   idea comes from CrewChief). When the sector you are in, or the next one,
@@ -3516,6 +3540,16 @@ in the lap log (given on which lap, still to serve, served).
 - **iRacing:** a black flag shown to your car. iRacing's telemetry does not say
   whether it is a drive-through or a stop-and-go, so the call is "Black flag.
   Box this lap to serve it."
+- **iRacing's furled black flag is not a penalty.** iRacing shows a furled
+  black flag as the warning for a cut or a blocking move: slow down or give
+  the place back, no stop. Bernie says "Slow down. Give the place back or lose
+  the time." once (after it has been out 2.5 s), and "Slow-down cleared." once
+  it has gone. She never says "box" for it and it is not logged as a
+  penalty. In qualifying a furled flag is neither (the idea, and the way the
+  flag is read, come from CrewChief). **Not yet seen live.**
+- **iRacing's pits closed under a caution:** a penalty given then is said as
+  "Black flag. Pits closed: serve it when they open.", and the reminders wait
+  for the pits to open (see [Yellow flags](#yellow-flags)).
 - The engineer tells you to box this lap, as soon as possible. Check the race's
   rules for how many laps you have to serve it.
 

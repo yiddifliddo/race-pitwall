@@ -460,6 +460,17 @@ THE VOICE
   pit lane, nothing when it clears. News only: Le Mans Ultimate has no
   safety car and no working full-course yellow, so a yellow never makes a
   stop cheap. Not with iRacing.
+  iRacing: a furled black flag (the warning for a cut or a blocking move) is
+  not a penalty (the idea from CrewChief): "Slow down. Give the place back
+  or lose the time." once, "Slow-down cleared." when it goes, never "box".
+  Not in qualifying. A black flag that is not furled is a penalty as before.
+  iRacing: pits closed under a caution (the idea from CrewChief). While they
+  are closed no stop is cheap and Bernie never says "box": the box calls
+  wait for the pits to open, a puncture or a penalty is said with "Pits
+  closed." in place of the box words, and only fuel or energy that will not
+  last gets "Pits closed. Fuel won't last: box as soon as they open." Then
+  "Pits open." and the box call. Main and the Pit screen show "Pits closed"
+  in red and PITS CLOSED in place of BOX THIS LAP. Not yet seen live.
   Stopped or slow car ahead (Le Mans Ultimate and iRacing): as you come up
   to a car within 400 m on the road ahead that has stopped, or is much
   slower than you normally go at that spot, Bernie says it once, about 8

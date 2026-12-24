@@ -411,6 +411,13 @@ and troubleshooting, in plain words. This README is the project overview.
   penalty for speeding. Box this lap to serve it."), reminded each lap until it
   is served, shown in red on the pit screen and kept in the lap log. Le Mans
   Ultimate gives the kind and reason (not yet seen live); iRacing, the black flag.
+  iRacing's furled black flag (a warning for a cut or a block) is no penalty:
+  "Slow down. Give the place back or lose the time.", never "box".
+- **iRacing's pits closed under a caution:** no stop is cheap and nothing says
+  "box" until they open ("Full course yellow · Pits closed" and **PITS CLOSED**
+  on Main and the Pit screen), but for fuel that will not last: "Pits closed.
+  Fuel won't last: box as soon as they open." Then "Pits open." and the box
+  call. Both ideas from CrewChief; not yet seen live.
 - **Track limits (Le Mans Ultimate, not yet seen live):** the game's own track
   limits points, "Track limits 2.5 / 4" with a black-and-white flag on the pit
   screen (a fourth big gauge) and, as the flag and "2.5 / 4", in the main

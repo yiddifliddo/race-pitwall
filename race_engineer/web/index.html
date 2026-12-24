@@ -580,6 +580,8 @@ function drawHeader(s) {
   else if (s.session.full_course_yellow === true) { f.className = 'chip warn'; f.textContent = 'Full course yellow'; }
   else if (ys.length) { f.className = 'chip warn'; f.textContent = 'Yellow: sector' + (ys.length > 1 ? 's ' : ' ') + ys.join(', '); }
   else { f.className = 'chip good'; f.textContent = 'Green'; }
+  // ... and iRacing's pits closed under its caution (session.pits_closed): no stop until they open.
+  if (s.session.pits_closed === true && !s.session.finished) { f.className = 'chip crit'; f.textContent += ' · Pits closed'; }
   drawLimits(s.track_limits);
   drawLimiter(s.limiter);
 }
@@ -831,7 +833,9 @@ function drawStrategy(s) {
   src.className = 'chip' + (c.source === 'claude' ? ' claude' : '');
   src.textContent = c.source === 'claude' ? 'Claude' : 'Calculated';
   $('s-note').textContent = c.thinking ? 'Claude is thinking…' : c.source === 'claude' ? (c.age_s != null ? Math.round(c.age_s) + ' s ago' : '') : (c.note || '');
-  $('s-headline').textContent = c.headline || '–';
+  // iRacing's pits closed under a caution: the headline that says box (a puncture, a lost wheel, a
+  // failed tyre, BOX NOW, Claude's own) waits for them to open, as the big calls do (closedLine).
+  $('s-headline').textContent = closedLine(s, c.headline) || '–';
   $('s-incident').textContent = recheckText(s);
   // The last pit stop (pitlog.py): what it took against what was expected.
   const ls = ((s.pit_log || {}).stops || []).slice(-1)[0];
@@ -1110,6 +1114,8 @@ function drawStopBox(s) {
   box.className = !on ? '' : 'on ' + (c.laps_until == null ? 'pit' : c.laps_until <= 1 ? 'now' : 'soon');
   if (on) {
     $('sb-head').textContent = c.head;
+    // iRacing's pits closed under a caution: the stop waits for them to open, never "box" now.
+    if (s.session && s.session.pits_closed === true) $('sb-head').textContent = closedHead(s, c.head);
     $('sb-fuel').textContent = c.fuel || '';
     // ... and the repair, when the stop makes one (a wheel or the bodywork off: lostparts.py).
     $('sb-tyres').textContent = [c.tyres || '', c.repair ? 'Repair' : ''].filter(Boolean).join(' · ');
@@ -1117,6 +1123,21 @@ function drawStopBox(s) {
   const changed = on !== boxWas;
   boxWas = on;
   return changed;
+}
+// iRacing's pits closed under a caution (session.pits_closed): a headline that says box now reads
+// "PITS CLOSED" (the voice holds its box calls the same way: pitcalls.py); any other as it is.
+function closedHead(s, head) {
+  const closed = s.session && s.session.pits_closed === true && !(s.player || {}).in_pit;
+  return closed && /^box( this lap| now|, box|$)|^box for /i.test(String(head || '')) ? 'PITS CLOSED' : head;
+}
+// ... and a line of words that says box: "Box this lap: puncture, front left." reads "Pits closed.
+// Stop when they open. Puncture, front left."; one with box all through reads the first part alone.
+function closedLine(s, line) {
+  const t = String(line || '');
+  if (!(s.session && s.session.pits_closed === true) || (s.player || {}).in_pit || !/\bbox\b/i.test(t)) return t;
+  const rest = t.replace(/^box[^:.]*[:.]\s*/i, '');
+  return 'Pits closed. Stop when they open.' +
+    (rest && !/\bbox\b/i.test(rest) ? ' ' + rest[0].toUpperCase() + rest.slice(1) : '');
 }
 let altId = null;
 function drawGuide(s) {
@@ -1126,7 +1147,7 @@ function drawGuide(s) {
   box.className = 'on ' + g.phase;
   $('g-lbl').textContent = planLabel(g, s.baseline);
   $('g-unlock').style.display = OWN_PLANS.includes(g.key) ? 'none' : '';
-  $('g-head').textContent = g.headline;
+  $('g-head').textContent = closedHead(s, g.headline);
   $('g-sub').textContent = g.sub;
   const su = (s.next_stop || {}).setup;
   $('g-take').textContent = takeText(g.take, multiClass(s), su ? su.tyres : '');

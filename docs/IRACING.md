@@ -224,6 +224,8 @@ said, never a slow one. **Not yet seen live.**
 | Full-course caution | The `caution` or `cautionWaving` bit of `SessionFlags`. The flag is "yellow", all three sectors are yellow, and `extra["full_course_yellow"]` is true (false with no caution out). That key, not the flag or the sector lights, is what makes a stop cheap in the plans: Le Mans Ultimate has no full-course yellow and its reader never sends it. |
 | Local yellow | The `yellow` or `yellowWaving` bit. iRacing shows it to the driver near an incident, without saying where, so the app lights the sector your car is in. The flag stays "green". Bernie's "Yellow in sector two." (`yellows.py`) is not said with iRacing: it is only for a game whose yellows are all local (Le Mans Ultimate), and iRacing's yellow sectors are the driver's own flag or the caution. |
 | Finish | `SessionState` 5 or later, or the `checkered` bit. No yellow is shown after it. |
+| Pits closed | `PitsOpen` false while the caution is out (`extra["pits_open"]`; `model.pits_closed`, `state["session"]["pits_closed"]`). iRacing closes the pits as its caution comes out, until the field is behind the pace car, and a stop then is penalised. While they are closed no stop is cheap (the plans are worked out as under green), no undercut or cover is offered, and nothing said has "box" in it: the box calls, the countdown and the rest are held until the pits open, a puncture, a failed tyre, a lost wheel and a penalty are said with "Pits closed." in place of the box words, and only an emergency (fuel or energy that will not last until one lap past the next pit entry) gets "Pits closed. Fuel won't last: box as soon as they open." When they open with something held: "Pits open.", then the box call due. Main and the Pit screen say "Full course yellow · Pits closed" and **PITS CLOSED** for a box-this-lap call. Pits open under the caution: the stop is cheap as before. The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), whose iRacing reader splits a caution into its pits-closed and pits-open phases from `PitsOpen`; our code is our own. **Not seen live.** |
+| Black flag, furled black flag | The player's `CarIdxSessionFlags`: a penalty to serve (`extra["penalties"]` 1, kind "black flag") only when the `black` bit (0x10000) is set and the `furled` bit (0x80000) is not. A furled black flag (Furled in `CarIdxSessionFlags` or the player's `SessionFlags`) is the warning for a cut or a blocking move, never a stop: `extra["slow_down"]` true, "Slow down. Give the place back or lose the time." once (after 2.5 s), "Slow-down cleared." once it has gone (2 s), never "box" and never a penalty in the lap log. In qualifying (and Lone Qualify) a furled flag is neither a penalty nor a slow-down. Read as [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) reads it (a pit stop only for Black without Furled, a slow-down for Furled outside qualifying); the idea and the bits are CrewChief's, the code is our own. **Not seen live:** that iRacing sets Black and Furled together is taken from CrewChief's test. |
 
 ### Your car: fuel, energy, tyres
 
@@ -602,6 +604,15 @@ python -m race_engineer.iracing_source
       timed race only once it is sure).
 - [ ] A full-course caution gives a yellow flag in all three sectors; a local
       yellow lights your own sector only.
+- [ ] `PitsOpen` goes false as the caution comes out and true once the pits
+      open: "Full course yellow · Pits closed" on Main and the Pit screen, no
+      "box" said while they are closed, "Pits open." when they open with a
+      stop due, and "Pit now ... while the yellow makes it cheap." only after.
+- [ ] A cut or a blocking warning: whether `CarIdxSessionFlags` (and
+      `SessionFlags`) show Black and Furled together, "Slow down. Give the
+      place back or lose the time." and "Slow-down cleared.", and no penalty
+      in the lap log; a real black flag still gets "Black flag. Box this lap
+      to serve it."
 - [ ] The chequered flag, your own finish behind the leader, "Finished" on the
       pit screen. The chequered flag video on Main and Pit at your own line
       (not the leader's), and none for a car parked or in the garage at the

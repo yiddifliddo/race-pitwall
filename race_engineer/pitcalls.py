@@ -84,6 +84,7 @@ The run's one stop is called by the box countdown like any stop.
 """
 from __future__ import annotations
 
+import re
 import time
 from collections import deque
 from decimal import ROUND_HALF_UP, Decimal
@@ -92,7 +93,7 @@ from .radiolog import RadioLog
 from .rejoin import after_phrase, place_phrase
 from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT, lost_line
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
-from .penalties import penalty_words, short_words
+from .penalties import SLOW_DOWN_DONE_WORDS, SLOW_DOWN_WORDS, penalty_words, short_words
 from .weather import CAT_WORDS, compound_category, first_up, tyre_plural as _plural
 from .keys import spoken
 from .radio import (END_WHY, FIGHT_WAIT_S, RETRY_FRESH_S, SENT_FORGET_S, TYRE_KEEP_S, end_quiet, end_rivals,
@@ -124,12 +125,82 @@ def to_entry(stop_lap: int | None, lap: int | None, frac: float | None, entry: f
     return round((stop_lap - lap) + e - frac, 4)
 
 
+# iRacing's pits closed under a caution (state["session"]["pits_closed"], model.pits_closed): a stop
+# then is not allowed, so no call says "box" (BOX_WORD) while they are closed. A box call, the
+# countdown, the reminder, the crossover's "Box for wets.", the plans read out, the pit window and
+# the rest are held: made again once the pits open, if still true then. A call with news in it (a
+# penalty, a puncture, a failed tyre, a lost wheel or bodywork) is said as ever without its box
+# words: "Puncture, front left. Pits closed.", "Black flag. Pits closed: serve it when they open."
+# The one exception is an emergency (closed_short): the fuel or the energy will not last until the
+# pits can be open again (one lap past the next pit entry), "Pits closed. Fuel won't last: box as
+# soon as they open." When they open with a call held (or a news call or an emergency said),
+# "Pits open." once, first, and the box call that is due follows.
+BOX_WORD = re.compile(r"\bbox\b", re.IGNORECASE)
+CLOSED_WAIT_LAPS = 1.0     # the pits may stay closed this long past the next pit entry
+PITS_OPEN_FRESH_S = 30.0   # "Pits open." is said this soon after they open, or not at all
+PITS_CLOSED_WORDS = "Pits closed."
+PITS_OPEN_WORDS = "Pits open."
+PENALTY_CLOSED_WORDS = "Pits closed: serve it when they open."
+CLOSED_NEWS = ("penalty", "puncture", "lost", "failed")
+# Held with the box calls though they do not say "box": where the car comes out after the stop.
+CLOSED_HOLD = ("rejoin",)
+
+
+def without_box(words: str) -> str:
+    """The words up to the first sentence that says "box": "Puncture, front left. Box this lap. Fuel,
+    25 litres." -> "Puncture, front left." ("" when the first sentence says it)."""
+    kept = []
+    for part in re.split(r"(?<=[.!?])\s+", words.strip()):
+        if BOX_WORD.search(part):
+            break
+        kept.append(part)
+    return " ".join(kept).strip()
+
+
+def closed_short(state: dict, lap: int, frac: float, entry: float | None) -> str | None:
+    """With the pits closed: "fuel" or "energy" when it will not last until they can be open again,
+    one lap (CLOSED_WAIT_LAPS) past the next pit entry, at the burn per lap (the player's laps_left,
+    the shorter range); None when it does, the car reaches the flag, or the range is not known."""
+    player = state.get("player") or {}
+    left, finish = player.get("laps_left"), player.get("laps_to_finish")
+    if not isinstance(left, (int, float)) or isinstance(left, bool):
+        return None
+    if isinstance(finish, (int, float)) and not isinstance(finish, bool) and left >= finish:
+        return None
+    e = entry if isinstance(entry, (int, float)) and not isinstance(entry, bool) and 0.0 < entry < 1.0 \
+        else ENTRY_FRAC_DEFAULT
+    nxt = to_entry(lap, lap, frac, e)
+    if nxt is None:
+        return None
+    if nxt < 0:
+        nxt += 1.0                  # this lap's pit entry is behind the car: the next lap's
+    if left >= nxt + CLOSED_WAIT_LAPS:
+        return None
+    return "energy" if player.get("limiting") == "energy" else "fuel"
+
+
+def closed_words(text) -> str:
+    """A line said while the pits are closed by another way than the pit calls (Ask Bernie's answer,
+    the repeat key): its box words made a stop for when they open, "Box this lap. All New Mediums."
+    -> "Pits closed. Stop when they open. All New Mediums.", "Box lap 17." -> "Pits closed. Stop lap
+    17."; "Box, box." left out. A line with no box in it is as it was."""
+    words = str(text)
+    if not BOX_WORD.search(words):
+        return words
+    words = re.sub(r"\bBox,\s*box\.\s*", "", words, flags=re.IGNORECASE)
+    words = re.sub(r"\bbox (this lap|now)\b", "stop when they open", words, flags=re.IGNORECASE)
+    words = re.sub(r"\bbox\b", "stop", words, flags=re.IGNORECASE)
+    words = re.sub(r"(^|[.!?]\s+)stop", lambda m: m.group(1) + "Stop", words)
+    words = words.strip()
+    return words if words.startswith("Pits closed") else f"{PITS_CLOSED_WORDS} {words}".strip()
+
+
 # How long a pit call stays true in the voice's queue (call_until, voice.over()). A box call for this
 # lap, "Box, box." and "Box now.": until the car reaches the pit entry they are for, never in the
 # pit lane. The countdown: only on the lap it was made on. A call with news in it (a puncture, a
 # failed tyre, a lost wheel, a penalty, the crossover's "Box for wets."): never in the pit lane.
 BOX_UNTIL = ("box", "remind", "box_for", "box_again", "now", "penalty_lap", "cover_now")
-TRACK_UNTIL = ("puncture", "lost", "failed", "penalty", "cross")
+TRACK_UNTIL = ("puncture", "lost", "failed", "penalty", "cross", "slow_down", "closed_short", "pits_open")
 # Said once only, so made after this lap's pit entry it is for the next one (the others are made
 # again on the next lap, as any missed stop).
 NEXT_ENTRY_UNTIL = ("cover_now",)
@@ -1248,8 +1319,10 @@ class PitCalls:
     # (The race brief's lines are made from the plan and the clock: nothing to settle either.)
     # (The race plan made dry on a wet start: made once from the plan and the start, nothing to settle.)
     # (The rain check's weather swing: made once from Claude's answer, nothing to settle.)
+    # (The pits closed and open again, iRacing's: the source's PitsOpen does not flicker.)
     AT_ONCE = ("lost", "puncture", "sector", "rain", "rain_stop", "drying", "rejoin", "uc_off", "cover_now", "cover_off",
-               "plan_changed", "plan_off", "plan_wet", "datarun", "brief", "brief_note", "brief_remind", "rain_swing")
+               "plan_changed", "plan_off", "plan_wet", "datarun", "brief", "brief_note", "brief_remind", "rain_swing",
+               "closed_short", "pits_open")
     STILL_ON_S = 60.0            # "You're still on Mediums." is looked for this long after the pit exit
     # Live figures or conditions: LIVE_STALE_S in the queue, then dropped rather than said late (the cover
     # call too: "box this lap" said late is the wrong lap).
@@ -1269,8 +1342,11 @@ class PitCalls:
     # even while the driver is busy. None is said while a car is right alongside
     # (state["radio"]["alongside"]): each waits, and goes as soon as the car is not, if still true
     # then (never dropped for the wait). Every other call waits in a fight as it always has.
+    # (And iRacing's: the slow-down of a furled black flag, the fuel or energy that will not last
+    # while the pits are closed under a caution, and the pits open again.)
     MUST_HEAR = ("now", "ratio", "menu_fuel", "lost", "puncture", "failed", "penalty", "penalty_lap",
-                 "five", "three", "next", "box", "box_for", "box_again", "remind", "cross", "damage_cost")
+                 "five", "three", "next", "box", "box_for", "box_again", "remind", "cross", "damage_cost",
+                 "slow_down", "closed_short", "pits_open")
     # The quiet end of a race (radio.end_quiet: its last 3 laps, surely so): the calls that no longer
     # matter are not said: a new best sector, the tyre warning (the tread near the wear limit), what
     # the damage costs and Claude's re-check after an incident, and a call for the bodywork off with
@@ -1330,6 +1406,13 @@ class PitCalls:
         self._lim_wait: dict | None = None
         self.yellows = YellowWatch()          # local yellows ahead (yellows.py)
         self.hazards = HazardWatch()          # a stopped or slow car ahead (hazards.py)
+        # iRacing's pits closed under a caution (BOX_WORD): closed as last seen, the closings so far,
+        # whether a call was held (or said without its box words) this closing, and "Pits open." due:
+        # (closing, session time they opened).
+        self._closed_on = False
+        self._closed_n = 0
+        self._closed_held = False
+        self._open_due: tuple | None = None
 
     def _expect_kind(self, state: dict, stop_of: dict, lap: int) -> dict | None:
         """At the pit entry: the kind of tyre the stop was called to fit, when that is another kind
@@ -1516,7 +1599,8 @@ class PitCalls:
             self._pit_lap = lap
         if self._was_in_pit and not in_pit:  # back out: the countdown to the next stop starts again
             self._said = {k for k in self._said if k[0] in ("tyres", "failed", "puncture", "lost", "penalty",
-                                                           "penalty_done", "plan_changed", "plan_off") + self.INFO}
+                                                           "penalty_done", "plan_changed", "plan_off", "slow_down",
+                                                           "slow_down_done", "closed_short", "pits_open") + self.INFO}
             self._recheck_let_go(state)
             self._rejoin_said = None
             self._rejoin_pending.clear()
@@ -1589,6 +1673,17 @@ class PitCalls:
         for e in pen.get("events") or []:
             if e["how"] is not None and ("penalty_done", e["n"]) not in self._said:
                 wanted[("penalty_done", e["n"])] = "Penalty served." if e["how"] == "served" else "Penalty cleared."
+        # iRacing's furled black flag (penalties.SlowDownWatch): a slow-down warning, never a stop and
+        # never "box": "Slow down. Give the place back or lose the time." once a warning, after it has
+        # stayed out settle_s (as CrewChief waits a moment), and "Slow-down cleared." once it has gone,
+        # when the warning was said.
+        sd = state.get("slow_down") or {}
+        if sd.get("on") and sd.get("n"):
+            wanted[("slow_down", sd["n"])] = SLOW_DOWN_WORDS
+        done = sd.get("done")
+        if done and ("slow_down", done) in self._said and ("slow_down_done", done) not in self._said \
+                and not (sd.get("on") and sd.get("n") != done):
+            wanted[("slow_down_done", done)] = SLOW_DOWN_DONE_WORDS
         # A locked undercut or cover that no longer holds, and a car behind that has boxed when
         # boxing now covers it: each said once (uc_calls). One cover call a lap at most (the car
         # behind that matters most, as the engineer has it), and a cover taken back only when its
@@ -1891,6 +1986,8 @@ class PitCalls:
             # The last laps of a race: the calls that no longer matter (END_DROP) are dropped unsaid.
             for key in [k for k in wanted if k[0] in self.END_DROP]:
                 self._end_drop(key, wanted.pop(key), state, lap)
+        # iRacing's pits closed under a caution: nothing says "box" (BOX_WORD), but an emergency.
+        wanted = self._pits_closed(wanted, together, kinds, state, lap, frac, entry, now)
         self._pending = {k: self._pending.get(k, now) for k in wanted}
         # The pit calls come first in `wanted`; once one goes, the info calls wait for the next update
         # the voice is free, so none is queued behind it and dropped as stale (a new best sector, a
@@ -2165,6 +2262,60 @@ class PitCalls:
         self.log.event("made", cid, src="pit", tag="out", priority=URGENT, words=words, figures=figs)
         self._rejoin_pending[cid] = value
         return [Call(words, urgent=True, stale_s=LIVE_STALE_S, cid=cid, worded_at=time.time(), figures=figs)]
+
+    def _pits_closed(self, wanted: dict, together: dict, kinds: dict, state: dict, lap: int, frac: float,
+                     entry: float | None, now: float) -> dict:
+        """The calls as they may be said with iRacing's pits closed under a caution (BOX_WORD), and
+        "Pits open." once they open again with something held. `together` and `kinds` lose what a
+        news call said without its box words no longer carries."""
+        closed = (state.get("session") or {}).get("pits_closed") is True
+        if closed and not self._closed_on:
+            self._closed_n += 1
+            self._closed_held, self._open_due = False, None
+        elif not closed and self._closed_on and self._closed_held:
+            self._open_due = (self._closed_n, now)
+        self._closed_on = closed
+        if not closed:
+            due = self._open_due
+            if due is None:
+                return wanted
+            key = ("pits_open", due[0])
+            if key in self._said or now - due[1] > PITS_OPEN_FRESH_S:
+                self._open_due = None
+                return wanted
+            return {key: PITS_OPEN_WORDS, **wanted}       # first: the box call that is due follows it
+        out: dict = {}
+        short = closed_short(state, lap, frac, entry)
+        if short:
+            out[("closed_short", self._closed_n)] = \
+                f"{PITS_CLOSED_WORDS} {short.capitalize()} won't last: box as soon as they open."
+            self._closed_held = True
+        for key, words in wanted.items():
+            if not BOX_WORD.search(words) and key[0] not in CLOSED_HOLD:
+                out[key] = words
+                continue
+            self._closed_held = True
+            if key[0] in CLOSED_NEWS:
+                # The news as ever, without the box words (and without the box call it carried: the
+                # chain of calls said as one is cut at the first that is not news, so a lost wheel
+                # with a puncture that carried this lap's box call leaves that box call unsaid).
+                head = without_box(words)
+                tail = PENALTY_CLOSED_WORDS if key[0] == "penalty" else PITS_CLOSED_WORDS
+                out[key] = f"{head} {tail}".strip()
+                link, seen = key, {key}
+                while together.get(link) is not None:
+                    nxt = together[link]
+                    if nxt[0] not in CLOSED_NEWS or nxt in seen:
+                        del together[link]
+                        break
+                    seen.add(nxt)
+                    link = nxt
+                kinds.pop(key, None)
+                continue
+            rec = self._made.pop(key, None)                # held: made again once they open, if still true
+            if rec is not None:
+                self.log.event("dropped", rec["cid"], why="pits closed")
+        return out
 
     def _end_drop(self, key: tuple, words: str, state: dict, lap: int) -> None:
         """A call the last laps of a race leave unsaid (END_DROP, the bodywork off): counted as said so

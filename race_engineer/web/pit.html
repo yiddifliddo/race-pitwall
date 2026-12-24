@@ -305,6 +305,8 @@ function drawTop(s) {
   else if (ses.full_course_yellow === true) { flag.className = 'chip warn'; flag.textContent = 'Full course yellow'; }
   else if (lit.length) { flag.className = 'chip warn'; flag.textContent = 'Yellow: sector' + (lit.length > 1 ? 's ' : ' ') + lit.join(', '); }
   else { flag.className = 'chip good'; flag.textContent = 'Green'; }
+  // ... and iRacing's pits closed under its caution (session.pits_closed): no stop until they open.
+  if (ses.pits_closed === true && !ses.finished) { flag.className = 'chip crit'; flag.textContent += ' · Pits closed'; }
   // The weather: one short line, amber while it rains or the track is wet, hidden with no weather.
   const w = s.weather, wx = $('h-wx');
   wx.style.display = w ? '' : 'none';
@@ -420,6 +422,12 @@ function drawCall(s) {
       (xo && xo.status === 'next_stop' && n.take && n.take.compound_change ? ' · ' + (xo.to_word || 'new tyres') + ' at this stop' : '') +
       // A locked plan stops later than the lap times say: its countdown stays the call, this is news.
       (xo && xo.status === 'box' && xo.call !== 'box' ? ' · ' + (xo.to_word || 'other tyres') + ' quicker now' : '');
+  }
+  // iRacing's pits closed under a caution (session.pits_closed): no "box" while they are, the stop
+  // waits for them to open (the voice holds its box calls the same way: pitcalls.py).
+  if (s.session.pits_closed === true && !p.in_pit && /^BOX/.test(head)) {
+    head = 'PITS CLOSED';
+    sub = 'Stop when they open.' + (sub ? ' ' + sub.replace(/ ?Box this lap to serve it\./, '') : '');
   }
   box.className = cls;
   $('c-plan').textContent = planLine(s, n);

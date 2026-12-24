@@ -176,7 +176,7 @@ the stop after this one (by `calculated.ask.last_stop_lap`), or null if this is 
 it, or the finish. headline is at most eight words and says "Box", never "Pit"; reason is one short sentence on
 why. Give no stop time, no rejoin place, no gaps and no time against the current plan, in the headline or the
 reason: the software says its own. This is a racing sim. `race.full_course_yellow` is true only while the game has the whole
-field slowed (then a stop is cheap); null means this sim has no full-course yellow and no safety car at all.
+field slowed (then a stop is cheap, unless `race.pits_closed` is true: the pits are closed and no stop is allowed); null means this sim has no full-course yellow and no safety car at all.
 Le Mans Ultimate has no safety car and no full-course yellow, only local yellow flags (`race.yellow_sectors`)
 that do not slow the field: a yellow there is never a cheap stop, so never count on one or mention one.
 

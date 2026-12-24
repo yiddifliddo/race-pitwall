@@ -68,6 +68,10 @@ GLOSSARY = """What the race picture's fields mean (`race` is that picture):
 - `race.tyres.tread_pct` is the tread LEFT on each corner (front left, front right, rear left, rear right; a new tyre
   is 100), `wear_per_lap` the percent of tread each corner loses a lap, `laps_left` the laps until the most worn
   corner reaches `threshold_pct`.
+- `race.pits_closed` true means the game has the pit lane closed under a full-course caution: a stop now is not
+  allowed, so it is never cheap and never the call, and no plan is picked for a cheap stop under that yellow until
+  it is false (the pits open: then a stop under the caution is cheap). False or null: the pits are open, or the game
+  does not say.
 - `race.sources` says where each of those figures comes from and how many laps it rests on. `fuel_per_lap`,
   `energy_per_lap` and `tyre_wear_per_lap` have `from`: "session" (measured this session over `laps` whole laps),
   "lap_in_progress" (this session, from part of the lap under way: no whole lap yet), "book" (the car book: a
@@ -131,7 +135,7 @@ re-time one, only choose between the plans. Word it as "Box for wets", or back t
 compound, the crossover's `to_word` ("Box for Mediums"); "slicks" only when `to_word` says so.
 
 Yellow flags. `full_course_yellow` is true while the game has the whole field slowed (a full-course yellow, or a
-caution behind a pace car): only then is a stop cheap. It is false when there is none now, and null when this sim has
+caution behind a pace car): only then is a stop cheap, and not while `pits_closed` is true (the pits closed under it). It is false when there is none now, and null when this sim has
 no full-course yellow and no safety car at all. `yellow_sectors` lists local yellow flags: they do not slow the field,
 so a stop under one costs the same as under green, whichever sectors are lit, all three included. Never call a stop
 cheap for a local yellow. When `full_course_yellow` is null, never plan for, wait for or mention a full-course

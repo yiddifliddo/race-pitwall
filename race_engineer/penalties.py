@@ -10,12 +10,23 @@ The sources put in Snapshot.extra:
 Le Mans Ultimate: the count is the player's mNumPenalties; the kind and reason are read from the
 game's scoring stream (the results lines), NOT YET SEEN LIVE: without them it says "Penalty".
 iRacing: the black flag in the player's CarIdxSessionFlags (a drive-through or stop-and-go to serve;
-the telemetry does not say which).
+the telemetry does not say which), only when it is not furled.
+
+  "slow_down"       iRacing only: a furled black flag is out for the player (True), the warning for a
+                    cut or a blocking move: slow down or give the place back, no stop (False: none;
+                    absent or None: the game does not say). Never a penalty to serve, never "box":
+                    SlowDownWatch below, and pitcalls says "Slow down. Give the place back or lose
+                    the time." once a warning and "Slow-down cleared." when it goes. Read as
+                    CrewChief reads it (a stop only for Black without Furled, a slow-down for
+                    Furled outside qualifying); in qualifying it is never a slow-down.
 """
 from __future__ import annotations
 
 KIND_WORDS = {"drive-through": "Drive-through", "stop-go": "Stop-and-go", "black flag": "Black flag"}
 SERVED_WINDOW_S = 45.0          # a count that falls this soon after the pit lane: served there
+SLOW_DOWN_WORDS = "Slow down. Give the place back or lose the time."
+SLOW_DOWN_DONE_WORDS = "Slow-down cleared."
+SLOW_CLEAR_S = 2.0              # a furled flag gone this long: that warning is over (a new one is a new call)
 
 
 def penalty_words(kind: str | None, reason: str | None = None, stop_s: float | None = None) -> str:
@@ -97,3 +108,41 @@ class PenaltyTracker:
                "penalties_outstanding": self.outstanding if self.known else None}
         self._lap_given, self._lap_served = 0, False
         return out
+
+
+class SlowDownWatch:
+    """iRacing's furled black flag (extra["slow_down"]): each warning once, as it comes, and when it
+    has gone. A flag that drops for less than SLOW_CLEAR_S and comes back is the same warning."""
+
+    def __init__(self):
+        self.known = False                     # the source says at all
+        self.n = 0                             # warnings this session
+        self.on = False
+        self.done: int | None = None           # the last warning that has gone
+        self._since: float | None = None       # when the warning in progress came
+        self._clear_at: float | None = None    # when the flag was last seen to drop
+
+    def update(self, snap) -> None:
+        v = (getattr(snap, "extra", None) or {}).get("slow_down")
+        if not isinstance(v, bool):
+            return
+        self.known = True
+        now = snap.elapsed_s
+        if v:
+            if not self.on:
+                self.n += 1
+                self.on, self._since = True, now
+            self._clear_at = None
+        elif self.on:
+            if self._clear_at is None:
+                self._clear_at = now
+            elif now - self._clear_at >= SLOW_CLEAR_S:
+                self.on, self.done, self._clear_at = False, self.n, None
+
+    def state(self) -> dict | None:
+        """{"on": a warning out now, "n": its number (the last one's when none is), "done": the last
+        warning that has gone, "since_s"}; None when the game says nothing about it."""
+        if not self.known:
+            return None
+        return {"on": self.on, "n": self.n, "done": self.done,
+                "since_s": None if self._since is None else round(self._since, 1)}

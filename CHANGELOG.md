@@ -103,6 +103,49 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- iRacing: a furled black flag is a slow-down, not a penalty. iRacing shows a
+  black flag with its Furled bit (0x80000) set as the warning for a cut or a
+  blocking move: slow down or give the place back, no stop. The app took every
+  black flag for a penalty to serve, so a warning got "Black flag. Box this lap
+  to serve it." and a reminder every lap, sent you down the pit lane for
+  nothing and logged a penalty that was never given. Now only a black flag
+  without Furled is a penalty (as before: the box call, the reminders, "Penalty
+  served."). A furled one (Furled in `CarIdxSessionFlags` or the player's
+  `SessionFlags`) gets "Slow down. Give the place back or lose the time." once,
+  after it has stayed out 2.5 s, and "Slow-down cleared." once it has gone for
+  2 s; never "box", never a penalty in the lap log. In qualifying a furled flag
+  is neither a penalty nor a slow-down, as CrewChief has it. Must-hear: never
+  said with a car right alongside, never in the pit lane. The idea and the bits
+  come from CrewChief V4 (MIT licence). New `state["slow_down"]`
+  (`penalties.SlowDownWatch`) and `extra["slow_down"]` from the iRacing reader.
+  **Not yet seen live.** Le Mans Ultimate as it was.
+- iRacing: no stop under a caution while the pits are closed. iRacing closes
+  the pits as its caution comes out, until the field is behind the pace car,
+  and a stop then is penalised; the app still offered "Pit now: Stop at the end
+  of this lap while the yellow makes it cheap.", priced the stop at 45%, and
+  the box calls went on. Now, while `PitsOpen` is false under the caution
+  (`model.pits_closed`, `state["session"]["pits_closed"]`): no stop is cheap
+  (the plans are worked out as under green), and nothing Bernie says has "box"
+  in it. The box calls, the countdown, "Box, box.", the crossover's "Box for
+  wets.", the plans read out, the pit window, the penalty reminders and
+  where you would rejoin ("Rejoin P5.") are held and made again once the pits open, if still true then. A puncture, a
+  failed tyre, a lost wheel or bodywork and a new penalty are still said, with
+  "Pits closed." in place of the box words ("Puncture, front left. Pits
+  closed.", "Black flag. Pits closed: serve it when they open."). The one
+  exception is an emergency: fuel or energy that will not last until the pits
+  can open again (one lap past the next pit entry) gets "Pits closed. Fuel
+  won't last: box as soon as they open." When they open with something held,
+  "Pits open." first, once, and the box call that is due follows; from then the
+  cheap stop under the caution works as before. Ask Bernie's answer and the
+  keys' words say "Pits closed. Stop when they open." for "Box this lap"
+  (`pitcalls.closed_words`). The Main and Pit screens' flag chip reads "Full
+  course yellow · Pits closed" in red, and the big call that says box this lap
+  or box now reads **PITS CLOSED** ("Stop when they open."), and Main's
+  strategy headline that says box reads "Pits closed. Stop when they open."
+  ("Pits closed. Stop when they open. Puncture, front left."). Claude is told
+  too: the race picture's new `pits_closed`, in the glossary of both prompts.
+  The idea comes from CrewChief V4's caution phases. **Not yet seen live.**
+  Le Mans Ultimate as it was: it has no full-course yellow and no `PitsOpen`.
 - Le Mans Ultimate: the last lap after the clock in practice, qualifying and
   warm-up. When the clock runs out the game goes straight to "session over",
   but the lap you are on still counts once you finish it. Bernie used to go

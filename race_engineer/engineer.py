@@ -26,7 +26,7 @@ from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
 from .model import (CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, not_driven,
-                    session_kind)
+                    pits_closed, session_kind)
 from .radio import end_laps
 from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
                        tyre_name)
@@ -44,7 +44,7 @@ from .yellows import yellow_state
 from .hazards import CarsAhead
 from .lostparts import LOST_REPAIR_DENTS, LostPartWatch, lost_text
 from .damagecost import DamageCost
-from .penalties import PenaltyTracker
+from .penalties import PenaltyTracker, SlowDownWatch
 from .pitlog import STILL_KPH, PitStopTracker
 from .sectors import SectorBests
 from .strategist import Strategist
@@ -274,6 +274,7 @@ class Engineer:
         # The player's own valid sector times this session, and the latest best beaten (sectors.py).
         self.sectors = SectorBests()
         self.penalties = PenaltyTracker()        # penalties given to the player, served or cleared
+        self.slow_down = SlowDownWatch()         # iRacing's furled black flag: a slow-down warning, no stop
         self.limits = TrackLimits()              # track limits points (Le Mans Ultimate; limits.py)
         self.pitstops = PitStopTracker()         # every stop the player makes (pitlog.py)
         self._stop_expect: dict | None = None
@@ -905,6 +906,7 @@ class Engineer:
                 self.lanes.save_if_dirty()       # the other cars' pit lane samples: one write a lap
         # Penalties: after the lap row, so one given at the line belongs to the lap that begins there.
         self.penalties.update(snap, player, player.laps + 1)
+        self.slow_down.update(snap)
         self.limits.update(snap.extra)           # track limits points (limits.py)
 
         race_laps = None
@@ -989,8 +991,10 @@ class Engineer:
             current_lap=player.laps + 1, lap_frac=player.lap_frac, laps_to_finish=plan["laps_to_finish"],
             fuel_l=fuel_l, fuel_per_lap=fuel_rate, capacity_l=snap.fuel_capacity_l,
             energy_pct=energy_pct, energy_per_lap=energy_rate,
-            yellow=fcy,                          # only the whole field slowed makes a stop cheap, not a local yellow
-                                                 # (never in Le Mans Ultimate: it has no full-course yellow)
+            # Only the whole field slowed makes a stop cheap, not a local yellow (never in Le Mans
+            # Ultimate: it has no full-course yellow), and only with the pits open: iRacing closes
+            # them as its caution comes out, and a stop then is not allowed (model.pits_closed).
+            yellow=fcy and not pits_closed(snap),
             tyre_tread=worst[1] if worst else None, tyre_rate=worst[2] if worst else None,
             tyre_threshold=self.tyres.threshold, tyre_sets_left=self.tyres.sets_left,
             tyre_change_tread=worn[1] if worn else None, tyre_change_rate=worn[2] if worn else None,
@@ -1059,6 +1063,11 @@ class Engineer:
                 # Ultimate, the simulator): the pages then never say "Full course yellow", whatever
                 # the sector lights show; they do not guess it from the flag (model.py).
                 "full_course_yellow": fcy if has_full_course_yellow(snap) else None,
+                # The pits closed under the caution (model.pits_closed: iRacing's PitsOpen false with
+                # the caution out): True or False where the game gives both, else None. The screens
+                # say "Pits closed"; the pit calls hold their box calls (pitcalls.py).
+                "pits_closed": pits_closed(snap) if has_full_course_yellow(snap)
+                and isinstance(snap.extra.get("pits_open"), bool) else None,
                 "track": snap.track_name,
                 # A race (not practice, qualifying or warm-up). A source that does not say is the simulator's race.
                 "race": snap.extra.get("session", 10) >= 10,
@@ -1124,6 +1133,9 @@ class Engineer:
             # Penalties (penalties.py): what is still to serve and every one this session; None when the
             # game does not say (the simulator, unless told to give one).
             "penalty": self.penalties.state(player.laps + 1),
+            # iRacing's furled black flag (penalties.SlowDownWatch): {"on", "n", "done", "since_s"}, a
+            # slow-down warning (never a penalty to serve, never a box call); None when the game does not say.
+            "slow_down": self.slow_down.state(),
             # Track limits points (limits.py): {"known", "points", "limit", "steps", "steps_per_point",
             # "steps_per_penalty", "left", "level", "next_penalty", "over"}; known false when the game
             # does not say (iRacing, the simulator) or its figures make no sense (limits off).
@@ -6867,6 +6879,8 @@ class Engineer:
             # True or False in a game with full-course yellows; None in one with none, where a yellow
             # is only ever local and never a cheap stop (strategist.SYSTEM).
             "full_course_yellow": state["session"].get("full_course_yellow"),
+            # True while the game has the pits closed under the caution: no stop now (strategist.GLOSSARY).
+            "pits_closed": state["session"].get("pits_closed"),
             "player": {k: p.get(k) for k in keep},
             "tyres": state["tyres"],
             # The player's latest hit and the damage (hits.py; see strategist.SYSTEM).

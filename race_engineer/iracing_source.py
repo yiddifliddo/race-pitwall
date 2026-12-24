@@ -132,7 +132,8 @@ FLAG_YELLOW_WAVING = 0x0100                  # local yellow, waved
 FLAG_CAUTION = 0x4000                        # full-course caution
 FLAG_CAUTION_WAVING = 0x8000                 # full-course caution being set up
 FLAG_BLUE = 0x0020                           # blue flag shown to the player (SessionFlags)
-FLAG_BLACK = 0x00010000                      # black flag: a penalty to serve (CarIdxSessionFlags)
+FLAG_BLACK = 0x00010000                      # black flag: a penalty to serve (CarIdxSessionFlags) ...
+FLAG_FURLED = 0x00080000                     # ... unless furled: a slow-down warning, no stop (CrewChief's reading)
 PIT_SV_TYRE_BITS = 0x0F                      # PitSvFlags: LF, RF, LR, RR tyre change ticked
 # irsdk_TrkLoc (CarIdxTrackSurface)
 SURF_NOT_IN_WORLD, SURF_PIT_STALL, SURF_ON_TRACK = -1, 1, 3
@@ -144,14 +145,26 @@ EST_FRAC_SLACK = 0.25        # CarIdxEstTime's share of the lap this far from th
 # irsdk_EngineWarnings: the pit speed limiter switched on (limiter.py)
 ENGINE_PIT_LIMITER = 0x10
 
-def black_flag(v, player_id: int) -> dict:
-    """The player's penalty from the black flag in CarIdxSessionFlags, as penalties.py reads it."""
+def black_flag(v, player_id: int, session_flags: int = 0, qualifying: bool = False) -> dict:
+    """The player's penalty from the black flag in CarIdxSessionFlags, as penalties.py reads it, and
+    the slow-down warning of a furled black flag.
+
+    A penalty to serve (a drive-through or stop-and-go: the telemetry does not say which) only when
+    the Black bit is set and the Furled bit (0x80000) is not. A furled black flag is iRacing's
+    warning for a cut or a blocking move: slow down or give the place back, never a stop. CrewChief
+    reads it so (its iRacing game state mapper: a pit stop only for Black without Furled, a
+    slow-down for Furled outside qualifying); the bits are the same in the player's
+    SessionFlags (`session_flags`, as CrewChief reads them) and CarIdxSessionFlags, so Furled in
+    either counts. In qualifying (`qualifying`) a furled flag is neither a penalty nor a slow-down,
+    as CrewChief has it: "slow_down" False. NOT YET SEEN LIVE."""
     if not v.has("CarIdxSessionFlags") or player_id < 0:
         return {"penalties": None}
     flags = v.array("CarIdxSessionFlags", player_id + 1, 0)
-    black = bool(_int(flags[player_id], 0) & FLAG_BLACK)
+    mine = _int(flags[player_id], 0)
+    furled = bool((mine | _int(session_flags, 0)) & FLAG_FURLED)
+    black = bool(mine & FLAG_BLACK) and not furled
     return {"penalties": 1 if black else 0, "penalty_kind": "black flag" if black else None,
-            "penalty_reason": None, "penalty_stop_s": None}
+            "penalty_reason": None, "penalty_stop_s": None, "slow_down": furled and not qualifying}
 
 
 def limiter_values(v, weekend: dict) -> dict:
@@ -1198,12 +1211,14 @@ class IracingSource:
                    # or slow car ahead is called (hazards.py). NOT YET SEEN LIVE.
                    "lone_qualify": "lone" in kind,
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
-                   # The pits open or closed (PitsOpen; None when not published): no undercut or cover
-                   # is offered while they are closed (engineer._undercut). NOT YET SEEN LIVE.
+                   # The pits open or closed (PitsOpen; None when not published): under a caution with
+                   # them closed (model.pits_closed) no stop is cheap, no undercut or cover is offered
+                   # (engineer._undercut) and no box call is made (pitcalls). NOT YET SEEN LIVE.
                    "pits_open": bool(v.get("PitsOpen")) if v.has("PitsOpen") else None,
                    # A penalty to serve: the black flag in the player's CarIdxSessionFlags (the
-                   # telemetry does not say drive-through or stop-and-go). None when it is not published.
-                   **black_flag(v, player_id),
+                   # telemetry does not say drive-through or stop-and-go), not when furled: a furled
+                   # black flag is the slow-down warning ("slow_down"). None when it is not published.
+                   **black_flag(v, player_id, flags, qualifying=not is_race and "qual" in kind),
                    # Tyre temperatures (radio.py), FL FR RL RR in C: the carcass (LFtempCL/CM/CR), the
                    # only tyre temperature iRacing gives on track, used as read (judged by the same
                    # class lines as Le Mans Ultimate's, on the lap's peak: radio.temp_limits). NOT YET SEEN LIVE.

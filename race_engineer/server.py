@@ -23,6 +23,7 @@ from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
 from .pitcalls import Call, PitCalls, brief_short_words, car_moment, gaps_figures, gaps_now_words, out_place_words
+from .pitcalls import closed_words
 from .radio import SAFETY_TAGS, Radio
 from .radiolog import RadioLog
 from .pitcalls import plans_words as pitcalls_plans_words
@@ -1414,7 +1415,18 @@ class App:
         come with one: the traffic calls, the keys' reports; a traffic call keeps it, so it hears when
         the voice drops it: Traffic.voice_event). `worded_at`: when its figures were read (the repeat
         key: those of the call it repeats, so its data age is honest). `until`: the moment the call
-        stops being true in the voice's queue (pitcalls.call_until)."""
+        stops being true in the voice's queue (pitcalls.call_until).
+        With iRacing's pits closed under a caution, Ask Bernie's answer and the keys' words never say
+        "box" (pitcalls.closed_words: "Pits closed. Stop when they open."); the pit calls hold their
+        own (pitcalls.PitCalls._pits_closed)."""
+        if src in ("bernie", "key") and self._pits_closed_now():
+            text = closed_words(words)
+            if text != str(words):
+                if getattr(words, "cid", None) is not None:      # made with its box words: the log says so
+                    self.radio_log.event("reworded", words.cid, words=text, why="pits closed")
+                words = Call(text, urgent=words.urgent, stale_s=words.stale_s, cid=words.cid,
+                             worded_at=words.worded_at, figures=words.figures, until=words.until) \
+                    if isinstance(words, Call) else text
         log = self.radio_log
         cid = getattr(words, "cid", None)
         if cid is None:
@@ -1430,6 +1442,11 @@ class App:
         if not ok:
             log.event("dropped", cid, why="voice off")
         return ok
+
+    def _pits_closed_now(self) -> bool:
+        """The latest update has iRacing's pits closed under a caution (state["session"]["pits_closed"])."""
+        st = getattr(getattr(self, "engineer", None), "_last_state", None) or {}
+        return (st.get("session") or {}).get("pits_closed") is True
 
     def _show_error(self, exc: Exception) -> None:
         error = f"{type(exc).__name__}: {exc}"
