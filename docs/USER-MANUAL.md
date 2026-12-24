@@ -1117,7 +1117,8 @@ Shown only when there are two or more drivers (see
 ## The pit screen
 
 Address `/pit`. Built to be read at a glance while driving: one big call in the
-middle, three gauges (four with the track limits) and big buttons. It works on a tablet held in landscape or
+middle, three gauges (four with the track limits), in a race two lines for the
+rivals' pit stops, and big buttons. It works on a tablet held in landscape or
 portrait, and on a short, wide screen too (a 1080p projector or TV at 200%
 Windows scaling): each gauge's figure is sized from the height the gauge has,
 so it always fits its box.
@@ -1232,6 +1233,65 @@ Under the gauges, Le Mans Ultimate only, one small line when there is something
 to say: what the damage costs and whether to repair it, and the car's
 condition as the game gives it (see [Damage: repair or carry on](#damage-repair-or-carry-on)).
 It sits above the buttons, so they never move for it.
+
+### The rivals' stops
+
+In a race, two lines under the gauges: one for the car of your class just
+ahead and one for the car just behind, the same two cars as the main
+screen's "Class ahead" and "Class behind". Car numbers only, no names:
+
+- "AHEAD #23 · IN THE PITS · 1 stop · due lap 14 (est.)"
+- "BEHIND #51 · BOXED THIS LAP · 2 stops · due lap 15"
+
+Each line, in this order:
+
+- **"IN THE PITS"**, on amber, while that car is in the pit lane; **"BOXED
+  THIS LAP"**, in amber letters, when it was in the pit lane during the lap
+  you have just finished (where the main screen's line says "boxed"); nothing
+  otherwise. It is only shown for a car that was already next to you a lap
+  earlier: when a stop changes which car is next to you, the new car's line
+  does not say it.
+- How many stops it has made: "no stops", "1 stop", "2 stops" (the game's
+  count; with iRacing a drive-through counts as one). The game decides when
+  the count goes up, as the car comes in or during the stop, so "IN THE
+  PITS · 1 stop" can be a car making its first stop.
+- Its next stop: **"due lap 14"**, the lap the app expects its next stop
+  on. "(est.)" after it means the lap is taken from its class's stops or
+  from earlier races at this track, not from the car's own stints. **"past
+  its stop lap"** means it has run past the latest lap it could have been
+  due, so when it stops is not known. **"next stop not known"** means there
+  is nothing to go on yet.
+
+The next stop is left out, with the rest of the line still shown, when the
+app has no figure for that car at that moment. For either car: while you are
+in the pits, and before there is a plan (the first clean lap). For the car
+behind only: once you have no stop left to make (after your last stop, or in
+a race you run without one), and while it is too far back to matter to your
+stop. So in the last stint the line for the car behind is just "BEHIND #51 ·
+2 stops", while the line for the car ahead keeps its next-stop part. Pace and
+gaps are not here: they are on the main screen's timing panel.
+
+A line is hidden when there is no car on that side (you lead the class, or
+are last in it). Both are hidden outside a race, once the race is over, and
+in [Track Guide Mode](#track-guide-mode). Nothing here is spoken: Bernie's
+own calls about rivals' stops are as they were.
+
+The big call comes first. The lines take their height from the call and the
+gauges, so they give way whenever they would leave the call less than about a
+sixth of the screen's height, and come back when there is room again:
+
+- On a short screen (a 1080p projector at 200% Windows scaling, 540 points
+  tall) with three plan buttons: as soon as a row of warnings is showing (the
+  red warning, your own incident or the traffic row). The amber undercut
+  line on its own, when it fits one row, still leaves them, and so does one
+  row of warnings with only one or two plan buttons.
+- On a 720-point screen (1280 by 720): with two rows of warnings or more.
+- On a full 1080-point screen (1920 by 1080) they stay, three rows of
+  warnings included.
+- A phone held on its side has no room for them at all.
+
+The buttons never move when they come and go. Le Mans Ultimate and iRacing
+alike.
 
 ### The buttons
 

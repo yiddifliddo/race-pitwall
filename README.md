@@ -257,7 +257,10 @@ and troubleshooting, in plain words. This README is the project overview.
 - **Pit screen for driving** (`/pit`): one big instruction you can read at a
   glance, with large buttons to lock a plan. The gauges' figures size
   themselves to their boxes, so it reads on a short screen too (a 1080p
-  projector at 200% Windows scaling).
+  projector at 200% Windows scaling). In a race it also shows the pit stops
+  of the class cars just ahead and behind, a line each: in the pits now or
+  boxed this lap, how many stops, and the lap the next one is due ("BEHIND
+  #51 · BOXED THIS LAP · 2 stops · due lap 15").
 - **The main screen on one screen:** held on its side, the main screen never
   scrolls. A big window shows everything at once; a smaller one (a projector
   or TV at 200% scaling, a small tablet) shows a window at a time at a size
@@ -960,7 +963,7 @@ call and plan for drivers.
 | Address | What it is |
 |---|---|
 | `/` | Main screen: the Practice Session button and, when there is a saved plan to pick, Execute Race Plan, the RACE BRIEF card (practice, qualifying and warm-up with a race plan), map, fuel and energy, tyres, the weather, plans, timing and gaps (with each car's tyres). It fits one screen held on its side and never scrolls: all at once on a big window, a window at a time with arrows on a smaller one (the **Screen** chip in the top bar chooses). Before a session, a plain **Setup** link in the top bar, leading to `/setup` (no version and no update news on this page). |
-| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
+| `/pit` | Big pit screen for driving: one instruction, laps left on fuel, energy and tyres, in a race the pit stops of the class cars ahead and behind ("AHEAD #23 · IN THE PITS · 1 stop · due lap 14 (est.)"), Ask Bernie and large buttons to lock a plan in one row, and the voice on/off switch. One short weather chip in the top bar. The figures size themselves to the screen, a short one included. |
 | `/stops` | Rivals' pit stops. Coming in this version: for now the page says so. |
 | `/review` | Past laps, tyre wear and conditions, per track and per session, from the lap logs. |
 | `/setup` | Setup: the voice (with Test voice), the Claude link and its key, the Le Mans Ultimate results folder (its empty box says "Found automatically, nothing to set" when the folder was found), the pit times learnt, updates and the Stream Deck key. Not a tab: the **Setup** link on the main screen opens it. The start window has the same; this page is for a tablet, and for the race engineer started without the start window (`--server`). In the download, a race engineer the start window started leaves Download, Install and Go back to the window. |

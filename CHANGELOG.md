@@ -71,6 +71,32 @@ While the version starts with 0, anything can still change between versions.
   `state["track_guide"]`, and `"mode"` in `/api/health`; in the mode `POST
   /api/datarun`, `POST /api/plan` and `POST /api/bernie` answer 409 with the
   reason. Race engineer mode is as it was. Not yet tried in the real game.
+- The Pit screen shows the rivals' pit stops. In a race, in race engineer
+  mode, two lines under the gauges: one for the car of your class ahead and
+  one for the car behind (the same two cars as Main's rival line), by car
+  number: "AHEAD #23 · IN THE PITS · 1 stop · due lap 14 (est.)" and
+  "BEHIND #51 · BOXED THIS LAP · 2 stops · due lap 15". Each says whether
+  the car is in the pits now ("IN THE PITS", on amber) or was in the pit
+  lane during your last lap ("BOXED THIS LAP", where Main's line says
+  "boxed"), how many stops it has made ("no stops", "1 stop", "2 stops")
+  and its next stop: "due lap 14", with "(est.)" when the lap comes from
+  its class's stops or from earlier races here and not from its own
+  stints, "past its stop lap" once it has run past the latest lap it could
+  be due, or "next stop not known". The next stop is left out
+  when the app has no figure for that car just then: you are in the pits,
+  there is no plan yet, or, for the car behind only, you have no stop left
+  to make or it is too far back to matter to your stop. No names, pace or
+  gaps: Main has those. Nothing new is said by the voice. A line is hidden
+  with no car on that side, and both outside a race, once the race is over
+  and in Track Guide Mode. The call comes first: the lines give way while
+  they would leave the big call less than about a sixth of the screen's
+  height, and come back when there is room. On a short screen (540 points
+  tall) with three plan buttons that is while a row of warnings is
+  showing, on a 720-point screen while two rows are, and a phone held on
+  its side has no room for them. The buttons never move for them. Le Mans
+  Ultimate and iRacing alike. The page only
+  (`race_engineer/web/pit.html`): the app sends nothing new. Checked in a
+  browser against made-up race states, not yet in the real game.
 
 ### Changed
 

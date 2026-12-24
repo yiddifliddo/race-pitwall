@@ -55,6 +55,16 @@ body{background:var(--bg);color:var(--text);font:clamp(14px,1.6vw,22px)/1.3 syst
 #c-uc{display:none;font-size:clamp(18px,min(2.6vw,4.5vh),40px);font-weight:650;color:var(--warn)}
 #call.pit{border-color:var(--text)}
 #call.done{border-color:var(--good)}
+/* The rivals' pit stops (drawRivals): the class car ahead and the class car behind, a line each under
+   the gauges, in a race only. A row of its own that comes and goes without moving a button: its
+   height comes off the call box and the gauges above it, so its type is a little under the
+   warnings' on a short screen (4vh, not 4.5vh) and its lines are close. In the pits now: amber, as
+   a box call is. */
+#c-rivals{flex:none;display:none;flex-direction:column;align-items:center;text-align:center;
+  font-size:clamp(18px,min(2.6vw,4vh),40px);font-weight:650;line-height:1.1}
+#c-rivals b{font-weight:800}
+#c-rivals .pits{background:var(--warn);color:#2b1d00;border-radius:8px;padding:0 .35em;font-weight:750}
+#c-rivals .boxed{color:var(--warn);font-weight:750}
 /* One column per gauge shown: three, or four with the track limits (shown only when the game says). */
 /* Never squeezed to nothing by the call box, and never drawn outside its own box. On a short screen
    (a 1080p projector at 200% scaling is 540 points tall) the gauges had 56 points for 100 points
@@ -217,6 +227,12 @@ html.tgm nav.tabs{display:none}
   <div class="gauge" id="g-limits" style="display:none"><span class="k">Track limits</span>
     <span class="v"><svg class="tl-flag" viewBox="0 0 36 24" role="img" aria-label="Track limits flag"><path d="M1 1H35V23Z" fill="#fff"/><path d="M1 1V23H35Z" fill="#000"/><rect x="1" y="1" width="34" height="22" fill="none" stroke="#e9ecf0" stroke-width="2"/></svg><span id="g-limits-v">–</span></span>
     <span class="s" id="g-limits-s"></span></div>
+</div>
+
+<!-- The rivals' pit stops (drawRivals): the class car ahead and the class car behind, a line each, in a race. -->
+<div id="c-rivals">
+  <div id="c-rv-ahead"></div>
+  <div id="c-rv-behind"></div>
 </div>
 
 <!-- The car's condition and the damage's cost (drawCondition): above the buttons, so they never move for it. -->
@@ -561,8 +577,10 @@ function hitText(s) {
 
 // The call box's lines can be more than its height holds (a driver change and where the car
 // comes out as well as the call): shrink them all to fit, so nothing is drawn over the top bar
-// or under the gauges. (The warnings have their own row below it.)
+// or under the gauges. (The warnings have their own row below it.) First the rivals' lines give way
+// if they would leave the box too little room (fitRivals).
 function fitCall() {
+  fitRivals();
   const box = $('call'), inner = $('call-in'), cs = getComputedStyle(box);
   const roomH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const roomW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -686,6 +704,78 @@ function drawCondition(s) {
     box.replaceChildren(...out);
   }
   box.style.display = cost || bits.length ? 'block' : 'none';
+}
+
+// The rivals' pit stops (race engineer mode, a race only): one short line for the class car ahead and
+// one for the class car behind, the two cars Main's rival line names (state.rivals), by number only:
+// "AHEAD #23 · IN THE PITS · 1 stop · due lap 14 (est.)". First its pit state: in the pits now, else
+// "BOXED THIS LAP" when it was in the pit lane over the player's last lap (stop_in_lap "rival", where
+// Main's line says "boxed": only for a car that was on that side at the line a lap earlier too), else
+// nothing. Then how many stops it has made (the game's count: it may go up as the car comes in or
+// during the stop), then its next stop as the undercut sums have it (state.undercut.rivals, the row
+// for that side and that car): "(est.)" when it is taken from the class's stops or from earlier races
+// here and not from the car's own stints, "past its stop lap" once it has run past the latest lap it
+// could be due, "next stop not known" when there is no figure. With no row for the car the next stop
+// is left out, never guessed: the player in the pits, no plan yet, and for the car behind (its row
+// comes from the cover sums, which run only while the player has a stop to make) also once the
+// player has no stop left, after the last one or in a race with none, and when it is too far back for
+// those sums. No names, no pace, no gaps: Main has them.
+// Hidden, taking no room: outside a race, once the race or the car's own race is over, with no car on
+// that side (the whole block with neither), with no session, and always in Track Guide Mode. Nothing
+// here is said by the voice. Le Mans Ultimate and iRacing alike.
+// The call comes first. The two lines take their height from the call box and the gauges, and on a
+// short screen with warnings up as well they left the call box too little to be read (measured at
+// 960 x 540 with three warnings: 11 points). So the lines give way while the call box, with them
+// shown, has less than RIVALS_CALL_MIN of the screen's height (fitRivals: looked at with them shown,
+// before the call box is fitted, on every update and when the window changes size; nothing is painted
+// in between, so nothing flickers). Measured on the app's own page, with Ask Bernie and three plan
+// buttons in the row of buttons. At 960 x 540 that is 86 points: the lines stay with no warning (the
+// box has 123) and give way to one row of warnings (82) or more (two: 41); the undercut line alone,
+// when it fits one row, still leaves them (90), and so does one row of warnings with one or two plan
+// buttons (105). At 1280 x 720 (115 points) they stay with one row (146) and give way to two (91); at
+// 1920 x 1080 the box still has 251 with three rows up.
+const RIVAL_SIDES = [['ahead', 'AHEAD', 'c-rv-ahead'], ['behind', 'BEHIND', 'c-rv-behind']];
+const RIVAL_EST = ['class', 'history'];         // where a due lap that is an estimate comes from (undercut.py)
+const RIVALS_CALL_MIN = 0.16;                   // the share of the screen's height the call box keeps
+const rivalKeys = {};
+let rivalsAny = false;                          // a line to show (drawRivals)
+function rivalNext(row) {
+  if (!row) return '';
+  if (row.due_lap == null) return 'next stop not known';
+  if (row.overdue) return 'past its stop lap';
+  return 'due lap ' + row.due_lap + (RIVAL_EST.includes(row.due_from) ? ' (est.)' : '');
+}
+function rivalParts(label, who, row) {
+  const pit = who.in_pit ? 'IN THE PITS' : who.stop_in_lap === 'rival' ? 'BOXED THIS LAP' : '';
+  const made = who.pit_stops == null ? '' : who.pit_stops > 0 ? plural(who.pit_stops, 'stop') : 'no stops';
+  return [label + ' #' + who.number, pit, [made, rivalNext(row)].filter(Boolean).join(' · ')];
+}
+function drawRivals(s) {
+  const ses = s.session, guide = s.track_guide;
+  const live = !!ses && ses.race === true && !ses.finished && !(s.player || {}).finished && !(guide && guide.on);
+  const sides = live && s.rivals ? s.rivals : {}, rows = live && s.undercut ? s.undercut.rivals || [] : [];
+  let any = false;
+  for (const [side, label, id] of RIVAL_SIDES) {
+    const who = sides[side], line = $(id);
+    line.style.display = who ? 'block' : 'none';
+    if (!who) continue;
+    any = true;
+    const [head, pit, rest] = rivalParts(label, who, rows.find(x => x.side === side && x.number === who.number));
+    const key = JSON.stringify([head, pit, rest, !!who.in_pit]);
+    if (key === rivalKeys[side]) continue;       // written only when it changes
+    rivalKeys[side] = key;
+    const out = [el('b', '', head)];
+    if (pit) out.push(document.createTextNode(' · '), el('span', who.in_pit ? 'pits' : 'boxed', pit));
+    if (rest) out.push(document.createTextNode(' · ' + rest));
+    line.replaceChildren(...out);
+  }
+  rivalsAny = any;
+  if (!any) $('c-rivals').style.display = 'none';   // (shown by fitRivals, when the call box has the room)
+}
+function fitRivals() {
+  const block = $('c-rivals');
+  block.style.display = rivalsAny ? 'flex' : 'none';
+  if (rivalsAny && $('call').clientHeight < RIVALS_CALL_MIN * window.innerHeight) block.style.display = 'none';
 }
 
 // A press on a button that has only just moved is not taken. The row of buttons keeps its place
@@ -963,6 +1053,7 @@ async function tick() {
     const s = await (await fetch('/api/state')).json();
     try { drawChequered(s); } catch (e) {}       // the flag never stops the rest from being drawn
     try { drawTgm(s.track_guide, s.waiting); } catch (e) {}   // Track Guide Mode: its view over the rest
+    try { drawRivals(s); } catch (e) { rivalsAny = false; }   // the rivals' stops: before the call box is fitted
     if (s.session) { drawTop(s); drawCall(s); drawGauges(s); drawCondition(s); drawButtons(s); fitCall(); }
     drawBernie(s.bernie, s);
     noteButtons();                               // after everything that can move them is drawn
