@@ -278,6 +278,8 @@ the main screen keeps its room for the race.
   while the race engineer runs and the key is not working, grey "Claude not
   installed" while it runs without Claude's package); never the key itself.
   While it runs, the status line also says "Claude link: ..." in words.
+  Under the key, **API Costs**: what the Claude calls have cost (see "What the
+  Claude calls cost" in [Adding your Claude key](#adding-your-claude-key)).
 - **Keys and Stream Deck:** the keys while driving, and the **Suggested keys**
   button (see [Keys and a Stream Deck while driving](#keys-and-a-stream-deck-while-driving)).
 - **Stream Deck: one key to start the race engineer:** the path a Stream Deck
@@ -4528,7 +4530,9 @@ more call when it turns wet, every 5 laps while it stays wet, on each Ask
 Bernie press and once when it has dried (see
 [In the race](#in-the-race)). **Ask Bernie to check these plans** in the
 [Race Day Brief](#race-day-brief) is one call each press. Start
-the app with `--no-claude` to stop it asking.
+the app with `--no-claude` to stop it asking. The start window's **API Costs**,
+under the key, counts the calls and what they cost (see "What the Claude calls
+cost" below).
 
 **2. Add it.** Either way works:
 
@@ -4581,6 +4585,35 @@ short summaries of your earlier sessions at the track, after a spin, contact
 or tyre hit what it took (the tread lost from each tyre, the damage, and each
 plan's stops before it), and the car's damage and repair time whenever it is
 damaged. Nothing is sent without a key.
+
+**What the Claude calls cost.** The start window shows it under the key, as
+**API Costs**, in one line: the last session, then the total so far, from the
+day the first call was counted: "Last session: 12 calls, $0.41 · Total since
+1 Dec 2026: 85 calls, $2.93". It says "No Claude calls counted yet" until
+there is one. A session is one run of the
+race engineer (Start to Stop), or one opening of the Race Day Brief in the
+start window (its "Ask Bernie to check these plans" until it is closed); the
+last session is the last one that made a call. Every call to Claude is
+counted: the plan picker, Ask Bernie, the rain check and the Race Day Brief's
+check. A call that fails before an answer comes back (no key, no internet, a
+rate limit, too slow) is not counted: there is no answer to count it from. A
+call Claude declines is counted, and priced as Anthropic bills it: at nothing
+when it was declined before any answer in a kind Anthropic does not charge
+for, in full otherwise. The line updates by itself within a few seconds of a
+call.
+
+The dollars are worked out from each answer's tokens (input, output and the
+prompt cache) at Anthropic's list prices, kept in the app: for Claude Opus 5.5,
+the model the app asks, $4 a million input tokens, $20 a million output tokens
+and $0.20 a million cache reads. It is an estimate: your bill on the Claude
+Console is the real figure. A call the app cannot price (a model it does not
+know) is counted and said after the total: "(1 call not priced)".
+
+It is kept in `logs\api-costs.json`: numbers only (the calls, the tokens, the
+dollars and when), never the key, what was sent or what came back. Delete the
+file to start the total again. It is never shown on the Main screen, the Pit
+screen or any other page the app serves, and Bernie never says it. Nothing
+limits the calls: this only counts them.
 
 **Removing it.** Press **Remove key** in the start window (it asks first),
 or **Remove saved key** on the Setup page. Or, from a
@@ -5133,6 +5166,9 @@ says why.
   the car model and its class, never a driver or team name. So are your saved
   plans (`race-plans.json`: those, the race's name and your names for the
   plans) and the last copy of the race calendar (`schedule-cache.json`).
+  What the Claude calls cost (`api-costs.json`, the start window's API
+  Costs) holds only the calls, the tokens and the dollars per session and
+  when: never the key, what was sent or what came back.
   For finding faults, `logs` also holds `app.log` (what the black window said,
   without your network addresses, your folder's name or your PC's name),
   `errors.log` (where in the code an error happened) and, for each error, an

@@ -523,6 +523,15 @@ THE CLAUDE LINK  (optional)
   is one more call when it turns wet, every 5 laps while wet and once when
   it dries; Ask Bernie to check these plans in the Race Day Brief is one
   call each press. Start with --no-claude to switch it off.
+  API Costs: under the Claude key, the start window shows what the calls
+  have cost, in one line: "Last session: 12 calls, $0.41 - Total since
+  1 Dec 2026: 85 calls, $2.93". Every Claude call is counted (a call that
+  fails before an answer comes back is not), priced at Anthropic's list
+  prices kept in the app (Claude Opus 5.5: $4 a million input tokens, $20
+  output, $0.20 cache reads), so it is an estimate: your Console bill is
+  the real figure. Kept in logs\api-costs.json: numbers only, never the
+  key or what was sent. Never on the Main or Pit screen, never spoken, and
+  nothing limits the calls.
   Privacy: the key is saved for your Windows user only (as ANTHROPIC_API_KEY,
   like setting it by hand). It is never shown, logged or written to a file.
   When the link is on, a summary of the race (laps, fuel, tyres, gaps, the

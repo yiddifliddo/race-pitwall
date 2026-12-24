@@ -219,6 +219,7 @@ In words:
 | `undercut.py` | Tyre fade, the rival-stop model, the undercut sums | `fit_fade()`, `fuel_effect()`, `Stints`, `class_stops()`, `rival_stop()`, `RivalStop`, `project_gap()`, `undercut_gain()`, `gain_se()`, `t90()` |
 | `team.py` | Team races: who is driving, driving time, which stops are driver swaps | `Rules`, `Crew`, `Tracker`, `assign()`, `table()` |
 | `strategist.py` | Picking a plan: by arithmetic, or by Claude if linked | `Strategist`, `pick()`, `fallback_call()`, `resolve_credentials()`, `request_params()` |
+| `apicost.py` | What the Claude calls cost: each answer's `usage` (input, output, cache read and write tokens, each fallback attempt at its own model's rates) priced from a table of Anthropic's list prices, and the record in `logs\api-costs.json` (per session and the total; numbers only), for the start window's "API Costs" only | `Book` (`record()`), `usage_of()`, `cost_of()`, `read()`, `words()`, `money()`, `PRICES`, `FILE_NAME` |
 | `claudecheck.py` | Claude in the rain: the race plan re-checked while wet (when it turns wet, every 5 laps, on each Ask Bernie press), adjusted only through the plan's own sums, the weather swing said once; and the Race Day Brief's "Ask Bernie to check these plans" (words only). Only with the Claude link | `RainCheck`, `check_rain()`, `wet_now()`, `check_plans()`, `check_answer()`, `check_words()` |
 | `bernie.py` | Ask Bernie: one plan for boxing next lap on a press (Claude's when a key is loaded, its last call failed or not, else the app's own sums, the app's own after 20 s), said, then 15 s to lock it through the usual lock; quiet while it answers (`AskBernie.answering()`: the server holds the routine calls, `QUIET_WHY`); the "Key loaded" tick; the switch | `AskBernie`, `calc_plan()`, `validate()`, `plan_words()`, `app_headline()`, `key_tick()`, `claude_usable()`, `saved_ask()`, `save_ask()`, `SYSTEM`, `SCHEMA` |
 | `claudewords.py` | Ask Bernie: Claude's headline and each sentence of its reason checked against the app's own figures for the plan as shown and the race picture Claude was sent (places, laps, cars, litres, percent, seconds, the fuel ratio, the stops left, the tyres, and the direction: quicker or slower, ahead or behind, box or stay out), spoken forms and rounding allowed | `facts()`, `problems()`, `keep_sentences()`, `sentences()`, `spoken()` |
@@ -1942,6 +1943,40 @@ Chooses which plan to recommend.
   a late answer for an old client is dropped. `state` (`off`, `not_included`,
   `not_installed`, `no_key`, `ready`, `failed`), `last_error`, `text()` and
   `startup_text()` give the plain words for the page and the console.
+- **What the calls cost.** `Strategist(costs=apicost.Book(...))`: every answer
+  `create()` returns, in the plan picker's `_ask()` and in `ask_once()` (Ask
+  Bernie, the rain check, the Race Day Brief's check), goes to
+  `Book.record()` before anything else is done with it, refusals too; a call
+  that raises has no answer and is not counted.
+  `apicost.usage_of()` reads `usage` (`input_tokens`, `output_tokens`,
+  `cache_read_input_tokens`, `cache_creation_input_tokens` with its 5-minute
+  and 1-hour split), one entry per attempt from `usage.iterations` when the
+  refusal fallback ran (the top-level `usage` is only the last attempt), and
+  `cost_of()` prices each at its model's rates in `PRICES` (US dollars per
+  million tokens, Anthropic's list prices when it was built: Claude Opus 5.5
+  $4 input, $20 output, $0.20 cache reads, $5 a 5-minute cache write; a
+  1-hour write twice the input; Claude Haiku 5.5's long-prompt rate over 100K
+  tokens). A declined attempt is billed as any other, except one declined
+  before any output in a category Anthropic does not bill (`NOT_BILLED`:
+  `cyber`, `cryptanalysis`, `general_harms` or none, from `stop_details` or the
+  `fallback` block after it; a category not given counts as billed), which
+  costs nothing. A model not in the table is counted with no cost and marked
+  `unpriced`. The record, `logs\api-costs.json`, is
+  `{"version", "since", "total": {"calls", "usd", "unpriced"}, "sessions":
+  [{"id", "started", "last", "calls", "usd", "unpriced", "input_tokens",
+  "output_tokens", "cache_read_tokens", "cache_write_tokens"}]}`, the last
+  100 sessions kept: numbers and times only, never the key, the prompt or the
+  answer. A `Book` is one session; each record reads the file, adds the call
+  and writes it whole (a temporary file put in its place), under a lock per
+  file in the process and a lock file beside it for the other process (the
+  race engineer and the start window's Race Day Brief link), taken over after
+  10 s if a program stopped while holding it. A write that fails, or a record
+  that is there but cannot be read just now (`read(strict=True)`), is kept and
+  written with the next call, never started again over it; nothing in it ever raises into a call. The app
+  gives its own link a `Book` in its logs folder (`App`, when it made the
+  link and the Claude link is on); a link handed in counts nothing. There is
+  no cap: it only counts. Nothing about it is in `/api/state`, `/api/health`,
+  `/api/claude` or any page, and nothing reads it but the start window.
 
 ### bernie.py
 
@@ -2147,8 +2182,8 @@ names no tyre the car lacks and (outside iRacing) no yellow; the watch and other
 lines are blanked when they do. The words (`check_words()`) are shown in the
 dialog only: the plans are never changed. A failure gives `CHECK_FAIL_WORDS`, no
 link `NO_LINK_WORDS`. The dialog's link comes from the start window
-(`launcher.brief_link()`: a `Strategist(enabled=True, store=claude_key.default_store())`
-when the "Ask Claude to pick between the plans" tick was on as the dialog opened,
+(`launcher.brief_link()`: a `Strategist(enabled=True, store=claude_key.default_store())`,
+its calls counted into `logs\api-costs.json` as a session of their own (`apicost.Book`), when the "Ask Claude to pick between the plans" tick was on as the dialog opened,
 made on the worker thread only when the button is pressed).
 
 `RainCheck`, owned by the `Engineer` (`Engineer.rain`). Each update
@@ -2326,7 +2361,19 @@ key...**: `key_tick_words()` takes it from a running race engineer's
 `/api/health` `claude_key` (which knows a failing link, in red), else from
 `key_loaded()` (a key in the environment or saved for the Windows user: green
 "✓ Key loaded" or grey "No key"), looked up again when the race engineer is
-not running; it never shows the key.
+not running; it never shows the key. Under it, **API Costs**
+(`API_COSTS_LABEL`) and one line, `api_costs_words()`: `apicost.words()` of
+the record at `API_COSTS` (`logs\api-costs.json`), "Last session: 12 calls,
+$0.41 · Total since 1 Dec 2026: 85 calls, $2.93", or "No Claude calls counted
+yet". It is read at start and again on each 2 s health poll when the file has
+changed (`api_costs_stamp()`: its time, size and file id), so a call shows
+within seconds whether the race engineer or the Race Day Brief made it; the
+window never writes it. One line at 10 pt, wrapping at `API_COSTS_WRAP` (470
+px) rather than widening the column, so the settings column stays no taller
+than the status and output column and the window keeps its height.
+`brief_link()` gives the Race Day Brief's link a `Book` of its own on the
+same record; the dialog keeps one link while it is open, so each opening of
+the Race Day Brief (its checks until it is closed) is a session.
 
 ### claude_setup.py
 

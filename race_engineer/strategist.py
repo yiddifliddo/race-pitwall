@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 
-from . import claude_key, tyreleft
+from . import apicost, claude_key, tyreleft
 from .claude_key import ENV_NAME
 
 MODEL = "claude-opus-5-5"
@@ -402,7 +402,7 @@ class Strategist:
     `credential` says where the key came from; `last_error` why the last call failed."""
 
     def __init__(self, enabled: bool = True, min_interval_s: float = 20.0, effort: str = "low", *,
-                 store=None, environ=None):
+                 store=None, environ=None, costs: apicost.Book | None = None):
         if effort not in EFFORTS:
             raise ValueError(f"effort must be one of {', '.join(EFFORTS)}")
         self.enabled = enabled
@@ -410,6 +410,9 @@ class Strategist:
         self.effort = effort
         self.environ = os.environ if environ is None else environ
         self._store = store                      # the saved key's store; made when first needed
+        # What the calls cost (apicost.py): every answer's usage counted and priced into the record in the
+        # logs folder, for the start window's "API Costs" only. None: not counted (the tests' own links).
+        self.costs = costs
         self.state = "off"
         self.credential: str | None = None
         self.last_error: str | None = None
@@ -757,6 +760,17 @@ class Strategist:
             else:
                 self.state, self.last_error = "failed", claude_key.scrub(message, self._key)[:120]
 
+    def _counted(self, response) -> None:
+        """Count one answer's usage and cost (apicost.Book.record), refusals too: billed as any other
+        answer, except one before any output in a category Anthropic does not bill (counted at $0).
+        Only the number of tokens and the dollars: never the prompt, the answer or the key. Never raises."""
+        costs = self.costs
+        if costs is not None:
+            try:
+                costs.record(response, MODEL)
+            except Exception:                    # noqa: BLE001 - counting never costs the answer
+                pass
+
     def ask_once(self, system: str, schema: dict, payload: dict, timeout_s: float) -> dict:
         """One question outside the plan picker (Ask Bernie, bernie.py): the same model, effort,
         refusal fallback and structured output as the picker's calls, with this prompt and answer
@@ -774,6 +788,7 @@ class Strategist:
                       timeout=timeout_s)
         try:
             response = client.beta.messages.create(**params)
+            self._counted(response)
         except TypeError as exc:
             no_credentials = "authentication" in str(exc).lower()
             self._fail(gen, None if no_credentials else claude_key.TOO_OLD, stop=True)
@@ -827,6 +842,7 @@ class Strategist:
             payload = json.dumps({"trigger": trigger, "race": summary, "plans": plans}, sort_keys=True)
             try:
                 response = client.beta.messages.create(**request_params(payload, self.effort))
+                self._counted(response)
             except TypeError as exc:
                 # Raised before anything is sent. Either the package found no API key or sign-in,
                 # or it is too old for this request (no `fallbacks`, say). Both: stop trying

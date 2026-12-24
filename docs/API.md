@@ -251,6 +251,11 @@ and says "App not answering: staying on this screen".
 Nothing about updates is ever in [`/api/state`](#get-apistate): the pit screen
 and the review page never see it.
 
+What the Claude calls cost (the start window's **API Costs**, `apicost.py`) is
+in no answer at all: not here, not in [`/api/state`](#get-apistate), not in
+[`/api/claude`](#get-apiclaude), and on no page. The start window reads it from
+`logs\api-costs.json` itself.
+
 ### GET /api/streamdeck
 
 For the Setup page's Stream Deck panel (`/setup`): what a Stream Deck **System > Open** key

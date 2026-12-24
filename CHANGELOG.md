@@ -8,6 +8,29 @@ While the version starts with 0, anything can still change between versions.
 
 ## [Unreleased]
 
+### Added
+
+- API Costs in the start window. Right under the Claude key (**Add or
+  change the key...**, **Remove key** and the "Key loaded" tick), the start
+  window now shows **API Costs**: the last session's Claude calls and what
+  they cost, and the total so far since the first call was counted, in one
+  line, for example "Last session: 12 calls, $0.41 · Total since 1 Dec 2026:
+  85 calls, $2.93". The window is no taller for it. Every Claude API call the app makes is
+  counted: the plan picker, Ask Bernie, the rain check and the Race Day
+  Brief's "Ask Bernie to check these plans". Each answer's input, output and
+  cache tokens are priced at Anthropic's list prices, kept in the app
+  (Claude Opus 5.5: $4 a million input tokens, $20 output, $0.20 cache reads),
+  so the figure is an estimate and Anthropic's own bill is the real one. A
+  call that fails before an answer comes back is not counted; a refusal is,
+  at nothing when it came before any answer in a kind Anthropic does not
+  charge for. A session is one run of the race engineer, or one opening of
+  the Race Day Brief.
+  The record is `logs\api-costs.json`: numbers only, never the key, the
+  prompt or the answer. It is never shown on Main, the Pit screen or any
+  other page the app serves, never in `/api/state` or `/api/health`, and
+  never spoken. Nothing limits the calls; rival driver names, the model and
+  the timeouts are as they were.
+
 ### Fixed
 
 - Le Mans Ultimate: Bernie no longer calls race-hot tyres cold. The tyre

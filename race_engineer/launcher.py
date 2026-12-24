@@ -14,9 +14,11 @@ Settings are kept in settings.json next to run.py, under "launcher". The voice (
 speed) is the same "voice" entry /setup saves, so the window and the page always agree.
 
 The set-up lives here, not on the Main screen: the voice (with Test voice), the Claude link's key
-(add, change, remove, and the "Key loaded" tick), updates and the Stream Deck key. With the race
-engineer running, a new voice, speaker or speed and the faster-cars tick go to it at once (POST
-/api/voice on this PC, as /setup does); every other setting is used at the next Start or Restart.
+(add, change, remove, and the "Key loaded" tick, with "API Costs" under it: the last session's Claude
+calls and cost, and the total so far, from logs\\api-costs.json, apicost.py), updates and the Stream
+Deck key. With the race engineer running, a new voice, speaker or speed and the faster-cars tick go
+to it at once (POST /api/voice on this PC, as /setup does); every other setting is used at the next
+Start or Restart.
 
 Updates: the same Updater as the race engineer (updater.py), with the same once-a-day check, game
 gate and choice, and its buttons: Check now, Not this one and What's new; for a downloaded copy also
@@ -48,7 +50,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__, bernie, claude_key, ducking, keys, results_xml, streamdeck, updater
+from . import __version__, apicost, bernie, claude_key, ducking, keys, results_xml, streamdeck, updater
 from .voice import (DEFAULT_SPEAKER, DEFAULT_SPEED, SPEAKERS, SPEED_MAX, SPEED_MIN, TEST_LINE, Speaker, find_piper,
                     load_settings, save_voice, saved_voice)
 
@@ -109,6 +111,11 @@ PAGE_BUTTONS = (("Main screen", "/"), ("Pit screen", "/pit"), ("Stops", "/stops"
 # engineer stopped or running: it only reads the car book and writes the saved plans, in the logs folder.
 BRIEF_BUTTON = "Race Day Brief"
 LOGS = ROOT / "logs"            # the race engineer's logs folder (run.py --logs, as Start runs it)
+# What the Claude calls cost (apicost.py): the record the race engineer and the Race Day Brief's link keep
+# there. Shown only here, under the Claude key, as "API Costs"; never on a page the app serves, never spoken.
+API_COSTS = LOGS / apicost.FILE_NAME
+API_COSTS_LABEL = "API Costs"
+API_COSTS_WRAP = 470            # px: the words beside it wrap here rather than widen the settings column
 # The race engineer's own icon (tools/make_app_icon.py draws it), next to the pages that use it too.
 ICON_DIR = Path(__file__).resolve().parent / "web"
 
@@ -236,7 +243,25 @@ def brief_link(on: bool, store=None):
     if not on:
         return None
     from .strategist import Strategist         # (the Claude package is loaded only now)
-    return Strategist(enabled=True, store=store or claude_key.default_store())
+    # Its calls are counted with the race engineer's (apicost.py): a session of its own in the same record.
+    return Strategist(enabled=True, store=store or claude_key.default_store(), costs=apicost.Book(API_COSTS))
+
+
+def api_costs_words(path: Path | None = None) -> str:
+    """The words beside "API Costs": the last session's calls and cost, then the total since the record
+    was started (apicost.words), "Last session: 12 calls, $0.41 · Total since 1 Dec 2026: 85 calls, $2.93".
+    Read from the record in the logs folder; nothing is written here."""
+    last, total = apicost.words(apicost.read(path or API_COSTS))
+    return f"{last} \u00b7 {total}" if total else last
+
+
+def api_costs_stamp(path: Path | None = None):
+    """When the record last changed (None: there is none), so the window reads it again only then."""
+    try:
+        st = (path or API_COSTS).stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
 
 
 def key_tick_words(h: dict | None, loaded: bool) -> tuple[str, str]:
@@ -1061,6 +1086,24 @@ def main(first_lines=(), started=None) -> None:
         words, state = key_tick_words(h, loaded["key"])
         key_label.config(text=words, foreground=KEY_TICK_COLOURS[state])
     show_key_tick(None)
+    # API Costs, right under the key: the last session and the total so far (apicost.py). Only here: never
+    # on Main, the Pit screen or any page the app serves, and never spoken.
+    # One line, so the window is no taller than before (a long one wraps rather than widening the column).
+    ac = ttk.Frame(cf)
+    ac.grid(row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+    ttk.Label(ac, text=API_COSTS_LABEL, font=("Segoe UI", 10, "bold")).pack(side="left", anchor="n")
+    cost_words = ttk.Label(ac, text="", font=("Segoe UI", 10), wraplength=API_COSTS_WRAP)
+    cost_words.pack(side="left", anchor="n", padx=(8, 0))
+    costs_seen = {"stamp": False}
+
+    def show_costs() -> None:
+        """Read the record again only when it has changed (a stat every poll; the file is small)."""
+        stamp = api_costs_stamp()
+        if stamp == costs_seen["stamp"]:
+            return
+        costs_seen["stamp"] = stamp
+        cost_words.config(text=api_costs_words())
+    show_costs()
     ttk.Checkbutton(left, text="Start the race engineer when this window opens",
                     variable=v["autostart"]).pack(anchor="w")
 
@@ -1438,6 +1481,7 @@ def main(first_lines=(), started=None) -> None:
         else:
             last["health"] = None
             loaded["key"] = key_loaded()          # a key added with "Set up Claude link.bat" shows at once
+        show_costs()                              # API Costs: a call just counted shows within 2 s
         poll_update()
         timers["health"] = root.after(2000, poll_health)
 

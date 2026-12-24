@@ -16,9 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import (__version__, auto_source, bernie, datarun, debuglog, ducking, hazards, history, iracing_source,
-               keys, lmu_source, netinfo, pitbook, raceday, raceplan, results_xml, savedplans, schedule, streamdeck,
-               voice)
+from . import (__version__, apicost, auto_source, bernie, datarun, debuglog, ducking, hazards, history,
+               iracing_source, keys, lmu_source, netinfo, pitbook, raceday, raceplan, results_xml, savedplans,
+               schedule, streamdeck, voice)
 from .engineer import Engineer
 from .engineer import _slug as track_slug
 from .model import SourceNotReady, session_kind
@@ -655,6 +655,10 @@ class App:
         self.restart = restart_after_finish
         self.period = 1.0 / hz
         self.strategist = strategist or Strategist(enabled=use_claude)
+        # What the Claude calls cost (apicost.py): counted into logs\api-costs.json for the start window's
+        # "API Costs" only; never in the state the pages read, never spoken. A link handed in counts its own.
+        if strategist is None and use_claude and log_dir and self.strategist.costs is None:
+            self.strategist.costs = apicost.Book(Path(log_dir) / apicost.FILE_NAME)
         # Ask Bernie (bernie.py): the key, the pages' buttons and POST /api/bernie; on by default.
         self.bernie = bernie.AskBernie(on=ask_bernie, strategist=self.strategist)
         # While it works its plan out, the routine calls wait (_speak): since when (its clock), and the

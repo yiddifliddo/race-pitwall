@@ -654,7 +654,8 @@ calculated plans and says why. Without a key, nothing changes.
    and the panel says "Ready (saved key)".
 
 Each answer from Claude uses a little of your Console credit (see
-[the cost](#optional-the-claude-link) below). The key is saved for your Windows
+[the cost](#optional-the-claude-link) below; the start window's **API Costs**
+counts the calls and what they cost). The key is saved for your Windows
 user only, and never shown, logged or written to a file. When the link is on, a
 race summary goes to Anthropic (see [Privacy and safety](#privacy-and-safety)).
 `--no-claude` switches it off.
@@ -693,7 +694,8 @@ PCs and tablets on or off, the port, the voice (on or off, the gap and sector
 calls, the faster-cars calls, Piper or Windows, the speaker and speed, and
 **Test voice**), tyre sets, team drivers and stint rules, the demo race's
 speed, length, weather and the laps to spin on, the Claude link (on or off,
-**Add or change the key...** and **Remove key**, with a "Key loaded" tick),
+**Add or change the key...** and **Remove key**, with a "Key loaded" tick and
+**API Costs** under it: what the Claude calls cost),
 updates (**Check now**, **Not this one**, **What's new** and the choice), the
 **LMU results folder** (its empty box says "Found automatically, nothing to
 set" when the folder was found), **Learn from past races** and the Stream
@@ -765,6 +767,20 @@ window shows a green "✓ Key loaded" or a grey "No key" (red "Key loaded, link
 failing" when the key is there but the last call failed, grey "Claude not
 installed" without Claude's package), and never any part of the key. A failed
 link is tried again at the next Ask Bernie.
+
+**API Costs.** Under the key, the start window shows what the Claude calls
+cost, in one line: the last session's calls and dollars, then the total since
+the first call was counted ("Last session: 12 calls, $0.41 · Total since 1 Dec
+2026: 85 calls, $2.93"). Every Claude API call is counted: the plan picker, Ask
+Bernie, the rain check and the Race Day Brief's check. Each answer's input,
+output and cache tokens are priced at Anthropic's list prices, kept in the app
+(Claude Opus 5.5: $4 a million input tokens, $20 output, $0.20 cache reads), so
+it is an estimate: Anthropic's own bill is the real figure. A call that fails
+before an answer comes back is not counted; a call Claude declines is, at
+nothing when Anthropic does not bill it. The record is
+`logs\api-costs.json`, numbers only (never the key, the prompt or the answer).
+It is only in the start window: never on Main, the Pit screen or any page the
+app serves, and never spoken. Nothing limits the calls.
 
 What Claude reads, for the plan picker and Ask Bernie alike: the race picture,
 with a short glossary of its fields in the prompt (`laps_left` is how far the
@@ -1500,7 +1516,9 @@ help. A port already in use exits with code 3.
   results files are only ever read. The race plan you picked
   (`logs\race-plan.json`) and what practice data runs measured
   (`logs\car-book.json`) hold numbers, the track's name, the car model and
-  its class: never a driver, team or entry name. For finding faults, `logs\` also holds
+  its class: never a driver, team or entry name. What the Claude calls cost
+  (`logs\api-costs.json`) holds only the calls, tokens and dollars per
+  session and when: never the key, what was sent or the answer. For finding faults, `logs\` also holds
   `app.log` (every line the app printed, with the time; your network
   addresses, your own folder's name and your PC's name are left out),
   `errors.log` (where in the code an error happened) and, for each error, an

@@ -56,6 +56,11 @@ class TempSettings(unittest.TestCase):
         patcher = mock.patch.object(launcher, "find_results", return_value=(None, None))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # API Costs: a record of the test's own, never the real logs folder's.
+        self.costs_path = Path(d.name) / "logs" / "api-costs.json"
+        patcher = mock.patch.object(launcher, "API_COSTS", self.costs_path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class SettingsTests(TempSettings):
@@ -1259,6 +1264,48 @@ class SetupWindowTests(TempSettings):
         self.assertTrue(seen["on_running"])
         self.assertTrue(seen["on_again"])
         self.assertEqual(self.posts, [])                 # it sends nothing to the race engineer
+
+    def test_api_costs_sit_under_the_claude_key_and_follow_the_record(self):
+        from types import SimpleNamespace
+        from race_engineer import apicost
+        clock = iter([1766500000.0 + i * 60 for i in range(50)]).__next__
+        book = apicost.Book(self.costs_path, clock=clock)
+        reply = SimpleNamespace(model="claude-opus-5-5", usage=SimpleNamespace(
+            input_tokens=3000, output_tokens=1000, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+        book.record(reply)                               # $0.032
+
+        def texts(root):
+            return [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"]
+
+        def drive(root, seen):
+            label = next(w for w in all_widgets(root) if w.winfo_class() == "TLabel"
+                         and w.cget("text") == "API Costs")
+            key_btn = self.button(root, "Add or change the key...")
+            seen["beside_key"] = label.master.master is key_btn.master.master     # the Claude link box
+            seen["first"] = texts(root)
+            # One line: the settings column, with it, no taller than the status and output column.
+            left, right = (w for w in root.winfo_children() if w.winfo_class() == "TFrame")
+            seen["no_taller"] = (left.winfo_reqheight(), right.winfo_reqheight())
+            for _ in range(2):
+                book.record(reply)                       # two more calls while the window is open
+            seen["followed"] = pump(root, lambda: any("3 calls" in t for t in texts(root)), seconds=6)
+        seen = self.run_window(drive)
+        self.assertTrue(seen["beside_key"])
+        last, total = apicost.words(apicost.read(self.costs_path))
+        self.assertTrue(any(t.startswith("Last session: 1 call, $0.03 \u00b7 Total since ")
+                            and t.endswith(": 1 call, $0.03") for t in seen["first"]), seen["first"])
+        self.assertTrue(seen["followed"])
+        self.assertEqual(last, "Last session: 3 calls, $0.10")
+        self.assertRegex(total, r"^Total since \d+ \w{3} \d{4}: 3 calls, \$0\.10$")
+        self.assertLessEqual(*seen["no_taller"])
+
+    def test_api_costs_with_no_record_yet(self):
+        def drive(root, seen):
+            seen["texts"] = [w.cget("text") for w in all_widgets(root) if w.winfo_class() == "TLabel"]
+        seen = self.run_window(drive)
+        self.assertIn("API Costs", seen["texts"])
+        self.assertIn("No Claude calls counted yet", seen["texts"])
+        self.assertFalse(self.costs_path.exists())       # the window only reads it
 
     def results_box(self, root):
         """The results folder row's hint label and its box."""

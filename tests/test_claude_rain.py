@@ -24,6 +24,7 @@ import time
 import unittest
 from functools import lru_cache
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -473,7 +474,12 @@ class CheckPlansTests(unittest.TestCase):
         from race_engineer import launcher
         from test_claude_key import fake_store
         self.assertIsNone(launcher.brief_link(False))                     # the tick off: no link at all
-        link = launcher.brief_link(True, store=fake_store()[0])           # (a test store: never the real key)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        costs = Path(d.name) / "logs" / "api-costs.json"                  # never the real logs folder
+        with mock.patch.object(launcher, "API_COSTS", costs):
+            link = launcher.brief_link(True, store=fake_store()[0])       # (a test store: never the real key)
+        self.assertEqual(link.costs.path, costs)
         self.assertIsInstance(link, Strategist)
         self.assertTrue(link.enabled)
 
