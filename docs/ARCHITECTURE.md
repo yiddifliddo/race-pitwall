@@ -177,7 +177,7 @@ In words:
 | Module | Owns | Main names |
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
-| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `pits_closed()`, `not_driven()` |
+| `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `pits_closed()`, `not_driven()`, `NOT_IN_CAR` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails`, `ClockLap` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
@@ -235,7 +235,7 @@ In words:
 | `ducking.py` | The game quieter while a call is said (its own volume in the Windows volume mixer), and put back; Core Audio through ctypes | `Ducker`, `CoreAudioMixer`, `make()`, `saved()`, `check_percent()`, `restore_leftover()`, `restore_after_stop()`, `is_game()` |
 | `radiolog.py` | The radio log: each spoken call, what it was made from and when it was said | `RadioLog`, `short_reason()` |
 | `debuglog.py` | For finding a fault afterwards: `app.log` in the log folder (every line the app prints, with the time; the home network's addresses, the user's folder and the computer's name left out), and beside `errors.log` an `error-data-<time>.json` of the game's data for the updates up to an error (names taken out), for `tools/replay_error.py` | `start_console()`, `ConsoleLog`, `scrub()`, `save_error_data()`, `load_error_data()` |
-| `incidents.py` | Cars stopped on track, hot spots | `IncidentDetector` |
+| `incidents.py` | Cars stopped on track, hot spots (none in iRacing's Lone Qualify) | `IncidentDetector` |
 | `history.py` | Reading lap logs back, matched by conditions | `overview()`, `session()`, `reference_lap()`, `seed()`, `conditions_laps()`, `class_stops()` |
 | `netinfo.py` | This PC's LAN addresses and the start-up message | `lan_addresses()`, `startup_lines()` |
 | `streamdeck.py` | One Stream Deck key that starts the race engineer: what a **System > Open** key runs on this install (`RaceEngineer.exe`, or `Start race engineer.bat` from source), the key icons folder (`streamdeck\png`) and the steps; used by the start window and `GET /api/streamdeck` | `start_path()`, `icons_folder()`, `steps()`, `info()`, `open_folder()` |
@@ -367,7 +367,12 @@ garage screen (`extra["in_realtime"]` False: Le Mans Ultimate's `mInRealtime`
 takes no figure from such a lap; the state carries `session.in_car` and
 `session.not_driven`, and the radio, the traffic calls and the pit calls are
 quiet while `in_car` is false (the pit calls still say a data run's lines and
-the race brief). A replay is never a snapshot: the sources wait instead.
+the race brief). iRacing's player not in the car at all (`NOT_IN_CAR`:
+`extra["not_driving"]` `"replay"`, `"team-mate"` or `"not in car"`, sent with
+`extra["in_realtime"]` False) comes first: `not_driven` is that reason, it is
+taken as at the monitor (and wins over `"ai"` in the lap's record), and the
+pit calls are quiet in the pit lane too; Main shows it beside the flag. A
+replay gone back in time is never a snapshot: the sources wait instead.
 
 ### lmu_source.py
 
@@ -530,8 +535,24 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   lane (`PlayerTrackSurface` 2); not seen live;
 - for the stopped or slow car call (`hazards.py`): each car's `off_track`
   (`CarIdxTrackSurface` 0, OffTrack; no side), `pit_detail["approaching_pits"]`
-  (surface 2), and `extra["lone_qualify"]` (`SessionType` "Lone Qualify");
+  (surface 2), and `extra["lone_qualify"]` (`SessionType` "Lone Qualify":
+  also quiet in `traffic.py`, the radio's close quarters and `incidents.py`);
   not seen live;
+- keeps, outside a race, a car never in the player's world that has a place,
+  a best lap or a row in the session's `ResultsPositions` (`result_rows()`:
+  Lone Qualify, or a car in the garage since before the app began), in the
+  pits, with the results' `LapsComplete` when the live count lags; the
+  results' `Position` places a car with `CarIdxPosition` 0 there; a race
+  leaves such a car out as before; not seen live;
+- `_away()`: the player not driving (`extra["not_driving"]`, `model.NOT_IN_CAR`):
+  `IsReplayPlaying` at live time ("replay"), the car in the world with
+  `IsOnTrack` false for `OFF_CAR_S` ("team-mate" in a team race, else "not in
+  car"), sent with `extra["in_realtime"]` False; from the first moment
+  `IsOnTrack` goes false (and during a replay with the car in the world) the
+  fuel, the tread and stall readings, the repair and incident figures are held
+  at their last values and the player's speed, pit road and off-track reading
+  come from the `CarIdx` arrays (a replay with the car in the garage reads the
+  garage as before); not seen live;
 - infers the laps that do not count for pace (`_watch_off()`): the player's car
   seen off the track once (`PlayerTrackSurface` 0, else its
   `CarIdxTrackSurface`), another car twice in a row (`OFF_TRACK_SEEN_OTHERS`),

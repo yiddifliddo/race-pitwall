@@ -349,6 +349,7 @@ html.stack #map{height:60vw}
   <span><span class="lbl" id="h-lap-lbl">Lap</span><span class="big" id="h-lap">–</span></span>
   <span><span class="lbl">Position</span><span class="big" id="h-pos">–</span> <span class="small" id="h-cls"></span></span>
   <span class="chip" id="h-flag">–</span>
+  <span class="chip warn" id="h-away" style="display:none" title="iRacing: you are not driving the car, so nothing is measured from it and nothing is said"></span>
   <span class="chip" id="h-lim" style="display:none" title="The pit limiter, shown while the car is in the pit lane"></span>
   <span class="chip" id="h-wx" style="display:none"></span>
   <span id="h-tl" title=""><svg viewBox="0 0 36 24" role="img" aria-label="Track limits"><path d="M1 1H35V23Z" fill="#fff"/><path d="M1 1V23H35Z" fill="#000"/><rect x="1" y="1" width="34" height="22" fill="none" stroke="#e9ecf0" stroke-width="2"/></svg><span class="big" id="h-tl-v">–</span></span>
@@ -564,6 +565,8 @@ function drawMap(s) {
   }
 }
 
+// Why the player is not driving the car (session.not_driven: iRacing's model.NOT_IN_CAR), as Main says it.
+const AWAY_WORDS = { 'replay': 'Replay playing', 'team-mate': 'Team-mate driving', 'not in car': 'Not in the car' };
 function drawHeader(s) {
   $('h-track').textContent = s.session.track;
   $('h-kind').textContent = s.session.kind || ''; $('h-kind').style.display = s.session.kind ? '' : 'none';
@@ -582,6 +585,10 @@ function drawHeader(s) {
   else { f.className = 'chip good'; f.textContent = 'Green'; }
   // ... and iRacing's pits closed under its caution (session.pits_closed): no stop until they open.
   if (s.session.pits_closed === true && !s.session.finished) { f.className = 'chip crit'; f.textContent += ' · Pits closed'; }
+  // iRacing: the player not in the car (session.not_driven, model.NOT_IN_CAR): a replay playing, a
+  // team-mate driving. The standings go on; nothing is measured from the car and nothing is said.
+  const away = AWAY_WORDS[s.session.not_driven] || '';
+  $('h-away').textContent = away; $('h-away').style.display = away ? '' : 'none';
   drawLimits(s.track_limits);
   drawLimiter(s.limiter);
 }

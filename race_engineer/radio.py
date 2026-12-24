@@ -223,7 +223,9 @@ following for a while, and the place is gained (better than when the move began)
 move, that's P5." (the class place in a race with more than one class) -- at most every
 OVERTAKE_GAP_S, and never the same place twice within PLACE_REPEAT_S (a place lost and taken back,
 or a place that flickers, is not news again). Nothing at all on a race's first two laps (the field
-is still bunched), nor while another car is near (within PACK_S).
+is still bunched), nor while another car is near (within PACK_S). Never in iRacing's Lone Qualify
+(extra["lone_qualify"]): the other cars are on their own track, so none is close, alongside or in a
+pack there, and no call waits for one.
 
 Nothing is said in the pit lane (the cold tyres only once out of it), before the start, under a
 full-course yellow, or after the finish. Standard library only.
@@ -2088,7 +2090,10 @@ class Radio:
         length = snap.track_length_m if snap.track_length_m and snap.track_length_m > 0 else None
         v = max(me.speed_kph / 3.6, 15.0) if math.isfinite(me.speed_kph) else 15.0
         cars, seen, passes, pack, nearest = [], set(), [], 0, None
-        if length and not me.in_pit and math.isfinite(me.lap_frac):
+        # iRacing's Lone Qualify: the other cars are on their own track, never near the player's car
+        # (no "Clear.", no fight or pack holding a call).
+        lone = (snap.extra or {}).get("lone_qualify") is True
+        if length and not me.in_pit and math.isfinite(me.lap_frac) and not lone:
             for c in snap.cars:
                 if c.id == me.id or c.in_pit or c.out or not math.isfinite(c.lap_frac):
                     continue

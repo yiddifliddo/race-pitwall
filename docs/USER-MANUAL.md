@@ -651,6 +651,10 @@ the game in front (see
 - **Limiter on** (green) or **LIMITER OFF** (red) beside the flag, only while
   the car is in the pit lane, in a car with a pit limiter that you are driving
   (see [The pit limiter](#the-pit-limiter)). Hidden on the track.
+- **Replay playing**, **Team-mate driving** or **Not in the car** (amber)
+  beside the flag, with iRacing, while you are not driving your car: nothing is
+  measured from it and nothing is said then, while the standings go on (see
+  [iRacing notes](#iracing-notes)). Hidden while you drive.
 - The session: "Practice", "Qualifying", "Warm-up", "Race" or "Test day", as the
   game names it, beside the track. Hidden between sessions. The app works the
   same if you sit a practice or a qualifying out in the garage.
@@ -2552,7 +2556,8 @@ is catching you from behind:
   [Slower classes ahead](#slower-classes-ahead) for those you catch).
 - Nothing is said in the pit lane, before the start, under a full-course yellow
   (iRacing; a yellow flag in Le Mans Ultimate does not quieten them) or after
-  your finish.
+  your finish, and nothing at all in iRacing's Lone Qualify (the other cars are
+  on their own track: none is shown or called, and no blue flag).
 - These calls go ahead of the gaps and sector times and cut them off, but never
   cut off a pit call.
 - The pit screen shows the nearest car closing ("Hypercar #7 3.1 s behind") and
@@ -2617,7 +2622,8 @@ catching cars of a slower class, once for each group:
   dropped once the nearest car is within 1.5 seconds.
 - Not on a race's first lap, in the pit lane, before the start, under a
   full-course yellow (iRacing) or after your finish. In practice and
-  qualifying too, without the class leader or fight.
+  qualifying too, without the class leader or fight; never in iRacing's Lone
+  Qualify.
 - A GT3 hears nothing of this (it has no slower class in Le Mans Ultimate).
 - The pit screen shows the nearest slower car you are catching within 4
   seconds ("LMGT3 #91 2.4 s ahead").
@@ -3199,6 +3205,12 @@ sets the pit menu.
   wear or pace figure, nothing on the map). Nothing is said about it.
 
 Not yet seen live: what the game gives in a replay and at the monitor.
+
+In iRacing, a replay you open mid-session is the same short wait. Watching
+the race live from outside the car, or a team-mate driving your car, is
+handled like the monitor, with no call in the pits either, and Main says why
+beside the flag ("Replay playing", "Team-mate driving"): see
+[iRacing notes](#iracing-notes).
 
 ### Race length
 
@@ -5198,6 +5210,21 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   (`CarIdxEstTime` over the class's `CarClassEstLapTime`) until the app has a
   lap of its own. Not yet seen live.
 - Replays show "Replay playing. Waiting for live driving."
+- **Lone Qualify**: the other cars are on their own track, so Bernie says
+  nothing about any of them (no faster car behind, no slower class ahead, no
+  blue flag, no "Clear.", no stopped car ahead, no incident on the map), while
+  the standings keep them with their places and best laps. A car that has been
+  in the garage since before the app started is kept in practice and
+  qualifying standings the same way. The idea comes from CrewChief. Not yet
+  seen live.
+- **Not driving your car** (a team-mate's stint, watching the race live from
+  outside the car, or a replay): the standings go on, but nothing is measured
+  from your car (no fuel burn, tyre wear, lap time, practice data run or car
+  book figure; the fuel shown stays at the last figure from your own driving,
+  never an empty tank) and Bernie says nothing, in the pits too. Main shows
+  "Team-mate driving", "Replay playing" or "Not in the car" beside the flag.
+  Back in the car everything is read live again. The idea comes from
+  CrewChief. Not yet seen live.
 
 More detail, and the list of what still has to be checked, is in
 [IRACING.md](IRACING.md).

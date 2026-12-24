@@ -96,8 +96,11 @@ Nothing is said (the blue flag included) in the pit lane, before and just after 
 formation lap and its first seconds: the sources' "no_racing"), under a full-course yellow, or
 once the player's race is over; the steps carry on quietly, so there is no burst of calls after
 (a group of slower cars seen then counts as called). In every session (practice
-and qualifying too: a faster car on a flying lap is exactly when to know). The screens show the
-cars behind and ahead whether the calls are on or off. Standard library only.
+and qualifying too: a faster car on a flying lap is exactly when to know), but never in iRacing's
+Lone Qualify (extra["lone_qualify"]: the other cars in the telemetry are on their own track, so
+none is followed, shown or called, the blue flag included: quiet "lone qualify"; CrewChief V4 keeps
+its multi-class calls out of it too). The screens show the cars behind and ahead whether the calls
+are on or off. Standard library only.
 """
 from __future__ import annotations
 
@@ -379,6 +382,9 @@ class Traffic:
         self._slower = tuple(sorted(slower))
         quiet = self._quiet(snap, state, me)
         extra = snap.extra or {}
+        # iRacing's Lone Qualify: the other cars in the telemetry are on their own track, never on the
+        # player's (CrewChief V4 keeps its multi-class calls out of it): none followed, shown or called.
+        lone = extra.get("lone_qualify") is True
         profile = profile or LapProfile()
         paces = class_paces(snap.cars)
         est = extra.get("class_est_lap_s") if isinstance(extra.get("class_est_lap_s"), dict) else {}
@@ -387,7 +393,7 @@ class Traffic:
         tracked = []                             # (gap, closing, car, record), nearest first
         seen = set()
         for c in snap.cars:
-            if c.id == me.id or c.cls not in faster:
+            if lone or c.id == me.id or c.cls not in faster:
                 continue
             if me.in_pit or c.in_pit or not (math.isfinite(c.lap_frac) and math.isfinite(me.lap_frac)):
                 continue                         # an approach ends in the pit lane (the player's or its)
@@ -419,7 +425,7 @@ class Traffic:
         self._blue(blue, now, say=say, hold=say and urgent_busy)
         # A car of the player's own class about to lap the player: after the faster-class rules.
         self._lapping(snap, me, profile, paces, est, length, now, say=say, hold=say and urgent_busy)
-        ahead = self._follow_ahead(snap, me, slower, profile, paces, est, length, now)
+        ahead = self._follow_ahead(snap, me, set() if lone else slower, profile, paces, est, length, now)
         self._ahead_wait = None
         if quiet != "finished":
             self._ahead_call(snap, me, ahead, profile, paces, est, length, now, quiet, voice_free, info_spaced)
@@ -803,6 +809,8 @@ class Traffic:
             return "pit"
         if ((state or {}).get("session") or {}).get("in_car") is False:
             return "monitor"                     # the driver at the monitor (Le Mans Ultimate's mInRealtime 0)
+        if extra.get("lone_qualify") is True:
+            return "lone qualify"                # iRacing: the player alone on the track (no blue flag either)
         if extra.get("no_racing"):
             return "start"
         if full_course_yellow(snap):             # never from the flag: Le Mans Ultimate has none (model.py)

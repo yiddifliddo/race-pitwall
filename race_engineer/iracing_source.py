@@ -33,6 +33,27 @@ How fields are interpreted (see IracingSource._snapshot):
 - Places are the live order (laps done + distance round the lap) in a race, because
   iRacing's own position only changes at timing lines and is 0 before the green flag.
   In practice and qualifying, iRacing's position (best-lap order) is used.
+- Cars never in the player's world: in a race, left out (never on the track this session). Outside
+  a race (practice, qualifying, Lone Qualify, warm-up) a car with a place (CarIdxPosition, else the
+  session's ResultsPositions Position), a best lap (CarIdxBestLapTime, else its FastestTime) or a
+  results row is kept all the same, in the pits, its laps the larger of CarIdxLapCompleted and the
+  results' LapsComplete: in Lone Qualify the other cars are on their own track, and a car can be in
+  the garage since before the app began (result_rows; CrewChief V4 keeps them from the results the
+  same way). Lone Qualify itself (SessionType "Lone Qualify", extra "lone_qualify"): no call is made
+  about another car (traffic, slower classes, the blue flag, "Clear.", a stopped or slow car, an
+  incident logged). NOT YET SEEN LIVE.
+- The player not driving the car (extra "not_driving", model.NOT_IN_CAR): IsReplayPlaying at any
+  clock ("replay": watching the race live, or the app started during a replay; one that goes back
+  in time is a wait, REPLAY), or the player's car in the world with IsOnTrack false for OFF_CAR_S
+  ("team-mate" in a team race, else "not in car"). The standings go on, from the CarIdx arrays; the
+  player's own telemetry is not read as the car's (the fuel, the tread and temperatures, the repair
+  and incident figures held at their last readings with the player driving, from the first moment
+  IsOnTrack goes false, and in a replay with the car in the world; the speed, the pit road and the
+  off-track reading from the CarIdx arrays; a replay with the car in the garage reads the garage as
+  before), and extra "in_realtime" is False: the
+  engineer takes no lap, fuel, tyre, practice or car book figure and makes no call (model.not_driven).
+  The idea is CrewChief V4's (its fuel sums stop while a replay plays: "the data here tends to be
+  junk"). NOT YET SEEN LIVE: what iRacing sends a team member who is not driving.
 - Lap times are -1 or 0 when there is none: sent as None. iRacing may update a car's
   last lap time a moment after its lap count goes up, so on the update the lap
   count changes the reader sends its own time for the lap (from when the car crossed
@@ -376,6 +397,25 @@ def out_reasons(session: dict) -> dict[int, str]:
     return out
 
 
+def result_rows(session: dict) -> dict[int, dict]:
+    """The session's results (SessionInfo ResultsPositions), car index -> {"pos": Position, 1 up, or 0,
+    "laps": LapsComplete, "best": FastestTime, "last": LastTime (seconds, None with none)}. Outside a
+    race they keep a car that is never in the player's world (Lone Qualify, or in the garage since
+    before the app began) in the standings, as CrewChief V4 keeps it (its place from CarIdxPosition,
+    else the results' Position; its laps from the results when the live count lags)."""
+    out = {}
+    for r in _list(session.get("ResultsPositions")):
+        if not isinstance(r, dict):
+            continue
+        idx = _int(r.get("CarIdx"), -1)
+        if idx is None or idx < 0:
+            continue
+        best, last = _num(r.get("FastestTime")), _num(r.get("LastTime"))
+        out[idx] = {"pos": max(0, _int(r.get("Position"), 0) or 0), "laps": max(0, _int(r.get("LapsComplete"), 0) or 0),
+                    "best": best if best and best > 0 else None, "last": last if last and last > 0 else None}
+    return out
+
+
 def class_speeds(drivers: list[dict]) -> dict:
     """{"class_rel_speed": {class: CarClassRelSpeed}, "class_est_lap_s": {class: CarClassEstLapTime}}."""
     rel, est = {}, {}
@@ -428,6 +468,7 @@ CLASS_NAMES = {"gtp": "GTP", "lmdh": "GTP", "hypercar": "GTP", "lmp2": "LMP2", "
 LAP_TIME_WAIT_S = 3.0        # how long the game's own lap time may lag the lap count
 SPEED_SPAN_S = 0.5           # other cars' speed is worked out over about this much time
 GREEN_SETTLE_S = 15.0        # after the green flag the start is still running (as LmuSource)
+OFF_CAR_S = 1.0              # IsOnTrack false this long with the player's car in the world: someone else drives it
 MAP_MIN_SPEED = 17.0         # m/s: slower than this the player is not on a lap worth mapping
 # A lap for the map must begin this long after the player was last on pit road, and a finished lap waits
 # this long before it is drawn (dropped if the player goes onto pit road meanwhile): so a pit exit or
@@ -1102,6 +1143,8 @@ class IracingSource:
         self._map_pit_t: float | None = None     # session time the player was last on pit road
         self._map_held: tuple[float, list] | None = None   # (drawn from this time, a finished clean lap)
         self._stall = StallTyres()               # the tyres as measured in the pit stall (and changed there)
+        self._off_since: float | None = None     # IsOnTrack false with the player's car in the world since then
+        self._repair_held: dict | None = None    # the repair and incident figures as last read with the player driving
         if self._recorder:
             self._recorder = _LapRecorder(self._recorder.length)
 
@@ -1178,6 +1221,7 @@ class IracingSource:
         session = next((s for s in _list(_dict(info.get("SessionInfo")).get("Sessions"))
                         if isinstance(s, dict) and _int(s.get("SessionNum")) == session_num), {})
         outs = out_reasons(session)
+        results = result_rows(session)
         key = (_int(weekend.get("SessionID"), 0), _int(weekend.get("SubSessionID"), 0), session_num,
                _int(v.get("SessionUniqueID"), 0), track, str(me.get("CarPath") or me.get("CarID") or ""),
                player_id)
@@ -1222,6 +1266,12 @@ class IracingSource:
         tyre_idx = v.array("CarIdxTireCompound", n, -1) if v.has("CarIdxTireCompound") else None
         my_model = str(me.get("CarPath") or me.get("CarID") or "")
         my_class = (me.get("CarClassID"), str(me.get("CarClassShortName") or ""))
+        # The player not driving the car now (see the notes at the top): a replay playing, or the car in
+        # the world with IsOnTrack false (a team-mate's stint). The standings go on; nothing of the
+        # player's own car (its fuel, tyres, repair, speed) is read as live, and the engineer takes no
+        # sample from it and makes no driving call (model.not_driven).
+        me_in_world = 0 <= player_id < n and surface[player_id] != SURF_NOT_IN_WORLD and pct_raw[player_id] >= 0.0
+        away, hold = self._away(v, t, me_in_world, team)
 
         entries = []
         for d in drivers:
@@ -1231,18 +1281,35 @@ class IracingSource:
             c = self._cars.setdefault(idx, _Car())
             is_player = idx == player_id
             in_world = surface[idx] != SURF_NOT_IN_WORLD and pct_raw[idx] >= 0.0
-            on_pit_road = bool(pit_road[idx]) or (is_player and bool(v.get("OnPitRoad")))
-            speed = v.get("Speed") if is_player else None
+            own = is_player and not hold         # the player's own telemetry is the car's (not while away)
+            on_pit_road = bool(pit_road[idx]) or (own and bool(v.get("OnPitRoad")))
+            speed = v.get("Speed") if own else None
             laps_before = c.laps
             self._follow(c, t, laps_raw[idx], pct_raw[idx], in_world, on_pit_road, last_raw[idx],
                          ends if is_player else None, length, speed)
+            row = results.get(idx) if not is_race else None
+            pos, best = position[idx], best_raw[idx]
+            if row:
+                # Outside a race: the place and the best lap from the session's results when the live
+                # arrays have none (CrewChief's P and Q places), and for a car out of the player's world
+                # its laps from them when the live count lags (CrewChief's LapsComplete).
+                if pos <= 0:
+                    pos = row["pos"]
+                if not (best > 0 and math.isfinite(best)) and row["best"]:
+                    best = row["best"]
+                if not in_world:
+                    c.laps = max(c.laps, laps_raw[idx], row["laps"])
             if not c.seen:
-                continue                         # never in the world this session: not in the race
+                # Never in the world this session: not in the race. Outside a race a car with a place
+                # or a best lap is kept all the same, in the pits (Lone Qualify: the other cars are on
+                # their own track; or in the garage since before the app began).
+                if is_race or not (pos > 0 or (best > 0 and math.isfinite(best)) or row):
+                    continue
             in_pit = not in_world or on_pit_road or surface[idx] == SURF_PIT_STALL
-            surf = player_surface if is_player and player_surface is not None else surface[idx]
+            surf = player_surface if own and player_surface is not None else surface[idx]
             self._watch_off(c, laps_before, surf, in_pit or not in_world,
                             OFF_TRACK_SEEN if is_player else OFF_TRACK_SEEN_OTHERS)
-            entries.append((idx, d, c, in_pit, position[idx], best_raw[idx]))
+            entries.append((idx, d, c, in_pit, pos, best, row))
         mine = next((e for e in entries if e[0] == player_id), None)
         if mine is None:
             raise SourceNotReady(NO_CAR)
@@ -1251,7 +1318,7 @@ class IracingSource:
             self._note_finishers(entries)
         place = self._places(entries, is_race and state >= STATE_RACING)
         cars: list[CarSnap] = []
-        for idx, d, c, in_pit, _pos, best in entries:
+        for idx, d, c, in_pit, _pos, best, row in entries:
             name = str(d.get("UserName") or "").strip()
             # For the stops (stopwatch.py): in its pit stall, out of the world (the garage, a tow), a key
             # for the driver now (a salted hash of the user name: a driver change in a team car; never
@@ -1265,6 +1332,8 @@ class IracingSource:
                 name = str(d["TeamName"]).strip()
             x, y = outline.point(c.frac) if outline.complete else (0.0, 0.0)
             last = self._last_lap(c, last_raw[idx], t)
+            if last is None and not c.seen and row:
+                last = row["last"]               # never in the world here: the results' last lap
             sectors = None
             if c.last_split and last:
                 s1, s2 = c.last_split
@@ -1326,7 +1395,8 @@ class IracingSource:
         max_laps = self._max_laps(v, session) if is_race else None
         time_left = self._time_left(clock, max_laps, cars, dinfo, me)
         fuel = v.get("FuelLevel")
-        if fuel is not None and math.isfinite(fuel):
+        if fuel is not None and math.isfinite(fuel) and not hold:
+            # (Not while the player is away: iRacing sends a team member who is not driving no fuel figure.)
             self._fuel_last = max(0.0, float(fuel))
         fuel = self._fuel_last                   # a broken reading: the last good one, not an empty tank
         self._fuel_seen = max(self._fuel_seen, fuel)
@@ -1334,10 +1404,18 @@ class IracingSource:
         # The tyres as measured in the pit stall, the tyres changed there and a garage visit (StallTyres).
         in_stall = bool(v.get("PlayerCarInPitStall")) if v.has("PlayerCarInPitStall") \
             else surface[player_id] == SURF_PIT_STALL
-        raw_tread = self._tread(v)
-        self._stall.update(t, raw_tread, tyre_temps(v), in_stall, bool(v.get("IsInGarage")),
-                           _int(v.get("PitSvFlags")) if v.has("PitSvFlags") else None, _num(v.get("PitRepairLeft")),
-                           servicible=bool(flags & FLAG_SERVICIBLE), lap=player.laps)
+        if hold:
+            raw_tread = self._stall.raw          # away: the tyres as last read, nothing measured or changed
+        else:
+            raw_tread = self._tread(v)
+            self._stall.update(t, raw_tread, tyre_temps(v), in_stall, bool(v.get("IsInGarage")),
+                               _int(v.get("PitSvFlags")) if v.has("PitSvFlags") else None,
+                               _num(v.get("PitRepairLeft")), servicible=bool(flags & FLAG_SERVICIBLE), lap=player.laps)
+        repair = repair_values(v)
+        if hold:
+            repair = dict(self._repair_held or {"tread_live": False})
+        else:
+            self._repair_held = repair
         if tyre_names:
             tyre_extra["compounds_available"] = list(dict.fromkeys(tyre_names.values()))
         if v.has("PitSvTireCompound"):           # the compound set for the next pit stop ...
@@ -1365,6 +1443,13 @@ class IracingSource:
                    # Lone Qualify (SessionType "Lone Qualify"): the car alone on the track, so no stopped
                    # or slow car ahead is called (hazards.py). NOT YET SEEN LIVE.
                    "lone_qualify": "lone" in kind,
+                   # The player not driving the car now (model.not_driven, NOT_IN_CAR): "replay" (a replay
+                   # playing, at live time too), "team-mate" (a team race: the car on the track with
+                   # IsOnTrack false), "not in car" (the same outside a team race); None while the
+                   # player drives. Away, "in_realtime" is False as at Le Mans Ultimate's monitor: no
+                   # lap, fuel, tyre, practice or car book figure is taken and no driving call is made;
+                   # the standings go on. NOT YET SEEN LIVE.
+                   "not_driving": away, **({"in_realtime": False} if away else {}),
                    "new_tyres_left": self._new_tyres(v), "session_state": state, "session_flags": flags,
                    # The pits open or closed (PitsOpen; None when not published): under a caution with
                    # them closed (model.pits_closed) no stop is cheap, no undercut or cover is offered
@@ -1395,10 +1480,32 @@ class IracingSource:
                    "capacity_l": self._capacity(dinfo),
                    # Incidents and damage (hits.py): the incident points, the repair left to do in the pits,
                    # and that the tread is not measured on track (see the notes at the top).
-                   **repair_values(v),
+                   **repair,
                    # The pit limiter (limiter.py): EngineWarnings' pit speed limiter bit, not on ovals.
                    **limiter_values(v, weekend), **tyre_extra},
             weather=self._weather(v))
+
+    def _away(self, v: Telemetry, t: float, in_world: bool, team: bool) -> tuple[str | None, bool]:
+        """(Why the player is not driving the car now (extra "not_driving"), or None; whether the player's
+        own telemetry is to be held, not read: IsOnTrack false with the car in the world even for a
+        moment, or a replay with the car in the world). The car in the world
+        with IsOnTrack false for OFF_CAR_S (not a moment's mismatch as the driver gets in): in a team
+        race a team-mate drives it, "team-mate". Else a replay playing (IsReplayPlaying, at any clock:
+        watching the race live, or the app started during a replay; CrewChief V4 stops its fuel sums on
+        it alone): "replay". Else the car in the world without the player in it: "not in car". A replay
+        that went back in time never gets here (REPLAY)."""
+        if v.has("IsOnTrack") and not v.get("IsOnTrack") and in_world:
+            if self._off_since is None:
+                self._off_since = t
+        else:
+            self._off_since = None
+        off = self._off_since is not None and t - self._off_since >= OFF_CAR_S
+        replay = bool(v.get("IsReplayPlaying"))
+        why = "team-mate" if off and team else "replay" if replay else "not in car" if off else None
+        # Held: IsOnTrack false with the car in the world, from the first moment, and a replay with the car
+        # in the world. With the car out of it (the garage) the figures are read as before: the garage's
+        # tyre reset and the fuel set there still count.
+        return why, self._off_since is not None or (replay and in_world)
 
     @staticmethod
     def _tyre_names(dinfo: dict) -> dict[int, str]:
@@ -1569,7 +1676,7 @@ class IracingSource:
         """Unique places 1..N. A race once running: distance covered (finished cars in the order they
         finished). Before the green, and in practice or qualifying: iRacing's own position."""
         def key(e):
-            idx, _d, c, _pit, pos, _best = e
+            idx, _d, c, _pit, pos, *_ = e
             pos = pos if pos > 0 else 9999
             if not racing:
                 return (pos, idx)

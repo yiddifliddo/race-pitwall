@@ -25,8 +25,8 @@ from .crossover import Crossover
 from .hits import HIT_PCT, HitTracker
 from .incidents import IncidentDetector
 from .lapprofile import LapProfile
-from .model import (CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow, not_driven,
-                    pits_closed, session_kind)
+from .model import (NOT_IN_CAR, CarSnap, Snapshot, SourceNotReady, full_course_yellow, has_full_course_yellow,
+                    not_driven, pits_closed, session_kind)
 from .radio import end_laps
 from .pitcalls import (WHEEL_WORDS, StopBox, kind_noun, next_stop, rejoin_point, setup as stop_setup, to_entry,
                        tyre_name)
@@ -257,7 +257,8 @@ class Engineer:
         self._lap_dirty = False                  # the lap in progress is not a representative one
         self._lap_pitted = False
         # Why the lap in progress was not driven live by the player for some of it (model.not_driven:
-        # "monitor", "ai"; the at-the-monitor one wins), or None. The lap log says it (_log_lap).
+        # "monitor", "ai", iRacing's NOT_IN_CAR; the at-the-monitor or out-of-the-car one wins), or None.
+        # The lap log says it (_log_lap).
         self._lap_not_driven: str | None = None
         self._lap_seen_at: float | None = None   # session time the lap in progress was first seen
         # Every car's pace laps, by the one rule for another car's laps (rivallaps.py; the radio's stint
@@ -1078,7 +1079,8 @@ class Engineer:
                 "kind": session_kind(snap.extra),
                 # The driver in the car (True), at the monitor or in the garage screen (False: the
                 # driving calls stop, the garage's go on), or None when the game does not say; and
-                # why the car is not driven live by the player now ("monitor", "ai"; model.not_driven).
+                # why the car is not driven live by the player now ("monitor", "ai"; iRacing's "replay",
+                # "team-mate", "not in car", which Main shows: model.not_driven, NOT_IN_CAR).
                 "in_car": snap.extra.get("in_realtime") if isinstance(snap.extra.get("in_realtime"), bool) else None,
                 "not_driven": away,
             },
@@ -6076,7 +6078,7 @@ class Engineer:
                 self._lap_dirty = True
             if away:
                 self._lap_dirty = True
-                if self._lap_not_driven != "monitor":
+                if self._lap_not_driven not in ("monitor",) + NOT_IN_CAR:
                     self._lap_not_driven = away
         return done
 

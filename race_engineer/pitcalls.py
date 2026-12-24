@@ -103,6 +103,7 @@ from .limiter import ON_WORDS as LIMITER_ON_WORDS, LimiterWatch
 from .yellows import YellowWatch
 from .hazards import STALE_S as HAZARD_STALE_S, HazardWatch
 from .lostparts import lost_head
+from .model import NOT_IN_CAR
 from . import tyreleft
 from . import menufuel
 
@@ -1617,10 +1618,13 @@ class PitCalls:
             if (now - self._recheck["at"] > TYRE_KEEP_S
                     or (sets is not None and self._recheck["sets"] is not None and sets != self._recheck["sets"])):
                 self._recheck = None         # too old, or new tyres: let go unsaid
-        if not in_pit and state["session"].get("in_car") is False:
+        if state["session"].get("in_car") is False and (
+                not in_pit or state["session"].get("not_driven") in NOT_IN_CAR):
             # The driver at the monitor with the car out on the track (Le Mans Ultimate's mInRealtime 0;
             # the AI may be driving it): no driving call, only a practice data run's line and the race
             # brief, as in the garage (where the calls below go on). The repeat key works as ever.
+            # iRacing's player not in the car at all (a replay playing, a team-mate driving: model.
+            # NOT_IN_CAR): the same in the pit lane too (its stop is not the player's to hear).
             self._pending.clear()
             self._forget("not in the car")
             return self._datarun_now(state, line_free) or self._brief_now(state, line_free)

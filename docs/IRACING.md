@@ -117,7 +117,8 @@ text). Every per-car value comes from the `CarIdx...` arrays at that car's index
 | `time_left_s` | `SessionTimeRemain` | See [Time left](#time-left) below. |
 | `finished` | `SessionState` 5 (checkered) or later, or the checkered flag bit in `SessionFlags` | |
 | `extra["session"]` | `SessionType` (or `SessionName`) of the session `SessionNum` names | Le Mans Ultimate's numbering, which the app uses: a race or heat is 10, warmup 9, qualifying 5, practice 1, anything else (testing) 0. |
-| `extra["lone_qualify"]` | `SessionType` "Lone Qualify" | True in Lone Qualify (still session 5, qualifying): you are alone on the track, so no stopped or slow car ahead is said. **Not yet seen live.** |
+| `extra["lone_qualify"]` | `SessionType` "Lone Qualify" | True in Lone Qualify (still session 5, qualifying): you are alone on the track. The other cars are still in the telemetry (iRacing shares it since 2024 Season 4), but on their own track, so no call is made about any of them: no faster car behind, no slower class ahead, no blue flag, no "Clear." and no fight or pack holding a call, no stopped or slow car ahead, and no incident logged. They stay in the standings (see [Cars that come and go](#cars-that-come-and-go)). The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), which keeps its multi-class, pit-exit traffic, yellow and stopped-car calls out of Lone Qualify; our code is our own. **Not yet seen live.** |
+| `extra["not_driving"]` | `IsReplayPlaying`, `IsOnTrack` with your car's `CarIdxTrackSurface`, `TeamRacing` | Why you are not driving your car now, or None: "replay" (a replay playing, at live time too: watching the race from outside the car, or the app started during a replay), "team-mate" (a team race, and your car in the world with `IsOnTrack` false for a second: a team-mate's stint), "not in car" (the same outside a team race). Then `extra["in_realtime"]` is False, as at Le Mans Ultimate's monitor: see [Not driving the car](#not-driving-the-car). **Not yet seen live.** |
 | `extra["no_racing"]` | `SessionState` | In a race, true until 15 s after `SessionState` first reaches 4 (racing), as with Le Mans Ultimate. Never set in practice or qualifying. |
 | `extra["sector_ends"]` | `SplitTimeInfo` sector starts | With three sectors, the starts of sectors 2 and 3. With more, the two split points nearest a third and two thirds of the lap. Saved with the map. |
 | `extra["session_state"]`, `extra["session_flags"]` | `SessionState`, `SessionFlags` | Sent for checking; nothing in the app reads them. |
@@ -198,7 +199,9 @@ ahead, two cars, 3 seconds.", once per group; see the user manual's
 slower comes from `CarClassRelSpeed` first. A car is stopped (never called)
 when its `speed_kph` above, from how fast its lap distance grows, is under 11
 mph; a car on pit road or out of the race (`ReasonOutStr`) is never called
-either.
+either. In Lone Qualify none of these calls is made, nor the blue flag, and
+the traffic box shows no car (`state["traffic"]["quiet"]` "lone qualify"): the
+other cars are on their own track.
 
 A car of your own class a lap or more up that comes up behind you to lap you
 is called once in a race, 4 to 0.6 seconds behind ("Class leader behind, car
@@ -466,7 +469,20 @@ have no sector times.
 
 ### Cars that come and go
 
-- A car never in the world this session is left out.
+- In a race, a car never in the world this session is left out.
+- Outside a race (practice, qualifying, Lone Qualify, warm-up) a car never in
+  your world is kept all the same when it has a place (`CarIdxPosition`, else
+  the session's `ResultsPositions` `Position`), a best lap (`CarIdxBestLapTime`,
+  else its `FastestTime`) or a results row: in the pits, standing still, its
+  laps the larger of `CarIdxLapCompleted` and the results' `LapsComplete`, its
+  last lap the results' `LastTime`. In Lone Qualify the other cars are on their
+  own track, and a car can be in the garage since before the app started;
+  without this the standings held you alone. Outside a race the results'
+  `Position` also places any car whose `CarIdxPosition` is 0. As
+  [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) does it (MIT
+  licence: practice and qualifying places from `CarIdxPosition`, else the
+  results, and the results' lap count for a car not in the world); our code is
+  our own. **Not yet seen live.**
 - A car that goes to the garage stays in the list, in the pits, standing still,
   with its last laps, so the classification holds.
 - Spectators (`IsSpectator`) are left out.
@@ -486,6 +502,44 @@ a rival and is never an incident.
 - This is checked before the restart rule, so coming back to live carries on in
   the same session. While the message shows, no old snapshot is served as
   current.
+- `IsReplayPlaying` with the clock at live time (watching the race from outside
+  the car, or the app started during a replay) is not a wait: the standings go
+  on, but nothing is taken from your car (see
+  [Not driving the car](#not-driving-the-car)). Main says "Replay playing".
+
+### Not driving the car
+
+You are not driving your car when a replay is playing (`IsReplayPlaying`, at
+any clock), or when your car is in the world with `IsOnTrack` false for a
+second (a team-mate's stint; the second keeps the moment of getting in from
+counting). `extra["not_driving"]` says which: "team-mate" in a team race,
+"replay", or "not in car" outside a team race. Then:
+
+- The standings go on, from the `CarIdx` arrays, your car's place and laps
+  included.
+- Your own car's telemetry is not read as live: `FuelLevel`, the tread, the
+  tyre temperatures, `PitRepairLeft`, `PitOptRepairLeft` and
+  `PlayerCarMyIncidentCount` stay at their last readings with you driving
+  (iRacing sends a team member who is not driving no fuel figure, so the tank
+  never reads empty), and your car's speed, pit road and off-track reading come
+  from the `CarIdx` arrays, not `Speed`, `OnPitRoad` and `PlayerTrackSurface`.
+  These are held from the first moment `IsOnTrack` goes false. During a
+  replay with your car in the garage they are read as before (the fuel set
+  there, the garage's new tyres).
+- `extra["in_realtime"]` is False, as at Le Mans Ultimate's monitor: no lap
+  time, fuel or energy burn, tyre wear, practice data run or car book figure is
+  taken from the car (every lap with any of it not driven by you is not a clean
+  lap, and the lap log says why: `not_driven`), and no call is made at all, in
+  the pit lane too (the stop is not yours to hear). The plans, the brief and
+  the keys go on.
+- Main shows "Replay playing", "Team-mate driving" or "Not in the car" beside
+  the flag.
+
+Back in the car, everything is read live again at once; the first lap is not a
+clean one. The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4)
+(MIT licence), whose fuel sums stop while `IsReplayPlaying` is set, as the data
+then "tends to be junk"; our code is our own. **Not yet seen live:** what
+iRacing sends a team member who is not driving.
 
 ### Sessions and restarts
 
@@ -631,6 +685,9 @@ python -m race_engineer.iracing_source
       mirrored (else flip `_LapRecorder.HEADING_SIGN`). It is saved as
       `tracks/iracing-<track>.json`. Sector boundaries match iRacing's splits.
 - [ ] Practice and qualifying places (iRacing's own position).
+- [ ] Watching live from outside the car (`IsReplayPlaying` at live time): Main
+      says "Replay playing" beside the flag, the standings move, and the fuel
+      shown is the last figure from your own driving.
 - [ ] Replays: opening the replay mid-session says "Replay playing", and coming
       back to live carries on in the same session. A replay file from disk says
       the same.
@@ -699,6 +756,10 @@ python -m race_engineer.iracing_source
       the track, "Stopped car ahead, off track." about 8 seconds before it,
       no call for a car on the pit approach (surface 2), and nothing in a Lone
       Qualify session (`SessionType` "Lone Qualify").
+- [ ] Lone Qualify: the other cars in the standings with their places and best
+      laps (`CarIdxPosition`, the session's `ResultsPositions`), whether they
+      are in the world (`CarIdxTrackSurface`) or not, and no traffic call, no
+      blue flag, no "Clear." and no incident about them.
 - [ ] A spin and some contact: `PlayerCarMyIncidentCount` going up by the
       points iRacing shows (and how quickly), `PitRepairLeft` and
       `PitOptRepairLeft` after damage, counting down in the stall and reading 0
@@ -708,7 +769,8 @@ python -m race_engineer.iracing_source
       the gaps the Timing panel shows; none on the lap before a stop, the in-lap
       or the out-lap.
 - [ ] A team race: whose name is shown, and what fuel reads while a team-mate
-      drives. Whether `UserName` changes to the driver in the car at a swap
+      drives (`FuelLevel`, `IsOnTrack` false with the car on the track: Main
+      says "Team-mate driving" and no call is made). Whether `UserName` changes to the driver in the car at a swap
       (the driver table on the main screen says "from the game"), and whether
       the session id stays the same through a swap.
 - [ ] The sim runs cleanly with the app attached, and polls stay fast with a full

@@ -89,7 +89,16 @@ and troubleshooting, in plain words. This README is the project overview.
   the monitor or in the garage screen no lap counts and no driving call is
   made, while the garage's calls, the pit menu, the plan and the brief go on.
   Laps the AI drives in your car do not count either (the idea from
-  CrewChief). iRacing's replays are paused the same way.
+  CrewChief). iRacing's replays are paused the same way. With iRacing,
+  watching the race live from outside the car or a team-mate's stint keeps
+  the standings going but counts nothing from your car (the fuel shown stays
+  at your own last figure, never an empty tank) and says nothing, in the pits
+  too; Main shows "Replay playing" or "Team-mate driving". Not yet seen live.
+- **iRacing's Lone Qualify:** the other cars are on their own track, so
+  Bernie says nothing about any of them (no traffic, slower class, blue flag,
+  "Clear.", stopped car or incident), and the standings keep them with their
+  places and best laps, as they keep a car that has sat in the garage since
+  before the app started (the idea from CrewChief). Not yet seen live.
 - **Laps the game does not count (Le Mans Ultimate):** a lap the game takes
   away (track limits, a cut) sets no lap time, pace, best lap, sector best,
   practice data or car book figure, for your car or any other car (the game's

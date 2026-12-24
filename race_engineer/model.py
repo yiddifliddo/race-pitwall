@@ -180,15 +180,26 @@ def has_full_course_yellow(snap) -> bool:
     return isinstance((getattr(snap, "extra", None) or {}).get("full_course_yellow"), bool)
 
 
+# iRacing: the player not driving the car at all (extra["not_driving"], iracing_source): a replay playing
+# (at live time too), a team-mate driving it (a team race), or the car on the track without the player
+# in it outside a team race. As at the monitor, nothing is counted from the car, and here no call at all
+# is made, in the pit lane too (pitcalls.py); the standings go on and Main says why.
+NOT_IN_CAR = ("replay", "team-mate", "not in car")
+
+
 def not_driven(snap) -> str | None:
     """Why the player's car is not being driven live by the player now, or None (it is, or the source
     does not say). "monitor": the driver is at the monitor or in the garage screen (Le Mans Ultimate's
     mInRealtime 0, extra["in_realtime"] False): nothing is counted from the car (no lap, fuel, wear or
     practice figure) and no driving call is made, while the garage's calls, the pit menu, the plan and
     the brief go on. "ai": the AI is driving the player's car (extra["player_control"] "ai"): its laps
-    are not clean ones, quietly (nothing is said about it). A replay is never a snapshot at all (its
-    source waits instead: lmu_source.REPLAY, iracing_source.REPLAY)."""
+    are not clean ones, quietly (nothing is said about it). iRacing (NOT_IN_CAR, extra["not_driving"],
+    with extra["in_realtime"] False): "replay", "team-mate" or "not in car": as "monitor", and no call
+    in the pit lane either. A replay gone back in time is never a snapshot at all (its source waits
+    instead: lmu_source.REPLAY, iracing_source.REPLAY)."""
     extra = getattr(snap, "extra", None) or {}
+    if extra.get("not_driving") in NOT_IN_CAR:
+        return extra["not_driving"]
     if extra.get("in_realtime") is False:
         return "monitor"
     if extra.get("player_control") == "ai":

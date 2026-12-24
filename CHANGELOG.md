@@ -103,6 +103,40 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- iRacing: Lone Qualify and cars not on the track with you. In Lone Qualify
+  the other cars are on their own track (iRacing still sends them in the
+  telemetry), but the app treated them as if they were on yours: a faster
+  car closing behind, a slower class ahead, a blue flag, "Clear." after a
+  "pass", a fight or a pack holding Bernie's calls, and a car "stopped" on
+  the map's incident list could all come from cars that were never there,
+  on your most important laps. Now in Lone Qualify nothing is said about any
+  other car, the traffic box shows none, and no incident is logged. And the
+  standings left out every car that was never in your world: in Lone Qualify
+  you were P1 of 1, and in practice or qualifying a car that set a time and
+  went to the garage before the app started was missing. Now, outside a
+  race, such a car is kept, in the pits, with its place (iRacing's position,
+  else the session's results), its best and last laps and its laps from the
+  results; the results also place a car whose live position is still 0. A
+  race leaves out a car never on the track, as before. The ideas come from
+  CrewChief V4 (MIT licence), which keeps these calls out of Lone Qualify
+  and takes practice and qualifying places from the results the same way;
+  our code is our own. Not yet seen live. Le Mans Ultimate as it was.
+- iRacing: nothing measured while you are not driving. With a team-mate
+  driving your car, or watching the race live from outside the car (a
+  replay at live time, or the app started during a replay), the app read the
+  car's own telemetry as yours: an empty or stale fuel figure could show a
+  dry tank, feed a lap's burn and bring "box" calls, and Bernie talked to a
+  driver who was not in the car. Now, while a replay plays or your car is on
+  the track with iRacing's IsOnTrack false (for a second, so getting in does
+  not count), the standings go on but nothing is taken from your car: the
+  fuel, the tread and the repair stay at your last figures (never an empty
+  tank), no lap time, fuel burn, tyre wear, practice data run or car book
+  figure is taken (the lap log says why), and no call is made, in the pits
+  too. Main shows "Replay playing", "Team-mate driving" or "Not in the car"
+  beside the flag. Back in the car it is all read live again at once. A
+  replay gone back in time is still the wait it was. The idea comes from
+  CrewChief V4 (MIT licence: its fuel sums stop while a replay plays); our
+  code is our own. Not yet seen live. Le Mans Ultimate as it was.
 - iRacing: tyre temperatures only from the pit stall. iRacing measures the
   tyre temperatures (and the tread) only with the car in its pit stall; on
   track the figures stay frozen at the last stall reading. The app took them

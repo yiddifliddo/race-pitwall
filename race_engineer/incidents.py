@@ -8,6 +8,8 @@ Three things are never incidents:
 - the player's own car: the driver knows, and their own spin is not a place to
   be warned about;
 - a car in the pit lane or the garage;
+- any car in iRacing's Lone Qualify (extra["lone_qualify"]): the other cars there are on their own
+  track, never on the player's (CrewChief V4 makes no yellow or stopped-car call there);
 - the field going slowly together (a grid, a formation lap, the pack bunched
   under a full-course yellow or behind iRacing's pace car, a stopped session). The source says so when it knows
   (extra["no_racing"]), and the detector also sees it for itself: when more
@@ -32,6 +34,9 @@ class IncidentDetector:
 
     def update(self, snap: Snapshot) -> None:
         if snap.finished or snap.elapsed_s < self.grace_s or snap.extra.get("no_racing"):
+            return
+        if snap.extra.get("lone_qualify") is True:
+            self._slow.clear()          # no car stopped on the player's track: there is none on it
             return
         if self._field_is_slow(snap):
             self._slow.clear()          # whoever is still stopped when racing resumes is timed from then

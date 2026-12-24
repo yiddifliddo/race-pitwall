@@ -499,6 +499,14 @@ THE VOICE
   At the monitor or in the garage screen no lap counts and no driving call is
   made; the garage's calls, the pit menu, the plan and the brief go on. Laps
   the AI drives in your car do not count either (the idea from CrewChief).
+  iRacing: watching the race live from outside the car, or a team-mate's
+  stint, keeps the standings going but counts nothing from your car (the
+  fuel shown stays at your own last figure) and says nothing, in the pits
+  too; Main shows "Replay playing" or "Team-mate driving". In Lone Qualify
+  the other cars are on their own track: nothing is said about any of them
+  (no traffic, blue flag, "Clear.", stopped car or incident) and the
+  standings keep them, as they keep a car in the garage since before the app
+  started (the idea from CrewChief). Not yet seen live.
   Laps the game does not count (Le Mans Ultimate): a lap the game takes away
   (track limits, a cut) sets no lap time, pace, best lap, sector best,
   practice data or car book figure, for your car or any other car (the
