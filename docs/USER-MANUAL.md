@@ -17,6 +17,7 @@ every number are in [STRATEGY.md](STRATEGY.md).
 - [The main screen](#the-main-screen)
 - [The pit screen](#the-pit-screen)
 - [The chequered flag](#the-chequered-flag)
+- [The last lap after the clock](#the-last-lap-after-the-clock)
 - [The stops page](#the-stops-page)
 - [The review page](#the-review-page)
 - [Race plan](#race-plan)
@@ -1258,6 +1259,22 @@ anywhere on it to close it at once.
 - If the browser cannot play the video, nothing is shown and the screen is as
   it was.
 
+## The last lap after the clock
+
+In Le Mans Ultimate's practice, qualifying and warm-up, the lap you are on
+when the clock runs out still counts once you finish it, though the game
+already says the session is over. So Bernie keeps going until you cross the
+line: the lap time, sector and best lap calls are made as on any lap ("Lap
+1:39.2, best lap." at the line). Then she goes quiet, as at the end of any
+session. She goes quiet at once if you drive into the pits or go back to the
+garage instead (or to the monitor), and 10 minutes after the clock ran out if
+you never finish the lap. That last lap counts for the fuel, energy and tyre
+wear figures, and for a practice data run (see
+[Practice data run](#practice-data-run)).
+
+A race is as it was: the leader's chequered flag ends it, and you finish at
+your own next crossing of the line.
+
 ## The stops page
 
 Address `/stops`, the **Stops** tab. It will show rivals' pit stops once the
@@ -1911,7 +1928,12 @@ start light, fill to 100% at the stop · ✓ done 2026-12-21", "90 minutes:
 start full, top up to 100% at the stop · still to do". A session counts as
 done when its run was driven to the end of its plan (the stop made, the
 second stint driven). A run stopped early, or cut short by the session's end,
-keeps what it measured but does not count. A 60 minute run that started full
+keeps what it measured but does not count. If the clock runs out during the
+second stint, finish the lap you are on: in Le Mans Ultimate that lap still
+counts, Bernie counts its fuel, energy and tyre wear, and the run ends after
+it with "Data run complete." when the plan is done. If the clock left the
+second stint only that one lap short of its plan, it still counts as the
+session: you drove every lap there was. A 60 minute run that started full
 because Bernie said so (she knew too little for a light start, or the car is
 too thirsty for one: see below) counts as the 60 minute session. Only a full
 start you chose against her light call does not, unless it measured the lap

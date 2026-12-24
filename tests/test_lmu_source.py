@@ -471,6 +471,11 @@ class LmuSourceTests(unittest.TestCase):
                 info.mGamePhase, self.me.mFinishStatus = 8, 1
                 self.game.place_car(self.me, 15.0, 4)
                 self.game.publish(3700.0)
+                # Over the line after the clock (the lap after the clock, ClockLap): that update still
+                # counts the lap, the next one is the finish.
+                st = eng.update(src.poll())
+                self.assertFalse(st["session"]["finished"])
+                self.game.publish(3701.0)
                 st = eng.update(src.poll())
                 self.assertTrue(st["player"]["finished"])
                 self.assertIsNone(st["chequered"])

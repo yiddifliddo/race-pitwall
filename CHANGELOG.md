@@ -33,6 +33,21 @@ While the version starts with 0, anything can still change between versions.
 
 ### Fixed
 
+- Le Mans Ultimate: the last lap after the clock in practice, qualifying and
+  warm-up. When the clock runs out the game goes straight to "session over",
+  but the lap you are on still counts once you finish it. Bernie used to go
+  quiet at once, so that lap's time, best lap and sector calls were never
+  said, and a practice data run ended at the clock, without that lap's fuel,
+  energy and tyre wear, cut short by the session's end, so the 60 or 90
+  minute session it had driven to the end did not count. Now
+  the session is over only once you finish that lap at the line, or you are
+  back in the pits or the garage (or at the monitor, or 10 minutes after the
+  clock ran out). Until then the lap time, sector and best lap calls go on as
+  on any lap: "Lap 1:39.2, best lap." at the line, then quiet. The data run
+  counts that lap and ends after it with "Data run complete.". A second stint
+  that the clock left one lap short of its plan, with that last lap driven to
+  the line, is the end of the plan and counts as the practice session. Races
+  are as they were: the leader's flag ends them.
 - Le Mans Ultimate: Bernie no longer calls race-hot tyres cold. The tyre
   temperatures are now read and judged the way CrewChief does it, and
   CrewChief gets Le Mans Ultimate's right. At each of a tyre's three points

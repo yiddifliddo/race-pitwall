@@ -363,6 +363,8 @@ RACE DAY BRIEF, RACE PLAN AND PRACTICE DATA RUN (simulated only so far)
      big green letters ("60 minute session done"); the yellow line under it
      says only what is still to do. A full start Bernie called counts as the
      60 minute session.
+     If the clock runs out on the last stint, finish the lap you are on: it
+     still counts, and Bernie calls its lap time at the line.
 
   Results folder: the app finds Le Mans Ultimate's results folder by itself.
   Then the empty box on the Setup page says "Found automatically, nothing to

@@ -1638,7 +1638,7 @@ class DataRun:
                still_s=None, est_stop_s=None, pit_times: dict | None = None,
                lane_loss_s=None, cold_tyre_s=None, wear_per_lap=None, burn_measured: bool | None = None,
                tyre_name: str | None = None, wear_rates=None, tyre_list=None, speed_kph=None,
-               rules: dict | None = None) -> None:
+               rules: dict | None = None, clock_out: bool = False, at_line: bool = False) -> None:
         """Once every update, with what the engineer has (leave out, or give None for, what it has
         not):
 
@@ -1649,6 +1649,12 @@ class DataRun:
                         there by the menu: rejoin.entry_seen)
           standing      stood still (under the pit-stop log's speed for it)
           elapsed_s, time_left_s, over      the session clock, and the session is over
+          clock_out     the clock has run out and the car is on the lap it was on then, which still
+                        counts (practice, qualifying, warm-up: the source's extra["clock_lap"] or
+                        ["clock_lap_done"]): no time left, never "no clock" (an hour)
+          at_line       with `over`: that lap was finished at the line before the session ended
+                        (extra["clock_lap_done"]). A second stint then one lap short of the plan's
+                        end was driven to the session's very end: completed by its plan
           fuel_l, energy_pct, capacity_l    in the car now (energy None: a car without it), the tank
           tyre_age, tyre_set                laps on the set fitted, and which set it is (a count)
           lap_s, fuel_per_lap, energy_per_lap   the lap time and burn the engineer plans on
@@ -1692,6 +1698,7 @@ class DataRun:
                 f.pop(key, None)                 # a reading of now: not kept when it is not given
         if isinstance(fuel_item, bool):
             f["fuel_item"] = fuel_item
+        f["clock_out"] = bool(clock_out)
         if isinstance(burn_measured, bool):
             f["burn_measured"] = burn_measured
         name = tyre_name.strip()[:CAR_MAX] if isinstance(tyre_name, str) else ""
@@ -1726,7 +1733,13 @@ class DataRun:
             return
         in_pit = bool(in_pit)
         if over:
-            self._finish()
+            # Ended by the clock with the last lap finished at the line (at_line): a second stint one
+            # lap short of the plan's end had no more laps to drive (the plan's laps are the clock's
+            # forecast, the out-lap slower than it): the end of the plan, as an in-lap on its last lap
+            # is (in the pit lane as the session ends, too: the in-lap rule below).
+            last = ((bool(at_line) or bool(in_pit)) and self.phase == "run2" and self._plan is not None
+                    and f.get("laps", 0) + 1 >= self._plan["end_lap"])
+            self._finish(reached=last)
         elif self.phase == "garage":
             self._in_garage(in_pit)
         elif self.phase == "run2":
@@ -2028,6 +2041,8 @@ class DataRun:
         left of it since the car first left the pits (all of it before then), or the clock when
         that shows less."""
         clock = _pos(self._f.get("time_left_s"))
+        if clock is None and self._f.get("clock_out"):
+            clock = 1.0                          # run out, the last lap still on: none left, never "no clock"
         if self.run_s is None:
             return clock
         left = self.run_s

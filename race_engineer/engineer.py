@@ -2597,7 +2597,11 @@ class Engineer:
             wear_rates=self.tyres.rates(self.tyres.condition), tyre_list=self.compounds.available,
             # The session's fuel use and tyre wear multipliers (the game's settings): the car book
             # keeps the run's burn and wear at 1x.
-            rules=x.get("session_rules"))
+            rules=x.get("session_rules"),
+            # Outside a race, the lap the car is on as the clock runs out still counts (the source's
+            # clock_lap, then clock_lap_done once it is over the line): no time left, and the session
+            # over with that lap done at the line.
+            clock_out=bool(x.get("clock_lap") or x.get("clock_lap_done")), at_line=x.get("clock_lap_done") is True)
         if lap_done:
             corners = [tr.last_lap_used if tr.last_lap_counted and tr.last_lap_used else None
                        for tr in self.tyres.trackers]

@@ -1647,6 +1647,72 @@ class _LapTrails:
         return ready
 
 
+# -- the lap after the clock (practice, qualifying, warm-up) ------------------
+
+CLOCK_LAP_MAX_S = 600.0      # the lap after the clock: over this long after the clock ran out, the session is over anyway
+
+
+class ClockLap:
+    """The player's lap in progress when the clock runs out outside a race.
+
+    In practice, qualifying and warm-up Le Mans Ultimate goes straight to game phase 8 (session over)
+    as the clock runs out, while the lap the player is on still counts once it is finished. So the
+    session is over for this car (Snapshot.finished) only once that lap has been finished at the line,
+    or the car is back in the pits or the garage (or the driver at the monitor, or the game puts the
+    car out), and until then the lap time, sector and best lap calls go on as on any lap. The update
+    that crosses the line is not over yet, so the lap is logged, called and counted as any other (the
+    practice data run's last lap with it); from the next one the session is over. A car already in the
+    pits or the garage as the clock runs out (or already finished: the game's mFinishStatus) is over
+    at once. CLOCK_LAP_MAX_S after the clock ran out the session is over in any case (a car stopped on
+    the track). Races are not this: there the leader's flag ends it, as ever. NOT YET SEEN LIVE: the
+    game counting that lap (mTotalLaps up, mFinishStatus 1 at the line).
+
+    update() gives (over, state): state None outside it, "lap" while the lap is driven, "done" from
+    the update that crossed the line on (extra["clock_lap"], ["clock_lap_done"])."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._laps: int | None = None           # the laps done when the clock ran out (None: not run out)
+        self._at: float | None = None            # session time it ran out
+        self._crossed = False                    # the lap was finished at the line, on an earlier update
+        self._over = False
+        self._prev: int | None = None            # the laps done on the update before
+
+    def update(self, *, ended: bool, laps: int, finish_status: int, in_pit: bool, live: bool,
+               et: float) -> tuple[bool, str | None]:
+        """`ended`: the game says the session is over (phase 8) or the player finished (mFinishStatus
+        1); `laps` the player's laps done, `in_pit` in the pit lane or the garage, `live` the driver in
+        the car (mInRealtime), `et` the session time."""
+        prev, self._prev = self._prev, laps
+        if self._over:
+            return True, "done" if self._crossed else None
+        if not ended:
+            return False, None
+        if self._laps is None:
+            # The clock has just run out (or the app has just come in). Crossing the line on this very
+            # update with the game already saying finished: that crossing is the lap's end.
+            self._at = et
+            if finish_status == 1 and prev is not None and laps > prev and not in_pit:
+                self._laps, self._crossed = prev, True
+                return False, "done"
+            if finish_status != 0 or in_pit or not live:
+                self._over = True
+                return True, None
+            self._laps = laps
+        if self._crossed:
+            self._over = True                    # the update after the line
+            return True, "done"
+        if laps > self._laps or finish_status == 1:
+            self._crossed = True                 # over the line: this update still counts the lap
+            return False, "done"
+        if finish_status != 0 or in_pit or not live or et - self._at > CLOCK_LAP_MAX_S:
+            self._over = True
+            return True, None
+        return False, "lap"
+
+
 # -- the source ---------------------------------------------------------------
 
 class LmuSource:
@@ -1664,6 +1730,7 @@ class LmuSource:
         self._outline: _Outline | None = None
         self._trails: _LapTrails | None = None   # each car's lap in progress for the map, per session
         self._counted = CountedLaps()           # each car's laps the game counts (mCountLapFlag), per session
+        self._clock_lap = ClockLap()             # outside a race, the lap after the clock (per session)
         self._reset()
 
     def _reset(self) -> None:
@@ -1676,6 +1743,7 @@ class LmuSource:
         self._penalty: tuple | None = None       # (kind, reason, stop-and-go seconds) of the player's last one
         self._green_at: float | None = None
         self._counted.reset()
+        self._clock_lap.reset()
         if self._api:
             self._api.clear()
 
@@ -1832,7 +1900,15 @@ class LmuSource:
                 self._sector.pop(v.mID, None)
         self.outline_rev = outline.rev
 
-        finished = phase == 8 or me.mFinishStatus != 0
+        status = int(me.mFinishStatus)
+        if is_race:
+            finished, clock_lap = phase == 8 or status != 0, None
+        else:
+            # Practice, qualifying, warm-up: the lap the player is on as the clock runs out still
+            # counts, so the session is over only once it is done (ClockLap).
+            finished, clock_lap = self._clock_lap.update(
+                ended=phase == 8 or status != 0, laps=max(0, me.mTotalLaps), finish_status=status,
+                in_pit=bool(me.mInPits or me.mInGarageStall), live=realtime, et=et)
         # Phase 6: the game shows a yellow all round the track (the module notes). Not a full-course
         # yellow: nothing slows the field, so it is only lit sectors, like any local yellow.
         all_yellow = phase == 6
@@ -1980,7 +2056,11 @@ class LmuSource:
                    # its own (time_left_s folds the two together), and whether the player's own
                    # race is over (`finished` is also true once the leader has taken the flag).
                    "max_laps": lap_limit, "clock_left_s": clock if clock > 0 else None,
-                   "player_finished": me.mFinishStatus != 0,
+                   # Outside a race, a lap finished at the line after the clock ran out is the player's
+                   # finish too (ClockLap). While that lap is driven extra["clock_lap"] is True; from
+                   # the update that crossed the line on, extra["clock_lap_done"] is.
+                   "player_finished": status != 0 or clock_lap == "done",
+                   "clock_lap": clock_lap == "lap", "clock_lap_done": clock_lap == "done",
                    "session": info.mSession, "game_phase": phase, "raining": info.mRaining,
                    "track_temp_c": info.mTrackTemp, "ambient_temp_c": info.mAmbientTemp,
                    "wetness": info.mAvgPathWetness,

@@ -178,7 +178,7 @@ In words:
 |---|---|---|
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
 | `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `not_driven()` |
-| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails` |
+| `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails`, `ClockLap` |
 | `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
 | `simulator.py` | A made-up multiclass race | `Simulator` |
@@ -458,6 +458,19 @@ agree. On top of the raw data it:
   `lapcount.CountedLaps`: `CarSnap.lap_counts` for the lap in progress,
   `last_lap_counts` for the lap before), and the best lap with a lap the game
   did not count left out;
+- outside a race, ends the session after the lap after the clock (`ClockLap`):
+  the game goes straight to phase 8 (session over) as the practice, qualifying
+  or warm-up clock runs out, while the player's lap in progress still counts,
+  so `Snapshot.finished` turns true only on the update AFTER the one that
+  crossed the line with that lap (the crossing update logs, calls and counts
+  it: the engineer freezes nothing and the radio is not quiet yet), or at once
+  with the car in the pits or the garage, at the monitor, out (DNF, DQ), or
+  `CLOCK_LAP_MAX_S` (600 s) after the clock ran out. `extra["clock_lap"]` while
+  that lap is driven, `extra["clock_lap_done"]` (and `player_finished`) from
+  the line on; the practice data run takes them as no time left and, with the
+  session over, the second stint driven to the session's end
+  (`DataRun.update`'s `clock_out` and `at_line`). In a race, phase 8 is the
+  finish at once, as ever;
 - sets `session_id`, which changes when the track, the session number, the track
   length or the player's car changes, or when the session clock goes back by more
   than 5 s (a restart).

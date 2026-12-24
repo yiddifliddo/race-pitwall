@@ -403,7 +403,13 @@ reaches zero, not only on you. The app forecasts:
 3. Nobody finishes with more laps than the leader.
 
 Only a race session ends on the leader. In practice and qualifying the app
-works from your own car and the clock.
+works from your own car and the clock. In Le Mans Ultimate the lap you are on
+as the practice, qualifying or warm-up clock runs out still counts, though the
+game goes straight to "session over": the session is over only once that lap
+is finished at the line (or the car is back in the pits or the garage, at the
+monitor, out, or 10 minutes after the clock ran out: `lmu_source.ClockLap`).
+The update over the line still logs, calls and counts the lap; the next one is
+over.
 
 Once the clock has run out and the leader has crossed the line, the count is a
 fact, not a forecast, and it stops changing.
@@ -2814,6 +2820,16 @@ kind of tyre, what the plans above would otherwise assume.
   rest, never more than the 100% fill reaches less 0.3 lap.
   With fewer than 12 laps left (8 + 3 clean laps after the out-lap + 1) there is
   no stop.
+- **The end of the clock.** In Le Mans Ultimate the lap the car is on as the
+  clock runs out still counts (see above): the run is fed it as any lap, with
+  no time left (`clock_out`: never "no clock", an hour), and its fuel, energy
+  and tyre wear are counted at the line before the session is over. Stint 2's
+  last lap there is the end of the plan as ever ("Data run complete."). With
+  the session then over and that lap finished at the line (`at_line`), a stint
+  2 one lap short of the plan's end is the end of the plan too, as a car in
+  the pit lane on its last lap is: the plan's laps are the clock's forecast,
+  and the out-lap is slower than it. Two laps short, or the session over in
+  the middle of a lap, is cut short by the session's end, as ever.
 - **The start load.** The 90 kind: 100% energy; the ratio the car book
   measured, with its margin, else the ratio the pit menu is set to now (the
   game's own, which is cautious; `ratio_from` `"menu"`); litres = 100 x ratio,

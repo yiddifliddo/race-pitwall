@@ -1109,7 +1109,10 @@ two stints carry different loads: that is what lets the lap time a litre costs
 be measured. (In an hour the car often still holds more than the stop's
 target: set it as called and only the tyres go on.) Drive in and out of the
 pit lane: going back to the garage by the menu measures nothing ("That was the
-garage, not a pit stop."). At the end: "Data run complete." and what was
+garage, not a pit stop."). If the clock runs out during the last stint,
+finish the lap you are on: in Le Mans Ultimate that lap still counts, and
+Bernie keeps calling it (its lap time and best lap at the line) and counts it.
+At the end: "Data run complete." and what was
 measured, saved per game, track, car model and kind of tyre in
 `logs\car-book.json` (the car book). Next time the Race Day Brief plans on those
 figures for that car at that track, and the next data run
