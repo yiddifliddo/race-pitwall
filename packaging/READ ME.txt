@@ -514,6 +514,12 @@ THE VOICE
   race the laps left and the fuel to the end allow for iRacing's white-flag
   rule, which can add a lap after the clock, and a clock set going again at
   the white flag adds nothing (the ideas from CrewChief). Not yet seen live.
+  iRacing's small quirks: a driver who takes over a car slot another left
+  starts with a clean record (outside a team race), every car of one class
+  shows one class, the odd wild speed is ignored, and with more than 64 cars
+  Main says if your car is past what iRacing sends: close iRacing, then in
+  Documents\iRacing\app.ini under [Misc] set irsdkLogAllCar=1 (the app never
+  edits it). The ideas from CrewChief. Not yet seen live.
   Laps the game does not count (Le Mans Ultimate): a lap the game takes away
   (track limits, a cut) sets no lap time, pace, best lap, sector best,
   practice data or car book figure, for your car or any other car (the

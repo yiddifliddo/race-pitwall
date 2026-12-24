@@ -300,7 +300,7 @@ class AwayReaderTests(_Stand):
         self.assertIsNone(s.extra["not_driving"])
         self.assertEqual(s.fuel_l, 60.0)                              # held from the first moment all the same
         self.wear(0.0)                                                # nothing sent for the car meanwhile
-        self.place(7, 1800.0, 3)
+        self.place(7, 650.0, 3)                                       # 50 m in the second: a speed a car can do
         s = self.poll()
         self.assertEqual((s.extra["not_driving"], s.extra["in_realtime"]), ("team-mate", False))
         self.assertEqual(s.fuel_l, 60.0)                              # the last good figure, never an empty tank

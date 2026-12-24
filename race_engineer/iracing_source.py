@@ -90,7 +90,21 @@ How fields are interpreted (see IracingSource._snapshot):
   (across the line the two can disagree for an update). The engineer turns gaps into seconds with
   it until its own lap profile has a lap. NOT YET SEEN LIVE.
 - Speed of other cars: iRacing gives only the player's; the others are worked out
-  from how fast their lap distance changes.
+  from how fast their lap distance changes. iRacing sends the odd wild speed (over 400 m/s for
+  the player; other cars' positions jump when the network corrects them): a speed that is not
+  possible, over SPEED_MAX_MS (110 m/s) or below SPEED_MIN_MS (-20 m/s), CrewChief V4's limits,
+  is never used. The car keeps its last good speed (the map's slow check too: a spike neither
+  counts for the map nor throws away the lap being drawn).
+- Classes: one class per CarClassID (class_names), named by the first short name a car of
+  that class has (CarClassShortName, mapped as CLASS_NAMES), else a class word in one of its
+  cars' names, else "Class <id>"; two class IDs never share a name, and WeekendInfo
+  NumCarClasses 1 makes every car the player's class, as CrewChief V4 keys classes.
+- A car slot (CarIdx) taken over by a different driver outside a team race (its CarNumber,
+  UserID or CarPath changed; one missing for an update is no change: new_driver) starts a fresh
+  record, as CrewChief V4 rebuilds its opponent: no stops, lap timing or speed carried over.
+- The telemetry arrays hold 64 cars unless iRacing's app.ini has irsdkLogAllCar=1 ([Misc]).
+  A car past them is not in the telemetry; the player's own car past them is said plainly on
+  Main (PAST_ARRAYS) instead of waiting for the car for good. The app never edits app.ini.
 - Fuel capacity is DriverCarFuelMaxLtr x DriverCarMaxFuelPct (a series can limit the
   tank). iRacing has no virtual energy: energy_pct is always None.
 - Tyre tread: iRacing measures tyre wear only when the car is in its pit stall (it is
@@ -461,13 +475,16 @@ def grid_order(info: dict, classes: dict[int, str]) -> dict[int, int]:
     return out
 
 
-def class_speeds(drivers: list[dict]) -> dict:
-    """{"class_rel_speed": {class: CarClassRelSpeed}, "class_est_lap_s": {class: CarClassEstLapTime}}."""
+def class_speeds(drivers: list[dict], names: dict[int, str] | None = None) -> dict:
+    """{"class_rel_speed": {class: CarClassRelSpeed}, "class_est_lap_s": {class: CarClassEstLapTime}}.
+    `names`: car index -> the class shown (class_names); without it each car's class_name."""
     rel, est = {}, {}
     for d in drivers:
         if d.get("CarIsPaceCar") in (1, "1") or d.get("IsSpectator") in (1, "1"):
             continue
-        cls = class_name(str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""), d.get("CarClassID"))
+        idx = _int(d.get("CarIdx"), -1)
+        cls = names[idx] if names and idx in names else class_name(
+            str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""), d.get("CarClassID"))
         r, e = _num(d.get("CarClassRelSpeed")), _num(d.get("CarClassEstLapTime"))
         if r and r > 0:
             rel.setdefault(cls, r)
@@ -510,6 +527,16 @@ STALLED = "iRacing has stopped sending data. Waiting for it to start again."
 # Le Mans Ultimate classes they match. Anything else is shown as iRacing names it.
 CLASS_NAMES = {"gtp": "GTP", "lmdh": "GTP", "hypercar": "GTP", "lmp2": "LMP2", "lmp3": "LMP3",
                "gt3": "GT3", "gtd": "GT3", "gte": "GTE", "gtlm": "GTE", "gt4": "GT4", "tcr": "TCR"}
+
+# iRacing sends the odd wild speed (CrewChief V4: "we get some wild speed data occasionally (>400m/s)");
+# a speed outside these, in m/s, is not possible and is never used (CrewChief's own limits).
+SPEED_MAX_MS = 110.0
+SPEED_MIN_MS = -20.0
+
+# The player's car past the telemetry arrays (iRacing sends 64 cars unless irsdkLogAllCar is set).
+PAST_ARRAYS = ("Your car is not in iRacing's telemetry: this session has more cars than the {n} iRacing "
+               "sends to apps. Close iRacing, then in Documents\\iRacing\\app.ini under [Misc] set "
+               "irsdkLogAllCar=1, and start iRacing again.")
 
 LAP_TIME_WAIT_S = 3.0        # how long the game's own lap time may lag the lap count
 SPEED_SPAN_S = 0.5           # other cars' speed is worked out over about this much time
@@ -689,6 +716,87 @@ def class_name(short: str, screen: str = "", class_id=None) -> str:
         if word in CLASS_NAMES:
             return CLASS_NAMES[word]
     return f"Class {class_id}" if class_id not in (None, "") else "Unknown"
+
+
+def _racing_drivers(drivers: list[dict], pace_idx=None) -> list[dict]:
+    """The drivers that are cars in the session: not the pace car, not a spectator."""
+    return [d for d in drivers if isinstance(d, dict) and not _flag(d.get("CarIsPaceCar"))
+            and not _flag(d.get("IsSpectator")) and (pace_idx is None or _int(d.get("CarIdx"), -1) != pace_idx)]
+
+
+def class_names(drivers: list[dict], player_idx=None, num_classes=None, pace_idx=None) -> dict[int, str]:
+    """Car index -> the class shown, one name per class (CarClassID), as CrewChief V4 keys its classes.
+
+    class_name decided per car splits a class whose short name is empty when one of its cars has a
+    class word in its name and another has none ("Porsche 911 GT3 R" GT3, "Chevrolet Corvette Z06
+    GT3.R" not), and merges two classes whose short names map alike (GTD and GT3). So each CarClassID
+    is named once: the first short name one of its cars has (CLASS_NAMES), else a class word in one of
+    its cars' names, else "Class <id>". Two class IDs that come to the same name: the player's class
+    (else the lower ID) keeps it, the next takes its own short name as iRacing gives it if that is
+    another name, else "Class <id>". WeekendInfo NumCarClasses 1: one class, every car the player's
+    (CrewChief's single-class rule). A car with no CarClassID is named on its own (class_name)."""
+    cars = _racing_drivers(drivers, pace_idx)
+    groups: dict[int, list[dict]] = {}
+    for d in cars:
+        cid = _int(d.get("CarClassID"))
+        if cid is not None:
+            groups.setdefault(cid, []).append(d)
+    named: dict[int, str] = {}
+    for cid, members in groups.items():
+        members = sorted(members, key=lambda d: _int(d.get("CarIdx"), 0))
+        short = next((str(d.get("CarClassShortName") or "").strip() for d in members
+                      if str(d.get("CarClassShortName") or "").strip()), "")
+        name = class_name(short, "", cid) if short else ""
+        if not name:
+            for d in members:
+                guess = class_name("", str(d.get("CarScreenName") or ""), None)
+                if guess != "Unknown":
+                    name = guess
+                    break
+        named[cid] = name or f"Class {cid}"
+    mine = next((_int(d.get("CarClassID")) for d in cars if _int(d.get("CarIdx"), -1) == player_idx), None)
+    taken: dict[str, int] = {}
+    for cid in sorted(named, key=lambda k: (k != mine, k)):
+        name = named[cid]
+        if name in taken:
+            raw = next((str(d.get("CarClassShortName") or "").strip() for d in groups[cid]
+                        if str(d.get("CarClassShortName") or "").strip()), "")
+            key = raw.lower()[:-6].strip() if raw.lower().endswith(" class") else raw.lower()
+            name = raw if (raw and key != name.lower() and raw not in taken
+                           and raw not in named.values()) else f"Class {cid}"
+        named[cid] = name
+        taken[name] = cid
+    single = _int(num_classes) == 1 and mine in named
+    out = {}
+    for d in cars:
+        idx, cid = _int(d.get("CarIdx"), -1), _int(d.get("CarClassID"))
+        if single:
+            out[idx] = named[mine]
+        elif cid in named:
+            out[idx] = named[cid]
+        else:
+            out[idx] = class_name(str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""), None)
+    return out
+
+
+def plausible_speed(v) -> bool:
+    """A speed (m/s) that can be real: finite and within CrewChief V4's limits (SPEED_MIN_MS to
+    SPEED_MAX_MS). iRacing sends the odd wild figure (over 400 m/s)."""
+    return v is not None and isinstance(v, (int, float)) and math.isfinite(v) and SPEED_MIN_MS <= v <= SPEED_MAX_MS
+
+
+def driver_ident(d: dict) -> tuple[str, str, str]:
+    """Who has a car slot: its CarNumber, UserID and CarPath (else CarID). A change at the same CarIdx
+    outside a team race is a different car (CrewChief V4 rebuilds its opponent on it). Compared only."""
+    return (str(d.get("CarNumber") or "").strip(), str(d.get("UserID") or "").strip(),
+            str(d.get("CarPath") or d.get("CarID") or "").strip())
+
+
+def new_driver(was: tuple | None, now: tuple) -> bool:
+    """A different car in the slot (driver_ident then and now): one of the three changed. A field
+    missing from either (an empty one) is not known, so it is no change: a session text that leaves
+    one out for an update does not throw the car's record away."""
+    return was is not None and any(a and b and a != b for a, b in zip(was, now))
 
 
 def track_name(weekend: dict) -> str:
@@ -1155,6 +1263,7 @@ class _Car:
         self.off_run = 0                     # updates in a row seen off the track
         self.off_lap = False                 # off the track on the lap in progress (it does not count for pace)
         self.last_off: bool | None = None    # the lap completed last: False = it was off (None: not known)
+        self.ident: tuple | None = None      # who has the slot (driver_ident): a change outside a team race is a new car
 
 
 class IracingSource:
@@ -1270,6 +1379,12 @@ class IracingSource:
         me = next((d for d in drivers if _int(d.get("CarIdx")) == player_id), None)
         if me is None or _flag(me.get("IsSpectator")):
             raise SourceNotReady(NO_CAR)
+        n_cars = len(v.get("CarIdxLapCompleted") or ())
+        if n_cars and player_id >= n_cars:
+            # The player's car past the telemetry arrays (64 cars unless irsdkLogAllCar is set in app.ini,
+            # as CrewChief V4 reads it): never in the telemetry, so say so and how to fix it (the app
+            # never edits app.ini) instead of waiting for the car for good. NOT YET SEEN LIVE.
+            raise SourceNotReady(PAST_ARRAYS.format(n=n_cars))
 
         session_num = _int(v.get("SessionNum"), 0)
         session = next((s for s in _list(_dict(info.get("SessionInfo")).get("Sessions"))
@@ -1324,6 +1439,9 @@ class IracingSource:
         tyre_idx = v.array("CarIdxTireCompound", n, -1) if v.has("CarIdxTireCompound") else None
         my_model = str(me.get("CarPath") or me.get("CarID") or "")
         my_class = (me.get("CarClassID"), str(me.get("CarClassShortName") or ""))
+        # One class per CarClassID (class_names): the class shown for every car, the grid's and the
+        # traffic calls' classes too. NOT YET SEEN LIVE.
+        classes = class_names(drivers, player_id, weekend.get("NumCarClasses"), pace_idx)
         # The player not driving the car now (see the notes at the top): a replay playing, or the car in
         # the world with IsOnTrack false (a team-mate's stint). The standings go on; nothing of the
         # player's own car (its fuel, tyres, repair, speed) is read as live, and the engineer takes no
@@ -1336,7 +1454,20 @@ class IracingSource:
             idx = _int(d.get("CarIdx"), -1)
             if not 0 <= idx < n or idx == pace_idx or _flag(d.get("CarIsPaceCar")) or _flag(d.get("IsSpectator")):
                 continue
-            c = self._cars.setdefault(idx, _Car())
+            c = self._cars.get(idx)
+            ident = driver_ident(d)
+            if c is None or (not team and new_driver(c.ident, ident)):
+                # A new car in the slot (outside a team race a driver change is a different car: its
+                # CarNumber, UserID or CarPath changed, as CrewChief V4 rebuilds its opponent): a fresh
+                # record, no stops, lap timing or speed carried over. NOT YET SEEN LIVE.
+                if c is not None:
+                    if idx in self._finished:
+                        self._finished.remove(idx)
+                    if self._flag_laps is not None:
+                        self._flag_laps[idx] = max(0, _int(laps_raw[idx], 0))
+                c = self._cars[idx] = _Car()
+            # What is known of who has the slot: a field missing this update keeps the one known before.
+            c.ident = ident if c.ident is None else tuple(b or a for a, b in zip(c.ident, ident))
             is_player = idx == player_id
             in_world = surface[idx] != SURF_NOT_IN_WORLD and pct_raw[idx] >= 0.0
             own = is_player and not hold         # the player's own telemetry is the car's (not while away)
@@ -1390,8 +1521,8 @@ class IracingSource:
         # The grid (QualifyResultsInfo, grid_order): the places of a race until the leader starts lap 1
         # (CarIdxLap 1 or more for a car in it, once racing; a build without CarIdxLap: the green), as
         # CrewChief V4 does, and after that the tie-break for cars level on the road. NOT YET SEEN LIVE.
-        grid = grid_order(info, {e[0]: class_name(str(e[1].get("CarClassShortName") or ""),
-                                                  str(e[1].get("CarScreenName") or ""), e[1].get("CarClassID"))
+        grid = grid_order(info, {e[0]: classes.get(e[0]) or class_name(
+            str(e[1].get("CarClassShortName") or ""), str(e[1].get("CarScreenName") or ""), e[1].get("CarClassID"))
                                  for e in entries}) if is_race else {}
         if is_race and not self._grid_done and (state >= STATE_RACING or finished):
             lap_now = v.array("CarIdxLap", n, -1) if v.has("CarIdxLap") else None
@@ -1443,8 +1574,8 @@ class IracingSource:
                     compound_from = "game" if same else "mapped"
             cars.append(CarSnap(
                 id=idx, number=str(d.get("CarNumber") or idx).strip(), driver=name,
-                cls=class_name(str(d.get("CarClassShortName") or ""), str(d.get("CarScreenName") or ""),
-                               d.get("CarClassID")),
+                cls=classes.get(idx) or class_name(str(d.get("CarClassShortName") or ""),
+                                                   str(d.get("CarScreenName") or ""), d.get("CarClassID")),
                 place=place[idx], laps=c.laps, lap_frac=c.frac, x=x, y=y, speed_kph=c.speed * 3.6,
                 in_pit=in_pit, last_lap_s=last, best_lap_s=best if best > 0 and math.isfinite(best) else None,
                 last_sectors=sectors, cur_sectors=cur, pit_stops=c.pit_stops, lap_start_s=lap_start,
@@ -1578,7 +1709,7 @@ class IracingSource:
                    "oval": is_oval(weekend),
                    # For the traffic calls (traffic.py): the blue flag, and each class's speed as
                    # iRacing gives it (CarClassRelSpeed, CarClassEstLapTime), by the class names used here.
-                   "blue_flag": bool(flags & FLAG_BLUE), **class_speeds(drivers),
+                   "blue_flag": bool(flags & FLAG_BLUE), **class_speeds(drivers, classes),
                    # Team races: the car is named by its team, so who is driving it now is given
                    # apart (the team's drivers are not in the telemetry: --drivers names them).
                    "team_racing": team, "driver_name": str(mine[1].get("UserName") or "").strip() or None,
@@ -1680,7 +1811,7 @@ class IracingSource:
             if c.wrap_at is None:
                 c.wrap_at = t
             c.frac = 0.9999
-            if speed_ms is not None and math.isfinite(speed_ms):
+            if plausible_speed(speed_ms):
                 c.speed = max(0.0, speed_ms)
             return
         c.wrap_at = None
@@ -1731,11 +1862,17 @@ class IracingSource:
             c.samples.append((t, dist))
         while len(c.samples) > 2 and t - c.samples[1][0] >= SPEED_SPAN_S:
             c.samples.popleft()
-        if speed_ms is not None and math.isfinite(speed_ms):
-            c.speed = max(0.0, speed_ms)
+        if speed_ms is not None:
+            # The player's own Speed: a wild figure (not plausible_speed) keeps the last good one.
+            if plausible_speed(speed_ms):
+                c.speed = max(0.0, speed_ms)
         elif len(c.samples) >= 2 and t - c.samples[0][0] >= 0.2:
+            # Another car (or the player away): from its lap distance. A jump in it (the network
+            # correcting a car's position) gives a speed no car does: the last good one is kept.
             t0, d0 = c.samples[0]
-            c.speed = max(0.0, (dist - d0) * length / (t - t0))
+            worked = (dist - d0) * length / (t - t0)
+            if plausible_speed(worked):
+                c.speed = max(0.0, worked)
         elif not c.started:
             c.speed = 0.0
         c.laps, c.frac, c.prev = laps, frac, (t, frac)
@@ -1811,6 +1948,10 @@ class IracingSource:
         if in_pit:
             self._map_pit_t, self._map_held = t, None   # the lap just finished ran into the pits
         speed = v.get("Speed")
+        if speed is not None and not plausible_speed(speed):
+            # A wild Speed (plausible_speed): the car's last good speed for the slow check, so a spike
+            # neither counts as a lap worth mapping nor throws away the lap being drawn. NOT YET SEEN LIVE.
+            speed = player.speed
         on_track = v.get("IsOnTrack")
         clean = (not in_pit and player.prev is not None and (speed or 0.0) > MAP_MIN_SPEED
                  and v.get("PlayerTrackSurface", SURF_ON_TRACK) == SURF_ON_TRACK

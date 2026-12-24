@@ -254,6 +254,33 @@ While the version starts with 0, anything can still change between versions.
   too: the race picture's new `pits_closed`, in the glossary of both prompts.
   The idea comes from CrewChief V4's caution phases. **Not yet seen live.**
   Le Mans Ultimate as it was: it has no full-course yellow and no `PitsOpen`.
+- iRacing: four small quirks. A car slot taken over by a different driver
+  (in open practice and hosted sessions a driver who leaves frees the slot
+  for the next to join) kept the old car's stops, lap timing and speed; now,
+  outside a team race, a new car number, iRacing member (`UserID`) or car
+  model in the slot starts a fresh record (one missing from the session text
+  for an update is no change, and the new car's stop count starting at 0 is
+  not taken as a stop to re-ask Claude about; in a team race a driver change
+  is the same car, as before). Classes were named car by car from the class's
+  short name, which is often empty in AI and hosted sessions, so one class
+  could split (a "Porsche 911 GT3 R" in GT3, a "Chevrolet Corvette Z06 GT3.R"
+  in a class of its own), with wrong class places, class best laps and
+  traffic calls; now each iRacing class (`CarClassID`) has one name, two
+  classes never share one (GTD beside GT3 stays "GTD"), and a session with
+  one class (`NumCarClasses` 1) is one class. iRacing sends the odd wild
+  speed (over 400 m/s for your car; other cars jump when the network puts
+  them right): a speed over 110 m/s (about 246 mph) or below -20 m/s is no
+  longer used anywhere, the car keeps its last good speed, so no spike
+  reaches the straight-line speeds, the traffic calls or the stopped or slow
+  car check, and a spike in the middle of your lap no longer throws away the
+  lap the map is being drawn from. And with more cars in the session than the 64
+  iRacing sends to apps, your car past them left the app waiting for your
+  car for good with no reason given; Main now says so, with the setting that
+  fixes it (close iRacing, then in `Documents\iRacing\app.ini` under
+  `[Misc]` set `irsdkLogAllCar=1`, and start iRacing again; the app never
+  edits the file). The ideas, and the speed limits, come from CrewChief V4
+  (MIT licence); our code is our own. Not yet seen live. Le Mans Ultimate as
+  it was.
 - Le Mans Ultimate: the last lap after the clock in practice, qualifying and
   warm-up. When the clock runs out the game goes straight to "session over",
   but the lap you are on still counts once you finish it. Bernie used to go

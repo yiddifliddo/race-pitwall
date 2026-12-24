@@ -192,12 +192,12 @@ end at the leader's first crossing after the clock. **Not yet seen live.**
 | `id` | The car index | |
 | `number` | `CarNumber` in the session text | Kept as text, so leading zeros stay ("007"). |
 | `driver` | `UserName`; `TeamName` in team races (`TeamRacing` 1) | |
-| `cls` | `CarClassShortName` | See [Classes](#classes). |
+| `cls` | `CarClassShortName`, one name for each `CarClassID` | See [Classes](#classes). |
 | `laps` | `CarIdxLapCompleted` | -1 (on the grid, or not started) reads as 0. |
 | `lap_frac` | `CarIdxLapDistPct` | See [Laps at the line](#laps-at-the-line). |
 | `place` | See [Places](#places) | Always 1..N, no two the same. |
 | `x`, `y` | The recorded map, at the car's lap fraction | iRacing gives no position for other cars. (0, 0) until the map exists. See [Track maps](#track-maps). |
-| `speed_kph` | Your car: `Speed` (m/s). Others: how fast their lap distance grows, over about 0.5 s | iRacing gives speed for your car only. |
+| `speed_kph` | Your car: `Speed` (m/s). Others: how fast their lap distance grows, over about 0.5 s | iRacing gives speed for your car only. A speed no car can do, over 110 m/s or below -20 m/s (`SPEED_MAX_MS`, `SPEED_MIN_MS`: CrewChief V4's limits), is never used: the car keeps its last good speed. See [Speed spikes](#speed-spikes). |
 | `in_pit` | `CarIdxOnPitRoad` (and `OnPitRoad` for your car), or `CarIdxTrackSurface` in the pit stall, or not in the world | |
 | `pit_stops` | Counted by the reader | One each time the car goes onto pit road. A drive-through counts; leaving the garage does not. A lap on pit road, or with this count going up, has no closing rate to that car (a stop is not pace). |
 | `last_lap_s` | `CarIdxLastLapTime` | See [Lap times](#lap-times). |
@@ -231,6 +231,23 @@ colour; GT4 and TCR have colours of their own. Any other name is shown as iRacin
 gives it, with grey cars on the map. The short name is often empty in AI and
 hosted sessions: then a class word in the car's name ("Porsche 911 GT3 R" is
 GT3), then "Class" and iRacing's class number.
+
+A class is iRacing's class (`CarClassID`), named once for all its cars
+(`iracing_source.class_names`): the first short name one of its cars has,
+else a class word in one of its cars' names, else "Class" and the number.
+Before, each car was named on its own, so with the short names empty one
+class could split ("Porsche 911 GT3 R" in GT3, "Chevrolet Corvette Z06
+GT3.R", with no plain "GT3" word, in a class of its own), and that gave wrong
+class places, class best laps and traffic calls. Two class numbers never
+share a name either: if two map to the same name (GTD and GT3 are both
+"GT3"), your class keeps it (else the lower number) and the other takes its
+own short name as iRacing gives it ("GTD"), or "Class" and its number. A
+session with one class (`WeekendInfo` `NumCarClasses` 1) is one class, every
+car in yours. The grid, the class places and the class speeds
+(`CarClassRelSpeed`, `CarClassEstLapTime`) all go by these names. The idea
+comes from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), which keys its classes by
+`CarClassID` and reads `NumCarClasses`; our code is our own. **Not yet seen
+live.**
 
 The traffic calls use these classes in iRacing too: a faster class closing
 from behind, and, driving a GTP or an LMP2, the slower classes ahead ("GT3s
@@ -559,6 +576,27 @@ flag ends it, and you finish at your own next crossing. **Not yet seen live.**
 - A car that goes to the garage stays in the list, in the pits, standing still,
   with its last laps, so the classification holds.
 - Spectators (`IsSpectator`) are left out.
+- A car slot taken over by a different driver: in open practice and hosted
+  sessions a driver who leaves frees the slot (`CarIdx`) for the next to
+  join. Outside a team race, a change of `CarNumber`, `UserID` or `CarPath`
+  at the same slot is a different car (`iracing_source.driver_ident`): it
+  starts a fresh record, so the old car's stops, lap timing and speed are not
+  carried over. One of the three missing from the session text for an update
+  is not a change (`new_driver`). The new car's stop count starts at 0, and
+  that drop is not taken as a stop: no re-check is sent to Claude for it. In a
+  team race a driver change is the same car, as before. As
+  [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) does it (MIT licence: it drops and rebuilds its
+  opponent when the car number at a slot changes, outside team racing); our
+  code is our own. **Not yet seen live.**
+- More than 64 cars: iRacing's telemetry arrays hold 64 cars unless
+  `irsdkLogAllCar` is set to 1 under `[Misc]` in iRacing's `app.ini`
+  (`Documents\iRacing\app.ini`). A car past them is not in the telemetry, so
+  it is left out of the standings and the traffic calls. If your own car is
+  past them, Main says so, with the setting that fixes it (see
+  [Waiting messages](#waiting-messages)), instead of waiting for your car for
+  good. The app only reads: it never edits `app.ini`. The idea comes from
+  [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT licence), which reads the same setting;
+  our code is our own. **Not yet seen live.**
 
 ### The pace car
 
@@ -613,6 +651,21 @@ clean one. The idea comes from [CrewChief V4](https://gitlab.com/mr_belowski/Cre
 (MIT licence), whose fuel sums stop while `IsReplayPlaying` is set, as the data
 then "tends to be junk"; our code is our own. **Not yet seen live:** what
 iRacing sends a team member who is not driving.
+
+### Speed spikes
+
+iRacing sends the odd wild speed: over 400 m/s for your car now and then
+(`Speed`), and other cars' positions come over the network and are put right
+in jumps, so a speed worked out from their lap distance can spike too. A
+speed over 110 m/s (about 246 mph) or below -20 m/s is never used
+(`iracing_source.plausible_speed`, CrewChief V4's limits): the car keeps its
+last good speed. The map's check for a car too slow to map takes that last
+good speed too, so a spike neither counts for the map nor throws away the lap
+being drawn. A little below 0 reads as standing still. So no spike reaches the straight-line speeds, the
+traffic calls, the stopped or slow car check or the incident detector. The
+idea and the limits come from [CrewChief V4](https://gitlab.com/mr_belowski/CrewChiefV4) (MIT
+licence; its own crash detection is off on iRacing for the same spikes); our
+code is our own. **Not yet seen live.**
 
 ### Sessions and restarts
 
@@ -708,7 +761,9 @@ car's tyre list, and the raw printout. `tests/test_spin_sources.py` adds the
 incident points and repair times, with the variables absent and present.
 `tests/test_iracing_end.py` adds the grid from the qualifying results, the end
 of practice and qualifying after the lap in progress, and the white flag with
-the race length and the clock set going again.
+the race length and the clock set going again. `tests/test_iracing_quirks.py`
+adds a car slot taken over by a different driver, the classes by
+`CarClassID`, the speed spikes and your car past the 64 cars.
 
 One test runs a whole 60-minute simulated race through the stand-in as iRacing
 would present it: car 0 is the pace car, laps start at -1 on the grid, the last
@@ -868,6 +923,16 @@ python -m race_engineer.iracing_source
       the session id stays the same through a swap.
 - [ ] The sim runs cleanly with the app attached, and polls stay fast with a full
       grid and a large session text.
+- [ ] Classes: in an AI race and a hosted session with the short class names
+      empty, every car of one class shows the same class; `NumCarClasses`
+      against the number of classes on the grid.
+- [ ] A driver leaving open practice and another joining in the same slot: the
+      new car's stops start from 0. Whether `UserID` is in the driver list.
+- [ ] Wild speeds: the printout's `Speed` now and then over 110 m/s, and other
+      cars jumping, with the app's speeds steady.
+- [ ] A session of more than 64 cars with `irsdkLogAllCar` off: whether the
+      telemetry arrays stay at 64 and Main shows the `app.ini` message when your
+      car is past them.
 
 **A wet session (dynamic weather or a wet track):**
 
@@ -953,6 +1018,7 @@ of these messages.
 | Waiting for iRacing. Start it, then join a session. | The shared memory is not there, or the sim says it is not connected. | Start iRacing. |
 | iRacing is running. Waiting for a session to load. | No drivers, track or track length in the session text yet. | Join a session. |
 | Session found. Waiting for your car to join it. | You are not in the driver list, are a spectator, or your car has not been in the world yet. | Get in the car. |
+| Your car is not in iRacing's telemetry: this session has more cars than the 64 iRacing sends to apps. Close iRacing, then in Documents\iRacing\app.ini under [Misc] set irsdkLogAllCar=1, and start iRacing again. | Your car's index is past the telemetry arrays (`PAST_ARRAYS`): iRacing sends 64 cars unless `irsdkLogAllCar` is on. | Do what it says. The app never edits `app.ini` itself. |
 | Replay playing. Waiting for live driving. | A replay is playing. | Go back to live. |
 | iRacing has stopped sending data. Waiting for it to start again. | No new data for 30 s. | Check the sim is still running. |
 | iRacing's shared memory does not have the layout this reader expects (...). | An iRacing update has probably changed the layout. | See [After an iRacing update](#after-an-iracing-update). |

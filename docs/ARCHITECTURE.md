@@ -179,7 +179,7 @@ In words:
 | `run.py` | Command line, packaged-build defaults, choosing the source, the updater's hand-off at start and the self-test | `main()`, `run_packaged()`, `self_test()`, `MODULES` |
 | `model.py` | What every source must produce | `Snapshot`, `CarSnap`, `SourceNotReady`, `full_course_yellow()`, `has_full_course_yellow()`, `pits_closed()`, `not_driven()`, `NOT_IN_CAR` |
 | `lmu_source.py` | Reading Le Mans Ultimate | `LmuSource`, `read_raw()`, `_WebApi`, `_Outline`, `_LapTrails`, `ClockLap` (from `lapcount.py`) |
-| `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `grid_order()`, `_Outline`, `_LapRecorder` |
+| `iracing_source.py` | Reading iRacing (not yet checked live) | `IracingSource`, `IrsdkMemory`, `parse_session_info()`, `grid_order()`, `class_names()`, `plausible_speed()`, `_Outline`, `_LapRecorder` |
 | `auto_source.py` | `--source auto`: whichever game is running; whether a game's shared memory is there (and, for Le Mans Ultimate, names an open game window) | `AutoSource`, `make_auto()`, `lmu_running()`, `lmu_window_alive()`, `iracing_running()` |
 | `simulator.py` | A made-up multiclass race | `Simulator` |
 | `track.py` | The simulator's made-up circuit | `Track` |
@@ -596,6 +596,17 @@ changes, with the tolerant `parse_session_info()`. On top of that it:
   `extra["tyre_change"]` the fittings (one a stall visit), which
   `TyreTracker.update(change=)` counts at once and `pitlog.py` names the tyres
   from; `extra["oval"]` from `TrackType` (`is_oval()`); not seen live;
+- names one class per `CarClassID` (`class_names()`: the first short name,
+  else a class word in one of its cars' names, else "Class <id>"; two IDs
+  never share a name; `NumCarClasses` 1 one class), for `cls`, the grid and
+  the class speeds; gives a car slot taken over by a different driver outside
+  a team race (`driver_ident()`: `CarNumber`, `UserID`, `CarPath`; one
+  missing for an update is no change, `new_driver()`) a fresh `_Car`; never
+  uses a speed outside `SPEED_MIN_MS`..`SPEED_MAX_MS` (`plausible_speed()`,
+  CrewChief V4's limits: the last good speed is kept, the map's slow check
+  too); and raises `PAST_ARRAYS` (the
+  `irsdkLogAllCar` fix) for a player's `CarIdx` past the telemetry arrays;
+  not seen live;
 - sets `session_id` from iRacing's session ids, the session number, the track,
   the car and a restart counter (the clock going back by more than 5 s).
 

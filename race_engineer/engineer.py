@@ -6459,7 +6459,9 @@ class Engineer:
             seen = self._pits_seen.get(c.id, 0)
             if c.pit_stops != seen:
                 self._pits_seen[c.id] = c.pit_stops
-                if c.cls == player.cls:
+                # Fewer stops than before is a new car in the slot (iRacing: a driver taking over a car
+                # slot another left starts from 0), not a stop.
+                if c.cls == player.cls and c.pit_stops > seen:
                     who = "player" if c.id == player.id else f"class rival #{c.number}"
                     self._trigger = f"{who} pitted (stop {c.pit_stops})"
 

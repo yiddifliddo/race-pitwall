@@ -108,6 +108,13 @@ and troubleshooting, in plain words. This README is the project overview.
   clock: the laps left and the fuel to the end include that lap until the
   white flag is out, and a clock iRacing sets going again at the white flag
   adds nothing. The ideas come from CrewChief. Not yet seen live.
+- **iRacing's small quirks:** a driver who takes over a car slot another
+  left starts with a clean record (outside a team race), every car of one
+  iRacing class shows one class even when iRacing leaves the name empty, the
+  odd wild speed iRacing sends is ignored, and with more than 64 cars Main
+  says plainly if your car is past what iRacing sends, with the `app.ini`
+  setting that fixes it (`irsdkLogAllCar=1`). The ideas come from CrewChief.
+  Not yet seen live.
 - **Laps the game does not count (Le Mans Ultimate):** a lap the game takes
   away (track limits, a cut) sets no lap time, pace, best lap, sector best,
   practice data or car book figure, for your car or any other car (the game's

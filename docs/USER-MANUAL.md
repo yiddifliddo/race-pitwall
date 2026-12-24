@@ -5248,6 +5248,17 @@ every iRacing figure as unconfirmed, and tell us what looks wrong.
   "Team-mate driving", "Replay playing" or "Not in the car" beside the flag.
   Back in the car everything is read live again. The idea comes from
   CrewChief. Not yet seen live.
+- **Small quirks**: a driver who joins open practice in a slot another driver
+  has just left starts with a clean record (no stops or lap times from the
+  car before; in a team race a driver change is the same car). Every car of
+  one iRacing class shows the same class, even when iRacing leaves the class
+  name empty, so the class places and class best laps hold. The odd wild speed
+  iRacing sends (your car at nearly 900 mph for a moment, or another car
+  jumping on the network) is ignored: the car keeps its last good speed. The ideas come
+  from CrewChief. Not yet seen live.
+- **More than 64 cars**: iRacing sends apps 64 cars unless a setting is on.
+  If your car is past them, Main says so, with the fix (see
+  [Troubleshooting](#troubleshooting)). Not yet seen live.
 
 More detail, and the list of what still has to be checked, is in
 [IRACING.md](IRACING.md).
@@ -5265,6 +5276,7 @@ The screens and the black window say what the app is waiting for.
 | Waiting for iRacing. Start it, then join a session. | Start iRacing. |
 | ... is running. Waiting for a session to load. | Load a session. |
 | Session found. Waiting for your car to join it. | Join the session with a car. |
+| Your car is not in iRacing's telemetry: this session has more cars than the 64 iRacing sends to apps. ... | Close iRacing. Open `app.ini` in your Documents\iRacing folder, find the `[Misc]` part, set `irsdkLogAllCar=1`, save it and start iRacing again. The app never changes the file itself. |
 | Replay playing. Paused until you are back in the live session. | Nothing: Le Mans Ultimate is playing a replay. The app goes on when you leave it (see [Replays and the monitor](#replays-and-the-monitor-le-mans-ultimate)). |
 | Session found. Waiting for telemetry from your car: it starts when you are in the car. | Get in the car (the garage is enough). |
 | Waiting for your car's data | Usually nothing: it clears by itself. If it stays, check you are still in the session. |
