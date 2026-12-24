@@ -29,6 +29,12 @@ lap log's name: it is only written once a lap is done), "started"}. Then one lin
         cut       stopped part way ("why")
         dropped   never said ("why": stale, a newer call came, no longer true, too old, out of the
                   pits, voice off, session over, too old after Ask Bernie ...)
+        retry     cut off or dropped by the voice (lost: voice.lost_line), so not said: due again
+                  once, said at the next free moment if still true and fresh ("why": what the voice
+                  did, "cut off (an urgent call came)", "dropped (stale)"; "tag"; "fresh_s": how
+                  long after being lost it may still go). The same id goes on: reworded, queued,
+                  started, finished, or a "dropped" line ("too old to say again", "no longer true",
+                  "lost again: ...; said again once at most": one retry per call)
         fallback  Piper could not say it: the Windows voice takes it ("why", a short reason)
         error     the voice failed it ("error": the kind of error only)
     The voices' reasons are cut to their first words (no error text, no folder names).

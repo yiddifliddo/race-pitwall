@@ -1314,7 +1314,12 @@ dropped, and an urgent one more than 30 s old. A box call still waiting when the
 the pit entry it was for ("Box, box." behind a long line) is dropped, never said late, and so
 is a countdown call ("Box next lap.") once its lap is over. A faster car's call or the blue
 flag that comes while an urgent call is being said waits for it, and is said after it if
-still true. A new session drops every call still waiting. Sectors driven partly in the pit lane, under a full-course yellow (iRacing), before the
+still true. A new session drops every call still waiting. A call counts as said only once it
+has been spoken to the end: one cut off part way or dropped unsaid after waiting (a tyre report
+cut off by "Box this lap.", say) is said again once the radio is free, worded from the figures of
+then, if it is still true and no more than about 30 s since it was lost; a warning only while it
+is still current. One no longer true or stale is dropped, never said late, and a call is said
+again once at most. Sectors driven partly in the pit lane, under a full-course yellow (iRacing), before the
 racing starts, or on a lap Le Mans Ultimate marks invalid or takes away do not count. Le Mans
 Ultimate's own sector times are used; for iRacing the app times your sectors
 itself, and "sector 2" is the app's own middle sector (see

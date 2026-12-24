@@ -3370,10 +3370,29 @@ Rules:
   A faster car's call or the blue flag due while an urgent line is being said
   or waits is held (it could not cut in, and would be dropped as stale), and
   made once the urgent line is over, at the step the car is at then, if it is
-  still closing; a traffic call the voice drops unsaid is due again. A new
+  still closing; a traffic call the voice drops unsaid is due again, once. A new
   session drops every line still waiting. So a call that cannot be
   foreseen (a failed tyre, "Box now" with no plan) no longer waits behind a gap
   or sector line. Both voices follow these rules.
+- **Said only when said to the end.** A call counts as said once the voice has
+  spoken it to the end, not when it is handed over. One cut off part way (an
+  urgent call or a traffic warning came) or dropped unsaid after waiting behind
+  another line is lost (`voice.lost_line`; a line replaced by a newer one, no
+  longer true at the car's moment, or dropped for a new session is not): what
+  handing it over counted as said is undone (the wear steps, the tyre report
+  due, the warning's tyres, the temperature baseline, the gap trend), and it is
+  said again once the radio is free, by the rules below, worded from the
+  figures of then, if it is still true and fresh: within 30 seconds of being
+  lost (`RETRY_FRESH_S`) and within its own limit (the lap time 15 s after the
+  line, the rest of the lap call 45 s, a tyre call 300 s). A warning (the tyre
+  temperatures, the brakes; the pit calls' tyre warning, failed tyre, fuel ratio
+  and pit menu fuel) is renewed only while it is still current. A routine pit
+  call (the gaps, the weather, the plans, the window, the brief's lines) goes the
+  same way while it is still wanted. One retry per call: lost again, it is
+  dropped, so nothing loops. A box call is never said again: its moment has
+  gone. The track limits call is as it was (said once handed over). The radio
+  log has a `retry` line for each call due again and a `dropped` line, with
+  why, for one not said again.
 - **Worded when said, never said late.** Every call is worded on the update it
   is handed to the voice, from the figures of that moment, and the info calls
   (the radio's own and the gap, weather, plan and re-check calls) are handed

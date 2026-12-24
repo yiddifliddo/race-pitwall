@@ -34,6 +34,17 @@ voice's queue (Call.until, call_until; voice.over()): a box call for this lap, "
 a call with news in it (a puncture, a lost wheel, a penalty) never in the pit lane. The app tells
 the voice where the car is every update (car_moment), so none of them is said late.
 
+A call counts as said only once the voice has said it to the end (voice_event, from server.py:
+followed until then, unfinished()). An info call cut off part way (an urgent call came) or dropped
+unsaid behind another line (voice.lost_line) is not said: it is due again once, said at the next
+free moment if it is still wanted and within RETRY_FRESH_S (30 s) of being lost, worded from the
+figures of then (a gap call's gaps, the weather as it is), with the same call number; an urgent
+warning the voice dropped after waiting (the tyre warning, a failed tyre, the fuel ratio, the pit
+menu's fuel: RETRY_WARN) is renewed once, only while it is still current. Anything no longer
+wanted, too old, or lost a second time is dropped, never said late (one retry per call); the box
+calls are never said again (their moment has gone: voice.over()). The radio log has a "retry" line
+for each call due again and a "dropped" line for one not said again.
+
 Where the car comes out is said at its moments, a call of its own each time ("Rejoin P7."), never
 part of "Box this lap.": one lap before the pit entry (straight after the box call when the pit
 entry is late in the lap) and half a lap before it. Each is handed to the voice only when the
@@ -69,16 +80,17 @@ The run's one stop is called by the box countdown like any stop.
 from __future__ import annotations
 
 import time
+from collections import deque
 from decimal import ROUND_HALF_UP, Decimal
 
 from .radiolog import RadioLog
 from .rejoin import after_phrase, place_phrase
-from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT
+from .voice import INFO as INFO_LEVEL, LIVE_STALE_S, URGENT, lost_line
 from .voice import Speaker  # noqa: F401 - where the app and the tests have always found it
 from .penalties import penalty_words, short_words
 from .weather import CAT_WORDS, compound_category, first_up, tyre_plural as _plural
 from .keys import spoken
-from .radio import TYRE_KEEP_S, incident_noun
+from .radio import RETRY_FRESH_S, SENT_FORGET_S, TYRE_KEEP_S, incident_noun
 from .stoptime import ENTRY_FRAC_DEFAULT
 from .limiter import LimiterWatch
 from .yellows import YellowWatch
@@ -1239,6 +1251,10 @@ class PitCalls:
     # The info calls that still go while Ask Bernie works its plan out (update's hold_why): what the
     # damage costs. Every other info call waits for the plan (the pit calls never wait for it).
     SAFETY_INFO = ("damage_cost",)
+    # The urgent warnings the voice may lose (dropped unsaid after waiting behind other urgent lines):
+    # said again once, while still current. Every info call (INFO) is said again once too, if still
+    # wanted and within RETRY_FRESH_S. A box call is never said again: its moment has gone.
+    RETRY_WARN = ("tyres", "failed", "ratio", "menu_fuel")
     OUT_MOVE = 2                 # "Out P14." from the box when the place has moved this much since last said
 
     def __init__(self, settle_s: float = 2.5, gap_calls: bool = True, sector_calls: bool = True,
@@ -1247,6 +1263,12 @@ class PitCalls:
         self.log = log if log is not None else RadioLog()     # the radio log (radiolog.py)
         self._hold_why: str | None = None    # the info calls wait for this now (update's hold_why)
         self._made: dict = {}                # key -> {"cid", "words", "why"}: made, not yet said
+        # The calls handed to the voice and not yet said to the end (call number -> {"key", "words",
+        # "at", "retried"}), what the voice has reported on them since the last update (voice_event),
+        # and the calls it lost that are due again once (key -> {"cid", "at": when lost}).
+        self._sent: dict = {}
+        self._news: deque = deque()
+        self._retry: dict = {}
         # The plans read out once in a race when they are ready and none is locked, with the question
         # (plans_words); `choose_keys` names the keys that lock them ({"A": "Shift+[", ...}).
         self.plan_calls = plan_calls
@@ -1336,14 +1358,20 @@ class PitCalls:
                 self._recheck_seen = max(self._recheck_seen, x)
 
     def forget(self, why: str) -> None:
-        """The session is over: the calls made and not said are dropped."""
+        """The session is over: the calls made and not said are dropped (and the ones with the voice
+        are no longer followed: a new session says none of them again)."""
         self._forget(why)
+        self._sent.clear()
+        self._news.clear()
 
     def _forget(self, why: str) -> None:
-        """The calls made and not said are dropped (the pit lane, the finish)."""
+        """The calls made and not said are dropped (the pit lane, the finish), a lost call due again
+        with them (it counts as said: not said after the stop)."""
         for rec in self._made.values():
             self.log.event("dropped", rec["cid"], why=why)
         self._made = {}
+        self._said |= set(self._retry)
+        self._retry = {}
 
     def update(self, state: dict, voice_free: bool = True, speaker_free: bool | None = None,
                hold_why: str | None = None) -> list[Call]:
@@ -1420,6 +1448,7 @@ class PitCalls:
                 if state.get("session") else []
         player, stop = state["player"], state.get("next_stop") or {}
         now = state["session"]["elapsed_s"]
+        self._heard(now)                     # what the voice made of the calls handed to it
         hold_why = getattr(self, "_hold_why", None)
         line_free = voice_free and not hold_why  # a data run's or the brief's line waits for Ask Bernie too
         in_pit = bool(player.get("in_pit"))
@@ -1802,6 +1831,14 @@ class PitCalls:
         out, waiting, info_out, urgent_out = [], False, False, False
         radio = state.get("radio") or {}
         for key, words in wanted.items():
+            lost = self._retry.get(key)
+            if lost is not None and key[0] in self.INFO and now - lost["at"] > RETRY_FRESH_S:
+                # Lost by the voice and not said again in time: too old now, never said late.
+                del self._retry[key]
+                self._said.add(key)
+                rec = self._made.pop(key, None)
+                self.log.event("dropped", rec["cid"] if rec else lost["cid"], why="too old to say again")
+                continue
             if key in self._said:
                 continue
             info = key[0] in self.INFO
@@ -1866,6 +1903,10 @@ class PitCalls:
                     if key[0] == "box" and cross_on:
                         self._said.add(("cross_box", to, ep))   # the full crossover call: once an episode
                 del self._made[key]
+                if info or key[0] in self.RETRY_WARN:
+                    # Followed until the voice has said it to the end (_heard): lost, it is due again once.
+                    self._sent[rec["cid"]] = {"key": key, "words": words.strip(), "at": now,
+                                              "retried": self._retry.pop(key, None) is not None}
                 figs = self._figures(key, state, lap)
                 if key[0] == "rejoin" and (take or {}).get("rejoin"):
                     # Counted as said once the voice starts it (voice_event): a call dropped unsaid
@@ -1896,10 +1937,14 @@ class PitCalls:
         # Made and no longer wanted: dropped unsaid (the gap closed, the moment passed ...).
         for key in [k for k in self._made if k not in wanted or k in self._said]:
             rec = self._made.pop(key)
+            with_other = key in self._said
+            if self._retry.pop(key, None) is not None:
+                self._said.add(key)          # lost and no longer true: not said again, ever
             self.log.event("dropped", rec["cid"],
-                           why="said with another call" if key in self._said else "no longer true or too late")
-        if self._recheck is not None and ("recheck", self._recheck["n"]) in self._said:
-            self._recheck = None             # said
+                           why="said with another call" if with_other else "no longer true or too late")
+        if self._recheck is not None and ("recheck", self._recheck["n"]) in self._said \
+                and not any(r["key"] == ("recheck", self._recheck["n"]) for r in self._sent.values()):
+            self._recheck = None             # said (to the end: kept while the voice has it, so lost it goes again)
         if ("box", lap) in self._said and stop.get("lap") is not None:
             self._called_stop = stop["lap"]  # the box call for this stop was said (for the pit lane)
         return out
@@ -1913,15 +1958,50 @@ class PitCalls:
         rec = call.get("recommended") if mine else rc.get("rec")
         return recheck_words(dict(state, call=dict(call, recommended=rec)), rc["n"])
 
-    def voice_event(self, cid: int | None, status: str) -> None:
+    def voice_event(self, cid: int | None, status: str, why: str | None = None, ours: bool = True) -> None:
         """The voice's report on a line (server.py, from voice.Speaker.on_event): a rejoin or "Out P_"
-        call counts as heard when the voice starts it ("playing"), and is forgotten when dropped."""
+        call counts as heard when the voice starts it ("playing"), and is forgotten when dropped. A
+        call of this session (`ours`) said to the end or lost (cut off, or dropped unsaid behind
+        another line: voice.lost_line) is noted, and dealt with at the next update (_heard)."""
+        if ours and cid is not None and cid in self._sent and status in ("done", "interrupted", "dropped"):
+            self._news.append((cid, status, why))
         if cid is None or cid not in self._rejoin_pending:
             return
         if status == "playing":
             self._rejoin_said = self._rejoin_pending.pop(cid)
         elif status in ("dropped", "interrupted"):
             self._rejoin_pending.pop(cid, None)
+
+    def unfinished(self) -> list[int]:
+        """The calls handed to the voice and not yet said to the end: none of them counts as said yet."""
+        return sorted(self._sent)
+
+    def _heard(self, now: float) -> None:
+        """What the voice has reported since the last update (voice_event). Said to the end: said. Lost
+        (cut off, or dropped unsaid behind another line): not said, so due again once -- an info
+        call if still wanted within RETRY_FRESH_S, an urgent warning (RETRY_WARN) while still current
+        -- worded again from the figures of then, with the same call number. Lost again: dropped,
+        one retry per call. A call the voice never answers about is let go after SENT_FORGET_S."""
+        while self._news:
+            cid, status, why = self._news.popleft()
+            rec = self._sent.pop(cid, None)
+            if rec is None or status == "done" or not lost_line(status, why):
+                continue
+            if status == "interrupted":
+                what = f"cut off ({why})" if why else "cut off"
+            else:
+                what = f"dropped ({why})"
+            key = rec["key"]
+            if rec["retried"]:
+                self.log.event("dropped", cid, why=f"lost again: {what}; said again once at most")
+                continue
+            self._said.discard(key)
+            self._retry[key] = {"cid": cid, "at": now}
+            self._made[key] = {"cid": cid, "words": rec["words"], "why": None}
+            info = key[0] in self.INFO
+            self.log.event("retry", cid, why=what, tag=key[0], fresh_s=RETRY_FRESH_S if info else None)
+        for cid in [c for c, r in self._sent.items() if now - r["at"] > SENT_FORGET_S]:
+            del self._sent[cid]
 
     def _pit_in_call(self, state: dict, lap: int) -> list[Call]:
         """In the pit lane for the stop counted down to, when its box call was never said: the car

@@ -42,7 +42,9 @@ once the urgent line is over, at the step the car is at then, if it is still clo
 went from 5 s to 1 s behind meanwhile gets "1 second", never the stale 5 or 3), and the blue flag
 if it is still shown. And a call the voice drops unsaid all the same (it went in just before an
 urgent line, or waited past its limit: voice_event) is not counted as said: its step, the blue
-flag or the slower cars it named are due again, and said at the next update if still true.
+flag or the slower cars it named are due again, and said at the next update if still true -- once:
+the call made for it is a retry, and dropped again it is not due a third time (no loop). The radio
+log has a "retry" line for a call due again and a "dropped" line for one that is not.
 
 Slower classes ahead (the idea from CrewChief V4's multi-class warnings, written again here): when
 the player is catching cars of a slower class, once per group, as its nearest car comes within
@@ -137,6 +139,8 @@ class TrafficCall(str):
         call.figures = figures                   # what it was made from, for the radio log
         call.priority = priority
         call.undo = None                         # what making it changed (Traffic._rearm)
+        call.retry = False                       # made again after the voice dropped the same call
+        call.lost_why = None                     # why the voice dropped it (voice_event)
         return call
 
 
@@ -279,6 +283,13 @@ class Traffic:
         self._behind_wait: str | None = None     # why a due faster-car or blue-flag call waits now
         self._sent: deque = deque(maxlen=16)     # the calls handed to the voice lately (voice_event)
         self._unsaid: deque = deque()            # ... those it dropped unsaid, for the next update
+        # What a call dropped unsaid made due again (_rearm), so the call made for it is known as a
+        # retry: one retry per call, then it is dropped. The faster cars' (chaser, step), the blue
+        # flag's count, the slower cars' ids.
+        self._retry_steps: list = []
+        self._blue_retry: int | None = None
+        self._ahead_retry: set[int] = set()
+        self.log = None                          # the radio log (server.py): a retry, or not, written there
 
     def update(self, snap, state: dict | None = None, profile: LapProfile | None = None,
                voice_free: bool = True, info_spaced: bool = False, urgent_busy: bool = False) -> dict:
@@ -458,6 +469,8 @@ class Traffic:
                             "cars": [t[2].number for t in group], "leader": leader,
                             "fighting": fighting}, priority=INFO)
         call.undo = ("slower", ids - self._ahead_said, self._ahead_last, now)
+        call.retry = bool(ids & self._ahead_retry)   # the same cars again after the voice dropped them
+        self._ahead_retry -= ids
         self._ahead_said |= ids
         self._ahead_last = now
         self._last_text = words
@@ -528,8 +541,23 @@ class Traffic:
         if cid is None or status != "dropped" or why == "a newer call came":
             return
         call = next((c for c in list(self._sent) if c.cid == cid), None)
-        if call is not None and call.undo is not None:
-            self._unsaid.append(call)
+        if call is None or call.undo is None:
+            return
+        if call.retry:                           # said again once already: dropped, never a loop
+            call.undo = None
+            self._log("dropped", cid, why=f"lost again: dropped ({why}); said again once at most")
+            return
+        call.lost_why = why
+        self._unsaid.append(call)
+
+    def _log(self, kind: str, cid, **fields) -> None:
+        """A line in the radio log (server.py sets it); none in the tests that give none."""
+        log = self.log
+        if log is not None and cid is not None:
+            try:
+                log.event(kind, cid, **fields)
+            except Exception:                    # noqa: BLE001 - the log must never stop a call
+                pass
 
     def _rearm(self, call: TrafficCall) -> None:
         """A call dropped unsaid: what making it counted as said is undone, unless a later call has
@@ -537,22 +565,34 @@ class Traffic:
         undo, call.undo = call.undo, None
         if not undo:
             return
+        due = False
         if undo[0] == "approach":
             _kind, step, recs, made, before = undo
             for rec, prev in recs:
                 if rec.step == step:
                     rec.step = prev
+                    self._retry_steps.append((rec, step))
+                    due = True
             if self._last_call == made:
                 self._last_call = before
         elif undo[0] == "blue":
             if self._blue_on and self._blue_count == undo[1]:
                 self._blue_on = False            # still shown: said again at the next update
+                self._blue_retry = self._blue_count
                 self._blue_count -= 1
+                due = True
         elif undo[0] == "slower":
             _kind, ids, before, made = undo
             if self._ahead_last == made:
                 self._ahead_said -= ids
+                self._ahead_retry |= ids
                 self._ahead_last = before
+                due = True
+        what = f"dropped ({call.lost_why})"
+        if due:
+            self._log("retry", call.cid, why=what, tag=call.tag)
+        else:
+            self._log("dropped", call.cid, why=f"lost: {what}; a later call has moved on")
 
     def _approach(self, tracked: list, now: float, say: bool, hold: bool = False) -> None:
         """The 5 / 3 / 1 s calls: at most one a update, for the nearest car at the most urgent step.
@@ -587,7 +627,11 @@ class Traffic:
             call = TrafficCall(words, STALE_S[step], "traffic",
                                {"gap_s": round(lead[1], 2), "step_s": step, "cars": [t[2].number for t in group]})
             call.undo = ("approach", step, before, self._last_call, last)
+            # The same step for a car the voice dropped it for: a retry (once).
+            call.retry = any(r is g[3] and s == step for r, s in self._retry_steps for g in group)
             self._add(call)
+        if self._retry_steps:                    # called now (again, or at a nearer step): no longer due
+            self._retry_steps = [(r, s) for r, s in self._retry_steps if not any(r is g[3] for g in group)][-16:]
 
     def _blue(self, blue: bool, now: float, say: bool, hold: bool = False) -> None:
         if blue:
@@ -601,7 +645,9 @@ class Traffic:
                     self._last_text = "Blue flag."
                     call = TrafficCall("Blue flag.", BLUE_STALE_S, "blue")
                     call.undo = ("blue", self._blue_count)
+                    call.retry = self._blue_retry == self._blue_count   # the same blue flag again (once)
                     self._add(call)
+                self._blue_retry = None
             self._blue_seen = now
         elif self._blue_on and now - self._blue_seen > BLUE_CLEAR_S:
             self._blue_on = False

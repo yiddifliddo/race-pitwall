@@ -261,6 +261,26 @@ While the version starts with 0, anything can still change between versions.
 - A new session (practice to qualifying, a restart) now drops every line
   still waiting in the voice's queue, so no call from the last session is
   said in the new one. A line being said is let finish.
+- A call cut off part way, or dropped unsaid after waiting, is no longer
+  lost. Until now it counted as said the moment it was handed to the voice:
+  a tyre report cut off by "Box this lap." never came again, and its wear
+  steps and its "report due" were gone with it. Now a call counts as said
+  only once it has been spoken to the end. A routine call the voice loses
+  (the tyre report, a wear step, the gaps, the pace, the lap time, the
+  weather, the plans, Claude's re-check answer and the like) is said again once the radio is free,
+  worded from the figures of then, if it is still true and still fresh:
+  within 30 seconds of being lost, and within its own limit (the lap time
+  15 s after the line, the rest of the lap call 45 s). A warning (the tyre
+  temperatures, the brakes, the tyre warning, a failed tyre, the fuel ratio
+  and the pit menu's fuel) is renewed only while it is still current. Anything
+  no longer true or stale is dropped, never said late, and a call is said
+  again once at most: lost a second time it is dropped, so nothing loops. A
+  box call is never said again (its moment has gone, as before); a traffic
+  warning dropped unsaid is still due again, now once only. Rival driver
+  names and the track limits calls are as they were. The radio log has a
+  new `retry` line for each call due again, and a `dropped` line with why
+  for one not said again ("too old to say again", "no longer true", "lost
+  again"); `tools/radio_log.py` shows "said after a retry".
 - iRacing: a stop with fuel and new tyres is now planned as the longer of
   the two, not both added up. The crew does them at the same time, as the
   app's own stop model already said, but the plans put the 18 s tyre change

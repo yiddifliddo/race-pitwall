@@ -2453,6 +2453,18 @@ Rules:
   on the next lap. A call already being said is never cut off.
 - A new session (practice to qualifying, a restart) drops every call still
   waiting: nothing from the last session is said in the new one.
+- **A call cut off is said again.** A call counts as said only once Bernie
+  has said it to the end. If one is cut off part way (a tyre report cut off by
+  "Box this lap.", say) or dropped unsaid after waiting behind another call,
+  she says it again once the radio is free, worded with the figures of then
+  ("Tyre report." with the tread as it is now), as long as it is still true and
+  no more than about 30 seconds have gone since it was lost (the lap time only
+  within 15 seconds of the line). A warning (the tyre temperatures, the brakes,
+  the tyre warning, a failed tyre, the fuel ratio) is said again only while it
+  is still true. A call that is no longer true or too old is dropped, never
+  said late, and a call is said again once at most: cut off a second time, it
+  is dropped. A box call is never said again (its moment has gone: a stop you
+  miss is called on the next lap), and the track limits call is as it was.
 - The weather calls are said at once (no 2.5 second wait: the app has already
   held each one before it calls it). A weather change while you are in the pits
   is said once you are out.

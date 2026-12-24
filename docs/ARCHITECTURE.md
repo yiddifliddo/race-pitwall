@@ -2429,7 +2429,10 @@ counted as said; `voice_event(cid, status, why)`, from `App._voice_event`
 notes a call the voice dropped unsaid (not one replaced by a newer call with
 its tag), and the next update undoes it (`_rearm`: the step, the blue flag's
 showing, the slower cars called) unless a later call has moved on, so it is
-said then if still true. `App._say` gives a traffic call its radio-log number
+said then if still true -- once: the call made for it is marked `retry`
+(`_retry_steps`, `_blue_retry`, `_ahead_retry`), and dropped again it is not
+rearmed; `self.log` (the radio log, set by the app) gets a `retry` or a `dropped`
+line. `App._say` gives a traffic call its radio-log number
 (`cid`) for this. It is quiet under a full-course yellow
 as `model.full_course_yellow()` gives it (iRacing's caution), never from the
 flag: a Le Mans Ultimate yellow does not quieten it.
@@ -2496,7 +2499,26 @@ calls, `RadioCall`s with a level, a stale limit and a tag like traffic.py's:
   when an urgent pit call goes in the same update. An incident call waits while
   a newer incident is open. `forget(why)` drops every held call (a new
   session). Every call's events go to `self.log` (radiolog.py): made, held
-  (`_Held.why`, once a change), reworded, dropped.
+  (`_Held.why`, once a change), reworded, dropped, retry.
+- A call counts as said only once the voice has said it to the end. A released
+  call is kept in `_sent` (`unfinished()`) with what releasing it changed the
+  first time (`_Held.said`: each `RELEASE_STATE` value before and after, but
+  `NOT_UNDONE`, the spacing). `voice_event(cid, status, why)`, from
+  `App._voice_event` for this session's lines, only notes the report (`_news`,
+  the voice's thread); the next `update()` deals with it (`_heard`): "done" is
+  said; a lost line (`voice.lost_line`: "interrupted", or "dropped" for one of
+  `voice.LOST_WHY`) is unsaid (`_unsay`: each value put back only if it is still
+  what releasing it made it) and held again, once (`_Held.retries`,
+  `RETRY_MAX`), with `lost_at`; it is dropped "too old to say again" past
+  `RETRY_FRESH_S` (30 s) after it, as any held call past its own `keep`. A held
+  call with the same tag waiting already says it instead. Released again it goes
+  with `LIVE_STALE_S`; a warning (`tyre_temps`, `brakes`) only while
+  `_still_current()` (every tyre it named still out of the window the same way;
+  the brakes still in the state it said). `hold_back()` clears `_Held.said`, so
+  it is taken again when the call goes again. Lost a second time: dropped. The lap time at the line is
+  followed the same way (`_now_call(..., keep=LAP_TIME_STALE_S)`); the track
+  limits call (`NO_RETRY_TAGS`) is not followed. A call with no word from the
+  voice for `SENT_FORGET_S` (120 s: the voice off) is let go.
 - Race pace and the gap trend (`racepace.py`). In a race the lap detail may be
   the class pace (`_class_pace_due()`: from lap 4, every `CLASS_PACE_EVERY` (5)
   laps at most, the same words only after `CLASS_PACE_SAME_LAPS` (10), never on
@@ -2813,6 +2835,18 @@ nothing is saved until Start or the window closes.
   (`Speaker.set_moment`). Once a pit call goes, the info
   calls of that update wait for the next (a new best sector excepted: it goes
   after it, with the usual 8 s); sector calls do not wait for `voice_free`.
+  An info call (`INFO`) or an urgent warning (`RETRY_WARN`: the tyre warning, a
+  failed tyre, the fuel ratio, the pit menu's fuel) handed over is kept in
+  `_sent` (`unfinished()`) until the voice has said it to the end;
+  `voice_event(cid, status, why, ours)` notes the report (`_news`) and the next
+  update deals with it (`_heard`): a lost one leaves `_said` (it is due again,
+  once: `_retry`, with the same number in `_made`), goes again if it is still
+  wanted (an info call within `radio.RETRY_FRESH_S` of being lost, else dropped
+  "too old to say again"), and lost again is dropped. A retry no longer wanted
+  goes back into `_said` (never said late); the pit lane and the finish
+  (`_forget`) let every retry go. The box calls are never followed. Claude's
+  re-check answer stays latched (`_recheck`) while the voice has it, so a lost
+  one is said again too; said to the end, the latch goes.
   Claude's re-check call is latched as the incident and Claude's plan
   (`_recheck`), and worded each update (`_recheck_words`) against the plan
   locked then. `_made` keeps each call made and not yet said, for the radio
@@ -2927,7 +2961,10 @@ Standard library only. Everything about saying a call:
   when a line's turn comes and after `prepare()`; the line being said is never
   cut off. `clear(why)` drops every waiting line (a new session) and lets the
   one being said finish; `urgent_busy()`: an urgent line being said, made or
-  waiting. An optional `gate` holds the next
+  waiting. `lost_line(status, why)`: a report that says the line was lost (cut
+  off, or dropped for one of `LOST_WHY`: stale, an urgent, traffic or more urgent
+  call came, or the Piper helper's "an urgent call went to the other voice"), so the part of the app that made it says it again once if still
+  true (radio.py, pitcalls.py, traffic.py). An optional `gate` holds the next
   line while the other voice is talking. Used by the helper and by the Windows
   voice, so both follow the same rules. `thread=False` and `pump()` let tests
   step it with a fake clock.

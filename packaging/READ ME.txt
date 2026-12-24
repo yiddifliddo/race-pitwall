@@ -397,7 +397,11 @@ THE VOICE
   0.85 or 1.0), and has a Test voice button. The choice is kept
   for next time in settings.json. If the Piper voice cannot start, the Windows
   voice says the calls instead and the panel says why. A box call is never
-  lost. The Voice panel shows as soon as the app starts, even while it is
+  lost. A call cut off part way, or dropped unsaid after waiting (a tyre
+  report cut off by "Box this lap.", say), is said again once the radio is
+  free, if it is still true and no more than about 30 s old; a warning only
+  while it is still current. One no longer true is dropped, never said late,
+  and a call is said again once at most. The Voice panel shows as soon as the app starts, even while it is
   waiting for a game.
   While a call is said, the game itself is 30% quieter; it starts coming back
   to your own volume 0.6 s after the call, over half a second. To keep it off for good, put

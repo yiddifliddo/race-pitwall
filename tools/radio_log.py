@@ -7,8 +7,8 @@
 
 Each line: the lap, when the call was made and when the voice began it (the PC's clock), the data
 age (seconds from reading its figures to the voice starting it), how long it was held before it
-was handed to the voice, what became of it (said, cut, dropped and why), and its words (as said,
-if reworded). The summary: how many were said, how many dropped and why, and the median and the
+was handed to the voice, what became of it (said, cut, dropped and why; "after a retry" when the
+voice lost it once and it was due again), and its words (as said, if reworded). The summary: how many were said, how many dropped and why, and the median and the
 largest data age. Then each pit stop: the game's estimate at the pit entry and at each change in the
 pit lane, the place predicted at each point (one lap and half a lap before the pit entry, at it,
 stopped, leaving the box), and the place the car came out in. Then, from Le Mans Ultimate, each
@@ -205,17 +205,27 @@ def summarise(call: dict) -> dict:
     ev = call["events"]
     first = lambda kind: next((e for e in ev if e.get("event") == kind), None)   # noqa: E731
     last = lambda kind: next((e for e in reversed(ev) if e.get("event") == kind), None)   # noqa: E731
-    made, queued, started = first("made"), first("queued"), first("started")
+    # A call the voice lost and was said again ("retry"): what became of it is what became of the retry.
+    made, queued, started = first("made"), first("queued"), last("started")
     words = (last("reworded") or made or {}).get("words")
     end = next((e for e in reversed(ev) if e.get("event") in ("finished", "cut", "dropped", "error")), None)
+    retry = last("retry")
+    waiting_queued = queued
+    if end is not None and retry is not None and ev.index(retry) > ev.index(end):
+        end = None                                       # lost, and due again: it goes on
+        after = ev[ev.index(retry) + 1:]
+        started = next((e for e in reversed(after) if e.get("event") == "started"), None)
+        waiting_queued = next((e for e in after if e.get("event") == "queued"), None)
     if end is None:
-        outcome = "said, not finished" if started else "queued" if queued else "waiting"
+        outcome = "said, not finished" if started else "queued" if waiting_queued else "waiting"
     elif end["event"] == "finished":
         outcome = "said"
     elif end["event"] == "cut":
         outcome = f"cut ({end.get('why', '')})".replace(" ()", "")
     else:
         outcome = f"{end['event']} ({end.get('why') or end.get('error') or ''})".replace(" ()", "")
+    if retry is not None:
+        outcome += " after a retry"
     t_made, t_queued, t_started = _when(made), _when(queued), _when(started)
     return {**call, "made": made, "words": words, "src": (made or {}).get("src"), "tag": (made or {}).get("tag"),
             "lap": (made or ev[0]).get("lap"), "made_at": t_made, "said_at": t_started,

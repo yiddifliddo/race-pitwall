@@ -802,6 +802,7 @@ class App:
         self.calls = PitCalls(gap_calls=self.gap_calls and not r["lap"], sector_calls=self.sector_calls,
                               plan_calls=self.plan_calls, choose_keys=self.choose_keys(), log=self.radio_log)
         self.traffic = Traffic(calls_on=self.traffic_calls)
+        self.traffic.log = self.radio_log        # a lost warning said again, or not: in the radio log
         self.speaker.last = self.speaker.last_worded_at = None   # "Last call:" was the last session's; voice on/off stays
         self._session_id = getattr(self.source, "session_id", None)
         self._track_rev = None
@@ -1021,7 +1022,7 @@ class App:
             # If the same session comes back, its file goes on with the numbers going on too.
             log.close()
             self.radio_log = RadioLog(first_id=log.last_id)
-            for part in (getattr(self, "radio", None), getattr(self, "calls", None)):
+            for part in (getattr(self, "radio", None), getattr(self, "calls", None), getattr(self, "traffic", None)):
                 if part is not None:
                     part.log = self.radio_log
         with self.lock:
@@ -1355,8 +1356,10 @@ class App:
 
     def _voice_event(self, line, status: str, info: dict) -> None:
         """A voice's report on a line: to the radio log (_voice_event), to the pit calls, which
-        count a rejoin as heard only once the voice starts it (PitCalls.voice_event), and to the
-        traffic calls, for which a call dropped unsaid is due again (Traffic.voice_event). Called
+        count a rejoin as heard only once the voice starts it and say a call the voice lost (cut off
+        or dropped unsaid: voice.lost_line) again once if still true (PitCalls.voice_event), to the
+        radio, which does the same for its own calls (Radio.voice_event), and to the traffic calls,
+        for which a call dropped unsaid is due again, once (Traffic.voice_event). Called
         with the voice's lock held: nothing here calls back into the voice. The ducker only queues it."""
         ducker = getattr(self, "ducker", None)
         if ducker is not None:
@@ -1365,19 +1368,26 @@ class App:
         b = getattr(self, "bernie", None)
         if b is not None:
             b.voice_event(getattr(line, "cid", None), status)    # the plan said: the 15 s to lock start
-        calls = getattr(self, "calls", None)
-        if calls is not None:
-            try:
-                calls.voice_event(getattr(line, "cid", None), status)
-            except Exception:                    # noqa: BLE001 - a report must never stop the voice
-                pass
-        traffic = getattr(self, "traffic", None)
         # Only a line of this session's radio log: the Piper helper reports the last session's lines
         # dropped for the new one a moment later, and their numbers could be this session's.
-        if traffic is not None and status == "dropped" \
-                and getattr(line, "owner", None) is getattr(self, "radio_log", None):
+        mine = getattr(line, "owner", None) is getattr(self, "radio_log", None)
+        why = (info or {}).get("why")
+        calls = getattr(self, "calls", None)
+        if calls is not None:
+            try:                                 # (lost: said again once if still true, this session's only)
+                calls.voice_event(getattr(line, "cid", None), status, why, ours=mine)
+            except Exception:                    # noqa: BLE001 - a report must never stop the voice
+                pass
+        radio = getattr(self, "radio", None)
+        if radio is not None and mine and hasattr(radio, "voice_event"):
+            try:                                 # a radio call cut off or dropped: said again once if still true
+                radio.voice_event(getattr(line, "cid", None), status, why)
+            except Exception:                    # noqa: BLE001
+                pass
+        traffic = getattr(self, "traffic", None)
+        if traffic is not None and status == "dropped" and mine:
             try:                                 # a traffic call dropped unsaid: its step is due again
-                traffic.voice_event(getattr(line, "cid", None), status, (info or {}).get("why"))
+                traffic.voice_event(getattr(line, "cid", None), status, why)
             except Exception:                    # noqa: BLE001
                 pass
 

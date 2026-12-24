@@ -38,7 +38,13 @@ traffic.py) and info (0: gaps, sectors, the weather).
     just before it starts: "Box, box." is never said after the pit entry, nor "Box next lap."
     after the line. A line already being said is never cut off for it;
   - a new session drops every line still waiting (Speaker.clear): none of the last session's
-    calls is said in the new one. A line being said is let finish.
+    calls is said in the new one. A line being said is let finish;
+  - a line counts as said only once it has been said to the end ("done"). One cut off part way
+    ("interrupted") or dropped unsaid behind another line (LOST_WHY: stale, a more urgent call)
+    is lost (lost_line()): the part of the app that made it hears so (the radio log's owner, through
+    the app) and says it again once, if it is still true and fresh then (radio.py, pitcalls.py,
+    traffic.py). A line replaced by a newer one, no longer true, or dropped for a new session is
+    not lost.
 
 Each line may carry the call's number in the session (`cid`), when its figures were read
 (`worded_at`, the PC's clock) and the radio log it belongs to (`owner`): Speaker.on_event(line,
@@ -84,6 +90,19 @@ SPEAKER_ID = re.compile(r"^p\d{3}$")
 STALE_S = 8.0                          # an info line older than this when its turn comes is dropped
 LIVE_STALE_S = 3.0                     # ... or this, for a call with live figures (gaps, tread, temperatures)
 URGENT_STALE_S = 30.0                  # an urgent line with no limit of its own, waiting longer than this: dropped
+# Why a line was dropped when it was lost rather than no longer wanted: it waited past its limit
+# behind another line, or a more urgent call took its place. A line replaced by a newer one about
+# the same thing ("a newer call came"), no longer true at the car's moment (over()), or dropped for
+# a new session is not lost: nothing is to be said again for it.
+LOST_WHY = ("stale", "an urgent call came", "a traffic call came", "a more urgent call came",
+            "an urgent call went to the other voice")   # (the Piper helper's, voice_helper.py drop_info)
+
+
+def lost_line(status: str, why: str | None = None) -> bool:
+    """A voice's report on a line (on_event) says it was lost: cut off part way ("interrupted"), or
+    dropped unsaid for one of LOST_WHY. The callers that made it (radio.py, pitcalls.py, traffic.py)
+    count it as not said, and say it again once if it is still true and fresh."""
+    return status == "interrupted" or (status == "dropped" and why in LOST_WHY)
 
 
 # -- how numbers are said -------------------------------------------------------------------------

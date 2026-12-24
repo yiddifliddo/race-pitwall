@@ -2808,3 +2808,8 @@ the waiting ones are dropped (see
 s in the queue; a box call is dropped unsaid once the car reaches the pit
 entry it was for, a countdown call once its lap is over, and a new session
 drops every line still waiting.
+A call counts as said only once it has been said to the end: a gap, sector,
+tyre or weather line cut off this way, or one dropped unsaid after waiting,
+is said again once the voice is free if it is still true and fresh (about 30
+s), once at most; `voice.last` and the radio log show it again then (the
+radio log's `retry` line).
